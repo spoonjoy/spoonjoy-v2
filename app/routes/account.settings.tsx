@@ -40,6 +40,7 @@ import { getRequestDb } from "~/lib/route-platform.server";
 import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisibilityDefaultSection";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
+import { remainingSignInMethods } from "~/lib/sign-in-methods";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -725,7 +726,10 @@ export default function AccountSettings() {
               </Form>
             ) : passwordFormState === "removeConfirm" ? (
               <div className="space-y-4">
-                <Text tone="muted">Are you sure you want to remove your password? You will only be able to sign in using your linked OAuth accounts.</Text>
+                <Text tone="muted">
+                  Are you sure you want to remove your password? You will only be able to sign in with{" "}
+                  {remainingSignInMethods(user.oauthAccounts.map((account) => account.provider), user.passkeys.length > 0)}.
+                </Text>
                 <Form method="post" errors={removePasswordErrors} render={<passwordFetcher.Form />} className="gap-4">
                   <input type="hidden" name="intent" value="removePassword" />
                   <TextField
