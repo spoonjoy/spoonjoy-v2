@@ -4803,8 +4803,10 @@ describe("Account Settings Route", () => {
         const removePasswordBtn = screen.getByRole("button", { name: /remove password/i });
         await user.click(removePasswordBtn);
 
-        // Should show confirmation dialog
-        expect(await screen.findByText(/are you sure/i)).toBeInTheDocument();
+        // Should show confirmation dialog, naming the way back in
+        expect(await screen.findByText(/are you sure/i)).toHaveTextContent(
+          "Are you sure you want to remove your password? You will only be able to sign in with Google.",
+        );
         expect(screen.getByRole("button", { name: /confirm/i })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
       });

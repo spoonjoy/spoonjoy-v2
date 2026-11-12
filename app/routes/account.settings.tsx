@@ -28,6 +28,7 @@ import { BlockedChefsSection, type BlockedChefRow } from "~/components/moderatio
 import { useSectionFocus } from "~/hooks/use-section-focus";
 import { listBlockedChefs } from "~/lib/moderation.server";
 import { getRequestDb } from "~/lib/route-platform.server";
+import { remainingSignInMethods } from "~/lib/sign-in-methods";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -579,7 +580,10 @@ export default function AccountSettings() {
               </Form>
             ) : passwordFormState === "removeConfirm" ? (
               <div className="space-y-4">
-                <Text tone="muted">Are you sure you want to remove your password? You will only be able to sign in using your linked OAuth accounts.</Text>
+                <Text tone="muted">
+                  Are you sure you want to remove your password? You will only be able to sign in with{" "}
+                  {remainingSignInMethods(user.oauthAccounts.map((account) => account.provider), user.passkeys.length > 0)}.
+                </Text>
                 <RouterForm method="post" className="grid gap-4">
                   <input type="hidden" name="intent" value="removePassword" />
                   <TextField label="Current password" type="password" name="currentPassword" autoComplete="current-password" />
