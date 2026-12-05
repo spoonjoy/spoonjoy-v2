@@ -12,11 +12,11 @@ describe("dependency advisory refresh contract", () => {
   it("pins the conservative compatible direct dependency upgrades", () => {
     expect(packageJson.dependencies).toMatchObject({
       "@posthog/react": "1.10.4",
-      "@react-router/cloudflare": "7.18.2",
-      "@react-router/dev": "7.18.2",
-      "@react-router/node": "7.18.2",
+      "@react-router/cloudflare": "7.18.5",
+      "@react-router/dev": "7.18.5",
+      "@react-router/node": "7.18.5",
       "posthog-js": "1.418.10",
-      "react-router": "7.18.2",
+      "react-router": "7.18.5",
     });
     expect(packageJson.devDependencies).toMatchObject({
       "@storybook/addon-a11y": "10.6.2",
@@ -63,34 +63,38 @@ describe("dependency advisory refresh contract", () => {
       "brace-expansion@2": "2.1.7",
       "brace-expansion@5": "5.0.12",
       "defu": "6.1.5",
-      "dompurify": "3.4.17",
+      "dompurify": "3.5.1",
       "form-data": "4.0.6",
       "joi@17": "17.13.8",
       "js-yaml@3": "3.15.2",
       "lodash": "4.18.1",
       "minimatch@3": "3.1.4",
       "minimatch@9": "9.0.7",
+      "minimatch@11": "11.0.10",
+      "glob@13": "14.0.7",
+      "glob@14": "14.0.7",
+      "cross-spawn@7": "7.1.2",
       "nanoid": "3.3.18",
       "picomatch@2": "2.3.2",
       "picomatch@4": "4.0.4",
       "rollup@4": "4.59.0",
       "source-map-js": "1.2.2",
       "undici": "7.30.1",
-      "ws@8": "8.21.0",
+      "ws@8": "8.23.1",
     });
     expect(packageJson.pnpm.patchedDependencies).toHaveProperty(
-      "react-router@7.18.2",
-      "patches/react-router@7.18.2.patch",
+      "react-router@7.18.5",
+      "patches/react-router@7.18.5.patch",
     );
     expect(packageJson.pnpm.patchedDependencies).toHaveProperty(
       "zod@4.6.6",
       "patches/zod@4.6.6.patch",
     );
     expect(existsSync(join(projectRoot, "patches/zod@4.6.6.patch"))).toBe(true);
-    expect(existsSync(join(projectRoot, "patches/react-router@7.18.2.patch"))).toBe(true);
-    const reactRouterPatch = readFileSync(join(projectRoot, "patches/react-router@7.18.2.patch"), "utf8");
+    expect(existsSync(join(projectRoot, "patches/react-router@7.18.5.patch"))).toBe(true);
+    const reactRouterPatch = readFileSync(join(projectRoot, "patches/react-router@7.18.5.patch"), "utf8");
     expect(reactRouterPatch.match(/\+\s+suppressHydrationWarning: true/g)).toHaveLength(6);
-    expect(packageJson.pnpm.patchedDependencies).not.toHaveProperty("react-router@7.18.1");
+    expect(packageJson.pnpm.patchedDependencies).not.toHaveProperty("react-router@7.18.2");
   });
 
   it("keeps the allowlist well-formed, unexpired and short-lived", async () => {
