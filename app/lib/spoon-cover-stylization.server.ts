@@ -443,15 +443,30 @@ async function markStylizationFailed(
   ]);
 }
 
+/**
+ * The reason stored on a failed cover. It follows `.cause` and, when every provider failed,
+ * each attempt in the AggregateError, so the reason names each model and its HTTP status
+ * (for example "openai:gpt-image-2 image edit failed (HTTP 401 invalid_api_key): ...").
+ */
 function failureReasonFor(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof AggregateError) {
+    return `${error.message}: ${error.errors.map((attempt) => failureReasonFor(attempt)).join("; ")}`;
+  }
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = error instanceof ImageProviderAttemptError ? attemptFailureLabel(error) : rawMessage;
   const cause = typeof error === "object" && error !== null && "cause" in error
     ? (error as { cause?: unknown }).cause
     : undefined;
   if (cause === undefined) return message;
 
   const causeMessage = failureReasonFor(cause);
-  return causeMessage === message ? message : `${message}: ${causeMessage}`;
+  return causeMessage === message || causeMessage === rawMessage ? message : `${message}: ${causeMessage}`;
+}
+
+function attemptFailureLabel(error: ImageProviderAttemptError): string {
+  const details = [error.status === null ? null : `HTTP ${error.status}`, error.code]
+    .filter((detail): detail is string => detail !== null);
+  return details.length > 0 ? `${error.message} (${details.join(" ")})` : error.message;
 }
 
 function hasActiveVariantUrl(cover: {

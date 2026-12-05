@@ -106,18 +106,19 @@ export const IMAGE_FALLBACK_ERROR_CODES = [
   "404",
 ] as const;
 
-export const OPENAI_IMAGE_EDIT_MODELS = [
-  "gpt-image-2",
-  "gpt-image-1.5",
-  "gpt-image-1",
-  "gpt-image-1-mini",
-] as const;
+/**
+ * OpenAI no longer serves gpt-image-1.5, gpt-image-1 or gpt-image-1-mini ("The model ... does not
+ * exist", a 400 that is not a fallback error, so it ended the job before Gemini was tried).
+ * gpt-image-2 edits a photo in about 11 seconds, inside IMAGE_ATTEMPT_TIMEOUT_MS; Gemini is the
+ * fallback.
+ */
+export const OPENAI_IMAGE_EDIT_MODELS = ["gpt-image-2"] as const;
 
 /**
- * The OpenAI model that draws a cover from text. OpenAI no longer serves dall-e-3 to our key, and
- * gpt-image-1-mini answers a 1024x1024 image in about 12 seconds, inside IMAGE_ATTEMPT_TIMEOUT_MS.
+ * The OpenAI model that draws a cover from text. gpt-image-2 answers a 1024x1024 image in about
+ * 10 seconds, inside IMAGE_ATTEMPT_TIMEOUT_MS.
  */
-export const OPENAI_TEXT_TO_IMAGE_MODEL = "gpt-image-1-mini";
+export const OPENAI_TEXT_TO_IMAGE_MODEL = "gpt-image-2";
 
 export const IMAGE_PROMPT_ADDITION_MAX_LENGTH = 240;
 export const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-3.1-flash-image";
@@ -314,6 +315,11 @@ export function isImageProviderFallbackError(cause: unknown): boolean {
     return cause.scope === "attempt";
   }
 
+  // OpenAI answers a model it no longer serves with a 400 naming the `model` parameter ("The model
+  // 'gpt-image-1' does not exist."); the next model or provider may still answer.
+  if (stringErrorField(cause, "param") === "model") {
+    return true;
+  }
   const code = normalizedSignal(errorCode(cause));
   const type = normalizedSignal(errorType(cause));
   if (code !== null && IMAGE_FALLBACK_ERROR_CODES.includes(code as (typeof IMAGE_FALLBACK_ERROR_CODES)[number])) {
