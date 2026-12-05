@@ -1,6 +1,6 @@
 "use client";
 
-import type { JSX, ReactElement, ReactNode } from "react";
+import type { JSX, ReactElement, ReactNode, RefObject } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { checkOpenMode, type TriggerOrOpen } from "~/lib/ouro/open-mode";
 import { returnFocusTo } from "~/lib/ouro/return-focus";
@@ -47,6 +47,12 @@ export interface SheetBaseProps {
   closeLabel?: string | undefined;
   /** A short line under the title, read out when the sheet opens. */
   description?: ReactNode;
+  /**
+   * Controls in the header beside the close button, separate from the footer.
+   * They remain available when the title is hidden.
+   * @claim "They remain available when the title is hidden" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::header actions > shows actions with a hidden title, separately from the footer)
+   */
+  actions?: ReactNode;
   /** The edge the sheet slides in from and is dragged back to. @default "bottom" */
   side?: SheetSide | (string & { 'Use "bottom", "top", "left" or "right"': never }) | undefined;
   /**
@@ -95,6 +101,16 @@ export interface SheetBaseProps {
    * @claim "lays a layer over the page behind the sheet that paints nothing" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with scrim, the page keeps its colours and contrast, the layer takes no presses, and a press on the page still closes it)
    */
   scrim?: boolean | undefined;
+  /**
+   * What takes focus as the sheet opens. `false` leaves focus where it is: for a non-modal sheet
+   * the page opens beside what the person is doing, such as a details panel a press in a grid
+   * opens once its content is read, so their keys stay where they were. A ref puts focus on that
+   * element inside the sheet.
+   * @default the sheet's first control, or the sheet itself
+   * @claim "`false` leaves focus where it is" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with initialFocus={false}, opens beside the control in use and leaves focus on it)
+   * @claim "A ref puts focus on that element inside the sheet" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with initialFocus as a ref, opens with focus on that element)
+   */
+  initialFocus?: boolean | RefObject<HTMLElement | null> | undefined;
   /** The body. It scrolls when it is taller than the sheet. */
   children: ReactNode;
   /** The actions row, stacked full width on phones; primary action last. */
@@ -191,11 +207,13 @@ export function Sheet(props: SheetProps): JSX.Element {
     hideTitle,
     closeLabel = "Close",
     description,
+    actions,
     side: sideProp = "bottom",
     snapPoints,
     modal,
     closeOnOutsidePress,
     scrim,
+    initialFocus,
     children,
     footer,
     className,
@@ -245,11 +263,13 @@ export function Sheet(props: SheetProps): JSX.Element {
       hideTitle={hideTitle}
       closeLabel={closeLabel}
       description={description}
+      actions={actions}
       side={side}
       snapPoints={snapPoints}
       modal={modal}
       closeOnOutsidePress={closeOnOutsidePress}
       scrim={scrim}
+      initialFocus={initialFocus}
       className={className}
       trigger={trigger}
       open={open}
@@ -276,6 +296,8 @@ export interface SheetFrameProps {
   hideTitle?: boolean | undefined;
   closeLabel: string;
   description?: ReactNode;
+  /** Controls in the header beside the close button (`Sheet`'s `actions`). */
+  actions?: ReactNode;
   side: SheetSide;
   snapPoints?: SheetSnapPoint[] | undefined;
   /**
@@ -324,6 +346,7 @@ export function SheetFrame({
   hideTitle,
   closeLabel,
   description,
+  actions,
   side,
   snapPoints,
   snapPoint,
@@ -344,8 +367,8 @@ export function SheetFrame({
   onOpenChangeComplete,
 }: SheetFrameProps): JSX.Element {
   // A non-modal sheet keeps its header row, which its close button sits in, even with the title hidden.
-  const showHeader = !hideTitle || description !== undefined || !modal;
-  const titleNode = <SheetTitle visuallyHidden={hideTitle}>{title}</SheetTitle>;
+  const showHeader = !hideTitle || description !== undefined || actions !== undefined || !modal;
+  const titleNode = <SheetTitle visuallyHidden={hideTitle} style={actions !== undefined ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : undefined}>{title}</SheetTitle>;
 
   return (
     <SheetRoot
@@ -370,9 +393,23 @@ export function SheetFrame({
             {side === "bottom" && <SheetHandle />}
             {showHeader ? (
               // The end padding keeps the title clear of the close button in the corner.
-              <div data-slot="sheet-header" data-ouro-sheet-header="" className="grid min-h-12 shrink-0 gap-1 ps-5 pe-14 pt-3 pb-2">
-                {titleNode}
-                {description !== undefined && <SheetDescription>{description}</SheetDescription>}
+              <div data-slot="sheet-header" data-ouro-sheet-header="" className={`min-h-12 shrink-0 ps-5 pe-14 pt-3 pb-2 ${actions !== undefined ? "flex items-center gap-3" : "grid gap-1"}`}>
+                {actions !== undefined ? (
+                  <>
+                    <div data-slot="sheet-heading" title={title} className="grid min-w-0 flex-1 gap-1">
+                      {titleNode}
+                      {description !== undefined && <SheetDescription>{description}</SheetDescription>}
+                    </div>
+                    <div data-slot="sheet-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-2 *:max-w-full">
+                      {actions}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {titleNode}
+                    {description !== undefined && <SheetDescription>{description}</SheetDescription>}
+                  </>
+                )}
               </div>
             ) : (
               titleNode
@@ -387,8 +424,9 @@ export function SheetFrame({
             <SheetClose
               data-ouro-sheet-close=""
               disabled={closeDisabled}
-              // Level with the title, which a bottom sheet's handle puts 21px lower; at the top corner when there is no title row.
+              // Align with the title's first line, including the bottom sheet's handle.
               className={`${closeClass} ${side === "bottom" && showHeader ? "top-8.25" : "top-3"}`}
+              style={hideTitle ? undefined : { translate: "0 calc(var(--spacing)*3 - var(--ouro-size-8)*0.5)" }}
             >
               <TouchTarget />
               <svg data-slot="sheet-close-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" className="size-ouro-4">

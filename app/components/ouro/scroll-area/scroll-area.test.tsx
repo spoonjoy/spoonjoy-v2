@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
@@ -200,6 +200,28 @@ describe("ScrollArea", () => {
     expect(document.elementFromPoint(box.left + box.width / 2, box.top + 1)).toBe(header);
   });
 
+  it("starts watching its size in the commit, so the observer's first report comes before the first frame is drawn (#4688)", async () => {
+    const Real = globalThis.ResizeObserver;
+    let made = 0;
+    vi.stubGlobal("ResizeObserver", class extends Real {
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        made++;
+      }
+    });
+    let madeByLayoutEffects = -1;
+    function Probe() {
+      // Runs after the ScrollArea's layout effect in the same commit, and before any passive effect.
+      useLayoutEffect(() => {
+        madeByLayoutEffects = made;
+      }, []);
+      return null;
+    }
+    await render(<><ScrollArea className="h-40">{tall}</ScrollArea><Probe /></>);
+    vi.unstubAllGlobals();
+    expect(madeByLayoutEffects).toBe(1);
+  });
+
   it("says how far it is scrolled, from the scroll event", async () => {
     const { viewport } = await render(<ScrollArea className="h-40">{tall}</ScrollArea>);
     const hidden = () => viewport.scrollHeight - viewport.clientHeight;
@@ -279,6 +301,27 @@ describe("ScrollArea", () => {
       viewport.prepend(area.ownerDocument.createElement("button"));
     });
     await expect.poll(() => viewport.tabIndex).toBe(-1);
+  });
+
+  it("reads sizes once for a burst of changes inside, in the next frame, not after each change", async () => {
+    const { viewport, area } = await render(
+      <ScrollArea className="h-40">
+        <button disabled>Go</button>
+        {tall}
+      </ScrollArea>,
+    );
+    await expect.poll(() => viewport.tabIndex).toBe(0);
+    const button = area.querySelector("button")!;
+    const reads = vi.spyOn(viewport, "toggleAttribute");
+    // Each change is heard on its own, before the next frame; the button ends as it began.
+    for (const disabled of [false, true]) {
+      button.disabled = disabled;
+      await Promise.resolve();
+    }
+    expect(reads).not.toHaveBeenCalled();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // One read: its two overflow edges.
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   it("follows a disabled button turning enabled, with no resize", async () => {

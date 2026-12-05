@@ -142,8 +142,12 @@ const floatingMotionClass =
  * @claim "Forced colours draw the ring as a solid border" registry/ouro/components/ouro/popover/popover.test.tsx verify:testExists(registry/ouro/components/ouro/popover/popover.test.tsx::Popover under forced colours > keeps its own edge, whether or not a plain button inside it draws one (#3103))
  */
 const floatingSurfaceClass =
-  "box-border rounded-ouro-lg bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] outline-none " +
-  "ring-1 ring-border/60 shadow-(--shadow-lg) forced-colors:border forced-colors:border-solid";
+  "box-border rounded-ouro-lg bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] outline-none " +
+  "ring-1 ring-border/60 shadow-(--shadow-lg) forced-colors:border forced-colors:border-solid " +
+  "not-supports-[corner-shape:squircle]:relative not-supports-[corner-shape:squircle]:ring-0 " +
+  "not-supports-[corner-shape:squircle]:after:pointer-events-none not-supports-[corner-shape:squircle]:after:absolute not-supports-[corner-shape:squircle]:after:inset-0 " +
+  "not-supports-[corner-shape:squircle]:after:content-[''] not-supports-[corner-shape:squircle]:after:bg-border/60 " +
+  "not-supports-[corner-shape:squircle]:after:[clip-path:squircle-stroke()]";
 
 /**
  * The Fix code for an appearance class on a floating surface: the theme's CSS variables

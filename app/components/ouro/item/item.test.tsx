@@ -250,7 +250,7 @@ describe("Item", () => {
     expect(getComputedStyle(small).paddingTop).toBe("8px");
   });
 
-  it.each(["sm", "md"] as const)("puts the media above the text, full width at 4:3, below %s with mediaAbove", async (breakpoint) => {
+  it.each(["sm", "md"] as const)("puts the media above the text, full content width at 4:3, below %s with mediaAbove", async (breakpoint) => {
     await page.viewport(breakpoint === "sm" ? 390 : 700, 844);
     const { item } = await render(
       <Item href="/recipes/1" media={<img src={pixel} alt="" data-photo="" />} mediaSize="lg" mediaAbove={breakpoint} title="Braised short ribs" description="Four hours" />,
@@ -258,7 +258,8 @@ describe("Item", () => {
     const media = item.querySelector("[data-photo]")!.parentElement!;
     const title = page.getByText("Braised short ribs").element();
     const box = media.getBoundingClientRect();
-    expect(Math.round(box.width)).toBe(Math.round(item.getBoundingClientRect().width));
+    const style = getComputedStyle(item);
+    expect(Math.round(box.width)).toBe(Math.round(item.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
     expect(box.height).toBeCloseTo((box.width * 3) / 4, 0);
     expect(title.getBoundingClientRect().top).toBeGreaterThanOrEqual(box.bottom);
     expect(Math.round(title.getBoundingClientRect().left)).toBe(Math.round(box.left));
@@ -354,6 +355,27 @@ describe("Item", () => {
 });
 
 describe("Item with href", () => {
+  it.each(["ltr", "rtl"] as const)("keeps a plain linked row's text clear of its focus ring in %s", async (direction) => {
+    const { item } = await render(
+      <div dir={direction}>
+        <Item href="#soup" title="Lentil soup" description="Forty minutes" />
+      </div>,
+    );
+    const link = item.querySelector<HTMLAnchorElement>("a")!;
+    await act(async () => link.focus({ focusVisible: true } as FocusOptions));
+    const style = getComputedStyle(item);
+    expect(style.outlineStyle).toBe("solid");
+    const edge = parseFloat(style.outlineWidth);
+    const row = item.getBoundingClientRect();
+    for (const element of [link, item.querySelector<HTMLElement>('[id$="_description"]')!]) {
+      const ink = document.createRange();
+      ink.selectNodeContents(element);
+      const box = ink.getBoundingClientRect();
+      expect(box.left - row.left).toBeGreaterThanOrEqual(edge);
+      expect(row.right - box.right).toBeGreaterThanOrEqual(edge);
+    }
+  });
+
   it("opens its link from a click on its media, though the app positions its text, which the link's layer then covers alone", async () => {
     const { item } = await render(
       <div data-consumer="">
@@ -748,9 +770,9 @@ describe("Item with onSelect", () => {
     expect(row("chosen-link").getAttribute("data-choosable")).toBe("");
     expect(row("linked").hasAttribute("data-choosable")).toBe(false);
     expect(row("static").hasAttribute("data-choosable")).toBe(false);
-    // A link row told whether it is shown keeps its padding in a divided group; a plain link row does not.
+    // Both kinds of link keep their text clear of the inset focus ring in a divided group.
     expect(getComputedStyle(row("chosen-link")).paddingInlineStart).toBe("12px");
-    expect(getComputedStyle(row("linked")).paddingInlineStart).toBe("0px");
+    expect(getComputedStyle(row("linked")).paddingInlineStart).toBe("8px");
     // The press look and the raised controls are a pressable row's, not a static one's.
     expect(getComputedStyle(row("pressed")).cursor).toBe("pointer");
     expect(getComputedStyle(row("static")).cursor).toBe("auto");

@@ -113,7 +113,7 @@ export const Cards: Story = {
 
 function LongScrollerList({ shimmer }: { shimmer: boolean }): JSX.Element {
   return (
-    <div aria-label="Long scroller" role="region" style={{ height: 800, width: "100%", maxWidth: 1000, overflowY: "auto", border: "1px solid var(--border)" }}>
+    <div aria-label="Long scroller" role="region" style={{ height: 800, width: "100%", maxWidth: 1000, overflowY: "auto", padding: 4, border: "1px solid var(--border)" }}>
       <button data-test-harness="" type="button">Top</button>
       {Array.from({ length: 200 }, (_, row) => (
         <div key={row} data-row="" style={{ padding: 8, display: "grid", gap: 6 }}>

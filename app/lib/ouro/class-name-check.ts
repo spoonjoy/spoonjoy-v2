@@ -38,7 +38,7 @@ function splitVariants(token: string): { variants: string[]; base: string } {
   return { variants, base: token.slice(start) };
 }
 
-/** The token without variants or a leading or trailing `!`, for example `text-lg` for `md:!text-lg`. */
+/** The token without variants or a leading or trailing `!`. */
 export function baseOf(token: string): string {
   return splitVariants(token).base.replace(/^!|!$/g, "");
 }

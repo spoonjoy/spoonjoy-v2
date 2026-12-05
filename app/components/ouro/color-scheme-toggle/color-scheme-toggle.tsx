@@ -54,8 +54,6 @@ export interface ColorSchemeToggleProps {
   theme?: { 'Use <ColorSchemeToggle /> inside <ColorSchemeProvider>': never };
 }
 
-const variants = ["menu", "segmented"] as const;
-const order: readonly ColorScheme[] = ["light", "dark", "system"];
 
 /** The sun of a light page and the moon of a dark one, as lucide-react draws them. */
 function SchemeIcon({ dark }: { dark: boolean }): JSX.Element {
@@ -113,7 +111,7 @@ export function ColorSchemeToggle(props: ColorSchemeToggleProps): JSX.Element {
     onChange,
     theme,
   } = props;
-  const variant = (variants as readonly string[]).includes(variantProp) ? (variantProp as (typeof variants)[number]) : "menu";
+  const variant = variantProp === "segmented" ? "segmented" : "menu";
   const { scheme, resolved, setScheme } = useColorScheme();
   useAppearanceClassNameCheck(
     "ColorSchemeToggle",
@@ -133,8 +131,11 @@ export function ColorSchemeToggle(props: ColorSchemeToggleProps): JSX.Element {
         ]
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
-  const words: Record<ColorScheme, string> = { light: labels?.light ?? "Light", dark: labels?.dark ?? "Dark", system: labels?.system ?? "System" };
-  const options = order.map((option) => ({ value: option, label: words[option] }));
+  const options = [
+    { value: "light", label: labels?.light ?? "Light" },
+    { value: "dark", label: labels?.dark ?? "Dark" },
+    { value: "system", label: labels?.system ?? "System" },
+  ];
   // The menu closes on a choice, as a menu of settings does on the Mac; the page has already switched behind it.
   const [open, setOpen] = useState(false);
   const choose = (next: string) => {

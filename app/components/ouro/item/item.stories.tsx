@@ -198,7 +198,7 @@ function ListBesideDetail() {
   const open = inbox.find((recipe) => recipe.id === openId)!;
   return (
     <Page>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 16rem) minmax(0, 1fr)", gap: 24, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))", gap: 24, alignItems: "start" }}>
         <ItemGroup label="Recipes" variant="plain">
           {inbox.map((recipe) => (
             <Item key={recipe.id} title={recipe.title} description={recipe.description} size="sm" selected={recipe.id === openId} onSelect={() => setOpenId(recipe.id)} />

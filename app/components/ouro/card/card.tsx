@@ -158,7 +158,7 @@ const levels = [2, 3, 4, 5, 6] as const;
 const variants = {
   // Where corner-shape is missing, the surface slot paints the background and border instead (see ouro-base.css).
   outline:
-    "rounded-ouro-xl border border-border bg-(--ouro-bg) border-(--ouro-bd) [--ouro-bg:var(--card)] [--ouro-scroller-surface:var(--card)] [--ouro-bd:var(--border)] text-card-foreground shadow-(--shadow-xs)",
+    "rounded-ouro-xl border border-border bg-(--ouro-bg) border-(--ouro-bd) [--ouro-bg:var(--card)] [--ouro-scroller-surface:var(--card)] [--ouro-message-list-bubble-default:var(--muted)] [--ouro-bd:var(--border)] text-card-foreground shadow-(--shadow-xs)",
   plain: "bg-transparent text-foreground",
 } as const;
 
@@ -167,18 +167,15 @@ const rootSizes = {
   outline: { md: "gap-6 py-6", sm: "gap-4 py-4" },
   plain: { md: "gap-4 py-0", sm: "gap-3 py-0" },
 } as const;
-const inset = { outline: { md: "px-6", sm: "px-4" }, plain: { md: "px-0", sm: "px-0" } } as const;
+const inset = { md: "px-6", sm: "px-4" } as const;
 const mediaPull = { outline: { md: "-mt-6", sm: "-mt-4" }, plain: { md: "rounded-ouro-xl", sm: "rounded-ouro-lg" } } as const;
 
 // The backdrop covers the card's border box and clips itself to the card's corner (squircleCorners() draws it where the engine lacks corner-shape).
 // An outlined card's backdrop takes the card's own corner; a plain card has none, so its backdrop rounds itself as plain
 // media does. What is the backdrop's alone is inline style, not a class, so an app whose cards have no backdrop compiles
 // none of it (#2643).
-const backdropCorner = { outline: { md: "rounded-[inherit]", sm: "rounded-[inherit]" }, plain: { md: "rounded-ouro-xl", sm: "rounded-ouro-lg" } } as const;
+const backdropCorner = mediaPull.plain;
 const backdropClass = "pointer-events-none absolute -z-1 overflow-clip";
-// An outlined card's picture reaches under its 1px border, to the border box's edge.
-const backdropStyle: CSSProperties = { inset: "-1px" };
-const plainBackdropStyle: CSSProperties = { inset: 0 };
 /** The picture fills the backdrop, cropped to it. */
 const backdropPictureStyle: CSSProperties = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" };
 // A linked card's hover and press tint, which its stretched link draws as a plain rectangle, lies on the backdrop
@@ -193,6 +190,10 @@ const backdropTint = { none: "transparent", hovered: "color-mix(in oklab, var(--
 const linkRoot =
   "press cursor-pointer outline-ring -outline-offset-2 has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-solid " +
   "motion-safe:has-[[data-card-link]:active]:scale-(--ouro-press-scale)";
+// The rising glass paints over the root's outline; repeat the outline above the glass.
+const riseFocusRing =
+  "after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-[inherit] after:[corner-shape:inherit] " +
+  "after:[outline:inherit] after:[outline-offset:inherit]";
 
 // zoomMedia and revealDescription follow the card's hover with a mouse and keyboard focus anywhere in it.
 // Only pictures grow: a control over the media keeps its place above the card's link.
@@ -366,9 +367,9 @@ export function Card(props: CardProps): JSX.Element {
         ]
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
-  const pad = inset[variant][size];
+  const pad = variant === "outline" ? inset[size] : "px-0";
   // A rising title lies on a surface of its own over the media, so it keeps an outlined card's inset whatever the variant.
-  const titlePad = rise ? inset.outline[size] : pad;
+  const titlePad = rise ? inset[size] : pad;
   const heading = title ? (
     <Heading data-slot="card-title" level={level} size={titleSize ?? (size === "sm" ? "sm" : "md")}>
       {linked ? (
@@ -392,24 +393,22 @@ export function Card(props: CardProps): JSX.Element {
       )}
     </Heading>
   ) : null;
+  const descriptionText = description && (
+    <Text data-slot="card-description" as="div" size="sm" tone="muted" className={rise ? "min-h-0 overflow-hidden" : undefined}>
+      {description}
+    </Text>
+  );
   // The title, description and action; for a rising description, laid over the media's bottom.
   const titleBlock = (place?: string) =>
     (heading || description || action) && (
       <div data-slot="card-header" className={cn("flex items-start gap-4", stackBelow && headerStacked[stackBelow], titlePad, place)}>
         <div data-slot="card-text" className="flex min-w-0 flex-1 flex-col gap-1">
           {heading}
-          {description &&
-            (reveal ? (
-              <div data-slot="card-reveal" id={descriptionId} data-card-reveal={rise ? "rise" : ""} className={rise ? riseClass : revealClass}>
-                <Text data-slot="card-description" as="div" size="sm" tone="muted" className={rise ? "min-h-0 overflow-hidden" : undefined}>
-                  {description}
-                </Text>
-              </div>
-            ) : (
-              <Text data-slot="card-description" as="div" size="sm" tone="muted">
-                {description}
-              </Text>
-            ))}
+          {reveal ? (
+            <div data-slot="card-reveal" id={descriptionId} data-card-reveal={rise ? "rise" : ""} className={rise ? riseClass : revealClass}>
+              {descriptionText}
+            </div>
+          ) : descriptionText}
         </div>
         {action && <div data-slot="card-action" className="flex shrink-0 items-center gap-2">{action}</div>}
       </div>
@@ -435,10 +434,11 @@ export function Card(props: CardProps): JSX.Element {
       className: cn(
         // A card with a backdrop doesn't clip: the backdrop clips itself, so its text and controls repaint without a clip.
         "relative isolate flex min-w-0 list-none flex-col",
-        backdrop ? "overflow-visible" : "overflow-hidden",
+        backdrop || variant === "plain" ? "overflow-visible" : "overflow-hidden",
         variants[variant],
         rootSizes[variant][size],
         linked && linkRoot,
+        rise && riseFocusRing,
         (zoom || reveal) && "group/card",
         linked && raiseControlsClass,
         className,
@@ -449,8 +449,8 @@ export function Card(props: CardProps): JSX.Element {
         data-slot="card-backdrop"
         data-card-backdrop=""
         data-ouro-avatar-surface=""
-        className={cn(backdropClass, backdropCorner[variant][size])}
-        style={variant === "plain" ? plainBackdropStyle : backdropStyle}
+        className={cn(backdropClass, variant === "outline" ? "rounded-[inherit]" : backdropCorner[size])}
+        style={{ inset: variant === "plain" ? 0 : "-1px" }}
       >
         {isValidElement<{ style?: CSSProperties }>(backdrop) ? cloneElement(backdrop, { style: { ...backdropPictureStyle, ...backdrop.props.style } }) : backdrop}
         {linked && (
@@ -468,7 +468,12 @@ export function Card(props: CardProps): JSX.Element {
     rise && (
       <div data-slot="card-rise" className={cn("grid overflow-hidden", mediaPull[variant][size])}>
         <div data-slot="card-rise-media" className={cn("relative overflow-hidden [grid-area:1/1]", zoom && zoomMediaClass)}>{media}</div>
-        <div data-slot="card-rise-band" className={riseBandClass}>
+        <div
+          data-slot="card-rise-band"
+          data-ouro-allow="overlap"
+          data-ouro-allow-why="the title and description rise onto their own glass band over the media; the band's grid row always matches their height"
+          className={riseBandClass}
+        >
           <div aria-hidden="true" data-slot="card-rise-glass" data-card-glass="" className={riseGlassClass} />
           {titleBlock("z-2 py-3 [grid-area:1/1]")}
         </div>

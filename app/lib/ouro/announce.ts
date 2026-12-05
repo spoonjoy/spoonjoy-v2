@@ -94,3 +94,31 @@ export function announce(
     timer = undefined;
   };
 }
+
+/**
+ * Speaks a message in its own polite region without replacing shared announcements.
+ * The cleanup cancels its pending message and removes that region.
+ *
+ * Internal: Ouro UI components use it; apps don't need to.
+ *
+ * @example
+ * useEffect(() => announceIndependent("Setting changed"), []);
+ * @claim "without replacing shared announcements" registry/ouro/lib/ouro/announce.test.ts verify:testExists(registry/ouro/lib/ouro/announce.test.ts::announce > keeps an independent message when a later shared announcement replaces another)
+ */
+export function announceIndependent(
+  message: string,
+  { onWrite }: { onWrite?: () => void } = {},
+): (() => void) | undefined {
+  /* istanbul ignore if @preserve -- server only */
+  if (typeof document === "undefined") return;
+  const target = getRegion().cloneNode(false) as HTMLElement;
+  document.body.append(target);
+  const pending = setTimeout(() => {
+    target.textContent = message;
+    onWrite?.();
+  }, DELAY_MS);
+  return () => {
+    clearTimeout(pending);
+    target.remove();
+  };
+}

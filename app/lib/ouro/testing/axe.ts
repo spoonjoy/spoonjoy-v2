@@ -74,6 +74,8 @@ function describeFindings(findings: GateFinding[]): string {
   return [...byRule].map(([head, nodes]) => `${head}\n${nodes.map((node) => `  ${node.target}: ${node.summary}`).join("\n")}`).join("\n");
 }
 
+let auditIdle: Promise<void> = Promise.resolve();
+
 /**
  * An accessibility scan that fails closed: once the page has painted and running transitions finish, runs axe over
  * `context` with every rule, and returns every violation whatever its impact, and every check
@@ -93,8 +95,9 @@ function describeFindings(findings: GateFinding[]): string {
  *
  * Anything else axe could not decide fails with axe's own message. A node that leaves the page
  * while it is measured means the page changed under the scan, so it scans the page again, and on
- * the third scan such a node fails. It throws on an axe-core older than the kit's minimum
- * (axe-version.ts), naming the version it found.
+ * the third scan such a node fails. Concurrent audits wait for the preceding audit, including its
+ * measurements, to finish. It throws on an axe-core older than the kit's minimum (axe-version.ts),
+ * naming the version it found.
  *
  * It leaves the page as it found it: focus where it was, with a focus ring only if it had one, the
  * selection, and every scroll position, in an open shadow root too. It throws, naming the change,
@@ -119,6 +122,7 @@ function describeFindings(findings: GateFinding[]): string {
  * @claim "It throws on an axe-core older than the kit's minimum" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > refuses an axe-core older than the kit's minimum, naming the version it needs and the version it found)
  * @claim "A node that leaves the page" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > scans the page again when a node it found leaves the page while it is measured, as a Searching… line does)
  * @claim "A node that leaves the page" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > fails a node that leaves the page each time it is measured, three scans running)
+ * @claim "Concurrent audits wait for the preceding audit" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > holds the next audit until a preceding screenshot has finished)
  * @claim "a field with two labels, only when" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > passes a field with two labels when aria-labelledby names it, and fails it when nothing settles which label names it)
  * @claim "It leaves the page as it found it: focus" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > leaves focus where its Tab walk found it: nothing focused stays so, and a focus ring shows after only if it showed before)
  * @claim "It leaves the page as it found it: focus" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > puts back a field's caret and selected text, which Tab into a field selects whole, and the page's selection)
@@ -131,18 +135,26 @@ async function audit(context: axe.ElementContext): Promise<GateFinding[]> {
   // The registry names axe-core without a version, so an app keeps the one it has; an older one
   // decides some checks differently (link-in-text-block among them), so it must not pass quietly.
   requireAxe(axe.version, "audit");
-  return keepingScroll(async () => {
-    // A node that leaves the page while it is measured (a "Searching…" line once results come) means
-    // the page changed under the scan: scan the page as it is now, and fail once it never holds still.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await auditOnce(context, attempt === 3);
-      } catch (error) {
-        if (!(error instanceof PageChanged)) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+  const before = auditIdle;
+  let release!: () => void;
+  auditIdle = new Promise<void>((resolve) => { release = resolve; });
+  await before;
+  try {
+    return await keepingScroll(async () => {
+      // A node that leaves the page while it is measured (a "Searching…" line once results come) means
+      // the page changed under the scan: scan the page as it is now, and fail once it never holds still.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await auditOnce(context, attempt === 3);
+        } catch (error) {
+          if (!(error instanceof PageChanged)) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+        }
       }
-    }
-  });
+    });
+  } finally {
+    release();
+  }
 }
 
 // Every element in `root` and in the open shadow roots within it. A closed shadow root cannot be
@@ -503,11 +515,16 @@ async function tabReaches(targets: HTMLElement[]): Promise<HTMLElement[]> {
   };
   document.addEventListener("focusin", watch);
   try {
+    const visited = new Set<Element | null>();
     for (let press = 0; press < stops + 2; press++) {
       await pressTab();
       // A person's next press comes frames later, and a focus trap may send focus back on the next
       // frame (Base UI's does in WebKit): pressing sooner would tab past the trap and out of the page.
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // Focus that lands where it has landed before has been all the way around: the presses
+      // that follow would go the same way, so the walk ends there instead of pressing on to the count.
+      if (visited.has(document.activeElement)) break;
+      visited.add(document.activeElement);
     }
   } finally {
     document.removeEventListener("focusin", watch);
@@ -712,11 +729,19 @@ async function painted(): Promise<void> {
 }
 
 // Waits for the page's running CSS transitions, such as the colors easing after a switch to dark,
-// so text is measured as it rests. Gives up after 3 seconds.
+// and for a settle with no Animation object, such as the outline a scroll just above moved (X-ray's
+// own plain style write, marked data-ouro-settling while it is pending), so text is measured as it
+// rests. Gives up after 3 seconds total.
 async function settleTransitions(): Promise<void> {
+  const deadline = performance.now() + 3000;
   const running = document.getAnimations().filter((animation) => animation instanceof CSSTransition && animation.playState === "running");
   const finished = Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
-  await Promise.race([finished, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  await Promise.race([finished, new Promise((resolve) => setTimeout(resolve, Math.max(0, deadline - performance.now())))]);
+  // A settle with no Animation object marks itself with data-ouro-settling only once its own listener
+  // (a 'scroll' handler, say) reacts: give it the frame that takes before checking, so an element that
+  // has not yet reacted is not read as settled already (ourostack/ouro-ui#3361).
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  while (document.querySelector("[data-ouro-settling]") && performance.now() < deadline) await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
 // Whether an element shows, with an area, and its box stays where it is over a frame. As Playwright
@@ -978,20 +1003,27 @@ function regionOf(element: Element, root: Element): DOMRect {
 // Whether a box covers at least a pixel of a region, in both directions.
 const overlaps = (box: DOMRect, region: DOMRect) => Math.min(box.right, region.right) - Math.max(box.left, region.left) >= 1 && Math.min(box.bottom, region.bottom) - Math.max(box.top, region.top) >= 1;
 
+// Start a screenful at the line just scrolled into view, not at earlier lines behind a sticky header.
+function fromLine(region: DOMRect, line: DOMRect): DOMRect {
+  const top = Math.max(region.top, line.top);
+  return new DOMRect(region.left, top, region.width, Math.max(0, region.bottom - top));
+}
+
 // Measures the parts of each passing item's text that the first picture did not show whole, one
 // line at a time: the line is scrolled to the centre of the screen and the screen is shot again,
 // measuring every item still passing, so a line is measured against the pixels behind it. A part
 // that fails replaces the verdict with the line it is centred on. A line no scroll brings whole into
 // its region gives up its item's other lines too, as text no scroll reaches stays out. A held page's
 // scrolls do not stick (#1965), so there the first picture is the whole measurement.
-async function measureParts(root: Element, items: Measured[], verdicts: Map<Measured, Verdict>, last: boolean): Promise<void> {
+async function measureParts(root: Element, items: Measured[], verdicts: Map<Measured, Verdict>, last: boolean, anchored?: Element, firstRegion?: DOMRect): Promise<void> {
   if (viewportHeld()) return;
   const tried = new Map<Measured, Set<number>>(items.map((item) => [item, new Set<number>()]));
+  let anchoredRegion = firstRegion;
   for (;;) {
     let next: { item: Measured; index: number } | undefined;
     for (const item of items) {
       if (!verdicts.get(item)!.pass) continue;
-      const region = regionOf(item.element, root);
+      const region = item.element === anchored && anchoredRegion ? anchoredRegion : regionOf(item.element, root);
       const seen = tried.get(item)!;
       // A line the last picture showed whole is measured, so a later scroll that takes it off the screen
       // does not bring it back: a screenful of lines costs one picture, not one each.
@@ -1014,6 +1046,12 @@ async function measureParts(root: Element, items: Measured[], verdicts: Map<Meas
     // An item is measured only where its text shows: a line a box clips is not on the screen to a
     // reader, whatever the page behind it shows.
     const regions = new Map<Element, DOMRect>(items.map((other) => [other.element, regionOf(other.element, root)]));
+    if (item.element === anchored) {
+      const region = regions.get(anchored)!;
+      const line = textBoxes(anchored)[index];
+      if (line && overlaps(line, region)) regions.set(anchored, fromLine(region, line));
+      anchoredRegion = regions.get(anchored);
+    }
     const group = items.filter((other) => verdicts.get(other)!.pass && textBoxes(other.element).some((box) => overlaps(box, regions.get(other.element)!)));
     const results = await shoot(root, group, last, regions);
     group.forEach((other, i) => {
@@ -1037,7 +1075,11 @@ async function measureTexts(root: Element, items: Measured[], last: boolean): Pr
   let pending = [...items];
   while (pending.length > 0) {
     const first = pending[0]!;
-    if (first.element.isConnected && !inView(first.element, root)) {
+    let anchored: Element | undefined;
+    if (pending.length === 1 && root === first.element && !first.placeholder && !viewportHeld() && root.getBoundingClientRect().height > window.innerHeight && textBoxes(root).length > 0) {
+      scrollLineToCentre(root, () => textBoxes(root)[0]!);
+      anchored = root;
+    } else if (first.element.isConnected && !inView(first.element, root)) {
       first.element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       // In a box inside the root that scrolls, the text goes to its top, so the text after it in a
       // long list shows too and shares the picture (ourostack/ouro-ui#1520).
@@ -1056,10 +1098,13 @@ async function measureTexts(root: Element, items: Measured[], last: boolean): Pr
       continue;
     }
     const batch = [first, ...pending.slice(1).filter(({ element }) => element.isConnected && inView(element, root))];
-    const results = await shoot(root, batch, last);
+    const region = anchored ? regionOf(anchored, root) : undefined;
+    const line = anchored ? textBoxes(anchored)[0] : undefined;
+    const firstRegion = region && line && overlaps(line, region) ? fromLine(region, line) : undefined;
+    const results = await shoot(root, batch, last, firstRegion ? new Map([[first.element, firstRegion]]) : undefined);
     for (const [index, item] of batch.entries()) verdicts.set(item, results[index]!);
     // A placeholder is one line, which the first picture measures whole.
-    await measureParts(root, batch.filter((item) => !item.placeholder), verdicts, last);
+    await measureParts(root, batch.filter((item) => !item.placeholder), verdicts, last, firstRegion ? anchored : undefined, firstRegion);
     pending = pending.filter((item) => !batch.includes(item));
   }
   return items.map((item) => verdicts.get(item)!);

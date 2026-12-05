@@ -1,8 +1,9 @@
 import type {} from "@vitest/browser-playwright";
-import type { CDPSession, Frame, Page } from "playwright";
+import type { BrowserContext, CDPSession, Frame, Page } from "playwright";
 import type { BrowserCommand } from "vitest/node";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { hrtime } from "node:process";
+import { mkdir, writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export interface EmulateMediaOptions {
@@ -22,6 +23,45 @@ const DEFAULT_MEDIA: MediaState = { reducedMotion: "no-preference", colorScheme:
 const emulatedMedia = new WeakMap<object, MediaState>();
 
 const currentMedia = (page: object): MediaState => emulatedMedia.get(page) ?? DEFAULT_MEDIA;
+
+/** The top-level page's real viewport size, in CSS pixels. */
+export interface ViewportSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * A fallback for a headed run whose context has an unfixed viewport (Playwright's
+ * `page.viewportSize()` reads `null` there, since the page adopts the real window). CI runs
+ * headless, where a context has one, so this path is a headed-only edge case.
+ */
+const NO_FIXED_VIEWPORT_FALLBACK: ViewportSize = { width: 1280, height: 720 };
+
+/** The value this kit last set for a page's real viewport; a page not yet resized has its project's configured default. */
+const resizedViewport = new WeakMap<object, ViewportSize>();
+
+/**
+ * A project (`ouro-chromium`, `ouro-webkit`) that leaves `browser.viewport` unset defers to
+ * Playwright's own context default. Rather than guess that value, this reads the page's real size
+ * the first time a file in its worker asks for it, before this kit has resized it, and keeps that
+ * reading as the default for a later file sharing the same page.
+ *
+ * @claim "Rather than guess that value, this reads the page's real size the first time a file in its worker asks for it" registry/ouro/lib/ouro/testing/commands.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::projectDefaultViewport reads the page's own unconfigured viewport instead of a hardcoded guess)
+ */
+const originalViewport = new WeakMap<object, ViewportSize>();
+
+function projectDefaultViewport(ctx: Parameters<BrowserCommand<[]>>[0]): ViewportSize {
+  const configured = ctx.project.config.browser?.viewport;
+  if (configured) return configured;
+  let original = originalViewport.get(ctx.page);
+  if (!original) {
+    original = ctx.page.viewportSize() ?? NO_FIXED_VIEWPORT_FALLBACK;
+    originalViewport.set(ctx.page, original);
+  }
+  return original;
+}
+
+const currentViewport = (ctx: Parameters<BrowserCommand<[]>>[0]): ViewportSize => resizedViewport.get(ctx.page) ?? projectDefaultViewport(ctx);
 
 export interface DragOptions {
   /** Viewport coordinates of the pointer-down point. */
@@ -79,6 +119,117 @@ export const restoreMedia: BrowserCommand<[MediaState]> = async (ctx, state) => 
 /** Puts the browser's defaults back, for the start of a test file. */
 export const resetMedia: BrowserCommand<[]> = async (ctx) => {
   await restoreMedia(ctx, DEFAULT_MEDIA);
+};
+
+/**
+ * Sets the top-level page's real viewport size (Playwright's `setViewportSize`), independent of
+ * `vitest/browser`'s own `page.viewport()` client channel. A direct set like this (a custom
+ * command, a CDP call, anything that does not go through that channel) leaves no trace for
+ * `vitest/browser`'s own per-file reset to see, so it carries over into the next file in the
+ * same browser session unless this kit's own `resetViewport` puts it back.
+ *
+ * @claim "A direct set like this (a custom command, a CDP call, anything that does not go through that channel) leaves no trace for `vitest/browser`'s own per-file reset to see, so it carries over into the next file in the same browser session unless this kit's own `resetViewport` puts it back." scripts/reset-order.test.mjs verify:testExists(scripts/reset-order.test.mjs::the kit resets the real viewport and media between files sharing a worker, not just between tests)
+ */
+export const setViewport: BrowserCommand<[ViewportSize]> = async (ctx, size) => {
+  await ctx.page.setViewportSize(size);
+  resizedViewport.set(ctx.page, size);
+};
+
+/**
+ * The page's real viewport size, read directly from Playwright. A test or setup reads it before
+ * a change, to put it back with `restoreViewport`.
+ */
+export const viewportState: BrowserCommand<[]> = async (ctx) => ({ ...currentViewport(ctx) });
+
+/** Puts back a viewport size `viewportState` read, only if the page's real size has since changed. */
+export const restoreViewport: BrowserCommand<[ViewportSize]> = async (ctx, size) => {
+  const current = currentViewport(ctx);
+  if (current.width !== size.width || current.height !== size.height) await setViewport(ctx, size);
+};
+
+/** Puts the project's configured viewport size back, for the start of a test file. */
+export const resetViewport: BrowserCommand<[]> = async (ctx) => {
+  await restoreViewport(ctx, projectDefaultViewport(ctx));
+};
+
+/** What `mediaState` and `viewportState` read together, in one round trip. */
+export interface EnvironmentState {
+  media: MediaState;
+  viewport: ViewportSize;
+}
+
+/**
+ * `mediaState` and `viewportState` together, in one round trip, for `beforeEach` to read before a
+ * change this kit's cross-file reset (ourostack/ouro-ui#3300, #3319) added. Put both back with
+ * `restoreEnvironment`.
+ */
+export const snapshotEnvironment: BrowserCommand<[]> = async (ctx) => {
+  await startTrace(ctx);
+  return { media: currentMedia(ctx.page), viewport: currentViewport(ctx) };
+};
+
+/** Which test a trace chunk belongs to, and whether to keep it. */
+export interface TraceEnd {
+  id: string;
+  title: string;
+  file: string;
+  keep: boolean;
+}
+
+const traced = new WeakSet<object>();
+
+/**
+ * Starts a Playwright trace chunk for the test that is about to run. The kit traces by itself
+ * and names the file by the test's short id (see `endTrace`), because Vitest's own `trace` option
+ * names the file after the title, and a long title then fails with ENAMETOOLONG. The trace keeps
+ * DOM snapshots and leaves out screencast frames, which slow WebKit tests down a great deal.
+ */
+async function startTrace(ctx: Parameters<BrowserCommand<[]>>[0]): Promise<void> {
+  const tracing = (ctx as unknown as { context?: BrowserContext }).context?.tracing;
+  if (!tracing) return;
+  if (!traced.has(ctx.context)) {
+    traced.add(ctx.context);
+    await tracing.start({ screenshots: false, snapshots: true });
+  }
+  await tracing.startChunk();
+}
+
+/**
+ * Ends the test's trace chunk: kept as `.vitest/traces/<project>-<id>.zip` for a failed test, with
+ * `<project>-<id>.json` beside it naming the test in full, and dropped for a passed one.
+ */
+async function endTrace(ctx: Parameters<BrowserCommand<[]>>[0], end: TraceEnd): Promise<void> {
+  const tracing = (ctx as unknown as { context?: BrowserContext }).context?.tracing;
+  if (!tracing || !traced.has(ctx.context)) return;
+  if (!end.keep) return tracing.stopChunk();
+  const name = `${ctx.project.name.replace(/[^\w-]+/g, "-")}-${end.id.replace(/[^\w-]+/g, "")}`;
+  await mkdir(".vitest/traces", { recursive: true });
+  await tracing.stopChunk({ path: `.vitest/traces/${name}.zip` });
+  await writeFile(`.vitest/traces/${name}.json`, JSON.stringify({ project: ctx.project.name, file: end.file, title: end.title }, null, 1));
+}
+
+/**
+ * `restoreMedia` and `restoreViewport` together, in one round trip; only the feature that actually
+ * changed is touched. Passed the test's `TraceEnd`, it also ends the test's trace chunk first.
+ */
+export const restoreEnvironment: BrowserCommand<[EnvironmentState, TraceEnd?]> = async (ctx, state, end) => {
+  if (end) await endTrace(ctx, end);
+  await Promise.all([restoreMedia(ctx, state.media), restoreViewport(ctx, state.viewport)]);
+};
+
+/**
+ * Writes a failed test's performance timeline to `.vitest/timelines/`, which CI uploads with the
+ * trace and the screenshot. Vitest refuses an annotation once a test has failed, so the file is
+ * written here instead.
+ */
+export const saveTimeline: BrowserCommand<[name: string, json: string]> = async (_ctx, name, json) => {
+  await mkdir(".vitest/timelines", { recursive: true });
+  await writeFile(`.vitest/timelines/${name.replace(/[^\w.-]+/g, "-").slice(0, 150)}.json`, json);
+};
+
+/** `resetMedia` and `resetViewport` together, in one round trip, for the start of a test file. */
+export const resetEnvironment: BrowserCommand<[]> = async (ctx) => {
+  await restoreEnvironment(ctx, { media: DEFAULT_MEDIA, viewport: projectDefaultViewport(ctx) });
 };
 
 async function applyMedia(ctx: Parameters<BrowserCommand<[]>>[0], options: EmulateMediaOptions): Promise<void> {
@@ -1303,9 +1454,10 @@ export const pointerPress: BrowserCommand<[PointerPressOptions]> = async (ctx, {
  * The browser re-checks hover after layout (WebKit late), and a button under the pointer then
  * fades to its hover colour. The point is outside the viewport, which the test frame fills, so the
  * move leaves the page's own pointer listeners quiet: a point inside it would count as the person's input.
- * The mouse projects call this before each test (testing/pointer-setup.ts).
+ * The mouse projects call this before each test (testing/pointer-setup.ts), and so does `ouro-touch` (testing/touch-setup.ts).
  * @claim "Moves the real mouse off the test frame, so a test starts with no hover from an earlier one." registry/ouro/components/ouro/button/button.test.tsx verify:testExists(registry/ouro/components/ouro/button/button.test.tsx::the pointer between tests > renders a button under the old pointer without hovering it, under a theme with a hover colour)
  * @claim "The mouse projects call this before each test" registry/ouro/lib/ouro/testing/pointer-setup.ts verify:fileLine(registry/ouro/lib/ouro/testing/pointer-setup.ts, /commands\.parkPointer/)
+ * @claim "and so does `ouro-touch`" registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts::the next test renders under the old pointer without hovering it)
  * @claim "leaves the page's own pointer listeners quiet" registry/ouro/lib/ouro/use-mounted-open.test.tsx verify:testExists(registry/ouro/lib/ouro/use-mounted-open.test.tsx::useMountedOpen > does not count an overlay open before anything was pressed)
  */
 export const parkPointer: BrowserCommand<[]> = async (ctx) => {
@@ -1588,12 +1740,26 @@ export const touchStep: BrowserCommand<[TouchStepOptions]> = async (ctx, step) =
   }
 };
 
+/** Slows the page's CPU by a factor, and a factor of one puts it back (Chromium only; another browser ignores it). */
+export const throttleCpu: BrowserCommand<[number]> = async (ctx, rate) => {
+  const session = await chromiumSession(ctx);
+  await session?.send("Emulation.setCPUThrottlingRate", { rate });
+};
+
 export const commands = {
+  saveTimeline,
   compositedLayers,
   emulateMedia,
   mediaState,
   restoreMedia,
   resetMedia,
+  setViewport,
+  viewportState,
+  restoreViewport,
+  resetViewport,
+  snapshotEnvironment,
+  restoreEnvironment,
+  resetEnvironment,
   doubleTap,
   drag,
   flick,
@@ -1604,6 +1770,7 @@ export const commands = {
   restoreTouch,
   setPageZoom,
   tap,
+  throttleCpu,
   touchDrag,
   touchStep,
 };
@@ -1614,6 +1781,14 @@ declare module "vitest/browser" {
     mediaState: () => Promise<MediaState>;
     restoreMedia: (state: MediaState) => Promise<void>;
     resetMedia: () => Promise<void>;
+    setViewport: (size: ViewportSize) => Promise<void>;
+    viewportState: () => Promise<ViewportSize>;
+    restoreViewport: (size: ViewportSize) => Promise<void>;
+    resetViewport: () => Promise<void>;
+    snapshotEnvironment: () => Promise<EnvironmentState>;
+    saveTimeline: (name: string, json: string) => Promise<void>;
+    restoreEnvironment: (state: EnvironmentState, end?: TraceEnd) => Promise<void>;
+    resetEnvironment: () => Promise<void>;
     parkPointer: () => Promise<void>;
     drag: (options: DragOptions) => Promise<void>;
     flick: (options: FlickOptions) => Promise<void>;
@@ -1626,6 +1801,7 @@ declare module "vitest/browser" {
     resetPageZoom: () => Promise<void>;
     restoreTouch: () => Promise<void>;
     setPageZoom: (scale: number) => Promise<void>;
+    throttleCpu: (rate: number) => Promise<void>;
     compositedLayers: () => Promise<CompositedLayer[]>;
   }
 }

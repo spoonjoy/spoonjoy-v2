@@ -233,7 +233,8 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
     const active = document.activeElement;
     if (fading || !active || viewport.contains(active) || !movable() || !measure()) return;
     const box = active === document.body ? undefined : active.getBoundingClientRect();
-    if (box && !pointing && active.matches(":focus-visible") && covers(box, zone(place))) choose(box);
+    // While the browser may still scroll the control into view, a covered control waits: the move would come before the scroll.
+    if (box && !pointing && !focusScroll && active.matches(":focus-visible") && covers(box, zone(place))) choose(box);
     relax(box);
   }
 
@@ -247,7 +248,8 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
   };
   // WebKit sometimes scrolls the control into view a frame after that check (#1818), so a scroll that starts within
   // FOCUS_SCROLL_FRAMES of a focus change, before a key press or the wheel, is the browser's: once it has stopped for a
-  // frame, focus is looked at again. Any other scroll is the person's (a screen reader's, the scrollbar's), and leaves the
+  // frame, focus is looked at again. Until that turn ends, a covered control does not move the stack, because the scroll
+  // may still bring it clear; with no scroll, the turn's last frame looks again, and a key press or the wheel ends it early. Any other scroll is the person's (a screen reader's, the scrollbar's), and leaves the
   // stack where it is, as before.
   let focusScroll = false;
   // Stryker disable next-line BooleanLiteral: a wait for the scroll to stop starts only from a scroll, which sets scrolled first.
@@ -259,7 +261,10 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
     focusFrame = requestAnimationFrame(() => {
       if (scrollFrame !== 0) return;
       if (left > 1) awaitScroll(left - 1);
-      else focusScroll = false;
+      else if (focusScroll) {
+        focusScroll = false;
+        decide();
+      }
     });
   };
   const afterScroll = () => {
@@ -293,13 +298,17 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
   const onPointerDown = () => {
     pointing = true;
   };
+  // A key press or the wheel ends the browser's turn: focus is looked at before the person's scroll, as the turn's end would.
+  const endTurn = () => {
+    if (!focusScroll) return;
+    focusScroll = false;
+    decide();
+  };
   const onKeyDown = () => {
     pointing = false;
-    focusScroll = false;
+    endTurn();
   };
-  const onWheel = () => {
-    focusScroll = false;
-  };
+  const onWheel = endTurn;
   document.addEventListener("focusin", onFocusIn);
   // Scroll events do not bubble, so a scroll container's reaches the document only while capturing.
   document.addEventListener("scroll", onScroll, true);
