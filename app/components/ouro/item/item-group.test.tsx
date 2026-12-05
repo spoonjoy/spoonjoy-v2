@@ -78,6 +78,52 @@ describe("ItemGroup", () => {
     expect(getComputedStyle(group.querySelector('[data-ouro="item"]')!).paddingInlineStart).toBe("0px");
   });
 
+  it.each(["divided", "plain"] as const)("removes each row's own frame in a %s group", async (variant) => {
+    const { group } = await render(
+      <ItemGroup label="Recipes" variant={variant}>
+        <Item title="Soup" variant="outline" />
+      </ItemGroup>,
+    );
+    const row = group.querySelector<HTMLElement>('[data-ouro="item"]')!;
+    expect(getComputedStyle(row).borderTopWidth).toBe("0px");
+    expect(getComputedStyle(row).borderTopLeftRadius).toBe("0px");
+    expect(getComputedStyle(row).paddingInlineStart).toBe("0px");
+  });
+
+  it.each(["divided", "plain"] as const)("keeps the right padding for framed, linked and chosen rows in a %s group", async (variant) => {
+    const { group } = await render(
+      <ItemGroup label="Recipes" variant={variant}>
+        <Item title="Static" variant="outline" />
+        <Item title="Linked" variant="outline" href="#linked" />
+        <Item title="Chosen" onSelect={() => {}} />
+      </ItemGroup>,
+    );
+    const rows = [...group.querySelectorAll<HTMLElement>('[data-ouro="item"]')];
+    expect(rows.map((row) => getComputedStyle(row).paddingInlineStart)).toEqual(["0px", "8px", "12px"]);
+    expect(rows.map((row) => getComputedStyle(row).borderTopWidth)).toEqual(["0px", "0px", "0px"]);
+  });
+
+  it.each(["divided", "plain", "outline"] as const)("keeps a linked row's text clear of its focus ring in a %s group", async (variant) => {
+    const { group } = await render(
+      <ItemGroup label="Recipes" variant={variant}>
+        <div><Item href="#soup" title="Lentil soup" description="Forty minutes" /></div>
+      </ItemGroup>,
+    );
+    const row = group.querySelector<HTMLElement>('[data-ouro="item"]')!;
+    const link = row.querySelector<HTMLAnchorElement>("a")!;
+    await act(async () => link.focus({ focusVisible: true } as FocusOptions));
+    const edge = parseFloat(getComputedStyle(row).outlineWidth);
+    expect(edge).toBeGreaterThan(0);
+    const bounds = row.getBoundingClientRect();
+    for (const element of [link, row.querySelector<HTMLElement>('[id$="_description"]')!]) {
+      const ink = document.createRange();
+      ink.selectNodeContents(element);
+      const box = ink.getBoundingClientRect();
+      expect(box.left - bounds.left).toBeGreaterThanOrEqual(edge);
+      expect(bounds.right - box.right).toBeGreaterThanOrEqual(edge);
+    }
+  });
+
   it("frames the rows in a bordered surface and pads them with variant=outline", async () => {
     const { group } = await render(
       <ItemGroup aria-label="Tokens" variant="outline">

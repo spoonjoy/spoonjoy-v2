@@ -9,6 +9,7 @@ import { RouterLink } from "~/lib/ouro/router-link";
 import { toneWarning } from "~/lib/ouro/tones";
 import { TouchTarget } from "~/lib/ouro/touch-target";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
+import { oneText } from "~/lib/ouro/one-text";
 
 /** An icon component, such as one from `lucide-react` or `@heroicons/react`. */
 export type BadgeIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -141,20 +142,16 @@ const base =
   "relative isolate box-border inline-flex shrink-0 items-center gap-1 align-middle " +
   // Stryker disable next-line StringLiteral: a class string in a class position, unchanged but for the joining plus
   "h-ouro-6 rounded-ouro-md border border-solid px-2 text-xs/none font-medium whitespace-nowrap no-underline " +
-  // Where corner-shape is missing, the surface slot paints the background, border and state layer instead (see ouro-base.css).
-  "bg-(--ouro-bg) border-(--ouro-bd)";
+  // The state layer (ouro-base.css) paints the hover and pressed wash on the control itself and its border colour from --ouro-bd.
+  "bg-(--ouro-bg) state-layer";
 
 // Only for the link and button kinds: press feedback, a state layer and the focus ring,
 // as on Button.
 const interactive =
   "press cursor-pointer select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
-  "before:pointer-events-none before:absolute before:-inset-px before:rounded-[inherit] before:[corner-shape:inherit] before:bg-current " +
-  "before:opacity-0 before:transition-opacity before:duration-(--ouro-duration-fast) before:ease-[ease] " +
-  // Stryker disable next-line StringLiteral: a class string in a class position; test/state-hovers.test.tsx reads its tokens, outside this file's tests
-  "not-data-disabled:not-active:pointer-fine:hover:before:opacity-[var(--ouro-state-hover,8%)] not-data-disabled:active:before:opacity-[var(--ouro-state-pressed,14%)] " +
   // Stryker disable next-line StringLiteral: a class string in a class position, which no test reads
-  "not-data-disabled:not-active:pointer-fine:hover:[--ouro-state:var(--ouro-state-hover,8%)] not-data-disabled:active:[--ouro-state:var(--ouro-state-pressed,14%)] " +
+  "not-data-disabled:not-active:pointer-fine:hover:[--ouro-state:var(--ouro-state-hover,8%)] not-data-disabled:active:[--ouro-state:var(--ouro-state-pressed,14%)] not-data-disabled:pointer-fine:hover:state-wash not-data-disabled:active:state-wash " +
   "motion-safe:not-data-disabled:active:scale-(--ouro-press-scale) " +
   "disabled:cursor-not-allowed disabled:opacity-50 data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
@@ -170,6 +167,13 @@ const countOverlayClass = "absolute end-(--ouro-count-x,-6px) top-(--ouro-count-
 
 // `soft` text is the tone mixed 20% toward the foreground, as on Button, so it keeps
 // 4.5:1 on the tint under shadcn's stock values too. `secondary` is shadcn's quiet surface.
+// Both formulas read one indirection property, --ouro-tone, set per tone by a tiny class
+// below, so Button (which shares the same two formulas byte for byte) and every tone here
+// collapse onto one pair of generated rules instead of one pair per tone.
+const softToneClass =
+  "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--ouro-tone)_10%,transparent)] text-[color-mix(in_oklab,var(--ouro-tone)_80%,var(--foreground))] " +
+  "[:is([data-scroll-viewport],[data-ouro-message-list-scroller])_&]:text-[color-mix(in_oklab,var(--ouro-tone)_70%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]";
+const outlineToneClass = "[--ouro-bd:color-mix(in_oklab,var(--ouro-tone)_45%,transparent)] [--ouro-bg:transparent]";
 const looks = {
   solid: {
     primary: "[--ouro-bd:transparent] [--ouro-bg:var(--primary)] text-primary-foreground",
@@ -179,18 +183,18 @@ const looks = {
     warning: "[--ouro-bd:transparent] [--ouro-bg:var(--warning)] text-warning-foreground",
   },
   soft: {
-    primary: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--primary)_10%,transparent)] text-[color-mix(in_oklab,var(--primary)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
+    primary: `${softToneClass} [--ouro-tone:var(--primary)]`,
     secondary: "[--ouro-bd:transparent] [--ouro-bg:var(--muted)] text-foreground contrast-more:[--ouro-bd:currentColor]",
-    destructive: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--destructive)_10%,transparent)] text-[color-mix(in_oklab,var(--destructive)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
-    success: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--success)_10%,transparent)] text-[color-mix(in_oklab,var(--success)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
-    warning: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--warning)_10%,transparent)] text-[color-mix(in_oklab,var(--warning)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
+    destructive: `${softToneClass} [--ouro-tone:var(--destructive)]`,
+    success: `${softToneClass} [--ouro-tone:var(--success)]`,
+    warning: `${softToneClass} [--ouro-tone:var(--warning)]`,
   },
   outline: {
-    primary: "[--ouro-bd:color-mix(in_oklab,var(--primary)_45%,transparent)] [--ouro-bg:transparent] text-primary",
+    primary: `${outlineToneClass} [--ouro-tone:var(--primary)] text-primary`,
     secondary: "[--ouro-bd:var(--border)] [--ouro-bg:transparent] text-foreground",
-    destructive: "[--ouro-bd:color-mix(in_oklab,var(--destructive)_45%,transparent)] [--ouro-bg:transparent] text-destructive",
-    success: "[--ouro-bd:color-mix(in_oklab,var(--success)_45%,transparent)] [--ouro-bg:transparent] text-success",
-    warning: "[--ouro-bd:color-mix(in_oklab,var(--warning)_45%,transparent)] [--ouro-bg:transparent] text-warning",
+    destructive: `${outlineToneClass} [--ouro-tone:var(--destructive)] text-destructive`,
+    success: `${outlineToneClass} [--ouro-tone:var(--success)] text-success`,
+    warning: `${outlineToneClass} [--ouro-tone:var(--warning)] text-warning`,
   },
 } as const;
 
@@ -287,7 +291,9 @@ export function Badge(props: BadgeProps): JSX.Element {
 
   const look = cn(looks[variant][tone], count && countClass, count && overlay && countOverlayClass);
   // The icon and the label go in as siblings of the surface, not in a fragment, which would be a component of its own.
-  const icon = Icon && <Icon aria-hidden="true" className="relative -ms-0.5 size-ouro-3_5 shrink-0" />;
+  // The icon tucks toward its edge to balance a label after it; with no label to see (a name only
+  // screen readers hear) it stays in the badge's middle.
+  const icon = Icon && <Icon aria-hidden="true" className="relative -ms-0.5 size-ouro-3_5 shrink-0 [&:has(+.sr-only)]:ms-0" />;
   const statusDot = dot && <span data-slot="badge-dot" data-ouro-dot="" aria-hidden="true" className="relative size-ouro-1_5 shrink-0 rounded-full bg-current" />;
 
   if (rest.href !== undefined) {
@@ -297,7 +303,7 @@ export function Badge(props: BadgeProps): JSX.Element {
         <TouchTarget />
         {statusDot}
         {icon}
-        {children}
+        {oneText(children)}
       </RouterLink>
     );
   }
@@ -308,7 +314,7 @@ export function Badge(props: BadgeProps): JSX.Element {
         <TouchTarget />
         {statusDot}
         {icon}
-        {children}
+        {oneText(children)}
       </BaseButton>
     );
   }
@@ -318,7 +324,7 @@ export function Badge(props: BadgeProps): JSX.Element {
     <span data-slot="badge" {...(spanProps as HTMLAttributes<HTMLSpanElement>)} ref={ref} data-ouro="badge" className={cn(base, look, className)}>
       {statusDot}
       {icon}
-      {children}
+      {oneText(children)}
     </span>
   );
 }

@@ -31,6 +31,21 @@ describe("honesty", () => {
     expect(problems.filter((line) => line.includes("blurred box-shadow"))).toHaveLength(1);
   });
 
+  it("passes a one-colour gradient, a flat fill such as the state layer's wash, and still finds one with two colours", () => {
+    host = document.createElement("div");
+    host.innerHTML = [
+      // fade-ok: a one-colour gradient, the state layer's flat fill under test, which lies over no picture.
+      `<span style="background-image: linear-gradient(color-mix(in srgb, currentColor 8%, transparent) 0 0), none"></span>`,
+      `<span style="background-image: linear-gradient(to right, red 0, red 100%)"></span>`,
+      `<span style="background-image: linear-gradient(red, rgb(0, 0, 255))"></span>`,
+    ].join("");
+    document.body.append(host);
+    const problems = honesty(host.querySelectorAll("span")).problems;
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("has a gradient");
+    expect(honesty([host.querySelectorAll("span")[2]!]).problems).toHaveLength(1);
+  });
+
   it("calls a corner unsupported where the engine has no corner-shape, and ignores a square one", () => {
     host = document.createElement("div");
     host.innerHTML = `<span style="border-radius: 8px"></span><span></span>`;

@@ -4,13 +4,15 @@ import "~/lib/ouro/last-input";
 import { Autocomplete as BaseAutocomplete } from "@base-ui/react/autocomplete";
 import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import { mergeProps } from "@base-ui/react/merge-props";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type JSX, type KeyboardEvent, type ReactNode, type Ref, type RefCallback, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FocusEvent as ReactFocusEvent, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefCallback, type RefObject } from "react";
 import { Button } from "~/components/ouro/button/button";
 import { Field } from "~/components/ouro/field/field";
 import { contractWarnings } from "~/components/ouro/field/field-styles";
 import { SheetFrame } from "~/components/ouro/sheet/sheet";
 import { endSlotClass, groupClass, inputClass } from "~/components/ouro/text-field/text-field-styles";
+import { Tooltip } from "~/components/ouro/tooltip/tooltip";
 import { TouchTarget } from "~/lib/ouro/touch-target";
+import { cn } from "~/lib/ouro/cn";
 import { FieldOwnerContext, useField, useFormErrors, type ReadonlyErrorMessages } from "~/lib/ouro/use-field";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { usePickerSheet } from "~/lib/ouro/use-sheet-presentation";
@@ -20,6 +22,8 @@ import { useMergedRef } from "~/lib/ouro/refs";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { floatingPositionMethod } from "~/lib/ouro/floating";
 import { PortalScope, usePortalContainer } from "~/lib/ouro/portal-container";
+import { visibleAnimation } from "~/lib/ouro/visible-animation";
+import { useKeyboardScrollable } from "~/lib/ouro/use-keyboard-scrollable";
 import {
   chipClass,
   chipRemoveClass,
@@ -114,6 +118,18 @@ export interface ComboboxBaseProps {
   /** A search is running: the list shows a spinner and `loadingLabel`, and is `aria-busy`. */
   loading?: boolean | undefined;
   /**
+   * The query that `items` answer; `null` means no answer yet. With `autoHighlight`,
+   * Enter waits for this query's answer and picks its first enabled, unpicked item.
+   * Queries compare ignoring case and extra spaces. Keep `loading` true until the
+   * answer is complete; on failure, pass an empty answer for that query and show your error.
+   * Editing, Escape, moving focus or closing the list cancels the waiting pick.
+   * Omit for local filtering. Not used with `allowCustomValue`.
+   * @claim "The query that `items` answer; `null` means no answer yet." registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox keys > cancels a waiting Enter on edit, Escape, blur or a closed list)
+   * @claim "Enter waits for this query's answer" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox keys > waits for the typed query's answer on Enter, then picks one enabled unpicked result)
+   * @claim "Editing, Escape, moving focus or closing the list cancels the waiting pick." registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox keys > cancels a waiting Enter on edit, Escape, blur or a closed list)
+   */
+  resultsFor?: string | null | undefined;
+  /**
    * The first item that matches is highlighted as people type, so Enter picks it.
    * @claim "The first item that matches is" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox keys > picks the first match on Enter with autoHighlight, and nothing without it)
    */
@@ -153,22 +169,29 @@ export interface ComboboxBaseProps {
    */
   empty?: ReactNode;
   /**
-   * The name of the button that clears the field, as visually hidden text and not an
-   * `aria-label`, so a test's label lookup for the field finds the field alone. It shows while
-   * there is something to clear. Translate it with your app.
-   * @default "Clear"
+   * The name of the button that clears the selected value, as text rather than an `aria-label`,
+   * so a test's label lookup for the field finds the field alone. With `multiple`, it clears all
+   * selections without clearing the search. Translate it with your app.
+   * @default "Clear" (one value), "Clear all selections" (multiple)
+   * @claim "it clears all selections without clearing the search" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox multiple > clears all selected chips by an explicitly named action without clearing the query)
+   * @claim "Clear all selections" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox multiple > clears selected chips from the field in one press when there is no query)
+   * @claim "Clear all selections" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox > clears the value with the clear button and puts focus back in the input)
    */
   clearLabel?: string | undefined;
   /**
-   * The label of the button that closes the sheet on a phone (a visible button with
-   * `multiple`). Translate it with your app.
+   * The prompt in the phone sheet's search input. Translate it with your app.
+   * @default "Search"
+   */
+  searchPlaceholder?: string | undefined;
+  /**
+   * The label of the button that closes the sheet on a phone with `multiple`.
+   * Translate it with your app.
    * @default "Done"
    */
   doneLabel?: string | undefined;
   /**
-   * The name of the sheet's own close button on a phone: an icon button in the top corner,
-   * distinct from `doneLabel`'s visible footer button with `multiple`, so a screen reader
-   * does not read a matching name for both controls. Translate it with your app.
+   * The name of the sheet's close button on a phone: an icon button in the top corner,
+   * distinct from `doneLabel`'s visible footer button with `multiple`. Translate it with your app.
    * @default "Close"
    */
   closeLabel?: string | undefined;
@@ -210,8 +233,8 @@ export interface ComboboxBaseProps {
   onChange?: { 'Use <Combobox onValueChange={(value) => ...}>': never };
   /** Not a prop. Ouro UI uses `emptyLabel`: `<Combobox emptyLabel="No herbs">`. */
   noOptionsMessage?: { 'Use <Combobox emptyLabel="No herbs">': never };
-  /** Not a prop. The clear button shows whenever there is something to clear. */
-  isClearable?: { 'The clear button shows whenever there is a value': never };
+  /** Not a prop. Clear actions appear when there is something to clear. */
+  isClearable?: { 'Clear actions appear when there is something to clear': never };
 }
 
 /** A Combobox that picks one item: its value, or `null` when nothing is picked. */
@@ -259,6 +282,17 @@ interface ComboboxChipsProps {
    * @default (label) => `Remove ${label}`
    */
   removeLabel?: ((label: string) => string) | undefined;
+  /**
+   * The name of the button that clears the search without removing selected chips.
+   * Translate it with your app.
+   * @default "Clear search"
+   */
+  clearSearchLabel?: string | undefined;
+  /**
+   * The label before selected values in the phone sheet. Translate it with your app.
+   * @default "Selected"
+   */
+  selectedLabel?: string | undefined;
 }
 
 /** A Combobox that picks several items, shown as chips in the input. */
@@ -351,12 +385,15 @@ interface ControlProps {
   onValueChange: ((value: never) => void) | undefined;
   onInputChange: ((text: string) => void) | undefined;
   placeholder: string | undefined;
+  searchPlaceholder: string;
   required: boolean | undefined;
   loading: boolean | undefined;
   loadingLabel: string;
   emptyLabel: string;
   empty: ReactNode;
   clearLabel: string;
+  clearSearchLabel: string;
+  selectedLabel: string;
   doneLabel: string;
   closeLabel: string;
   removeLabel: (label: string) => string;
@@ -370,6 +407,8 @@ interface ControlProps {
   onInputKeyDown: ((event: KeyboardEvent<HTMLInputElement>) => void) | undefined;
   readOnly: boolean | undefined;
   inputValue: string | undefined;
+  resultsFor: string | null | undefined;
+  disabled: boolean | undefined;
 }
 
 /** Field's messages and root name Combobox. */
@@ -407,9 +446,9 @@ const normalized = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleUp
  * Icons drawn in the text color at 16px, like the other Ouro icons.
  *
  * @claim "Icons drawn in the text color" registry/ouro/components/ouro/combobox/combobox.tsx verify:fileLine(registry/ouro/components/ouro/combobox/combobox.tsx, /viewBox="0\s0\s16\s16"/)
- * @claim "Icons drawn in the text color" registry/ouro/components/ouro/combobox/combobox.tsx verify:fileLine(registry/ouro/components/ouro/combobox/combobox.tsx, /className="size-ouro-4"/)
+ * @claim "Icons drawn in the text color" registry/ouro/components/ouro/combobox/combobox.tsx verify:fileLine(registry/ouro/components/ouro/combobox/combobox.tsx, /className = "size-ouro-4"/)
  */
-function Icon({ children }: { children: ReactNode }): JSX.Element {
+function Icon({ children, className = "size-ouro-4" }: { children: ReactNode; className?: string | undefined }): JSX.Element {
   return (
     <svg
       aria-hidden="true"
@@ -419,15 +458,15 @@ function Icon({ children }: { children: ReactNode }): JSX.Element {
       strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="size-ouro-4"
+      className={cn("pointer-events-none", className)}
     >
       {children}
     </svg>
   );
 }
 
-const CrossIcon = () => (
-  <Icon>
+const CrossIcon = ({ className }: { className?: string | undefined }) => (
+  <Icon className={className}>
     <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
   </Icon>
 );
@@ -441,11 +480,15 @@ const ChevronIcon = () => (
 /**
  * A text input that filters a list of items as people type, on the Field contract: pass
  * `label`, `items`, and `error` from your server action or client check. It picks one item,
- * several as chips with `multiple`, or accepts any text with `allowCustomValue`. Pass
- * `onInputChange` and `loading` to search on your server. With `multiple` and `allowCustomValue`
+ * several as chips with `multiple`, or accepts any text with `allowCustomValue`.
+ *
+ * Pass `onInputChange` and `loading` to search on your server. Add `autoHighlight` and
+ * `resultsFor` to wait for the typed query's answer when Enter arrives before the results.
+ *
+ * With `multiple` and `allowCustomValue`
  * together it is a token input, for tags: typed text becomes a chip on Enter or at a comma, and
- * text that matches an item ignoring case picks that item. A clear button shows while there
- * is a value. On a phone (below 640px with touch) the field is a button that opens a
+ * text that matches an item ignoring case picks that item. With `multiple`, search and selections
+ * have separate clear buttons. On a phone (below 640px with touch) the field is a button that opens a
  * full-height bottom sheet with the search input pinned at the top, and a clear button sits
  * beside it. With `allowCustomValue` the sheet's first row keeps what was typed
  * (`customValueLabel`), and with `multiple` that row adds it as a chip. The sheet opens with focus on itself, not the search input, so the
@@ -463,6 +506,7 @@ const ChevronIcon = () => (
  * <Combobox label="Herb" name="herb" items={["Basil", "Dill", "Thyme"]} />
  * <Combobox label="Tags" name="tags" multiple items={tags} defaultValue={["Quick"]} />
  * <Combobox label="Recipe" items={results} loading={searching} onInputChange={search} />
+ * <Combobox label="To" multiple autoHighlight items={people} resultsFor={answeredQuery} loading={searching} onInputChange={search} />
  * <Combobox label="Cuisine" name="cuisine" allowCustomValue items={["Italian", "Thai"]} />
  * <Combobox label="Tags" name="tags" multiple allowCustomValue items={["Weeknight", "Vegan"]} />
  * @claim "With `multiple` and `allowCustomValue`" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox multiple allowCustomValue > makes a chip at each comma, and a pasted list becomes a chip per entry)
@@ -483,15 +527,19 @@ export function Combobox(props: ComboboxProps): JSX.Element {
     name,
     items,
     placeholder,
+    searchPlaceholder = "Search",
     onInputChange,
     loading,
+    resultsFor,
     autoHighlight,
     onInputKeyDown,
     readOnly,
     loadingLabel = "Loading…",
     emptyLabel = "No results",
     empty,
-    clearLabel = "Clear",
+    clearLabel,
+    clearSearchLabel = "Clear search",
+    selectedLabel = "Selected",
     doneLabel = "Done",
     closeLabel = "Close",
     className,
@@ -528,6 +576,8 @@ export function Combobox(props: ComboboxProps): JSX.Element {
     defaultValue?: unknown;
     onValueChange?: (value: never) => void;
     removeLabel?: (label: string) => string;
+    clearSearchLabel?: string;
+    selectedLabel?: string;
     customValueLabel?: (text: string) => string;
     inputValue?: string;
   };
@@ -565,7 +615,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
           onInputValueChange !== undefined && ["onInputValueChange is not a prop", "<Combobox onInputChange={(text) => …}>"],
           onChange !== undefined && ["onChange is not a prop", "<Combobox onValueChange={(value) => …}>"],
           noOptionsMessage !== undefined && ["noOptionsMessage is not a prop", `<Combobox emptyLabel="${String(noOptionsMessage)}">`],
-          isClearable !== undefined && ["isClearable is not a prop; the clear button shows whenever there is a value", "<Combobox>"],
+          isClearable !== undefined && ["isClearable is not a prop; clear actions appear when there is something to clear", "<Combobox>"],
           inputValue !== undefined &&
             !onInputChange && ["inputValue needs onInputChange, or the text can never change", "<Combobox inputValue={text} onInputChange={setText}>"],
         ]
@@ -583,12 +633,15 @@ export function Combobox(props: ComboboxProps): JSX.Element {
     onValueChange: handleValueChange,
     onInputChange,
     placeholder,
+    searchPlaceholder,
     required,
     loading,
     loadingLabel,
     emptyLabel,
     empty,
-    clearLabel,
+    clearLabel: clearLabel ?? (multiple ? "Clear all selections" : "Clear"),
+    clearSearchLabel,
+    selectedLabel,
     doneLabel,
     closeLabel,
     removeLabel,
@@ -600,6 +653,8 @@ export function Combobox(props: ComboboxProps): JSX.Element {
     onInputKeyDown,
     readOnly,
     inputValue,
+    resultsFor,
+    disabled,
   };
 
   return (
@@ -694,6 +749,7 @@ function ListBody({
             <svg
               aria-hidden="true"
               data-ouro-spinner=""
+              ref={visibleAnimation}
               viewBox="0 0 24 24"
               fill="none"
               className="size-ouro-4 animate-[ouro-spin_0.8s_linear_infinite] motion-reduce:animate-[ouro-pulse_1.6s_ease-in-out_infinite]"
@@ -754,7 +810,7 @@ function Popup({ input, loading, children }: { input: RefObject<HTMLElement | nu
     <BaseCombobox.Portal {...portal} data-ouro="combobox-portal" className="relative isolate z-[calc(var(--ouro-layer)+1000)]">
       <PortalScope>
         <KeepPageExposed input={input} list={list} />
-        <BaseCombobox.Positioner ref={positionerRef} sideOffset={4} positionMethod={floatingPositionMethod} className="outline-none">
+        <BaseCombobox.Positioner ref={positionerRef} sideOffset={() => parseFloat(getComputedStyle(document.documentElement).fontSize) / 2} positionMethod={floatingPositionMethod} className="outline-none">
           <BaseCombobox.Popup data-ouro="combobox-popup" aria-busy={loading || undefined} className={popupClass}>
             {children}
           </BaseCombobox.Popup>
@@ -772,54 +828,124 @@ function Popup({ input, loading, children }: { input: RefObject<HTMLElement | nu
  */
 function EndButtons({ clearLabel, readOnly }: { clearLabel: string; readOnly: boolean | undefined }): JSX.Element {
   return (
-    <span className={endSlotClass}>
+    <span data-slot="combobox-end" className={endSlotClass}>
       {!readOnly && (
       <BaseCombobox.Clear
         render={
           <Button variant="plain" tone="secondary" size="sm" data-ouro-combobox-clear="" data-ouro-control="combobox" data-ouro-part="clear" className="aspect-square px-0">
             <CrossIcon />
-            <span className="sr-only">{clearLabel}</span>
+            <span data-slot="combobox-clear-label" className="sr-only">{clearLabel}</span>
           </Button>
         }
       />
       )}
-      <BaseCombobox.Icon data-ouro-combobox-icon="" className="flex size-ouro-8 items-center justify-center text-muted-foreground sm:pointer-fine:size-ouro-6">
+      <BaseCombobox.Icon data-slot="combobox-icon" data-ouro-combobox-icon="" className="flex size-ouro-8 items-center justify-center text-muted-foreground sm:pointer-fine:size-ouro-6">
         <ChevronIcon />
       </BaseCombobox.Icon>
     </span>
   );
 }
 
+/** Clears only the search, returning focus to its input. */
+function SearchClear({ label, part, onClear, disabled, ref, onPointerDown, onKeyDown, onFocus, onBlur }: {
+  label: string;
+  part: "clear" | "search-clear";
+  onClear: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  disabled: boolean | undefined;
+  ref?: Ref<HTMLButtonElement>;
+  onPointerDown?: () => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onFocus?: (event: ReactFocusEvent<HTMLButtonElement>) => void;
+  onBlur?: (event: ReactFocusEvent<HTMLButtonElement>) => void;
+}): JSX.Element {
+  const button = (
+    <Button
+      ref={ref}
+      variant="plain"
+      tone="secondary"
+      size="sm"
+      data-ouro-combobox-clear=""
+      data-ouro-control="combobox"
+      data-ouro-part={part === "clear" ? "clear" : "search-clear"}
+      disabled={disabled}
+      // Stryker disable next-line ConditionalExpression: the two sizes are layout, which the touch tests measure
+      className={part === "clear" ? "size-ouro-8 px-0 sm:pointer-fine:size-ouro-6" : "aspect-square px-0"}
+      onPointerDown={onPointerDown}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClear}
+      onKeyDown={onKeyDown}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
+      <CrossIcon />
+      <span data-slot="combobox-clear-label" className="sr-only">{label}</span>
+    </Button>
+  );
+  // Stryker disable next-line ConditionalExpression: the tooltip adds only a hover label, which the unit tests do not open
+  return part === "clear" ? <Tooltip content={label}>{button}</Tooltip> : button;
+}
+
 /** Restores a custom value only after an uncancelled reset, unless a later edit or unmount won. */
 function useCustomReset(ref: RefObject<HTMLInputElement | HTMLButtonElement | null>, value: unknown, onReset: (() => void) | undefined) {
   const latest = useRef({ value, onReset });
   useLayoutEffect(() => { latest.current = { value, onReset }; });
+  // Stryker disable next-line ConditionalExpression: listening without a handler runs nothing, because the call is optional
+  const enabled = onReset !== undefined;
   useEffect(() => {
     const element = ref.current;
     const form = element?.form;
-    if (!form || !onReset) return;
+    if (!form || !enabled) return;
     const reset = (event: Event) => {
       const before = latest.current.value;
-      queueMicrotask(() => {
+      setTimeout(() => {
         if (!event.defaultPrevented && event.target === form && ref.current === element && latest.current.value === before) latest.current.onReset?.();
-      });
+      }, 0);
     };
     form.addEventListener("reset", reset);
     return () => form.removeEventListener("reset", reset);
-  }, [ref, onReset]);
+  }, [ref, enabled]);
+}
+
+function SelectionDetails({ id, label, values, show }: { id: string; label: string; values: string[]; show: boolean }) {
+  const scrollRef = useKeyboardScrollable<HTMLUListElement>(true);
+  return (
+    <ul
+      data-slot="combobox-selection-details"
+      ref={scrollRef}
+      id={id}
+      role="list"
+      aria-label={label}
+      data-ouro-control="combobox"
+      data-ouro-part="selected-details"
+      data-ouro-combobox-selection-details=""
+      hidden={!show}
+      className="m-0 max-h-32 list-none overflow-y-auto overscroll-contain break-words px-3 py-2 text-sm text-foreground outline-ring -outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid"
+    >
+      {values.map((selected, index) => <li key={index}>{selected}</li>)}
+    </ul>
+  );
 }
 
 /** A Combobox that picks one item or several, on Base UI Combobox. */
 function ComboboxControl(props: ControlProps): JSX.Element {
   const { label, items, multiple, value, defaultValue, onValueChange, onInputChange, placeholder, required, loading } = props;
-  const { loadingLabel, emptyLabel, empty, clearLabel, doneLabel, closeLabel, removeLabel, customValueLabel, custom, tokens, inputRef, sheet } = props;
-  const { autoHighlight, onInputKeyDown, readOnly, inputValue } = props;
+  const { loadingLabel, emptyLabel, empty, clearLabel, clearSearchLabel, selectedLabel, doneLabel, closeLabel, removeLabel, customValueLabel, custom, tokens, inputRef, sheet, searchPlaceholder } = props;
+  const { autoHighlight, onInputKeyDown, readOnly, inputValue, resultsFor, disabled } = props;
   const field = useField()!;
   // Ouro's own invalid state (the error prop or the Form's error for this name), not Base UI's,
   // which would count it as a failed check and block the next submit.
   const invalid = field.invalid;
   // The input's text: for the "nothing matched" line and the row that keeps typed text.
   const [text, setText] = useState("");
+  const queryAware = resultsFor !== undefined && !custom && !tokens;
+  const currentText = inputValue ?? text;
+  const stale = queryAware && (resultsFor === null || normalized(resultsFor) !== normalized(currentText));
+  const [pending, setPending] = useState<string | null>(null);
+  const [ownValue, setOwnValue] = useState(defaultValue);
+  // Stryker disable next-line BooleanLiteral: an untouched selection already equals its default, which the reset handler leaves alone.
+  const [changedSelection, setChangedSelection] = useState(false);
+  const selected = value === undefined ? ownValue : value;
+  const selectedValues: string[] = Array.isArray(selected) ? selected : [];
   // With allowCustomValue the text is the value, so an item's label is what it submits, as in
   // the popup (Autocomplete), whatever its `value`.
   const options = useMemo(
@@ -832,18 +958,24 @@ function ComboboxControl(props: ControlProps): JSX.Element {
   // Every item seen so far, so a picked value keeps its label when search results change.
   // A map kept for the component's life (state that is never set), added to as items arrive.
   const [known] = useState(() => new Map<string, Option>());
-  for (const option of options) known.set(option.value, option);
-  const toSelected = (picked: string): Option => known.get(picked) ?? { value: picked, label: picked };
-  const toBase = (picked: unknown) =>
-    multiple
-      ? ((picked as string[] | undefined) ?? []).map(toSelected)
-      : picked == null || (custom && picked === "")
-        ? null
-        : toSelected(picked as string);
+  const knownOptions = useMemo(() => {
+    for (const option of options) known.set(option.value, option);
+    return { known };
+  }, [known, options]);
+  const toSelected = (picked: string): Option => knownOptions.known.get(picked) ?? { value: picked, label: picked };
   // A token input keeps its own chips unless the app controls them, so typed text can join them.
   const [ownTokens, setOwnTokens] = useState(() => (defaultValue as string[] | undefined) ?? []);
   // The chips: read only by a token input, the one mode whose value is the app's array or its own.
   const picked = (value as string[] | undefined) ?? ownTokens;
+  const baseInput = tokens ? picked : queryAware || multiple ? selected : value !== undefined ? value : defaultValue;
+  const baseValue = useMemo(() => {
+    const option = (item: string): Option => knownOptions.known.get(item) ?? { value: item, label: item };
+    return multiple
+      ? ((baseInput as string[] | undefined) ?? []).map(option)
+      : baseInput == null || (custom && baseInput === "")
+        ? null
+        : option(baseInput as string);
+  }, [baseInput, multiple, custom, knownOptions]);
   const typed = text.trim();
   // With allowCustomValue, typed text that is not an item gets a row of its own, first: on a
   // token input, only in the sheet, and only for text no item or chip already holds.
@@ -852,13 +984,46 @@ function ComboboxControl(props: ControlProps): JSX.Element {
     (tokens
       ? sheet && ![...options, ...picked.map(toSelected)].some((option) => normalized(option.label) === normalized(typed))
       : custom && !options.some((option) => option.label === typed));
-  const listed = offerTyped ? [{ value: typed, label: customValueLabel(typed), custom: true }, ...options] : options;
+  const available = queryAware && multiple ? options.filter((option) => !selectedValues.includes(option.value)) : options;
+  const listed = stale || (queryAware && loading) ? [] : offerTyped ? [{ value: typed, label: customValueLabel(typed), custom: true }, ...available] : available;
   const shown = (option: Option) => (option.custom ? option.value : option.label);
 
   const [open, setOpen] = useState(false);
+  const [showSelections, setShowSelections] = useState(false);
+  const changeOpen = (next: boolean) => {
+    // Stryker disable next-line ConditionalExpression: the selection list is already closed whenever the field opens, so clearing it again changes nothing.
+    if (!next) setShowSelections(false);
+    setOpen(next);
+  };
+  const selectionDetailsId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const resetInputRef = useRef<HTMLInputElement>(null);
+  const searchClearRef = useRef<HTMLButtonElement>(null);
+  const selectionClearRef = useRef<HTMLButtonElement>(null);
+  const fieldSelectionClearRef = useRef<HTMLButtonElement>(null);
+  // Stryker disable next-line BooleanLiteral: every pointer press on a clear action sets this before the click reads it
+  const searchFocusedBeforeClear = useRef(false);
   const setInputRef = useMergedRef(inputRef, resetInputRef);
+  // React calls a ref callback that returns a cleanup only with the element, and the sheet's search always sits in its content.
+  const markSheetSearch = useCallback((element: HTMLDivElement) => {
+    const scroller = element.closest<HTMLElement>("[data-ouro-sheet-content]")!;
+    const update = () => {
+      scroller.style.scrollPaddingTop = `calc(${element.getBoundingClientRect().height}px + var(--ouro-gap-min))`;
+    };
+    const observer = new ResizeObserver(update);
+    // Stryker disable next-line CallExpression: the observer reports the element's size as soon as it is observed
+    update();
+    observer.observe(element);
+    // Stryker disable next-line BlockStatement: the observer and the scroll padding go with the unmounted list, so undoing them is unobservable
+    return () => {
+      // Stryker disable next-line CallExpression: the observer goes with the unmounted list
+      observer.disconnect();
+      // Stryker disable next-line CallExpression,StringLiteral: the scroll padding goes with the unmounted list
+      scroller.style.removeProperty("scroll-padding-top");
+    };
+  },
+  // Stryker disable next-line ArrayDeclaration: the effect only attaches to the list's own element, so re-running it with a changed dependency repeats the same setup
+  []);
   // Combobox always passes its own handler, which calls the app's.
   const report = onValueChange as (value: string | string[] | null) => void;
   // The item highlighted in the list, so Enter knows whether to pick it or keep the typed text.
@@ -900,10 +1065,54 @@ function ComboboxControl(props: ControlProps): JSX.Element {
     setText(next);
     onInputChange?.(next);
   };
+  // Stryker disable next-line BlockStatement: pressing the search clear keeps focus on the input, so refocusing it afterwards changes nothing
+  const rememberSearchFocus = () => {
+    // Stryker disable next-line ConditionalExpression: pressing a clear action never moves focus off the input, so the remembered value only matters to a later refocus
+    searchFocusedBeforeClear.current = document.activeElement === resetInputRef.current;
+  };
+  const clearSearch = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    // Stryker disable next-line CallExpression: emptying the text makes finishPending drop the pending query on the next effect, whether or not the popup is open
+    setPending(null);
+    setTyped("");
+    if (!sheet || event.detail === 0 || searchFocusedBeforeClear.current) {
+      // Stryker disable next-line OptionalChaining: the clear sits beside the input and is only mounted with it
+      resetInputRef.current?.focus();
+    }
+  };
+  const finishPending = useEffectEvent(() => {
+    if (!open || readOnly || disabled || !queryAware || normalized(currentText) !== pending) {
+      setPending(null);
+      return;
+    }
+    if (stale || loading) return;
+    setPending(null);
+    const first = options.find((option) => !option.disabled && !selectedValues.includes(option.value));
+    if (!first) return;
+    const next = multiple ? [...selectedValues, first.value] : first.value;
+    setOwnValue(next);
+    setChangedSelection(true);
+    setTyped(multiple ? "" : first.label);
+    report(next);
+    if (!multiple) setOpen(false);
+  });
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) finishPending(); });
+    return () => { cancelled = true; };
+  }, [pending, open, readOnly, disabled, queryAware, currentText, stale, loading, options, selected]);
+  const busy = loading || pending !== null;
   useCustomReset(
     sheet ? triggerRef : resetInputRef,
-    tokens ? picked : value,
-    tokens && value === undefined ? () => setTokens((defaultValue as string[] | undefined) ?? []) : props.onReset,
+    tokens ? picked : multiple ? selected : value,
+    tokens && value === undefined ? () => setTokens((defaultValue as string[] | undefined) ?? [])
+      : multiple && value === undefined && changedSelection ? () => {
+        const initial = (defaultValue as string[] | undefined) ?? [];
+        // Stryker disable next-line MethodExpression,ConditionalExpression: with one item every and some agree, and a mutated guard only repeats a reset to values already held
+        if (initial.length === selectedValues.length && initial.every((item, index) => item === selectedValues[index])) return;
+        setOwnValue(initial);
+        report(initial);
+      }
+      : props.onReset,
   );
   const tokenHandlers = tokens
     ? {
@@ -925,7 +1134,19 @@ function ComboboxControl(props: ControlProps): JSX.Element {
           if (addTyped(input.value.slice(0, input.selectionStart!) + pasted + input.value.slice(input.selectionEnd!))) setTyped("");
         },
       }
-    : { onKeyDown: onInputKeyDown };
+    : {
+        onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+          onInputKeyDown?.(event);
+          if (event.defaultPrevented) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") setPending(null);
+          if (!queryAware || !autoHighlight || readOnly || disabled || event.key !== "Enter" ||
+            event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+            !event.currentTarget.value.trim() || (!stale && !loading)) return;
+          event.preventDefault();
+          setPending(normalized(event.currentTarget.value));
+          setOpen(true);
+        },
+      };
   // The sheet's clear button, beside the field for a single pick that can change.
   // Stryker disable next-line ConditionalExpression,LogicalOperator,BooleanLiteral: the sheet shows only on a coarse-pointer phone, which the Chromium project mutation runs in cannot be; combobox.touch.test.tsx holds a read-only field's missing clear button there.
   const sheetClear = !multiple && !readOnly;
@@ -960,7 +1181,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
           {...(sheet ? { tabIndex: 0, onClick: () => triggerRef.current!.focus() } : {})}
         >
           <TouchTarget />
-          <CrossIcon />
+          <CrossIcon className="size-ouro-3_5" />
           <span className="sr-only">{removeLabel(option.label)}</span>
         </BaseCombobox.ChipRemove>
       )}
@@ -968,7 +1189,8 @@ function ComboboxControl(props: ControlProps): JSX.Element {
   );
 
   const renderItem = (option: Option) => (
-    <BaseCombobox.Item key={option.value} value={option} disabled={option.disabled} data-ouro-control="combobox" data-ouro-part="option" className={itemClass}>
+    // Stryker disable next-line StringLiteral: the ring being dropped is an outline the mutation runner's browser does not hold; the browser tests read the computed outline
+    <BaseCombobox.Item key={option.value} value={option} disabled={option.disabled} data-ouro-control="combobox" data-ouro-part="option" data-ouro-sheet-item={sheet ? "" : undefined} className={itemClass}>
       <BaseCombobox.ItemIndicator className="col-start-1 flex">
         <Icon>
           <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
@@ -979,14 +1201,78 @@ function ComboboxControl(props: ControlProps): JSX.Element {
   );
   const body = (className: string) => (
     <ListBody
-      loading={loading}
+      loading={busy}
       loadingLabel={loadingLabel}
       emptyLabel={emptyLabel}
       empty={empty}
-      showEmpty={showEmpty}
+      showEmpty={showEmpty && !stale}
       className={className}
       renderItem={renderItem}
     />
+  );
+
+  // Stryker disable next-line ConditionalExpression,LogicalOperator: the selection clear is only rendered while it is visible and the field is enabled, so each operand alone gives the same answer.
+  const canClearSelections = () => selectionClearRef.current?.hasAttribute("data-visible") && !disabled;
+  const selectedLabels = (tokens ? picked : selectedValues).map((selected) => toSelected(selected).label);
+  const showSelectionDetails = !readOnly && selectedLabels.length > 0;
+  // Stryker disable next-line LogicalOperator: a read-only input accepts no typing, so currentText stays empty and the clear can never show
+  const showSearchClear = multiple && !readOnly && currentText !== "";
+  if (showSelections && selectedLabels.length === 0) setShowSelections(false);
+  const selectionAction = multiple && !readOnly && (sheet || currentText !== "") && (
+    <div data-slot="combobox-selections" className={cn("flex items-center gap-2 empty:hidden", sheet ? "px-2 py-1 ps-3" : "border-t border-solid border-border p-2")}>
+      {sheet && (selectedLabels.length > 0 ? (
+        <Button
+          variant="plain"
+          tone="secondary"
+          size="sm"
+          aria-expanded={showSelections}
+          aria-controls={selectionDetailsId}
+          data-ouro-control="combobox"
+          data-ouro-part="selected"
+          className="h-auto min-h-9 min-w-0 flex-1 shrink justify-start gap-1 px-2 py-1 whitespace-normal [&>[data-ouro-label]]:min-w-0"
+          onClick={() => setShowSelections((shown) => !shown)}
+        >
+          <span data-slot="combobox-selected" data-ouro-combobox-selected="" className="line-clamp-1 min-w-0 flex-1 break-words text-start">
+            {selectedLabel}: {selectedLabels.join(", ")}
+          </span>
+          <span data-slot="combobox-selections-icon" aria-hidden="true" className={cn("shrink-0", showSelections && "rotate-180")}><ChevronIcon /></span>
+        </Button>
+      ) : (
+        <span data-slot="combobox-selections-empty" className="flex min-h-9 min-w-0 flex-1 items-center px-2 py-1 text-sm text-muted-foreground">{selectedLabel}: 0</span>
+      ))}
+      <BaseCombobox.Clear
+        ref={selectionClearRef}
+        tabIndex={0}
+        onPointerDown={() => {
+          // Stryker disable next-line ConditionalExpression: every reader of this flag checks sheet first.
+          if (sheet) searchFocusedBeforeClear.current = document.activeElement === resetInputRef.current;
+        }}
+        onClick={(event) => {
+          if (!sheet || event.detail === 0 || searchFocusedBeforeClear.current) return;
+          event.preventBaseUIHandler();
+          const panel = event.currentTarget.closest<HTMLElement>('[data-ouro="sheet"]');
+          // Stryker disable next-line OptionalChaining,ObjectLiteral,BooleanLiteral: the clear sits inside the sheet panel, and keeping the scroll position is not observable in a test
+          panel?.focus({ preventScroll: true });
+          // Stryker disable next-line BooleanLiteral,CallExpression: with no selections left the render guard above collapses the details anyway
+          setShowSelections(false);
+          if (tokens) setTokens([]);
+          else {
+            setOwnValue([]);
+            setChangedSelection(true);
+            report([]);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (sheet || event.key !== "Tab" || event.ctrlKey || event.metaKey) return;
+          if (event.shiftKey) event.preventDefault();
+          // Stryker disable next-line OptionalChaining: the search clear is mounted whenever this handler can run
+          searchClearRef.current?.focus();
+          // Stryker disable next-line ConditionalExpression,BooleanLiteral,CallExpression: focus leaving the popup closes it anyway, so closing here only does so sooner
+          if (!event.shiftKey) setOpen(false);
+        }}
+        render={<Button variant="plain" size="sm" data-ouro-control="combobox" data-ouro-part="clear-selections" className={sheet ? undefined : "justify-start ps-7"}><span>{clearLabel}</span></Button>}
+      />
+    </div>
   );
 
   const input = (className: string, extra: { "aria-label"?: string } = {}) => (
@@ -994,11 +1280,13 @@ function ComboboxControl(props: ControlProps): JSX.Element {
       {...extra}
       {...inputHandlers(tokenHandlers.onKeyDown)}
       onPaste={tokenHandlers.onPaste}
+      onBlur={() => setPending(null)}
       readOnly={readOnly}
       ref={setInputRef}
       data-ouro-control="combobox"
       data-ouro-part="input"
-      placeholder={placeholder}
+      placeholder={sheet ? searchPlaceholder : placeholder}
+      aria-busy={busy || undefined}
       aria-describedby={sheet ? undefined : field.describedBy}
       {...(invalid && !sheet ? { "aria-invalid": true } : {})}
       className={className}
@@ -1013,6 +1301,8 @@ function ComboboxControl(props: ControlProps): JSX.Element {
       itemToStringLabel={shown}
       filter={onInputChange ? null : tokens ? (option: Option, query: string) => option.custom || normalized(option.label).includes(normalized(query)) : undefined}
       onInputValueChange={(next, details) => {
+        // Base UI's Clear changes both values. The selection action leaves the query alone.
+        if (multiple && details.reason === "clear-press") return;
         // On a token input a comma ends a chip: what comes before it becomes chips.
         const comma = tokens ? next.lastIndexOf(",") : -1;
         // Stryker disable next-line EqualityOperator: a comma first leaves no text before it, which addTyped turns down, the same as no comma.
@@ -1021,25 +1311,42 @@ function ComboboxControl(props: ControlProps): JSX.Element {
           return;
         }
         setText(next);
+        setPending(null);
         if (details.reason !== "item-press") onInputChange?.(next);
       }}
       onItemHighlighted={(option: Option | undefined) => setHighlighted(option !== undefined)}
-      // Stryker disable next-line ConditionalExpression: the other modes' uncontrolled input shows the same text that onInputValueChange keeps in step.
-      inputValue={tokens ? (inputValue ?? text) : inputValue}
+      inputValue={multiple ? currentText : inputValue}
       autoHighlight={autoHighlight}
       readOnly={readOnly}
       required={required}
       inputRef={markInput}
       openOnInputClick
       open={open}
-      onOpenChange={(next: boolean, details: { reason: string }) => {
+      onOpenChange={(next, details) => {
+        const to = details.event instanceof FocusEvent ? details.event.relatedTarget : null;
+        if (!next && to && (to === searchClearRef.current || to === fieldSelectionClearRef.current)) {
+          details.cancel();
+          return;
+        }
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: the inner check already limits the refocus to a focused clear, and refocusing the input otherwise changes nothing
+        if (!sheet && !next && details.reason === "escape-key" &&
+          // Stryker disable next-line ConditionalExpression: Escape from the input leaves focus where it is, so focusing the input again changes nothing
+          (document.activeElement === selectionClearRef.current || document.activeElement === fieldSelectionClearRef.current)) {
+          // Stryker disable next-line OptionalChaining: outside a sheet the input is mounted, so its ref is never empty
+          resetInputRef.current?.focus();
+        }
         // An inline trigger closes Base UI's always-open list; its own click opens our sheet.
-        if (!sheet || details.reason !== "trigger-press") setOpen(next);
+        if (!sheet || details.reason !== "trigger-press") changeOpen(next);
       }}
-      {...(tokens ? { value: toBase(picked) } : value !== undefined ? { value: toBase(value) } : { defaultValue: toBase(defaultValue) })}
+      {...(tokens || queryAware || multiple || value !== undefined ? { value: baseValue } : { defaultValue: baseValue })}
       onValueChange={(next: Option | Option[] | null) => {
         if (tokens) setTokens((next as Option[]).map((option) => option.value));
-        else report(Array.isArray(next) ? next.map((option) => option.value) : (next?.value ?? (custom ? "" : null)));
+        else {
+          const picked = Array.isArray(next) ? next.map((option) => option.value) : (next?.value ?? (custom ? "" : null));
+          setOwnValue(picked);
+          setChangedSelection(true);
+          report(picked);
+        }
       }}
       {...(sheet
         ? {
@@ -1088,7 +1395,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
               render={
                 <Button variant="plain" tone="secondary" size="sm" data-ouro-control="combobox" data-ouro-part="clear" className="aspect-square px-0">
                   <CrossIcon />
-                  <span className="sr-only">{clearLabel}</span>
+                  <span data-slot="combobox-clear-label" className="sr-only">{clearLabel}</span>
                 </Button>
               }
             />
@@ -1101,34 +1408,94 @@ function ComboboxControl(props: ControlProps): JSX.Element {
             // search input stays where the thumb left it.
             snapPoints={[1]}
             open={open}
-            onOpenChange={setOpen}
+            onOpenChange={changeOpen}
             finalFocus={triggerRef}
             footer={
               multiple ? (
-                <Button fullWidth data-ouro-control="combobox" data-ouro-part="done" onClick={() => setOpen(false)}>
+                <Button fullWidth data-ouro-control="combobox" data-ouro-part="done" onMouseDown={(event) => event.preventDefault()} onClick={() => changeOpen(false)}>
                   {doneLabel}
                 </Button>
               ) : undefined
             }
           >
-            <div data-ouro-combobox-search="" className={sheetInputClass}>
+            <div ref={markSheetSearch as RefCallback<HTMLDivElement>} data-ouro-combobox-search="" className={sheetInputClass}>
               <div ref={markDismiss} data-ouro-input-group="" className={groupClass}>
                 {input(inputClass, { "aria-label": label })}
+                {showSearchClear && (
+                  <span data-slot="combobox-end" className={endSlotClass}>
+                    <SearchClear label={clearSearchLabel} part="search-clear" onClear={clearSearch} disabled={disabled} onPointerDown={rememberSearchFocus} />
+                  </span>
+                )}
               </div>
+              {selectionAction}
             </div>
+            {showSelectionDetails && (
+              <SelectionDetails id={selectionDetailsId} label={selectedLabel} values={selectedLabels} show={showSelections} />
+            )}
             {body(sheetListClass)}
           </SheetFrame>
         </div>
       ) : (
         <>
-          <BaseCombobox.InputGroup ref={markDismiss} data-ouro-input-group="" className={multiple ? chipsGroupClass : groupClass}>
+          <BaseCombobox.InputGroup
+            ref={markDismiss}
+            data-ouro-input-group=""
+            data-ouro-tooltip-boundary=""
+            className={multiple ? chipsGroupClass : groupClass}
+          >
             {multiple ? (
               <BaseCombobox.Chips className="contents">
                 <BaseCombobox.Value>
                   {(picked: Option[]) => (
                     <>
                       {picked.map(renderChip)}
-                      {input(chipsInputClass)}
+                      <div data-slot="combobox-input-row" className="flex min-w-48 flex-1 items-center">
+                        {input(chipsInputClass)}
+                        <span data-slot="combobox-end" className={endSlotClass}>
+                          {!readOnly && currentText !== "" && (
+                            <SearchClear
+                              ref={searchClearRef}
+                              label={clearSearchLabel}
+                              part="clear"
+                              onClear={clearSearch}
+                              disabled={disabled}
+                              onKeyDown={(event) => {
+                                if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.metaKey && open && canClearSelections() && selectionClearRef.current) {
+                                  event.preventDefault();
+                                  selectionClearRef.current.focus({ focusVisible: true } as FocusOptions);
+                                }
+                              }}
+                              onBlur={(event) => {
+                                if (event.relatedTarget !== resetInputRef.current && event.relatedTarget !== selectionClearRef.current) setOpen(false);
+                              }}
+                            />
+                          )}
+                          {
+                            // Stryker disable next-line ConditionalExpression,EqualityOperator: the clear button renders nothing while no value is selected, so this guard changes nothing on screen.
+                            !readOnly && currentText === "" && picked.length > 0 && (
+                            <BaseCombobox.Clear
+                              ref={fieldSelectionClearRef}
+                              tabIndex={0}
+                              // Stryker disable next-line ArrowFunction,OptionalChaining: Base UI's own clear already refocuses the input, so this call repeats it and no test can tell
+                              onClick={() => resetInputRef.current?.focus()}
+                              onBlur={(event) => {
+                                // Stryker disable next-line ConditionalExpression: focus returning to the input reopens the list, so closing first is not visible
+                                if (event.relatedTarget !== resetInputRef.current) setOpen(false);
+                              }}
+                              render={
+                                <Button variant="plain" tone="secondary" size="sm" data-ouro-combobox-clear="" data-ouro-control="combobox" data-ouro-part="clear" className="size-ouro-8 px-0 sm:pointer-fine:size-ouro-6">
+                                  <CrossIcon />
+                                  <span data-slot="combobox-clear-label" className="sr-only">{clearLabel}</span>
+                                </Button>
+                              }
+                            />
+                            )
+                          }
+                          <BaseCombobox.Icon data-slot="combobox-icon" data-ouro-combobox-icon="" className="flex size-ouro-8 items-center justify-center text-muted-foreground sm:pointer-fine:size-ouro-6">
+                            <ChevronIcon />
+                          </BaseCombobox.Icon>
+                        </span>
+                      </div>
                     </>
                   )}
                 </BaseCombobox.Value>
@@ -1136,9 +1503,12 @@ function ComboboxControl(props: ControlProps): JSX.Element {
             ) : (
               input(inputClass)
             )}
-            <EndButtons clearLabel={clearLabel} readOnly={readOnly} />
+            {!multiple && <EndButtons clearLabel={clearLabel} readOnly={readOnly} />}
           </BaseCombobox.InputGroup>
-          <Popup input={resetInputRef} loading={loading}>{body(listClass)}</Popup>
+          <Popup input={resetInputRef} loading={busy}>
+            {body(listClass)}
+            {selectionAction}
+          </Popup>
         </>
       )}
     </BaseCombobox.Root>

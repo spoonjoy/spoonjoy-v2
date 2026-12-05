@@ -73,7 +73,7 @@ export const ScrollsInPlace: Story = {
       <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius)", overflow: "hidden" }}>
         <Reorderable
           label="Shopping list"
-          className="max-h-64 overflow-auto px-2"
+          className="max-h-64 overflow-auto p-1 px-2"
           items={["Short ribs", "Onions", "Carrots", "Celery", "Garlic", "Tomato paste", "Red wine", "Stock", "Thyme", "Bay leaves"].map((name) => ({
             id: name,
             label: name,

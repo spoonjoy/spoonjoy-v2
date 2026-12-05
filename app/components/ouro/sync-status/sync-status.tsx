@@ -7,6 +7,7 @@ import { cn } from "~/lib/ouro/cn";
 import { useFocusHandoff } from "~/lib/ouro/focus-handoff";
 import { TouchTarget } from "~/lib/ouro/touch-target";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
+import { visibleAnimation } from "~/lib/ouro/visible-animation";
 
 /** Where the person's changes are. */
 export type SyncState = "saved" | "saving" | "offline" | "error";
@@ -142,12 +143,14 @@ function Line({
   retry,
   onRetry,
   retryRef,
+  animated = true,
 }: {
   state: SyncState;
   label: string;
   retry: string;
   onRetry: (() => void) | undefined;
   retryRef?: Ref<HTMLButtonElement> | undefined;
+  animated?: boolean;
 }): JSX.Element {
   const hasRetry = onRetry !== undefined && problems.has(state);
   return (
@@ -160,7 +163,9 @@ function Line({
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className={cn("me-1.5 inline-block size-ouro-4 shrink-0 align-[-0.1875rem]", state === "saving" && "motion-safe:animate-[ouro-spin_1s_linear_infinite]")}
+        data-ouro-spinner=""
+        ref={animated && state === "saving" ? visibleAnimation : undefined}
+        className={cn("me-1.5 inline-block size-ouro-4 shrink-0 align-[-0.1875rem]", animated && state === "saving" && "motion-safe:animate-[ouro-spin_1s_linear_infinite]")}
       >
         {icons[state]}
       </svg>
@@ -286,7 +291,7 @@ export function SyncStatus(props: SyncStatusProps): JSX.Element {
     <div {...rest} data-ouro="sync-status" data-status={status} data-ouro-queued={waiting > 0 ? waiting : undefined} className={cn("grid min-w-0 text-sm leading-5", className)}>
       {states.map((reserved) => (
         <p key={reserved} aria-hidden="true" className="invisible m-0 [grid-area:1/1]">
-          <Line state={reserved} label={word[reserved]} retry={word.retry} onRetry={undefined} />
+          <Line state={reserved} label={word[reserved]} retry={word.retry} onRetry={undefined} animated={false} />
           {onRetry && problems.has(reserved) ? <span className="ms-2 font-medium">{word.retry}</span> : null}
         </p>
       ))}

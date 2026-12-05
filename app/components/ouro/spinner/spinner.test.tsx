@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 import { Spinner, type SpinnerProps } from "~/components/ouro/spinner/spinner";
 import { act } from "~/lib/ouro/testing/act";
+import { expectHiddenSpinner } from "~/lib/ouro/testing/hidden-spinner";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -43,6 +44,10 @@ afterEach(async () => {
 const warnings = () => warn.mock.calls.map((call: unknown[]) => String(call[0]));
 
 describe("Spinner", () => {
+  it("pauses its loading animation while hidden and resumes when shown", async () => {
+    const spinner = await render(<div style={{ opacity: 0 }}><Spinner /></div>);
+    await expectHiddenSpinner(spinner.querySelector("svg")!, spinner.parentElement!);
+  });
   it("keeps its fixed sizes at a compact --spacing", async () => {
     const small = await render(<Spinner size="sm" />);
     const medium = await render(<Spinner />);

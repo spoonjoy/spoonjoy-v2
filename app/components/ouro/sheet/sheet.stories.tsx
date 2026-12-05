@@ -89,6 +89,15 @@ export const WithDescription: Story = {
   args: { description: "Tap a cookbook to save or remove this recipe." },
 };
 
+export const WithHeaderActions: Story = {
+  parameters: { screenshot: { name: "sheet-header-actions", open: true } },
+  args: {
+    description: "Choose where to save this recipe.",
+    actions: <Button variant="plain" tone="secondary">Share</Button>,
+    footer: <Button>Done</Button>,
+  },
+};
+
 /** `hideTitle` keeps the title as the dialog's name for screen readers. */
 export const HiddenTitle: Story = {
   args: { hideTitle: true },
@@ -221,7 +230,7 @@ export const NonModal: Story = {
         <span style={caption}>Preview</span>
         <div style={{ display: "grid", gap: 8, padding: 16, borderRadius: 12, border: "1px solid var(--border)" }}>
           <p style={{ ...body, fontWeight: 600 }}>Shakshuka for two</p>
-          <p style={{ ...body, color: "var(--muted-foreground)" }}>Eggs poached in a spiced tomato sauce, ready in 25 minutes.</p>
+          <p style={{ ...body, color: "var(--muted-foreground)", textWrap: "pretty" }}>Eggs poached in a spiced tomato sauce, ready in 25 minutes.</p>
           <span style={{ height: 8, borderRadius: 4, background: look.color }} />
         </div>
         <div style={row}>
