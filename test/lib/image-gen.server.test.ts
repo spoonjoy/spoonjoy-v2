@@ -141,7 +141,7 @@ describe("image-gen.server prompts and constants", () => {
 });
 
 describe("generatePlaceholderImage", () => {
-  it("calls textToImage with the composed prompt and the gpt-image-1-mini model", async () => {
+  it("calls textToImage with the composed prompt and the gpt-image-2 model", async () => {
     const runner = mockRunner();
     const deps: ImageGenDeps = {
       env: {},
@@ -153,7 +153,7 @@ describe("generatePlaceholderImage", () => {
     await generatePlaceholderImage("Pasta", "fresh and bright", deps);
     expect(runner.textToImage).toHaveBeenCalledWith(
       composePlaceholderPrompt("Pasta", "fresh and bright"),
-      { model: "gpt-image-1-mini" },
+      { model: "gpt-image-2" },
     );
   });
 
@@ -169,7 +169,7 @@ describe("generatePlaceholderImage", () => {
 
     expect(runner.textToImage).toHaveBeenCalledWith(
       expect.stringContaining("Additional direction: use a blue linen napkin."),
-      { model: "gpt-image-1-mini" },
+      { model: "gpt-image-2" },
     );
   });
 
@@ -383,6 +383,11 @@ describe("generatePlaceholderImage", () => {
 });
 
 describe("stylizeSpoonPhoto", () => {
+  const twoOpenAIAttempts = (runner: ImageGenRunner) => [
+    { provider: "openai", model: "gpt-image-2", runner },
+    { provider: "openai", model: "next-image-model", runner },
+  ];
+
   it("resolves a data URL source to a validated File before imageToImage", async () => {
     const runner = mockRunner({
       imageToImage: vi.fn(async () => ({ bytes: GENERATED_BYTES, contentType: "image/png" })),
@@ -524,7 +529,7 @@ describe("stylizeSpoonPhoto", () => {
       }),
     ).rejects.toBeInstanceOf(ImageGenError);
     expect(runner.textToImage).not.toHaveBeenCalled();
-    expect(runner.imageToImage).toHaveBeenCalledTimes(4);
+    expect(runner.imageToImage).toHaveBeenCalledTimes(1);
   });
 
   it("returns usedModel=gpt-image-2 when the primary call succeeds", async () => {
@@ -556,14 +561,14 @@ describe("stylizeSpoonPhoto", () => {
     });
     const result = await stylizeSpoonPhoto(dataUrl("image/png", VALID_PNG_BYTES), "X", {
       env: {},
-      runner,
+      imageEditAttempts: twoOpenAIAttempts(runner),
       bucket: mockR2(),
       now: () => 9,
       randomId: () => "fallback-id",
     });
-    expect(result.usedModel).toBe("gpt-image-1.5");
+    expect(result.usedModel).toBe("next-image-model");
     expect((runner.imageToImage as ReturnType<typeof vi.fn>).mock.calls.map(([, , opts]) => opts.model))
-      .toEqual(["gpt-image-2", "gpt-image-1.5"]);
+      .toEqual(["gpt-image-2", "next-image-model"]);
   });
 
   it("falls back when OpenAI reports a status-only 404 model error", async () => {
@@ -574,14 +579,14 @@ describe("stylizeSpoonPhoto", () => {
     });
     const result = await stylizeSpoonPhoto(dataUrl("image/png", VALID_PNG_BYTES), "X", {
       env: {},
-      runner,
+      imageEditAttempts: twoOpenAIAttempts(runner),
       bucket: mockR2(),
       now: () => 10,
       randomId: () => "status-fallback-id",
     });
-    expect(result.usedModel).toBe("gpt-image-1.5");
+    expect(result.usedModel).toBe("next-image-model");
     expect((runner.imageToImage as ReturnType<typeof vi.fn>).mock.calls.map(([, , opts]) => opts.model))
-      .toEqual(["gpt-image-2", "gpt-image-1.5"]);
+      .toEqual(["gpt-image-2", "next-image-model"]);
   });
 
   it("falls back when OpenAI nests a model error code in the response payload", async () => {
@@ -594,14 +599,53 @@ describe("stylizeSpoonPhoto", () => {
     });
     const result = await stylizeSpoonPhoto(dataUrl("image/png", VALID_PNG_BYTES), "X", {
       env: {},
-      runner,
+      imageEditAttempts: twoOpenAIAttempts(runner),
       bucket: mockR2(),
       now: () => 11,
       randomId: () => "payload-fallback-id",
     });
-    expect(result.usedModel).toBe("gpt-image-1.5");
+    expect(result.usedModel).toBe("next-image-model");
     expect((runner.imageToImage as ReturnType<typeof vi.fn>).mock.calls.map(([, , opts]) => opts.model))
-      .toEqual(["gpt-image-2", "gpt-image-1.5"]);
+      .toEqual(["gpt-image-2", "next-image-model"]);
+  });
+
+  it("falls back when OpenAI says a model no longer exists", async () => {
+    const runner = mockRunner({
+      imageToImage: vi.fn()
+        .mockRejectedValueOnce(Object.assign(new Error("The model 'gpt-image-2' does not exist."), {
+          status: 400,
+          code: "invalid_value",
+          param: "model",
+        }))
+        .mockResolvedValueOnce({ bytes: GENERATED_BYTES, contentType: "image/png" }),
+    });
+    const result = await stylizeSpoonPhoto(dataUrl("image/png", VALID_PNG_BYTES), "X", {
+      env: {},
+      imageEditAttempts: twoOpenAIAttempts(runner),
+      bucket: mockR2(),
+      now: () => 13,
+      randomId: () => "retired-model-fallback",
+    });
+    expect(result.usedModel).toBe("next-image-model");
+    expect(result.attemptFailures).toEqual([
+      expect.objectContaining({ model: "gpt-image-2", status: 400, code: "invalid_value", retryable: true }),
+    ]);
+  });
+
+  it("does not fall back on a 400 about a parameter other than the model", async () => {
+    const runner = mockRunner({
+      imageToImage: vi.fn().mockRejectedValue(Object.assign(new Error("bad size"), {
+        status: 400,
+        code: "invalid_value",
+        param: "size",
+      })),
+    });
+    await expect(stylizeSpoonPhoto(dataUrl("image/png", VALID_PNG_BYTES), "X", {
+      env: {},
+      imageEditAttempts: twoOpenAIAttempts(runner),
+      bucket: mockR2(),
+    })).rejects.toBeInstanceOf(ImageGenError);
+    expect(runner.imageToImage).toHaveBeenCalledTimes(1);
   });
 
   it("falls back across configured providers for retryable provider failures", async () => {

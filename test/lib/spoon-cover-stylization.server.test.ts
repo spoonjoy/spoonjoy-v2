@@ -1388,6 +1388,40 @@ describe("scheduleSpoonCoverStylization", () => {
     expect(cover.failureReason).toBe(`Stylization stopped: no image provider returned an image: ${duplicateMessage}`);
   });
 
+  it("records each model's HTTP status and message when every provider fails", async () => {
+    const invalidKey = Object.assign(new Error("401 Incorrect API key provided"), {
+      status: 401,
+      code: "invalid_api_key",
+    });
+    const outage = Object.assign(new Error("502 Bad gateway"), { status: 502 });
+    const failingRunner = (error: Error): ImageGenRunner => ({
+      textToImage: vi.fn(),
+      imageToImage: vi.fn().mockRejectedValue(error),
+    });
+
+    await scheduleSpoonCoverStylization({
+      db,
+      userId,
+      recipeId,
+      coverId,
+      rawPhotoUrl: dataUrl("image/png", VALID_PNG_BYTES),
+      recipeTitle: "Stylize Me",
+      env: { OPENAI_API_KEY: "sk-test" },
+      createImageEditAttempts: () => [
+        { provider: "openai", model: "gpt-image-2", runner: failingRunner(invalidKey) },
+        { provider: "openai", model: "gpt-image-1-mini", runner: failingRunner(outage) },
+      ],
+      logger: errorSpy,
+    });
+
+    const cover = await db.recipeCover.findUniqueOrThrow({ where: { id: coverId } });
+    expect(cover.failureReason).toBe(
+      "Stylization stopped: no image provider returned an image: All image edit providers failed: "
+        + "openai:gpt-image-2 image edit failed (HTTP 401 invalid_api_key): 401 Incorrect API key provided; "
+        + "openai:gpt-image-1-mini image edit failed (HTTP 502): 502 Bad gateway",
+    );
+  });
+
   it("marks a processing cover failed without consuming quota when the source image is missing", async () => {
     await db.recipeCover.update({
       where: { id: coverId },

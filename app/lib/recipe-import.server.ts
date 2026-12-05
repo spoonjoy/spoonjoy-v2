@@ -936,7 +936,7 @@ async function captureImportCoverException(
   );
 }
 
-const OPENAI_IMPORT_PLACEHOLDER_MODEL = "gpt-image-1";
+const OPENAI_IMPORT_PLACEHOLDER_MODEL = "gpt-image-2";
 
 async function uploadPlaceholderCover(
   db: PrismaClient,
