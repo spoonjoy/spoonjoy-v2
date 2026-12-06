@@ -4577,6 +4577,10 @@
       ],
       "default": [
         {
+          "identity": "button \"Add a passkey\" [button/root] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Change password\" [button/root] in main",
           "count": 1
         },
@@ -4657,11 +4661,19 @@
           "count": 1
         },
         {
+          "identity": "textbox \"Name (optional)\" [text-field/input] in main",
+          "count": 1
+        },
+        {
           "identity": "textbox \"Name\" [text-field/input] in main",
           "count": 1
         }
       ],
       "delete-account-open": [
+        {
+          "identity": "button \"Add a passkey\" [button/root] in main",
+          "count": 1
+        },
         {
           "identity": "button \"Cancel\" [button/root] in main",
           "count": 1
@@ -4752,6 +4764,10 @@
         },
         {
           "identity": "textbox \"Current password\" [text-field/input] in main",
+          "count": 1
+        },
+        {
+          "identity": "textbox \"Name (optional)\" [text-field/input] in main",
           "count": 1
         },
         {
@@ -8262,6 +8278,10 @@
       "default": [
         {
           "identity": "button \"Show password\" [text-field/show-password] in main",
+          "count": 1
+        },
+        {
+          "identity": "button \"Sign in with a passkey\" [button/root] in main",
           "count": 1
         },
         {
