@@ -91,11 +91,11 @@ const viewportClasses = {
 } as const;
 
 const popupBase =
-  "[--ouro-sheet-stretch:3.5] [--ouro-sheet-slack:calc(var(--ouro-sheet-stretch)*0.25px)] [--ouro-sheet-gap:2rem] " +
+  "[--ouro-sheet-stretch:3.5] [--ouro-sheet-slack:calc(var(--ouro-sheet-stretch)*0.25px)] [--ouro-sheet-gap:2rem] [@media(max-height:36rem)]:[--ouro-sheet-gap:0.5rem] " +
   "relative box-border flex min-h-0 flex-col outline-none touch-none " +
-  "bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [-webkit-tap-highlight-color:transparent] " +
-  "[transition:transform_calc(var(--ouro-duration-sheet)*var(--drawer-swipe-strength,1))_var(--ouro-ease-drawer)] " +
-  "will-change-transform [transform:var(--ouro-sheet-transform)] data-swiping:select-none " +
+  "bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] [-webkit-tap-highlight-color:transparent] " +
+  "[transition:transform_calc(var(--ouro-sheet-duration,var(--ouro-duration-sheet))*var(--drawer-swipe-strength,1))_var(--ouro-sheet-ease,var(--ouro-ease-drawer))] " +
+  "[transform:var(--ouro-sheet-transform)] data-swiping:will-change-transform data-swiping:select-none " +
   // While a finger is down, Base UI also writes the raw damped offset as an inline
   // transform. The stretched transform has to win over it, so it is important here.
   "data-swiping:[transform:var(--ouro-sheet-transform)]! " +
@@ -129,6 +129,7 @@ const popupSides = {
   // Left and right: full height, up to 22rem wide, always leaving a strip of the page visible.
   // Docked to the window, so square: a corner that meets the window's top or bottom is never rounded.
   left:
+    "[--ouro-sheet-duration:var(--ouro-duration-column)] [--ouro-sheet-ease:var(--ouro-ease-column)] " +
     "h-full w-[min(22rem,calc(100vw-3rem))] pt-[env(safe-area-inset-top,0px)] " +
     "pb-[calc(env(safe-area-inset-bottom,0px)+var(--drawer-keyboard-inset,0px))] " +
     "[--ouro-sheet-x:var(--drawer-swipe-movement-x,0px)] " +
@@ -137,6 +138,7 @@ const popupSides = {
     "after:inset-y-0 after:right-[calc(100%-1px)] after:w-[50vw] " +
     "data-starting-style:[transform:translateX(calc(-100%-2px))] data-ending-style:[transform:translateX(calc(-100%-2px))]",
   right:
+    "[--ouro-sheet-duration:var(--ouro-duration-column)] [--ouro-sheet-ease:var(--ouro-ease-column)] " +
     "h-full w-[min(22rem,calc(100vw-3rem))] pt-[env(safe-area-inset-top,0px)] " +
     "pb-[calc(env(safe-area-inset-bottom,0px)+var(--drawer-keyboard-inset,0px))] " +
     "[--ouro-sheet-x:var(--drawer-swipe-movement-x,0px)] " +
@@ -435,7 +437,7 @@ export function SheetHandle(): JSX.Element | null {
       data-ouro-sheet-handle=""
       className="flex shrink-0 justify-center py-2 touch-none"
     >
-      <div data-slot="sheet-handle-bar" className="h-1.25 w-ouro-9 rounded-full bg-border" />
+      <div data-slot="sheet-handle-bar" className="h-1.25 w-ouro-9 rounded-full bg-muted-foreground" />
     </div>
   );
 }

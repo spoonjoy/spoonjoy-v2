@@ -16,13 +16,30 @@ import { trackUserEventCommands } from "./command-deadline.ts";
 // A userEvent command that never answers fails its test naming the command (command-deadline.ts).
 trackUserEventCommands();
 
+// What the page's own performance timeline reported (long tasks and animation frames, slow input
+// events, layout shifts, paints), kept for a failed test as an attachment beside its screenshot, so
+// a failure on a loaded runner shows where the time went. Each file starts observing at its first test.
+const timeline: Record<string, unknown>[] = [];
+for (const type of ["longtask", "long-animation-frame", "event", "layout-shift", "paint", "largest-contentful-paint"]) {
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) timeline.push({ ...(entry.toJSON() as Record<string, unknown>), type });
+    }).observe({ type, buffered: true, ...(type === "event" ? { durationThreshold: 16 } : {}) });
+  } catch {
+    // This browser does not report that kind of entry.
+  }
+}
+
 // Ouro UI stays silent where navigator.webdriver is true, which the automated browser these tests
 // run in sets. The tests of sound turn it back to false; they stub the audio they check.
 Object.defineProperty(navigator, "webdriver", { value: false, configurable: true });
 
-// Media emulation (reduced motion, forced colours, colour scheme, contrast) stays on the page after
-// the test that set it. So each file starts from the browser's defaults, and each test puts back the
-// media it found, which keeps a setting its file makes in `beforeAll` for all of its tests.
+// Media emulation (reduced motion, forced colours, colour scheme, contrast) and the page's real
+// viewport size stay on the page after the test that set them. So each file starts from the
+// browser's (or the project's configured) defaults, and each test puts back what it found, which
+// keeps a setting its file makes in `beforeAll` for all of its tests. A shard's file order differs
+// between a pull request and main, so state a file leaves behind otherwise reads differently next
+// to a different neighbour there than it did here (ourostack/ouro-ui#3300, #3319).
 // A browser command answers through a WebSocket message, and code that runs on from it runs inside that
 // message's dispatch, with `window.event` set. So each hook ends on a real timer's task, which no event
 // dispatches, and the test starts as code outside an event handler does (taken before a test can fake it).
@@ -32,21 +49,35 @@ const leaveEvent = () => new Promise<void>((resolve) => realSetTimeout(resolve, 
 // A face that finishes loading mid-test moves text, so every face the stylesheets declare loads before
 // the file's first test.
 beforeAll(async () => {
-  await commands.resetMedia();
+  // One round trip resets both, rather than two independent ones.
+  await commands.resetEnvironment();
   await loadFonts();
   await leaveEvent();
 });
 
-let mediaBeforeTest: Awaited<ReturnType<typeof commands.mediaState>> | undefined;
+let environmentBeforeTest: Awaited<ReturnType<typeof commands.snapshotEnvironment>> | undefined;
+let testStartedAt = 0;
 beforeEach(async () => {
-  mediaBeforeTest = await commands.mediaState();
+  testStartedAt = performance.now();
+  // One round trip reads both snapshots, rather than doubling this hook's dispatch per test.
+  environmentBeforeTest = await commands.snapshotEnvironment();
   await leaveEvent();
 });
-// Runs after the file's own afterEach, so a test that changed media in its body or a `beforeEach`
-// is put back before the next test.
-afterEach(async () => {
-  if (mediaBeforeTest) await commands.restoreMedia(mediaBeforeTest);
-  mediaBeforeTest = undefined;
+// Runs after the file's own afterEach, so a test that changed media or the viewport in its body or
+// a `beforeEach` is put back before the next test.
+afterEach(async (context) => {
+  if (context.task.result?.state === "fail") {
+    const entries = timeline.filter((entry) => (entry["startTime"] as number) + ((entry["duration"] as number) || 0) >= testStartedAt);
+    await commands.saveTimeline(`${context.task.name.slice(0, 100)}-${context.task.id}`, JSON.stringify({ testStartedAt, endedAt: performance.now(), entries }, null, 1));
+  }
+  if (environmentBeforeTest) {
+    const { task } = context;
+    const names = [task.name];
+    for (let suite = task.suite; suite && suite.name; suite = suite.suite) names.unshift(suite.name);
+    const title = names.join(" > ");
+    await commands.restoreEnvironment(environmentBeforeTest, { id: task.id, title, file: task.file.name, keep: task.result?.state === "fail" });
+  }
+  environmentBeforeTest = undefined;
   await leaveEvent();
 });
 

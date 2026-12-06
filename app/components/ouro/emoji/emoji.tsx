@@ -480,7 +480,7 @@ export type EmojiTextProps = Omit<HTMLAttributes<HTMLSpanElement>, keyof EmojiTe
  * emoji's first shortcode or else its id, as `EmojiPicker` and `Autocomplete` put into a
  * `Composer`) and each emoji's `text` the catalogue lists becomes the emoji's image, which
  * screen readers hear by name. A token the catalogue does not know stays as typed. `enlarge`
- * shows a message of only emoji large.
+ * shows a message of only emoji large. When items share a text, the first item listing it wins.
  *
  * Use `Emoji` instead for a single emoji outside text, and plain text for an app that uses the
  * platform's emoji font.
@@ -495,6 +495,7 @@ export type EmojiTextProps = Omit<HTMLAttributes<HTMLSpanElement>, keyof EmojiTe
  * @claim "A token the catalogue does not know" registry/ouro/components/ouro/emoji/emoji.test.tsx verify:testExists(registry/ouro/components/ouro/emoji/emoji.test.tsx::EmojiText > draws shortcode, id and tone id tokens as their images, and leaves unknown ones as text)
  * @claim "each emoji's `text` the catalogue lists becomes" registry/ouro/components/ouro/emoji/emoji.test.tsx verify:testExists(registry/ouro/components/ouro/emoji/emoji.test.tsx::EmojiText > draws the emoji text the catalogue lists as its images, longest first, with or without a variation selector)
  * @claim "shows a message of only emoji large" registry/ouro/components/ouro/emoji/emoji.test.tsx verify:testExists(registry/ouro/components/ouro/emoji/emoji.test.tsx::EmojiText > enlarges up to three emoji alone, and nothing with other text, more emoji or without enlarge)
+ * @claim "When items share a text" registry/ouro/components/ouro/emoji/emoji.test.tsx verify:testExists(registry/ouro/components/ouro/emoji/emoji.test.tsx::EmojiText > draws the first item listing an emoji text, even when later themed items share it)
  */
 export function EmojiText(props: EmojiTextProps): JSX.Element {
   const {
@@ -533,7 +534,9 @@ export function EmojiText(props: EmojiTextProps): JSX.Element {
         typeof part === "string" ? (
           part
         ) : (
-          <Emoji key={index} item={part.item} skinTone={part.tone} className={large ? "size-[2.75em] align-middle" : undefined} />
+          // Enlarged emoji sit next to each other separated only by the source text's own space, whose
+          // rendered width is under the minimum gap at this size; `mx-1` keeps them a clear gap apart.
+          <Emoji key={index} item={part.item} skinTone={part.tone} className={large ? "mx-1 size-[2.75em] align-middle" : undefined} />
         ),
       )}
     </span>

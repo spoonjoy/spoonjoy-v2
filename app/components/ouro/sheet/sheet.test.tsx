@@ -22,6 +22,7 @@ import {
 import { registerSheetProperties } from "~/components/ouro/sheet/sheet-styles";
 import { Sheet, SheetFrame, type SheetProps, type SheetSnapPoint } from "~/components/ouro/sheet/sheet";
 import { act } from "~/lib/ouro/testing/act";
+import { paintedColor } from "~/lib/ouro/testing/color";
 import { pageCss } from "~/lib/ouro/testing/page-css";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
@@ -94,6 +95,28 @@ async function settled() {
 }
 const getAnimations = (element: HTMLElement) => element.getAnimations().length;
 
+it.each(["light", "dark"] as const)("keeps the sheet handle visible against its surface in %s", async (scheme) => {
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
+  root.classList.toggle("dark", scheme === "dark");
+  try {
+    await openUncontrolled();
+    const handle = document.querySelector<HTMLElement>('[data-slot="sheet-handle-bar"]')!;
+    const luminance = (color: string) => {
+      const channels = paintedColor(color).slice(0, 3).map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+    };
+    const a = luminance(getComputedStyle(handle).backgroundColor);
+    const b = luminance(getComputedStyle(popup()!).backgroundColor);
+    expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(3);
+  } finally {
+    root.classList.toggle("dark", wasDark);
+  }
+});
+
 function Body() {
   return (
     <>
@@ -125,6 +148,71 @@ async function openUncontrolled(props: Partial<SheetProps> = {}) {
   await settled();
   return popup()!;
 }
+
+describe("header actions", () => {
+  it("renders a description beside header actions only when supplied", async () => {
+    const sheet = await openUncontrolled({ description: "Choose a cookbook.", actions: <Button>Share</Button> });
+    const heading = sheet.querySelector<HTMLElement>('[data-slot="sheet-heading"]')!;
+    expect(heading.querySelector('[data-slot="sheet-description"]')?.textContent).toBe("Choose a cookbook.");
+    const titleStyle = getComputedStyle(heading.querySelector<HTMLElement>("h2")!);
+    expect(titleStyle.overflow).toBe("hidden");
+    expect(titleStyle.textOverflow).toBe("ellipsis");
+    expect(titleStyle.whiteSpace).toBe("nowrap");
+    expect(sheet.querySelector('[data-slot="sheet-actions"]')?.textContent).toContain("Share");
+  });
+
+  it("does not render a description when none is supplied", async () => {
+    const sheet = await openUncontrolled();
+    expect(sheet.querySelector('[data-slot="sheet-description"]')).toBeNull();
+  });
+
+  it("keeps the title and description directly in the header when no actions are supplied", async () => {
+    const sheet = await openUncontrolled({ description: "Choose a cookbook." });
+    const header = sheet.querySelector<HTMLElement>('[data-slot="sheet-header"]')!;
+    expect(header.querySelector('[data-slot="sheet-actions"]')).toBeNull();
+    expect(header.querySelector('[data-slot="sheet-heading"]')).toBeNull();
+    expect(header.querySelector('[data-slot="sheet-title"]')?.parentElement).toBe(header);
+    expect(getComputedStyle(header.querySelector<HTMLElement>('[data-slot="sheet-title"]')!).textOverflow).not.toBe("ellipsis");
+    expect(header.querySelector('[data-slot="sheet-description"]')?.parentElement).toBe(header);
+    expect(header.textContent).toContain("Choose a cookbook.");
+  });
+
+  it("shows actions with a hidden title, separately from the footer", async () => {
+    const action = vi.fn();
+    const sheet = await openUncontrolled({
+      hideTitle: true,
+      actions: <Button onClick={action}>Share</Button>,
+      footer: <Button>Done</Button>,
+    });
+    expect(sheet.querySelector('[data-slot="sheet-header"]')?.textContent).toContain("Share");
+    expect(sheet.querySelector('[data-slot="sheet-description"]')).toBeNull();
+    expect(sheet.querySelector("[data-ouro-footer]")?.textContent).toContain("Done");
+    await userEvent.click(page.getByRole("button", { name: "Share" }));
+    expect(action).toHaveBeenCalledOnce();
+    await expect.element(page.getByRole("dialog", { name: "Save to cookbook" })).toBeVisible();
+  });
+
+  it.each(["bottom", "top", "left", "right"] as const)("keeps actions clear of close with doubled text on the %s side", async (side) => {
+    document.documentElement.style.fontSize = "32px";
+    try {
+      const sheet = await openUncontrolled({
+        side,
+        title: "A long title for the sheet",
+        actions: <><Button>Share</Button><Button>More options</Button></>,
+      });
+      const close = sheet.querySelector<HTMLElement>("[data-ouro-sheet-close]")!.getBoundingClientRect();
+      const actions = sheet.querySelectorAll<HTMLElement>('[data-slot="sheet-actions"] button');
+      expect(actions).toHaveLength(2);
+      for (const action of actions) {
+        const rect = action.getBoundingClientRect();
+        expect(rect.right).toBeLessThanOrEqual(close.left + 0.5);
+        expect(rect.left).toBeGreaterThanOrEqual(sheet.getBoundingClientRect().left - 0.5);
+      }
+    } finally {
+      document.documentElement.style.fontSize = "";
+    }
+  });
+});
 
 /**
  * Flicks the sheet by its handle area with exact event timestamps (CDP), so the
@@ -793,15 +881,32 @@ describe("close control", () => {
     await expect.poll(() => popup()).toBeNull();
   });
 
-  it.each(["bottom", "right"] as const)("puts the Close button level with the title from the %s, and at the top corner with the title hidden", async (side) => {
+  it.each([["left", "0.2s"], ["right", "0.2s"], ["bottom", "0.5s"], ["top", "0.5s"]] as const)("slides in from the %s over %s: a side sheet takes the column motion, a bottom or top sheet the sheet's", async (side, duration) => {
+    await render(<Sheet title="Filters" side={side} open onOpenChange={() => {}}>Body</Sheet>);
+    await settled();
+    expect(ms(getComputedStyle(popup()!).transitionDuration.split(",")[0]!)).toBe(ms(duration));
+  });
+
+  it.each(["bottom", "top", "left", "right"] as const)("puts the Close button level with the title from the %s, and at the top corner with the title hidden", async (side) => {
     const { rerender } = await render(<Sheet title="Filters" side={side} open onOpenChange={() => {}}>Body</Sheet>);
     await settled();
     const middle = (box: DOMRect) => box.top + box.height / 2;
     const close = () => popup()!.querySelector<HTMLElement>("[data-ouro-sheet-close]")!.getBoundingClientRect();
-    const title = popup()!.querySelector("h2")!.getBoundingClientRect();
-    expect(Math.abs(middle(close()) - middle(title))).toBeLessThanOrEqual(4);
+    const titleMiddle = () => {
+      const title = popup()!.querySelector("h2")!;
+      return title.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(title).lineHeight) / 2;
+    };
+    for (const [spacing, size] of [["", ""], ["0.2rem", ""], ["0.2rem", "2.5rem"]] as const) {
+      popup()!.style.setProperty("--spacing", spacing);
+      popup()!.style.setProperty("--ouro-size-8", size);
+      expect(Math.abs(middle(close()) - titleMiddle())).toBeLessThan(0.5);
+    }
+    popup()!.style.removeProperty("--spacing");
+    popup()!.style.removeProperty("--ouro-size-8");
     await rerender(<Sheet title="Filters" hideTitle side={side} open onOpenChange={() => {}}>Body</Sheet>);
     expect(Math.round(close().top - popup()!.getBoundingClientRect().top)).toBe(12);
+    await rerender(<Sheet title="Filters" hideTitle description="Pick filters" side={side} open onOpenChange={() => {}}>Body</Sheet>);
+    expect(Math.round(close().top - popup()!.getBoundingClientRect().top)).toBe(side === "bottom" ? 33 : 12);
   });
 
   it("takes its label from closeLabel and closes a controlled sheet through onOpenChange", async () => {
@@ -913,6 +1018,40 @@ describe("non-modal sheet", () => {
     await userEvent.keyboard("abc");
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(popup()).not.toBeNull();
+  });
+
+  /** A control the person uses, and a non-modal sheet it opens beside them with `initialFocus`. */
+  function Beside({ initialFocus }: { initialFocus: SheetProps["initialFocus"] }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Button onClick={() => setOpen(true)}>Show the look</Button>
+        <Sheet title="Look" side="right" modal={false} initialFocus={initialFocus} open={open} onOpenChange={setOpen}>
+          <Button>Ocean</Button>
+          <Button ref={focusRef}>Forest</Button>
+        </Sheet>
+      </>
+    );
+  }
+  const focusRef = createRef<HTMLButtonElement>();
+
+  it("with initialFocus={false}, opens beside the control in use and leaves focus on it", async () => {
+    await page.viewport(1280, 800);
+    await render(<Beside initialFocus={false} />);
+    const opener = page.getByRole("button", { name: "Show the look" });
+    await userEvent.click(opener);
+    await expect.poll(() => popup()).not.toBeNull();
+    await settled();
+    expect(document.activeElement).toBe(opener.element());
+  });
+
+  it("with initialFocus as a ref, opens with focus on that element", async () => {
+    await page.viewport(1280, 800);
+    await render(<Beside initialFocus={focusRef} />);
+    await userEvent.click(page.getByRole("button", { name: "Show the look" }));
+    await expect.poll(() => popup()).not.toBeNull();
+    await settled();
+    await expect.poll(() => document.activeElement).toBe(focusRef.current);
   });
 
   it("closes on Escape from inside it, and from its close button, which shows at its top corner", async () => {

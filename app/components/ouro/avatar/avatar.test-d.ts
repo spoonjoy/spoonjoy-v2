@@ -40,6 +40,8 @@ createElement(Avatar, { name: "Ana", presence: "busy" });
 // A group chat takes its members; the names agents guess for them name the fix.
 expectTypeOf<{ name: "Crew"; members: [{ name: "Ana Lind"; src: "/ana.jpg" }, { name: "Ben Ito" }]; membersLabel: (names: readonly string[]) => string }>().toExtend<AvatarProps>();
 expectTypeOf<{ name: "Crew"; members: readonly AvatarMember[] }>().toExtend<AvatarProps>();
+expectTypeOf<{ name: "Crew"; members: [{ name: "Halden"; icon: null; color: "brand" }] }>().toExtend<AvatarProps>();
+expectTypeOf<{ name: "Crew"; members: [{ name: "Halden"; color: "blue" }] }>().not.toExtend<AvatarProps>();
 expectTypeOf<{ name: "Crew"; members: [{ src: "/ana.jpg" }] }>().not.toExtend<AvatarProps>();
 expectTypeOf<{ name: "Crew"; participants: [{ name: "Ana Lind" }] }>().not.toExtend<AvatarProps>();
 expectTypeOf<{ name: "Crew"; people: [{ name: "Ana Lind" }] }>().not.toExtend<AvatarProps>();

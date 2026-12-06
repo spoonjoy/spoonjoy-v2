@@ -141,12 +141,12 @@ const positionerClass =
  */
 const popupClass =
   "box-border flex max-h-(--available-height) min-w-(--anchor-width) flex-col overflow-hidden outline-none " +
-  "rounded-ouro-md border border-solid border-border bg-popover p-1 text-popover-foreground [--ouro-scroller-surface:var(--popover)] " +
+  "rounded-ouro-md border border-solid border-border bg-popover p-1 text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] " +
   "shadow-(--shadow-lg) origin-(--transform-origin) " +
   "[transition:opacity_var(--ouro-duration-base)_var(--ouro-ease-out),scale_var(--ouro-duration-base)_var(--ouro-ease-out)] data-ending-style:duration-(--ouro-duration-fast) " +
   "data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 " +
   "data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100 " +
-  "motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 " +
+  "motion-reduce:[transition:opacity_var(--ouro-duration-fast)_var(--ouro-ease-out)] motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 " +
   "data-[ouro-presentation=sheet]:max-h-[min(70dvh,calc(100dvh-4rem))] data-[ouro-presentation=sheet]:min-w-0 " +
   "data-[ouro-presentation=sheet]:rounded-none data-[ouro-presentation=sheet]:rounded-t-ouro-xl data-[ouro-presentation=sheet]:border-x-0 " +
   "data-[ouro-presentation=sheet]:border-b-0 data-[ouro-presentation=sheet]:px-2 data-[ouro-presentation=sheet]:pt-2 " +

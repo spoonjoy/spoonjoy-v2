@@ -9,6 +9,7 @@ import { FieldControl } from "~/components/ouro/field/field-parts";
 import { TextField, type TextFieldProps } from "~/components/ouro/text-field/text-field";
 import { act } from "~/lib/ouro/testing/act";
 import { watchAnnouncements } from "~/lib/ouro/testing/announcements";
+import { pressTab } from "~/lib/ouro/testing/tab";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -60,6 +61,7 @@ describe("TextField", () => {
   it("is a labeled text input built on the Field contract", async () => {
     const { root, input } = await render(<TextField label="Recipe name" name="name" />);
     expect(root.getAttribute("data-ouro")).toBe("text-field");
+    expect(input.getAttribute("data-slot")).toBe("input");
     expect(input.type).toBe("text");
     expect(input.name).toBe("name");
     expect(input.labels![0]!.textContent).toBe("Recipe name");
@@ -196,6 +198,77 @@ describe("TextField types", () => {
 });
 
 describe("TextField password toggle", () => {
+  async function focusToggle(input: HTMLInputElement, show: HTMLButtonElement) {
+    await act(async () => input.focus());
+    await pressTab();
+    expect(document.activeElement).toBe(show);
+    expect(show.matches(":focus-visible")).toBe(true);
+  }
+
+  it.each([
+    ["phone sm", 390, "sm", false],
+    ["desktop sm", 1280, "sm", false],
+    ["desktop md", 1280, "md", false],
+    ["desktop lg", 1280, "lg", false],
+    ["compact sm", 1280, "sm", true],
+    ["compact md", 1280, "md", true],
+  ] as const)("keeps the password focus ring inside the frame without crossing the icon (%s)", async (_case, width, size, compact) => {
+    await page.viewport(width, 800);
+    const { host, group, input, button } = await render(<TextField label="Password" type="password" size={size} defaultValue="secret" />);
+    if (compact) host.style.setProperty("--spacing", "1px");
+    const show = button("Show password")!;
+    await focusToggle(input, show);
+
+    const frame = group.getBoundingClientRect();
+    const control = show.getBoundingClientRect();
+    const icon = show.querySelector("svg")!.getBoundingClientRect();
+    const style = getComputedStyle(show);
+    const frameStyle = getComputedStyle(group);
+    const outlineWidth = parseFloat(style.outlineWidth);
+    const outlineOffset = parseFloat(style.outlineOffset);
+    expect(outlineWidth).toBeGreaterThan(0);
+    expect(control.top - outlineOffset - outlineWidth - frame.top - parseFloat(frameStyle.borderTopWidth)).toBeGreaterThanOrEqual(0.9);
+    expect(frame.bottom - parseFloat(frameStyle.borderBottomWidth) - (control.bottom + outlineOffset + outlineWidth)).toBeGreaterThanOrEqual(0.9);
+    expect(icon.top - (control.top - outlineOffset)).toBeGreaterThanOrEqual(0);
+    expect(control.bottom + outlineOffset - icon.bottom).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each(["ltr", "rtl"] as const)("keeps the hovered and focused password button clear of the frame's end (%s)", async (direction) => {
+    const { host, group, input, button } = await render(<TextField label="Password" type="password" defaultValue="secret" />);
+    host.setAttribute("dir", direction);
+    host.style.setProperty("--ouro-gap-min", "12px");
+    const show = button("Show password")!;
+    const clearance = () => {
+      const frame = group.getBoundingClientRect();
+      const control = show.getBoundingClientRect();
+      const style = getComputedStyle(group);
+      return direction === "ltr"
+        ? frame.right - parseFloat(style.borderRightWidth) - control.right
+        : control.left - frame.left - parseFloat(style.borderLeftWidth);
+    };
+    await userEvent.hover(show);
+    expect(clearance()).toBeGreaterThanOrEqual(11.9);
+    await focusToggle(input, show);
+    expect(clearance()).toBeGreaterThanOrEqual(11.9);
+  });
+
+  it.each(["ltr", "rtl"] as const)("keeps the password button clear of a following adornment (%s)", async (direction) => {
+    const { host, group, input, button } = await render(<TextField label="Password" type="password" defaultValue="secret" endAdornment="!" />);
+    host.setAttribute("dir", direction);
+    host.style.setProperty("--ouro-gap-min", "12px");
+    const show = button("Show password")!;
+    const adornment = group.querySelector<HTMLElement>('[data-ouro-adornment="end"]')!;
+    const clearance = () => {
+      const control = show.getBoundingClientRect();
+      const end = adornment.getBoundingClientRect();
+      return direction === "ltr" ? end.left - control.right : control.left - end.right;
+    };
+    await userEvent.hover(show);
+    expect(clearance()).toBeGreaterThanOrEqual(11.9);
+    await focusToggle(input, show);
+    expect(clearance()).toBeGreaterThanOrEqual(11.9);
+  });
+
   it("shows and hides the password with a pressed toggle button", async () => {
     const { input, button } = await render(<TextField label="Password" type="password" defaultValue="hunter22" />);
     const show = button("Show password")!;
@@ -415,11 +488,25 @@ describe("TextField clearable", () => {
       <>
         <TextField label="One" type="search" clearable />
         <TextField label="Two" type="search" />
+        <TextField label="Three" clearable />
       </>,
     );
-    const [clearable, plain] = [...host.querySelectorAll("input")];
+    const [clearable, plain, text] = [...host.querySelectorAll("input")];
     expect(clearable!.className).toContain("[&::-webkit-search-cancel-button]:appearance-none");
     expect(plain!.className).not.toContain("search-cancel");
+    expect(text!.className).not.toContain("search-cancel");
+  });
+
+  it("treats a null value as empty: nothing to clear", async () => {
+    // React reports a null value on an input (once per page); the field must still read it as empty.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { host } = await render(
+      <>
+        <TextField label="Controlled" clearable value={null as never} onValueChange={() => {}} />
+        <TextField label="Uncontrolled" clearable defaultValue={null as never} />
+      </>,
+    );
+    expect(host.querySelectorAll("button")).toHaveLength(0);
   });
 });
 
@@ -453,6 +540,14 @@ describe("TextField adornments", () => {
     const { input } = await render(<TextField label="Weight" endAdornment="kg" aria-describedby="hint" />);
     expect(describedBy(input).at(-1)).toBe("hint");
     expect(describedBy(input)).toHaveLength(2);
+  });
+
+  it.each([[null], [false], [undefined]])("draws no adornment for %s, and draws 0 and an empty string", async (nothing) => {
+    const none = await render(<TextField label="A" startAdornment={nothing} endAdornment={nothing} />);
+    expect(none.host.querySelectorAll("[data-ouro-adornment]")).toHaveLength(0);
+    const some = await render(<TextField label="B" startAdornment={0} endAdornment="" />);
+    expect(some.host.querySelectorAll("[data-ouro-adornment=start]")).toHaveLength(1);
+    expect(some.host.querySelectorAll("[data-ouro-adornment=end]")).toHaveLength(1);
   });
 
   it("does not describe the input with element adornments", async () => {
@@ -568,7 +663,7 @@ describe("TextField looks", () => {
 });
 
 describe("TextField variant and size", () => {
-  it("keeps its fixed sizes at a compact --spacing: a 16px clear icon, and a fine pointer's box at least 20px tall for md and 24px for lg", async () => {
+  it("keeps a 16px icon and room for the action's focus ring at a compact --spacing", async () => {
     await page.viewport(1280, 800);
     const md = await render(<TextField label="Search" clearable defaultValue="x" />);
     const lg = await render(<TextField label="Search" size="lg" clearable defaultValue="x" />);
@@ -583,9 +678,9 @@ describe("TextField variant and size", () => {
     md.host.style.setProperty("--spacing", "0.05rem");
     lg.host.style.setProperty("--spacing", "0.05rem");
     sm.host.style.setProperty("--spacing", "0.05rem");
-    expect(measure(md)).toEqual([expect.closeTo(16), expect.closeTo(20)]);
-    expect(measure(lg)).toEqual([expect.closeTo(16), expect.closeTo(24)]);
-    expect(measure(sm)).toEqual([expect.closeTo(16), expect.closeTo(24)]);
+    expect(measure(md)).toEqual([expect.closeTo(16), expect.closeTo(28)]);
+    expect(measure(lg)).toEqual([expect.closeTo(16), expect.closeTo(28)]);
+    expect(measure(sm)).toEqual([expect.closeTo(16), expect.closeTo(28)]);
   });
 
   it("draws no frame of its own with variant plain, and still outlines on keyboard focus", async () => {
@@ -600,6 +695,13 @@ describe("TextField variant and size", () => {
     input.focus();
     await expect.poll(() => getComputedStyle(group).outlineStyle).toBe("solid");
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("lets only a plain field's last action touch the box's end", async () => {
+    const plain = await render(<TextField label="Plain" type="search" variant="plain" clearable defaultValue="x" />);
+    const outline = await render(<TextField label="Outline" type="search" clearable defaultValue="x" />);
+    expect(plain.group.querySelector("[data-ouro-part=clear],[data-ouro-part=show-password]")!.parentElement!.className).toContain("last:me-0");
+    expect(outline.group.querySelector("[data-ouro-part=clear],[data-ouro-part=show-password]")!.parentElement!.className).not.toContain("last:me-0");
   });
 
   it("keeps a plain field's buttons inside its box", async () => {

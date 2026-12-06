@@ -1,7 +1,7 @@
 import type { ToneName } from "~/lib/ouro/tones";
 
 // Builders for the `Fix:` code in className warnings. Each takes the offending
-// token without variants (`bg-red-500`, `text-lg`) and returns exact code that
+// token without variants (`bg-destructive`, `text-lg`) and returns exact code that
 // does the same job with a prop. Components pass them only in development, so
 // none of this ships in production bundles.
 

@@ -60,6 +60,91 @@ async function settled(element: Element) {
 }
 
 describe("SegmentedControl", () => {
+  it("formats actual counts in the reader's locale without a hydration mismatch", async () => {
+    const format = vi.spyOn(Number.prototype, "toLocaleString");
+    const runtimeLocale = (locale: string) => {
+      format.mockImplementation(function (this: number, requested?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        return new Intl.NumberFormat(requested ?? locale, options).format(this);
+      });
+    };
+    const countItems = [
+      { value: "all", label: "All", count: 121043 },
+      { value: "new", label: "New", count: 1000 },
+      { value: "none", label: "None", count: 0 },
+    ];
+    const control = <SegmentedControl label="View" items={countItems} />;
+    try {
+      runtimeLocale("de-DE");
+      const html = renderToString(control);
+      const server = new DOMParser().parseFromString(html, "text/html");
+      expect([...server.querySelectorAll("[data-ouro-feel-count]")].map((element) => element.textContent)).toEqual(["121K", "1K", "0"]);
+      expect(server.querySelector('[data-slot="segmented-control-count"] .sr-only')?.textContent).toBe("121043");
+      runtimeLocale("de-DE");
+      const host = document.createElement("div");
+      host.style.width = "800px";
+      host.innerHTML = html;
+      document.body.append(host);
+      mounted.push(host);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const recoverable = vi.fn();
+      let root!: Root;
+      await act(async () => {
+        root = hydrateRoot(host, control, { onRecoverableError: recoverable });
+      });
+      roots.push(root);
+      const compact = new Intl.NumberFormat("de-DE", { notation: "compact", useGrouping: "always", maximumFractionDigits: 1 });
+      expect([...host.querySelectorAll("[data-ouro-feel-count]")].map((element) => element.textContent)).toEqual(
+        [121043, 1000, 0].map((value) => compact.format(value)),
+      );
+      await expect.element(page.getByRole("radio", { name: "All 121043", exact: true })).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "New 1000", exact: true })).toBeVisible();
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      format.mockRestore();
+    }
+  });
+
+  it("keeps a count that needs no compact form in the radio's accessible name", async () => {
+    const { segments } = await render(<SegmentedControl label="View" items={[{ value: "places", label: "Places", count: 14 }]} />);
+    const pill = segments[0]!.querySelector('[data-slot="segmented-control-count"]')!;
+    expect(pill.textContent).toBe("14");
+    expect(pill.querySelector('[data-slot="segmented-control-count-full"]')).toBeNull();
+    await expect.element(page.getByRole("radio", { name: "Places 14", exact: true })).toBeVisible();
+  });
+
+  it("announces the full count once when its visible form is compact, including fractional digits", async () => {
+    const format = vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, requested?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+      return new Intl.NumberFormat(requested ?? "en-US", options).format(this);
+    });
+    try {
+      const { segments } = await render(<SegmentedControl label="View" items={[{ value: "all", label: "All", count: 121043.12345 }]} />);
+      expect(segments[0]!.querySelector("[data-ouro-feel-count]")!.textContent).toBe("121K");
+      expect(segments[0]!.querySelector('[data-slot="segmented-control-count-full"]')!.textContent).toBe("121043.12345");
+      await expect.element(page.getByRole("radio", { name: "All 121043.12345", exact: true })).toBeVisible();
+    } finally {
+      format.mockRestore();
+    }
+  });
+
+  it("keeps small and negative fractional counts exact and compacts large negative counts", async () => {
+    const format = vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, requested?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+      return new Intl.NumberFormat(requested ?? "en-US", options).format(this);
+    });
+    try {
+      const { segments } = await render(<SegmentedControl label="View" items={[
+        { value: "small", label: "Small", count: 999.12345 },
+        { value: "negative", label: "Negative", count: -121043 },
+      ]} />);
+      expect(segments[0]!.querySelector("[data-ouro-feel-count]")!.textContent).toBe("999.12345");
+      expect(segments[1]!.querySelector("[data-ouro-feel-count]")!.textContent).toBe("-121K");
+      await expect.element(page.getByRole("radio", { name: "Small 999.12345", exact: true })).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "Negative -121043", exact: true })).toBeVisible();
+    } finally {
+      format.mockRestore();
+    }
+  });
+
   it("renders a labelled radio group with the first segment checked", async () => {
     const { root, segments } = await render(<SegmentedControl label="View" items={items} />);
     expect(root.getAttribute("data-ouro")).toBe("segmented-control");
@@ -275,6 +360,15 @@ describe("SegmentedControl", () => {
     expect(segments[2]!.getAttribute("aria-checked")).toBe("true");
   });
 
+  it("tabs to the first enabled segment when the controlled value matches none and the first segment is disabled", async () => {
+    const { segments } = await render(
+      <SegmentedControl label="View" value="missing" onValueChange={() => {}} items={[{ ...items[0]!, disabled: true }, items[1]!, items[2]!]} />,
+    );
+    expect(segments.map((segment) => segment.tabIndex)).toEqual([-1, 0, -1]);
+    await pressTab();
+    expect(document.activeElement).toBe(segments[1]);
+  });
+
   it("moves focus to the segment the app checks, so the ring and the thumb mark one segment", async () => {
     const theme = [
       { value: "system", label: "Match my computer" },
@@ -414,6 +508,13 @@ describe("SegmentedControl", () => {
     const { root, host } = await render(<SegmentedControl label="View" items={items} fullWidth hideLabel />);
     const group = root.querySelector('[role="radiogroup"]')!;
     expect(Math.round(group.getBoundingClientRect().width)).toBe(Math.round(host.getBoundingClientRect().width - 48));
+    expect(group.className.split(" ")).toEqual(expect.arrayContaining(["grid", "w-full"]));
+  });
+
+  it("leaves the group's own grid-flow columns without fullWidth", async () => {
+    const { root } = await render(<SegmentedControl label="View" items={items} hideLabel />);
+    const group = root.querySelector('[role="radiogroup"]')!;
+    expect(group.className.split(" ")).not.toEqual(expect.arrayContaining(["w-full"]));
   });
 
   it("stretches its label across with fullWidth, and keeps it to its text without", async () => {

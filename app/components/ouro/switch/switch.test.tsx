@@ -8,6 +8,7 @@ import { Switch, type SwitchProps } from "~/components/ouro/switch/switch";
 import { Form, type FormErrors } from "~/components/ouro/form/form";
 import { act } from "~/lib/ouro/testing/act";
 import { audit, describeFindings } from "~/lib/ouro/testing/axe";
+import { pageCss } from "~/lib/ouro/testing/page-css";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -288,8 +289,12 @@ describe("Switch look and motion", () => {
         const offFill = rgb(offStyle.backgroundColor, over);
         const onFill = rgb(getComputedStyle(on!).backgroundColor, over);
         expect(contrast(onFill, offFill)).toBeGreaterThanOrEqual(3);
-        // The glass thumb is a little stronger when on, and both wear a rim.
-        expect(getComputedStyle(offThumb!).backgroundColor).not.toEqual(getComputedStyle(onThumb!).backgroundColor);
+        expect(contrast(rgb(getComputedStyle(offThumb!).backgroundColor), offFill)).toBeGreaterThanOrEqual(3);
+        expect(contrast(rgb(getComputedStyle(onThumb!).backgroundColor), onFill)).toBeGreaterThanOrEqual(3);
+        if (scheme === "light") {
+          expect(getComputedStyle(offThumb!).backgroundColor).toBe(themeColor("--muted-foreground"));
+          expect(getComputedStyle(onThumb!).backgroundColor).toBe(themeColor("--primary-foreground"));
+        }
         expect(getComputedStyle(offThumb!).boxShadow).not.toBe("none");
         measured[scheme] = page;
       } finally {
@@ -299,6 +304,127 @@ describe("Switch look and motion", () => {
     }
     // The dark run measured the dark theme, not the light one twice.
     expect(measured.dark).not.toEqual(measured.light);
+  });
+
+  it("keeps the thumb distinct from its track in both states, themes and contrast preferences", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    try {
+      for (const preference of ["no-preference", "more"] as const) {
+        await commands.emulateMedia({ contrast: preference });
+        for (const dark of [false, true]) {
+          document.documentElement.classList.toggle("dark", dark);
+          const view = await render(<Switch label="Alerts" checked={false} readOnly />);
+          for (const checked of [false, true]) {
+            await view.rerender(<Switch label="Alerts" checked={checked} readOnly />);
+            await Promise.all([settled(view.track), settled(view.thumb)]);
+            const track = getComputedStyle(view.track).backgroundColor;
+            const thumb = getComputedStyle(view.thumb).backgroundColor;
+            expect(contrast(rgb(thumb, track), rgb(track)), `${preference} ${dark ? "dark" : "light"} ${checked ? "on" : "off"}`).toBeGreaterThanOrEqual(3);
+          }
+        }
+      }
+    } finally {
+      await commands.emulateMedia({ contrast: "no-preference" });
+      document.documentElement.classList.toggle("dark", wasDark);
+    }
+  });
+
+  it("keeps both dark-mode thumbs raised and contrasting on dark and bright tracks", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    document.documentElement.classList.add("dark");
+    try {
+      const { host } = await render(
+        <>
+          <Switch label="Off" />
+          <Switch label="On" defaultChecked />
+        </>,
+      );
+      const tracks = [...host.querySelectorAll<HTMLElement>('[role="switch"]')];
+      const thumbs = [...host.querySelectorAll<HTMLElement>("[data-ouro-switch-thumb]")];
+      for (const { trackColor, foreground, brighter } of [
+        { trackColor: "rgb(24 24 24)", foreground: "white", brighter: true },
+        { trackColor: "rgb(232 232 232)", foreground: "black", brighter: false },
+      ]) {
+        host.style.setProperty("--muted", trackColor);
+        host.style.setProperty("--primary", trackColor);
+        host.style.setProperty("--muted-foreground", foreground);
+        host.style.setProperty("--primary-foreground", foreground);
+        for (let index = 0; index < tracks.length; index++) {
+          await Promise.all([settled(tracks[index]!), settled(thumbs[index]!)]);
+          const track = rgb(getComputedStyle(tracks[index]!).backgroundColor);
+          const thumb = rgb(getComputedStyle(thumbs[index]!).backgroundColor);
+          const brightness = ([r, g, b]: [number, number, number]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          expect(brightness(thumb) > brightness(track), `${trackColor} ${index === 0 ? "off" : "on"}`).toBe(brighter);
+          expect(contrast(thumb, track)).toBeGreaterThanOrEqual(3);
+          expect(getComputedStyle(thumbs[index]!).boxShadow).not.toBe("none");
+        }
+      }
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+    }
+  });
+
+  it("keeps a checked thumb distinct from the dark page on a bright primary track", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    document.documentElement.classList.add("dark");
+    try {
+      const view = await render(<Switch label="Alerts" defaultChecked />);
+      view.host.style.setProperty("--primary", "rgb(149 140 255)");
+      view.host.style.setProperty("--primary-foreground", "black");
+      const track = rgb(getComputedStyle(view.track).backgroundColor);
+      const thumb = rgb(getComputedStyle(view.thumb).backgroundColor);
+      expect(contrast(thumb, track)).toBeGreaterThanOrEqual(3);
+      expect(contrast(thumb, rgb(themeColor("--background")))).toBeGreaterThanOrEqual(1.5);
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+    }
+  });
+
+  it("keeps a dark-theme checked thumb at 3:1 across the primary lightness range", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    document.documentElement.classList.add("dark");
+    try {
+      const view = await render(<Switch label="Alerts" defaultChecked />);
+      const colors: [number, number, number][] = Array.from({ length: 256 }, (_, channel) => [channel, channel, channel]);
+      for (const r of [0, 51, 102, 153, 204, 255]) {
+        for (const g of [0, 51, 102, 153, 204, 255]) {
+          for (const b of [0, 51, 102, 153, 204, 255]) colors.push([r, g, b]);
+        }
+      }
+      for (const color of colors) {
+        const foreground = contrast(color, [255, 255, 255]) >= contrast(color, [0, 0, 0]) ? "white" : "black";
+        view.host.style.setProperty("--primary", `rgb(${color.join(" ")})`);
+        view.host.style.setProperty("--primary-foreground", foreground);
+        const track = rgb(getComputedStyle(view.track).backgroundColor);
+        const thumb = rgb(getComputedStyle(view.thumb).backgroundColor);
+        expect(contrast(thumb, track), `primary ${color.join(" ")}`).toBeGreaterThanOrEqual(3);
+      }
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+    }
+  });
+
+  it("keeps the thumb distinct from its track on the first frame of either change", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    try {
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        for (const checked of [false, true]) {
+          const view = await render(<Switch label="Alerts" checked={!checked} readOnly />);
+          await settled(view.track);
+          await view.rerender(<Switch label="Alerts" checked={checked} readOnly />);
+          for (const animation of view.track.getAnimations()) {
+            animation.pause();
+            animation.currentTime = 0;
+          }
+          const track = getComputedStyle(view.track).backgroundColor;
+          const thumb = getComputedStyle(view.thumb).backgroundColor;
+          expect(contrast(rgb(thumb, track), rgb(track)), `${dark ? "dark" : "light"} ${checked ? "on" : "off"}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+    }
   });
 
   it("draws the off hairline 1px, and 2px with more contrast, with the thumb in the same place", async () => {
@@ -334,7 +460,7 @@ describe("Switch look and motion", () => {
     expect(trackBox.right - thumbBox.right).toBeCloseTo(offLeft, 0);
   });
 
-  it("draws its glass lens with no backdrop filter, which slowed every large repaint in WebKit without a GPU", async () => {
+  it("draws its thumb with no backdrop filter, which slowed every large repaint in WebKit without a GPU", async () => {
     const { track, thumb } = await render(<Switch label="Wi-Fi" />);
     const backdrop = () => getComputedStyle(thumb).getPropertyValue("backdrop-filter") || getComputedStyle(thumb).getPropertyValue("-webkit-backdrop-filter");
     expect(backdrop()).toBe("none");
@@ -495,13 +621,15 @@ describe("Switch look and motion", () => {
       document.documentElement.classList.toggle("dark", scheme === "dark");
       await commands.emulateMedia({ forcedColors: "active" });
       try {
-        const { track: off } = await render(<Switch label="Off" />);
-        const { track: on } = await render(<Switch label="On" defaultChecked />);
+        const { track: off, thumb: offThumb } = await render(<Switch label="Off" />);
+        const { track: on, thumb: onThumb } = await render(<Switch label="On" defaultChecked />);
         const offStyle = getComputedStyle(off);
         const onStyle = getComputedStyle(on);
         // Forced colours would otherwise drop the on track's fill to Canvas, matching the off track.
         expect(onStyle.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
         expect(onStyle.backgroundColor).not.toBe(offStyle.backgroundColor);
+        expect(contrast(rgb(getComputedStyle(offThumb).backgroundColor, offStyle.backgroundColor), rgb(offStyle.backgroundColor))).toBeGreaterThanOrEqual(3);
+        expect(contrast(rgb(getComputedStyle(onThumb).backgroundColor, onStyle.backgroundColor), rgb(onStyle.backgroundColor))).toBeGreaterThanOrEqual(3);
         fills[scheme] = { on: onStyle.backgroundColor, off: offStyle.backgroundColor };
       } finally {
         await commands.emulateMedia({ forcedColors: "none" });
@@ -511,6 +639,37 @@ describe("Switch look and motion", () => {
     }
     expect(fills.light).toBeDefined();
     expect(fills.dark).toBeDefined();
+  });
+
+  it("keeps the off switch visible when Canvas and button colours use different pairs", async () => {
+    const wasDark = document.documentElement.classList.contains("dark");
+    const sheet = document.createElement("style");
+    try {
+      await commands.emulateMedia({ forcedColors: "active" });
+      const palette: Record<string, string> = {
+        canvas: "rgb(255, 255, 255)",
+        canvastext: "rgb(0, 0, 0)",
+        buttonface: "rgb(0, 0, 0)",
+        buttontext: "rgb(255, 255, 255)",
+      };
+      const css = pageCss();
+      const simulated = css.replace(/:\s*(CanvasText|Canvas|ButtonText|ButtonFace)(?=\s*[;}])/gi, (_match, name: string) => `: ${palette[name.toLowerCase()]}`);
+      expect(simulated).not.toBe(css);
+      sheet.textContent = simulated;
+      document.head.append(sheet);
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        const { host, track, thumb } = await render(<Switch label="Off" />);
+        host.style.forcedColorAdjust = "none";
+        const fill = rgb(getComputedStyle(track).backgroundColor);
+        expect(contrast(fill, rgb(getComputedStyle(track).borderTopColor))).toBeGreaterThanOrEqual(3);
+        expect(contrast(fill, rgb(getComputedStyle(thumb).backgroundColor))).toBeGreaterThanOrEqual(3);
+      }
+    } finally {
+      sheet.remove();
+      document.documentElement.classList.toggle("dark", wasDark);
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
   });
 });
 

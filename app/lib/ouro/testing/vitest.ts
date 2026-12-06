@@ -95,6 +95,8 @@ export function ouroTestProjects({
         browser: {
           enabled: true,
           headless: true,
+          // Vitest shoots a failed test before its afterEach hooks unmount the story; a shot taken after them is blank.
+          screenshotFailures: true,
           provider: page ? playwright({ contextOptions: { viewport: page } }) : playwright(),
           instances: [{ browser }],
           commands,
@@ -111,6 +113,8 @@ export function ouroTestProjects({
         browser: {
           enabled: true,
           headless: true,
+          // Vitest shoots a failed test before its afterEach hooks unmount the story; a shot taken after them is blank.
+          screenshotFailures: true,
           provider: playwright({
             contextOptions: { hasTouch: true, isMobile: true, viewport: page ?? { width: 390, height: 844 } },
             // A frame of another site in a process of its own, as in desktop Chrome: the headless

@@ -98,7 +98,6 @@ afterEach(async () => {
   mounted = [];
   delete (navigator as { userAgentData?: unknown }).userAgentData;
   delete (navigator as { platform?: unknown }).platform;
-  await commands.resetMedia();
 });
 
 /** Pretends the browser runs on `platform`, through the modern API and the legacy one, so a shortcut's form is deterministic. */
@@ -112,6 +111,27 @@ const warnings = () => warn.mock.calls.map((call: unknown[]) => call[0]);
 const menus = () => [...document.querySelectorAll<HTMLElement>('[data-ouro="menu"]')];
 const menu = () => menus()[0] ?? null;
 const trigger = () => document.querySelector<HTMLElement>('[data-ouro="button"]')!;
+
+// First in this file's fresh page, before any focus key or pointer press.
+it("keeps an Enter-opened menu highlighted before a focus key and rings its item on the first arrow", async () => {
+  expect(document.documentElement.hasAttribute("data-ouro-input-seen")).toBe(false);
+  await render(<Menu trigger={<Button>Account</Button>}><MenuItem onClick={() => {}}>Edit</MenuItem><MenuItem onClick={() => {}}>Duplicate</MenuItem></Menu>);
+  trigger().focus();
+  await userEvent.keyboard("{Enter}");
+  const edit = page.getByRole("menuitem", { name: "Edit", exact: true });
+  await expect.element(edit).toHaveAttribute("data-highlighted");
+  await expect.poll(() => document.activeElement).toBe(edit.element());
+  expect(edit.element().hasAttribute("data-ouro-pressed-focus")).toBe(false);
+  expect(getComputedStyle(edit.element()).outlineStyle).toBe("none");
+  expect(getComputedStyle(edit.element()).backgroundColor).not.toBe(behind(edit.element()));
+  await userEvent.keyboard("{ArrowDown}");
+  const duplicate = page.getByRole("menuitem", { name: "Duplicate", exact: true });
+  await expect.element(duplicate).toHaveAttribute("data-highlighted");
+  await expect.poll(() => document.activeElement).toBe(duplicate.element());
+  expect(duplicate.element().hasAttribute("data-ouro-pressed-focus")).toBe(false);
+  expect(getComputedStyle(duplicate.element()).outlineStyle).toBe("solid");
+  expect(getComputedStyle(duplicate.element()).outlineWidth).toBe("2px");
+});
 
 describe("Menu current-page forced colors", () => {
   afterEach(() => document.documentElement.removeAttribute("dir"));
@@ -319,6 +339,36 @@ describe("Menu dropdown", () => {
 });
 
 describe("Menu items", () => {
+  for (const gap of [8, 12]) {
+    it(`keeps focused and highlighted items ${gap}px clear of the popup edge when the theme sets that gap`, async () => {
+      const root = document.documentElement;
+      const previous = root.style.getPropertyValue("--ouro-gap-min");
+      root.style.setProperty("--ouro-gap-min", `${gap}px`);
+      try {
+        await render(<Menu trigger={<Button>Actions</Button>}>{basicItems}</Menu>);
+        trigger().focus();
+        await userEvent.keyboard("{Enter}");
+        const popup = await settled();
+        const first = item("Edit").element();
+        const last = item("Duplicate").element();
+        expect(document.activeElement).toBe(first);
+        const edges = () => {
+          const outer = popup.getBoundingClientRect();
+          const top = first.getBoundingClientRect();
+          const bottom = last.getBoundingClientRect();
+          return [top.top - outer.top, top.left - outer.left, outer.right - top.right, outer.bottom - bottom.bottom];
+        };
+        for (const distance of edges()) expect(distance).toBeGreaterThanOrEqual(gap - 0.1);
+        await userEvent.hover(last);
+        await expect.element(item("Duplicate")).toHaveAttribute("data-highlighted");
+        for (const distance of edges()) expect(distance).toBeGreaterThanOrEqual(gap - 0.1);
+      } finally {
+        if (previous) root.style.setProperty("--ouro-gap-min", previous);
+        else root.style.removeProperty("--ouro-gap-min");
+      }
+    });
+  }
+
   it("shows an entry's icon before its label, at 16px, out of its name", async () => {
     const icon = (
       <svg viewBox="0 0 16 16" data-testid="pencil">
@@ -338,6 +388,33 @@ describe("Menu items", () => {
     text.selectNodeContents(walker.currentNode);
     expect(svg.getBoundingClientRect().right).toBeLessThan(text.getBoundingClientRect().left);
     expect(item("Copy link").element().querySelector("[data-ouro-menu-icon]")).toBeNull();
+  });
+
+  it("shows a submenu's icon before its label, level with an item's, out of its name", async () => {
+    const icon = (name: string) => (
+      <svg viewBox="0 0 16 16" data-testid={name}>
+        <path d="M2 14 14 2" />
+      </svg>
+    );
+    await render(
+      <Menu
+        trigger={<Button>Actions</Button>}
+        items={[
+          { label: "Pin", icon: icon("pin"), onClick: () => {} },
+          { type: "submenu", label: "Move to", icon: icon("folder"), items: [{ label: "Favorites" }] },
+          { type: "submenu", label: "Share", items: [{ label: "Copy link" }] },
+        ]}
+      />,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Actions" }));
+    await expect.element(item("Move to")).toBeVisible();
+    const trigger = item("Move to").element() as HTMLElement;
+    const svg = trigger.querySelector("svg")!;
+    expect(svg.closest("[data-ouro-menu-icon]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(svg.getBoundingClientRect().width).toBe(16);
+    expect(svg.getBoundingClientRect().left).toBe((item("Pin").element() as HTMLElement).querySelector("svg")!.getBoundingClientRect().left);
+    expect(page.getByRole("menuitem", { name: "Move to", exact: true }).query()).not.toBeNull();
+    expect(item("Share").element().querySelector("[data-ouro-menu-icon]")).toBeNull();
   });
 
   it("sets an entry's axAction as data-ax-action on its item or checkbox item, and nothing without one", async () => {

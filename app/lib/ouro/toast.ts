@@ -108,6 +108,34 @@ const MISSING_TOASTER_MS = 1000;
  */
 const DEFAULT_DURATION = 5000;
 
+/**
+ * Confirms an app update after restart with a small, self-dismissing toast. Render `Toaster` at the
+ * app root, and call this from the startup result, not from render. Keep release notes available
+ * in About or settings too: the optional What's new action opens them elsewhere.
+ *
+ * Focus stays where it was; screen readers hear the update politely, once.
+ * Use `UpdateChit` instead when an update is ready, and `UpdateSurface` inline in About or settings.
+ *
+ * @group Feedback
+ * @see https://ui.ouroboros.bot/docs/update-surface
+ * @example
+ * announceUpdated({ appName: "Tandem", version: "1.4", onOpenRelease: openReleaseNotes });
+ * @claim "Focus stays where it was" registry/ouro/components/ouro/update-surface/update-surface.updated.test.tsx verify:testExists(registry/ouro/components/ouro/update-surface/update-surface.updated.test.tsx::announceUpdated > confirms politely once without taking focus and expires on normal toast timing)
+ */
+export function announceUpdated({ appName, version, onOpenRelease }: {
+  /** The app that restarted. */
+  appName: string;
+  /** The version now running. */
+  version: string;
+  /** Opens release notes outside the toast. Keep them available in About or settings too. */
+  onOpenRelease?: (() => void) | undefined;
+}): string {
+  return toast(`${appName} updated to ${version}`, {
+    duration: DEFAULT_DURATION,
+    action: onOpenRelease ? { label: "What's new", onClick: onOpenRelease } : undefined,
+  });
+}
+
 /** The mounted Toasters, in mount order. The first shows toasts; the others wait to take over. */
 let sinks: ToasterSink[] = [];
 let pending: ToastRecord[] = [];
