@@ -213,7 +213,7 @@ jobs:
             -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
             -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8080 \
             -e SPOONJOY_SELF_HOST_INVITE_OUT=.self-host/oidc-invite.txt \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts
 
       # Sign-in with the owner's own OpenID Connect provider (SPOONJOY_OIDC_*): Dex, pinned by digest,
@@ -251,7 +251,7 @@ jobs:
             -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8080 \
             -e "SPOONJOY_SELF_HOST_OIDC_LABEL=Sign in with Dex" \
             -e SPOONJOY_SELF_HOST_INVITE_FILE=.self-host/oidc-invite.txt \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/oidc.spec.ts --output test-results-self-host-oidc
 
       # The kitchen and this run's scratch users, with fresh passwords, through the image's own
@@ -295,7 +295,7 @@ jobs:
             -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
             -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8080 \
             -e SPOONJOY_QA_CREDENTIALS=/work/.self-host/credentials.json \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host.config.ts \
               e2e/journeys/personas.setup.ts e2e/journeys/sign-in.journey.ts e2e/journeys/round-trips.journey.ts
 
@@ -361,7 +361,7 @@ jobs:
             -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
             -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8080 \
             -e SPOONJOY_SELF_HOST_RESTORED=1 \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/restored.spec.ts --output test-results-self-host-restored
           for _ in $(seq 1 90); do
             docker logs sj-restored 2>/dev/null | grep -q '"event":"backup","kind":"auto"' && break
@@ -387,7 +387,7 @@ jobs:
             -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
             -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8082 \
             -e SPOONJOY_SELF_HOST_MOVE_IN=1 \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/move-in.spec.ts --output test-results-self-host-move-in
           docker stop sj-jobs
           mkdir -p .self-host/backups && chmod 777 .self-host/backups
@@ -431,7 +431,7 @@ jobs:
               -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8084 \
               -e SPOONJOY_SELF_HOST_MOVE_IN_RESTART="$1" \
               -e SPOONJOY_SELF_HOST_MOVE_IN_RESTART_STATE=.self-host/move-in-restart.json \
-              mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+              mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
               node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/move-in-restart.spec.ts --output "test-results-self-host-move-in-restart-$1"
           }
           docker volume create sj-restart
@@ -484,7 +484,7 @@ jobs:
             -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
             -e SPOONJOY_JOURNEYS_BASE_URL=http://172.30.57.10:8080 \
             -e SPOONJOY_SELF_HOST_LAN=1 \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/lan.spec.ts --output test-results-self-host-lan
           docker logs sj-lan > "$OUT/lan.log" 2>&1
           docker rm -f sj-lan
@@ -514,7 +514,7 @@ jobs:
             -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
             -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8086 \
             -e SPOONJOY_SELF_HOST_MAIL=http://localhost:8025 \
-            mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+            mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
             node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/mail.spec.ts --output test-results-self-host-mail
           docker logs sj-mail > "$OUT/mail.log" 2>&1
           grep -q '"event":"mail-sent"' "$OUT/mail.log"
@@ -559,7 +559,7 @@ jobs:
               -v "$PWD:/work" -w /work -e HOME=/tmp -e CI=true \
               -e SPOONJOY_JOURNEYS_BASE_URL=http://localhost:8083 \
               -e SPOONJOY_SELF_HOST_UPGRADE="$1" -e SPOONJOY_SELF_HOST_UPGRADE_STATE=.self-host/upgrade.json \
-              mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f \
+              mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe \
               node node_modules/@playwright/test/cli.js test -c playwright.self-host-fresh.config.ts e2e/self-host/upgrade.spec.ts --output "test-results-self-host-upgrade-$1"
           }
           SPOONJOY_IMAGE="$IMAGE:latest" compose up -d --wait --wait-timeout 120

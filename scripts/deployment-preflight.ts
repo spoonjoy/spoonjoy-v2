@@ -169,7 +169,7 @@ const PINNED_SETUP_NODE_ACTION = "actions/setup-node@249970729cb0ef3589644e28966
 // off there.
 export const PLAYWRIGHT_RUNNER = "ubuntu-24.04";
 export const PLAYWRIGHT_CONTAINER = Object.freeze({
-  image: "mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f",
+  image: "mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe",
   options: "--user 1001 -v /usr/bin/zstd:/usr/bin/zstd:ro",
 });
 const CONTAINER_SETUP_NODE_WITH = Object.freeze({ "node-version": "22", cache: "" });

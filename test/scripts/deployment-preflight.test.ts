@@ -4047,11 +4047,11 @@ describe("deployment preflight", () => {
 
   // e2e runs in Playwright's image (test/workflows/playwright-image.test.ts).
   const PLAYWRIGHT_IMAGE_LINE =
-    "      image: mcr.microsoft.com/playwright@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f # v1.64.0-noble";
+    "      image: mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe # v1.65.0-noble";
   const CONTAINER_OPTIONS_LINE = "      options: --user 1001 -v /usr/bin/zstd:/usr/bin/zstd:ro";
 
   it.each([
-    ["another image", PLAYWRIGHT_IMAGE_LINE, "      image: mcr.microsoft.com/playwright:v1.64.0-noble"],
+    ["another image", PLAYWRIGHT_IMAGE_LINE, "      image: mcr.microsoft.com/playwright:v1.65.0-noble"],
     ["no lent zstd", CONTAINER_OPTIONS_LINE, "      options: --user 1001"],
     ["another runner", "    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-latest\n"],
   ])("refuses e2e in %s", (_case, expected, replacement) => {
