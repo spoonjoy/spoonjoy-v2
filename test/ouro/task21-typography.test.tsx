@@ -308,19 +308,27 @@ for (const theme of ["light", "dark"] as const) {
     await expect.poll(() => host.querySelector("[data-type-action]")).toBeTruthy();
     const primary = host.querySelector<HTMLElement>("[data-type-action]")!;
     const disabled = host.querySelector<HTMLElement>("[data-disabled]")!;
+    // The hover and press wash: a ::before layer before Ouro UI v1.3.886, then the text colour at --ouro-state
+    // painted on the button itself, with no pseudo-element.
+    const wash = (element: HTMLElement) => {
+      const before = getComputedStyle(element, "::before");
+      if (before.content !== "none" && before.content !== "normal") return { color: before.backgroundColor, opacity: before.opacity };
+      const css = getComputedStyle(element);
+      return { color: css.color, opacity: String(Number.parseFloat(css.getPropertyValue("--ouro-state") || "0") / 100) };
+    };
     const measure = (element: HTMLElement) => {
       const css = getComputedStyle(element);
-      const overlay = getComputedStyle(element, "::before");
+      const overlay = wash(element);
       expect(css.fontFamily).toContain("IBM Plex Sans Condensed");
       expect(css.fontWeight).toBe("600");
       const fill = rgba(css.backgroundColor);
-      const layer = rgba(overlay.backgroundColor);
+      const layer = rgba(overlay.color);
       const alpha = Number(overlay.opacity) * layer[3];
       const painted = fill.map((channel, index) => index < 3 ? channel * (1 - alpha) + layer[index]! * alpha : 1);
       const ratio = contrast(rgba(css.color), painted);
       expect(css.opacity).toBe("1");
       expect(ratio).toBeGreaterThanOrEqual(4.5);
-      return { color: css.color, fill: css.backgroundColor, overlay: overlay.backgroundColor, opacity: overlay.opacity, ratio };
+      return { color: css.color, fill: css.backgroundColor, overlay: overlay.color, opacity: overlay.opacity, ratio };
     };
     const states: Record<string, unknown> = { rest: measure(primary), disabled: measure(disabled) };
     await userEvent.keyboard("{Tab}");
@@ -337,11 +345,11 @@ for (const theme of ["light", "dark"] as const) {
     const stateToken = (name: string) =>
       String(Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) / 100);
     await userEvent.hover(primary);
-    await expect.poll(() => getComputedStyle(primary, "::before").opacity).toBe(stateToken("--ouro-state-hover"));
+    await expect.poll(() => wash(primary).opacity).toBe(stateToken("--ouro-state-hover"));
     states.hover = measure(primary);
     await commands.pointerPress({ selector: "[data-type-action]", action: "down" });
     try {
-      await expect.poll(() => getComputedStyle(primary, "::before").opacity).toBe(stateToken("--ouro-state-pressed"));
+      await expect.poll(() => wash(primary).opacity).toBe(stateToken("--ouro-state-pressed"));
       states.pressed = measure(primary);
     } finally {
       await commands.pointerPress({ action: "up" });

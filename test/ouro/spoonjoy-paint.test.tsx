@@ -30,6 +30,14 @@ function resolved(value: string, property: Property): string {
   return computed;
 }
 
+// A colour as the 2D canvas paints it, in sRGB channels from 0 to 1, whatever space it was written in.
+function srgb(color: string): number[] {
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  return Array.from(context.getImageData(0, 0, 1, 1).data, (value) => value / 255);
+}
+
 function fillOf(control: HTMLElement): string {
   return getComputedStyle(control).backgroundColor;
 }
@@ -74,7 +82,11 @@ describe("Spoonjoy's released Button paints its action tokens", () => {
     const outline = screen.getByRole("button", { name: "Cancel" });
     expect(fillOf(outline)).toBe(resolved("transparent", "background-color"));
     expect(getComputedStyle(outline).borderTopWidth).toBe("1px");
-    expect(borderOf(outline)).toBe(resolved("var(--border)", "border-top-color"));
+    // The border is the colour the button binds it to, --ouro-bd: the border token before Ouro UI v1.3.886, the
+    // text's tone at 80% since, as Badge's outline draws it.
+    // The two can serialise in different colour spaces, so compare the sRGB colour each paints.
+    const bound = srgb(resolved(getComputedStyle(outline).getPropertyValue("--ouro-bd"), "border-top-color"));
+    srgb(borderOf(outline)).forEach((channel, index) => expect(channel).toBeCloseTo(bound[index]!, 2));
   });
 });
 

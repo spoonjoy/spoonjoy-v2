@@ -69,6 +69,15 @@ function applyFallback(): () => void {
   return () => style.remove();
 }
 
+// A computed corner radius in pixels: a length, or the calc(<factor> * min(<length>, 50%)) the squircle fallback
+// writes, with 50% of the element's narrower side.
+function cornerPx(value: string, element: Element): number {
+  const scaled = /^calc\(([\d.]+) \* min\(([\d.]+)px, 50%\)\)$/.exec(value);
+  if (!scaled) return Number.parseFloat(value);
+  const box = element.getBoundingClientRect();
+  return Number(scaled[1]) * Math.min(Number(scaled[2]), Math.min(box.width, box.height) / 2);
+}
+
 describe("the On the counter card", () => {
   it("draws its corner and its picture's as a squircle where the engine has corner-shape", () => {
     const { card, backdrop } = renderCard();
@@ -90,15 +99,17 @@ describe("the On the counter card", () => {
       const radius = squircleRadius(card);
       const style = getComputedStyle(card);
       // squircleCorners() hands the clip path the card's radius, and shrinks the round corner under it to the
-      // circle inside the squircle (0.543 of the radius), so no circular arc shows past the squircle.
+      // circle inside the squircle (about 0.55 of the radius), so no circular arc shows past the squircle. Since
+      // Ouro UI v1.3.886 the corner is written as calc(0.55 * min(<radius>, 50%)), which the engine leaves unresolved.
       expect(Number.parseFloat(style.getPropertyValue("--sq-tl"))).toBeCloseTo(radius, 1);
-      expect(Number.parseFloat(style.borderTopLeftRadius)).toBeCloseTo(radius * 0.543, 1);
+      expect(cornerPx(style.borderTopLeftRadius, card)).toBeCloseTo(radius * 0.55, 0);
       // The squircle's outline: a rectangle far outside the card, the card's box, then the squircle at its radius,
       // drawn in Bezier curves, not an inset rounded by circular arcs.
       const clip = style.clipPath;
       expect(clip).toMatch(/^shape\(from -9999px -9999px/);
-      expect(clip).toContain(`move to 0px ${radius}px`);
-      expect(clip).toContain("curve by");
+      // Since Ouro UI v1.3.886 the radius is capped at half the side, min(<radius>, 50%), and the curves are absolute.
+      expect(clip).toMatch(new RegExp(`move to 0px (${radius}px|min\\(${radius}px, 50%\\))`));
+      expect(clip).toMatch(/curve (by|to)/);
       expect(clip).not.toMatch(/round|circle|ellipse|arc /);
       // Nothing between the card and its capsule clips the capsule or the text; the capsule's own clip only
       // shapes its own corners.
