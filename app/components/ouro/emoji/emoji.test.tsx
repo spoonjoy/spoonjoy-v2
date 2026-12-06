@@ -795,6 +795,22 @@ describe("EmojiText", () => {
     expect(parts(host)).toEqual([drawn(tones[2]!, "Waving hand"), drawn(wave, "Waving hand"), " hi ", drawn(heart, "Red heart"), " and ", drawn(heart, "Red heart")]);
   });
 
+  it("draws the first item listing an emoji text, even when later themed items share it", async () => {
+    const smile: EmojiItem = { id: "smile", name: "Smile", text: "🙂", src: image("smile") };
+    const stingray: EmojiItem = { id: "stingray", name: "Stingray", text: "🙂\uFE0F", src: image("stingray") };
+    const anniversary: EmojiItem = { id: "50th_smile", name: "50th Smile", text: "🙂", src: image("50th smile") };
+    const shared: EmojiCatalogue = {
+      categories: [
+        { id: "main", label: "Main", items: [smile] },
+        { id: "themed", label: "Themed", items: [stingray, anniversary] },
+      ],
+    };
+    const { host } = await render(<EmojiText text="🙂 🙂️ :50th_smile:" catalogue={shared} />);
+    expect(parts(host)).toEqual([drawn(smile, "Smile"), " ", drawn(smile, "Smile"), " ", drawn(anniversary, "50th Smile")]);
+    expect(catalogueIndex(shared).byText.get("🙂")).toEqual({ item: smile, tone: "default" });
+    expect(emojiTextToTokens("🙂", shared)).toBe(":smile:");
+  });
+
   it("enlarges up to three emoji alone, and nothing with other text, more emoji or without enlarge", async () => {
     const { host, rerender } = await render(
       <p style={{ fontSize: 16 }}>
@@ -880,6 +896,22 @@ describe("EmojiText", () => {
 describe("Emoji helpers", () => {
   const keycap: EmojiItem = { id: "keycap-star", name: "Keycap asterisk", text: "*️⃣", src: image("keycap") };
   const withKeycap: EmojiCatalogue = { categories: [...catalogue.categories, { id: "keys", label: "Keys", items: [keycap] }] };
+
+  it("initializes grapheme matching only for the first nonempty conversion and reuses it", async () => {
+    const construct = vi.spyOn(Intl, "Segmenter");
+    try {
+      const fresh: typeof import("./emoji-styles") = await import(/* @vite-ignore */ new URL("./emoji-styles.ts?first-conversion", import.meta.url).href);
+      expect(construct).not.toHaveBeenCalled();
+      expect(fresh.emojiTextToTokens("", catalogue)).toBe("");
+      expect(construct).not.toHaveBeenCalled();
+      expect(fresh.emojiTextToTokens("hello", catalogue)).toBe("hello");
+      expect(construct).toHaveBeenCalledTimes(1);
+      expect(fresh.emojiTextToTokens("👋🏽 🎉", catalogue)).toBe(":wave-tone3: :party:");
+      expect(construct).toHaveBeenCalledTimes(1);
+    } finally {
+      construct.mockRestore();
+    }
+  });
 
   it("indexes a catalogue once, each emoji once, by id, tone id, token and text", () => {
     const index = catalogueIndex(catalogue);

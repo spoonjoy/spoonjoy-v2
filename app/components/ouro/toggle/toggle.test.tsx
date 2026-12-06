@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Toggle, type ToggleProps } from "~/components/ouro/toggle/toggle";
 import { act } from "~/lib/ouro/testing/act";
+import { isTransparent, paintedColor } from "~/lib/ouro/testing/color";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 const roots: Root[] = [];
@@ -110,6 +111,15 @@ describe("Toggle", () => {
     expect(toggle.textContent).toBe("Bold");
   });
 
+  it("keeps its label span above the touch target with position: relative, and hides it only when hideLabel is set", async () => {
+    const { toggle, rerender } = await render(<Toggle label="Bold" />);
+    const label = () => [...toggle.querySelectorAll("span")].find((span) => span.textContent === "Bold")!;
+    expect(getComputedStyle(label()).position).toBe("relative");
+    expect(label().className).not.toContain("sr-only");
+    await rerender(<Toggle label="Bold" hideLabel />);
+    expect(label().className).toContain("sr-only");
+  });
+
   it("with hideLabel shows only the icon, in a square, and keeps the label as the name", async () => {
     const { toggle, host } = await render(
       <>
@@ -158,7 +168,7 @@ describe("Toggle", () => {
 });
 
 describe("Toggle looks", () => {
-  it("draws its hover wash with the toggle's own corner shape", async () => {
+  it("paints its hover wash on the toggle itself, so the wash keeps the toggle's own corner shape, and no wash at rest", async () => {
     const { toggle } = await render(<Toggle label="Bold" />);
     const own = getComputedStyle(toggle).getPropertyValue("corner-shape");
     // The theme's control corner shape, which falls back to its corner shape (a squircle unless it sets another).
@@ -166,7 +176,12 @@ describe("Toggle looks", () => {
     probe.style.setProperty("corner-shape", "var(--ouro-control-corner-shape, var(--ouro-corner-shape))");
     expect(own).toBe(getComputedStyle(probe).getPropertyValue("corner-shape"));
     probe.remove();
-    expect(getComputedStyle(toggle, "::before").getPropertyValue("corner-shape")).toBe(own);
+    expect(getComputedStyle(toggle, "::before").content).toBe("none");
+    // At rest it paints no gradient, so axe can read the label's contrast; hovered, the wash is a top background layer.
+    expect(getComputedStyle(toggle).backgroundImage).toBe("none");
+    await userEvent.hover(toggle);
+    await expect.poll(() => getComputedStyle(toggle).backgroundImage).toMatch(/^linear-gradient\(/);
+    await userEvent.unhover(toggle);
   });
 
   it("tints the pressed toggle with the primary color", async () => {
@@ -190,8 +205,8 @@ describe("Toggle looks", () => {
       </>,
     );
     const [plain, outline] = [...host.querySelectorAll<HTMLElement>('[data-ouro="toggle"]')];
-    expect(getComputedStyle(plain!).borderTopColor).toBe("rgba(0, 0, 0, 0)");
-    expect(getComputedStyle(outline!).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(isTransparent(getComputedStyle(plain!).borderTopColor)).toBe(true);
+    expect(isTransparent(getComputedStyle(outline!).borderTopColor)).toBe(false);
   });
 
   it("keeps its fixed sizes at a compact --spacing: a fine pointer keeps a toggle at least 24px tall, and an icon-only one square", async () => {
@@ -464,10 +479,10 @@ describe("Toggle server rendering", () => {
 describe("Toggle under more contrast", () => {
   it("gives the pressed look a visible border with prefers-contrast: more", async () => {
     const { toggle } = await render(<Toggle label="Bold" defaultPressed />);
-    expect(getComputedStyle(toggle).borderTopColor).toBe("rgba(0, 0, 0, 0)");
+    expect(isTransparent(getComputedStyle(toggle).borderTopColor)).toBe(true);
     await commands.emulateMedia({ contrast: "more" });
     try {
-      await expect.poll(() => getComputedStyle(toggle).borderTopColor).toBe(getComputedStyle(toggle).color);
+      await expect.poll(() => paintedColor(getComputedStyle(toggle).borderTopColor)).toEqual(paintedColor(getComputedStyle(toggle).color));
     } finally {
       await commands.emulateMedia({ contrast: "no-preference" });
     }
@@ -511,7 +526,7 @@ describe("Toggle under forced colours", () => {
         </>,
       );
       const [off, on] = [...host.querySelectorAll<HTMLElement>('[data-ouro="toggle"]')];
-      expect(getComputedStyle(off!).borderTopColor).toBe("rgba(0, 0, 0, 0)");
+      expect(isTransparent(getComputedStyle(off!).borderTopColor)).toBe(true);
       await commands.emulateMedia({ forcedColors: "active" });
       await expect.poll(() => parseFloat(getComputedStyle(on!).borderTopWidth)).toBeGreaterThan(0);
       expect(getComputedStyle(off!).borderTopWidth).toBe("0px");

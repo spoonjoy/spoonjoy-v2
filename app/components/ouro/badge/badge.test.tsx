@@ -6,6 +6,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { Badge } from "~/components/ouro/badge/badge";
 import { OuroProvider, type OuroLinkComponent } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
+import { isTransparent, paintedColor } from "~/lib/ouro/testing/color";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 const roots: Root[] = [];
@@ -91,6 +92,21 @@ describe("Badge looks off when marked data-disabled", () => {
 });
 
 describe("Badge", () => {
+  it("keeps an icon with no label to see in its middle, and tucks it toward its edge before a label", async () => {
+    const alone = await render(
+      <Badge icon={StarIcon} onClick={() => {}}>
+        <span className="sr-only">Add a star</span>
+      </Badge>,
+    );
+    const centre = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2;
+    };
+    expect(Math.abs(centre(alone.badge.querySelector("svg")!) - centre(alone.badge))).toBeLessThanOrEqual(0.5);
+    const labelled = await render(<Badge icon={StarIcon}>Starred</Badge>);
+    expect(getComputedStyle(labelled.badge.querySelector("svg")!).marginInlineStart).not.toBe("0px");
+  });
+
   it("is a quiet secondary label by default", async () => {
     const { badge } = await render(<Badge>Draft</Badge>);
     expect(badge.tagName).toBe("SPAN");
@@ -145,16 +161,22 @@ describe("Badge", () => {
       const actual = getComputedStyle(badges[index * tones.length + toneIndex]!);
       const reference = getComputedStyle(probe);
       for (const property of ["color", "backgroundColor", "borderColor"] as const) {
-        expect(actual[property], `${variant}/${tone} ${property}`).toBe(reference[property]);
+        // The border reaches the state layer's color-mix(), whose sRGB result can round a translucent channel 2 levels apart.
+        const [got, want] = [paintedColor(actual[property]), paintedColor(reference[property])];
+        expect(Math.max(...got.map((v, i) => Math.abs(v - want[i]!))), `${variant}/${tone} ${property}: ${got} vs ${want}`).toBeLessThanOrEqual(2);
       }
     }
   });
 
-  it("draws its hover wash with the badge's own corner shape", async () => {
+  it("paints its hover wash on the badge itself, so the wash keeps the badge's own corner shape, and no wash at rest", async () => {
     const { badge } = await render(<Badge onClick={() => {}}>Vegetarian</Badge>);
-    const own = getComputedStyle(badge).getPropertyValue("corner-shape");
-    expect(own).toBe("superellipse(2)");
-    expect(getComputedStyle(badge, "::before").getPropertyValue("corner-shape")).toBe(own);
+    expect(getComputedStyle(badge).getPropertyValue("corner-shape")).toBe("superellipse(2)");
+    expect(getComputedStyle(badge, "::before").content).toBe("none");
+    // At rest it paints no gradient, so axe can read the label's contrast; hovered, the wash is a top background layer.
+    expect(getComputedStyle(badge).backgroundImage).toBe("none");
+    await userEvent.hover(badge);
+    await expect.poll(() => getComputedStyle(badge).backgroundImage).toMatch(/^linear-gradient\(/);
+    await userEvent.unhover(badge);
   });
 
   it("shows a status dot before its label, in the tone's colour", async () => {
@@ -331,10 +353,10 @@ describe("Badge development messages", () => {
 describe("Badge under more contrast", () => {
   it("gives the soft look a visible border with prefers-contrast: more", async () => {
     const { badge } = await render(<Badge variant="soft">Soft</Badge>);
-    expect(getComputedStyle(badge).borderTopColor).toBe("rgba(0, 0, 0, 0)");
+    expect(isTransparent(getComputedStyle(badge).borderTopColor)).toBe(true);
     await commands.emulateMedia({ contrast: "more" });
     try {
-      await expect.poll(() => getComputedStyle(badge).borderTopColor).toBe(getComputedStyle(badge).color);
+      await expect.poll(() => paintedColor(getComputedStyle(badge).borderTopColor)).toEqual(paintedColor(getComputedStyle(badge).color));
     } finally {
       await commands.emulateMedia({ contrast: "no-preference" });
     }

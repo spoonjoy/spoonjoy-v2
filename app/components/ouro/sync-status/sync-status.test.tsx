@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { SyncStatus, type SyncState, type SyncStatusProps } from "~/components/ouro/sync-status/sync-status";
 import { act } from "~/lib/ouro/testing/act";
+import { expectHiddenSpinner } from "~/lib/ouro/testing/hidden-spinner";
 import { watchAnnouncements } from "~/lib/ouro/testing/announcements";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
@@ -48,6 +49,17 @@ afterEach(async () => {
 });
 
 describe("SyncStatus", () => {
+  it("keeps the reserved saving icon still at rest, without observing loading icons", async () => {
+    const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+    const { status } = await render(<SyncStatus status="saved" />);
+    expect([...status.querySelectorAll("svg")].flatMap((icon) => icon.getAnimations())).toEqual([]);
+    expect(observe).not.toHaveBeenCalled();
+  });
+  it("pauses its loading animation while hidden and resumes when shown", async () => {
+    const { status, line } = await render(<div style={{ opacity: 0 }}><SyncStatus status="saving" /></div>);
+    await expectHiddenSpinner(line.querySelector("svg")!, status.parentElement!);
+    expect([...status.querySelectorAll('[aria-hidden="true"] svg')].every((icon) => icon.getAnimations().length === 0)).toBe(true);
+  });
   it("keeps its fixed sizes at a compact --spacing", async () => {
     const { host, status } = await render(<SyncStatus status="saving" />);
     const icon = () => getComputedStyle(status.querySelector<SVGElement>("svg")!);

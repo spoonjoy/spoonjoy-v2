@@ -56,7 +56,8 @@ describe("Button glass", () => {
         Filters
       </Button>,
     );
-    await expect.poll(() => getComputedStyle(button, "::before").opacity).not.toBe("0");
+    // The state layer (ouro-base.css) washes the control itself by --ouro-state, which rests at 0%.
+    await expect.poll(() => getComputedStyle(button).getPropertyValue("--ouro-state")).not.toBe("0%");
   });
 
   it("rests with no pressed layer while its popup is closed", async () => {
@@ -65,7 +66,7 @@ describe("Button glass", () => {
         Filters
       </Button>,
     );
-    expect(getComputedStyle(button, "::before").opacity).toBe("0");
+    expect(getComputedStyle(button).getPropertyValue("--ouro-state")).toBe("0%");
   });
 
   it("is a translucent capsule with a rim, rounded to the full height", async () => {

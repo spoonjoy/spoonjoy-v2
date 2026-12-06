@@ -1,10 +1,10 @@
-export { DEFAULT_OUTCOME_EXITS, isGenericAudience, isOutcome, nextStep, OUTCOME_STATES, OUTCOME_VERSION, outcome, outcomeExit, outcomeText, validateOutcome };
+export { DEFAULT_OUTCOME_EXITS, isAxRefShape, isGenericAudience, isOutcome, nextStep, OUTCOME_STATES, OUTCOME_VERSION, outcome, outcomeExit, outcomeText, validateOutcome };
 export type { AxRef, NextStep, Outcome, OutcomeExits, OutcomeFields, OutcomeHuman, OutcomeState, Postcondition, Receipt, Validation };
 
 // The export list comes first because the shadcn CLI drops comments before a file's
 // first statement, which would take the JSDoc below with it.
 
-import { ONLY_YOU, type Audience, type Effect } from "./effects.ts";
+import { AGENT_KINDS, agentKindWords, ONLY_YOU, type AgentKind, type Audience, type Effect } from "./effects.ts";
 import { preciseFailureProblem } from "./precise-copy.ts";
 import { errorLine, errorMessage, type AxErrorBody, type AxErrorShape } from "./problem.ts";
 import type { ExitTable } from "./exit-codes.ts";
@@ -28,11 +28,23 @@ const OUTCOME_VERSION = "outcome/1";
 const OUTCOME_STATES = Object.freeze(["done", "queued", "planned", "needs-human", "uncertain", "refused", "failed"] as const);
 type OutcomeState = (typeof OUTCOME_STATES)[number];
 
-/** A thing an agent holds a reference to: a conversation, a message, a meeting, a request. `id` is what the tool takes back. */
+/**
+ * A thing an agent holds a reference to: a conversation, a message, a meeting, a request. `id` is what the tool takes
+ * back, and `kind` is its one name: use it, never a second field name for the same id elsewhere (`conversationId` in
+ * an event, `chatId` in a read's output). A feed item's ref is the exact ref its own read and action commands accept.
+ * When it also names something else a command can take instead, say so with `also`: a message's ref also names its
+ * conversation, so a read of the conversation and a reply to the thread both take the message's ref, not only the
+ * conversation's own id.
+ *
+ * @claim "use it, never a second field name for the same id elsewhere" registry/ouro/ax/outcome.test.mts verify:testExists(registry/ouro/ax/outcome.test.mts::validateOutcome accepts a target whose also names another ref, and rejects a malformed also entry)
+ * @claim "say so with `also`" registry/ouro/ax/outcome.test.mts verify:testExists(registry/ouro/ax/outcome.test.mts::validateOutcome accepts a target whose also names another ref, and rejects a malformed also entry)
+ */
 interface AxRef {
   kind: string;
   id: string;
   name?: string;
+  /** What else this id names: a ref that names the same thing a command accepts instead. */
+  also?: readonly AxRef[];
 }
 
 /**
@@ -45,12 +57,18 @@ interface Postcondition {
   how: string;
 }
 
-/** A durable record of the request: the id that finds it again, when, by whom and why. */
+/**
+ * A durable record of the request: the id that finds it again, when, by whom and why. `kind` says how the agent acted:
+ * as the person, or with its own identity, so a reader knows whose name others see.
+ *
+ * @claim "how the agent acted" registry/ouro/ax/outcome.test.mts verify:testExists(registry/ouro/ax/outcome.test.mts::a receipt's agent kind is checked, and the text says how the agent acted)
+ */
 interface Receipt {
   id: string;
   at: string;
   by: string;
   why: string | null;
+  kind?: AgentKind;
 }
 
 /** One next valid action: an exact command an agent can run, and why it would. */
@@ -148,6 +166,16 @@ const isText = (v: unknown): v is string => typeof v === "string" && v.trim().le
 const isStep = (v: unknown): v is NextStep => isRecord(v) && isText(v["command"]) && isText(v["why"]);
 
 /**
+ * Whether a value is an {@link AxRef}'s shape: `kind` and `id` as text, and, when given, `also` as a list of the
+ * same shape. Shared by {@link validateOutcome} and `checkWorkEvent`, so a target is checked the same way in both.
+ *
+ * @claim "a target is checked the same way in both" registry/ouro/ax/work-event.test.mts verify:testExists(registry/ouro/ax/work-event.test.mts::checkWorkEvent rejects a malformed target the same way validateOutcome does, also included)
+ */
+function isAxRefShape(v: unknown): v is AxRef {
+  return isRecord(v) && isText(v["kind"]) && isText(v["id"]) && (v["also"] === undefined || (Array.isArray(v["also"]) && v["also"].every(isAxRefShape)));
+}
+
+/**
  * Whether an audience's `who` names no one in particular ("other people", "someone", "everyone"), so an agent reading
  * the JSON learns less than one reading the text.
  *
@@ -182,7 +210,7 @@ function validateOutcome(v: unknown): Validation {
   if (!isRecord(v.audience) || typeof v.audience.only !== "boolean" || !isText(v.audience.who)) errors.push("audience needs only (true or false) and who (words)");
   else if (v.effect === "others" && v.audience.only) errors.push("an effect other people see cannot have an audience of only you");
   else if (v.effect === "others" && isGenericAudience(v.audience.who)) warnings.push(`audience.who is "${v.audience.who}", which names no one: say who will see it, as the text does (everyone in "Design sync", Jo Park)`);
-  if (v.target !== null && !(isRecord(v.target) && isText(v.target.kind) && isText(v.target.id))) errors.push("target is null or { kind, id }");
+  if (v.target !== null && !isAxRefShape(v.target)) errors.push("target is null or { kind, id }");
   if (!isText(v.summary)) errors.push("summary is empty");
   const p: unknown = v.postcondition;
   const pOk = isRecord(p) && typeof p["checked"] === "boolean" && (p["holds"] === null || typeof p["holds"] === "boolean") && isText(p["how"]);
@@ -192,6 +220,7 @@ function validateOutcome(v: unknown): Validation {
   const r: unknown = v.receipt;
   const rOk = r === null || (isRecord(r) && isText(r["id"]) && isText(r["at"]) && isText(r["by"]) && (r["why"] === null || typeof r["why"] === "string"));
   if (!rOk) errors.push("receipt needs id, at, by and why (or null)");
+  else if (isRecord(r) && r["kind"] !== undefined && !(AGENT_KINDS as readonly unknown[]).includes(r["kind"])) errors.push(`receipt.kind is ${AGENT_KINDS.map((k) => `"${k}"`).join(" or ")}`);
   const why = rOk && r !== null ? r["why"] : null;
   const hasReceipt = rOk && r !== null;
   const hasNext = Array.isArray(v.next) && v.next.length > 0;
@@ -246,8 +275,8 @@ function outcomeExit(o: Outcome, exits: ExitTable, names: OutcomeExits = DEFAULT
 }
 
 /**
- * The outcome as text for a person: the summary, what was checked (or why it is not checked yet), what only the person
- * can do, then the next steps.
+ * The outcome as text for a person: the summary, what was checked (or why it is not checked yet), the receipt (with who
+ * else sees an effect other people see), what only the person can do, then the next steps.
  * A refusal or failure with an error is the one error line, as every Ouro AX error is.
  *
  * @claim "as every Ouro AX error is" registry/ouro/ax/outcome.test.mts verify:testExists(registry/ouro/ax/outcome.test.mts::outcomeText: the summary, the check, the receipt, the person's step and the next steps; a refusal is its error line)
@@ -258,7 +287,10 @@ function outcomeText(o: Outcome, tool: string): string {
   const how = o.postcondition.how.replace(/[.\s]+$/, "");
   if (o.postcondition.checked && o.postcondition.holds !== null) lines.push(`Checked: ${how}${o.postcondition.holds === false ? " (it does not hold)" : ""}.`);
   else if (how !== "not checked") lines.push(`Not checked yet: ${how}.`);
-  if (o.receipt) lines.push(`Receipt: ${o.receipt.id}`);
+  if (o.receipt) {
+    const notes = [o.receipt.kind ? `${o.receipt.by} ${agentKindWords(o.receipt.kind)}` : "", o.effect === "others" && !o.audience.only ? `seen by ${o.audience.who.replace(/[.\s]+$/, "")}` : ""].filter(Boolean);
+    lines.push(`Receipt: ${o.receipt.id}${notes.length ? ` (${notes.join("; ")})` : ""}`);
+  }
   if (o.human) lines.push(`Needs the person: ${o.human.reason.replace(/[.\s]+$/, "")}. Then: ${o.human.resume.command}`);
   for (const n of o.next) lines.push(`Next: ${n.command}  (${n.why})`);
   return lines.join("\n");

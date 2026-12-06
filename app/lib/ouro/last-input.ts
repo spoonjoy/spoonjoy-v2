@@ -3,7 +3,7 @@ export { lastInput };
 // The keys that move focus, as in Fluent's keyborg. Shift+Tab is Tab with a modifier.
 const focusKeys = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
-/** The marks ouro-base's keyboard-only focus rings read, while focus came from a press: on the focused element, and on the elements around it. */
+/** The marks ouro-base's keyboard-only focus rings read after a press: on the focused element, and on the elements around it. */
 const PRESSED_FOCUS = "data-ouro-pressed-focus";
 const PRESSED_WITHIN = "data-ouro-pressed-within";
 
@@ -22,13 +22,15 @@ function mark(element: EventTarget | null, pressed = current === "pointer"): voi
   for (let around = element.parentElement; around && around !== document.body; around = around.parentElement) around.toggleAttribute(PRESSED_WITHIN, pressed);
 }
 
-// Written to <html> only when it changes, and only after the first press or key: the server HTML and the
-// first client render carry no attribute, so hydration never differs, and reading it forces no layout. No Ouro rule
-// reads it; the focused element's mark is what the focus rings follow.
+// Written to <html> only after the first press or key: the server HTML and the
+// first client render carry no attribute, so hydration never differs, and reading it forces no layout. Ouro-base
+// reads only data-ouro-input-seen, written once at the first input and never changed, so no later switch restyles
+// the page; no rule reads data-ouro-modality, whose value switches.
 function modality(next: "keyboard" | "pointer"): void {
   current = next;
   const root = document.documentElement;
-  if (root.getAttribute("data-ouro-modality") !== next) root.setAttribute("data-ouro-modality", next);
+  root.toggleAttribute("data-ouro-input-seen", true);
+  root.setAttribute("data-ouro-modality", next);
   mark(document.activeElement);
 }
 
@@ -46,8 +48,8 @@ let input = "";
  * The same listeners keep `data-ouro-modality="keyboard"` or `"pointer"` on `<html>`: `pointer` after a press and
  * `keyboard` after a key that moves focus (Tab and Shift+Tab, the arrows, Home, End, Page Up, Page Down), as in Fluent's
  * keyborg; Escape, Enter, a shortcut or a typed character leaves it as it was. For `ouro-base`'s keyboard-only focus rings
- * they mark the focused element with `data-ouro-pressed-focus` while its focus came from a press. Before either, the
- * browser's own `:focus-visible` decides. Moving the mouse changes neither.
+ * they mark the focused element with `data-ouro-pressed-focus` after a press. Before any input they write no marks,
+ * and focus a script moves wears no ring: a ring follows a key that moves focus. Moving the mouse changes neither.
  *
  * Internal: Ouro UI components use it; apps don't need to.
  *
@@ -55,6 +57,9 @@ let input = "";
  * const tapped = lastInput() === "touch" || lastInput() === "pen";
  * @claim "Overlays read it when they open" registry/ouro/lib/ouro/last-input.test.ts verify:testExists(registry/ouro/lib/ouro/last-input.test.ts::records the pointer type of a press, and keyboard after a key press)
  * @claim "Overlays read it when they open" registry/ouro/components/ouro/dialog/dialog.touch.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.touch.test.tsx::initial focus in a controlled dialog opened from the app's own button > focuses the centered popup, not its first input, after a tap)
+ * @claim "The same listeners keep" registry/ouro/lib/ouro/last-input.test.ts verify:testExists(registry/ouro/lib/ouro/last-input.test.ts::switches to keyboard only on a key that moves focus: Tab and Shift+Tab, the arrows, Home, End, Page Up and Page Down)
+ * @claim "they mark the focused element" registry/ouro/lib/ouro/last-input.test.ts verify:testExists(registry/ouro/lib/ouro/last-input.test.ts::marks the focused element after a press and unmarks it after a key, when focus leaves, and never marks the page)
+ * @claim "Before any input they write no marks" registry/ouro/lib/ouro/last-input.test.ts verify:testExists(registry/ouro/lib/ouro/last-input.test.ts::hides the ring on script focus before any input, shows it on the first Tab, and hides it on script focus after a press)
  */
 function lastInput(): string {
   return input;

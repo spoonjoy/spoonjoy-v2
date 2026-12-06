@@ -1,4 +1,5 @@
 import { createRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -10,6 +11,7 @@ import { Combobox, type ComboboxItem, type ComboboxProps } from "~/components/ou
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Form } from "~/components/ouro/form/form";
 import { act } from "~/lib/ouro/testing/act";
+import { expectHiddenSpinner } from "~/lib/ouro/testing/hidden-spinner";
 import { watchAnnouncements } from "~/lib/ouro/testing/announcements";
 import { drawn, expectFirstFramesInPlace, placeFarBelow, recordPopupFrames } from "~/lib/ouro/testing/popup-frames";
 import { settled as settledBox } from "~/lib/ouro/testing/settled";
@@ -80,11 +82,39 @@ afterEach(async () => {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
   for (const node of mounted) node.remove();
   mounted = [];
-  await page.viewport(414, 896);
-  await commands.resetMedia();
 });
 
 describe("Combobox", () => {
+  it.each([
+    ["ltr", false],
+    ["rtl", false],
+    ["ltr", true],
+    ["rtl", true],
+  ] as const)("keeps its trailing icon clear of the field frame (%s, multiple %s)", async (direction, multiple) => {
+    const { host, group } = await render(multiple
+      ? <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />
+      : <Combobox label="Herb" items={herbs} defaultValue="Basil" />);
+    host.setAttribute("dir", direction);
+    host.style.setProperty("--ouro-gap-min", "12px");
+    const icon = host.querySelector<HTMLElement>("[data-ouro-combobox-icon]")!;
+    const box = group.getBoundingClientRect();
+    const end = icon.getBoundingClientRect();
+    const style = getComputedStyle(group);
+    const clearance = direction === "ltr"
+      ? box.right - parseFloat(style.borderRightWidth) - end.right
+      : end.left - box.left - parseFloat(style.borderLeftWidth);
+    expect(clearance).toBeGreaterThanOrEqual(11.9);
+  });
+
+  it("pauses its loading animation while hidden and resumes when shown", async () => {
+    const { input } = await render(<Combobox label="Herb" items={[]} loading />);
+    await userEvent.click(input);
+    await userEvent.type(input, "x");
+    const icon = document.querySelector<SVGElement>("[data-ouro-spinner]")!;
+    const host = icon.parentElement!;
+    host.style.opacity = "0";
+    await expectHiddenSpinner(icon, host);
+  });
   it("is a labeled combobox input built on the Field contract", async () => {
     const { root, input } = await render(<Combobox label="Herb" name="herb" items={herbs} placeholder="Pick a herb" />);
     expect(root.getAttribute("data-ouro")).toBe("combobox");
@@ -117,6 +147,17 @@ describe("Combobox", () => {
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }
+  });
+
+  it("outlines the highlighted option, not just its fill, so it is unmistakable against bg-accent's low contrast (#3821)", async () => {
+    const { input } = await render(<Combobox label="Herb" name="herb" items={herbs} />);
+    await userEvent.click(input);
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.poll(() => document.querySelector('[role="option"][data-highlighted]')).not.toBeNull();
+    const highlighted = document.querySelector<HTMLElement>('[role="option"][data-highlighted]')!;
+    const style = getComputedStyle(highlighted);
+    expect(style.outlineStyle).toBe("solid");
+    expect(parseFloat(style.outlineWidth)).toBeGreaterThan(0);
   });
 
   it("leaves the rest of the page exposed while its list is open, so the gate passes from the page's main landmark", async () => {
@@ -405,6 +446,512 @@ describe("Combobox async", () => {
 });
 
 describe("Combobox multiple", () => {
+  it("updates a selected chip when its item's label changes", async () => {
+    const { host, rerender } = await render(
+      <Combobox label="Cheese" multiple items={[{ value: "brie", label: "Brie" }]} defaultValue={["brie"]} />,
+    );
+    expect(host.querySelector("[data-ouro-combobox-chip]")!.textContent).toContain("Brie");
+    await rerender(<Combobox label="Cheese" multiple items={[{ value: "brie", label: "Soft cheese" }]} defaultValue={["brie"]} />);
+    expect(host.querySelector("[data-ouro-combobox-chip]")!.textContent).toContain("Soft cheese");
+  });
+
+  it("keeps the search clear at the trailing edge without growing the field", async () => {
+    const { host, input, button } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} />);
+    host.style.maxWidth = "388px";
+    const group = host.querySelector<HTMLElement>("[data-ouro-input-group]")!;
+    const height = group.getBoundingClientRect().height;
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    const clear = button("Clear search")!.getBoundingClientRect();
+    const arrow = host.querySelector<HTMLElement>("[data-ouro-combobox-icon]")!.getBoundingClientRect();
+    const box = group.getBoundingClientRect();
+    expect(box.height).toBeCloseTo(height, 0);
+    expect(box.right - arrow.right).toBeGreaterThanOrEqual(0);
+    expect(box.right - arrow.right).toBeLessThan(14);
+    expect(clear.right).toBeLessThanOrEqual(arrow.left);
+    expect(arrow.left - clear.right).toBeLessThanOrEqual(8);
+  });
+
+  it("wraps the search to its own row before it truncates its placeholder", async () => {
+    const { host, input } = await render(<Combobox label="Herbs" multiple items={herbs} placeholder="Add a herb" defaultValue={["Basil", "Mint"]} />);
+    host.style.maxWidth = "388px";
+    expect(input.getBoundingClientRect().width).toBeGreaterThanOrEqual(96);
+  });
+
+  it("keeps a long search and its clear action inside a narrow field", async () => {
+    const { host, input, button } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} />);
+    host.style.maxWidth = "260px";
+    await userEvent.click(input);
+    await userEvent.type(input, "mint leaves for the whole family");
+    const clear = button("Clear search")!;
+    const group = host.querySelector<HTMLElement>("[data-ouro-input-group]")!.getBoundingClientRect();
+    const arrow = host.querySelector<HTMLElement>("[data-ouro-combobox-icon]")!.getBoundingClientRect();
+    expect(clear.getBoundingClientRect().right).toBeLessThanOrEqual(arrow.left);
+    expect(arrow.right).toBeLessThanOrEqual(group.right);
+    await userEvent.click(clear);
+    expect(input.value).toBe("");
+  });
+
+  it("keeps search clear at the trailing edge in right-to-left layouts", async () => {
+    const { host, input, button } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} />);
+    host.dir = "rtl";
+    host.style.maxWidth = "388px";
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    const clear = button("Clear search")!.getBoundingClientRect();
+    const arrow = host.querySelector<HTMLElement>("[data-ouro-combobox-icon]")!.getBoundingClientRect();
+    const group = host.querySelector<HTMLElement>("[data-ouro-input-group]")!.getBoundingClientRect();
+    expect(arrow.left - group.left).toBeGreaterThanOrEqual(0);
+    expect(arrow.left - group.left).toBeLessThan(14);
+    expect(arrow.right).toBeLessThanOrEqual(clear.left);
+    expect(clear.left - arrow.right).toBeLessThanOrEqual(8);
+  });
+
+  it("uses only the pressed border after clicking the multiple input, and keeps the keyboard outline", async () => {
+    const { input, group } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    expect(getComputedStyle(group).outlineStyle).toBe("none");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(getComputedStyle(group).outlineStyle).toBe("solid");
+  });
+
+  it("shows what the search clear button does on keyboard focus", async () => {
+    const { input, group } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await pressTab();
+    await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Clear search");
+    const tooltip = document.querySelector<HTMLElement>('[data-slot="tooltip-content"]')!;
+    expect(tooltip.getBoundingClientRect().bottom).toBeLessThanOrEqual(group.getBoundingClientRect().top - 4);
+  });
+
+  it("shows what the search clear button does on hover", async () => {
+    const { input, button } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await userEvent.hover(button("Clear search")!);
+    await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Clear search");
+  });
+
+  it("groups the selection action beneath the results and aligns it with their labels", async () => {
+    const { input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    const clear = page.getByRole("button", { name: "Clear all selections" }).element() as HTMLElement;
+    const footer = clear.parentElement!;
+    const option = document.querySelector<HTMLElement>('[role="option"] span.col-start-2')!;
+    const label = clear.querySelector<HTMLElement>('[data-slot="button-label"] > span')!;
+    expect(getComputedStyle(footer).borderTopStyle).toBe("solid");
+    expect(parseFloat(getComputedStyle(footer).borderTopWidth)).toBeGreaterThanOrEqual(1);
+    expect(Math.abs(label.getBoundingClientRect().left - option.getBoundingClientRect().left)).toBeLessThanOrEqual(2);
+    const reference = document.createElement("span");
+    reference.style.color = "var(--primary)";
+    footer.append(reference);
+    expect(getComputedStyle(clear).color).toBe(getComputedStyle(reference).color);
+    reference.remove();
+  });
+
+  it("offers the selection action only to a multiple field with a query", async () => {
+    const { input } = await render(
+      <>
+        <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />
+        <Combobox label="Herb" items={herbs} defaultValue="Basil" />
+      </>,
+    );
+    const [multiple, single] = page.getByRole("combobox").elements() as HTMLInputElement[];
+    expect(input).toBe(multiple);
+    await userEvent.click(multiple!);
+    await expect.poll(popup).not.toBeNull();
+    expect(document.querySelector('[data-slot="combobox-selections"]')).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(single!);
+    await userEvent.keyboard("m");
+    await expect.poll(popup).not.toBeNull();
+    expect(document.querySelector('[data-slot="combobox-selections"]')).toBeNull();
+  });
+
+  it("keeps the selection action's focus ring clear of the popup and divider", async () => {
+    const { host, input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    await pressTab();
+    await pressTab();
+    const clear = page.getByRole("button", { name: "Clear all selections" }).element() as HTMLElement;
+    expect(document.activeElement).toBe(clear);
+    const style = getComputedStyle(clear);
+    expect(style.outlineStyle).toBe("solid");
+    const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const box = clear.getBoundingClientRect();
+    const footer = clear.parentElement!;
+    const popup = footer.closest<HTMLElement>('[data-ouro="combobox-popup"]')!;
+    const popupBox = popup.getBoundingClientRect();
+    const popupStyle = getComputedStyle(popup);
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:calc(var(--spacing, 0.25rem) * 0.5)";
+    host.append(probe);
+    const minimum = probe.getBoundingClientRect().width;
+    probe.remove();
+    expect(box.top - reach - footer.getBoundingClientRect().top - parseFloat(getComputedStyle(footer).borderTopWidth)).toBeGreaterThanOrEqual(minimum);
+    expect(box.left - reach - popupBox.left - parseFloat(popupStyle.borderLeftWidth)).toBeGreaterThanOrEqual(minimum);
+    expect(popupBox.right - parseFloat(popupStyle.borderRightWidth) - box.right - reach).toBeGreaterThanOrEqual(minimum);
+    expect(popupBox.bottom - parseFloat(popupStyle.borderBottomWidth) - box.bottom - reach).toBeGreaterThanOrEqual(minimum);
+  });
+
+  it("clears a query without removing the selected chips", async () => {
+    const changed = vi.fn();
+    const { host, input } = await render(
+      <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} onValueChange={changed} />,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    const clear = host.querySelector<HTMLButtonElement>('[data-ouro-part="clear"]')!;
+    await userEvent.click(clear);
+    expect([...host.querySelectorAll("[data-ouro-combobox-chip] > span")].map((chip) => chip.textContent)).toEqual(["Basil", "Mint"]);
+    expect(changed).not.toHaveBeenCalled();
+    expect(input.value).toBe("");
+  });
+
+  it("clears selected chips from the field in one press when there is no query", async () => {
+    const changed = vi.fn();
+    const { host, input } = await render(
+      <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} onValueChange={changed} />,
+    );
+    const clear = host.querySelector<HTMLButtonElement>('[data-ouro-part="clear"]');
+    expect(clear?.textContent).toBe("Clear all selections");
+    await userEvent.click(clear!);
+    expect(changed).toHaveBeenLastCalledWith([]);
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(0);
+    expect(input.value).toBe("");
+  });
+
+  it("shows no clear button in the field while nothing is selected", async () => {
+    const { host } = await render(<Combobox label="Herbs" multiple items={herbs} />);
+    expect(host.querySelector('[data-ouro-part="clear"]')).toBeNull();
+  });
+
+  it("keeps both multiple-field clear icons inside their controls at compact density", async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    onTestFinished(() => page.viewport(before.width, before.height));
+    await page.viewport(1280, 800);
+    const { host, input } = await render(
+      <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />,
+    );
+    host.style.setProperty("--spacing", "2.4px");
+    const check = () => {
+      const clear = host.querySelector<HTMLElement>('[data-ouro-part="clear"]')!;
+      const icon = clear.querySelector<SVGElement>("svg")!;
+      expect(clear.getBoundingClientRect().height).toBeGreaterThanOrEqual(icon.getBoundingClientRect().height);
+      expect(clear.getBoundingClientRect().width).toBeGreaterThanOrEqual(icon.getBoundingClientRect().width);
+    };
+    check();
+    await userEvent.type(input, "mi");
+    check();
+  });
+
+  it("clears controlled custom chips from the field after clearing a search", async () => {
+    function Tags() {
+      const [picked, setPicked] = useState(["Homemade", "Mint"]);
+      const [query, setQuery] = useState("");
+      return <Combobox label="Tags" multiple allowCustomValue items={herbs} value={picked} onValueChange={setPicked} inputValue={query} onInputChange={setQuery} />;
+    }
+    const { host, input, button } = await render(<Tags />);
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await userEvent.click(button("Clear search")!);
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(2);
+    await userEvent.click(button("Clear all selections")!);
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(0);
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("restores uncontrolled multiple selections when their form resets", async () => {
+    const changed = vi.fn();
+    let cancel = false;
+    const { host, button } = await render(
+      <form onReset={(event) => { if (cancel) event.preventDefault(); }}>
+        <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} onValueChange={changed} />
+        <button type="reset">Reset</button>
+      </form>,
+    );
+    await userEvent.click(button("Clear all selections")!);
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(0);
+    await userEvent.click(button("Reset")!);
+    await expect.poll(() => [...host.querySelectorAll("[data-ouro-combobox-chip]")].map((chip) => chip.textContent)).toEqual([
+      expect.stringContaining("Basil"), expect.stringContaining("Mint"),
+    ]);
+    expect(changed.mock.calls).toEqual([[[]], [["Basil", "Mint"]]]);
+    await userEvent.click(button("Clear all selections")!);
+    cancel = true;
+    await userEvent.click(button("Reset")!);
+    // Let the reset's post-dispatch task run before asserting that it did not restore.
+    await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(0);
+    expect(changed).toHaveBeenCalledTimes(3);
+  });
+
+  const resetForm = (changed: (value: string[]) => void, defaultValue?: string[]) => (
+    <form>
+      <Combobox label="Herbs" multiple items={herbs} {...(defaultValue ? { defaultValue } : {})} onValueChange={changed} />
+      <button type="reset">Reset</button>
+    </form>
+  );
+
+  it("resets to no selections without a default", async () => {
+    const changed = vi.fn();
+    const first = await render(resetForm(changed));
+    await userEvent.click(first.input);
+    await userEvent.type(first.input, "Bas");
+    await userEvent.click(page.getByRole("option", { name: "Basil" }));
+    expect(first.host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(1);
+    await userEvent.click(first.button("Reset")!);
+    await expect.poll(() => first.host.querySelectorAll("[data-ouro-combobox-chip]").length).toBe(0);
+    expect(changed).toHaveBeenLastCalledWith([]);
+  });
+
+  it("leaves selections already back at the default when the form resets", async () => {
+    const changed = vi.fn();
+    const second = await render(resetForm(changed, ["Basil"]));
+    await userEvent.click(second.button("Clear all selections")!);
+    await userEvent.click(second.input);
+    await userEvent.type(second.input, "Bas");
+    await userEvent.click(page.getByRole("option", { name: "Basil" }));
+    changed.mockClear();
+    await userEvent.click(second.button("Reset")!);
+    await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("keeps cleared selections when a later document listener cancels a reset", async () => {
+    const changed = vi.fn();
+    const { host, button } = await render(
+      <form>
+        <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} onValueChange={changed} />
+        <button type="reset">Reset</button>
+      </form>,
+    );
+    await userEvent.click(button("Clear all selections")!);
+    const cancel = vi.fn((event: Event) => event.preventDefault());
+    document.addEventListener("reset", cancel);
+    try {
+      await userEvent.click(button("Reset")!);
+      await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(0);
+      expect(changed.mock.calls).toEqual([[[]]]);
+    } finally {
+      document.removeEventListener("reset", cancel);
+    }
+  });
+
+  it("reaches the multiple query clear action by Tab and keeps the selected chips", async () => {
+    const { host, input } = await render(
+      <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} />,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await pressTab();
+    const clear = host.querySelector<HTMLButtonElement>('[data-ouro-part="clear"]')!;
+    expect(document.activeElement).toBe(clear);
+    expect(clear.textContent).toBe("Clear search");
+    await userEvent.keyboard("{Enter}");
+    expect(input.value).toBe("");
+    expect([...host.querySelectorAll("[data-ouro-combobox-chip] > span")].map((chip) => chip.textContent)).toEqual(["Basil", "Mint"]);
+  });
+
+  it("clears all selected chips by an explicitly named action without clearing the query", async () => {
+    const changed = vi.fn();
+    const { host, input } = await render(
+      <Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} onValueChange={changed} />,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await userEvent.click(page.getByRole("button", { name: "Clear all selections" }));
+    expect(changed).toHaveBeenLastCalledWith([]);
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(0);
+    expect(input.value).toBe("di");
+  });
+
+  it("clears search text when there are no selected chips", async () => {
+    const changed = vi.fn();
+    const searched = vi.fn();
+    const { input, button } = await render(<Combobox label="Herbs" multiple items={herbs} onValueChange={changed} onInputChange={searched} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await userEvent.click(button("Clear search")!);
+    expect(input.value).toBe("");
+    expect(searched).toHaveBeenLastCalledWith("");
+    expect(changed).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("keeps controlled search and selections separate, with translated clear actions", async () => {
+    function Herbs() {
+      const [picked, setPicked] = useState(["Basil", "Mint"]);
+      const [query, setQuery] = useState("");
+      return (
+        <Combobox label="Kräuter" multiple items={herbs} value={picked} onValueChange={setPicked}
+          inputValue={query} onInputChange={setQuery} clearLabel="Auswahl löschen" clearSearchLabel="Suche löschen" />
+      );
+    }
+    const { host, input, button } = await render(<Herbs />);
+    const chipLabels = () => [...host.querySelectorAll("[data-ouro-combobox-chip] > span")].map((chip) => chip.textContent);
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await userEvent.click(button("Suche löschen")!);
+    expect(input.value).toBe("");
+    expect(chipLabels()).toEqual(["Basil", "Mint"]);
+    await userEvent.type(input, "di");
+    await userEvent.click(page.getByRole("button", { name: "Auswahl löschen" }));
+    expect(chipLabels()).toEqual([]);
+    expect(input.value).toBe("di");
+  });
+
+  it("lets Tab leave the query clear action", async () => {
+    const { host, input } = await render(
+      <><Combobox label="Herbs" multiple items={herbs} /><button type="button">Next</button></>,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await pressTab();
+    expect(document.activeElement).toBe(host.querySelector('[data-ouro-part="clear"]'));
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Next");
+    await expect.poll(popup).toBeNull();
+  });
+
+  it("reaches selection clear by Tab without discarding the search", async () => {
+    const changed = vi.fn();
+    const { host, input } = await render(
+      <><Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} onValueChange={changed} /><button type="button">Next</button></>,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await pressTab();
+    expect(document.activeElement).toBe(host.querySelector('[data-ouro-part="clear"]'));
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector('[role="option"]')).not.toBeNull();
+    await pressTab({ shift: true });
+    expect(document.activeElement).toBe(host.querySelector('[data-ouro-part="clear"]'));
+    await pressTab();
+    await userEvent.keyboard("{Enter}");
+    expect(changed).toHaveBeenLastCalledWith([]);
+    expect(input.value).toBe("di");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("shows the focused clear action's ring and returns it to the option", async () => {
+    const { input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Mint"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    await userEvent.keyboard("{ArrowDown}");
+    const option = document.querySelector<HTMLElement>('[role="option"][data-highlighted]')!;
+    expect(getComputedStyle(option).outlineStyle).toBe("solid");
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear search");
+    expect(getComputedStyle(document.activeElement!).outlineStyle).toBe("solid");
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    expect(getComputedStyle(document.activeElement!).outlineStyle).toBe("solid");
+    await pressTab({ shift: true });
+    await pressTab({ shift: true });
+    expect(document.activeElement).toBe(input);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector('[role="option"]')).not.toBeNull();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await expect.poll(() => document.querySelector('[role="option"][data-highlighted]')).not.toBeNull();
+    const highlighted = document.querySelector<HTMLElement>('[role="option"][data-highlighted]')!;
+    expect(getComputedStyle(highlighted).outlineStyle).toBe("solid");
+  });
+
+  it("keeps the input focused when the clear actions are pressed with the mouse", async () => {
+    const { input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "mi");
+    const clear = page.getByRole("button", { name: "Clear search" }).element();
+    expect(clear.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
+  });
+
+  it("returns from selection clear to the next control in page order", async () => {
+    const { input } = await render(
+      <><Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} /><button type="button">Next</button></>,
+    );
+    await userEvent.click(input);
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Next");
+    await expect.poll(popup).toBeNull();
+  });
+
+  it("closes the popup when Tab moves focus straight out of the field", async () => {
+    const { input } = await render(<><Combobox label="Herbs" items={herbs} /><button type="button">Next</button></>);
+    await userEvent.click(input);
+    expect(popup()).not.toBeNull();
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Next");
+    await expect.poll(popup).toBeNull();
+  });
+
+  it("keeps the popup open when Shift+Tab returns from selection clear to the input", async () => {
+    const { input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    await pressTab({ shift: true });
+    expect(document.activeElement).toBe(input);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(popup()).not.toBeNull();
+  });
+
+  it("returns focus to the input when Escape closes selection clear", async () => {
+    const { input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    expect(popup()).not.toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(popup).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("returns focus to the input when Escape closes the popup's selection clear", async () => {
+    const { input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await pressTab();
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    expect(popup()!.contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(popup).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("returns from selection clear to the next control with a search present", async () => {
+    const { input } = await render(
+      <><Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} /><button type="button">Next</button></>,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "di");
+    await pressTab();
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Clear all selections");
+    await pressTab();
+    expect(document.activeElement?.textContent).toBe("Next");
+    await expect.poll(popup).toBeNull();
+  });
+
+  it("does not enable the search clear action on a disabled field", async () => {
+    const searched = vi.fn();
+    const { button } = await render(<Combobox label="Herbs" multiple disabled items={herbs} inputValue="di" onInputChange={searched} />);
+    expect(button("Clear search")!.disabled).toBe(true);
+    expect(searched).not.toHaveBeenCalled();
+  });
+
   it("keeps its fixed sizes at a compact --spacing: a chip's remove glyph, the chevron's glyph, a chosen option's check and the loading spinner", async () => {
     await page.viewport(1024, 768);
     const { host } = await render(
@@ -449,9 +996,35 @@ describe("Combobox multiple", () => {
 
   it("removes a chip with its remove button", async () => {
     const onValueChange = vi.fn();
-    const { button } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Dill"]} onValueChange={onValueChange} />);
+    const { button, input } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil", "Dill"]} onValueChange={onValueChange} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "m");
+    const removeIcon = button("Remove Basil")!.querySelector("svg")!;
+    const clearIcon = button("Clear search")!.querySelector("svg")!;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    expect(removeIcon.getBoundingClientRect().width).toBe(rem * 0.875);
+    expect(clearIcon.getBoundingClientRect().width).toBe(rem);
+    expect(getComputedStyle(removeIcon).pointerEvents).toBe("none");
     await userEvent.click(button("Remove Basil")!);
     expect(onValueChange).toHaveBeenLastCalledWith(["Dill"]);
+  });
+
+  it("keeps a focused chip remove ring clear of its label", async () => {
+    const { host } = await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
+    const chip = host.querySelector<HTMLElement>("[data-ouro-combobox-chip]")!;
+    const label = chip.querySelector<HTMLElement>(":scope > span")!;
+    const remove = chip.querySelector<HTMLButtonElement>("[data-ouro-combobox-chip-remove]")!;
+    await userEvent.keyboard("{ArrowDown}");
+    await act(async () => remove.focus({ focusVisible: true } as FocusOptions));
+    const style = getComputedStyle(remove);
+    expect(style.outlineStyle).toBe("solid");
+    const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:calc(var(--spacing, 0.25rem) * 0.5)";
+    host.append(probe);
+    const minimum = probe.getBoundingClientRect().width;
+    probe.remove();
+    expect(remove.getBoundingClientRect().left - reach - label.getBoundingClientRect().right).toBeGreaterThanOrEqual(minimum);
   });
 
   it("moves between its chips with the arrow keys of a right-to-left page, where the last chip sits right of the input", async () => {
@@ -480,6 +1053,28 @@ describe("Combobox multiple", () => {
 });
 
 describe("Combobox allowCustomValue", () => {
+  it("honors a cancelled or uncancelled reset of typed text", async () => {
+    const changed = vi.fn();
+    let cancel = true;
+    const { input, button } = await render(
+      <form onReset={(event) => { if (cancel) event.preventDefault(); }}>
+        <Combobox label="Cuisine" allowCustomValue items={["Thai"]} defaultValue="Thai" onValueChange={changed} />
+        <button type="reset">Reset</button>
+      </form>,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, " food{Escape}");
+    await userEvent.click(button("Reset")!);
+    // Let the reset's post-dispatch task run before asserting that it did not restore.
+    await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+    expect(input.value).toBe("Thai food");
+    expect(changed).toHaveBeenLastCalledWith("Thai food");
+    cancel = false;
+    await userEvent.click(button("Reset")!);
+    await expect.poll(() => input.value).toBe("Thai");
+    expect(changed).toHaveBeenLastCalledWith("Thai");
+  });
+
   it("shows the end of long text on End in a right-to-left page, where the end is on the left", async () => {
     document.documentElement.dir = "rtl";
     try {
@@ -728,7 +1323,14 @@ describe("Combobox multiple allowCustomValue", () => {
     expect(onValueChange).toHaveBeenLastCalledWith([]);
   });
 
-  it("puts its first chips back when its form resets, and leaves a controlled field to the app", async () => {
+  /**
+   * Shared setup for the form-reset tests below: a form with an uncontrolled multiple Tags field
+   * (with a starting chip), an uncontrolled multiple Tools field (empty), a controlled multiple
+   * Moods field, and a single-select Herb field never typed into. One test drove all four fields
+   * in sequence (~4s of real typing unloaded); split so a contended shard never has to fit that
+   * much real work inside one test's budget (issue #3719).
+   */
+  const renderResetForm = async () => {
     const onHerb = vi.fn();
     function Fields() {
       const [value, setValue] = useState<string[]>(["Date night"]);
@@ -745,17 +1347,42 @@ describe("Combobox multiple allowCustomValue", () => {
     const { host, button } = await render(<Fields />);
     const field = (name: string) => page.getByRole("combobox", { name, exact: true }).element() as HTMLInputElement;
     const chipsOf = (name: string) => chips(field(name).closest<HTMLElement>("[data-ouro-input-group]")!);
+    return { host, button, field, chipsOf, onHerb };
+  };
+
+  it("puts Tags' chips back when its form resets", async () => {
+    const { host, button, field, chipsOf } = await renderResetForm();
     await userEvent.click(button("Remove Vegan")!);
+    // Tags is already focused by the click above, so skipClick spares a loaded shard the round
+    // trip type() would otherwise spend re-focusing it.
     await userEvent.click(field("Tags"));
-    await userEvent.type(field("Tags"), "Picnic{Enter}{Escape}");
-    await userEvent.click(field("Tools"));
-    await userEvent.type(field("Tools"), "Skillet{Enter}{Escape}");
-    await userEvent.click(field("Moods"));
-    await userEvent.type(field("Moods"), "Cozy{Enter}{Escape}");
-    expect([chipsOf("Tags"), chipsOf("Tools"), chipsOf("Moods")]).toEqual([["Weeknight", "Picnic"], ["Skillet"], ["Date night", "Cozy"]]);
+    await userEvent.type(field("Tags"), "Picnic{Enter}{Escape}", { skipClick: true });
+    expect(chipsOf("Tags")).toEqual(["Weeknight", "Picnic"]);
     await act(async () => host.querySelector("form")!.reset());
-    await expect.poll(() => [chipsOf("Tags"), chipsOf("Tools")]).toEqual([["Weeknight", "Vegan"], []]);
+    await expect.poll(() => chipsOf("Tags")).toEqual(["Weeknight", "Vegan"]);
+  });
+
+  it("puts Tools' chips back when its form resets", async () => {
+    const { host, field, chipsOf } = await renderResetForm();
+    await userEvent.click(field("Tools"));
+    await userEvent.type(field("Tools"), "Skillet{Enter}{Escape}", { skipClick: true });
+    expect(chipsOf("Tools")).toEqual(["Skillet"]);
+    await act(async () => host.querySelector("form")!.reset());
+    await expect.poll(() => chipsOf("Tools")).toEqual([]);
+  });
+
+  it("leaves Moods, a controlled field, to the app when its form resets", async () => {
+    const { host, field, chipsOf } = await renderResetForm();
+    await userEvent.click(field("Moods"));
+    await userEvent.type(field("Moods"), "Cozy{Enter}{Escape}", { skipClick: true });
+    expect(chipsOf("Moods")).toEqual(["Date night", "Cozy"]);
+    await act(async () => host.querySelector("form")!.reset());
     expect(host.querySelector("output")!.textContent).toBe("Date night|Cozy");
+  });
+
+  it("never mistakes Herb, a single-select field, for a multi-select one when its form resets", async () => {
+    const { host, onHerb } = await renderResetForm();
+    await act(async () => host.querySelector("form")!.reset());
     expect(onHerb.mock.calls.some(([next]) => Array.isArray(next))).toBe(false);
   });
 
@@ -789,6 +1416,18 @@ describe("Combobox chips clear the field's corner", () => {
   const tags = ["Weeknight dinner", "Quick lunch", "Vegan", "One pot", "Make ahead", "Freezer friendly", "Kid approved"];
   const continuousCapsule = { "--ouro-control-radius": "9999px", "--ouro-control-corner-shape": "superellipse(1.05)" } as CSSProperties;
 
+  it("keeps adjacent chips at the theme's minimum gap", async () => {
+    const { host } = await render(
+      <div style={{ "--ouro-gap-min": "12px" } as CSSProperties}>
+        <Combobox label="Tags" multiple items={tags} defaultValue={["Vegan", "One pot"]} />
+      </div>,
+    );
+    const chips = [...host.querySelectorAll<HTMLElement>("[data-ouro-combobox-chip]")].map((chip) => chip.getBoundingClientRect());
+    expect(chips).toHaveLength(2);
+    expect(chips[1]!.top).toBe(chips[0]!.top);
+    expect(chips[1]!.left - chips[0]!.right).toBeGreaterThanOrEqual(12);
+  });
+
   it.each([
     ["Ouro's corner", {}],
     ["a continuous capsule", continuousCapsule],
@@ -812,11 +1451,11 @@ describe("Combobox chips clear the field's corner", () => {
         // Past the corner's curve, where the top and bottom edges are flat, and clear of them.
         // Layout rounds to 1/64px.
         expect(chip.left - box.left).toBeGreaterThanOrEqual(radius - 0.05);
-        expect(chip.top - box.top).toBeGreaterThanOrEqual(6);
-        expect(box.bottom - chip.bottom).toBeGreaterThanOrEqual(6);
+        expect(chip.top - box.top).toBeGreaterThanOrEqual(8);
+        expect(box.bottom - chip.bottom).toBeGreaterThanOrEqual(8);
       }
       const rows = [...new Set(chips.map((chip) => Math.round(chip.top)))].sort((a, b) => a - b);
-      for (let row = 1; row < rows.length; row += 1) expect(rows[row]! - rows[row - 1]! - chips[0]!.height).toBeGreaterThanOrEqual(4);
+      for (let row = 1; row < rows.length; row += 1) expect(rows[row]! - rows[row - 1]! - chips[0]!.height).toBeGreaterThanOrEqual(8);
     }
   });
 });
@@ -861,13 +1500,30 @@ describe("Combobox looks", () => {
     expect(popup()!.closest('[data-ouro="combobox-portal"]')).not.toBeNull();
   });
 
-  it("closes with only a fade when reduced motion is on", async () => {
-    await commands.emulateMedia({ reducedMotion: "reduce" });
-    const { input } = await render(<Combobox label="Herb" items={herbs} />);
+  it("leaves a clear gap between the field and the popup at the wide-screen type step", async () => {
+    const before = { width: innerWidth, height: innerHeight };
+    onTestFinished(() => page.viewport(before.width, before.height));
+    await page.viewport(2560, 1440);
+    const { input, group } = await render(<Combobox label="Herb" items={herbs} />);
     await userEvent.click(input);
     await userEvent.keyboard("{ArrowDown}");
     await expect.poll(popup).not.toBeNull();
-    expect(getComputedStyle(popup()!).transitionProperty).toBe("opacity");
+    const gap = parseFloat(getComputedStyle(document.documentElement).fontSize) / 2;
+    await expect.poll(() => popup()!.getBoundingClientRect().top - group.getBoundingClientRect().bottom).toBeCloseTo(gap, 1);
+  });
+
+  it("closes with only a fade when reduced motion is on", async () => {
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      const { input } = await render(<Combobox label="Herb" items={herbs} />);
+      await userEvent.click(input);
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.poll(popup).not.toBeNull();
+      await expect.poll(() => popup()!.hasAttribute("data-starting-style")).toBe(false);
+      expect(getComputedStyle(popup()!).transitionProperty).toBe("opacity");
+    } finally {
+      await commands.emulateMedia({ reducedMotion: "no-preference" });
+    }
   });
 });
 
@@ -913,6 +1569,7 @@ describe("Combobox motion", () => {
     await render(<Combobox label="Herbs" multiple items={herbs} defaultValue={["Basil"]} />);
     const selector = "[data-ouro-combobox-chip-remove]";
     const remove = document.querySelector<HTMLElement>(selector)!;
+    await settledBox(remove);
     await commands.pointerPress({ selector, action: "down" });
     try {
       await expect.poll(() => getComputedStyle(remove).scale).toBe("0.97");
@@ -939,7 +1596,7 @@ describe("Combobox development messages", () => {
     ["onInputValueChange", { onInputValueChange: () => {} }, "onInputValueChange is not a prop", "<Combobox onInputChange={(text) => …}>"],
     ["onChange", { onChange: () => {} }, "onChange is not a prop", "<Combobox onValueChange={(value) => …}>"],
     ["noOptionsMessage", { noOptionsMessage: "None" }, "noOptionsMessage is not a prop", '<Combobox emptyLabel="None">'],
-    ["isClearable", { isClearable: true }, "isClearable is not a prop; the clear button shows whenever there is a value", "<Combobox>"],
+    ["isClearable", { isClearable: true }, "isClearable is not a prop; clear actions appear when there is something to clear", "<Combobox>"],
     ["inputValue", { inputValue: "Ba" }, "inputValue needs onInputChange, or the text can never change", "<Combobox inputValue={text} onInputChange={setText}>"],
   ])("warns for %s with the fix", async (name, extra, problem, fix) => {
     const props = { label: "Herb", items: herbs, ...extra } as unknown as ComboboxProps;
@@ -1219,6 +1876,25 @@ const people: ComboboxItem[] = [
 ];
 
 describe("Combobox rich items", () => {
+  it("keeps the input and its clear button on one row as people chips wrap", async () => {
+    const { input, host } = await render(<Combobox label="To" multiple
+      items={[{ value: "iris", label: "Iris Okafor", media: <Avatar name="Iris Okafor" alt="" size="xs" /> }, { value: "rowan", label: "Rowan Vale", media: <Avatar name="Rowan Vale" alt="" size="xs" /> }]}
+      defaultValue={["iris", "rowan"]} placeholder="Add someone" />);
+    await userEvent.click(input);
+    await userEvent.type(input, "i");
+    const clear = host.querySelector<HTMLElement>("[data-ouro-combobox-clear]")!;
+    const middle = (element: HTMLElement) => { const rect = element.getBoundingClientRect(); return rect.y + rect.height / 2; };
+    const before = { width: innerWidth, height: innerHeight };
+    try {
+      for (const width of [320, 390, 1280]) {
+        await page.viewport(width, 844);
+        expect(Math.abs(middle(input) - middle(clear))).toBeLessThan(1);
+      }
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
+  });
+
   it("shows media, a description and a mark on a row, and media on its chip", async () => {
     const { input, host } = await render(<Combobox label="To" multiple items={people} defaultValue={["iris"]} />);
     await userEvent.click(input);
@@ -1241,13 +1917,13 @@ describe("Combobox rich items", () => {
     expect(getComputedStyle(description).textOverflow).toBe("ellipsis");
     expect(description.title).toBe("Principal Engineer, Platform Services and Developer Experience, North Harbor office");
     expect(rowan!.getBoundingClientRect().right).toBeLessThanOrEqual(popup()!.getBoundingClientRect().right);
-    // The picked row keeps its 16px check; the avatar's presence glyph fills its dot, drawing no mark at this size.
+    // The picked row keeps its 16px check; the avatar's presence glyph draws its mark even at this size.
     expect(iris!.querySelector("[data-ouro-combobox-media]")).not.toBeNull();
     const check = iris!.firstElementChild!.querySelector("svg")!;
     expect(check.getBoundingClientRect().width).toBe(16);
     const dot = iris!.querySelector<HTMLElement>("[data-ouro-avatar-presence]")!;
     expect(dot.querySelector("svg")!.getBoundingClientRect().width).toBe(dot.getBoundingClientRect().width);
-    expect(dot.querySelector("svg path")).toBeNull();
+    expect(dot.querySelector("svg path")).not.toBeNull();
     // A plain item keeps its plain row.
     expect(theo!.querySelector("[data-ouro-combobox-media], [data-ouro-combobox-description], [data-ouro-combobox-meta]")).toBeNull();
     expect(theo!.textContent).toBe("Theo Brandt");
@@ -1298,6 +1974,360 @@ describe("Combobox rich items", () => {
 });
 
 describe("Combobox keys", () => {
+  it("waits for the typed query's answer on Enter, then picks one enabled unpicked result", async () => {
+    const changed = vi.fn();
+    const searched = vi.fn();
+    const props = { label: "To", multiple: true, autoHighlight: true, onValueChange: changed, onInputChange: searched } as const;
+    const { input, host, rerender } = await render(<Combobox {...props} defaultValue={["Basil"]} items={herbs} resultsFor="" />);
+    await act(async () => input.focus());
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}{Enter}");
+    expect(changed).not.toHaveBeenCalled();
+    expect(input.value).toBe("thy");
+    expect(popup()?.getAttribute("aria-busy")).toBe("true");
+    await userEvent.keyboard("{Home}");
+    expect(input.getAttribute("aria-busy")).toBe("true");
+    await rerender(<Combobox {...props} defaultValue={["Basil"]} items={["Mint"]} resultsFor="th" loading />);
+    expect(changed).not.toHaveBeenCalled();
+    await rerender(<Combobox {...props} defaultValue={["Basil"]} items={["Thyme"]} resultsFor="thy" loading />);
+    expect(changed).not.toHaveBeenCalled();
+    await rerender(<Combobox {...props} defaultValue={["Basil"]} items={["Basil", { value: "Mint", label: "Mint", disabled: true }, "Thyme"]} resultsFor=" THY " />);
+    await expect.poll(() => changed.mock.calls).toEqual([[["Basil", "Thyme"]]]);
+    expect(input.value).toBe("");
+    expect(searched).toHaveBeenLastCalledWith("");
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(2);
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("uses a current answer immediately without offering picked people again", async () => {
+    const changed = vi.fn();
+    const { input, host } = await render(
+      <Combobox label="To" multiple autoHighlight defaultValue={["Basil"]} items={["Basil", "Thyme"]}
+        onInputChange={() => {}} resultsFor="thy" onValueChange={changed} />,
+    );
+    await act(async () => input.focus());
+    await userEvent.type(input, "thy");
+    await expect.poll(options).toEqual(["Thyme"]);
+    await userEvent.keyboard("{Enter}");
+    expect(changed).toHaveBeenLastCalledWith(["Basil", "Thyme"]);
+    expect(input.value).toBe("");
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(2);
+  });
+
+  it("uses the highlighted current answer instead of queuing its first result", async () => {
+    const changed = vi.fn();
+    const { input } = await render(
+      <Combobox label="Herb" autoHighlight items={["Thyme", "Tarragon"]}
+        resultsFor="t" onInputChange={() => {}} onValueChange={changed} />,
+    );
+    await userEvent.click(input);
+    await userEvent.type(input, "t");
+    await expect.poll(() => document.querySelector('[role="option"][data-highlighted]')?.textContent).toBe("Thyme");
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.poll(() => document.querySelector('[role="option"][data-highlighted]')?.textContent).toBe("Tarragon");
+    await userEvent.keyboard("{Enter}");
+    expect(changed).toHaveBeenLastCalledWith("Tarragon");
+  });
+
+  it("waits when Enter reaches a current answer that is still loading", async () => {
+    const changed = vi.fn();
+    const props = { label: "Herb", autoHighlight: true, inputValue: "thy", resultsFor: "thy", onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={["Thyme"]} loading />);
+    await userEvent.click(input);
+    await userEvent.keyboard("{Enter}");
+    expect(input.value).toBe("thy");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(changed).not.toHaveBeenCalled();
+    await rerender(<Combobox {...props} items={["Thyme"]} />);
+    await expect.poll(() => changed.mock.calls).toEqual([["Thyme"]]);
+  });
+
+  it("leaves whitespace-only Enter to the form without a pending pick", async () => {
+    const changed = vi.fn();
+    const { input } = await render(
+      <Combobox label="Herb" autoHighlight inputValue="   " items={[]} resultsFor={null} onValueChange={changed} />,
+    );
+    await userEvent.click(input);
+    await userEvent.keyboard("{Enter}");
+    expect(input.getAttribute("aria-busy")).toBeNull();
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { autoHighlight: false, resultsFor: null },
+    { autoHighlight: true },
+  ])("does not defer Enter without query-aware automatic highlighting (%j)", async (mode) => {
+    const props = { label: "Herb", inputValue: "thy", items: [], onInputChange: vi.fn(), ...mode };
+    const { input, rerender } = await render(<Combobox {...props} loading />);
+    await userEvent.click(input);
+    await userEvent.keyboard("{Enter}");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    await rerender(<Combobox {...props} />);
+    expect(input.getAttribute("aria-busy")).toBeNull();
+  });
+
+  it.each([{ readOnly: true }, { disabled: true }])("does not consume Enter from an unavailable query field (%j)", async (state) => {
+    const { input } = await render(
+      <Combobox label="Herb" autoHighlight inputValue="thy" items={[]} resultsFor={null} {...state} />,
+    );
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => { input.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(false);
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(input.getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("hides stale and incomplete answers even without automatic highlighting", async () => {
+    const props = { label: "To", multiple: true, onInputChange: vi.fn() } as const;
+    const { input, rerender } = await render(<Combobox {...props} items={["Basil"]} resultsFor="" />);
+    await act(async () => input.focus());
+    await userEvent.type(input, "thy");
+    await expect.poll(options).toEqual([]);
+    await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" loading />);
+    await expect.poll(options).toEqual([]);
+    await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />);
+    await expect.poll(options).toEqual(["Thyme"]);
+  });
+
+  it("keeps externally selected people out of a waiting pick, including an initially empty selection", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", multiple: true, autoHighlight: true, onInputChange: vi.fn(), onValueChange: changed } as const;
+    const { input, host, rerender } = await render(<Combobox {...props} items={[]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />);
+    await expect.poll(() => changed.mock.calls).toEqual([[["Thyme"]]]);
+    expect(host.querySelectorAll("[data-ouro-combobox-chip]")).toHaveLength(1);
+    await rerender(<Combobox {...props} value={["Basil"]} items={["Basil"]} resultsFor={null} />);
+    await userEvent.type(input, "mint");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<Combobox {...props} value={["Basil", "Mint"]} items={["Basil", "Mint", "Thyme"]} resultsFor="mint" />);
+    await expect.poll(() => changed.mock.calls).toEqual([[["Thyme"]], [["Basil", "Mint", "Thyme"]]]);
+  });
+
+  it("cancels a waiting pick when the field stops identifying its query", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", autoHighlight: true, value: "Basil", onInputChange: vi.fn(), onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={["Basil"]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.fill(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<Combobox {...props} items={["Thyme"]} />);
+    await expect.poll(() => input.getAttribute("aria-busy")).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("cancels a waiting pick when focus moves to a chip or an edit keeps the normalized query", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", multiple: true as const, autoHighlight: true, defaultValue: ["Basil"], onInputChange: vi.fn(), onValueChange: changed };
+    const { input, host, rerender } = await render(<Combobox {...props} items={["Basil"]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
+    await expect.poll(() => input.getAttribute("aria-busy")).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(input.getAttribute("aria-busy")).toBe("true");
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-ouro-combobox-chip-remove]")!.focus());
+    await expect.poll(() => input.getAttribute("aria-busy")).toBeNull();
+    await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("does not commit an answer when the picker is removed before the queued pick", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", autoHighlight: true, onInputChange: vi.fn(), onValueChange: changed };
+    const { input } = await render(<Combobox {...props} items={[]} resultsFor={null} />);
+    const root = roots.at(-1)!;
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await act(async () => {
+      flushSync(() => root.render(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />));
+      flushSync(() => root.render(null));
+    });
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("finishes a waiting single pick with its label and closes the list", async () => {
+    const changed = vi.fn();
+    const props = { label: "Herb", autoHighlight: true, onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={[]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<Combobox {...props} items={[{ value: "thyme", label: "Thyme" }]} resultsFor="thy" />);
+    await expect.poll(() => changed.mock.calls).toEqual([["thyme"]]);
+    expect(input.value).toBe("Thyme");
+    expect(document.activeElement).toBe(input);
+    await expect.poll(popup).toBeNull();
+  });
+
+  it("keeps a query-aware single field's initial selected label", async () => {
+    const { input } = await render(
+      <Combobox label="Herb" autoHighlight items={[{ value: "thyme", label: "Thyme" }]} defaultValue="thyme" resultsFor="" />,
+    );
+    expect(input.value).toBe("Thyme");
+  });
+
+  it("cancels a waiting pick when controlled search text changes outside the input", async () => {
+    const changed = vi.fn();
+    const props = { label: "Herb", autoHighlight: true, onValueChange: changed, onInputChange: vi.fn() };
+    const { input, rerender } = await render(<Combobox {...props} inputValue="thy" items={[]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.keyboard("{Enter}");
+    expect(input.getAttribute("aria-busy")).toBe("true");
+    await rerender(<Combobox {...props} inputValue="mint" items={["Mint"]} resultsFor="mint" />);
+    await expect.poll(() => input.getAttribute("aria-busy")).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+    expect(input.value).toBe("mint");
+  });
+
+  it("does not queue composing or modified Enter", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", autoHighlight: true, onInputChange: vi.fn(), onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={[]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    for (const extra of [{ isComposing: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...extra })); });
+      expect(input.getAttribute("aria-busy")).toBeNull();
+    }
+    await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it.each(["ArrowDown", "ArrowUp"])("gives %s precedence over a waiting pick", async (key) => {
+    const changed = vi.fn();
+    const props = { label: "To", autoHighlight: true, onInputChange: vi.fn(), onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={[]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    expect(input.getAttribute("aria-busy")).toBe("true");
+    await userEvent.keyboard(`{${key}}`);
+    await rerender(<Combobox {...props} items={["Thyme", "Mint"]} resultsFor="thy" />);
+    expect(changed).not.toHaveBeenCalled();
+    await expect.poll(options).toEqual(["Thyme", "Mint"]);
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.poll(() => document.querySelector('[role="option"][data-highlighted]')).not.toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
+  it("cancels a waiting Enter on edit, Escape, blur or a closed list", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", autoHighlight: true, onInputChange: vi.fn(), onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={["Basil"]} resultsFor={null} />);
+    for (const cancel of ["edit", "escape", "blur", "close"]) {
+      await rerender(<Combobox {...props} items={["Basil"]} resultsFor={null} />);
+      await userEvent.click(input);
+      await userEvent.fill(input, "thy");
+      await userEvent.keyboard("{Enter}");
+      if (cancel === "edit") await userEvent.keyboard("m");
+      if (cancel === "escape") await userEvent.keyboard("{Escape}");
+      if (cancel === "blur") await act(async () => input.blur());
+      if (cancel === "close") await userEvent.click(document.body);
+      await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />);
+      await act(async () => {});
+      expect(changed).not.toHaveBeenCalled();
+    }
+  });
+
+  it("ends a waiting Enter with no result and never commits while read-only or disabled", async () => {
+    const changed = vi.fn();
+    const props = { label: "To", autoHighlight: true, onInputChange: vi.fn(), onValueChange: changed };
+    const { input, rerender } = await render(<Combobox {...props} items={[]} resultsFor={null} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<Combobox {...props} items={[]} resultsFor="thy" />);
+    await expect.poll(() => popup()?.getAttribute("aria-busy")).toBeNull();
+    expect(input.value).toBe("thy");
+    await rerender(<Combobox {...props} items={["Thyme"]} resultsFor="thy" />);
+    expect(changed).not.toHaveBeenCalled();
+    for (const state of [{ readOnly: true }, { disabled: true }]) {
+      await rerender(<Combobox {...props} items={[]} resultsFor={null} />);
+      await userEvent.click(input);
+      await userEvent.keyboard("{Enter}");
+      await rerender(<Combobox {...props} {...state} items={["Thyme"]} resultsFor="thy" />);
+      expect(changed).not.toHaveBeenCalled();
+    }
+  });
+
+  it("lets an app prevent a queued pick and finish after a controlled search picks", async () => {
+    const changed = vi.fn();
+    const done = vi.fn();
+    function People({ answer, prevent = false }: { answer: boolean; prevent?: boolean }) {
+      const [text, setText] = useState("");
+      const [value, setValue] = useState<string[]>([]);
+      return <Combobox label="To" multiple autoHighlight items={answer ? ["Thyme"] : ["Basil"]} resultsFor={answer ? "thy" : null}
+        inputValue={text} onInputChange={setText} value={value}
+        onValueChange={(next) => { changed(next); setValue(next); setText(""); }}
+        onInputKeyDown={(event) => {
+          if (event.key === "Enter" && (prevent || (!text && value.length))) {
+            event.preventDefault();
+            if (!prevent) done();
+          }
+        }} />;
+    }
+    const { input, rerender } = await render(<People answer={false} prevent />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<People answer />);
+    expect(changed).not.toHaveBeenCalled();
+    await rerender(<People answer={false} />);
+    expect(input.value).toBe("thy");
+    await userEvent.keyboard("{Enter}");
+    expect(popup()?.getAttribute("aria-busy")).toBe("true");
+    await rerender(<People answer />);
+    await expect.poll(() => changed.mock.calls).toEqual([[["Thyme"]]]);
+    expect(input.value).toBe("");
+    await userEvent.keyboard("{Enter}");
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  function SearchForm({ answer, controlled = false, changed }: { answer: boolean; controlled?: boolean; changed: (next: string[]) => void }) {
+    const [value, setValue] = useState<string[]>([]);
+    return (
+      <form>
+        <Combobox label="To" multiple autoHighlight items={answer ? ["Thyme"] : ["Basil"]} resultsFor={answer ? "thy" : null}
+          {...(controlled ? { value, onValueChange: (next: string[]) => { setValue(next); changed(next); } } : { onValueChange: changed })} />
+      </form>
+    );
+  }
+
+  it("resets a selection that a queued search pick made", async () => {
+    const changed = vi.fn();
+    const { input, host, rerender } = await render(<SearchForm answer={false} changed={changed} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await userEvent.keyboard("{Enter}");
+    await rerender(<SearchForm answer changed={changed} />);
+    await expect.poll(() => changed.mock.calls).toEqual([[["Thyme"]]]);
+    await act(async () => host.querySelector("form")!.reset());
+    await expect.poll(() => changed.mock.calls).toEqual([[["Thyme"]], [[]]]);
+  });
+
+  it("leaves a controlled field's selection alone when its form resets", async () => {
+    const changed = vi.fn();
+    const { input, host } = await render(<SearchForm answer controlled changed={changed} />);
+    await userEvent.click(input);
+    await userEvent.type(input, "thy");
+    await expect.poll(options).toEqual(["Thyme"]);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect.poll(() => changed.mock.calls).toEqual([[["Thyme"]]]);
+    changed.mockClear();
+    await act(async () => host.querySelector("form")!.reset());
+    await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it("picks the first match on Enter with autoHighlight, and nothing without it", async () => {
     const first = vi.fn();
     const plain = vi.fn();

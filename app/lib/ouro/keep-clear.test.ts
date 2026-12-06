@@ -93,12 +93,78 @@ describe("keepClear", () => {
     expect(bottom()).toBe(24);
   });
 
+  it("reads no layout when it starts with nothing matched, and measures when a match is already there", async () => {
+    let reads = 0;
+    const read = element.getBoundingClientRect.bind(element);
+    element.getBoundingClientRect = () => (reads++, read());
+    start("[data-call]");
+    expect(reads).toBe(0);
+    control();
+    start();
+    expect(reads).toBeGreaterThan(0);
+  });
+
   it("measures when the page changes in the same moment as the element does", async () => {
     const join = control("display: none");
     start();
     element.setAttribute("data-seen", "");
     join.style.display = "";
     await expect.poll(() => above(join)).toBe(8);
+  });
+
+  it("measures a page change once, in the next frame, not inside the change's own microtask", async () => {
+    const join = control();
+    start();
+    await expect.poll(() => above(join)).toBe(8);
+    let reads = 0;
+    const read = element.getBoundingClientRect.bind(element);
+    element.getBoundingClientRect = () => (reads++, read());
+    join.setAttribute("data-a", "");
+    join.setAttribute("data-b", "");
+    join.setAttribute("data-c", "");
+    await Promise.resolve();
+    expect(reads).toBe(0);
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    expect(reads).toBe(1);
+  });
+
+  it("leaves a lift that still holds alone, so a page change writes nothing to the element", async () => {
+    const join = control();
+    start();
+    await expect.poll(() => above(join)).toBe(8);
+    const writes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => writes.push(...records));
+    watch.observe(element, { attributes: true });
+    join.setAttribute("data-a", "");
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    watch.disconnect();
+    expect(writes).toHaveLength(0);
+    expect(above(join)).toBe(8);
+  });
+
+  it("moves a lift that no longer holds, and lets go when a held element has no control left to clear", async () => {
+    const join = control();
+    start();
+    await expect.poll(() => above(join)).toBe(8);
+    join.style.bottom = "100px";
+    await expect.poll(() => above(join)).toBe(8);
+    join.remove();
+    await expect.poll(bottom).toBe(24);
+  });
+
+  it("does not measure after it is released, even for a change still waiting for its frame", async () => {
+    const join = control();
+    const release = start();
+    await expect.poll(() => above(join)).toBe(8);
+    let reads = 0;
+    const read = element.getBoundingClientRect.bind(element);
+    element.getBoundingClientRect = () => (reads++, read());
+    join.setAttribute("data-a", "");
+    await Promise.resolve();
+    release();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    expect(reads).toBe(0);
   });
 
   it("measures again when the window resizes", async () => {

@@ -43,6 +43,7 @@ import { useSheetPresentation } from "~/lib/ouro/use-sheet-presentation";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { PortalScope, usePortalContainer } from "~/lib/ouro/portal-container";
 import { Kbd } from "~/components/ouro/kbd/kbd";
+import { oneText } from "~/lib/ouro/one-text";
 import {
   menuBackdropClass,
   menuBarClass,
@@ -136,6 +137,12 @@ export interface MenuSubmenuEntry {
   type: "submenu";
   label: string;
   items: readonly MenuEntry[];
+  /**
+   * An icon before the label, as an item's `icon`, so the words line up with the items beside it:
+   * an `<svg>` drawn at 16px in the item's color, which screen readers skip.
+   * @claim "An icon before the label, as" registry/ouro/components/ouro/menu/menu.test.tsx verify:testExists(registry/ouro/components/ouro/menu/menu.test.tsx::Menu items > shows a submenu's icon before its label, level with an item's, out of its name)
+   */
+  icon?: ReactNode;
   disabled?: boolean | undefined;
   /** The text of the item that goes back from the submenu in the phone sheet. Default "Back". */
   backLabel?: string | undefined;
@@ -165,7 +172,7 @@ export interface MenuBaseProps {
   /** Called when the menu opens or closes. */
   onOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * Layout only, applied to the menu panel: width (`w-64`; at least 12rem by default) and
+   * Layout only, applied to the menu panel: width (`w-*`; at least 12rem by default) and
    * margins. The phone sheet keeps its full width. Appearance classes warn in development.
    * @claim "Layout only, applied to the menu" registry/ouro/components/ouro/menu/menu.test.tsx verify:testExists(registry/ouro/components/ouro/menu/menu.test.tsx::Menu dropdown > is at least 12rem wide, and className sets layout)
    */
@@ -388,7 +395,7 @@ function renderEntries(entries: readonly MenuEntry[]): ReactNode {
         );
       case "submenu":
         return (
-          <MenuSub key={index} label={entry.label} disabled={entry.disabled} backLabel={entry.backLabel}>
+          <MenuSub key={index} label={entry.label} icon={entry.icon} disabled={entry.disabled} backLabel={entry.backLabel}>
             {renderEntries(entry.items)}
           </MenuSub>
         );
@@ -404,16 +411,21 @@ function renderEntries(entries: readonly MenuEntry[]): ReactNode {
             {...("disabledReason" in entry ? { disabledReason: entry.disabledReason } : {})}
             axAction={entry.axAction}
           >
-            {entry.icon !== undefined && (
-              <span aria-hidden="true" data-ouro-menu-icon="" className="flex shrink-0">
-                {entry.icon}
-              </span>
-            )}
+            <MenuIcon icon={entry.icon} />
             {entry.label}
           </MenuItem>
         );
     }
   });
+}
+
+/** An entry's icon before its label: decoration, so screen readers skip it. */
+function MenuIcon({ icon }: { icon: ReactNode }): JSX.Element | null {
+  return icon === undefined ? null : (
+    <span aria-hidden="true" data-ouro-menu-icon="" className="flex shrink-0">
+      {icon}
+    </span>
+  );
 }
 
 /** Marks a context area as pressed while a finger is down, so the class turns off selection and the callout. */
@@ -493,8 +505,7 @@ function MenuSurface({
           className={sheet ? menuSheetPositionerClass : menuPositionerClass}
           sideOffset={context || point ? 0 : 4}
           collisionPadding={8}
-          // Stryker disable next-line ConditionalExpression: Base UI reads an anchor of undefined as none, as it reads no anchor.
-          {...(anchor !== undefined ? { anchor } : {})}
+          anchor={anchor}
           // Placed fixed from its first frame, as every floating layer is (see floatingPositionMethod): placed absolutely, a
           // popup's first frame could be drawn offset by where the portal layer sits on the page, then corrected a frame later.
           positionMethod={floatingPositionMethod}
@@ -505,8 +516,7 @@ function MenuSurface({
             data-ouro="menu"
             data-ouro-presentation={sheet ? "sheet" : "menu"}
             aria-label={label}
-            // Stryker disable next-line ConditionalExpression: Base UI reads a finalFocus of undefined as none, as it reads no finalFocus.
-            {...(finalFocus !== undefined ? { finalFocus } : {})}
+            finalFocus={finalFocus}
             className={cn(sheet ? menuSheetPopupClass : menuPopupClass, sheet ? undefined : className)}
           >
             <MenuContext.Provider value={{ sheet }}>{children}</MenuContext.Provider>
@@ -951,7 +961,7 @@ function ItemBody({ children, shortcut }: { children: ReactNode; shortcut: MenuS
   return (
     <>
       <span data-ouro-menu-label="" className="flex min-w-0 flex-1 items-center gap-2">
-        {children}
+        {oneText(children)}
       </span>
       {keys && <Kbd keys={keys} aria-hidden="true" className="ms-auto" />}
     </>
@@ -1221,6 +1231,8 @@ export interface MenuSubProps {
   label: string;
   /** The submenu's items. */
   children: ReactNode;
+  /** An icon before the label, as `MenuItem` shows one in its children, so the submenu's words line up with its neighbours'. */
+  icon?: ReactNode;
   /** The item cannot open the submenu. */
   disabled?: boolean | undefined;
   /**
@@ -1245,7 +1257,7 @@ export interface MenuSubProps {
  *   <MenuItem href={mailto}>Email</MenuItem>
  * </MenuSub>
  */
-export function MenuSub({ label, children, disabled, backLabel = "Back" }: MenuSubProps): JSX.Element {
+export function MenuSub({ label, icon, children, disabled, backLabel = "Back" }: MenuSubProps): JSX.Element {
   const { sheet } = useMenuPart("MenuSub", '<MenuSub label="Share">…</MenuSub>');
   // Owned here, so the Back item can close only this submenu.
   const [open, setOpen] = useState(false);
@@ -1290,6 +1302,7 @@ export function MenuSub({ label, children, disabled, backLabel = "Back" }: MenuS
         }}
       >
         <span data-ouro-menu-label="" className="flex min-w-0 flex-1 items-center gap-2">
+          <MenuIcon icon={icon} />
           {label}
         </span>
         <ChevronIcon />

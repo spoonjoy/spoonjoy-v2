@@ -26,6 +26,8 @@ import { RouterLink } from "~/lib/ouro/router-link";
 import { TouchTarget } from "~/lib/ouro/touch-target";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { toneWarning } from "~/lib/ouro/tones";
+import { oneText } from "~/lib/ouro/one-text";
+import { visibleAnimation } from "~/lib/ouro/visible-animation";
 
 /** An icon component, such as one from `lucide-react` or `@heroicons/react`. */
 export type ButtonIcon = ComponentType<SVGProps<SVGSVGElement>>;
@@ -248,14 +250,10 @@ const base =
   "no-underline select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
   // A state layer in the text color: a light wash on hover, a deeper one while pressed.
-  "before:pointer-events-none before:absolute before:-inset-px before:rounded-[inherit] before:[corner-shape:inherit] before:bg-current " +
-  "before:opacity-0 before:transition-opacity before:duration-(--ouro-duration-fast) before:ease-[ease] " +
-  // Stryker disable next-line StringLiteral: a class string in a class position; test/state-hovers.test.tsx reads its tokens, outside this file's tests
-  "not-data-disabled:not-active:pointer-fine:hover:before:opacity-[var(--ouro-state-hover,8%)] not-data-disabled:active:before:opacity-[var(--ouro-state-pressed,14%)] " +
-  // Where corner-shape is missing, the surface slot paints the background, border and state layer instead (see ouro-base.css).
-  "bg-(--ouro-bg) border-(--ouro-bd) " +
+  // The state layer (ouro-base.css) paints the hover and pressed wash on the control itself and its border colour from --ouro-bd.
+  "bg-(--ouro-bg) state-layer " +
   // Stryker disable next-line StringLiteral: a class string in a class position, which no test reads
-  "not-data-disabled:not-active:pointer-fine:hover:[--ouro-state:var(--ouro-state-hover,8%)] not-data-disabled:active:[--ouro-state:var(--ouro-state-pressed,14%)] " +
+  "not-data-disabled:not-active:pointer-fine:hover:[--ouro-state:var(--ouro-state-hover,8%)] not-data-disabled:active:[--ouro-state:var(--ouro-state-pressed,14%)] not-data-disabled:pointer-fine:hover:state-wash not-data-disabled:active:state-wash " +
   // Press feedback: scale only when motion is allowed and the button is enabled.
   "motion-safe:not-data-disabled:active:scale-(--ouro-press-scale) " +
   // `data-ouro-off` is set only when `disabledReason` turns the button off, so a loading button (also data-disabled) keeps its own look.
@@ -288,8 +286,8 @@ const sizes = {
 const glass =
   "[--ouro-glass-h:calc(var(--spacing)*10)] [--ouro-bd:var(--ouro-glass-rim)] [--ouro-bg:color-mix(in_oklab,var(--ouro-glass)_var(--ouro-glass-tint),transparent)] " +
   "[--ouro-control-radius:9999px] [--ouro-control-corner-shape:superellipse(1.05)] " +
-  "[--ouro-button-h:var(--ouro-glass-h)] sm:[--ouro-button-h:var(--ouro-glass-h)] " +
-  "shadow-(--shadow-sm) backdrop-blur-xl aria-expanded:[--ouro-state:var(--ouro-state-pressed,14%)] aria-expanded:before:opacity-[var(--ouro-state-pressed,14%)] " +
+  "[--ouro-button-h:var(--ouro-glass-h)] " +
+  "shadow-(--shadow-sm) backdrop-blur-xl aria-expanded:[--ouro-state:var(--ouro-state-pressed,14%)] aria-expanded:state-wash " +
   // Stryker disable next-line StringLiteral: a test cannot emulate reduced transparency (Playwright has no option for it)
   "[@media(prefers-reduced-transparency:reduce)]:[--ouro-bg:var(--ouro-glass-solid)] [@media(prefers-reduced-transparency:reduce)]:[--ouro-bd:var(--ouro-glass-edge)] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none " +
   "contrast-more:[--ouro-bg:var(--ouro-glass-solid)] contrast-more:[--ouro-bd:currentColor] contrast-more:backdrop-blur-none";
@@ -304,6 +302,12 @@ const glass =
 // fall back to --primary and --primary-foreground at the button itself (never in a :root rule,
 // so a theme scoped to part of the page still repaints it). A theme sets them to give the action
 // its own colour while selection (checkboxes, switches, the current tab) keeps --primary.
+// soft and outline read one indirection property, --ouro-tone, set per tone by a tiny
+// class below: both formulas are byte for byte Badge's, so a page that renders both
+// shares one pair of generated rules instead of one pair per tone per component.
+const softToneClass =
+  "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--ouro-tone)_10%,transparent)] text-[color-mix(in_oklab,var(--ouro-tone)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]";
+const outlineToneClass = "bdw";
 const looks = {
   solid: {
     primary:
@@ -319,18 +323,18 @@ const looks = {
     warning: "[--ouro-bd:transparent] [--ouro-bg:var(--warning)] text-warning-foreground",
   },
   soft: {
-    primary: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--primary)_10%,transparent)] text-[color-mix(in_oklab,var(--primary)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
+    primary: `${softToneClass} [--ouro-tone:var(--primary)]`,
     secondary: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--secondary)_50%,transparent)] text-secondary-foreground contrast-more:[--ouro-bd:currentColor]",
-    destructive: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--destructive)_10%,transparent)] text-[color-mix(in_oklab,var(--destructive)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
-    success: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--success)_10%,transparent)] text-[color-mix(in_oklab,var(--success)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
-    warning: "[--ouro-bd:transparent] [--ouro-bg:color-mix(in_oklab,var(--warning)_10%,transparent)] text-[color-mix(in_oklab,var(--warning)_80%,var(--foreground))] contrast-more:[--ouro-bd:currentColor]",
+    destructive: `${softToneClass} [--ouro-tone:var(--destructive)]`,
+    success: `${softToneClass} [--ouro-tone:var(--success)]`,
+    warning: `${softToneClass} [--ouro-tone:var(--warning)]`,
   },
   outline: {
-    primary: "[--ouro-bd:color-mix(in_oklab,var(--primary)_45%,transparent)] [--ouro-bg:transparent] text-foreground",
-    secondary: "[--ouro-bd:var(--border)] [--ouro-bg:transparent] text-foreground",
-    destructive: "[--ouro-bd:color-mix(in_oklab,var(--destructive)_45%,transparent)] [--ouro-bg:transparent] text-destructive",
-    success: "[--ouro-bd:color-mix(in_oklab,var(--success)_45%,transparent)] [--ouro-bg:transparent] text-success",
-    warning: "[--ouro-bd:color-mix(in_oklab,var(--warning)_45%,transparent)] [--ouro-bg:transparent] text-warning",
+    primary: `${outlineToneClass} [--ouro-tone:var(--primary)] text-foreground`,
+    secondary: `${outlineToneClass} [--ouro-tone:var(--foreground)] text-foreground`,
+    destructive: `${outlineToneClass} [--ouro-tone:var(--destructive)] text-destructive`,
+    success: `${outlineToneClass} [--ouro-tone:var(--success)] text-success`,
+    warning: `${outlineToneClass} [--ouro-tone:var(--warning)] text-warning`,
   },
   plain: {
     primary: "[--ouro-bd:transparent] [--ouro-bg:transparent] text-primary",
@@ -406,10 +410,11 @@ function Spinner({ fadeIn }: { fadeIn: boolean }): JSX.Element {
     >
       <svg
         data-slot="button-spinner-icon"
+        ref={visibleAnimation}
         data-ouro-spinner=""
         viewBox="0 0 24 24"
         fill="none"
-        className="size-[1.25em] animate-[ouro-spin_0.8s_linear_infinite] motion-reduce:animate-[ouro-pulse_1.6s_ease-in-out_infinite]"
+        className="size-[1.25em] animate-[ouro-spin_0.8s_linear_infinite] motion-reduce:animate-none"
       >
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" opacity="0.25" />
         <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
@@ -432,6 +437,18 @@ function returnPresses(event: globalThis.KeyboardEvent, root: Element): boolean 
   if (!root.contains(target)) return false;
   if (target.matches("textarea")) return event.metaKey || event.ctrlKey;
   return !target.matches(takesReturn);
+}
+
+// Whether a node's own children, read without rendering, include a word: a string or number
+// anywhere under an intrinsic element (span, div, ...) or a fragment. A custom component's
+// rendered output isn't known here, so its children aren't looked into: an icon component
+// (Star, a lucide-react svg wrapper) reads as having no text of its own, as an svg's paths do.
+function elementHasText(node: ReactNode): boolean {
+  if (typeof node === "string") return node.trim() !== "";
+  if (typeof node === "number") return true;
+  if (Array.isArray(node)) return node.some(elementHasText);
+  if (isValidElement<{ children?: ReactNode }>(node) && (typeof node.type === "string" || node.type === Fragment)) return elementHasText(node.props.children);
+  return false;
 }
 
 /**
@@ -528,15 +545,8 @@ export function Button(props: ButtonProps): JSX.Element {
   // button, so the button's accessible name stays exactly its label.
   const wasLoading = useRef(loading);
   // A button that mounts already loading draws its spinner on the first frame; it fades in only when loading turns on later.
-  const [mounted, setMounted] = useState(false);
-  useEffect(
-    () => {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setMounted(true);
-    },
-    // Stryker disable next-line ArrayDeclaration: an effect that only sets a flag to true runs the same whatever its list holds.
-    [],
-  );
+  const [initialLoading, setInitialLoading] = useState(loading);
+  if (initialLoading && !loading) setInitialLoading(false);
   useEffect(() => {
     if (loading && !wasLoading.current) announce(loadingLabel);
     wasLoading.current = loading;
@@ -572,6 +582,9 @@ export function Button(props: ButtonProps): JSX.Element {
   // it is tall, so an icon's button is square, as shadcn's icon size is, and a theme whose controls are capsules draws
   // it as a circle. Its width is a floor, so content that is wider than the height keeps its width.
   // A picture whose width and height differ, such as a logo, is not an icon: it keeps the label's padding.
+  // Neither does an element whose own children include words: an aria-live span, a <Trans>, or a styled
+  // span around text is an ordinary label, named more fully by aria-label, not an icon. A custom
+  // component's rendered output isn't known without rendering it, so it still reads as an icon.
   const named = rest as { "aria-label"?: string; "aria-labelledby"?: string };
   const iconOnly =
     size !== "inline" &&
@@ -580,6 +593,7 @@ export function Button(props: ButtonProps): JSX.Element {
     isValidElement<{ width?: unknown; height?: unknown }>(children) &&
     children.type !== Fragment &&
     !(children.type === "img" && children.props.width !== children.props.height) &&
+    !elementHasText(children) &&
     Boolean(named["aria-label"] || named["aria-labelledby"]);
   // Stryker disable next-line ConditionalExpression: the glass height variable is read only by the glass look, so setting it on another variant's small size changes nothing.
   const classes = cn(base, iconChildClass, sizes[size], iconOnly && iconOnlyClass, looks[variant][tone], variant === "glass" && size === "sm" && "[--ouro-glass-h:calc(var(--spacing)*9)]", fullWidth && "w-full", className);
@@ -596,14 +610,14 @@ export function Button(props: ButtonProps): JSX.Element {
         data-slot="button-label"
         data-ouro-label=""
         // The label takes the room a wider button has, aligned as the button aligns it (centred, or the app's
-        // justify-start), so an end icon after it sits at the end.
-        className={cn("inline-flex grow items-center gap-[inherit] [justify-content:inherit]", fade)}
+        // justify-start), so an end icon after it sits at the end. Its text is trimmed to the cap height, so it sits at the middle of the button.
+        className={cn("inline-flex min-w-0 grow items-center gap-[inherit] [justify-content:inherit]", fade)}
       >
         {StartIcon && <StartIcon aria-hidden="true" className={cn(iconClass, "-ms-0.5")} />}
-        {children}
+        {oneText(children)}
       </span>
-      {EndIcon && <EndIcon aria-hidden="true" className={cn(iconClass, fade, "-me-0.5")} />}
-      {loading && <Spinner fadeIn={mounted} />}
+      {EndIcon && <EndIcon aria-hidden="true" className={cn(iconClass, fade, "shrink-0 -me-0.5")} />}
+      {loading && <Spinner fadeIn={!initialLoading} />}
     </>
   );
 

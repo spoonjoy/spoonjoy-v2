@@ -33,6 +33,20 @@ let pressKey: KeyboardEvent | undefined;
 let pressedBy: Event | undefined;
 /** The trigger whose click ends its press's hold, for a dialog, which holds the page itself once open. */
 let clicked: { trigger: HTMLElement; view: Window } | undefined;
+/**
+ * What a hold does when the person's wheel or touch starts a scroll. WebKit rebuilds the page's event regions when the
+ * first touch listener is added, which stalls a popup's press if the listener comes with the hold, so the wheel and touch listeners
+ * attach at load and call the open hold's own handler.
+ */
+let scrolled: (() => void) | undefined;
+/* istanbul ignore else @preserve -- the else path is server rendering, which has no document */
+// Stryker disable next-line ConditionalExpression,StringLiteral: on a server there is no page to listen to, and every browser the tests run in has a document, so the server branch cannot be reached.
+if (typeof document !== "undefined") {
+  // Stryker disable next-line BooleanLiteral: passive only tells the browser the listener never cancels the event, which none does.
+  const capture = { capture: true, passive: true };
+  document.addEventListener("wheel", () => scrolled?.(), capture);
+  document.addEventListener("touchmove", () => scrolled?.(), capture);
+}
 /** The page's own inline `scroll-behavior` while the hold has made its scrolls instant, else null. */
 let behavior: string | null = null;
 
@@ -258,16 +272,14 @@ function listen(view: Window): () => void {
     // Stryker disable next-line BooleanLiteral: passive only tells the browser the listener never cancels the event, which none does.
     passive: true,
   };
-  document.addEventListener("wheel", free, capture);
-  document.addEventListener("touchmove", free, capture);
+  scrolled = free;
   document.addEventListener("pointerdown", onPointerDown, capture);
   document.addEventListener("click", onClick, capture);
   // Bubbling, on the window: after the popup's own handlers, which mark the keys they used.
   view.addEventListener("keydown", onKeyDown);
   document.addEventListener("scroll", onScroll);
   return () => {
-    document.removeEventListener("wheel", free, capture);
-    document.removeEventListener("touchmove", free, capture);
+    scrolled = undefined;
     document.removeEventListener("pointerdown", onPointerDown, capture);
     document.removeEventListener("click", onClick, capture);
     view.removeEventListener("keydown", onKeyDown);

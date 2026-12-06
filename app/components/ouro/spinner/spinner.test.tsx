@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 import { Spinner, type SpinnerProps } from "~/components/ouro/spinner/spinner";
 import { act } from "~/lib/ouro/testing/act";
+import { expectHiddenSpinner } from "~/lib/ouro/testing/hidden-spinner";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -43,6 +44,10 @@ afterEach(async () => {
 const warnings = () => warn.mock.calls.map((call: unknown[]) => String(call[0]));
 
 describe("Spinner", () => {
+  it("pauses its loading animation while hidden and resumes when shown", async () => {
+    const spinner = await render(<div style={{ opacity: 0 }}><Spinner /></div>);
+    await expectHiddenSpinner(spinner.querySelector("svg")!, spinner.parentElement!);
+  });
   it("keeps its fixed sizes at a compact --spacing", async () => {
     const small = await render(<Spinner size="sm" />);
     const medium = await render(<Spinner />);
@@ -89,12 +94,12 @@ describe("Spinner", () => {
     }
   });
 
-  it("spins, and pulses its opacity instead with reduced motion", async () => {
+  it("spins, and holds still instead with reduced motion", async () => {
     const icon = (await render(<Spinner />)).querySelector("svg")!;
     expect(getComputedStyle(icon).animationName).toBe("ouro-spin");
     await commands.emulateMedia({ reducedMotion: "reduce" });
     // WebKit hasn't always applied the emulated media by the next statement (#3518): poll instead of reading once.
-    await expect.poll(() => getComputedStyle(icon).animationName).toBe("ouro-pulse");
+    await expect.poll(() => getComputedStyle(icon).animationName).toBe("none");
   });
 
   it("passes attributes through and keeps layout classes", async () => {

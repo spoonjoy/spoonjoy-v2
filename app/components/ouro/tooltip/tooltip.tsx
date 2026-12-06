@@ -2,7 +2,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { cloneElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactElement, type ReactNode, type Ref } from "react";
+import { cloneElement, useContext, useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactElement, type ReactNode, type Ref } from "react";
 import { devWarn } from "~/lib/ouro/dev";
 import {
   floatingAlign,
@@ -64,7 +64,7 @@ const LABEL_LENGTH = 80;
 
 const popupClass =
   floatingMotionClass +
-  " box-border max-w-xs rounded-ouro-md bg-foreground px-2 py-1 text-xs leading-4 text-balance text-background [--ouro-floating-duration:var(--ouro-duration-fast)] data-instant:duration-0";
+  " box-border max-w-xs rounded-ouro-md bg-foreground px-2 py-1 has-[kbd]:p-2.5 text-xs leading-4 text-balance text-background [--ouro-floating-duration:var(--ouro-duration-fast)] data-instant:duration-0";
 
 // Base UI's delay before a tooltip opens under a resting pointer, and how long after one closes a neighbour inside
 // OuroProvider still opens at once.
@@ -95,7 +95,7 @@ function essential(detail: string): readonly [string, string] {
 // Base UI's Menu and Popover triggers set aria-haspopup and aria-expanded while their popup is open. A disclosure (an
 // accordion's toggle) sets aria-expanded alone, and an expanded one holds nothing a tooltip would cover.
 function popupOpen(expanded: unknown, haspopup: unknown): boolean {
-  return (expanded === true || expanded === "true") && haspopup !== undefined && haspopup !== null && haspopup !== false && haspopup !== "false";
+  return (expanded === true || expanded === "true") && haspopup != null && haspopup !== false && haspopup !== "false";
 }
 
 /**
@@ -158,7 +158,6 @@ export function Tooltip(props: TooltipProps): JSX.Element {
 
   const side = floatingSide(sideProp, "top");
   const align = floatingAlign(alignProp);
-  const key = useRef({});
   const triggerRef = useRef<HTMLButtonElement>(null);
   // The child's own ref, a parent trigger's (Popover's), and the tooltip's own.
   const child = serverElement(children);
@@ -173,6 +172,18 @@ export function Tooltip(props: TooltipProps): JSX.Element {
               `${name} is not a prop; Ouro UI sets the delay, and OuroProvider groups tooltips`,
               "<OuroProvider><App /></OuroProvider>",
             ] as const;
+          const element = triggerRef.current;
+          const triggerWarning = !element
+            ? [
+                "the trigger never received the tooltip's ref, so the tooltip cannot open; the child must pass its props and ref to an element, and Popover and Dialog do not",
+                'put the Tooltip inside the trigger: trigger={<Tooltip content="…"><Button …/></Tooltip>}',
+              ] as const
+            : element.textContent!.trim() === "" &&
+                !element.hasAttribute("aria-label") &&
+                !element.hasAttribute("aria-labelledby") && [
+                  "the trigger has no accessible name, and a tooltip is not one",
+                  `<Button aria-label="${typeof content === "string" ? content : "…"}">`,
+                ] as const;
           return [
             ...floatingPlacementWarnings("<Tooltip", sideProp, "top", alignProp, placement),
             title !== undefined && ["title is not a prop; the text is content", '<Tooltip content="…">'],
@@ -185,50 +196,11 @@ export function Tooltip(props: TooltipProps): JSX.Element {
             typeof content === "string" &&
               content.length > LABEL_LENGTH &&
               essential(`content is ${content.length} characters, more than a label`),
+            triggerWarning,
           ];
         }
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
-
-  // A trigger with no name of its own is unnamed for screen readers: the tooltip is not one.
-  useEffect(() => {
-    /* istanbul ignore else @preserve -- the else path exists only in production bundles */
-    if (process.env.NODE_ENV !== "production") {
-      const element = triggerRef.current;
-      if (!element) {
-        devWarn(
-          "Tooltip",
-          "the trigger never received the tooltip's ref, so the tooltip cannot open; the child must pass its props and ref to an element, and Popover and Dialog do not",
-          'put the Tooltip inside the trigger: trigger={<Tooltip content="…"><Button …/></Tooltip>}',
-          key.current,
-        );
-        return;
-      }
-      const named =
-        element.textContent!.trim() !== "" ||
-        element.hasAttribute("aria-label") ||
-        element.hasAttribute("aria-labelledby");
-      if (!named) {
-        devWarn(
-          "Tooltip",
-          "the trigger has no accessible name, and a tooltip is not one",
-          `<Button aria-label="${typeof content === "string" ? content : "…"}">`,
-          key.current,
-        );
-      }
-    }
-  });
-
-  // Links and controls in the content show up only once it renders.
-  const checkContent = useCallback((element: HTMLElement | null) => {
-    /* istanbul ignore else @preserve -- the else path exists only in production bundles */
-    if (process.env.NODE_ENV !== "production") {
-      if (element?.querySelector(INTERACTIVE)) {
-        const [problem, fix] = essential("content holds a link or control, which no one can reach");
-        devWarn("Tooltip", problem, fix, key.current);
-      }
-    }
-  }, []);
 
   // The tooltip mounts only once someone may want it: on the trigger's first hover or keyboard focus. Until then the
   // trigger is the child itself with a few handlers, so a row of many (a message's reactions) mounts no tooltips. The
@@ -237,11 +209,12 @@ export function Tooltip(props: TooltipProps): JSX.Element {
   const [armed, setArmed] = useState(false);
   const [open, setOpen] = useState<false | "delay" | "focus" | "now">(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hasContent = content != null && content !== "";
   const show = (how: "delay" | "focus" | "now") => {
     // Never after a touch: a tap that focuses the trigger would otherwise show it, and a phone has no way to hover it away.
     // Nor while the trigger's own menu or popover is open: the person is using that, so the tooltip waits until it closes.
     const element = triggerRef.current;
-    if (content === undefined || content === null || content === "") return;
+    if (!hasContent) return;
     if (lastInput() !== "touch" && !popupOpen(element?.getAttribute("aria-expanded"), element?.getAttribute("aria-haspopup"))) setOpen(how);
   };
   const after = (delay: number, act: () => void) => {
@@ -297,7 +270,7 @@ export function Tooltip(props: TooltipProps): JSX.Element {
       ...(open ? { "data-popup-open": "" } : {}),
       // Marks the trigger as Base UI's own tooltip trigger did, so a nested trigger and tests still find it.
       // Stryker disable next-line StringLiteral: read by the attribute alone.
-      ...(content === undefined || content === null || content === "" ? {} : { "data-base-ui-tooltip-trigger": "" }),
+      ...(hasContent ? { "data-base-ui-tooltip-trigger": "" } : {}),
       onPointerEnter: (event: { pointerType: string; timeStamp: number }) => {
         if (event.pointerType === "touch") return;
         setArmed(true);
@@ -332,19 +305,48 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     <>
       {trigger}
       <BaseTooltip.Root
-        open={open !== false}
+        open={Boolean(open)}
         // Base UI asks only to close a tooltip it holds no trigger for: on Escape or a press outside it.
         onOpenChange={close}
       >
         <BaseTooltip.Portal data-slot="tooltip-portal" {...portal} data-ouro="tooltip-portal" className={floatingPortalClass}>
           <PortalScope>
-            <BaseTooltip.Positioner anchor={triggerRef} positionMethod={floatingPositionMethod} side={side} align={align} sideOffset={6} collisionPadding={8} data-ouro="tooltip-positioner">
+            <BaseTooltip.Positioner
+              anchor={triggerRef}
+              positionMethod={floatingPositionMethod}
+              side={side}
+              align={align}
+              sideOffset={({ side: placed }) => {
+                const trigger = triggerRef.current;
+                const marked = trigger && trigger.closest("[data-ouro-tooltip-boundary]");
+                if (!marked) return 6;
+                const boundary = (marked.getAttribute("data-ouro-tooltip-boundary") === "overlay" &&
+                  marked.closest("[data-ouro=popover],[data-ouro=sheet]")) || marked;
+                const box = trigger.getBoundingClientRect();
+                const outer = boundary.getBoundingClientRect();
+                // Ouro passes physical sides to the positioner; its collision flips stay physical too.
+                const inset = box[placed as FloatingSide] - outer[placed as FloatingSide];
+                return 6 + Math.max(0, ["top", "left"].includes(placed) ? inset : -inset);
+              }}
+              collisionPadding={8}
+              data-ouro="tooltip-positioner"
+            >
               <BaseTooltip.Popup
                 data-slot="tooltip-content"
-                ref={checkContent}
+                // Links and controls in the content show up only once it renders.
+                {...(process.env.NODE_ENV !== "production"
+                  ? {
+                      ref: (element: HTMLElement | null) => {
+                        if (element?.querySelector(INTERACTIVE)) {
+                          const [problem, fix] = essential("content holds a link or control, which no one can reach");
+                          devWarn("Tooltip", problem, fix, triggerRef);
+                        }
+                      },
+                    }
+                  : /* istanbul ignore next @preserve -- production only */ {})}
                 data-ouro="tooltip"
                 // Opened by keyboard focus, or at once beside one already shown: no entrance, as Base UI does.
-                data-instant={open === "focus" || open === "delay" ? open : undefined}
+                data-instant={open && open !== "now" ? open : undefined}
                 // The pointer may cross from the trigger onto the tooltip and stay.
                 onPointerEnter={() => clearTimeout(timer.current)}
                 onPointerLeave={() => after(CLOSE_DELAY, () => setOpen(false))}

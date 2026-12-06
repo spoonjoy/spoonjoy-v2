@@ -100,6 +100,11 @@ describe("ColorSchemeToggle", () => {
     await userEvent.click(option("System"));
     await expect.poll(dark).toBe(false);
     expect(localStorage.getItem("ouro-color-scheme")).toBe("system");
+    await userEvent.click(trigger);
+    await menuSettled();
+    await userEvent.click(option("Light"));
+    await expect.poll(() => localStorage.getItem("ouro-color-scheme")).toBe("light");
+    expect(dark()).toBe(false);
   });
 
   it("follows the system while the choice is System", async () => {

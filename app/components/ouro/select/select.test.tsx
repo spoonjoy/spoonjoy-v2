@@ -13,6 +13,7 @@ import { act } from "~/lib/ouro/testing/act";
 import { drawn, expectFirstFramesInPlace, placeFarBelow, recordPopupFrames } from "~/lib/ouro/testing/popup-frames";
 import { settled as settledBox } from "~/lib/ouro/testing/settled";
 import { pressAndLetGo, pressDuringScroll } from "~/lib/ouro/testing/press";
+import { pressTab } from "~/lib/ouro/testing/tab";
 
 /** The colour behind an element: the nearest background around it that is not transparent. */
 function behind(element: Element): string {
@@ -144,8 +145,31 @@ afterEach(async () => {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
   for (const node of mounted) node.remove();
   mounted = [];
-  await resizeTo(414, 896);
-  await commands.resetMedia();
+});
+
+// First in this file's fresh page, before any focus key or pointer press.
+it("keeps an Enter-opened listbox highlighted before a focus key and rings the next control on the first Tab", async () => {
+  expect(document.documentElement.hasAttribute("data-ouro-input-seen")).toBe(false);
+  const { trigger, host } = await render(<><Select label="Course" options={courses} /><Button>Next</Button></>);
+  trigger.focus();
+  await userEvent.keyboard("{Enter}");
+  const starter = option("Starter");
+  await expect.element(starter).toHaveAttribute("data-highlighted");
+  await expect.poll(() => document.activeElement).toBe(starter.element());
+  expect(starter.element().hasAttribute("data-ouro-pressed-focus")).toBe(false);
+  expect(getComputedStyle(starter.element()).outlineStyle).toBe("none");
+  expect(getComputedStyle(starter.element()).backgroundColor).not.toBe(behind(starter.element()));
+  await userEvent.keyboard("{ArrowDown}");
+  const main = option("Main");
+  await expect.element(main).toHaveAttribute("data-highlighted");
+  await expect.poll(() => document.activeElement).toBe(main.element());
+  expect(main.element().hasAttribute("data-ouro-pressed-focus")).toBe(false);
+  expect(getComputedStyle(main.element()).backgroundColor).not.toBe(behind(main.element()));
+  await pressTab();
+  const next = host.querySelector<HTMLElement>('[data-ouro="button"]')!;
+  expect(document.activeElement).toBe(next);
+  expect(getComputedStyle(next).outlineStyle).toBe("solid");
+  expect(getComputedStyle(next).outlineWidth).toBe("2px");
 });
 
 describe("Select", () => {
@@ -761,5 +785,21 @@ describe("Select first frame", () => {
     await userEvent.click(trigger);
     await settledBox(drawn(positioner));
     expectFirstFramesInPlace(await recording.stop());
+  });
+});
+
+describe("Select popup motion", () => {
+  it("transitions only opacity when the person asked for reduced motion", async () => {
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      const { trigger } = await render(<Select label="Course" name="course" options={courses} />);
+      await userEvent.click(trigger);
+      const popup = () => document.querySelector<HTMLElement>('[data-ouro="select-popup"]');
+      await expect.poll(popup).not.toBeNull();
+      await expect.poll(() => popup()!.hasAttribute("data-starting-style")).toBe(false);
+      expect(getComputedStyle(popup()!).transitionProperty).toBe("opacity");
+    } finally {
+      await commands.emulateMedia({ reducedMotion: "no-preference" });
+    }
   });
 });
