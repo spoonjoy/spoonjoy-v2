@@ -258,7 +258,7 @@ const stacked = {
 // control in the row sits above it (`raiseControlsClass`), as in Card and Table.
 // A linked row is a full touch target on a coarse pointer, at either size.
 const linkRoot =
-  "press cursor-pointer outline-ring -outline-offset-2 has-[[data-item-link]:focus-visible]:outline-2 has-[[data-item-link]:focus-visible]:outline-solid " +
+  "press cursor-pointer px-2 outline-ring -outline-offset-2 has-[[data-item-link]:focus-visible]:outline-2 has-[[data-item-link]:focus-visible]:outline-solid " +
   "pointer-coarse:min-h-ouro-11";
 // A row a person chooses (onSelect, or href with selected): its own padding and corners, so the selected colour has room
 // in a group that strips them, and the selected colour when it is the one shown. Its description mixes 20% toward the
@@ -378,6 +378,7 @@ export function Item(props: ItemProps): JSX.Element {
   const element = (elements as readonly string[]).includes(asProp) ? (asProp as (typeof elements)[number]) : "div";
   const linked = href !== undefined;
   const pressable = !linked && onSelect !== undefined;
+  const interactive = linked || pressable;
   // A row in a list a person chooses from: a button row, or a link row told whether it is the one shown.
   const choosable = pressable || (linked && selected !== undefined);
   const descriptionId = `${useId()}description`;
@@ -462,18 +463,17 @@ export function Item(props: ItemProps): JSX.Element {
       onClick: (event: MouseEvent<HTMLElement>) => (rest.onClick?.(event), followStretchedLink(event)),
       onAuxClick: (event: MouseEvent<HTMLElement>) => (rest.onAuxClick?.(event), followStretchedLink(event)),
       "data-ouro": "item",
-      "data-linked": linked || pressable ? "" : undefined,
-      "data-follows-link": linked || pressable ? "" : undefined,
+      "data-linked": interactive ? "" : undefined,
+      "data-follows-link": interactive ? "" : undefined,
       "data-choosable": choosable ? "" : undefined,
       className: cn(
         "relative isolate grid min-w-0 list-none items-center gap-x-4 gap-y-2",
         columns[hasMedia][hasTrailing ? "actions" : "none"],
         lifted?.root[hasTrailing ? "actions" : "none"],
         stackLayouts.map((layout) => layout.root),
+        interactive && [linkRoot, raiseControlsClass],
         variants[variant],
         sizes[size],
-        (linked || pressable) && linkRoot,
-        (linked || pressable) && raiseControlsClass,
         choosable && variant === "plain" && choosableRoot,
         choosable && selected && selectedRoot,
         reveal && "group/item",
@@ -527,7 +527,7 @@ export function Item(props: ItemProps): JSX.Element {
         )}
       </div>
       {description && (
-        <div id={linked || pressable ? descriptionId : undefined} data-ouro-text="" className="text-sm text-muted-foreground">
+        <div id={interactive ? descriptionId : undefined} data-ouro-text="" className="text-sm text-muted-foreground">
           {description}
         </div>
       )}

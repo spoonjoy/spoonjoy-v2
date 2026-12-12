@@ -6,11 +6,14 @@ import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Button } from "~/components/ouro/button/button";
+import { browserCopyEnv, copyText, type CopyValue } from "~/lib/ouro/copy-text";
 
 /** The props CopyButton adds to the `<button>` attributes it passes through. */
 export interface CopyButtonOwnProps {
-  /** The text the button puts on the clipboard. */
-  value: string;
+  /**
+   * The text the button puts on the clipboard. A function runs inside the press with its click event and returns the text or a promise of it. Its owner reports value errors; a rejection copies nothing and resets the button. Promised values do not use the selection fallback.
+   */
+  value: CopyValue<MouseEvent<HTMLButtonElement>>;
   /** The button's label, and its name for screen readers when `hideLabel` is set. @default "Copy" */
   label?: string | undefined;
   /** What the button says, and screen readers hear, once the text is on the clipboard. @default "Copied" */
@@ -109,18 +112,6 @@ function copyWithSelection(text: string): boolean {
   return copied;
 }
 
-async function writeClipboard(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // A browser that refuses (no permission, the page not focused) may still copy a selection.
-    }
-  }
-  return copyWithSelection(text);
-}
-
 /**
  * A button that puts a piece of text on the clipboard: an API key, a link, a command. On a
  * click it copies `value`, then for two seconds shows a check and says "Copied", and screen
@@ -200,11 +191,16 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
 
   const copy = async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
-    const copied = await writeClipboard(value);
-    if (copied) onCopy?.(value);
+    const result = await copyText(typeof value === "string" ? value : () => value(event), browserCopyEnv(copyWithSelection));
+    const copied = result.ok;
+    if (result.ok) onCopy?.(result.value);
     // Gone before the clipboard answered: nothing is left to show or say it.
     if (!mounted.current) return;
     clearTimeout(timer.current);
+    if (!result.ok && result.reason === "value") {
+      setStatus("idle");
+      return;
+    }
     setStatus(copied ? "copied" : "failed");
     announce(copied ? copiedLabel : failedMessage);
     timer.current = setTimeout(() => setStatus("idle"), CONFIRM_MS);

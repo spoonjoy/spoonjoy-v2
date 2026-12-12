@@ -3,6 +3,8 @@
 import { Field as BaseField } from "@base-ui/react/field";
 import { useMemo, type JSX, type Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
+// Parts can be installed and rendered without the Field component.
+import "~/lib/ouro/last-input";
 import { cn } from "~/lib/ouro/cn";
 import { devThrow } from "~/lib/ouro/dev";
 import { FieldContext, useField, useFieldOwner, type FieldContextValue } from "~/lib/ouro/use-field";

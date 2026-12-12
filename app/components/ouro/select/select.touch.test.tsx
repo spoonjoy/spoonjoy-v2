@@ -195,6 +195,13 @@ describe("Select on a phone, pressed", () => {
     return [...popup().querySelectorAll<HTMLElement>('[role="option"]')];
   }
 
+  it("keeps the sheet's padding on the popup and none on the list", async () => {
+    await openSheet();
+    const list = popup().querySelector<HTMLElement>('[data-slot="select-list"]')!;
+    expect(getComputedStyle(list).paddingTop).toBe("0px");
+    expect(parseFloat(getComputedStyle(popup()).paddingTop)).toBeGreaterThan(0);
+  });
+
   it("tints an option on pointer-down, from the press alone", async () => {
     const [, main] = await openSheet();
     const { rest, pressed, active } = await pressTint(main!, { clearHighlight: true });

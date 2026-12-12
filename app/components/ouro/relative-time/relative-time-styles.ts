@@ -1,3 +1,5 @@
+import { dateFormatter, relativeFormatter } from "~/lib/ouro/intl-cache";
+
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365 * 24 * 3600],
   ["month", 30 * 24 * 3600],
@@ -19,7 +21,7 @@ export function relative(date: Date, at: number, locale: Intl.LocalesArgument, n
   const seconds = (date.getTime() - at) / 1000;
   const [unit, size] = units.find(([, length]) => Math.abs(seconds) >= length) ?? ["second", 1];
   const amount = unit === "second" && Math.abs(seconds) < 45 ? 0 : Math.round(seconds / size);
-  return new Intl.RelativeTimeFormat(locale, { numeric }).format(amount, unit);
+  return relativeFormatter(locale, { numeric }).format(amount, unit);
 }
 
 /**
@@ -28,10 +30,10 @@ export function relative(date: Date, at: number, locale: Intl.LocalesArgument, n
  * whole days, or whole months for a month, so it turns over at the reader's own midnight.
  */
 export function calendarRelative(value: string, at: number, locale: Intl.LocalesArgument, numeric: "auto" | "always", timeZone?: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(at);
+  const parts = dateFormatter("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(at);
   const today = (type: "year" | "month" | "day") => Number(parts.find((part) => part.type === type)!.value);
   const [year, month, day] = value.split("-").map(Number) as [number, number, number | undefined];
-  const format = new Intl.RelativeTimeFormat(locale, { numeric });
+  const format = relativeFormatter(locale, { numeric });
   if (day === undefined) {
     const months = year * 12 + month - (today("year") * 12 + today("month"));
     return Math.abs(months) >= 12 ? format.format(Math.round(months / 12), "year") : format.format(months, "month");

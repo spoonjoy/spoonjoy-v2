@@ -9,6 +9,7 @@ export {
   ownLook,
   panelClass,
   rootClass,
+  stickyListClass,
   tabClass,
   tabFaceClass,
   tabLinkClass,
@@ -71,6 +72,14 @@ const listClass =
   "rtl:data-[orientation=vertical]:shadow-[inset_1px_0_0_0_var(--border)]";
 
 /**
+ * A sticky row, filled with the surface it sits on (the page's background, a card's, a sheet's) so the panel scrolls under
+ * it, above the panel's own layers.
+ *
+ * @internal
+ */
+const stickyListClass = "sticky top-0 z-20 bg-[color:var(--ouro-scroller-surface,var(--muted))] [--ouro-tabs-muted-ink:color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))]";
+
+/**
  * A tab: 44px tall with 16px text on a coarse pointer, stepping down to 36px and 14px from
  * `sm` with a fine pointer. The selected tab takes the foreground color, the others are
  * muted. The focus outline is inset, so the scrolling row never clips it. Under forced colours,
@@ -83,18 +92,18 @@ const listClass =
  * @claim "Under forced colours, where the fill" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > draws each tab's edge under forced colours, where its fill and the underline drop away)
  * @claim "Under forced colours, where the fill" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > shows which tab is selected under forced colours: Highlight behind it and HighlightText on it)
  * @claim "A tab: 44px tall with 16px" registry/ouro/components/ouro/tabs/tabs.touch.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.touch.test.tsx::keeps 44px tabs with 16px text on a phone, also in landscape)
- * @claim "The focus outline is inset, so" registry/ouro/components/ouro/tabs/tabs-styles.ts verify:fileLine(registry/ouro/components/ouro/tabs/tabs-styles.ts, /outline-ring\s-outline-offset-2\sfocus-visible:outline-2/)
+ * @claim "The focus outline is inset, so" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > keeps the selection line clear of a focused tab in %s)
  */
 const tabClass =
   "group/tab press relative m-0 box-border inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap " +
-  "h-(--ouro-tab-h) px-3 [--ouro-tab-h:calc(var(--spacing)*11)] sm:pointer-fine:[--ouro-tab-h:calc(var(--spacing)*9)] pointer-fine:min-h-ouro-5 " +
+  "h-(--ouro-tab-h) px-[max(calc(var(--spacing)*3),calc(4px_+_var(--spacing)))] [--ouro-tab-h:calc(var(--spacing)*11)] sm:pointer-fine:[--ouro-tab-h:calc(var(--spacing)*9)] pointer-fine:min-h-[calc(1.25rem_+_8px_+_var(--spacing)*2)] " +
   "pointer-coarse:min-h-ouro-11 pointer-coarse:min-w-ouro-11 justify-center data-[orientation=vertical]:justify-start " +
-  "rounded-ouro-md border-0 bg-transparent text-base font-medium text-muted-foreground sm:pointer-fine:text-sm " +
+  "rounded-ouro-md border-0 bg-transparent text-base font-medium text-(--ouro-tabs-muted-ink,var(--muted-foreground)) sm:pointer-fine:text-sm " +
   "forced-colors:border forced-colors:border-solid " +
   "select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "not-data-disabled:not-data-active:pointer-fine:hover:text-foreground data-active:text-foreground " +
   "forced-colors:data-active:bg-[Highlight] forced-colors:data-active:text-[HighlightText] " +
-  "outline-ring -outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
+  "outline-ring outline-offset-[calc(-4px_-_var(--spacing)*0.5)] focus-visible:outline-2 focus-visible:outline-solid " +
   "data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
 /**
@@ -103,7 +112,7 @@ const tabClass =
  * would put the indicator off the tab.
  *
  * @internal
- * @claim "The tab itself never scales, because" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the base duration)
+ * @claim "The tab itself never scales, because" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the fast duration)
  * @claim "The tab itself never scales, because" registry/ouro/components/ouro/tabs/tabs-styles.ts verify:fileLine(registry/ouro/components/ouro/tabs/tabs-styles.ts, /motion-safe:group-not-data-disabled/tab:group-active/tab:scale-\(--ouro-press-scale\)/)
  */
 const tabFaceClass =
@@ -119,15 +128,15 @@ const tabFaceClass =
  * moves without a transition.
  *
  * @internal
- * @claim "It is 1px long and scaled" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the base duration)
+ * @claim "It is 1px long and scaled" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the fast duration)
  * @claim "It is 1px long and scaled" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator under the selected tab)
  * @claim "It is 1px long and scaled" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > resizes the indicator between tabs of different width without ever changing its layout box, and keeps its ends square)
- * @claim "The line is never what Base" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the base duration)
+ * @claim "The line is never what Base" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the fast duration)
  * @claim "The line is never what Base" registry/ouro/components/ouro/tabs/tabs-styles.ts verify:fileLine(registry/ouro/components/ouro/tabs/tabs-styles.ts, /motion-safe:group-not-data-disabled/tab:group-active/tab:scale-\(--ouro-press-scale\)/)
  */
 const indicatorClass =
   "pointer-events-none absolute z-1 bg-primary " +
-  "[transition-property:translate,scale] duration-(--ouro-duration-base) ease-(--ouro-ease-in-out) motion-reduce:transition-none in-data-ouro-keyboard:transition-none " +
+  "[transition-property:translate,scale] duration-(--ouro-duration-fast) ease-(--ouro-ease-in-out) motion-reduce:transition-none in-data-ouro-keyboard:transition-none " +
   "data-[orientation=horizontal]:bottom-0 data-[orientation=horizontal]:left-0 data-[orientation=horizontal]:h-ouro-0_5 " +
   "data-[orientation=horizontal]:w-px data-[orientation=horizontal]:origin-left data-[orientation=horizontal]:translate-x-(--active-tab-left) " +
   "data-[orientation=horizontal]:scale-x-[tan(atan2(var(--active-tab-width,0px),1px))] " +
@@ -168,12 +177,12 @@ const linkIndicatorClass =
   "data-[orientation=vertical]:inset-y-0 data-[orientation=vertical]:end-0 data-[orientation=vertical]:w-ouro-0_5";
 
 /**
- * A panel. It fades in when its tab is selected; the old panel leaves at once, so the
- * layout never holds two panels.
+ * A panel. It appears at once when its tab is selected, with no fade, so the content is on
+ * screen in the frame the press paints; the old panel leaves at once, so the layout never
+ * holds two panels.
  *
  * @internal
- * @claim "It fades in when its tab" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > switches by key without animating the indicator or the panel, and by pointer with both)
+ * @claim "It appears at once when its tab" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > switches by key without animating the indicator, and by pointer slides it while the panel appears at once)
  */
 const panelClass =
-  "min-w-0 flex-1 rounded-ouro-md outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
-  "transition-opacity duration-(--ouro-duration-base) ease-(--ouro-ease-out) data-starting-style:opacity-0 data-ending-style:transition-none in-data-ouro-keyboard:transition-none";
+  "min-w-0 flex-1 rounded-ouro-md outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid in-data-ouro-switching:[overflow-anchor:none]";

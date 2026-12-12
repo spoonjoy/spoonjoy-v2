@@ -56,10 +56,10 @@ export interface ToasterProps {
    * A CSS selector for controls the toasts must stay clear of, such as a call's Join button in a
    * corner. While one is on screen in the lower half of the window, under the toasts' column, the
    * toasts rise to sit 8px above it, and they come back down when it goes. They measure again when
-   * the page changes outside the toasts and when the window resizes. Mark the controls and
+   * the page changes outside the toasts and when the window resizes. An open popover or suggestion
+   * list is kept clear of without a selector. Mark the controls and
    * pass the selector: `<Toaster avoid="[data-keep-clear]" />`. It clears controls for a toaster at
-   * the bottom only; at the top, the app's own top offset (`className="top-18 bottom-auto"`) keeps
-   * the toasts clear of its header.
+   * the bottom only; at the top, set the app's own top offset to keep the toasts clear of its header.
    * @claim "While one is on screen in" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::Toaster avoid > keeps the toasts clear of a control the selector matches under them, and comes back down when it goes)
    * @claim "While one is on screen in" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::Toaster avoid > stays where it is for a matched control away from its column or in the window's top half)
    * @claim "While one is on screen in" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::Toaster avoid > measures again when the window resizes: a control beside the column on a wide screen is under it on a phone)
@@ -92,7 +92,7 @@ export interface ToasterProps {
  * bottom of the screen, full width on phones by default; `className` adjusts viewport
  * layout/clearance, not each toast's appearance. Up to three show, and later ones wait their
  * turn, a `destructive` toast ahead of the others. They pause while the pointer is over them or a toast has focus, F6 moves focus to
- * them, newest first, and a swipe down or sideways dismisses one: a toast follows the
+ * them, newest first, and a swipe up at the top, down at the bottom, or sideways dismisses one: a toast follows the
  * finger, a quick flick is enough, and one let go short of that springs back. Each toast is read to
  * screen readers once, its message and description: politely, and a `destructive` toast
  * assertively, so it interrupts. Every toast and its buttons stay reachable by screen readers, a
@@ -172,8 +172,9 @@ export function Toaster(props: ToasterProps): JSX.Element | null {
     // Stryker disable next-line ConditionalExpression: equivalent; the effect runs only when className changes, and on mount the viewport is not yet mounted, so viewportElement.current is null and nothing is read.
     if (classed.current === className) return;
     classed.current = className;
+    // Stryker disable next-line ConditionalExpression: equivalent; the viewport is mounted by the first className change, and before it nothing reaches this line.
     /* istanbul ignore else @preserve -- the viewport mounts once Connect reports active, in the first commit's passive effects, before any later className change */
-    if (viewportElement.current) markEdge(viewportElement.current);
+    if (viewportElement.current) markEdgeInFrame(viewportElement.current);
   }, [className]);
   const [active, setActive] = useState(false);
   useAppearanceClassNameCheck(
@@ -197,8 +198,7 @@ export function Toaster(props: ToasterProps): JSX.Element | null {
         ]
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
-  // Stryker disable next-line ConditionalExpression: without a selector it would match the tag name "undefined", which no page has.
-  const keepingClear = avoid !== undefined && <KeepClear avoid={avoid} />;
+  const keepingClear = <KeepClear avoid={avoid === undefined ? OPEN_POPOVERS : `${OPEN_POPOVERS}, ${avoid}`} />;
   return (
     <Toast.Provider limit={VISIBLE}>
       <Connect onActive={setActive} />
@@ -207,11 +207,11 @@ export function Toaster(props: ToasterProps): JSX.Element | null {
           <PortalScope>
             <Toast.Viewport
               aria-label={label}
-              // Not a live region: the announcer inside speaks each toast, so the buttons in the
-              // toasts are never read out as they arrive and need not be hidden to stay quiet.
-              aria-live={undefined}
-              aria-atomic={undefined}
-              aria-relevant={undefined}
+              // Not announced: the announcer inside speaks each toast, so the buttons in the toasts are
+              // never read out as they arrive. "off" rather than no attribute, because a modal's hiding of
+              // the page (Base UI's markOthers) leaves out whatever carries aria-live, and so keeps the
+              // toasts' buttons in the accessibility tree while it is open.
+              aria-live="off"
               data-ouro="toaster"
               ref={edgeRef}
               className={cn(viewportClass, className)}
@@ -229,6 +229,9 @@ export function Toaster(props: ToasterProps): JSX.Element | null {
     </Toast.Provider>
   );
 }
+
+/** What the toasts stay clear of on their own: a popover or a suggestion list that is open, which a person is reading or choosing from. */
+const OPEN_POPOVERS = '[data-ouro="popover"][data-open], [data-ouro="autocomplete"][data-open]';
 
 /**
  * Keeps the toasts' viewport clear of the elements `avoid` matches (see keepClear). It lives in the
@@ -284,6 +287,8 @@ function Connect({ onActive }: { onActive: (active: boolean) => void }): null {
   const state = useRef({ shown: new Set<string>(), queue: [] as ToastRecord[] });
   const key = useRef({});
   useEffect(() => {
+    // The Tab hand-over for a modal loads at the first focus change, keeping it out of a page's first load.
+    addEventListener("focusin", () => import("~/components/ouro/toast/toaster-parts"));
     const { shown } = state.current;
     const next = () => {
       while (shown.size < VISIBLE && state.current.queue.length > 0) {
@@ -300,11 +305,9 @@ function Connect({ onActive }: { onActive: (active: boolean) => void }): null {
         description: record.description,
         type: record.tone,
         timeout: record.timeout,
-        // Never Base UI's "high": it hides such a toast, buttons and all, from screen readers until
-        // focused, and speaks it from an alert of its own. ToastAnnouncer speaks a destructive toast
-        // assertively instead, and the toast stays reachable.
-        // Stryker disable next-line StringLiteral: Base UI treats every priority but "high" as "low".
-        priority: "low",
+        // No priority, which Base UI takes as "low", never "high": it hides such a toast, buttons and all, from
+        // screen readers until focused, and speaks it from an alert of its own. ToastAnnouncer speaks a
+        // destructive toast assertively instead, and the toast stays reachable.
         onRemove: () => {
           shown.delete(record.id);
           // Base UI removes the toast by its index after this call returns, so adding the
@@ -390,7 +393,7 @@ function ToastList({ closeLabel }: { closeLabel: string }): JSX.Element {
   // Read the edge again as toasts come and go: the app's own CSS may have moved the toaster since.
   useLayoutEffect(() => {
     // With no toasts there is nothing to swipe or unfurl, and a read would lay the page out for nothing.
-    if (toasts.length > 0) markEdge(document.querySelector<HTMLElement>('[data-ouro="toaster"]')!);
+    if (toasts.length > 0) markEdgeInFrame(document.querySelector<HTMLElement>('[data-ouro="toaster"]')!);
   }, [toasts.length]);
   return (
     <>
@@ -433,6 +436,23 @@ function markEdge(viewport: HTMLElement): void {
   let edge = "top";
   if (!viewport.hasAttribute("data-ouro-toaster-moved") && (viewport.style.bottom || viewport.getBoundingClientRect().top >= window.innerHeight / 2)) edge = "bottom";
   if (viewport.getAttribute("data-edge") !== edge) viewport.setAttribute("data-edge", edge);
+}
+
+const edgeFrames = new WeakMap<HTMLElement, number>();
+
+/**
+ * Reads the edge on the page's next frame, once, however many commits ask before it: a commit that
+ * reads layout makes the browser lay the page out in the middle of React's work.
+ */
+function markEdgeInFrame(viewport: HTMLElement): void {
+  if (edgeFrames.has(viewport)) return;
+  edgeFrames.set(
+    viewport,
+    requestAnimationFrame(() => {
+      edgeFrames.delete(viewport);
+      markEdge(viewport);
+    }),
+  );
 }
 
 function readEdge(viewport: HTMLElement | null): (() => void) | undefined {
@@ -518,10 +538,7 @@ const visuallyHidden = {
   width: "1px",
   height: "1px",
   margin: "-1px",
-  padding: "0",
-  border: "0",
   overflow: "hidden",
-  clip: "rect(0 0 0 0)",
   clipPath: "inset(50%)",
   whiteSpace: "nowrap",
 } as const;
@@ -566,10 +583,10 @@ function ToastAnnouncer(): JSX.Element {
   const current = useUnexpired(spoken);
   return (
     <div ref={anchor} data-ouro-toast-announcer="" style={visuallyHidden}>
-      <div aria-live="polite" aria-relevant="additions text">
+      <div aria-live="polite">
         <SpokenWords entries={current.filter((entry) => !entry.destructive)} />
       </div>
-      <div role="alert" aria-live="assertive" aria-atomic="false" aria-relevant="additions text">
+      <div role="alert" aria-live="assertive" aria-atomic="false">
         <SpokenWords entries={current.filter((entry) => entry.destructive)} />
       </div>
     </div>

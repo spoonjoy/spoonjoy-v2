@@ -1,3 +1,5 @@
+import { dateFormatter } from "~/lib/ouro/intl-cache";
+
 export const dateFormats: Record<DateFormat, Intl.DateTimeFormatOptions> = {
   date: { dateStyle: "medium" },
   month: { month: "short", year: "numeric" },
@@ -49,11 +51,11 @@ export function dateText(value: Date | string | number, format: DateFormat, loca
   const date = toDate(value);
   if (!date) return null;
   if (isCalendarDate(value)) {
-    return { text: new Intl.DateTimeFormat(locale, { ...dateFormats[format], timeZone: "UTC" }).format(date), dateTime: value };
+    return { text: dateFormatter(locale, { ...dateFormats[format], timeZone: "UTC" }).format(date), dateTime: value };
   }
-  let text = new Intl.DateTimeFormat(locale, { ...dateFormats[format], timeZone }).format(date);
+  let text = dateFormatter(locale, { ...dateFormats[format], timeZone }).format(date);
   if (labelZone && dateFormats[format].timeStyle) {
-    const zone = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "short" }).formatToParts(date).find((part) => part.type === "timeZoneName")!;
+    const zone = dateFormatter(locale, { timeZone, timeZoneName: "short" }).formatToParts(date).find((part) => part.type === "timeZoneName")!;
     text += ` ${zone.value}`;
   }
   return { text, dateTime: date.toISOString() };

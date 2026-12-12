@@ -1,4 +1,4 @@
-export { nearest, project, rubberband, spring, springAt };
+export { nearest, project, rubberband, spring, springAt, STIFFEST_RESPONSE };
 export type { SpringHandle, SpringOptions, SpringState };
 
 // A spring and the gesture math that goes with it, for anything a finger moves. No
@@ -85,6 +85,12 @@ interface SpringHandle {
 }
 
 // A spring this close to its target, in px, and this slow, in px/ms, is at rest.
+/**
+ * The response, in seconds, of the stiffest settle Ouro ships: a release that keeps its speed (Sheet's) settles on a critically
+ * damped spring this quick, and Ouro Feel's gesture check judges a flick's first frame against it.
+ * @internal
+ */
+const STIFFEST_RESPONSE = 0.25;
 const REST_DISTANCE = 0.5;
 const REST_VELOCITY = 0.01;
 // A spring with no damping never rests, and one with no response time divides by zero.

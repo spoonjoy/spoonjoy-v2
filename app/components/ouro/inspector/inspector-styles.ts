@@ -16,6 +16,7 @@ const aliases: Readonly<Record<string, string>> = {
   "emoji-text": "emoji",
   "form-message": "form",
   "menu-bar": "menu",
+  "model-picker-popup": "model-picker",
   "navigation-menu-popup": "navigation-menu",
   "page-section": "page-shell",
   radio: "radio-group",
@@ -96,7 +97,7 @@ const scanClass =
  * @claim "One outline: placed by `transform` from" registry/ouro/components/ouro/inspector/inspector.test.tsx verify:testExists(registry/ouro/components/ouro/inspector/inspector.test.tsx::Inspector > hides the outline and tag of a component scrolled out of view inside a box, and clips one partly out)
  * @claim "One outline: placed by `transform` from" registry/ouro/components/ouro/inspector/inspector.test.tsx verify:testExists(registry/ouro/components/ouro/inspector/inspector.test.tsx::Inspector > does not outline itself, an overlay's wrappers, a hidden component or a part apart from its component)
  */
-const outlineClass = "absolute top-0 left-0 will-change-transform data-clipped:invisible";
+const outlineClass = "absolute top-0 left-0 data-clipped:invisible";
 
 /**
  * An outline's frame: its edges, drawn in the primary color, with no fill and a gap wherever a line
@@ -107,7 +108,7 @@ const outlineClass = "absolute top-0 left-0 will-change-transform data-clipped:i
  * @claim "An outline's frame: its edges, drawn" registry/ouro/components/ouro/inspector/inspector.test.tsx verify:testExists(registry/ouro/components/ouro/inspector/inspector.test.tsx::Inspector > hides the outline and tag of a component scrolled out of view inside a box, and clips one partly out)
  */
 const frameClass =
-  "absolute inset-0 fill-none stroke-[color-mix(in_oklab,var(--primary)_75%,transparent)] [shape-rendering:crispEdges] " +
+  "absolute inset-0 fill-none stroke-[color-mix(in_oklab,var(--primary)_75%,transparent)] " +
   "in-data-spotlight:stroke-primary in-data-spotlight:stroke-2";
 
 /**

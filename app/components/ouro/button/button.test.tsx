@@ -1,12 +1,14 @@
 import { type ReactNode, type SVGProps } from "react";
 import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { OuroProvider, type OuroLinkComponent } from "~/lib/ouro/ouro-provider";
 import { Button } from "~/components/ouro/button/button";
 import { act } from "~/lib/ouro/testing/act";
+import { isTransparent, paintedColor } from "~/lib/ouro/testing/color";
+import { expectHiddenSpinner } from "~/lib/ouro/testing/hidden-spinner";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 
@@ -78,6 +80,15 @@ const Star = (props: SVGProps<SVGSVGElement>) => (
 );
 
 describe("button branch", () => {
+  it("draws its touch target once, as its first child, in place", async () => {
+    const { button } = await render(<Button>Save</Button>);
+    expect(button.querySelectorAll("[data-ouro-touch-target]")).toHaveLength(1);
+    expect(button.firstElementChild?.hasAttribute("data-ouro-touch-target")).toBe(true);
+  });
+  it("pauses its loading animation while hidden and resumes when shown", async () => {
+    const { button } = await render(<div style={{ opacity: 0 }}><Button loading>Save</Button></div>);
+    await expectHiddenSpinner(button.querySelector("svg")!, button.parentElement!);
+  });
   it("renders a native button with type=button and data-ouro", async () => {
     const { button } = await render(<Button>Go</Button>);
     expect(button.tagName).toBe("BUTTON");
@@ -329,6 +340,7 @@ describe("loading", () => {
     try {
       const spinnerBox = () => host.querySelector("[data-ouro-spinner]")!.parentElement!;
       flushSync(() => root.render(<Button loading>Save</Button>));
+      await act(async () => {});
       expect(getComputedStyle(spinnerBox()).opacity).toBe("1");
       expect(spinnerBox().getAnimations()).toEqual([]);
       flushSync(() => root.render(<Button>Save</Button>));
@@ -465,7 +477,7 @@ describe("loading", () => {
     expect(getComputedStyle(spinner(spinning.host)).animationName).toBe("ouro-spin");
     await commands.emulateMedia({ reducedMotion: "reduce" });
     // WebKit hasn't always applied the emulated media by the next statement (#3518): poll instead of reading once.
-    await expect.poll(() => getComputedStyle(spinner(spinning.host)).animationName).toBe("ouro-pulse");
+    await expect.poll(() => getComputedStyle(spinner(spinning.host)).animationName).toBe("none");
   });
 });
 
@@ -635,7 +647,7 @@ describe("appearance", () => {
     expect(style.boxSizing).toBe("border-box");
     expect(style.borderTopStyle).toBe("solid");
     expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
-    expect(style.borderTopColor).toBe("rgba(0, 0, 0, 0)");
+    expect(isTransparent(style.borderTopColor)).toBe(true);
   });
 
   it("orders sizes sm < md < lg", async () => {
@@ -668,6 +680,21 @@ describe("appearance", () => {
     expect(style.outlineWidth).toBe("2px");
     expect(style.outlineOffset).toBe("2px");
     expect(style.outlineColor).toBe(getComputedStyle(host.querySelector("i")!).backgroundColor);
+  });
+
+  it("hides a plain button's ring after a press and restores it on a focus key", async () => {
+    const { button } = await render(<Button variant="plain">Plain</Button>);
+    document.body.focus();
+    await pressTab();
+    expect(document.activeElement).toBe(button);
+    expect(getComputedStyle(button).outlineStyle).toBe("solid");
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    expect(button.matches(":focus-visible")).toBe(true);
+    expect(button.hasAttribute("data-ouro-pressed-focus")).toBe(true);
+    expect(getComputedStyle(button).outlineStyle).toBe("none");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(button.hasAttribute("data-ouro-pressed-focus")).toBe(false);
+    expect(getComputedStyle(button).outlineStyle).toBe("solid");
   });
 });
 
@@ -892,6 +919,54 @@ describe("icon-only size", () => {
     const [square, ...rest] = [...host.querySelectorAll<HTMLElement>('[data-ouro="button"]')];
     expect(getComputedStyle(square!).paddingInlineStart).toBe("0px");
     for (const button of rest) expect(getComputedStyle(button).paddingInlineStart).not.toBe("0px");
+  });
+
+  it("keeps a text label's padding when the whole label is one element, such as an aria-live span, under an aria-label", async () => {
+    const { host } = await render(
+      <>
+        <Button size="lg" variant="outline" tone="secondary" aria-label="Send the link to your computer">
+          <span aria-live="polite">Send the link</span>
+        </Button>
+        <Button aria-label="Add">
+          <span>
+            <Star />
+          </span>
+        </Button>
+      </>,
+    );
+    const [textLabel, nestedIcon] = [...host.querySelectorAll<HTMLElement>('[data-ouro="button"]')];
+    expect(getComputedStyle(textLabel!).paddingInlineStart).not.toBe("0px");
+    expect(getComputedStyle(nestedIcon!).paddingInlineStart).toBe("0px");
+  });
+
+  it("reads words under an element's own children, a number or a fragment's included, and only blank text or a component's children as no words", async () => {
+    const Glyph = ({ children }: { children: ReactNode }) => <span>{children}</span>;
+    const { host } = await render(
+      <>
+        <Button aria-label="Messages, 3 unread">
+          <span>{3}</span>
+        </Button>
+        <Button aria-label="Copy the link">
+          <span>{[<Star key="star" />, "Copy"]}</span>
+        </Button>
+        <Button aria-label="Copy the link">
+          <span>
+            <>Copy</>
+          </span>
+        </Button>
+        <Button aria-label="Add">
+          <span> </span>
+        </Button>
+        <Button aria-label="Favourite">
+          <span>
+            <Glyph>★</Glyph>
+          </span>
+        </Button>
+      </>,
+    );
+    const [number, mixed, fragment, blank, component] = [...host.querySelectorAll<HTMLElement>('[data-ouro="button"]')];
+    for (const label of [number, mixed, fragment]) expect(getComputedStyle(label!).paddingInlineStart).not.toBe("0px");
+    for (const icon of [blank, component]) expect(getComputedStyle(icon!).paddingInlineStart).toBe("0px");
   });
 
   it("keeps the size an icon sets for itself", async () => {
@@ -1322,6 +1397,35 @@ describe("Button server rendering", () => {
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
+
+  it("keeps a label built from more than one child as plain content, with no extra span per child (#3637)", () => {
+    const html = renderToString(<Button>Count: {5}</Button>);
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const label = host.querySelector('[data-slot="button-label"]');
+    expect(label?.children.length).toBe(0);
+  });
+
+  it.each([
+    ["a plain text label", <Button key="plain">Save</Button>],
+    ["a label built from more than one child", <Button key="interpolated">Count: {5}</Button>],
+  ])("hydrates %s with no warning and no change to its DOM", async (_case, node) => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(node);
+    document.body.append(host);
+    mounted.push(host);
+    const firstFrameHtml = host.innerHTML;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const recoverable = vi.fn();
+    let root!: Root;
+    await act(async () => {
+      root = hydrateRoot(host, node, { onRecoverableError: recoverable });
+    });
+    roots.push(root);
+    expect(recoverable).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(host.innerHTML).toBe(firstFrameHtml);
+  });
 });
 
 describe("Button under a parent's spacing", () => {
@@ -1341,10 +1445,10 @@ describe("Button under a parent's spacing", () => {
 describe("Button under more contrast", () => {
   it("gives the soft look a visible border with prefers-contrast: more", async () => {
     const { button } = await render(<Button variant="soft">Soft</Button>);
-    expect(getComputedStyle(button).borderTopColor).toBe("rgba(0, 0, 0, 0)");
+    expect(isTransparent(getComputedStyle(button).borderTopColor)).toBe(true);
     await commands.emulateMedia({ contrast: "more" });
     try {
-      await expect.poll(() => getComputedStyle(button).borderTopColor).toBe(getComputedStyle(button).color);
+      await expect.poll(() => paintedColor(getComputedStyle(button).borderTopColor)).toEqual(paintedColor(getComputedStyle(button).color));
     } finally {
       await commands.emulateMedia({ contrast: "no-preference" });
     }
@@ -1354,7 +1458,7 @@ describe("Button under more contrast", () => {
 describe("Button state layer", () => {
   it("shows the deeper pressed wash, not the hover wash, while a mouse presses a hovered button", async () => {
     const { button } = await render(<Button>Save</Button>);
-    const wash = () => getComputedStyle(button, "::before").opacity;
+    const wash = () => String(parseFloat(getComputedStyle(button).getPropertyValue("--ouro-state")) / 100);
     const token = (name: string) =>
       String(parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) / 100);
     await userEvent.hover(button);
@@ -1364,6 +1468,58 @@ describe("Button state layer", () => {
       await expect.poll(wash).toBe(token("--ouro-state-pressed"));
     } finally {
       await commands.pointerPress({ action: "up" });
+    }
+  });
+});
+
+describe("Button outline border contrast (#3954)", () => {
+  /** A color as sRGB 0-255 channels, composited over `under` when it is translucent. */
+  const channels = (color: string, under: string): [number, number, number] => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.fillStyle = under;
+    context.fillRect(0, 0, 1, 1);
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return [r!, g!, b!];
+  };
+  const ratio = (a: [number, number, number], b: [number, number, number]) => {
+    const luminance = (rgb: [number, number, number]) => {
+      const [r, g, bl] = rgb.map((channel) => {
+        const c = channel / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+    };
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (light! + 0.05) / (dark! + 0.05);
+  };
+
+  it("draws the border at 3:1 against the page, in light and dark", async () => {
+    for (const scheme of ["light", "dark"] as const) {
+      document.documentElement.classList.toggle("dark", scheme === "dark");
+      try {
+        const { host } = await render(
+          <>
+            <Button variant="outline">Primary</Button>
+            <Button variant="outline" tone="secondary">
+              Secondary
+            </Button>
+          </>,
+        );
+        const probe = document.createElement("div");
+        probe.style.color = "var(--background)";
+        document.body.append(probe);
+        const background = getComputedStyle(probe).color;
+        probe.remove();
+        const page = channels(background, "white");
+        for (const button of host.querySelectorAll<HTMLElement>("[data-ouro]")) {
+          const border = getComputedStyle(button).borderTopColor;
+          expect(ratio(channels(border, `rgb(${page.join(",")})`), page), `${scheme} ${button.textContent}`).toBeGreaterThanOrEqual(3);
+        }
+      } finally {
+        document.documentElement.classList.remove("dark");
+      }
     }
   });
 });
@@ -1461,4 +1617,3 @@ describe("Button and a page scroll at the press", () => {
     });
   }
 });
-

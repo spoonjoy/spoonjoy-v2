@@ -6,6 +6,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { Link } from "~/components/ouro/link/link";
 import { OuroProvider, type OuroLinkComponent } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
+import { pressTab } from "~/lib/ouro/testing/tab";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -195,7 +196,8 @@ describe("Link", () => {
 
   it("shows a focus outline on keyboard focus", async () => {
     const { link } = await render(<Link href="/x">Go</Link>);
-    link.focus();
+    await pressTab();
+    expect(document.activeElement).toBe(link);
     expect(getComputedStyle(link).outlineStyle).toBe("solid");
   });
 
@@ -215,9 +217,10 @@ describe("Link", () => {
         </p>
       </>,
     );
-    const focused = (href: string) => {
+    const focused = async (href: string) => {
       const link = host.querySelector<HTMLAnchorElement>(`a[href="${href}"]`)!;
-      link.focus();
+      await pressTab();
+      expect(document.activeElement).toBe(link);
       // The underline's colour eases in; its end is what focus shows.
       for (const animation of link.getAnimations()) animation.finish();
       const style = getComputedStyle(link);
@@ -227,12 +230,12 @@ describe("Link", () => {
     // Hover darkens a resting underline, and the pointer rests where an earlier test left it, which
     // can be over a link here: it rests on text that is no link instead.
     await userEvent.hover(host.querySelector("[data-rest]")!);
-    const alone = focused("/alone");
+    const alone = await focused("/alone");
     expect(alone.outline).toBe(`solid ${ring}`);
     // A transparent outline draws nothing, and forced colours show it, as they drop the underline's colour.
-    expect(focused("/ari")).toEqual({ outline: "solid rgba(0, 0, 0, 0)", underline: `2px ${ring}` });
-    expect(focused("/inline")).toEqual({ outline: "solid rgba(0, 0, 0, 0)", underline: `2px ${ring}` });
-    expect(focused("/own")).toEqual(alone);
+    expect(await focused("/ari")).toEqual({ outline: "solid rgba(0, 0, 0, 0)", underline: `2px ${ring}` });
+    expect(await focused("/inline")).toEqual({ outline: "solid rgba(0, 0, 0, 0)", underline: `2px ${ring}` });
+    expect(await focused("/own")).toEqual(alone);
   });
 
   it("keeps an icon of the app's own on its text's line, a little apart, wherever the link is laid out", async () => {

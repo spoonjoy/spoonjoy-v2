@@ -25,12 +25,10 @@ const trackClass =
   "group relative m-0 box-border inline-flex h-ouro-6 w-ouro-10 shrink-0 items-center p-px sm:pointer-fine:h-ouro-5 sm:pointer-fine:w-ouro-9 " +
   "[--ouro-switch-thumb:var(--ouro-size-5)] sm:pointer-fine:[--ouro-switch-thumb:var(--ouro-size-4)] " +
   "[--corner-shape:round] [corner-shape:round] rounded-full border border-solid border-muted-foreground bg-muted data-checked:border-primary data-checked:bg-primary " +
-  // Forced colours drop the fill, so an on track would fall back to Canvas with no checked
-  // state showing; set it explicitly to Highlight, to match the thumb's forced HighlightText.
-  "forced-colors:data-checked:border-[Highlight] forced-colors:data-checked:bg-[Highlight] " +
+  // WebKit can retain the dark muted fill under forced colors, so set both system pairs explicitly.
+  "forced-colors:border-[CanvasText] forced-colors:bg-[Canvas] forced-colors:data-checked:border-[Highlight] forced-colors:data-checked:bg-[Highlight] " +
   // More contrast trades the padding for a 2px hairline, so the thumb keeps its place.
   "contrast-more:border-2 contrast-more:p-0 " +
-  "transition-[background-color,border-color] duration-(--ouro-duration-fast) ease-[ease] " +
   "cursor-default select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
   "aria-invalid:ring-2 aria-invalid:ring-destructive " +
@@ -41,9 +39,7 @@ const trackClass =
  * pointer is down it stretches 4px toward the way it will travel: toward the inline end when
  * off, toward the start when on (right and left in a left-to-right page). With reduced motion it
  * neither slides nor stretches.
- * It is Liquid Glass: a light tint of white, a thin rim and hairline and the theme's small
- * shadow; with reduced transparency or more contrast it
- * is a solid surface. The track's fill tells on from off.
+ * The solid thumb contrasts with its track and reads the theme's small shadow; the track's fill tells on from off.
  *
  * @internal
  * @claim "The thumb slides 16px in the" registry/ouro/components/ouro/switch/switch.test.tsx verify:testExists(registry/ouro/components/ouro/switch/switch.test.tsx::Switch look and motion > fills the track with the primary color and moves the thumb to the end when on)
@@ -52,17 +48,13 @@ const trackClass =
  */
 const thumbClass =
   "pointer-events-none block size-(--ouro-switch-thumb) [--corner-shape:round] [corner-shape:round] rounded-full " +
-  // The Quiet switch's lens: the glass tint over the track with a rim inside, a hairline outside and the theme's small shadow.
-  // No backdrop filter, which made every large repaint slower in WebKit without a GPU (ourostack/ouro-ui#728): the thumb only
-  // ever lies over its own track, so the lens is drawn. Off, the tint shows the track's muted fill; on, the tint is mixed into the primary fill,
-  // saturated by the matrix saturate(1.6) applies.
-  "bg-[color-mix(in_oklab,var(--ouro-glass)_var(--ouro-glass-tint),transparent)] " +
-  "[box-shadow:inset_0_0_0_.75px_var(--ouro-glass-rim),0_0_0_.5px_var(--ouro-glass-edge),var(--shadow-sm)] " +
-  "data-checked:bg-none data-checked:bg-[color-mix(in_srgb,var(--ouro-glass)_calc(var(--ouro-glass-tint)*2),var(--primary))] " +
-  "supports-[color:color(from_red_srgb_r_g_b)]:data-checked:bg-[color-mix(in_srgb,var(--ouro-glass)_calc(var(--ouro-glass-tint)*2),color(from_var(--primary)_srgb_clamp(0,1.4722*r_-_0.429*g_-_0.0432*b,1)_clamp(0,-0.1278*r_+_1.171*g_-_0.0432*b,1)_clamp(0,-0.1278*r_-_0.429*g_+_1.5568*b,1)))] " +
-  "[@media(prefers-reduced-transparency:reduce)]:bg-(--ouro-glass-solid) [@media(prefers-reduced-transparency:reduce)]:bg-none " +
-  "contrast-more:bg-(--ouro-glass-solid) contrast-more:bg-none " +
-  "forced-colors:bg-[ButtonText] forced-colors:data-checked:bg-[HighlightText] forced-colors:bg-none " +
+  "bg-(--muted-foreground) data-checked:bg-(--primary-foreground) shadow-(--shadow-sm) " +
+  // The linear mix moves contrast-color's white/black decision to the 3:1 boundary.
+  // Lifting its black choice to grey still keeps 3:1; older browsers keep the theme foregrounds.
+  "dark:ring-1 dark:ring-foreground/30 dark:[background-color:contrast-color(var(--muted))] " +
+  "dark:data-checked:[background-color:color-mix(in_srgb,contrast-color(color-mix(in_srgb-linear,var(--primary)_60%,black)),white_25%)] " +
+  "forced-colors:bg-[CanvasText] forced-colors:data-checked:bg-[HighlightText] forced-colors:bg-none " +
+  "forced-colors:dark:[background-color:CanvasText] forced-colors:dark:data-checked:[background-color:HighlightText] " +
   // Translate and origin have no logical form, so a right-to-left page reverses them: the thumb
   // starts at the inline start and slides toward the inline end either way.
   "translate-x-0 data-checked:translate-x-ouro-4 rtl:data-checked:-translate-x-ouro-4 " +

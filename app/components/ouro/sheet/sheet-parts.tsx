@@ -10,6 +10,7 @@ import { useBackdropAnchor } from "~/lib/ouro/use-backdrop-anchor";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { useKeyboardScrollable } from "~/lib/ouro/use-keyboard-scrollable";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
+import { springEasing } from "~/lib/ouro/spring-easing";
 import { PortalScope } from "~/lib/ouro/portal-container";
 import {
   iosBackdrop,
@@ -59,7 +60,10 @@ const swipeDirections = { bottom: "down", top: "up", left: "left", right: "right
  *   content is not restyled for it.
  * - The backdrop fades with --drawer-swipe-progress, up to --ouro-backdrop-max.
  * - Release and entry take --ouro-duration-sheet on the drawer curve; a flick's release is
- *   scaled by --drawer-swipe-strength (0.1 to 1).
+ *   scaled by --drawer-swipe-strength (0.1 to 1). A release that settles back to rest or to a
+ *   snap point instead takes a spring's timing that starts at the speed the sheet had, so it
+ *   keeps going the way it was moving before it turns. A press on a body that scrolls holds
+ *   a settling sheet where it shows (useSheetPress).
  * - Reduced motion drops transform transitions and keeps an opacity fade.
  *
  * Class strings are literal so the app's Tailwind finds them when it compiles.
@@ -91,11 +95,11 @@ const viewportClasses = {
 } as const;
 
 const popupBase =
-  "[--ouro-sheet-stretch:3.5] [--ouro-sheet-slack:calc(var(--ouro-sheet-stretch)*0.25px)] [--ouro-sheet-gap:2rem] " +
+  "[--ouro-sheet-stretch:3.5] [--ouro-sheet-slack:calc(var(--ouro-sheet-stretch)*0.25px)] [--ouro-sheet-gap:2rem] [@media(max-height:36rem)]:[--ouro-sheet-gap:0.5rem] " +
   "relative box-border flex min-h-0 flex-col outline-none touch-none " +
-  "bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [-webkit-tap-highlight-color:transparent] " +
-  "[transition:transform_calc(var(--ouro-duration-sheet)*var(--drawer-swipe-strength,1))_var(--ouro-ease-drawer)] " +
-  "will-change-transform [transform:var(--ouro-sheet-transform)] data-swiping:select-none " +
+  "bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] [-webkit-tap-highlight-color:transparent] " +
+  "[transition:transform_calc(var(--ouro-sheet-duration,var(--ouro-duration-sheet))*var(--drawer-swipe-strength,1))_var(--ouro-sheet-ease,var(--ouro-ease-drawer))] " +
+  "[transform:var(--ouro-sheet-transform)] data-swiping:will-change-transform data-swiping:select-none " +
   // While a finger is down, Base UI also writes the raw damped offset as an inline
   // transform. The stretched transform has to win over it, so it is important here.
   "data-swiping:[transform:var(--ouro-sheet-transform)]! " +
@@ -129,6 +133,7 @@ const popupSides = {
   // Left and right: full height, up to 22rem wide, always leaving a strip of the page visible.
   // Docked to the window, so square: a corner that meets the window's top or bottom is never rounded.
   left:
+    "[--ouro-sheet-duration:var(--ouro-duration-column)] [--ouro-sheet-ease:var(--ouro-ease-column)] " +
     "h-full w-[min(22rem,calc(100vw-3rem))] pt-[env(safe-area-inset-top,0px)] " +
     "pb-[calc(env(safe-area-inset-bottom,0px)+var(--drawer-keyboard-inset,0px))] " +
     "[--ouro-sheet-x:var(--drawer-swipe-movement-x,0px)] " +
@@ -137,6 +142,7 @@ const popupSides = {
     "after:inset-y-0 after:right-[calc(100%-1px)] after:w-[50vw] " +
     "data-starting-style:[transform:translateX(calc(-100%-2px))] data-ending-style:[transform:translateX(calc(-100%-2px))]",
   right:
+    "[--ouro-sheet-duration:var(--ouro-duration-column)] [--ouro-sheet-ease:var(--ouro-ease-column)] " +
     "h-full w-[min(22rem,calc(100vw-3rem))] pt-[env(safe-area-inset-top,0px)] " +
     "pb-[calc(env(safe-area-inset-bottom,0px)+var(--drawer-keyboard-inset,0px))] " +
     "[--ouro-sheet-x:var(--drawer-swipe-movement-x,0px)] " +
@@ -307,51 +313,98 @@ export function SheetScrim({
 }
 
 /**
- * Keeps a sheet under the finger that catches it while it is still moving. On each event
- * that can begin a drag, until Base UI has begun one, it writes how far the sheet is from
- * rest to `--ouro-sheet-grab` on the popup: that is where Base UI starts the drag from.
+ * Keeps a sheet under the finger that catches it while it is still moving, and lets one that is let go while it moves settle
+ * at the speed it had, where Base UI would start its settle back to rest, or to a snap point, from a standstill.
+ *
+ * On each event that can begin a drag, until Base UI has begun one, it writes how far the sheet is from rest to
+ * `--ouro-sheet-grab` on the popup: that is where Base UI starts the drag from. While the press lasts it reads how fast the
+ * sheet moves, from Base UI's own inline offsets; when the drag ends and the sheet is not leaving, it hands the settle a curve
+ * that starts at that speed. A sheet that leaves keeps Base UI's own timing, which already follows the release.
  * The listeners are on the window, on the way down, because Base UI begins a touch drag
  * from a listener on the document that stops the event there.
  * @claim "On each event that can begin" registry/ouro/components/ouro/sheet/sheet.touch.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.touch.test.tsx::Sheet on a phone > stays under a finger that catches it by its scrolling body, where the drag starts with the first move)
  * @claim "On each event that can begin" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::feel > keeps the variables a drag rewrites out of the sheet's content)
  */
-function useGrabOffset(side: SheetSide): (viewport: HTMLDivElement) => () => void {
+function useSheetPress(side: SheetSide): (viewport: HTMLDivElement) => () => void {
   return useCallback(
     (viewport) => {
       const horizontal = side === "left" || side === "right";
+      const sheet = () => viewport.querySelector<HTMLElement>('[data-ouro="sheet"]');
       // Whether the press may still need measuring: it is inside the viewport, Base UI has not begun a drag, and the sheet is moving.
       let watching = false;
+      /** How far the sheet shows from where it rests. */
+      const fromRest = (popup: HTMLElement) => {
+        const style = getComputedStyle(popup);
+        return new DOMMatrixReadOnly(style.transform)[horizontal ? "m41" : "m42"] - (horizontal ? 0 : parseFloat(style.getPropertyValue("--drawer-snap-point-offset")));
+      };
       /** Writes how far the sheet is from rest. Returns whether to measure again on the next move. */
       const measure = () => {
-        const popup = viewport.querySelector<HTMLElement>('[data-ouro="sheet"]');
+        const popup = sheet();
         // Base UI turns the popup's transition off for as long as it drags it: the drag has begun.
         if (!popup || popup.style.transitionProperty === "none") return false;
-        const style = getComputedStyle(popup);
-        const live = new DOMMatrixReadOnly(style.transform);
-        const rest = horizontal ? 0 : parseFloat(style.getPropertyValue("--drawer-snap-point-offset"));
-        popup.style.setProperty("--ouro-sheet-grab", `${(horizontal ? live.m41 : live.m42) - rest}px`);
+        popup.style.setProperty("--ouro-sheet-grab", `${fromRest(popup)}px`);
         // A sheet that stands still is where this measured it for the rest of the press, so a
         // mouse that drags a slider or selects text inside it reads no style on its moves.
         return popup.getAnimations().length > 0;
       };
-      const onDown = (event: PointerEvent) => {
-        watching = viewport.contains(event.target as Node) && measure();
+      // A press on a body that scrolls starts Base UI's drag only with the first move, so until then the settle runs on
+      // under the finger: it is held where it shows, and goes on if the press lifts without a drag.
+      // Stryker disable next-line ArrayDeclaration: every press sets it before a lift reads it, and a lift with no press plays nothing paused.
+      let held: Animation[] = [];
+      // Where the finger was on each move, from the press on, for its speed over its last 100 ms of moving: Base UI marks the sheet
+      // as swiping a move or two in, too late for a quick flick. Past the first move the sheet goes as far as the finger, and no
+      // style is read for it.
+      // Stryker disable next-line ArrayDeclaration: every press empties it before a move adds to it.
+      let samples: { t: number; at: number }[] = [];
+      let dragged: HTMLElement | null = null;
+      const onPointer = (event: PointerEvent) => {
+        const lift = event.type === "pointerup" || event.type === "pointercancel";
+        if (event.type === "pointerdown") {
+          const inside = viewport.contains(event.target as Node);
+          dragged = inside ? sheet() : null;
+          // Stryker disable next-line ArrayDeclaration: an earlier press's moves are more than 100 ms before this one's, which the speed leaves out.
+          samples = [];
+          watching = inside && measure();
+          held = watching ? dragged!.getAnimations().filter((animation) => animation.playState === "running") : [];
+          for (const animation of held) animation.pause();
+        } else if (!lift) {
+          if (watching) watching = measure();
+        } else {
+          watching = false;
+          for (const animation of held) if (animation.playState === "paused") animation.play();
+        }
+        const popup = dragged;
+        if (!popup) return;
+        if (!lift) return void samples.push({ t: event.timeStamp, at: horizontal ? event.clientX : event.clientY });
+        dragged = null;
+        // A tap leaves nothing to settle.
+        // Stryker disable next-line ConditionalExpression: a tap on a resting sheet is within a pixel of rest, and one that catches a settle leaves the observer to the next drag's start, which times nothing, as no settle runs while Base UI drags.
+        if (!popup.hasAttribute("data-swiping")) return;
+        const last = samples.at(-1)!;
+        // Stryker disable next-line EqualityOperator: a move exactly 100 ms before the last changes the speed by a hair either way.
+        const first = samples.find((each) => last.t - each.t <= 100)!;
+        // A finger that stood still before it lifted lets go of a sheet at rest.
+        // Stryker disable next-line EqualityOperator: a lift exactly 100 ms after the last move is as still as one a hair later.
+        if (event.timeStamp - last.t > 100) return;
+        const position = fromRest(popup);
+        // Stryker disable next-line ConditionalExpression,EqualityOperator: a release within a pixel of rest has under a pixel to settle, the same to see with either timing; at rest Base UI starts no settle at all.
+        if (Math.abs(position) < 1) return;
+        const settle = springEasing((last.at - first.at) / (last.t - first.t || 1), -position);
+        // As Base UI's drag ends (its first change to data-swiping since), before the page draws the settle it started: a sheet
+        // that is leaving keeps Base UI's timing.
+        const ended = new MutationObserver(() => {
+          ended.disconnect();
+          if (popup.hasAttribute("data-ending-style")) return;
+          // Base UI has started the settle on its own timing by now; reduced motion has none.
+          for (const animation of popup.getAnimations()) animation.effect!.updateTiming(settle);
+        });
+        ended.observe(popup, { attributes: true, attributeFilter: ["data-swiping"] });
       };
-      const onMove = () => {
-        if (watching) watching = measure();
-      };
-      const onEnd = () => {
-        watching = false;
-      };
-      addEventListener("pointerdown", onDown, true);
-      addEventListener("pointermove", onMove, true);
-      addEventListener("pointerup", onEnd, true);
-      addEventListener("pointercancel", onEnd, true);
+      const types = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
+      // Capturing: Base UI begins a touch drag from a listener on the document that stops the event there.
+      for (const type of types) addEventListener(type, onPointer, true);
       return () => {
-        removeEventListener("pointerdown", onDown, true);
-        removeEventListener("pointermove", onMove, true);
-        removeEventListener("pointerup", onEnd, true);
-        removeEventListener("pointercancel", onEnd, true);
+        for (const type of types) removeEventListener(type, onPointer, true);
       };
     },
     [side],
@@ -364,7 +417,7 @@ export function SheetViewport({
   ...props
 }: Omit<Drawer.Viewport.Props, "className"> & { ref?: Ref<HTMLDivElement> | undefined }): JSX.Element {
   const { side, modal } = useSheetPart("SheetViewport", "…");
-  const viewportRef = useMergedRef(ref, useGrabOffset(side));
+  const viewportRef = useMergedRef(ref, useSheetPress(side));
   return (
     <Drawer.Viewport
       data-slot="sheet-viewport"
@@ -435,7 +488,7 @@ export function SheetHandle(): JSX.Element | null {
       data-ouro-sheet-handle=""
       className="flex shrink-0 justify-center py-2 touch-none"
     >
-      <div data-slot="sheet-handle-bar" className="h-1.25 w-ouro-9 rounded-full bg-border" />
+      <div data-slot="sheet-handle-bar" className="h-1.25 w-ouro-9 rounded-full bg-muted-foreground" />
     </div>
   );
 }

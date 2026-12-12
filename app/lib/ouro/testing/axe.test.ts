@@ -33,6 +33,76 @@ describe("audit", () => {
     expect(describeFindings(await scanPage())).toBe("");
   });
 
+  it("keeps overlapping audits from changing what either one measures", async () => {
+    mountPage(
+      '<style>input::placeholder { opacity: 1; color: #595959; }</style>' +
+        '<label>Name <input placeholder="Your name" style="color:#111;background:#fff"></label>',
+    );
+    expect(await Promise.allSettled([scanPage(), scanPage()])).toEqual([
+      { status: "fulfilled", value: [] },
+      { status: "fulfilled", value: [] },
+    ]);
+  });
+
+  it("holds the next audit until a preceding screenshot has finished", async () => {
+    mountPage(
+      '<style>input::placeholder { opacity: 1; color: #595959; }</style>' +
+        '<label>Name <input placeholder="Your name" style="color:#111;background:#fff"></label>',
+    );
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const shooting = new Promise<void>((resolve) => { entered = resolve; });
+    const take = page.screenshot.bind(page);
+    const shots = vi.spyOn(page, "screenshot").mockImplementationOnce(async (options) => {
+      entered();
+      await held;
+      return take(options);
+    });
+    const scans = vi.spyOn(axe, "run");
+    const first = scanPage();
+    let frames: ReturnType<typeof vi.spyOn> | undefined;
+    try {
+      await shooting;
+      frames = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+        queueMicrotask(() => callback(performance.now()));
+        return 0;
+      });
+      const second = scanPage();
+      const checkpoint = new MessageChannel();
+      await new Promise<void>((resolve) => {
+        checkpoint.port1.onmessage = () => resolve();
+        checkpoint.port2.postMessage(null);
+      });
+      checkpoint.port1.close();
+      checkpoint.port2.close();
+      const callsWhileHeld = scans.mock.calls.length;
+      release();
+      expect(await Promise.allSettled([first, second])).toEqual([
+        { status: "fulfilled", value: [] },
+        { status: "fulfilled", value: [] },
+      ]);
+      expect(callsWhileHeld).toBe(1);
+    } finally {
+      release();
+      frames?.mockRestore();
+      scans.mockRestore();
+      shots.mockRestore();
+    }
+  });
+
+  it("runs the next audit when the preceding audit throws", async () => {
+    mountPage("<p>Readable text</p>");
+    const scans = vi.spyOn(axe, "run").mockRejectedValueOnce(new Error("scan failed"));
+    try {
+      const [first, second] = await Promise.allSettled([scanPage(), scanPage()]);
+      expect(first).toMatchObject({ status: "rejected", reason: { message: "scan failed" } });
+      expect(second).toEqual({ status: "fulfilled", value: [] });
+    } finally {
+      scans.mockRestore();
+    }
+  });
+
   it("refuses an axe-core older than the kit's minimum, naming the version it needs and the version it found", async () => {
     mountPage("<p>Text</p>");
     const installed = axe.version;
@@ -231,6 +301,34 @@ describe("audit", () => {
     const list = document.querySelector("#list")!;
     expect(pictures.length).toBeGreaterThan(0);
     expect(pictures.filter((element) => !element.contains(list))).toEqual([]);
+  });
+
+  it("measures the separate blocks of text on a held page from one picture of the screen, and still fails the faint one", async () => {
+    // Under a popup's scroll lock the picture is the screen whichever block is measured: three blocks
+    // in a page taller than the screen took a picture each, and a dialog of captions and counts ran
+    // a loaded runner out of time (ourostack/ouro-ui#5550).
+    const gradient = "margin:0;padding:8px;background:linear-gradient(90deg,#fff,#ddd)";
+    mountPage(
+      `<p id="one" style="${gradient};color:#111">First block</p><p id="two" style="${gradient};color:#111">Second block</p><p id="faint" style="${gradient};color:#999">Faint block</p><div style="height:3000px"></div>`,
+    );
+    document.documentElement.style.overflow = "hidden";
+    const take = page.screenshot.bind(page);
+    const pictures: unknown[] = [];
+    const shots = vi.spyOn(page, "screenshot").mockImplementation((options) =>
+      take(options).then((data) => {
+        pictures.push(options);
+        return data;
+      }),
+    );
+    try {
+      const findings = await scanPage();
+      expect(findings.map((finding) => `${finding.rule} ${finding.target}`)).toEqual(["color-contrast #faint"]);
+    } finally {
+      shots.mockRestore();
+      document.documentElement.style.overflow = "";
+    }
+    // One picture of the screen for the three blocks, and one of the faint block alone to confirm its failure.
+    expect(pictures).toHaveLength(2);
   });
 
   it("measures every label in one SVG from one screenshot of it, and fails the faint one once it is measured alone too", async () => {
@@ -452,6 +550,20 @@ describe("audit", () => {
     }
   });
 
+  it("ends its Tab walk when focus has been all the way around, not after a press for every focusable element", async () => {
+    behindModal(Array.from({ length: 30 }, (_, i) => `<button type="button">Item ${i}</button>`).join(""));
+    let landed = 0;
+    const count = () => landed++;
+    document.addEventListener("focusin", count);
+    try {
+      expect(rules(await scanPage())).toContain("undecided aria-hidden-focus");
+    } finally {
+      document.removeEventListener("focusin", count);
+    }
+    expect(landed).toBeGreaterThan(30);
+    expect(landed).toBeLessThan(40);
+  });
+
   it("puts back a field's caret and selected text, which Tab into a field selects whole, and the page's selection", async () => {
     behindModal('<input aria-label="Title" value="Short ribs braised"><textarea aria-label="Notes">Low and slow</textarea><p id="words">Some words</p>');
     const title = document.querySelector("input")!;
@@ -553,6 +665,80 @@ describe("audit", () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it("puts its measuring rules on the page once in a scan however many pictures it takes, holds transitions still from the first picture to the last, and takes them off after", async () => {
+    // Adding a style sheet makes WebKit collect every rule on the page again, and each switch restyles the whole page: once
+    // a picture, that was most of a picture's cost.
+    const onGradient = "margin:0;padding:8px;color:#111;background:linear-gradient(90deg,#fff,#ddd);font-size:16px;line-height:24px";
+    mountPage(`<div style="height:120px"><p style="${onGradient}">First box</p></div><div style="height:${innerHeight * 2}px"></div><div style="height:120px"><p style="${onGradient}">Last box</p></div>`);
+    const before = [...document.head.children];
+    let sheets = 0;
+    // Playwright's own screenshot puts a style sheet of its own on the page in WebKit, so only the kit's are counted.
+    const ours = (node: Node) => node instanceof HTMLStyleElement && node.textContent!.includes("data-ouro-measure");
+    const count = (records: MutationRecord[]) => records.forEach((record) => (sheets += [...record.addedNodes].filter(ours).length));
+    const watch = new MutationObserver(count);
+    watch.observe(document.head, { childList: true });
+    // Each record of the still switch going on: it was off before.
+    let stills = 0;
+    const switchedOn = (records: MutationRecord[]) => records.forEach((record) => (stills += Number(record.oldValue === null)));
+    const switches = new MutationObserver(switchedOn);
+    switches.observe(document.documentElement, { attributeFilter: ["data-ouro-measure-still"], attributeOldValue: true });
+    const take = page.screenshot.bind(page);
+    let shots = 0;
+    const spy = vi.spyOn(page, "screenshot").mockImplementation((options) => {
+      shots += 1;
+      return take(options);
+    });
+    try {
+      expect(await scanPage()).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      count(watch.takeRecords());
+      watch.disconnect();
+      switchedOn(switches.takeRecords());
+      switches.disconnect();
+    }
+    expect(shots).toBeGreaterThan(1);
+    expect(sheets).toBe(1);
+    expect(stills).toBe(1);
+    expect([...document.head.children]).toEqual(before);
+    expect(document.documentElement.getAttributeNames().filter((name) => name.startsWith("data-ouro-measure"))).toEqual([]);
+  });
+
+  it("takes no second picture for a popup's layer that paints nowhere near the text it measures", async () => {
+    // The second picture, with the layers hidden, tells their pixels from the page's, and only the text's pixels are read.
+    const main = mountPage('<div style="height:400px"><p id="text" style="margin:0;padding:8px;color:#111;background:linear-gradient(90deg,#fff,#ddd);font-size:16px;line-height:24px">Text on a gradient</p></div>');
+    const box = main.getBoundingClientRect();
+    main.insertAdjacentHTML("beforeend", `<div data-base-ui-portal=""><div role="group" aria-label="Panel" style="position:fixed;left:${box.left}px;top:${box.bottom - 60}px;width:120px;height:40px;background:#222;box-shadow:0 0 16px #000"></div></div>`);
+    const take = page.screenshot.bind(page);
+    let shots = 0;
+    const spy = vi.spyOn(page, "screenshot").mockImplementation((options) => {
+      shots += 1;
+      return take(options);
+    });
+    try {
+      // The scan pictures the box around the text, which reaches the panel.
+      expect(await scanPage()).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(shots).toBe(1);
+  });
+
+  it("asks what covers a pixel of text hidden from assistive technology only where the text would fail there", async () => {
+    // A hit test a pixel cost seconds on TimeGrid's hour labels, which assistive technology reads from the grid instead.
+    mountPage(
+      '<div style="position:relative"><p id="hidden" aria-hidden="true" style="margin:0;padding:8px;color:#111;background:linear-gradient(90deg,#fff,#ddd);font-size:16px;line-height:24px">Hidden words</p>' +
+        '<span style="position:absolute;inset:0"></span></div>',
+    );
+    const hits = vi.spyOn(document, "elementFromPoint");
+    try {
+      expect(await measureTextContrast(document.querySelector("#hidden")!, 4.5)).toEqual({ pass: true });
+      expect(hits).not.toHaveBeenCalled();
+    } finally {
+      hits.mockRestore();
+    }
+  });
+
   it("leaves no transition running when it is done, its own text's or a link's elsewhere on the page", async () => {
     // Hiding glyphs turns colors transparent and putting them back turns them back, which would
     // ease over each element's transition and leave the next measurement waiting for it.
@@ -634,6 +820,330 @@ describe("audit", () => {
     // The popup sits just past the end of the line, so only its shadow falls on the text.
     Object.assign(document.querySelector<HTMLElement>('[role="dialog"]')!.style, { left: `${box.right + 2}px`, top: `${box.top}px` });
     expect(await measureTextContrast(text, 4.5)).toEqual({ pass: true });
+  });
+
+  // A story is scanned closed and then with each of its popups open, and the page's text was measured again each time:
+  // a text keeps its measured pass while nothing painted where it is drawn changes.
+  describe("a kept pass", () => {
+    const keepingScan = () => audit({ include: [document.documentElement], exclude: axeExclude.map((selector) => [selector]) }, { keepPasses: true });
+    const onGradient = "margin:0;padding:8px;color:#111;background:linear-gradient(90deg,#fff,#ddd);font-size:16px;line-height:24px";
+
+    /** The screenshots taken while `work` runs. */
+    async function shotsDuring(work: () => Promise<unknown>): Promise<number> {
+      const take = page.screenshot.bind(page);
+      let count = 0;
+      const shots = vi.spyOn(page, "screenshot").mockImplementation((options) => {
+        count += 1;
+        return take(options);
+      });
+      try {
+        await work();
+      } finally {
+        shots.mockRestore();
+      }
+      return count;
+    }
+
+    it("holds while a popup's layer opens over the text, so the scan takes no picture of it again", async () => {
+      const main = mountPage(`<p id="kept" style="${onGradient}">Measured once</p>`);
+      expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBeGreaterThan(0);
+      const box = textBox(document.querySelector("#kept")!);
+      main.insertAdjacentHTML("beforeend", `<div data-base-ui-portal=""><div role="group" aria-label="Panel" style="position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width / 2}px;height:${box.height}px;background:#222"></div></div>`);
+      expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+    });
+
+    it("holds while the window scrolls, which moves nothing against the page, so the scan takes no picture of it again", async () => {
+      mountPage(`<p id="kept" style="${onGradient}">Measured once</p><div style="height:${innerHeight * 2}px"></div>`);
+      expect(await keepingScan()).toEqual([]);
+      window.scrollTo({ top: 40, behavior: "instant" });
+      try {
+        expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+      } finally {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+    });
+
+    it("is measured again once a scroll of the window brings a fixed or sticky bar over the text, which moves against the page", async () => {
+      for (const position of ["fixed", "sticky"]) {
+        // The bar starts clear of the page's heading and the text; the scroll brings the text up under it.
+        document.body.style.paddingTop = "150px";
+        mountPage(
+          `<div aria-hidden="true" style="position:${position};left:0;top:0;width:100%;height:120px;background:#222;z-index:1"></div><div style="height:200px"></div>` +
+            `<p id="kept" style="${onGradient}">Measured once</p><div style="height:${innerHeight * 2}px"></div>`,
+        );
+        expect(await keepingScan()).toEqual([]);
+        expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+        window.scrollTo({ top: textBox(document.querySelector("#kept")!).top + scrollY - 40, behavior: "instant" });
+        try {
+          expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([])), position).toBeGreaterThan(0);
+        } finally {
+          window.scrollTo({ top: 0, behavior: "instant" });
+        }
+      }
+    });
+
+    it("holds while a box beside it scrolls, whose content paints nothing outside the box, what it places out of the flow included", async () => {
+      // As a calendar's hour lines lie over its scrolling day, placed against it.
+      mountPage(
+        `<div tabindex="0" role="region" aria-label="List" id="list" style="height:60px;overflow:auto"><div style="position:relative;height:600px">` +
+          '<div aria-hidden="true" style="position:absolute;inset:0;background:repeating-linear-gradient(#fff 0 20px,#eee 20px 21px)"></div></div></div>' +
+          `<p id="kept" style="${onGradient}">Measured once</p>`,
+      );
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector("#list")!.scrollTop = 100;
+      expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+    });
+
+    /** #kept far down a list that scrolls, out of its sight, inside `behind`'s box, with #below under the list where #kept would be unclipped. */
+    const hiddenInList = (behind: string) =>
+      `<div tabindex="0" role="region" aria-label="List" id="list" style="height:60px;overflow:auto"><div style="height:200px"></div>` +
+      `<div id="behind" style="${behind}"><p id="kept" style="${onGradient}">Measured once</p></div><div style="height:100px"></div></div>` +
+      '<div id="below" aria-hidden="true" style="height:400px;background:#fff"></div>';
+
+    it("holds while what changes lies outside the list that hides the text, where the list draws none of it", async () => {
+      // As a calendar's later hours, far down its own scrolling day, lie where another calendar below it changes.
+      mountPage(hiddenInList(""));
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector<HTMLElement>("#below")!.style.backgroundColor = "#eee";
+      expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+    });
+
+    it("is measured again once what changes lies behind the text in the list that hides them both, as scrolling the list to the text shows them together", async () => {
+      mountPage(hiddenInList("background:#fff"));
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector<HTMLElement>("#behind")!.style.backgroundColor = "#eee";
+      expect(await shotsDuring(async () => keepingScan())).toBeGreaterThan(0);
+    });
+
+    it("is measured again once what changes lies under the frosted bar it is drawn on, beside the text, as the bar's blur draws it", async () => {
+      mountPage(
+        '<div style="position:relative;height:80px"><div id="under" aria-hidden="true" style="position:absolute;left:200px;top:0;width:40px;height:80px;background:#fff"></div>' +
+          '<div style="position:absolute;inset:0;backdrop-filter:blur(8px);background:linear-gradient(90deg,rgb(255 255 255 / 0.6),rgb(230 230 230 / 0.6))">' +
+          '<p id="kept" style="display:inline-block;margin:0;padding:8px;color:#111;font-size:16px;line-height:24px">Measured once</p></div></div>',
+      );
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector<HTMLElement>("#under")!.style.backgroundColor = "#000";
+      expect(await shotsDuring(async () => keepingScan())).toBeGreaterThan(0);
+    });
+
+    /** A box that scrolls, `box` its own style, with a sticky bar at its top and #kept far enough down to scroll. */
+    const scrollingBox = (box: string, over = "") =>
+      `<div style="position:relative">${over}<div tabindex="0" role="region" aria-label="List" id="list" style="height:160px;overflow:auto;${box}">` +
+      '<div aria-hidden="true" style="position:sticky;top:0;height:40px;background:#222"></div>' +
+      `<div style="height:80px"></div><div style="padding:0 32px"><p id="kept" style="${onGradient}">Measured once</p></div><div style="height:400px"></div></div></div>`;
+
+    it("holds while the box that scrolls it moves the text with everything behind it, so the scan takes no picture of it again", async () => {
+      // A frosted bar elsewhere on the page, as another calendar's sticky header is, paints only inside its own box.
+      mountPage(scrollingBox("background:#fff") + '<div aria-hidden="true" style="height:40px;background:rgb(255 255 255 / 0.8);backdrop-filter:blur(8px)"></div>');
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector("#list")!.scrollTop = 20;
+      expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+    });
+
+    it("is measured again once the box that scrolls it moves it over what stays put: a background image, a sticky bar, a layer beside", async () => {
+      const overlay = '<div aria-hidden="true" style="position:absolute;left:0;top:40px;width:100%;height:40px;background:rgba(0,0,0,0.5);z-index:1"></div>';
+      for (const [name, page, top] of [
+        ["background image", scrollingBox("background:#fff linear-gradient(#fff,#ccc)"), 20],
+        ["sticky bar", scrollingBox("background:#fff"), 100],
+        ["layer beside", scrollingBox("background:#fff", overlay), 70],
+      ] as const) {
+        mountPage(page);
+        expect(await keepingScan(), name).toEqual([]);
+        document.querySelector("#list")!.scrollTop = top;
+        expect(await shotsDuring(async () => keepingScan()), name).toBeGreaterThan(0);
+      }
+    });
+
+    it("is measured again once a shadow from beside the text reaches it", async () => {
+      mountPage(
+        `<div style="position:relative"><p id="kept" style="${onGradient}">Measured once</p>` +
+          '<span id="beside" aria-hidden="true" style="position:absolute;left:0;top:-40px;width:20px;height:10px"></span></div>',
+      );
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector<HTMLElement>("#beside")!.style.boxShadow = "0 40px 0 60px #222";
+      expect((await keepingScan()).map((finding) => `${finding.undecided ? "undecided " : ""}${finding.rule} ${finding.target}`)).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once a pseudo-element, which paints past its element's box, appears over the text", async () => {
+      mountPage(
+        '<style>#tag.shown::after { content: ""; position: absolute; left: 0; top: 0; width: 300px; height: 40px; background: #222; }</style>' +
+          `<div style="position:relative"><span id="tag" aria-hidden="true"></span><p id="kept" style="${onGradient}">Measured once</p></div>`,
+      );
+      expect(await keepingScan()).toEqual([]);
+      document.querySelector("#tag")!.classList.add("shown");
+      expect((await keepingScan()).map((finding) => `${finding.undecided ? "undecided " : ""}${finding.rule} ${finding.target}`)).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is not kept from a scan with a popup over the text, which left the covered part out: it fails once the popup closes", async () => {
+      const main = mountPage('<p id="faint" style="margin:0;padding:8px;color:#bbb;background:linear-gradient(90deg,#fff,#eee);font-size:16px;line-height:24px">Under the panel</p>');
+      const box = textBox(document.querySelector("#faint")!);
+      main.insertAdjacentHTML("beforeend", `<div data-base-ui-portal=""><div role="group" aria-label="Panel" style="position:fixed;left:${box.left - 4}px;top:${box.top - 4}px;width:${box.width + 8}px;height:${box.height + 8}px;background:#222"></div></div>`);
+      expect(await keepingScan()).toEqual([]);
+      main.querySelector("[data-base-ui-portal]")!.remove();
+      expect((await keepingScan()).map((finding) => `${finding.undecided ? "undecided " : ""}${finding.rule} ${finding.target}`)).toEqual(["undecided color-contrast #faint"]);
+    });
+
+    // Each case below keeps #kept's pass, proves it is kept (a scan with nothing changed takes no picture), changes one
+    // thing under or over the text, and expects the next scan to measure it again and fail it.
+    const root = document.documentElement;
+    const rootClass = root.className;
+    afterEach(() => {
+      root.className = rootClass;
+      root.style.removeProperty("--kept-ink");
+      root.style.removeProperty("--made-up-ink");
+    });
+    const text = 'id="kept" style="margin:0;color:#111;font-size:16px;line-height:24px"';
+    // A white surface under a light gradient, so axe leaves the text's contrast to the measurement.
+    const surface = "padding:8px;background:#fff linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,0.4))";
+
+    /** Mounts `content`, keeps #kept's pass, makes `change`, and returns the next scan's findings as `undecided rule target`. */
+    async function afterKeeping(content: string, change: (main: HTMLElement) => void): Promise<string[]> {
+      const main = mountPage(content);
+      expect(await keepingScan()).toEqual([]);
+      expect(await shotsDuring(async () => expect(await keepingScan()).toEqual([]))).toBe(0);
+      change(main);
+      return (await keepingScan()).map((finding) => `${finding.undecided ? "undecided " : ""}${finding.rule} ${finding.target}`);
+    }
+
+    it("is measured again once an ancestor's background colour turns dark", async () => {
+      const found = await afterKeeping(`<div id="ancestor" style="${surface}"><p ${text}>Measured once</p></div>`, (main) => {
+        main.querySelector<HTMLElement>("#ancestor")!.style.backgroundColor = "#333";
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once an ancestor fades the text", async () => {
+      const found = await afterKeeping(`<div id="ancestor" style="${surface}"><p ${text}>Measured once</p></div>`, (main) => {
+        main.querySelector<HTMLElement>("#ancestor")!.style.opacity = "0.25";
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once an ancestor's opacity shows a child it draws outside its own box, over the text", async () => {
+      const found = await afterKeeping(
+        `<div style="position:relative"><p ${text.replace('style="', `style="${surface};`)}>Measured once</p>` +
+          '<div id="holder" style="position:absolute;left:0;top:0;width:0;height:0;opacity:0"><div aria-hidden="true" style="position:absolute;left:0;top:0;width:320px;height:40px;background:#222"></div></div></div>',
+        (main) => {
+          main.querySelector<HTMLElement>("#holder")!.style.opacity = "1";
+        },
+      );
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once a custom property on <html> that the text's colour inherits from changes", async () => {
+      const found = await afterKeeping(`<div style="color:var(--kept-ink,#111)"><p id="kept" style="margin:0;${surface};font-size:16px;line-height:24px">Measured once</p></div>`, () => {
+        root.style.setProperty("--kept-ink", "#bbb");
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once a theme class on <html> flips the surface behind the text through a custom property", async () => {
+      const found = await afterKeeping(
+        "<style>:root { --kept-surface: #fff; } .dark { --kept-surface: #2a2a2a; }</style>" +
+          `<div style="padding:8px;background:var(--kept-surface) linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,0.2))"><p ${text}>Measured once</p></div>`,
+        () => {
+          root.classList.add("dark");
+        },
+      );
+      expect(found).toContain("undecided color-contrast #kept");
+    });
+
+    it("is measured again once a new element is drawn over the text, as a scrim of the page's own", async () => {
+      const found = await afterKeeping(`<div id="frame" style="position:relative"><p ${text.replace('style="', `style="${surface};`)}>Measured once</p></div>`, (main) => {
+        main.querySelector("#frame")!.insertAdjacentHTML("beforeend", '<div aria-hidden="true" style="position:absolute;inset:0;background:rgba(0,0,0,0.7)"></div>');
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once a layer hidden from assistive technology covers the text, which the measuring counts as page", async () => {
+      const found = await afterKeeping(`<p ${text.replace('style="', `style="${surface};`)}>Measured once</p>`, (main) => {
+        const box = textBox(main.querySelector("#kept")!);
+        main.insertAdjacentHTML("beforeend", `<div data-base-ui-portal="" aria-hidden="true"><div style="position:fixed;left:${box.left - 4}px;top:${box.top - 4}px;width:${box.width + 8}px;height:${box.height + 8}px;background:rgba(0,0,0,0.7)"></div></div>`);
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once a dark gradient appears behind the text", async () => {
+      const found = await afterKeeping(
+        `<div id="behind" style="padding:8px;background-color:#fff"><p id="kept" style="margin:0;color:#111;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,0.1));font-size:16px;line-height:24px">Measured once</p></div>`,
+        (main) => {
+          main.querySelector<HTMLElement>("#behind")!.style.backgroundImage = "linear-gradient(#333,#444)";
+        },
+      );
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once an ancestor's filter darkens what is behind the text", async () => {
+      const found = await afterKeeping(`<div id="ancestor" style="${surface}"><p ${text}>Measured once</p></div>`, (main) => {
+        main.querySelector<HTMLElement>("#ancestor")!.style.filter = "brightness(0.3)";
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once a made-up custom property on <html> that the text's colour reads through var() changes", async () => {
+      const found = await afterKeeping(`<p id="kept" style="margin:0;${surface};color:var(--made-up-ink,#111);font-size:16px;line-height:24px">Measured once</p>`, () => {
+        root.style.setProperty("--made-up-ink", "#bbb");
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once text-transform, which no list of colour or box properties names, widens the text onto a dark part", async () => {
+      // Twenty lowercase l's end well inside the white part in any sans-serif face; as capitals they run past it.
+      const found = await afterKeeping(
+        `<div style="width:400px;padding:8px;background:linear-gradient(90deg,#fff 0 130px,#222 130px)"><p ${text}>llllllllllllllllllll</p></div>`,
+        (main) => {
+          main.querySelector<HTMLElement>("#kept")!.style.textTransform = "uppercase";
+        },
+      );
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is never kept by a plain audit, which measures the text again each time", async () => {
+      mountPage(`<p ${text.replace('style="', `style="${surface};`)}>Measured once</p>`);
+      expect(await shotsDuring(async () => expect(await scanPage()).toEqual([]))).toBeGreaterThan(0);
+      expect(await shotsDuring(async () => expect(await scanPage()).toEqual([]))).toBeGreaterThan(0);
+    });
+
+    it("is measured again once an element far from the text moves over it", async () => {
+      const found = await afterKeeping(
+        `<div style="position:relative"><p ${text.replace('style="', `style="${surface};`)}>Measured once</p>` +
+          '<div id="far" aria-hidden="true" style="position:absolute;left:0;top:600px;width:320px;height:40px;background:#222"></div></div>',
+        (main) => {
+          main.querySelector<HTMLElement>("#far")!.style.top = "0px";
+        },
+      );
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once an element inside a scrolling box, but placed out of its flow, moves over the text", async () => {
+      const found = await afterKeeping(
+        `<div style="position:relative"><div tabindex="0" role="region" aria-label="List" style="height:60px;overflow:auto"><div style="height:600px"></div>` +
+          '<div id="out" aria-hidden="true" style="position:absolute;left:0;top:600px;width:320px;height:40px;background:#222"></div></div>' +
+          `<p ${text.replace('style="', `style="${surface};`)}>Measured once</p></div>`,
+        (main) => {
+          main.querySelector<HTMLElement>("#out")!.style.top = "60px";
+        },
+      );
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once an overlay with no box (display: none) shows over the text", async () => {
+      const found = await afterKeeping(
+        `<div style="position:relative"><p ${text.replace('style="', `style="${surface};`)}>Measured once</p>` +
+          '<div id="overlay" aria-hidden="true" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.7)"></div></div>',
+        (main) => {
+          main.querySelector<HTMLElement>("#overlay")!.style.display = "block";
+        },
+      );
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
+
+    it("is measured again once an ancestor blends with a dark surface behind it", async () => {
+      const found = await afterKeeping(`<div style="padding:4px;background:#222"><div id="ancestor" style="${surface}"><p ${text}>Measured once</p></div></div>`, (main) => {
+        main.querySelector<HTMLElement>("#ancestor")!.style.mixBlendMode = "multiply";
+      });
+      expect(found).toEqual(["undecided color-contrast #kept"]);
+    });
   });
 
   // A page held still where it is, as a popup's scroll lock can hold it: its body is fixed, so
@@ -807,6 +1317,30 @@ describe("audit", () => {
   const tallParagraph = (background: string, id = "tall") =>
     `<p id="${id}" style="margin:0;color:#767676;background:${background};font-size:16px;line-height:24px;white-space:nowrap">${"Every line of it is text.<br>".repeat(62)}</p>`;
   const darkBelowTheFold = "linear-gradient(#fff 85%,#555)";
+
+  it("measures a tall paragraph below a sticky header where its text can be read", async () => {
+    await atPhone(async () => {
+      mountPage(
+        '<header style="position:sticky;top:0;height:80px;background:#111;color:#fff">Header</header>' +
+          `<div style="height:1200px"></div>${tallParagraph("#fff")}<div style="height:1200px"></div>`,
+      );
+      window.scrollTo({ top: 200, behavior: "instant" });
+      expect(await measureTextContrast(document.querySelector("#tall")!, 4.5)).toEqual({ pass: true });
+      expect(window.scrollY).toBe(200);
+    });
+  });
+
+  it("still fails a line drawn over a tall paragraph below a sticky header", async () => {
+    await atPhone(async () => {
+      mountPage(
+        '<header style="position:sticky;top:0;height:80px;background:#111;color:#fff">Header</header>' +
+          `<div style="height:1200px"></div><div style="position:relative">${tallParagraph("#fff")}` +
+          '<div aria-hidden="true" style="position:absolute;top:960px;left:0;width:300px;height:24px;background:#767676"></div></div>' +
+          '<div style="height:1200px"></div>',
+      );
+      expect(await measureTextContrast(document.querySelector("#tall")!, 4.5)).toEqual({ pass: false, reason: expect.stringMatching(/^measured/) });
+    });
+  });
 
   it("fails a tall paragraph whose gradient darkens below the fold, and names the part below the fold that fails", async () => {
     await atPhone(async () => {

@@ -359,9 +359,9 @@ export function ImageField(props: ImageFieldProps): JSX.Element {
           </span>
         ) : null}
         {file ? (
-          <img ref={attach} alt="" className="block size-full object-cover" />
+          <img ref={attach} alt="" className="absolute inset-0 size-full object-cover" />
         ) : src ? (
-          <img src={src} alt={alt} className="block size-full object-cover" />
+          <img src={src} alt={alt} className="absolute inset-0 size-full object-cover" />
         ) : (
           <PhotoIcon />
         )}
