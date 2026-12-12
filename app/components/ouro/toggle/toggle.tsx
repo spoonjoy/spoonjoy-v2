@@ -234,7 +234,7 @@ export function Toggle(props: ToggleProps): JSX.Element {
       data-shape={shape}
       className={cn(toggleBase, shapes[shape], sizes[size], looks[variant], iconOnly && squareClass, className)}
     >
-      <TouchTarget />
+      {TouchTarget({})}
       {Icon && <Icon aria-hidden="true" className={cn(iconClass, "relative", !hideLabel && "-ms-0.5")} />}
       {!iconOnly && <span className={cn("relative", hideLabel && "sr-only")}>{label}</span>}
       {reason.note}

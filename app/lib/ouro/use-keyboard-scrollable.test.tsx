@@ -98,6 +98,25 @@ it("follows the content as it grows and shrinks", async () => {
   expect(scroller(host).hasAttribute("tabindex")).toBe(false);
 });
 
+it("follows content whose padding alone grows until it scrolls, and shrinks back (#5845)", async () => {
+  // As MessageList makes room under its last message for a floating composer: the content's own box keeps its size.
+  const Padded = ({ padding }: { padding: number }) => {
+    const ref = useKeyboardScrollable<HTMLDivElement>(true);
+    return (
+      <div ref={ref} data-scroller="" style={{ height: 100, overflowY: "auto" }}>
+        <div style={{ boxSizing: "content-box", height: 60, paddingBottom: padding }} />
+      </div>
+    );
+  };
+  const { host, rerender } = await render(<Padded padding={0} />);
+  await frames();
+  expect(scroller(host).hasAttribute("tabindex")).toBe(false);
+  await rerender(<Padded padding={120} />);
+  await expect.poll(() => scroller(host).getAttribute("tabindex")).toBe("0");
+  await rerender(<Padded padding={0} />);
+  await expect.poll(() => scroller(host).hasAttribute("tabindex")).toBe(false);
+});
+
 it("follows a lone text child as its text grows (React sets nodeValue)", async () => {
   function TextScroller({ words }: { words: number }) {
     const ref = useKeyboardScrollable<HTMLDivElement>(true);
@@ -168,4 +187,59 @@ it("follows the container as it resizes", async () => {
 it("leaves the element alone when disabled (the app set its own tabIndex)", async () => {
   const { host } = await render(<Scroller lines={10} enabled={false} />);
   expect(scroller(host).hasAttribute("tabindex")).toBe(false);
+});
+
+it.each([true, false])("draws Ouro's scroll thumb beside the container while it overflows, with or without the tab stop (%s)", async (enabled) => {
+  const { host, rerender } = await render(<Scroller lines={1} enabled={enabled} />);
+  await frames();
+  const thumb = () => host.querySelector<HTMLElement>('[data-ouro-scroll-affordance="y"]');
+  expect(thumb()!.hidden).toBe(true);
+  await rerender(<Scroller lines={10} enabled={enabled} />);
+  await expect.poll(() => thumb()!.hidden).toBe(false);
+  await rerender(<p>Gone</p>);
+  expect(thumb()).toBeNull();
+});
+
+it("observes new children in the next frame, once for a burst of mutations, and not after unmount", async () => {
+  // The hook's own frames: the scroll thumbs beside the container ask for frames of theirs too.
+  const request = window.requestAnimationFrame;
+  const frame = vi.fn();
+  const spied = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    if (!new Error().stack?.includes("scroll-thumb")) frame(callback);
+    return request.call(window, callback);
+  });
+  const { host } = await render(<Scroller lines={10} />);
+  await frames();
+  const body = scroller(host);
+  frame.mockClear();
+  for (let index = 0; index < 5; index += 1) body.append(document.createElement("p"));
+  await Promise.resolve();
+  expect(frame).toHaveBeenCalledTimes(1);
+  const cancel = vi.spyOn(window, "cancelAnimationFrame");
+  await act(async () => roots.splice(0).forEach((root) => root.unmount()));
+  expect(cancel).toHaveBeenCalled();
+  spied.mockRestore();
+  cancel.mockRestore();
+});
+
+it("raises no ResizeObserver loop error when a child changes inside another observer's callback", async () => {
+  const errors: string[] = [];
+  const listen = (event: ErrorEvent) => errors.push(event.message);
+  window.addEventListener("error", listen);
+  const { host } = await render(<Scroller lines={3} />);
+  await frames();
+  const box = scroller(host);
+  let grown = 0;
+  const other = new ResizeObserver(() => {
+    if (grown++ < 3) box.append(document.createElement("p"));
+  });
+  other.observe(box);
+  other.observe(box.firstElementChild!);
+  (box.firstElementChild as HTMLElement).style.height = "70px";
+  await frames();
+  await frames();
+  other.disconnect();
+  window.removeEventListener("error", listen);
+  expect(grown).toBeGreaterThan(0);
+  expect(errors.filter((message) => /ResizeObserver loop/.test(message))).toEqual([]);
 });

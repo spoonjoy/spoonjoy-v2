@@ -196,6 +196,21 @@ describe("dateText", () => {
     expect(dateText("2026-06-01T03:00:00Z", "date", "en-US", west)!.text).toBe("May 31, 2026");
   });
 
+  it("builds one formatter per locale and options however many dates it writes", () => {
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    try {
+      dateText("2026-06-01T09:30:00Z", "datetime", "en-x-ld", west, true);
+      const first = made.mock.calls.length;
+      expect(first).toBeGreaterThan(0);
+      dateText("2026-06-02T10:30:00Z", "datetime", "en-x-ld", west, true);
+      dateText("2026-06-02", "date", "en-x-ld", west);
+      dateText("2026-06-03", "date", "en-x-ld", west);
+      expect(made.mock.calls.length).toBe(first + 1);
+    } finally {
+      made.mockRestore();
+    }
+  });
+
   it("treats only a whole calendar date as one", () => {
     expect(dateText("2026-06-01T00:00", "date", "en-US", "UTC")!.dateTime).not.toBe("2026-06-01T00:00");
     expect(dateText("June 1, 2026", "date", "en-US", "UTC")!.dateTime).toBe(new Date("June 1, 2026").toISOString());

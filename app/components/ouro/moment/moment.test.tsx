@@ -290,6 +290,16 @@ describe("Moment", () => {
   });
 });
 
+describe("Moment titleSize", () => {
+  it("sets the title's size, so a pane's moment never outranks the pane's own heading", async () => {
+    await render(<Moment title="Small" titleSize="sm" />);
+    const small = parseFloat(getComputedStyle(page.getByRole("heading", { name: "Small" }).element()).fontSize);
+    await render(<Moment title="Default" />);
+    const normal = parseFloat(getComputedStyle(page.getByRole("heading", { name: "Default" }).element()).fontSize);
+    expect(small).toBeLessThan(normal);
+  });
+});
+
 describe("Moment sizes", () => {
   it("gives the art 160px, 96px in a pane narrower than 24rem, and 24px inline", async () => {
     const cases = [

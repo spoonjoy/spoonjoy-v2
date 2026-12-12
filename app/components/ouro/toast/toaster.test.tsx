@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 import { Toaster, type ToasterProps } from "~/components/ouro/toast/toaster";
-import { toast, type ToastOptions } from "~/lib/ouro/toast";
+import { announceUpdated, toast, type ToastOptions } from "~/lib/ouro/toast";
 import { rubberband, springAt } from "~/lib/ouro/spring";
 import { OuroProvider } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
@@ -14,8 +14,6 @@ import { holdFrames } from "~/lib/ouro/testing/frames";
 import { watchAnnouncements } from "~/lib/ouro/testing/announcements";
 import { watchLayoutReads } from "~/lib/ouro/testing/layout-reads";
 
-const chromiumOnly = it.skipIf(server.browser !== "chromium");
-
 const roots: Root[] = [];
 let mounted: Element[] = [];
 
@@ -23,11 +21,21 @@ async function render(node: ReactNode) {
   const host = document.createElement("div");
   document.body.append(host);
   mounted.push(host);
+  // A second render in a test reads its edge on a real frame too.
+  held?.release();
+  held = undefined;
   const root = createRoot(host);
   roots.push(root);
+  // A Toaster's live regions take their first text 100ms after they appear (Safari drops it sooner),
+  // so its settle timer runs on a clock the test moves on, unless the test already holds one.
+  const own = !vi.isFakeTimers();
+  if (own) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await act(async () => root.render(node));
-  // A Toaster's live regions take their first text 100ms after they appear (Safari drops it sooner).
-  if (viewport()) await elapse(150);
+  if (viewport()) await act(async () => void (await vi.advanceTimersByTimeAsync(150)));
+  if (own) vi.useRealTimers();
+  // The Toaster reads its edge on the page's next frame.
+  if (viewport()) await until(() => viewport()!.hasAttribute("data-edge"), true);
+  if (holdAfterRender && !held) holdPageFrames();
   return { host, root, unmount: () => act(async () => root.unmount()) };
 }
 
@@ -39,15 +47,63 @@ const showing = (message: string) => {
   return Boolean(item && !item.hasAttribute("data-ending-style"));
 };
 
+let held: ReturnType<typeof holdFrames> | undefined;
 /**
- * Waits on real frames until `read()` equals `expected`. Unlike expect.poll it never moves a fake
+ * Holds the page's animation frames and performance.now for a test, so a spring that settles on frames settles as
+ * fast as the test steps it: `frame()` moves it on 16ms instead of waiting for a real frame.
+ */
+const holdPageFrames = () => void (held = holdFrames());
+/** Set by a describe that holds the page's frames once its Toaster has read its edge, which takes a real frame. */
+let holdAfterRender = false;
+/** One frame: a real one, or 16ms of the held ones. */
+const frame = () => (held ? act(async () => held!.step(16)) : new Promise((resolve) => requestAnimationFrame(resolve)));
+
+/**
+ * Waits on frames until `read()` equals `expected`. Unlike expect.poll it never moves a fake
  * clock on, so a test that took over the toasts' countdowns (`fakeClock`) decides alone when they run.
  */
 async function until<T>(read: () => T, expected: T) {
   const same = () => JSON.stringify(read()) === JSON.stringify(expected);
   const deadline = performance.now() + 10_000;
-  while (!same() && performance.now() < deadline) await new Promise((resolve) => requestAnimationFrame(resolve));
-  expect(read()).toEqual(expected);
+  while (!same() && performance.now() < deadline) await frame();
+  expect(read(), same() ? undefined : toasterState()).toEqual(expected);
+}
+
+/**
+ * The focus events, presses and scrolls of the test so far, kept so a wait that fails can say what the page heard: a
+ * WebKit install run once left the stack under a Tab-focused control and never started a move (#5543).
+ */
+let heard: string[] = [];
+let heardFrom = 0;
+for (const type of ["focusin", "focusout", "keydown", "pointerdown", "scroll", "blur", "focus"]) {
+  window.addEventListener(
+    type,
+    (event) => {
+      const target = event.target instanceof Element ? (event.target.getAttribute("data-case") ?? event.target.tagName.toLowerCase()) : event.target === window ? "window" : "document";
+      // It reads no layout (not even scrollY), so it neither moves the timing it records nor counts in watchLayoutReads.
+      if (heard.length < 200) heard.push(`${Math.round(performance.now() - heardFrom)}ms ${type} ${target}`);
+    },
+    { capture: true, passive: true },
+  );
+}
+
+/** What a failing wait reports of the Toaster: its state attributes, where focus is and whether it shows, and what the page heard. */
+function toasterState(): string | undefined {
+  const bar = viewport();
+  if (!bar) return undefined;
+  const active = document.activeElement;
+  const box = (rect: DOMRect) => `${Math.round(rect.top)}..${Math.round(rect.bottom)}`;
+  const top = document
+    .elementsFromPoint(innerWidth / 2, 0)
+    .filter((node) => ["fixed", "sticky"].includes(getComputedStyle(node).position))
+    .map((node) => `${node.tagName.toLowerCase()}${node.getAttribute("data-ouro") ? `[${node.getAttribute("data-ouro")}]` : ""} ${box(node.getBoundingClientRect())}`);
+  return [
+    `edge=${bar.getAttribute("data-edge")} moved=${bar.getAttribute("data-ouro-toaster-moved")} fading=${bar.hasAttribute("data-ouro-toaster-fading")} opacity=${getComputedStyle(bar).opacity}`,
+    `focus on ${active?.getAttribute("data-case") ?? active?.tagName.toLowerCase()} ${active ? box(active.getBoundingClientRect()) : ""} focus-visible=${active?.matches(":focus-visible")} document has focus=${document.hasFocus()}`,
+    `window ${innerHeight}px scrolled ${Math.round(scrollY)}, toasts ${toasts().map((item) => box(item.getBoundingClientRect())).join(", ")}, viewport ${box(bar.getBoundingClientRect())}`,
+    `fixed or sticky at the top edge: ${top.join(", ") || "none"}`,
+    `heard: ${heard.join(" | ") || "nothing"}`,
+  ].join("\n");
 }
 
 /**
@@ -60,22 +116,36 @@ const fakeClock = () => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clear
 const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 /** Shows a toast inside act, so React commits it. */
-async function show(message: string, options?: ToastOptions) {
+async function show(message: string, options?: ToastOptions, { play = false } = {}) {
   await act(async () => {
     toast(message, options);
   });
   await until(() => showing(message), true);
   const item = toastNamed(message)!;
   // Wait for it to finish sliding in, so a pointer lands where the test measured.
+  // Most tests read the stack once it is in place; one that reads it as it settles passes `play`.
+  if (!play) viewport()?.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
   await until(() => item.getAnimations().length, 0);
   return item;
 }
+
+/** Like expect.poll, but lets every running animation end first, so a leaving toast is gone at once instead of after its exit. */
+const settled = <T,>(read: () => T) =>
+  expect.poll(() => {
+    viewport()?.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+    return read();
+  });
 
 /** The toasts' messages, in page order. */
 const titles = () => toasts().map((item) => item.querySelector("[data-ouro-toast-title]")!.textContent);
 
 /** Waits until the toast is gone from the page. */
-const gone = (message: string) => until(() => toastNamed(message) === undefined, true);
+const gone = async (message: string) => {
+  // Let the exit animation end now instead of waiting it out.
+  await frame();
+  viewport()?.getAnimations({ subtree: true }).forEach((animation) => animation.finish());
+  await until(() => toastNamed(message) === undefined, true);
+};
 
 /** Waits on real frames until `ms` milliseconds have passed, leaving a fake clock where it is. */
 async function elapse(ms: number) {
@@ -83,10 +153,15 @@ async function elapse(ms: number) {
   while (performance.now() < end) await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
+let pointer = { x: 0, y: 0 };
+window.addEventListener("pointermove", (event) => (pointer = { x: event.clientX, y: event.clientY }), true);
+
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
+  heard = [];
+  heardFrom = performance.now();
   // A pointer left where an earlier test pressed a toast would hover new ones and pause them.
-  await moveMouseAway();
+  if (pointer.x > 8 || pointer.y > 8) await moveMouseAway();
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -100,13 +175,14 @@ async function moveMouseAway() {
 }
 afterEach(async () => {
   vi.useRealTimers();
+  held?.release();
+  held = undefined;
+  holdAfterRender = false;
   await act(async () => toast.dismiss());
   vi.restoreAllMocks();
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
   for (const node of mounted) node.remove();
   mounted = [];
-  await page.viewport(414, 896);
-  await commands.resetMedia();
 });
 
 const warnings = () => warn.mock.calls.map((call: unknown[]) => String(call[0]));
@@ -133,15 +209,42 @@ describe("Toaster", () => {
   it("reads its edge when a toast arrives, and not when the last one leaves", async () => {
     await render(<Toaster />);
     await show("Only", { duration: 0 });
+    // The arrival's own read comes on the next frame; let it pass before watching.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     const reads = watchLayoutReads();
     await act(async () => toast.dismiss());
     await gone("Only");
+    // A read the departure asked for would come on the next frame.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     reads.stop();
     expect(reads.reads.filter((read) => read.name === "getBoundingClientRect" && read.target === viewport())).toEqual([]);
     const arriving = watchLayoutReads();
     await show("Next", { duration: 0 });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     arriving.stop();
     expect(arriving.reads.some((read) => read.name === "getBoundingClientRect" && read.target === viewport())).toBe(true);
+  });
+
+  it("reads no layout in the commit that brings a toast or changes its classes, only on the next frame", async () => {
+    await render(<Toaster />);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const reads = watchLayoutReads();
+    flushSync(() => {
+      toast("Sync", { duration: 0 });
+    });
+    reads.stop();
+    expect(reads.reads.filter((read) => read.name === "getBoundingClientRect" && read.target === viewport())).toEqual([]);
+    const classes = watchLayoutReads();
+    flushSync(() => roots.at(-1)!.render(<Toaster className="top-4 bottom-auto" />));
+    classes.stop();
+    expect(classes.reads.filter((read) => read.name === "getBoundingClientRect" && read.target === viewport())).toEqual([]);
+    const frame = watchLayoutReads();
+    flushSync(() => roots.at(-1)!.render(<Toaster className="top-2 bottom-auto" />));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    frame.stop();
+    // The arrival and both class changes asked before the frame; the page is read once.
+    expect(frame.reads.filter((read) => read.name === "getBoundingClientRect" && read.target === viewport())).toHaveLength(1);
+    await until(() => viewport()!.getAttribute("data-edge"), "top");
   });
 
   it("hangs from the top and unfurls downward when its layout classes put it at the top", async () => {
@@ -178,20 +281,20 @@ describe("Toaster", () => {
     expect(box("Older").top).toBeGreaterThanOrEqual(box("Newer").bottom);
     // Layout classes that move it to the bottom read the edge again, with no resize.
     await act(async () => roots.at(-1)!.render(<Toaster className="bottom-4" />));
-    expect(viewport()!.getAttribute("data-edge")).toBe("bottom");
+    await until(() => viewport()!.getAttribute("data-edge"), "bottom");
     await act(async () => roots.at(-1)!.render(<Toaster className="top-4 bottom-auto" />));
-    expect(viewport()!.getAttribute("data-edge")).toBe("top");
+    await until(() => viewport()!.getAttribute("data-edge"), "top");
     // A toast arriving reads the edge again, after the app's own CSS moved the toaster with no resize.
     await act(async () => toast.dismiss());
     await gone("Older");
     await gone("Newer");
     await act(async () => roots.at(-1)!.render(<Toaster />));
-    expect(viewport()!.getAttribute("data-edge")).toBe("bottom");
+    await until(() => viewport()!.getAttribute("data-edge"), "bottom");
     const sheet = document.head.appendChild(document.createElement("style"));
     sheet.textContent = '[data-ouro="toaster"] { top: 72px !important; bottom: auto !important; }';
     try {
       await show("Moved", { duration: 0 });
-      expect(viewport()!.getAttribute("data-edge")).toBe("top");
+      await until(() => viewport()!.getAttribute("data-edge"), "top");
     } finally {
       sheet.remove();
     }
@@ -240,6 +343,20 @@ describe("Toaster", () => {
       }
     }
     expect(warnings()).toEqual([]);
+  });
+
+  it("stays inside the viewport at doubled text on a window just over the phone breakpoint", async () => {
+    const html = document.documentElement;
+    const old = html.style.fontSize;
+    onTestFinished(() => {
+      html.style.fontSize = old;
+    });
+    html.style.fontSize = "200%";
+    await page.viewport(700, 800);
+    await render(<Toaster />);
+    const rect = viewport()!.getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(rect.right).toBeLessThanOrEqual(700);
   });
 
   async function checkDefaultGeometry(onMutated?: () => void) {
@@ -412,8 +529,8 @@ describe("Toaster", () => {
     expect(region.getAttribute("role")).toBe("region");
     expect(region.getAttribute("aria-label")).toBe("Notifications");
     // The toasts are not read out from the region they sit in; two live regions inside it speak for them.
-    expect(region.hasAttribute("aria-live")).toBe(false);
-    expect([...region.querySelectorAll("[aria-live]")].map((live) => live.getAttribute("aria-live"))).toEqual(["polite", "assertive"]);
+    expect(region.getAttribute("aria-live")).toBe("off");
+    expect([...region.querySelectorAll("[aria-live]:not([aria-live=off])")].map((live) => live.getAttribute("aria-live"))).toEqual(["polite", "assertive"]);
     expect(region.textContent).toBe("");
     expect(toasts()).toEqual([]);
   });
@@ -662,12 +779,12 @@ describe("toast()", () => {
       toast("Second", { duration: 0 });
       toast("Third", { duration: 0 });
     });
-    await expect.poll(() => toasts().length).toBe(3);
+    await settled(() => toasts().length).toBe(3);
     await act(async () => toast.dismiss(first));
     await gone("First");
     expect(showing("Second") && showing("Third")).toBe(true);
     await act(async () => toast.dismiss());
-    await expect.poll(() => toasts().length).toBe(0);
+    await settled(() => toasts().length).toBe(0);
   });
 
   it("replaces a showing toast that has the same id", async () => {
@@ -719,6 +836,31 @@ describe("toast()", () => {
     expect(showing("Recipe deleted")).toBe(true);
   });
 
+  it("confirms an update with a toast whose What's new action opens the release", async () => {
+    await render(<Toaster />);
+    fakeClock();
+    const open = vi.fn();
+    await act(async () => void announceUpdated({ appName: "Tandem", version: "1.4", onOpenRelease: open }));
+    await until(() => showing("Tandem updated to 1.4"), true);
+    const action = toastNamed("Tandem updated to 1.4")!.querySelector<HTMLButtonElement>('[data-ouro-part="action"]')!;
+    expect(action.textContent).toBe("What's new");
+    await act(async () => action.click());
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("confirms an update with a toast that has no action and goes by itself after 5 seconds", async () => {
+    await render(<Toaster />);
+    fakeClock();
+    await act(async () => void announceUpdated({ appName: "Tandem", version: "1.5" }));
+    await advance(150);
+    expect(showing("Tandem updated to 1.5")).toBe(true);
+    expect(toastNamed("Tandem updated to 1.5")!.querySelector('[data-ouro-part="action"]')).toBeNull();
+    await advance(4849);
+    expect(showing("Tandem updated to 1.5")).toBe(true);
+    await advance(1);
+    expect(toastNamed("Tandem updated to 1.5")!.hasAttribute("data-ending-style")).toBe(true);
+  });
+
   it("warns for a negative or NaN duration and uses the default", async () => {
     await render(<Toaster />);
     fakeClock();
@@ -761,12 +903,12 @@ describe("toast()", () => {
     await act(async () => {
       for (const n of [1, 2, 3, 4, 5]) ids.push(toast(`Toast ${n}`, { duration: 0 }));
     });
-    await expect.poll(() => titles()).toEqual(["Toast 3", "Toast 2", "Toast 1"]);
+    await settled(() => titles()).toEqual(["Toast 3", "Toast 2", "Toast 1"]);
     expect(toasts().some((item) => item.inert || item.hasAttribute("data-limited"))).toBe(false);
     await act(async () => toast.dismiss(ids[1]));
-    await expect.poll(() => titles()).toEqual(["Toast 4", "Toast 3", "Toast 1"]);
+    await settled(() => titles()).toEqual(["Toast 4", "Toast 3", "Toast 1"]);
     await act(async () => toast.dismiss(ids[0]));
-    await expect.poll(() => titles()).toEqual(["Toast 5", "Toast 4", "Toast 3"]);
+    await settled(() => titles()).toEqual(["Toast 5", "Toast 4", "Toast 3"]);
   });
 
   it("starts a waiting toast's countdown only when it shows, so it shows for its full duration and is announced once", async () => {
@@ -820,9 +962,9 @@ describe("toast()", () => {
     });
     await act(async () => toast.dismiss(waiting));
     await act(async () => toast.dismiss(ids[0]));
-    await expect.poll(() => titles()).toEqual(["Shown later", "Kept 3", "Kept 2"]);
+    await settled(() => titles()).toEqual(["Shown later", "Kept 3", "Kept 2"]);
     await act(async () => toast.dismiss(ids[1]));
-    await expect.poll(() => titles()).toEqual(["Shown later", "Kept 3"]);
+    await settled(() => titles()).toEqual(["Shown later", "Kept 3"]);
     expect(toastNamed("Never shown")).toBeUndefined();
   });
 
@@ -835,13 +977,13 @@ describe("toast()", () => {
       toast("Not saved: you're offline", { tone: "destructive", duration: 0 });
       toast("Upload stopped: the disk is full", { tone: "destructive", duration: 0 });
     });
-    await expect.poll(() => titles()).toEqual(["Undo 3", "Undo 2", "Undo 1"]);
+    await settled(() => titles()).toEqual(["Undo 3", "Undo 2", "Undo 1"]);
     await act(async () => toast.dismiss(ids[0]));
-    await expect.poll(() => titles()).toEqual(["Not saved: you're offline", "Undo 3", "Undo 2"]);
+    await settled(() => titles()).toEqual(["Not saved: you're offline", "Undo 3", "Undo 2"]);
     await act(async () => toast.dismiss(ids[1]));
-    await expect.poll(() => titles()).toEqual(["Upload stopped: the disk is full", "Not saved: you're offline", "Undo 3"]);
+    await settled(() => titles()).toEqual(["Upload stopped: the disk is full", "Not saved: you're offline", "Undo 3"]);
     await act(async () => toast.dismiss(ids[2]));
-    await expect.poll(() => titles()).toEqual(["Synced", "Upload stopped: the disk is full", "Not saved: you're offline"]);
+    await settled(() => titles()).toEqual(["Synced", "Upload stopped: the disk is full", "Not saved: you're offline"]);
   });
 
   /** Shows three kept toasts, runs `queue` while they show, then frees all three slots and returns what showed next. */
@@ -852,11 +994,11 @@ describe("toast()", () => {
       for (const n of [1, 2, 3]) ids.push(toast(`Kept ${n}`, { duration: 0 }));
       queue();
     });
-    await expect.poll(() => titles()).toEqual(["Kept 3", "Kept 2", "Kept 1"]);
+    await settled(() => titles()).toEqual(["Kept 3", "Kept 2", "Kept 1"]);
     await act(async () => {
       for (const id of ids) toast.dismiss(id);
     });
-    await expect.poll(() => titles().filter((title) => !title!.startsWith("Kept"))).toHaveLength(3);
+    await settled(() => titles().filter((title) => !title!.startsWith("Kept"))).toHaveLength(3);
     return titles().reverse();
   }
 
@@ -895,7 +1037,7 @@ describe("toast()", () => {
     await act(async () => {
       for (const id of ids.slice(0, 13)) toast.dismiss(id);
     });
-    await expect.poll(() => titles()).toEqual(["Toast 16", "Toast 15", "Toast 14"]);
+    await settled(() => titles()).toEqual(["Toast 16", "Toast 15", "Toast 14"]);
   });
 
   it("replaces a waiting toast that has the same id, in its place in the queue", async () => {
@@ -908,7 +1050,7 @@ describe("toast()", () => {
       toast("Uploaded", { id: "upload", duration: 0 });
     });
     await act(async () => toast.dismiss(ids[0]));
-    await expect.poll(() => titles()).toEqual(["Uploaded", "Kept 3", "Kept 2"]);
+    await settled(() => titles()).toEqual(["Uploaded", "Kept 3", "Kept 2"]);
   });
 
   it("puts the newest toast first in the page, where F6 then Tab reaches it, then each older one", async () => {
@@ -920,7 +1062,7 @@ describe("toast()", () => {
     await act(async () => {
       toast("Third", { duration: 0 });
     });
-    await expect.poll(() => toasts().length).toBe(3);
+    await settled(() => toasts().length).toBe(3);
     expect(titles()).toEqual(["Third", "Second", "First"]);
     // The newest is in front.
     expect(Number(getComputedStyle(toastNamed("Third")!).zIndex)).toBeGreaterThan(Number(getComputedStyle(toastNamed("First")!).zIndex));
@@ -1082,6 +1224,9 @@ describe("toast()", () => {
       await moveMouseAway();
       await show("Older", { duration: Infinity });
       await show("Newer", { duration: Infinity });
+      // Rest the pointer on Before with a real move, so the page has heard where it is before counting: a pointer the
+      // layout moved under, as the corner's removal leaves it, is reported only a frame or a timer later.
+      await userEvent.hover(page.getByRole("button", { name: "Before" }));
       Object.assign(outside, { enter: 0, leave: 0, page: [] });
       await act(async () => toastNamed("Older")!.querySelector<HTMLElement>('[data-ouro-part="close"]')!.focus());
       await until(() => viewport()!.hasAttribute("data-expanded"), true);
@@ -1156,7 +1301,7 @@ describe("toast()", () => {
     expect(assertively.getAttribute("role")).toBe("alert");
     // Both speak from inside the Notifications landmark, which is not itself a live region.
     expect(viewport()!.contains(politely) && viewport()!.contains(assertively)).toBe(true);
-    expect(viewport()!.hasAttribute("aria-live")).toBe(false);
+    expect(viewport()!.getAttribute("aria-live")).toBe("off");
     expect(document.querySelector("[data-ouro-announcer]")?.textContent ?? "").toBe("");
     // Polite toasts are spoken in the order they were added.
     const texts = announced.changes.map((change) => change.text);
@@ -1215,6 +1360,7 @@ describe("toast()", () => {
   });
 
   it("waits for the Toaster when called before it mounts", async () => {
+    fakeClock();
     let early = "";
     await act(async () => {
       early = toast("Early", { duration: 0 });
@@ -1225,13 +1371,13 @@ describe("toast()", () => {
     toast("Early, replacing", { id: "dup", duration: 0 });
     expect(early).toMatch(/^ouro-toast-/);
     await render(<Toaster />);
-    await expect.poll(() => showing("Early")).toBe(true);
+    await until(() => showing("Early"), true);
     expect(showing("Early, replacing")).toBe(true);
     expect(toastNamed("Early and replaced")).toBeUndefined();
     expect(toastNamed("Early and gone")).toBeUndefined();
     await act(async () => toast.dismiss("ouro-toast-unknown"));
     // The check for a missing Toaster runs later, and finds this one.
-    await elapse(1200);
+    await advance(1200);
     expect(warnings()).toEqual([]);
   });
 
@@ -1239,9 +1385,9 @@ describe("toast()", () => {
     for (let n = 1; n <= 22; n++) toast(`Waiting ${n}`, { duration: 0 });
     await render(<Toaster />);
     // The oldest two were dropped; the next three show, and the other fifteen wait their turn.
-    await expect.poll(() => titles()).toEqual(["Waiting 5", "Waiting 4", "Waiting 3"]);
+    await settled(() => titles()).toEqual(["Waiting 5", "Waiting 4", "Waiting 3"]);
     await act(async () => toast.dismiss());
-    await expect.poll(() => toasts().length).toBe(0);
+    await settled(() => toasts().length).toBe(0);
     roots.splice(0).forEach((root) => root.unmount());
     toast("Dropped", { duration: 0 });
     toast.dismiss();
@@ -1350,13 +1496,7 @@ describe("pausing", () => {
 });
 
 describe("swiping", () => {
-  async function swipe(item: HTMLElement, dx: number, dy: number) {
-    const rect = item.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    await commands.drag({ from: [x, y], to: [x + dx, y + dy], steps: 12, durationMs: 200 });
-  }
-
+  beforeEach(() => void (holdAfterRender = true));
   /**
    * A pointer on the toast's message whose events carry the times the test gives them, so
    * a release velocity is exact on any machine and in every browser. `send(type, dx, at)`
@@ -1376,7 +1516,7 @@ describe("swiping", () => {
   /**
    * A mouse on the toast's message, as `pointerOn`, along both axes: `send(type, dx, dy, at)`. Its moves reach the page at
    * once and carry their own times, so a test of many drags runs in the same time on a busy machine; real drags
-   * (`commands.drag`) wait on the browser for every move, and on a loaded runner one 200ms drag has taken over 8 s.
+   * wait on the browser for every move, and on a loaded runner one 200ms drag has taken over 8 s.
    */
   function mouseOn(item: HTMLElement) {
     const rect = item.getBoundingClientRect();
@@ -1396,7 +1536,7 @@ describe("swiping", () => {
     return release;
   }
   const offsetOf = (item: HTMLElement) => parseFloat(getComputedStyle(item).translate.replace("none", "0"));
-  const atRest = (item: HTMLElement) => expect.poll(() => !item.hasAttribute("data-ouro-settling") && item.style.translate === "").toBe(true);
+  const atRest = (item: HTMLElement) => expect.poll(() => (held?.step(16), !item.hasAttribute("data-ouro-settling")) && item.style.translate === "").toBe(true);
 
   it("dismisses with a swipe down, right or left", async () => {
     await render(<Toaster />);
@@ -1411,30 +1551,28 @@ describe("swiping", () => {
     }
   });
 
-  chromiumOnly("springs back after a short swipe, and a swipe up does not dismiss", async () => {
+  it("springs back after a short swipe, and a swipe up does not dismiss", async () => {
     await render(<Toaster />);
     const item = await show("Stays", { duration: 0 });
-    await swipe(item, 0, -120);
-    await swipe(item, 0, 4);
-    await elapse(300);
+    await act(async () => void mouseDrag(item, 0, -120, { steps: 12, durationMs: 200 }));
+    await atRest(item);
+    await act(async () => void mouseDrag(item, 0, 4, { steps: 12, durationMs: 200 }));
+    await atRest(item);
     expect(showing("Stays")).toBe(true);
   });
 
-  chromiumOnly("follows the mouse 1:1 once it has moved 10px, and springs back when let go short of 40px", async () => {
+  it("follows the mouse 1:1 once it has moved 10px, and springs back when let go short of 40px", async () => {
     await render(<Toaster />);
     const item = await show("Follows", { duration: 0 });
-    const rect = item.getBoundingClientRect();
-    const x = rect.left + 60;
-    const y = rect.top + rect.height / 2;
+    let release: ReturnType<typeof mouseDrag> | undefined;
     try {
-      await commands.drag({ from: [x, y], to: [x + 30, y], steps: 6, durationMs: 200, hold: true });
+      await act(async () => void (release = mouseDrag(item, 30, 0, { steps: 6, durationMs: 200, hold: true })));
       expect(getComputedStyle(item).translate).toBe("30px");
-      // A mouse at rest has no velocity: the distance decides.
-      await elapse(150);
     } finally {
-      await commands.pointerPress({ action: "up" });
+      // A mouse held still 150ms has no velocity: the distance decides.
+      await act(async () => release?.(350));
     }
-    await expect.poll(() => !item.hasAttribute("data-ouro-settling") && item.style.translate === "").toBe(true);
+    await expect.poll(() => (held?.step(16), !item.hasAttribute("data-ouro-settling") && item.style.translate === "")).toBe(true);
     expect(showing("Follows")).toBe(true);
   });
 
@@ -1447,7 +1585,7 @@ describe("swiping", () => {
         return dx ? parseFloat(shiftX) : parseFloat(shiftY);
       } finally {
         await act(async () => release(400));
-        await expect.poll(() => !item.hasAttribute("data-ouro-settling") && item.style.translate === "").toBe(true);
+        await expect.poll(() => (held?.step(16), !item.hasAttribute("data-ouro-settling") && item.style.translate === "")).toBe(true);
       }
     };
     const { unmount } = await render(<Toaster />);
@@ -1477,13 +1615,10 @@ describe("swiping", () => {
     await gone("Top");
   });
 
-  chromiumOnly("dismisses on a quick flick of 30px, short of the 40px a slow release needs", async () => {
+  it("dismisses on a quick flick of 30px, short of the 40px a slow release needs", async () => {
     await render(<Toaster />);
     const item = await show("Flicked", { duration: 0 });
-    const rect = item.getBoundingClientRect();
-    const x = rect.left + 60;
-    const y = rect.top + rect.height / 2;
-    await commands.flick({ from: [x, y], to: [x + 30, y], steps: 4, durationMs: 60 });
+    await act(async () => void mouseDrag(item, 30, 0, { steps: 4, durationMs: 60 }));
     await gone("Flicked");
   });
 
@@ -1604,6 +1739,8 @@ describe("swiping", () => {
   });
 
   it("fades a closed toast where it sat in a fanned-out stack, shrinking a little, not where a folded stack would put it", async () => {
+    // Its fades are CSS animations, which run on the real clock.
+    holdAfterRender = false;
     await render(<Toaster />);
     await show("Older", { duration: 0 });
     await show("Newer", { duration: 0 });
@@ -1623,6 +1760,8 @@ describe("swiping", () => {
   });
 
   it("throws a swiped toast on under OuroProvider's motion=\"full\", and lets it fade where it is under \"reduced\", whatever the device says", async () => {
+    // Its fades are CSS animations, which run on the real clock.
+    holdAfterRender = false;
     const swipeAway = async (item: HTMLElement) => {
       const send = pointerOn(item);
       send("pointerdown", 0, 0);
@@ -1778,18 +1917,17 @@ describe("swiping", () => {
     }
   });
 
-  chromiumOnly("does not start a swipe from the dismiss button", async () => {
+  it("does not start a swipe from the dismiss button", async () => {
     await render(<Toaster />);
     const item = await show("Button", { duration: 0 });
-    const rect = item.querySelector("button")!.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    try {
-      await commands.drag({ from: [x, y], to: [x - 80, y], steps: 6, durationMs: 200, hold: true });
-      expect(item.style.translate).toBe("");
-    } finally {
-      await commands.pointerPress({ action: "up" });
-    }
+    const send = pointerOn(item, item.querySelector("button")!);
+    const mouse = { pointerType: "mouse", buttons: 1 };
+    await act(async () => {
+      send("pointerdown", 0, 0, mouse);
+      for (let step = 1; step <= 6; step++) send("pointermove", (-80 * step) / 6, (200 * step) / 6, mouse);
+    });
+    expect(item.style.translate).toBe("");
+    await act(async () => send("pointerup", -80, 200, { pointerType: "mouse", buttons: 0 }));
     expect(showing("Button")).toBe(true);
   });
 });
@@ -1841,6 +1979,44 @@ describe("Toaster avoid", () => {
     await until(() => above(item, join), 8);
     join.remove();
     await until(() => Math.round(item.getBoundingClientRect().bottom), resting);
+  });
+
+  it("stays lifted above a text field with keyboard focus while its toast slides in", async () => {
+    await page.viewport(800, 760);
+    const field = document.createElement("input");
+    field.style.cssText = "position: fixed; bottom: 16px; left: 16px; width: 400px; height: 44px; z-index: 0";
+    field.setAttribute("data-keep-clear", "");
+    document.body.append(field);
+    mounted.push(field);
+    await render(<Toaster className="start-4 end-auto bottom-4" avoid="[data-keep-clear]" />);
+    field.focus();
+    await userEvent.keyboard("hi");
+    const seen = new Set<string | null>();
+    const watch = new MutationObserver(() => seen.add(viewport()!.getAttribute("data-ouro-toaster-moved")));
+    watch.observe(document.body, { attributes: true, subtree: true });
+    const item = await show("Recording saved", { duration: Infinity }, { play: true });
+    for (let frame = 0; frame < 40; frame++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    watch.disconnect();
+    expect([...seen]).not.toContain("top");
+    expect(viewport()!.getAttribute("data-ouro-toaster-moved")).toBeNull();
+    expect(overlaps(item.getBoundingClientRect(), field.getBoundingClientRect())).toBe(false);
+  });
+
+  it("keeps the toasts clear of an open popover or suggestion list without avoid, and comes back down when it closes", async () => {
+    await page.viewport(1280, 800);
+    const part = document.createElement("section");
+    const list = document.createElement("div");
+    list.setAttribute("data-ouro", "autocomplete");
+    list.setAttribute("data-open", "");
+    list.style.cssText = "position: fixed; bottom: 16px; right: 16px; width: 300px; height: 200px; z-index: 0;";
+    part.append(list);
+    document.body.append(part);
+    mounted.push(part);
+    await render(<Toaster />);
+    const item = await show("Recording saved", { duration: Infinity });
+    await until(() => above(item, list), 8);
+    list.removeAttribute("data-open");
+    await until(() => Math.round(800 - item.getBoundingClientRect().bottom), 24);
   });
 
   it("covers the same control without avoid, as it always has", async () => {
@@ -1962,7 +2138,7 @@ describe("keyboard focus under the stack", () => {
         <Toaster />
       </>,
     );
-    await show("Recording saved", { duration: Infinity });
+    await show("Recording saved", { duration: Infinity }, { play: true });
     const mid = caseOf("mid");
     expect(covered(mid)).toBe(true);
     caseOf("before").focus();
@@ -2200,7 +2376,12 @@ describe("keyboard focus under the stack", () => {
     caseOf("before").focus();
     await pressTab();
     await pressTab();
-    await until(moved, "top");
+    // It never moved in a WebKit run (ourostack/ouro-ui#5543), so a failure says where the move stopped.
+    await until(moved, "top").catch((error: Error) => {
+      const bar = viewport()!;
+      const animations = bar.getAnimations({ subtree: true }).map((animation) => `${(animation as CSSTransition).transitionProperty ?? (animation as CSSAnimation).animationName} ${animation.playState}`);
+      throw new Error(`${error.message}. Focus on ${focused()} (focus-visible ${document.activeElement?.matches(":focus-visible")}), fading ${bar.hasAttribute("data-ouro-toaster-fading")}, edge ${bar.getAttribute("data-edge")}, scrolled ${Math.round(scrollY)}, fake timers pending ${vi.getTimerCount()}, animations ${animations.join("; ") || "none"}`, { cause: error });
+    });
     await advance(600);
     await frames();
     expect(moved()).toBe("top");

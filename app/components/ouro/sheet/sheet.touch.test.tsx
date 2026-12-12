@@ -305,9 +305,15 @@ describe("Sheet on a phone", () => {
     await commands.touchDrag({ from: [x, y], to: [x, y - 120], steps: 10, durationMs: 100 });
     expect(popup()).toBe(sheet);
     // The tap follows at once, on the button, while the sheet is still on its way back. The
-    // sheet stays under the finger for the tap, so the click lands on the button.
+    // sheet stays under the finger for the tap, so the click lands on the button. Where the
+    // button is and the touch that lands there are two round trips apart, and the settle would
+    // carry the button out from under that touch on a slow runner: it is held still for the tap,
+    // as a finger already on it holds it, and goes on after.
+    const settling = sheet.getAnimations();
+    await freeze(sheet);
     await tapNow(button);
     await expect.poll(() => clicks).toBe(1);
+    for (const animation of settling) animation.play();
     expect(save).toHaveBeenCalledTimes(1);
     expect(popup()).toBe(sheet);
     // At rest, the button is where the finger finds it.

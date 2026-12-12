@@ -101,11 +101,19 @@ export function Collapsible(props: CollapsibleProps): JSX.Element {
   };
   return (
     <div ref={ref} data-ouro="collapsible" className={cn(rootClass, className)}>
+      <CssPanel
+        id={panelId}
+        open={expanded}
+        onFound={() => change(true)}
+        contentClassName="pt-1 pb-2"
+        data-ouro-collapsible-panel=""
+        before={(shown) => (
       <button
+        key={2}
         type="button"
         disabled={disabled}
         aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined}
+        aria-controls={shown ? panelId : undefined}
         // Stryker disable next-line StringLiteral: any value of a presence attribute styles the same.
         data-disabled={disabled ? "" : undefined}
         // Stryker disable next-line StringLiteral: any value of a presence attribute styles the same.
@@ -129,7 +137,8 @@ export function Collapsible(props: CollapsibleProps): JSX.Element {
           <path d="m4 6 4 4 4-4" />
         </svg>
       </button>
-      <CssPanel id={panelId} open={expanded} onFound={() => change(true)} contentClassName="pt-1 pb-2" data-ouro-collapsible-panel="">
+        )}
+      >
         {children}
       </CssPanel>
     </div>

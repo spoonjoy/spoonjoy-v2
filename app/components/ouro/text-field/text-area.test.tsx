@@ -7,6 +7,7 @@ import { Button } from "~/components/ouro/button/button";
 import { TextArea, type TextAreaProps } from "~/components/ouro/text-field/text-area";
 import { canFieldSize, supportsFieldSizing } from "~/components/ouro/text-field/text-area-styles";
 import { act } from "~/lib/ouro/testing/act";
+import { pressTab } from "~/lib/ouro/testing/tab";
 import { holdFrames } from "~/lib/ouro/testing/frames";
 import { watchLayoutReads } from "~/lib/ouro/testing/layout-reads";
 
@@ -122,6 +123,120 @@ describe("TextArea", () => {
     expect(textarea.value).toBe("Salt!");
     expect(onChange).toHaveBeenCalled();
     expect(onValueChange).toHaveBeenLastCalledWith("Salt!", expect.anything());
+  });
+
+  it("calls the latest handler, and none once it is removed", async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { textarea, rerender } = await render(<TextArea label="Notes" onFocus={first} />);
+    textarea.focus();
+    expect(first).toHaveBeenCalledTimes(1);
+    textarea.blur();
+    await rerender(<TextArea label="Notes" onFocus={second} />);
+    textarea.focus();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
+    textarea.blur();
+    await rerender(<TextArea label="Notes" />);
+    textarea.focus();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncs a controlled value through the DOM property, never rewriting defaultValue as the person types", async () => {
+    function Controlled() {
+      const [value, setValue] = useState("a");
+      return <TextArea label="Notes" value={value} onValueChange={setValue} />;
+    }
+    const { textarea } = await render(<Controlled />);
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(textarea, { childList: true });
+    textarea.focus();
+    textarea.setSelectionRange(1, 1);
+    await userEvent.keyboard("bcd");
+    await frame();
+    observer.disconnect();
+    expect(textarea.value).toBe("abcd");
+    // Setting defaultValue replaces the textarea's child text node: a childList mutation that
+    // invalidates every :has() rule whose subject can contain it (ouro-ui#3759).
+    expect(mutations.filter((record) => record.type === "childList")).toHaveLength(0);
+  });
+
+  it("shows its value again after a change its owner refuses, as React's own controlled textarea does (#3911)", async () => {
+    const onValueChange = vi.fn();
+    const { textarea } = await render(<TextArea label="Notes" value="stored" onValueChange={onValueChange} />);
+    // A script's input: the native value setter and an input event, as an untrusted page script would write it.
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      setValue.call(textarea, "forged");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(onValueChange).toHaveBeenLastCalledWith("forged", expect.anything());
+    expect(textarea.value).toBe("stored");
+    textarea.focus();
+    textarea.setSelectionRange(6, 6);
+    await userEvent.keyboard("!");
+    expect(textarea.value).toBe("stored");
+  });
+
+  it("shows the value its owner keeps when the owner takes only part of a change (#3911)", async () => {
+    function Capped() {
+      const [value, setValue] = useState("abc");
+      return <TextArea label="Notes" value={value} onValueChange={(next) => setValue(next.slice(0, 4))} />;
+    }
+    const { textarea } = await render(<Capped />);
+    textarea.focus();
+    textarea.setSelectionRange(3, 3);
+    await userEvent.keyboard("d");
+    expect(textarea.value).toBe("abcd");
+    // Already at the cap: the owner's value doesn't change, so nothing re-renders with a new value.
+    await userEvent.keyboard("e");
+    expect(textarea.value).toBe("abcd");
+  });
+
+  it("writes nothing to the native textarea when a parent re-renders it with the same props", async () => {
+    // A new ref and handler each render, as an inline one is: TextArea hands the textarea stable stand-ins for them.
+    const field = () => <TextArea label="Notes" defaultValue="Salt" ref={() => {}} onFocus={() => {}} />;
+    const { textarea, rerender } = await render(field());
+    // Every commit that reaches a textarea ends in React writing its defaultValue, so counting those writes counts commits.
+    const writes: string[] = [];
+    const own = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "defaultValue")!;
+    Object.defineProperty(textarea, "defaultValue", {
+      configurable: true,
+      get() {
+        return own.get!.call(this);
+      },
+      set(value: string) {
+        writes.push(value);
+        own.set!.call(this, value);
+      },
+    });
+    await rerender(field());
+    expect(writes).toEqual([]);
+    expect(textarea.value).toBe("Salt");
+  });
+
+  it("treats a handler given as undefined as no handler at all", async () => {
+    const { textarea } = await render(<TextArea label="Notes" onCopy={undefined} />);
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    textarea.dispatchEvent(new ClipboardEvent("copy", { bubbles: true }));
+    window.removeEventListener("error", onError);
+    expect(errors).toEqual([]);
+  });
+
+  it("server-renders a controlled value as the textarea's text", () => {
+    expect(renderToString(<TextArea label="Notes" value="Salt" onValueChange={() => {}} />)).toMatch(/<textarea[^>]*>Salt<\/textarea>/);
+  });
+
+  it("keeps the label pointing at the textarea, by the id Field gives it", async () => {
+    const { host, textarea } = await render(<TextArea label="Notes" />);
+    expect(textarea.id).not.toBe("");
+    expect(host.querySelector("label")!.htmlFor).toBe(textarea.id);
   });
 
   it("passes aria-required through without making the textarea natively required", async () => {
@@ -291,6 +406,23 @@ describe("TextArea autoGrow", () => {
     expect(supportsFieldSizing()).toBe(chromium);
   });
 
+  it("measures with fitHeight up to a max-height the page sets, and scrolls past it, with or without maxRows", async () => {
+    const safari = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(safari);
+    const lines = Array.from({ length: 8 }, (_, line) => `Line ${line}`).join("\n");
+    for (const maxRows of [10, undefined]) {
+      const { textarea } = await render(<TextArea label="Notes" autoGrow rows={1} maxRows={maxRows} style={{ maxHeight: "4lh" }} defaultValue={lines} />);
+      const cap = 4 * parseFloat(getComputedStyle(textarea).lineHeight);
+      expect(height(textarea)).toBeCloseTo(cap, 0);
+      expect(textarea.style.overflowY).toBe("auto");
+      expect(textarea.scrollHeight).toBeGreaterThan(textarea.clientHeight);
+    }
+    // With no cap of the page's and no maxRows, it grows to fit every line.
+    const { textarea } = await render(<TextArea label="Notes" autoGrow rows={1} defaultValue={lines} />);
+    expect(height(textarea)).toBeCloseTo(linesHeight(textarea, 8), 0);
+    expect(textarea.style.overflowY).toBe("hidden");
+  });
+
   it("measures with fitHeight when the user agent is Safari, clearing what it set when the browser sizes it, and back again", async () => {
     const safari = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
     const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(safari);
@@ -342,13 +474,18 @@ describe("TextArea autoGrow", () => {
 
     it("refits when the width changes, with the rows it has now", async () => {
       vi.spyOn(navigator, "userAgent", "get").mockReturnValue(safari);
-      const long = "word ".repeat(40);
+      const long = "word ".repeat(80);
       const { host, textarea, rerender } = await render(<TextArea label="Notes" autoGrow rows={1} maxRows={20} defaultValue={long} />);
       await rerender(<TextArea label="Notes" autoGrow rows={4} maxRows={20} defaultValue={long} />);
-      host.style.width = "900px";
-      await expect.poll(() => height(textarea)).toBeLessThan(linesHeight(textarea, 10));
       host.style.width = "360px";
-      await expect.poll(() => height(textarea)).toBeGreaterThan(linesHeight(textarea, 3));
+      await frames(4);
+      const narrow = height(textarea);
+      expect(narrow).toBeGreaterThan(linesHeight(textarea, 6));
+      // Each width change moves the height: wider, the text takes fewer lines; narrow again, the same as before.
+      host.style.width = "900px";
+      await expect.poll(() => height(textarea)).toBeLessThan(narrow - linesHeight(textarea, 1) / 2);
+      host.style.width = "360px";
+      await expect.poll(() => height(textarea)).toBeCloseTo(narrow, 0);
     });
 
     it("does not watch the width when the browser does the sizing, or when the field does not grow", async () => {
@@ -532,7 +669,8 @@ describe("TextArea variant and size", () => {
     expect(box.paddingTop).toBe("0px");
     expect(box.backgroundColor).toBe("rgba(0, 0, 0, 0)");
     expect(textarea.getBoundingClientRect().height).toBe(parseFloat(box.lineHeight));
-    textarea.focus();
+    await pressTab();
+    expect(document.activeElement).toBe(textarea);
     await expect.poll(() => getComputedStyle(textarea).outlineStyle).toBe("solid");
     expect(warn).not.toHaveBeenCalled();
   });

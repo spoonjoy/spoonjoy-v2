@@ -20,7 +20,7 @@ function format(component: string, problem: string, fix: string): string {
  *
  * @example
  * if (process.env.NODE_ENV !== "production") {
- *   devWarn("Button", '"bg-red-500" sets appearance', 'tone="destructive"', ref);
+ *   devWarn("Button", '"bg-destructive" sets appearance', 'tone="destructive"', ref);
  * }
  */
 export function devWarn(component: string, problem: string, fix: string, key?: object): void {
@@ -99,7 +99,7 @@ export function checkTheme(): void {
       devWarn(
         "theme",
         "ouro-base is not in this page's CSS (--ouro-layer is unset), so overlays have no backdrop, layer or motion and fields have no border",
-        "npx shadcn@latest add ourostack/ouro-ui/ouro-base#v1.3.535",
+        "npx shadcn@latest add ourostack/ouro-ui/ouro-base#v1.3.1018",
       );
     };
     if (document.readyState === "complete") check();

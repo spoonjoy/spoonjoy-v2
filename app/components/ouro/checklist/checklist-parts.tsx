@@ -29,6 +29,8 @@ import {
   valueClass,
 } from "~/components/ouro/checklist/checklist-styles";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
+// Parts can be installed and rendered without the Checklist component.
+import "~/lib/ouro/last-input";
 import { cn } from "~/lib/ouro/cn";
 import { controlRef } from "~/lib/ouro/control-ref";
 import { devThrow } from "~/lib/ouro/dev";

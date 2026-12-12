@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type JSX, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { useUntilFound } from "~/lib/ouro/use-until-found";
 
 /** @internal */
@@ -13,6 +13,15 @@ export interface CssPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, "chi
   children: ReactNode;
   /** Padding and the like for the content's own box, inside the part that clips. */
   contentClassName?: string | undefined;
+  /**
+   * What comes just before the panel (its trigger), drawn with whether the panel is shown: open, or still closing.
+   * A trigger's `aria-controls` names the panel while it is shown, through its closing transition too. Give the element
+   * a `key` other than 1: it is drawn beside the panel, keyed 1, in an array.
+   *
+   * @claim "Give the element a `key` other than 1" registry/ouro/lib/ouro/css-panel.tsx verify:fileLine(registry/ouro/lib/ouro/css-panel.tsx, /key=\{1\}/)
+   * @claim "A trigger's `aria-controls` names the panel" registry/ouro/components/ouro/conversation-list/conversation-list.test.tsx verify:testExists(registry/ouro/components/ouro/conversation-list/conversation-list.test.tsx::ConversationList sections > names a closing section's list from its header until the list leaves the page, and again from the frame it returns)
+   */
+  before?: ((shown: boolean) => ReactNode) | undefined;
 }
 
 /**
@@ -23,7 +32,7 @@ export interface CssPanelProps extends Omit<HTMLAttributes<HTMLDivElement>, "chi
  *
  * @internal
  */
-export function CssPanel({ open, onFound, children, contentClassName, ...rest }: CssPanelProps): JSX.Element {
+export function CssPanel({ open, onFound, children, contentClassName, before, ...rest }: CssPanelProps): ReactNode {
   const untilFound = useUntilFound();
   const panelRef = useRef<HTMLDivElement>(null);
   const foundRef = useRef(onFound);
@@ -82,12 +91,14 @@ export function CssPanel({ open, onFound, children, contentClassName, ...rest }:
     // Stryker disable next-line OptionalChaining: the ref is set before layout effects run.
     if (!shown && untilFound) panelRef.current?.setAttribute("hidden", "until-found");
   }, [shown, untilFound]);
-  return (
+  // An array rather than a fragment: it adds fewer bytes to the first script of every page with a panel.
+  return [
+    before?.(shown),
     <div
+      key={1}
       {...rest}
       ref={panelRef}
-      // Stryker disable next-line BooleanLiteral: hidden="false" would still hide in the same way for the browser engines under test.
-      hidden={shown ? undefined : true}
+      hidden={!shown}
       // Stryker disable next-line StringLiteral: any value of a presence attribute styles the same.
       data-open={open ? "" : undefined}
       // Stryker disable next-line StringLiteral: any value of a presence attribute styles the same.
@@ -101,6 +112,6 @@ export function CssPanel({ open, onFound, children, contentClassName, ...rest }:
       <div className="min-h-0 overflow-hidden">
         <div className={contentClassName}>{children}</div>
       </div>
-    </div>
-  );
+    </div>,
+  ];
 }

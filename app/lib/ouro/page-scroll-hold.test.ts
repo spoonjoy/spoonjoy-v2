@@ -48,6 +48,22 @@ afterEach(async () => {
 });
 
 describe("holdPageScroll", () => {
+  it("hears a wheel or a touch on the page with nothing held, and does nothing with it", () => {
+    const errors: unknown[] = [];
+    const caught = (event: ErrorEvent) => {
+      errors.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", caught);
+    try {
+      document.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
+      document.dispatchEvent(new Event("touchmove", { bubbles: true }));
+    } finally {
+      window.removeEventListener("error", caught);
+    }
+    expect(errors).toEqual([]);
+  });
+
   it("undoes a page scroll while a popup is open, before the next frame paints it", async () => {
     portal();
     expect(await scrollTo(0, 4200)).toEqual([40, 2000]);
@@ -175,15 +191,15 @@ describe("holdPageScroll", () => {
     const removeFromWindow = vi.spyOn(window, "removeEventListener");
     const first = portal();
     const second = portal();
-    // One set of listeners, however many popups hold the page.
-    expect(add).toHaveBeenCalledTimes(5);
+    // One set of listeners, however many popups hold the page; the wheel's and the touch's are on the page from load.
+    expect(add).toHaveBeenCalledTimes(3);
+    expect(add.mock.calls.map(([type]) => type)).not.toContain("wheel");
+    expect(add.mock.calls.map(([type]) => type)).not.toContain("touchmove");
     second.release();
     expect(remove).not.toHaveBeenCalled();
     expect(removeFromWindow).not.toHaveBeenCalled();
     first.release();
     expect(remove.mock.calls.map(([type, , options]) => [type, options])).toEqual([
-      ["wheel", { capture: true, passive: true }],
-      ["touchmove", { capture: true, passive: true }],
       ["pointerdown", { capture: true, passive: true }],
       ["click", { capture: true, passive: true }],
       ["scroll", undefined],
@@ -296,7 +312,7 @@ describe("holdPageAtPress", () => {
     pointerDown();
     const { popup, release } = portal();
     // One set of listeners for the press and the popup.
-    expect(add).toHaveBeenCalledTimes(5);
+    expect(add).toHaveBeenCalledTimes(3);
     expect(await scrollTo(40, 3000)).toEqual([40, 2000]);
     // The popup alone holds the page now: once it is closing, nothing does, though the press was just now.
     popup.removeAttribute("data-open");

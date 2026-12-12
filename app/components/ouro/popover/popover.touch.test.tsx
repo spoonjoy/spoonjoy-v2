@@ -5,6 +5,7 @@ import { commands } from "vitest/browser";
 import { act } from "~/lib/ouro/testing/act";
 import { Button } from "~/components/ouro/button/button";
 import { Popover } from "~/components/ouro/popover/popover";
+import { loadSheet } from "~/components/ouro/sheet/sheet-loader";
 import { rotate } from "~/lib/ouro/testing/rotate";
 
 // Runs in the `touch` project: Chromium as a 390x844 phone with a coarse pointer.
@@ -42,7 +43,34 @@ async function opened() {
 }
 
 describe("Popover on a phone", () => {
+  // Module state lasts for the file: the first call to `loadSheet` decides how the sheet's code arrives, so this test runs first.
+  it("shows the trigger busy while a tap waits for the sheet's code, then opens as a sheet when it arrives", async () => {
+    let arrive!: () => void;
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    const loading = loadSheet(async () => {
+      await held;
+      return import("~/components/ouro/sheet/sheet-lazy");
+    });
+    await mount(
+      <Popover title="Filters" presentation="auto" trigger={<Button>Filters</Button>}>
+        <div>List</div>
+      </Popover>,
+    );
+    await commands.tap(TRIGGER);
+    await expect.poll(() => document.querySelector(TRIGGER)!.getAttribute("aria-busy")).toBe("true");
+    expect(popup()).toBeNull();
+    // A resting button draws no wash layer, so a drawn one is the pressed look.
+    await expect.poll(() => getComputedStyle(document.querySelector(TRIGGER)!).backgroundImage).not.toBe("none");
+    arrive();
+    await act(() => loading);
+    const element = await opened();
+    expect(element.getAttribute("data-ouro-presentation")).toBe("sheet");
+    expect(document.querySelector(TRIGGER)!.hasAttribute("aria-busy")).toBe(false);
+  });
+
   it("opens as a bottom sheet from a tap with presentation auto, and the sheet scrolls without closing", async () => {
+    // Alone, this is the first call: the sheet's code must be here before the tap, or the popup opens in its popover form.
+    await loadSheet();
     await mount(
       <Popover title="Filters" presentation="auto" trigger={<Button>Filters</Button>}>
         <div style={{ height: 2000 }}>Long list</div>

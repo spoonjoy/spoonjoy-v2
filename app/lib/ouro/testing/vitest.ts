@@ -52,6 +52,8 @@ export interface OuroTestOptions {
  * Each project extends your root config, so your Vite plugins and aliases apply. Needs
  * Playwright's browsers: `npx playwright install chromium webkit`. Needs Vitest 4.1.11 or
  * later; on Vitest 4, pass `page` (https://ui.ouroboros.bot/docs/testing.md).
+ * WebKit paints with Skia on the CPU (`WEBKIT_SKIA_ENABLE_CPU_RENDERING=1`), so on a Linux CI machine a popup's
+ * first shadow does not wait for a GPU shader to compile before its transition draws.
  *
  * @example
  * // vitest.config.ts
@@ -66,6 +68,8 @@ export interface OuroTestOptions {
  * @claim "In `ouro-touch`, a test that leaves" registry/ouro/lib/ouro/testing/vitest.ts verify:fileLine(registry/ouro/lib/ouro/testing/vitest.ts, /viewport:\s\{\swidth:\s390,\sheight:\s844\s\}/)
  * @claim "Vitest browser projects that run Ouro" registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts::the next test starts as a touch phone again)
  * @claim "In `ouro-touch`, a test that leaves" registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts::the next test starts as a touch phone again)
+ * @claim "WebKit paints with Skia on the" scripts/testing-kit.test.mjs verify:testExists(scripts/testing-kit.test.mjs::ouroTestProjects paints WebKit with Skia on the CPU, keeping the rest of the environment, and leaves Chromium's launch alone)
+ * @claim "WebKit paints with Skia on the" https://wpewebkit.org/reference/stable/wpe-webkit-2.0/environment-variables.html verify:urlOk(https://wpewebkit.org/reference/stable/wpe-webkit-2.0/environment-variables.html)
  * @claim "Needs Vitest 4.1.11 or later; on" registry/ouro/lib/ouro/testing/rotate.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/rotate.touch.test.ts::the next test starts at zoom 1 in portrait)
  * @claim "Each project extends your root config" registry/ouro/lib/ouro/testing/vitest.ts verify:fileLine(registry/ouro/lib/ouro/testing/vitest.ts, /extends:\strue\sas\sconst,/)
  * @claim "Each project extends your root config" https://vitest.dev/guide/projects verify:urlOk(https://vitest.dev/guide/projects)
@@ -83,6 +87,11 @@ export function ouroTestProjects({
   // Tests wait on conditions (`expect.poll`), never on fixed timers. A loaded CI runner
   // can take seconds to finish a 750ms spring, so a poll gives up only after 10s.
   const expectOptions = { poll: { timeout: 10_000 } };
+  // WebKit on Linux paints with the GPU, which on a CI machine is Mesa's software GL: the first shadow of each size
+  // it draws waits seconds for a shader to compile, with no frame drawn meanwhile, so a test's first open popup can
+  // take seconds to finish its transition. Painting with Skia on the CPU compiles no shader. Other systems ignore it.
+  const launchOptions = (browser: "chromium" | "webkit") =>
+    browser === "webkit" ? { launchOptions: { env: { ...process.env, WEBKIT_SKIA_ENABLE_CPU_RENDERING: "1" } } } : {};
   return [
     ...browsers.map((browser) => ({
       extends: true as const,
@@ -95,7 +104,9 @@ export function ouroTestProjects({
         browser: {
           enabled: true,
           headless: true,
-          provider: page ? playwright({ contextOptions: { viewport: page } }) : playwright(),
+          // Vitest shoots a failed test before its afterEach hooks unmount the story; a shot taken after them is blank.
+          screenshotFailures: true,
+          provider: playwright({ ...(page ? { contextOptions: { viewport: page } } : {}), ...launchOptions(browser) }),
           instances: [{ browser }],
           commands,
         },
@@ -111,6 +122,8 @@ export function ouroTestProjects({
         browser: {
           enabled: true,
           headless: true,
+          // Vitest shoots a failed test before its afterEach hooks unmount the story; a shot taken after them is blank.
+          screenshotFailures: true,
           provider: playwright({
             contextOptions: { hasTouch: true, isMobile: true, viewport: page ?? { width: 390, height: 844 } },
             // A frame of another site in a process of its own, as in desktop Chrome: the headless

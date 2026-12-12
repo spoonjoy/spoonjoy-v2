@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, HTMLAttributes, JSX, Ref, RefCallback } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
-import { correctAnimationClock, joinWave } from "~/components/ouro/skeleton/skeleton-styles";
+import { correctAnimationClock, joinWave, scheduleAnimationCorrection } from "~/components/ouro/skeleton/skeleton-styles";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 
@@ -72,7 +72,7 @@ export interface SkeletonCircleShape {
   /** The outline of what is loading: `rect` (a block), `text` (lines), `circle` (an avatar), `row` (a list row) or `card`. */
   shape: "circle";
   /**
-   * Avatar's size, so it is the avatar's exact box. A layout class (`size-12`) sizes it instead.
+   * Avatar's size, so it is the avatar's exact box. A layout class (`size-*`) sizes it instead.
    * @default "md"
    */
   size?: SkeletonAvatarSize | (string & { 'Use Avatar\'s sizes: "xs", "sm", "md", "lg", "xl", "2xl" or "3xl"': never }) | undefined;
@@ -208,11 +208,9 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
       if (breathing === 0) emptiedAt = performance.now();
     };
   }, [shimmer]);
-  // The delay above is a clock read at commit time, written into a custom property before the first frame draws.
-  // A CSS animation's own clock (its startTime) is pegged only once that frame actually draws, which, past a hold
-  // of the main thread between the two, can land much later than the read the delay came from — so the animation
-  // starts that much out of step with the rest of the wave. Once a frame finally draws, read the join fresh and
-  // set each animation's own clock to it directly, so the join no longer depends on when that frame lands.
+  // A CSS animation normally pegs its startTime when it first draws. A hold after commit can leave that
+  // clock behind the shared wave. Correct its anchor before a visible breath; while the wave is still,
+  // doing this after paint avoids forcing styles and layout in the first frame.
   useLayoutEffect(() => {
     // Stryker disable next-line ConditionalExpression,LogicalOperator: whichever side is true, this placeholder
     // has no CSS animation at all yet (still, or not yet past its first frame), so the loop below finds none and
@@ -221,12 +219,10 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
     const start = startRef.current;
     const staleDelayMs = Number.parseFloat(claim.delay);
     let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      // Stryker disable next-line ConditionalExpression: cancelAnimationFrame below always runs before a
-      // cancelled frame could fire, so this callback never actually observes cancelled true.
-      /* istanbul ignore next @preserve -- cancelAnimationFrame below always runs before a cancelled frame could
-         fire, so this callback never actually observes cancelled true; the guard only protects a browser race
-         no test can force. */
+    const correct = () => {
+      // Stryker disable next-line ConditionalExpression: cleanup cancels every scheduled callback before it runs.
+      /* istanbul ignore next @preserve -- cleanup cancels every scheduled callback before it runs; the guard
+         only protects a browser race no test can force. */
       if (cancelled) return;
       for (const node of nodesRef.current.values()) {
         // jsdom, where apps often run their component tests, has no getAnimations: there is no wave to correct.
@@ -237,11 +233,8 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
              which carry no animation but the breathe one this component applies itself, so the non-matching
              branch never runs. */
           if (!(animation instanceof CSSAnimation) || animation.animationName !== breatheAnimationName) continue;
-          // A freshly created animation can still be pending here (its play has not yet committed): a
-          // currentTime write made while pending can be silently discarded once that pending play resolves,
-          // undoing the correction. Waiting for ready makes this write the last one and so the one that
-          // sticks; joinWave reruns here, at ready's later moment, rather than reusing the frame's own read,
-          // because the delay this correction is chasing keeps moving while the wait lasts.
+          correctAnimationClock(animation, performance.now(), start, staleDelayMs);
+          // A dormant timeline can leave the play pending. Retry with a fresh clock once it becomes ready.
           void animation.ready
             .then(() => {
               // Stryker disable next-line ConditionalExpression: a test can unmount before this resolves,
@@ -258,11 +251,12 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
             .catch(() => undefined);
         }
       }
-    });
+    };
+    const cancelDiscovery = scheduleAnimationCorrection(start, correct);
     return () => {
       // Stryker disable next-line BooleanLiteral: only read by the cancelled check above, itself disabled as unreachable.
       cancelled = true;
-      cancelAnimationFrame(frame);
+      cancelDiscovery();
     };
   }, [shimmer, claim.delay]);
   return {

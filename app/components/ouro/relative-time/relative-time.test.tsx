@@ -3,7 +3,8 @@ import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RelativeTime, type RelativeTimeProps } from "~/components/ouro/relative-time/relative-time";
-import { calendarRelative } from "~/components/ouro/relative-time/relative-time-styles";
+import { calendarRelative, relative } from "~/components/ouro/relative-time/relative-time-styles";
+import { dateFormatter, relativeFormatter } from "~/lib/ouro/intl-cache";
 import { act } from "~/lib/ouro/testing/act";
 
 const roots: Root[] = [];
@@ -22,11 +23,20 @@ async function render(node: ReactNode) {
   return { host, root, time: host.querySelector<HTMLTimeElement>('[data-ouro="relative-time"]')! };
 }
 
+// The formatters kept for the default locale were built under the one before it, so fill the cache past its bound.
+function flushFormatters() {
+  for (let at = 0; at < 70; at++) {
+    dateFormatter(`en-x-${at}`);
+    relativeFormatter(`en-x-${at}`);
+  }
+}
+
 /**
  * Makes `locale` the language Intl falls back to when none is passed, as a server's (Node's
  * en-US) or a reader's browser's own differs from this test browser's. Returns the undo.
  */
 function defaultLocale(locale: string): () => void {
+  flushFormatters();
   const { DateTimeFormat, RelativeTimeFormat } = Intl;
   Object.assign(Intl, {
     DateTimeFormat: class extends DateTimeFormat {
@@ -40,7 +50,10 @@ function defaultLocale(locale: string): () => void {
       }
     },
   });
-  return () => void Object.assign(Intl, { DateTimeFormat, RelativeTimeFormat });
+  return () => {
+    Object.assign(Intl, { DateTimeFormat, RelativeTimeFormat });
+    flushFormatters();
+  };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -203,6 +216,28 @@ describe("RelativeTime", () => {
     expect(element).toBe(time);
     expect(time.id).toBe("posted");
     expect(getComputedStyle(time).marginInlineStart).toBe("8px");
+  });
+});
+
+describe("relative formatters", () => {
+  it("are built once for a locale and options, however many times are written", () => {
+    const dates = vi.spyOn(Intl, "DateTimeFormat");
+    const relatives = vi.spyOn(Intl, "RelativeTimeFormat");
+    try {
+      relative(new Date(0), 60_000, "en-x-rt", "auto");
+      calendarRelative("2026-06-01", Date.UTC(2026, 5, 1), "en-x-rt", "auto", "UTC");
+      const built = [dates.mock.calls.length, relatives.mock.calls.length];
+      expect(built[0]).toBeGreaterThan(0);
+      expect(built[1]).toBeGreaterThan(0);
+      for (let at = 0; at < 3; at++) {
+        relative(new Date(at), 60_000, "en-x-rt", "auto");
+        calendarRelative("2026-06-02", Date.UTC(2026, 5, 1), "en-x-rt", "auto", "UTC");
+      }
+      expect([dates.mock.calls.length, relatives.mock.calls.length]).toEqual(built);
+    } finally {
+      dates.mockRestore();
+      relatives.mockRestore();
+    }
   });
 });
 

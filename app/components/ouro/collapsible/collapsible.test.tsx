@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 import { Collapsible, type CollapsibleProps } from "~/components/ouro/collapsible/collapsible";
 import { watchLayoutReads } from "~/lib/ouro/testing/layout-reads";
@@ -81,12 +81,12 @@ describe("Collapsible", () => {
     expect(watch.names()).toEqual([]);
   });
 
-  it("keeps the trigger's edge under forced colours, which drop its fill", async () => {
+  it("draws the trigger as an underlined title under forced colours, with no box", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     try {
       const { trigger } = await render(<Collapsible title="Nutrition facts">{facts}</Collapsible>);
-      expect(parseFloat(getComputedStyle(trigger).borderTopWidth)).toBeGreaterThan(0);
-      expect(getComputedStyle(trigger).borderTopStyle).toBe("solid");
+      expect(parseFloat(getComputedStyle(trigger).borderTopWidth)).toBe(0);
+      expect(getComputedStyle(trigger).textDecorationLine).toContain("underline");
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }
@@ -235,6 +235,34 @@ describe("Collapsible", () => {
     }
   });
 
+  it("names a closing panel from its trigger until the panel leaves the page, and again from the frame it returns", async () => {
+    const { host } = await render(<Collapsible title="Nutrition facts" defaultOpen>{facts}</Collapsible>);
+    const trigger = host.querySelector<HTMLElement>("button[aria-expanded]")!;
+    const panel = host.querySelector<HTMLElement>("[data-ouro-collapsible-panel]")!;
+    const disagreements: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (panel.hasAttribute("hidden") === trigger.hasAttribute("aria-controls")) disagreements.push(`hidden=${panel.getAttribute("hidden")} aria-controls=${trigger.getAttribute("aria-controls")}`);
+    });
+    observer.observe(host, { attributes: true, subtree: true, attributeFilter: ["aria-controls", "hidden"] });
+    onTestFinished(() => observer.disconnect());
+    panel.style.transitionDuration = "60s";
+    await userEvent.click(trigger);
+    await expect.poll(() => panel.getAnimations().length).toBeGreaterThan(0);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.hasAttribute("hidden")).toBe(false);
+    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(panel);
+    for (const animation of panel.getAnimations()) animation.finish();
+    await expect.poll(() => panel.hasAttribute("hidden")).toBe(true);
+    expect(trigger.hasAttribute("aria-controls")).toBe(false);
+    panel.style.transitionDuration = "";
+    await userEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.hasAttribute("hidden")).toBe(false);
+    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(panel);
+    await expect.poll(() => panel.getAnimations().length).toBe(0);
+    expect(disagreements).toEqual([]);
+  });
+
   it("marks its state on the trigger and panel, hides again once closed, and ignores a page search after unmount", async () => {
     const first = vi.fn();
     const second = vi.fn();
@@ -372,19 +400,18 @@ describe("Collapsible's title width", () => {
 });
 
 describe("Collapsible in a bordered container, under forced colours", () => {
-  it("drops the container's own edge, since each trigger inside already draws its own (#3187)", async () => {
+  it("leaves the container's own edge alone, since no trigger draws a box to double it (#3764)", async () => {
     try {
       const view = await render(
-        <div style={{ border: "1px solid black" }} className="forced-colors:border-0!" data-test-surface="">
+        <div style={{ border: "1px solid black" }} data-test-surface="">
           <Collapsible title="Equipment">A heavy pot with a lid, and tongs.</Collapsible>
         </div>,
       );
       const surface = view.host.querySelector<HTMLElement>("[data-test-surface]")!;
       await commands.emulateMedia({ forcedColors: "active" });
       expect(matchMedia("(forced-colors: active)").matches).toBe(true);
-      // The container's own edge is gone, so only the trigger's edge remains: it is not doubled.
-      expect(parseFloat(getComputedStyle(surface).borderTopWidth)).toBe(0);
-      expect(parseFloat(getComputedStyle(view.trigger).borderTopWidth)).toBeGreaterThan(0);
+      expect(parseFloat(getComputedStyle(surface).borderTopWidth)).toBe(1);
+      expect(parseFloat(getComputedStyle(view.trigger).borderTopWidth)).toBe(0);
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }
