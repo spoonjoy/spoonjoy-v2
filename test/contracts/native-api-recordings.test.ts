@@ -264,11 +264,10 @@ async function recordNativeSession() {
         stepTitle: "Boil",
         description: "Cook the spaghetti in salted water.",
         duration: 10,
-        // A step's ingredients come back in the order the chef added them; test/routes/api-v1-recipes.test.ts
-        // checks that order.
+        // Not in name order, so the recordings show the API keeping the chef's order.
         ingredients: [
-          { quantity: 1, unit: "tsp", name: "salt" },
           { quantity: 200, unit: "g", name: "spaghetti" },
+          { quantity: 1, unit: "tsp", name: "salt" },
         ],
       },
     ],
