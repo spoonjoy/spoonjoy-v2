@@ -2,6 +2,7 @@
 // Its public surface: code outside this context imports only from "~/domains/kitchen" (docs/domains.md).
 export * from "./model/recipe-visibility";
 export * from "./model/recipe-view";
+export * from "./model/kitchen-counter";
 export * from "./adapters/readable-recipes";
 export * from "./model/organizer";
 export * from "./model/organizer-filter";
