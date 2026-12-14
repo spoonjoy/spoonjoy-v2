@@ -339,9 +339,9 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expect(riceTimer.getByRole("button", { name: /^Cancel/ })).toBeVisible();
       await testInfo.attach("recipe-page-timer", { body: await page.screenshot(), contentType: "image/png" });
 
-      // The page stops it.
+      // The page stops it: its row goes. (The tray keeps focus once its last timer stops, so it stays until focus moves.)
       await riceTimer.getByRole("button", { name: /^Cancel/ }).click();
-      await expect(tray).toBeHidden();
+      await expect(tray.getByRole("listitem")).toHaveCount(0);
 
       // Unchecking and rechecking starts nothing: checks start a step's timer once a cook. The account's save comes
       // 300 ms after the recheck, past the 250 ms pause, so a start would show by then.
@@ -350,6 +350,7 @@ test.describe("Cooking Lemon Herb Rice", () => {
       const rechecked = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.checkedIngredientIds.includes(CHICKEN_STOCK_ID));
       await stock.click();
       await rechecked;
+      await expect(tray.getByRole("listitem")).toHaveCount(0);
       await expect(tray).toBeHidden();
       await verifyAfterReload(async () => {
         await expect(stock).toHaveAttribute("aria-checked", "true");
