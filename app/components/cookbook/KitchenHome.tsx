@@ -31,13 +31,20 @@ export function KitchenHome({
   kitchenUser,
   isOwner,
   recipes,
+  counterRecipeId,
   cookbooks,
   households = null,
   cookingNow,
 }: {
   kitchenUser: { id: string; username: string; photoUrl: string | null };
   isOwner: boolean;
+  /** The kitchen's recipes, newest update first. */
   recipes: KitchenRecipe[];
+  /**
+   * The recipe On the counter, as the route loader picks it (`kitchenCounterRecipeId`): the owner's cook in progress
+   * touched last, else their newest recipe. Null or absent for none.
+   */
+  counterRecipeId?: string | null;
   cookbooks: KitchenCookbook[];
   /**
    * The owner's households for Cook together, read by the route loader: an empty list
@@ -50,8 +57,10 @@ export function KitchenHome({
   const heading = isOwner ? "My Kitchen" : `${chefDisplayName(kitchenUser.username)}'s Kitchen`;
   const recipeCount = `${recipes.length} ${recipes.length === 1 ? "recipe" : "recipes"}`;
   const cookbookCount = `${cookbooks.length} ${cookbooks.length === 1 ? "cookbook" : "cookbooks"}`;
-  // The kitchen lists recipes newest update first, so the first is the one on the counter.
-  const counter = isOwner ? recipes[0] : undefined;
+  // Only the kitchen's owner gets a counter card, so a visitor learns nothing of what the owner is cooking.
+  const counter = isOwner ? recipes.find((recipe) => recipe.id === counterRecipeId) : undefined;
+  // The index lists the kitchen's other recipes, so the page never names the counter's recipe twice.
+  const indexed = recipes.filter((recipe) => recipe !== counter);
   const handleShareRecipe = async (recipe: KitchenRecipe) => {
     await share({
       title: recipe.title,
@@ -124,14 +133,17 @@ export function KitchenHome({
               </div>
             ) : null}
 
-            <div className="mt-10" data-fold-page="right">
-              <RecipeIndex
-                recipes={recipes}
-                isOwner={isOwner}
-                meta={`${recipeCount} · ${cookbookCount}`}
-                onShare={handleShareRecipe}
-              />
-            </div>
+            {/* A kitchen whose only recipe is on the counter has no index, as in the Apple app. */}
+            {indexed.length > 0 || !counter ? (
+              <div className="mt-10" data-fold-page="right">
+                <RecipeIndex
+                  recipes={indexed}
+                  isOwner={isOwner}
+                  meta={`${recipeCount} · ${cookbookCount}`}
+                  onShare={handleShareRecipe}
+                />
+              </div>
+            ) : null}
 
             <div data-fold-page="left">
               <CookbookShelf cookbooks={cookbooks} isOwner={isOwner} onShare={handleShareCookbook} />
@@ -248,7 +260,7 @@ function RecipeIndex({
 }) {
   const title = isOwner ? "Your recipes" : "Recipes";
   return (
-    // The kitchen's table of contents: every recipe, newest update first, as an ordered list. A
+    // The kitchen's table of contents: every recipe but the one on the counter, newest update first, as an ordered list. A
     // <section aria-labelledby>, not <aside>: root.tsx already wraps every route in a <main>
     // landmark, so a complementary landmark here would nest inside it.
     <section aria-label={title}>
