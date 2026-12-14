@@ -1,0 +1,1964 @@
+{
+  "$comment": "Spoonjoy's ingredient aisles, from spoonjoy-v2 app/lib/ingredient-affordances.ts. Lower-case the name, drop notes in parentheses and anything after the first comma, and split it into words of letters, digits, apostrophes and hyphens. A name with the word frozen, or ice cream, is Frozen. Otherwise each keyword matches whole words, its last word also as a plural (s, es, or y to ies); a match that ends on the name's last word beats one that doesn't, then the longer keyword (in characters) wins, then the earlier rule. No match is Other with the package icon. Every case is what the web answers.",
+  "categories": {
+    "produce": "Produce",
+    "protein": "Protein",
+    "dairy": "Dairy",
+    "pantry": "Pantry",
+    "bakery": "Bakery",
+    "frozen": "Frozen",
+    "spices": "Spices",
+    "other": "Other"
+  },
+  "icons": {
+    "leaf": "Leafy greens",
+    "carrot": "Vegetable",
+    "citrus": "Citrus",
+    "apple": "Fruit",
+    "drumstick": "Chicken",
+    "beef": "Red meat",
+    "fish": "Seafood",
+    "egg": "Egg",
+    "milk": "Dairy",
+    "wheat": "Grain",
+    "droplets": "Liquid",
+    "package": "Packaged",
+    "pot": "Spice",
+    "sandwich": "Bread"
+  },
+  "frozen": {
+    "keywords": [
+      "frozen",
+      "ice cream"
+    ],
+    "categoryKey": "frozen",
+    "iconKey": "package"
+  },
+  "rules": [
+    {
+      "keywords": [
+        "tomato paste",
+        "tomato sauce",
+        "tomato puree",
+        "crushed tomato",
+        "diced tomato",
+        "sun dried tomato",
+        "sun-dried tomato",
+        "peanut butter",
+        "almond butter",
+        "coconut milk",
+        "coconut cream",
+        "curry paste",
+        "miso",
+        "miso paste",
+        "can",
+        "canned",
+        "jar",
+        "breadcrumb",
+        "panko"
+      ],
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "keywords": [
+        "walnut",
+        "pecan",
+        "almond",
+        "cashew",
+        "pistachio",
+        "peanut",
+        "hazelnut",
+        "pine nut",
+        "sesame",
+        "seed",
+        "chia",
+        "flaxseed",
+        "raisin",
+        "chocolate",
+        "chocolate chip",
+        "cocoa",
+        "cocoa powder"
+      ],
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "keywords": [
+        "flour",
+        "rice",
+        "oat",
+        "oats",
+        "pasta",
+        "spaghetti",
+        "penne",
+        "noodle",
+        "egg noodle",
+        "quinoa",
+        "couscous",
+        "barley",
+        "sugar",
+        "brown sugar",
+        "powdered sugar",
+        "cornstarch",
+        "corn starch",
+        "baking soda",
+        "baking powder",
+        "yeast",
+        "cornmeal",
+        "polenta",
+        "honey",
+        "maple syrup",
+        "molasses",
+        "syrup"
+      ],
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "keywords": [
+        "oil",
+        "olive oil",
+        "vinegar",
+        "broth",
+        "stock",
+        "bouillon",
+        "water",
+        "soy sauce",
+        "tamari",
+        "sauce",
+        "fish sauce",
+        "hot sauce",
+        "worcestershire",
+        "ketchup",
+        "mustard",
+        "mayonnaise",
+        "mayo",
+        "wine",
+        "mirin",
+        "vanilla",
+        "vanilla extract",
+        "extract"
+      ],
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "keywords": [
+        "beans",
+        "black beans",
+        "kidney beans",
+        "lentil",
+        "chickpea"
+      ],
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "keywords": [
+        "basil",
+        "cilantro",
+        "parsley",
+        "dill",
+        "chive",
+        "sage",
+        "mint",
+        "rosemary sprig",
+        "lettuce",
+        "spinach",
+        "kale",
+        "arugula",
+        "herb",
+        "fresh herb",
+        "scallion",
+        "green onion",
+        "fresh thyme",
+        "fresh rosemary",
+        "fresh oregano",
+        "fresh sage",
+        "spring onion",
+        "leek",
+        "chard",
+        "bok choy"
+      ],
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "keywords": [
+        "lime",
+        "lemon",
+        "orange",
+        "grapefruit",
+        "citrus",
+        "lemon juice",
+        "lime juice",
+        "lemon zest",
+        "lime zest"
+      ],
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "keywords": [
+        "carrot",
+        "onion",
+        "red onion",
+        "shallot",
+        "garlic",
+        "garlic clove",
+        "tomato",
+        "cherry tomato",
+        "potato",
+        "sweet potato",
+        "broccoli",
+        "cauliflower",
+        "zucchini",
+        "cucumber",
+        "celery",
+        "fennel",
+        "eggplant",
+        "cabbage",
+        "radicchio",
+        "bell pepper",
+        "red pepper",
+        "green pepper",
+        "jalapeno",
+        "jalapeño",
+        "chili",
+        "chile",
+        "mushroom",
+        "corn",
+        "pea",
+        "green bean",
+        "asparagus",
+        "squash",
+        "pumpkin",
+        "beet",
+        "radish",
+        "fresh ginger",
+        "ginger root",
+        "ginger"
+      ],
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "keywords": [
+        "apple",
+        "banana",
+        "berry",
+        "strawberry",
+        "blueberry",
+        "raspberry",
+        "avocado",
+        "mango",
+        "pear",
+        "peach",
+        "grape",
+        "pineapple",
+        "cherry"
+      ],
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "keywords": [
+        "chicken",
+        "chicken breast",
+        "chicken thigh",
+        "thigh",
+        "drumstick",
+        "wing",
+        "breast"
+      ],
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "keywords": [
+        "beef",
+        "steak",
+        "ground beef",
+        "pork",
+        "pork chop",
+        "bacon",
+        "ham",
+        "lamb",
+        "sausage",
+        "turkey",
+        "ground turkey",
+        "chorizo",
+        "prosciutto"
+      ],
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "keywords": [
+        "salmon",
+        "tuna",
+        "cod",
+        "fish",
+        "shrimp",
+        "prawn",
+        "scallop",
+        "anchovy",
+        "anchovies"
+      ],
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "keywords": [
+        "egg",
+        "egg white",
+        "egg yolk"
+      ],
+      "categoryKey": "protein",
+      "iconKey": "egg"
+    },
+    {
+      "keywords": [
+        "tofu",
+        "tempeh"
+      ],
+      "categoryKey": "protein",
+      "iconKey": "package"
+    },
+    {
+      "keywords": [
+        "milk",
+        "cream",
+        "heavy cream",
+        "sour cream",
+        "whipping cream",
+        "yogurt",
+        "greek yogurt",
+        "cheese",
+        "cream cheese",
+        "butter",
+        "half and half",
+        "mozzarella",
+        "ricotta",
+        "feta",
+        "parmesan",
+        "cheddar",
+        "buttermilk",
+        "creme fraiche",
+        "crème fraîche",
+        "mascarpone",
+        "ghee"
+      ],
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "keywords": [
+        "bread",
+        "bun",
+        "roll",
+        "tortilla",
+        "bagel",
+        "pita",
+        "baguette",
+        "naan",
+        "croissant"
+      ],
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "keywords": [
+        "salt",
+        "kosher salt",
+        "sea salt",
+        "garlic salt",
+        "pepper",
+        "black pepper",
+        "white pepper",
+        "peppercorn",
+        "red pepper flakes",
+        "crushed red pepper",
+        "chili flakes",
+        "chili powder",
+        "cayenne",
+        "cumin",
+        "paprika",
+        "smoked paprika",
+        "oregano",
+        "thyme",
+        "rosemary",
+        "bay leaf",
+        "spice",
+        "seasoning",
+        "powder",
+        "garlic powder",
+        "onion powder",
+        "cinnamon",
+        "ground cinnamon",
+        "ground ginger",
+        "nutmeg",
+        "clove",
+        "cardamom",
+        "turmeric",
+        "coriander",
+        "curry powder",
+        "allspice",
+        "saffron",
+        "star anise",
+        "fennel seed",
+        "cumin seed",
+        "mustard seed",
+        "za'atar",
+        "sumac",
+        "garam masala",
+        "five spice",
+        "italian seasoning",
+        "dried herb",
+        "dried oregano",
+        "dried thyme",
+        "dried basil"
+      ],
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    }
+  ],
+  "cases": [
+    {
+      "name": "tomato paste",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "tomato sauce",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "tomato puree",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "crushed tomato",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "diced tomato",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "sun dried tomato",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "sun-dried tomato",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "peanut butter",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "almond butter",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "coconut milk",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "coconut cream",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "curry paste",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "miso",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "miso paste",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "can",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "canned",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "jar",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "breadcrumb",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "panko",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "walnut",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "pecan",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "almond",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "cashew",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "pistachio",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "peanut",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "hazelnut",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "pine nut",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "sesame",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "seed",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "chia",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "flaxseed",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "raisin",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "chocolate",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "chocolate chip",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "cocoa",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "cocoa powder",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "flour",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "rice",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "oat",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "oats",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "pasta",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "spaghetti",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "penne",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "noodle",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "egg noodle",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "quinoa",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "couscous",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "barley",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "sugar",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "brown sugar",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "powdered sugar",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "cornstarch",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "corn starch",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "baking soda",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "baking powder",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "yeast",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "cornmeal",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "polenta",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "honey",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "maple syrup",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "molasses",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "syrup",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "oil",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "olive oil",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "vinegar",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "broth",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "stock",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "bouillon",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "water",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "soy sauce",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "tamari",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "sauce",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "fish sauce",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "hot sauce",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "worcestershire",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "ketchup",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "mustard",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "mayonnaise",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "mayo",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "wine",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "mirin",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "vanilla",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "vanilla extract",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "extract",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "beans",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "black beans",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "kidney beans",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "lentil",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "chickpea",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "basil",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "cilantro",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "parsley",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "dill",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "chive",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "sage",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "mint",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "rosemary sprig",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "lettuce",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "spinach",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "kale",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "arugula",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "herb",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "fresh herb",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "scallion",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "green onion",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "fresh thyme",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "fresh rosemary",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "fresh oregano",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "fresh sage",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "spring onion",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "leek",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "chard",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "bok choy",
+      "categoryKey": "produce",
+      "iconKey": "leaf"
+    },
+    {
+      "name": "lime",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "lemon",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "orange",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "grapefruit",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "citrus",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "lemon juice",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "lime juice",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "lemon zest",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "lime zest",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "carrot",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "onion",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "red onion",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "shallot",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "garlic",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "garlic clove",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "tomato",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "cherry tomato",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "potato",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "sweet potato",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "broccoli",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "cauliflower",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "zucchini",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "cucumber",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "celery",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "fennel",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "eggplant",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "cabbage",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "radicchio",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "bell pepper",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "red pepper",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "green pepper",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "jalapeno",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "jalapeño",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "chili",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "chile",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "mushroom",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "corn",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "pea",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "green bean",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "asparagus",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "squash",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "pumpkin",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "beet",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "radish",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "fresh ginger",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "ginger root",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "ginger",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "apple",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "banana",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "berry",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "strawberry",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "blueberry",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "raspberry",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "avocado",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "mango",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "pear",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "peach",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "grape",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "pineapple",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "cherry",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "chicken",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "chicken breast",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "chicken thigh",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "thigh",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "drumstick",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "wing",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "breast",
+      "categoryKey": "protein",
+      "iconKey": "drumstick"
+    },
+    {
+      "name": "beef",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "steak",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "ground beef",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "pork",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "pork chop",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "bacon",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "ham",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "lamb",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "sausage",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "turkey",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "ground turkey",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "chorizo",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "prosciutto",
+      "categoryKey": "protein",
+      "iconKey": "beef"
+    },
+    {
+      "name": "salmon",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "tuna",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "cod",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "fish",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "shrimp",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "prawn",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "scallop",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "anchovy",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "anchovies",
+      "categoryKey": "protein",
+      "iconKey": "fish"
+    },
+    {
+      "name": "egg",
+      "categoryKey": "protein",
+      "iconKey": "egg"
+    },
+    {
+      "name": "egg white",
+      "categoryKey": "protein",
+      "iconKey": "egg"
+    },
+    {
+      "name": "egg yolk",
+      "categoryKey": "protein",
+      "iconKey": "egg"
+    },
+    {
+      "name": "tofu",
+      "categoryKey": "protein",
+      "iconKey": "package"
+    },
+    {
+      "name": "tempeh",
+      "categoryKey": "protein",
+      "iconKey": "package"
+    },
+    {
+      "name": "milk",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "cream",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "heavy cream",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "sour cream",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "whipping cream",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "yogurt",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "greek yogurt",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "cheese",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "cream cheese",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "butter",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "half and half",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "mozzarella",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "ricotta",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "feta",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "parmesan",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "cheddar",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "buttermilk",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "creme fraiche",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "crème fraîche",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "mascarpone",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "ghee",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "bread",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "bun",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "roll",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "tortilla",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "bagel",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "pita",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "baguette",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "naan",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "croissant",
+      "categoryKey": "bakery",
+      "iconKey": "sandwich"
+    },
+    {
+      "name": "salt",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "kosher salt",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "sea salt",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "garlic salt",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "pepper",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "black pepper",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "white pepper",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "peppercorn",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "red pepper flakes",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "crushed red pepper",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "chili flakes",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "chili powder",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "cayenne",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "cumin",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "paprika",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "smoked paprika",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "oregano",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "thyme",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "rosemary",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "bay leaf",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "spice",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "seasoning",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "powder",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "garlic powder",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "onion powder",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "cinnamon",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "ground cinnamon",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "ground ginger",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "nutmeg",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "clove",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "cardamom",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "turmeric",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "coriander",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "curry powder",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "allspice",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "saffron",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "star anise",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "fennel seed",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "cumin seed",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "mustard seed",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "za'atar",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "sumac",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "garam masala",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "five spice",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "italian seasoning",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "dried herb",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "dried oregano",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "dried thyme",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "dried basil",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "frozen",
+      "categoryKey": "frozen",
+      "iconKey": "package"
+    },
+    {
+      "name": "ice cream",
+      "categoryKey": "frozen",
+      "iconKey": "package"
+    },
+    {
+      "name": "chicken stock",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "chicken stock, low sodium",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "Lemon (zested)",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "unsalted butter",
+      "categoryKey": "dairy",
+      "iconKey": "milk"
+    },
+    {
+      "name": "extra-virgin olive oil",
+      "categoryKey": "pantry",
+      "iconKey": "droplets"
+    },
+    {
+      "name": "jasmine rice",
+      "categoryKey": "pantry",
+      "iconKey": "wheat"
+    },
+    {
+      "name": "red bell pepper",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "black peppercorns",
+      "categoryKey": "spices",
+      "iconKey": "pot"
+    },
+    {
+      "name": "lemons",
+      "categoryKey": "produce",
+      "iconKey": "citrus"
+    },
+    {
+      "name": "tomatoes",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "berries",
+      "categoryKey": "produce",
+      "iconKey": "apple"
+    },
+    {
+      "name": "eggs",
+      "categoryKey": "protein",
+      "iconKey": "egg"
+    },
+    {
+      "name": "eggplants",
+      "categoryKey": "produce",
+      "iconKey": "carrot"
+    },
+    {
+      "name": "pecans",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "frozen peas",
+      "categoryKey": "frozen",
+      "iconKey": "package"
+    },
+    {
+      "name": "vanilla ice cream",
+      "categoryKey": "frozen",
+      "iconKey": "package"
+    },
+    {
+      "name": "  Black Beans  ",
+      "categoryKey": "pantry",
+      "iconKey": "package"
+    },
+    {
+      "name": "dragon fruit",
+      "categoryKey": "other",
+      "iconKey": "package"
+    },
+    {
+      "name": "",
+      "categoryKey": "other",
+      "iconKey": "package"
+    }
+  ]
+}
