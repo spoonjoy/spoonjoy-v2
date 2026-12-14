@@ -135,6 +135,20 @@
       ]
     },
     {
+      "name": "checks that complete a step whose timer the cook already started count it as started",
+      "checked": [],
+      "events": [
+        { "at": 0, "start": "step-rice" },
+        { "at": 100, "check": "ing-rice" },
+        { "at": 200, "check": "ing-stock" },
+        { "at": 1000, "expect": { "running": { "step-rice": 0 } } },
+        { "at": 1000, "cancel": "step-rice" },
+        { "at": 1100, "uncheck": "ing-stock" },
+        { "at": 1200, "check": "ing-stock" },
+        { "at": 2000, "expect": { "running": {} } }
+      ]
+    },
+    {
       "name": "a cook restored after a reload keeps its running timer, and remembers that checks started it",
       "checked": [],
       "events": [
