@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CookController, CookRecipe } from "~/components/cook/cook-controller";
 import { clampStepIndex, toggledId } from "~/components/cook/cook-controller";
 import { cookTimers } from "~/lib/cook-timers";
+import { useCookAutoStart } from "~/lib/cook/auto-timer";
 
 /** A cook's progress through one recipe, as a page without an account keeps it. */
 export interface CookProgress {
@@ -61,6 +62,7 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
   }, [storage, restored, recipe.id, checkedIngredientIds, checkedStepOutputIds, activeStepIndex, scaleFactor]);
 
   const timers = useMemo(() => cookTimers(`local:${recipe.id}`, recipe.steps, null), [recipe.id, recipe.steps]);
+  const autoStart = useCookAutoStart(recipe, timers, checkedIngredientIds);
 
   return {
     recipe,
@@ -70,7 +72,11 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     scaleFactor,
     cookMode: cookModeOpen && stepCount > 0,
     timers,
-    toggleIngredient: (id) => setCheckedIngredientIds((current) => toggledId(current, id)),
+    toggleIngredient: (id) => {
+      const next = toggledId(checkedIngredientIds, id);
+      setCheckedIngredientIds(next);
+      autoStart(checkedIngredientIds, next);
+    },
     toggleStepOutput: (id) => setCheckedStepOutputIds((current) => toggledId(current, id)),
     setScale: setScaleFactor,
     goToStep: (index) => setActiveStepIndex(clampStepIndex(index, stepCount)),
