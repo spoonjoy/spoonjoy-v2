@@ -49,7 +49,7 @@ export type IngredientAffordance = {
   iconLabel: string;
 };
 
-const CATEGORY_LABELS: Record<IngredientCategoryKey, string> = {
+export const CATEGORY_LABELS: Record<IngredientCategoryKey, string> = {
   produce: "Produce",
   protein: "Protein",
   dairy: "Dairy",
@@ -60,7 +60,7 @@ const CATEGORY_LABELS: Record<IngredientCategoryKey, string> = {
   other: "Other",
 };
 
-const ICON_LABELS: Record<IngredientIconKey, string> = {
+export const ICON_LABELS: Record<IngredientIconKey, string> = {
   leaf: "Leafy greens",
   carrot: "Vegetable",
   citrus: "Citrus",
@@ -79,7 +79,7 @@ const ICON_LABELS: Record<IngredientIconKey, string> = {
 
 const GENERIC_ICON_KEYS: IngredientIconKey[] = ["package"];
 
-type KeywordRule = {
+export type KeywordRule = {
   keywords: string[];
   categoryKey: IngredientCategoryKey;
   iconKey: IngredientIconKey;
@@ -87,7 +87,7 @@ type KeywordRule = {
 
 // Each keyword is matched as whole words (with an optional plural "s" or "es" on its last word),
 // never as a substring, so "can" does not match "pecan" and "egg" does not match "eggplant".
-const KEYWORD_RULES: KeywordRule[] = [
+export const KEYWORD_RULES: KeywordRule[] = [
   // Pantry staples whose names start with a fresh ingredient.
   { keywords: ["tomato paste", "tomato sauce", "tomato puree", "crushed tomato", "diced tomato", "sun dried tomato", "sun-dried tomato", "peanut butter", "almond butter", "coconut milk", "coconut cream", "curry paste", "miso", "miso paste", "can", "canned", "jar", "breadcrumb", "panko"], categoryKey: "pantry", iconKey: "package" },
   { keywords: ["walnut", "pecan", "almond", "cashew", "pistachio", "peanut", "hazelnut", "pine nut", "sesame", "seed", "chia", "flaxseed", "raisin", "chocolate", "chocolate chip", "cocoa", "cocoa powder"], categoryKey: "pantry", iconKey: "package" },
@@ -162,7 +162,7 @@ function findRule(name: string): KeywordRule | null {
   return best?.rule ?? null;
 }
 
-const FROZEN_RULE: KeywordRule = { keywords: ["frozen", "ice cream"], categoryKey: "frozen", iconKey: "package" };
+export const FROZEN_RULE: KeywordRule = { keywords: ["frozen", "ice cream"], categoryKey: "frozen", iconKey: "package" };
 
 export function inferIngredientAffordance(name: string): IngredientAffordance {
   const match = findRule(name);
