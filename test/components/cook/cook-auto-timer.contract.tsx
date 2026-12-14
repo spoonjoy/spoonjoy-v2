@@ -1,0 +1,142 @@
+import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CookController, CookRecipe } from "~/components/cook/cook-controller";
+import type { RecipeDetailLoaderData } from "~/hooks/use-route-cook-controller";
+import { restoreTimer } from "~/lib/ouro/use-timer";
+import contract from "../../fixtures/native-contracts/cook-auto-timer.json";
+
+/**
+ * The cook auto-timer contract (test/fixtures/native-contracts/cook-auto-timer.json): when checking off ingredients
+ * starts a step's timer by itself. spoonjoy-apple runs the same file against its own cook code, so a cook gets the
+ * same outcome from the same checks on the web and in the app. Every `CookController` passes it unchanged.
+ */
+type ContractEvent =
+  | { at: number; check: string }
+  | { at: number; uncheck: string }
+  | { at: number; start: string }
+  | { at: number; expect: { running: Record<string, number> } };
+
+interface ContractScenario {
+  name: string;
+  checked: string[];
+  events: ContractEvent[];
+}
+
+const SCENARIOS = contract.scenarios as unknown as ContractScenario[];
+/** The clock at a scenario's time 0. */
+const START = Date.UTC(2026, 0, 1);
+
+/** How one controller cooks the contract's recipe: `checked` is the progress it restores, not checks the cook made. */
+export interface CookAutoTimerHarness {
+  useController(): CookController;
+  wrapper?: (props: { children: ReactNode }) => ReactNode;
+}
+
+/** The contract's recipe as cook mode's recipe. */
+export function contractCookRecipe(): CookRecipe {
+  const { recipe } = contract;
+  return {
+    id: recipe.id,
+    title: recipe.title,
+    steps: recipe.steps.map(({ id, stepNum, stepTitle, description, duration }) => ({ id, stepNum, stepTitle, description, duration })),
+    ingredientsByStep: new Map(recipe.steps.map((step) => [
+      step.id,
+      step.ingredients.map(({ id, name, quantity, unit }) => ({ id, name, quantity, unit })),
+    ])),
+    stepOutputUsesByStep: new Map(recipe.steps.map((step) => [step.id, []])),
+  };
+}
+
+/** The recipe loader's data with the contract's recipe in place of `base`'s. */
+export function contractLoaderData(base: RecipeDetailLoaderData): RecipeDetailLoaderData {
+  const { recipe } = contract;
+  const updatedAt = new Date(START).toISOString();
+  const steps = recipe.steps.map((step) => ({
+    id: step.id,
+    recipeId: recipe.id,
+    stepNum: step.stepNum,
+    stepTitle: step.stepTitle,
+    description: step.description,
+    duration: step.duration,
+    updatedAt,
+    ingredients: step.ingredients.map((ingredient) => ({
+      id: ingredient.id,
+      recipeId: recipe.id,
+      stepNum: step.stepNum,
+      quantity: ingredient.quantity,
+      unitId: `unit-${ingredient.unit}`,
+      ingredientRefId: `ref-${ingredient.name}`,
+      updatedAt,
+      unit: { id: `unit-${ingredient.unit}`, name: ingredient.unit, updatedAt },
+      ingredientRef: { id: `ref-${ingredient.name}`, name: ingredient.name, updatedAt },
+    })),
+    usingSteps: [],
+  }));
+  return { ...base, recipe: { ...base.recipe, id: recipe.id, title: recipe.title, steps } } as unknown as RecipeDetailLoaderData;
+}
+
+/** Each step whose HX timer runs now, with the scenario time it started. */
+function running(controller: CookController): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const step of controller.recipe.steps) {
+    const timer = controller.timers.find((candidate) => candidate.stepNum === step.stepNum);
+    const stored = timer ? JSON.parse(window.localStorage.getItem(`ouro-timer:${timer.timerId}`) ?? "null") : null;
+    if (timer && stored?.status === "running") result[step.id] = stored.endsAt - timer.duration * 1000 - START;
+  }
+  return result;
+}
+
+export function describeCookAutoTimer(name: string, makeHarness: (checked: string[]) => CookAutoTimerHarness) {
+  describe(`cook auto-timer contract: ${name}`, () => {
+    beforeEach(() => {
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      vi.setSystemTime(START);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("pauses as long as the contract says", () => {
+      expect(contract.pauseMs).toBe(250);
+    });
+
+    for (const scenario of SCENARIOS) {
+      it(scenario.name, async () => {
+        const harness = makeHarness(scenario.checked);
+        const { result } = renderHook(() => harness.useController(), { wrapper: harness.wrapper });
+        await act(async () => undefined);
+        expect([...result.current.checkedIngredientIds].sort()).toEqual([...scenario.checked].sort());
+
+        let now = 0;
+        for (const event of scenario.events) {
+          if (event.at > now) {
+            await act(async () => {
+              vi.advanceTimersByTime(event.at - now);
+            });
+            now = event.at;
+          }
+          if ("check" in event) {
+            expect(result.current.checkedIngredientIds.has(event.check)).toBe(false);
+            await act(async () => result.current.toggleIngredient(event.check));
+          } else if ("uncheck" in event) {
+            expect(result.current.checkedIngredientIds.has(event.uncheck)).toBe(true);
+            await act(async () => result.current.toggleIngredient(event.uncheck));
+          } else if ("start" in event) {
+            const step = result.current.recipe.steps.find((candidate) => candidate.id === event.start)!;
+            const timer = result.current.timers.find((candidate) => candidate.stepNum === step.stepNum)!;
+            // What the step's Timer stores when the cook presses its Start.
+            await act(async () => {
+              restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: Date.now() + timer.duration * 1000 });
+            });
+          } else {
+            expect(running(result.current), `running timers at ${event.at} ms`).toEqual(event.expect.running);
+          }
+        }
+      });
+    }
+  });
+}
