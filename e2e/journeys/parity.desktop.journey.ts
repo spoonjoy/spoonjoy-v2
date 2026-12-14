@@ -5,9 +5,12 @@
 //
 // Screens: kitchen, recipe, cook-step, shopping, cookbooks, cookbook, chef, sign-in, kitchen-empty.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
-// sheet shows that side as a labelled gap. Devices: iphone (iPhone 15, 393 x 852), duo-open (the
-// iPhone Duo open and held like a book, 951 x 669; app/lib/fold.ts), ipad (iPad Pro 11, 834 x 1194)
-// and desktop (1440 x 900). Schemes: light and dark.
+// sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
+// native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
+// fails a pair whose two sides differ in points): iphone (420 x 912), duo-open (the iPhone Duo open
+// and held like a book, 951 x 669; app/lib/fold.ts), ipad (iPad Pro 13-inch, 1032 x 1376),
+// ipad-landscape (the same iPad on its side, 1376 x 1032) and desktop (1440 x 900). Schemes: light
+// and dark.
 //
 // Read-only: the chef's seeded kitchen and the newbie's empty one, opened in a fresh browser context
 // per device and scheme. Opening cook mode changes no saved progress (cooking.journey.ts's history
@@ -26,7 +29,7 @@ const CHEF_PROFILE = "/users/qa_kitchen_chef";
 type Scheme = "light" | "dark";
 
 interface Device {
-  name: "iphone" | "duo-open" | "ipad" | "desktop";
+  name: "iphone" | "duo-open" | "ipad" | "ipad-landscape" | "desktop";
   context: BrowserContextOptions;
 }
 
@@ -34,9 +37,10 @@ function touch(width: number, height: number): BrowserContextOptions {
   return { viewport: { width, height }, screen: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 }
 
-const IPHONE: Device = { name: "iphone", context: touch(393, 852) };
+const IPHONE: Device = { name: "iphone", context: touch(420, 912) };
 const DUO_OPEN: Device = { name: "duo-open", context: touch(951, 669) };
-const IPAD: Device = { name: "ipad", context: touch(834, 1194) };
+const IPAD: Device = { name: "ipad", context: touch(1032, 1376) };
+const IPAD_LANDSCAPE: Device = { name: "ipad-landscape", context: touch(1376, 1032) };
 const DESKTOP: Device = { name: "desktop", context: { viewport: { width: 1440, height: 900 } } };
 
 /** The file name scripts/parity-sheet.rb pairs on. */
@@ -149,6 +153,11 @@ test.describe("Parity capture", () => {
   test("iPad, light and dark", async ({ browser }, testInfo) => {
     await captureAll(browser, testInfo, IPAD, "light");
     await captureAll(browser, testInfo, IPAD, "dark");
+  });
+
+  test("iPad on its side, light and dark", async ({ browser }, testInfo) => {
+    await captureAll(browser, testInfo, IPAD_LANDSCAPE, "light");
+    await captureAll(browser, testInfo, IPAD_LANDSCAPE, "dark");
   });
 
   test("desktop, light and dark", async ({ browser }, testInfo) => {
