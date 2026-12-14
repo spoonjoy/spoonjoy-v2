@@ -321,6 +321,7 @@ describe("Kitchen Index Route", () => {
         viewer: null,
         kitchenUser: null,
         recipes: [],
+        counterRecipeId: null,
         cookbooks: [],
         cookingNow: [],
         households: null,
@@ -346,6 +347,7 @@ describe("Kitchen Index Route", () => {
         viewer: null,
         kitchenUser: null,
         recipes: [],
+        counterRecipeId: null,
         cookbooks: [],
         cookingNow: [],
         households: null,
@@ -519,6 +521,7 @@ describe("Kitchen Index Route", () => {
             viewer: { id: "viewer-1", username: "chef", email: "chef@example.com", photoUrl: null },
             kitchenUser: { id: "viewer-1", username: "chef", photoUrl: null },
             recipes: [{ id: "recipe-photo", title: "Squash Soup", description: null, servings: null, coverImageUrl: "https://example.com/soup.jpg" }],
+            counterRecipeId: "recipe-photo",
             cookbooks: [],
           }),
         },
@@ -534,9 +537,11 @@ describe("Kitchen Index Route", () => {
       expect(backdrop!.querySelector('img[src="https://example.com/soup.jpg"]')).toHaveClass("absolute", "inset-0", "size-full", "object-cover");
       expect(backdrop!.querySelector(".sj-counter-shade")).toHaveClass("absolute", "inset-0");
       expect(counter.querySelector('[data-ouro="cover"]')).toBeNull();
+      // Its only recipe is on the counter, so the kitchen has no index to list it in again.
+      expect(screen.queryByRole("region", { name: "Your recipes" })).not.toBeInTheDocument();
     });
 
-    it("lists every recipe in the index in the loader's order, with no lead hero", async () => {
+    it("lists the kitchen's other recipes in the index in the loader's order, and the counter's recipe once", async () => {
       const Stub = createTestRoutesStub([
         {
           path: "/",
@@ -549,8 +554,10 @@ describe("Kitchen Index Route", () => {
             // The loader orders by updatedAt, newest first; the newest has no cover.
             recipes: [
               { id: "recipe-new", title: "Newest Without Cover", description: null, servings: null, coverImageUrl: null },
+              { id: "recipe-mid", title: "Middle Without Cover", description: null, servings: null, coverImageUrl: null },
               { id: "recipe-old", title: "Older With Cover", description: null, servings: null, coverImageUrl: "https://example.com/old.jpg" },
             ],
+            counterRecipeId: "recipe-new",
             cookbooks: [],
           }),
         },
@@ -561,15 +568,15 @@ describe("Kitchen Index Route", () => {
       const index = await screen.findByRole("region", { name: "Your recipes" });
       const rows = within(index).getAllByRole("article");
       expect(rows.map((row) => row.textContent)).toEqual([
-        expect.stringContaining("Newest Without Cover"),
+        expect.stringContaining("Middle Without Cover"),
         expect.stringContaining("Older With Cover"),
       ]);
+      expect(within(index).getByText("3 recipes · 0 cookbooks")).toBeInTheDocument();
       expect(within(index).getByRole("list", { name: "Your recipes" }).tagName).toBe("OL");
       expect(screen.queryByRole("region", { name: "Recently Updated" })).not.toBeInTheDocument();
       expect(screen.queryByText("Recently Updated")).not.toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "Open Recipe" })).not.toBeInTheDocument();
-      // The newest recipe also leads the page on the counter, so its title shows twice: once there,
-      // once as the first row.
+      // The newest recipe leads the page on the counter, and only there.
       const counter = screen.getByRole("region", { name: "On the counter" });
       expect(within(counter).getByRole("heading", { level: 2, name: "Newest Without Cover" })).toBeInTheDocument();
       expect(within(counter).getByRole("link", { name: "Start cooking" })).toHaveAttribute("href", "/recipes/recipe-new#cook");
@@ -583,7 +590,8 @@ describe("Kitchen Index Route", () => {
       expect(counter.querySelector('[data-ouro="cover"]')).toBeInTheDocument();
       expect(counter.querySelector(".sj-counter-shade")).toBeNull();
       expect(within(counter).getByRole("heading", { level: 2 })).toHaveClass("text-[var(--sj-on-photo)]");
-      expect(within(index).getAllByText("Newest Without Cover")).toHaveLength(1);
+      expect(within(index).queryByText("Newest Without Cover")).not.toBeInTheDocument();
+      expect(screen.getAllByText("Newest Without Cover")).toHaveLength(1);
     });
 
     it("renders owner kitchen as a cookbook spread with settings and admin controls", async () => {
@@ -597,6 +605,7 @@ describe("Kitchen Index Route", () => {
             viewer: { id: "viewer-1", username: "chef", email: "chef@example.com", photoUrl: null },
             kitchenUser: { id: "viewer-1", username: "chef", photoUrl: null },
             recipes: [
+              { id: "recipe-0", title: "Toast", description: null, servings: null, coverImageUrl: null },
               {
                 id: "recipe-1",
                 title: "Fondue",
@@ -620,6 +629,7 @@ describe("Kitchen Index Route", () => {
                 coverImageUrl: null,
               },
             ],
+            counterRecipeId: "recipe-0",
             cookbooks: [
               {
                 id: "cookbook-owner",
@@ -650,10 +660,10 @@ describe("Kitchen Index Route", () => {
       expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
       const recipeIndex = screen.getByRole("region", { name: "Your recipes" });
       expect(within(recipeIndex).getByRole("heading", { name: "Your recipes" })).toBeInTheDocument();
-      expect(within(recipeIndex).getByText("3 recipes · 1 cookbook")).toBeInTheDocument();
+      expect(within(recipeIndex).getByText("4 recipes · 1 cookbook")).toBeInTheDocument();
       expect(within(recipeIndex).getByRole("link", { name: "See all" })).toHaveAttribute("href", "/recipes");
       expect(screen.getByRole("region", { name: "Cookbook shelf" })).toBeInTheDocument();
-      expect(screen.getByText("3 recipes and 1 cookbook")).toBeInTheDocument();
+      expect(screen.getByText("4 recipes and 1 cookbook")).toBeInTheDocument();
       expect(screen.getAllByText("Cheese Night").length).toBeGreaterThan(0);
       expect(screen.getByText("Original photo")).toBeInTheDocument();
       expect(within(recipeIndex).getByRole("link", { name: /Fondue/ })).toHaveAttribute("href", "/recipes/recipe-1");
@@ -979,18 +989,22 @@ describe("Kitchen Index Route", () => {
       const now = Date.now();
       const row = { userId: cook.id, attemptId: "a", revision: 1, listed: true, activeStepIndex: 1, stepCount: 3, checkedCount: 1, totalCount: 4 };
       await db.cookingNow.create({ data: { ...row, recipeId: plain.id, touchedAt: BigInt(now - 60_000) } });
-      await db.cookingNow.create({ data: { ...row, recipeId: pictured.id, activeStepId: "s2", touchedAt: BigInt(now), allCheckedAt: BigInt(now) } });
-      return { cook, plain, pictured };
+      await db.cookingNow.create({ data: { ...row, recipeId: pictured.id, activeStepId: "s2", touchedAt: BigInt(now - 30_000), allCheckedAt: BigInt(now) } });
+      // The one touched last goes On the counter instead.
+      const stew = await db.recipe.create({ data: { title: "Counter Stew", chefId: cook.id } });
+      await db.cookingNow.create({ data: { ...row, recipeId: stew.id, touchedAt: BigInt(now) } });
+      return { cook, plain, pictured, stew };
     }
 
-    it("lists the owner's recipes in progress, newest first, with their covers", async () => {
-      const { cook, plain, pictured } = await cookWithRecipes();
+    it("lists the owner's recipes in progress, newest first, with their covers, less the one on the counter", async () => {
+      const { cook, plain, pictured, stew } = await cookWithRecipes();
       const result = await loader({
         request: new UndiciRequest("http://localhost:3000/", { headers: await signedInAs(cook.id) }),
         context: { cloudflare: { env: null } },
         params: {},
       } as any);
 
+      expect(result.counterRecipeId).toBe(stew.id);
       expect(result.cookingNow.map((entry) => entry.recipe.id)).toEqual([pictured.id, plain.id]);
       expect(result.cookingNow[0]).toMatchObject({
         recipe: { title: "Pictured Bread", coverImageUrl: expect.stringContaining("bread"), href: `/recipes/${pictured.id}` },
@@ -1012,6 +1026,7 @@ describe("Kitchen Index Route", () => {
       } as any);
 
       expect(result.isOwner).toBe(false);
+      expect(result.counterRecipeId).toBeNull();
       expect(result.cookingNow).toEqual([]);
     });
 
