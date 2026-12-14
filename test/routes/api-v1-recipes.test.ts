@@ -506,16 +506,18 @@ describe("API v1 public recipe reads", () => {
             stepTitle: "Boil",
             description: "Boil pasta.",
             duration: 12,
+            // In the order the chef added them, as the recipe page lists them: "a salt" sorts first
+            // by name but was added last.
             ingredients: [{
-              id: expect.any(String),
-              name: saltRef.name,
-              quantity: 2,
-              unit: "tsp",
-            }, {
               id: expect.any(String),
               name: fixture.ingredientRef.name,
               quantity: 1,
               unit: "lb",
+            }, {
+              id: expect.any(String),
+              name: saltRef.name,
+              quantity: 2,
+              unit: "tsp",
             }],
           }],
           cookbooks: [{
