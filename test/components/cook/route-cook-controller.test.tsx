@@ -15,6 +15,7 @@ import {
 } from "~/hooks/use-route-cook-controller";
 import { createTestRoutesStub } from "../../utils";
 import loaderFixture from "../../fixtures/cook/recipe-detail-loader.json";
+import { contractLoaderData, describeCookAutoTimer } from "./cook-auto-timer.contract";
 import { describeCookView } from "./recipe-cook-view.contract";
 
 // Recorded from the real recipe loader (loadRecipeDetail) for a signed-out visitor.
@@ -41,6 +42,25 @@ describeCookView("route controller", () => ({
   useController: () => useRouteCookController(LOADER_DATA),
   wrap: (view) => inRecipeRoute(view),
 }));
+
+describeCookAutoTimer("route controller", (checked) => {
+  const loaderData = contractLoaderData(LOADER_DATA);
+  if (checked.length > 0) {
+    window.localStorage.setItem(getCookProgressStorageKey(loaderData.recipe.id), JSON.stringify({
+      version: 1,
+      activeStepIndex: 0,
+      activeStepId: null,
+      scaleFactor: 1,
+      checkedIngredientIds: checked,
+      checkedStepOutputIds: [],
+      updatedAt: new Date().toISOString(),
+    }));
+  }
+  return {
+    useController: () => useRouteCookController(loaderData),
+    wrapper: ({ children }) => inRecipeRoute(<>{children}</>, `/recipes/${loaderData.recipe.id}`),
+  };
+});
 
 describe("toCookRecipe", () => {
   it("turns the loader's recipe into the cook view's recipe", () => {
