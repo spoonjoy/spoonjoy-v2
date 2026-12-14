@@ -27,6 +27,11 @@ export function stepsCompletedByCheck(recipe: CookRecipe, previous: ReadonlySet<
  * as it is.
  */
 export interface CookAutoStartMemory {
+  /**
+   * The cook this memory belongs to now, where it can tell them apart (a signed-in cook's server attempt), else null.
+   * A start chosen in one cook never happens in another.
+   */
+  cook(): string | null;
   /** Whether checks started, or found started, the step's timer in this cook. */
   has(stepId: string): boolean;
   /** Remembers that checks started, or found started, the step's timer in this cook. */
@@ -84,13 +89,17 @@ export function storedCookAutoStartMemory(userId: string | null, recipeId: strin
   const key = cookAutoStartStorageKey(userId, recipeId);
   const currentAttempt = () => (userId === null ? null : readSyncedCookAttemptId(userId, recipeId));
   let unsaved: StoredAutoStarts | null = null;
+  // A write storage refused (it is full, say) leaves it behind this page: until one saves, the page's copy is current.
+  let storageBehind = false;
 
   const read = (): StoredAutoStarts => {
     let stored = unsaved;
-    try {
-      stored = parseStoredAutoStarts(window.localStorage.getItem(key));
-    } catch {
-      // Unavailable or unreadable storage: what this page remembers is all there is.
+    if (!storageBehind) {
+      try {
+        stored = parseStoredAutoStarts(window.localStorage.getItem(key));
+      } catch {
+        // Unavailable or unreadable storage: what this page remembers is all there is.
+      }
     }
     const attemptId = currentAttempt();
     if (!stored || (stored.attemptId !== null && attemptId !== null && stored.attemptId !== attemptId)) {
@@ -104,12 +113,15 @@ export function storedCookAutoStartMemory(userId: string | null, recipeId: strin
     try {
       if (next) window.localStorage.setItem(key, JSON.stringify({ version: AUTO_START_MEMORY_VERSION, ...next }));
       else window.localStorage.removeItem(key);
+      storageBehind = false;
     } catch {
-      // Unavailable storage: the page still remembers it until it closes.
+      // Unavailable or full storage: the page still remembers it until it closes.
+      storageBehind = true;
     }
   };
 
   return {
+    cook: currentAttempt,
     has: (stepId) => read().stepIds.includes(stepId),
     add: (stepId) => {
       const stored = read();
@@ -124,8 +136,8 @@ export function storedCookAutoStartMemory(userId: string | null, recipeId: strin
 export interface CookAutoStart {
   /**
    * Call with the checks before and after each check the cook makes (never with progress restored or synced from
-   * elsewhere). A check that completes a timed step starts its timer after the pause, if the step is still fully
-   * checked then and checks have not started its timer before in this cook.
+   * elsewhere). A check that completes a timed step starts its timer after the pause, if the page is still on the same
+   * cook then, the step is still fully checked, and checks have not started its timer before in this cook.
    */
   afterCheck(previous: ReadonlySet<string>, next: ReadonlySet<string>): void;
   /**
@@ -162,9 +174,14 @@ export function useCookAutoStart(
     afterCheck: (previous, next) => {
       const stepIds = stepsCompletedByCheck(recipe, previous, next);
       if (stepIds.length === 0) return;
+      // The cook this check was made in: another account's, recipe's or server attempt's is not it.
+      const cook = memory.cook();
       const handle = setTimeout(() => {
         pending.current.delete(handle);
-        startCompletedStepTimers(recipe, timers, stepIds, latest.current.checked, Date.now(), latest.current.memory);
+        const now = latest.current;
+        const nowCook = now.memory.cook();
+        if (now.memory !== memory || (cook !== null && nowCook !== null && cook !== nowCook)) return;
+        startCompletedStepTimers(recipe, timers, stepIds, now.checked, Date.now(), memory);
       }, COOK_AUTO_START_DELAY_MS);
       pending.current.add(handle);
     },

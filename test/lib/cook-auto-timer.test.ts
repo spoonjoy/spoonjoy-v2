@@ -27,7 +27,7 @@ const RICE = ["ing-rice", "ing-stock"];
 /** A cook's memory that lasts as long as the test. */
 function memory(): CookAutoStartMemory {
   const stepIds = new Set<string>();
-  return { has: (stepId) => stepIds.has(stepId), add: (stepId) => void stepIds.add(stepId) };
+  return { cook: () => null, has: (stepId) => stepIds.has(stepId), add: (stepId) => void stepIds.add(stepId) };
 }
 
 /** Signed-in progress cached for `attemptId`, as the cook-session sync leaves it. */
