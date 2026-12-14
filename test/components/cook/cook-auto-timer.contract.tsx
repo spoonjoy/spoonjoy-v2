@@ -18,6 +18,7 @@ type ContractEvent =
   | { at: number; cancel: string }
   | { at: number; dismiss: string }
   | { at: number; clearProgress: true }
+  | { at: number; reopen: true }
   | { at: number; expect: { running: Record<string, number> } };
 
 interface ContractScenario {
@@ -30,7 +31,11 @@ const SCENARIOS = contract.scenarios as unknown as ContractScenario[];
 /** The clock at a scenario's time 0. */
 const START = Date.UTC(2026, 0, 1);
 
-/** How one controller cooks the contract's recipe: `checked` is the progress it restores, not checks the cook made. */
+/**
+ * How one controller cooks the contract's recipe: `checked` is the progress it restores, not checks the cook made. The
+ * harness's storage outlives the controller, so a controller made again from it restores the same cook, as a reload
+ * does.
+ */
 export interface CookAutoTimerHarness {
   useController(): CookController;
   wrapper?: (props: { children: ReactNode }) => ReactNode;
@@ -116,9 +121,9 @@ export function describeCookAutoTimer(name: string, makeHarness: (checked: strin
     for (const scenario of SCENARIOS) {
       it(scenario.name, async () => {
         const harness = makeHarness(scenario.checked);
-        const { result } = renderHook(() => harness.useController(), { wrapper: harness.wrapper });
+        let view = renderHook(() => harness.useController(), { wrapper: harness.wrapper });
         await act(async () => undefined);
-        expect([...result.current.checkedIngredientIds].sort()).toEqual([...scenario.checked].sort());
+        expect([...view.result.current.checkedIngredientIds].sort()).toEqual([...scenario.checked].sort());
 
         let now = 0;
         for (const event of scenario.events) {
@@ -129,27 +134,34 @@ export function describeCookAutoTimer(name: string, makeHarness: (checked: strin
             now = event.at;
           }
           if ("check" in event) {
-            expect(result.current.checkedIngredientIds.has(event.check)).toBe(false);
-            await act(async () => result.current.toggleIngredient(event.check));
+            expect(view.result.current.checkedIngredientIds.has(event.check)).toBe(false);
+            await act(async () => view.result.current.toggleIngredient(event.check));
           } else if ("uncheck" in event) {
-            expect(result.current.checkedIngredientIds.has(event.uncheck)).toBe(true);
-            await act(async () => result.current.toggleIngredient(event.uncheck));
+            expect(view.result.current.checkedIngredientIds.has(event.uncheck)).toBe(true);
+            await act(async () => view.result.current.toggleIngredient(event.uncheck));
           } else if ("start" in event) {
-            const timer = stepTimer(result.current, event.start);
+            const timer = stepTimer(view.result.current, event.start);
             // What the step's Timer stores when the cook presses its Start.
             await act(async () => {
               restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: Date.now() + timer.duration * 1000 });
             });
           } else if ("cancel" in event || "dismiss" in event) {
             // The step's Timer forgets its state when the cook presses its Cancel, or its Dismiss once it has ended.
-            const timer = stepTimer(result.current, "cancel" in event ? event.cancel : event.dismiss);
+            const timer = stepTimer(view.result.current, "cancel" in event ? event.cancel : event.dismiss);
             await act(async () => {
               resetTimer(timer.timerId);
             });
           } else if ("clearProgress" in event) {
-            await act(async () => result.current.clearProgress());
+            await act(async () => view.result.current.clearProgress());
+          } else if ("reopen" in event) {
+            // A reload: this controller goes, with anything it was waiting on, and a new one restores the cook.
+            const checked = [...view.result.current.checkedIngredientIds].sort();
+            view.unmount();
+            view = renderHook(() => harness.useController(), { wrapper: harness.wrapper });
+            await act(async () => undefined);
+            expect([...view.result.current.checkedIngredientIds].sort(), "checks restored by the reload").toEqual(checked);
           } else {
-            expect(running(result.current), `running timers at ${event.at} ms`).toEqual(event.expect.running);
+            expect(running(view.result.current), `running timers at ${event.at} ms`).toEqual(event.expect.running);
           }
         }
       });
