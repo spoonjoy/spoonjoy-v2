@@ -4,7 +4,7 @@ import type { CookController, CookRecipe } from "~/components/cook/cook-controll
 import { clampStepIndex, stepIngredients, stepOutputUses, toggledId } from "~/components/cook/cook-controller";
 import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimers } from "~/lib/cook-timers";
-import { useCookAutoStart } from "~/lib/cook/auto-timer";
+import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -342,7 +342,9 @@ export function useRouteCookController(
 
   const timers = useMemo(() => cookTimers(recipe.id, steps), [recipe.id, steps]);
   // Only the cook's own checks start a step's timer: progress synced from another device or tab never does.
-  const autoStart = useCookAutoStart(recipe, timers, checkedIngredients);
+  // What checks started belongs to this account's cook of this recipe, kept apart from the timers themselves.
+  const autoStartMemory = useMemo(() => storedCookAutoStartMemory(cookSessionUserId, recipe.id), [cookSessionUserId, recipe.id]);
+  const autoStart = useCookAutoStart(recipe, timers, checkedIngredients, autoStartMemory);
 
   const toggleIngredient = (id: string) => {
     const newChecked = toggledId(checkedIngredients, id);
@@ -380,6 +382,7 @@ export function useRouteCookController(
   const clearProgress = () => {
     setCheckedIngredients(new Set());
     setCheckedStepOutputs(new Set());
+    autoStartMemory.clear();
     autoStart.startOver();
   };
 

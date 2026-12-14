@@ -20,7 +20,8 @@ function isProgress(value: unknown): value is CookProgress {
   return isIdList(progress.checkedIngredientIds) &&
     isIdList(progress.checkedStepOutputIds) &&
     Number.isInteger(progress.activeStepIndex) && (progress.activeStepIndex as number) >= 0 &&
-    typeof progress.scaleFactor === "number" && Number.isFinite(progress.scaleFactor) && progress.scaleFactor > 0;
+    typeof progress.scaleFactor === "number" && Number.isFinite(progress.scaleFactor) && progress.scaleFactor > 0 &&
+    (progress.autoStartedStepIds === undefined || isIdList(progress.autoStartedStepIds));
 }
 
 /**

@@ -63,6 +63,7 @@ describe("Test Kitchen storage", () => {
     ["has a scale that is not a number", { ...progress, scaleFactor: "2" }],
     ["has an infinite scale", { ...progress, scaleFactor: Number.POSITIVE_INFINITY }],
     ["has a scale of zero", { ...progress, scaleFactor: 0 }],
+    ["has started timers that are not a list", { ...progress, autoStartedStepIds: "step-1" }],
   ])("drops a recipe whose progress %s and keeps the others", (_, bad) => {
     save({ version: 1, recipes: { chickpeas: progress, broken: bad } });
     expect(readTestKitchen()).toEqual({ version: 1, recipes: { chickpeas: progress } });
@@ -94,7 +95,7 @@ describe("Test Kitchen storage", () => {
     writeTestKitchen({ version: 1, recipes: { other: progress } });
     expect(testKitchenProgressStorage.read("chickpeas")).toBeNull();
 
-    const next = { ...progress, activeStepIndex: 2 };
+    const next = { ...progress, activeStepIndex: 2, autoStartedStepIds: ["step-1"] };
     testKitchenProgressStorage.write("chickpeas", next);
     expect(testKitchenProgressStorage.read("chickpeas")).toEqual(next);
     expect(readTestKitchen()).toEqual({ version: 1, recipes: { other: progress, chickpeas: next } });

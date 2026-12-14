@@ -139,10 +139,10 @@ describe("useLocalCookController", () => {
       act(() => result.current.toggleIngredient(second!));
       expect(writes.at(-1)).toEqual([
         RECIPE.id,
-        { checkedIngredientIds: [first, second], checkedStepOutputIds: [output], activeStepIndex: 1, scaleFactor: 1.5 },
+        { checkedIngredientIds: [first, second], checkedStepOutputIds: [output], activeStepIndex: 1, scaleFactor: 1.5, autoStartedStepIds: [] },
       ]);
       act(() => result.current.clearProgress());
-      expect(writes.at(-1)![1]).toEqual({ checkedIngredientIds: [], checkedStepOutputIds: [], activeStepIndex: 1, scaleFactor: 1.5 });
+      expect(writes.at(-1)![1]).toEqual({ checkedIngredientIds: [], checkedStepOutputIds: [], activeStepIndex: 1, scaleFactor: 1.5, autoStartedStepIds: [] });
       // Progress lives in the adapter, never in the browser's storage directly.
       expect(setItem).not.toHaveBeenCalled();
     });
@@ -168,7 +168,7 @@ describe("useLocalCookController", () => {
       const { result } = renderHook(() => useLocalCookController(RECIPE, storage));
 
       expect(result.current.checkedIngredientIds.size).toBe(0);
-      expect(writes).toEqual([[RECIPE.id, { checkedIngredientIds: [], checkedStepOutputIds: [], activeStepIndex: 0, scaleFactor: 1 }]]);
+      expect(writes).toEqual([[RECIPE.id, { checkedIngredientIds: [], checkedStepOutputIds: [], activeStepIndex: 0, scaleFactor: 1, autoStartedStepIds: [] }]]);
     });
 
     it("keeps a step saved against a longer copy of the recipe inside the recipe", () => {
