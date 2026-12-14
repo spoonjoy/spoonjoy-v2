@@ -17,6 +17,7 @@ type ContractEvent =
   | { at: number; start: string }
   | { at: number; cancel: string }
   | { at: number; dismiss: string }
+  | { at: number; clearProgress: true }
   | { at: number; expect: { running: Record<string, number> } };
 
 interface ContractScenario {
@@ -145,6 +146,8 @@ export function describeCookAutoTimer(name: string, makeHarness: (checked: strin
             await act(async () => {
               resetTimer(timer.timerId);
             });
+          } else if ("clearProgress" in event) {
+            await act(async () => result.current.clearProgress());
           } else {
             expect(running(result.current), `running timers at ${event.at} ms`).toEqual(event.expect.running);
           }

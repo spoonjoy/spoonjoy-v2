@@ -1,5 +1,5 @@
 {
-  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. Checks start a step's timer at most once in a cook: once they have started it, or found it already started, checking the step again never starts it, whether that timer is still running, ran to its end, or was dismissed or cancelled. The cook's own Start always starts it. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started, and a timer stops running at its end (a step's duration in minutes after it started). cancel is the cook cancelling a running timer; dismiss is the cook dismissing a timer that ran to its end.",
+  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. Checks start a step's timer at most once in a cook: once they have started it, or found it already started, checking the step again never starts it, whether that timer is still running, ran to its end, or was dismissed or cancelled. The cook's own Start always starts it. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started, and a timer stops running at its end (a step's duration in minutes after it started). cancel is the cook cancelling a running timer; dismiss is the cook dismissing a timer that ran to its end; clearProgress is the cook clearing the recipe's progress, which starts a new cook.",
   "pauseMs": 250,
   "recipe": {
     "id": "contract-lemon-herb-rice",
@@ -118,6 +118,20 @@
         { "at": 1200, "check": "ing-stock" },
         { "at": 1500, "start": "step-rice" },
         { "at": 2000, "expect": { "running": { "step-rice": 1500 } } }
+      ]
+    },
+    {
+      "name": "clearing progress starts a new cook, whose checks start the timer again",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 1000, "cancel": "step-rice" },
+        { "at": 1100, "clearProgress": true },
+        { "at": 1200, "check": "ing-rice" },
+        { "at": 1300, "check": "ing-stock" },
+        { "at": 1549, "expect": { "running": {} } },
+        { "at": 1550, "expect": { "running": { "step-rice": 1550 } } }
       ]
     }
   ]
