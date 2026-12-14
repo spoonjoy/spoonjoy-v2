@@ -6,9 +6,10 @@ import { RECIPE_COVER_DISPLAY_SELECT } from "~/lib/recipe-cover.server";
 // The recipe that `GET /api/v1/recipes/:id` returns (and that the API's write handlers
 // echo back). Prisma resolves this nested select as one query per relation level, issued
 // in sequence; the D1 reader returns the same rows in one batch. Rows that the API
-// serializer orders itself (steps by number, ingredients by name, step uses by output
-// step) come back in the order Prisma's queries return them: steps by number, other
-// rows in table order.
+// serializer orders itself (steps by number, step uses by output step) come back in the
+// order Prisma's queries return them: steps by number, other rows in table order. A step's
+// ingredients keep that table order, the order the chef added them, which the recipe page
+// shows too.
 
 export const API_RECIPE_SELECT = {
   id: true,
