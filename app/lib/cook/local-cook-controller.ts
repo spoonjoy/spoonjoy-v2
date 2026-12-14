@@ -72,6 +72,8 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
 
   const timers = useMemo(() => cookTimers(`local:${recipe.id}`, recipe.steps, null), [recipe.id, recipe.steps]);
   const autoStartMemory = useMemo<CookAutoStartMemory>(() => ({
+    // Clear progress and a reload are this controller's only changes of cook, and both end what was waiting.
+    cook: () => null,
     has: (stepId) => autoStarted.current.has(stepId),
     add: (stepId) => {
       autoStarted.current = new Set([...autoStarted.current, stepId]);
