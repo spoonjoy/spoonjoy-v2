@@ -557,7 +557,7 @@ const schemas = {
     stepTitle: { ...nullableStringSchema, description: "Optional author-provided step heading. Render as text, not HTML." },
     description: { type: "string", description: "Author-provided instruction text. Render as text, not HTML." },
     duration: { type: ["integer", "null"], description: "Minutes, when the author supplied a duration. Null means no duration was set." },
-    ingredients: { ...arrayOf(ref("RecipeIngredient")), description: "Ingredients attached to this step, in API order. API v1 does not expose a separate ingredient display-text field." },
+    ingredients: { ...arrayOf(ref("RecipeIngredient")), description: "Ingredients attached to this step, in the order the chef added them, as the recipe page lists them. API v1 does not expose a separate ingredient display-text field." },
     usingSteps: { ...arrayOf(ref("RecipeStepOutputUse")), description: "Prior recipe steps whose outputs this step uses, ordered by outputStepNum." },
   }),
   CookbookLink: objectSchema(["id", "title", "href", "canonicalUrl"], {
