@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CookController, CookRecipe } from "~/components/cook/cook-controller";
 import type { RecipeDetailLoaderData } from "~/hooks/use-route-cook-controller";
-import { restoreTimer } from "~/lib/ouro/use-timer";
+import { resetTimer, restoreTimer } from "~/lib/ouro/use-timer";
 import contract from "../../fixtures/native-contracts/cook-auto-timer.json";
 
 /**
@@ -15,6 +15,8 @@ type ContractEvent =
   | { at: number; check: string }
   | { at: number; uncheck: string }
   | { at: number; start: string }
+  | { at: number; cancel: string }
+  | { at: number; dismiss: string }
   | { at: number; expect: { running: Record<string, number> } };
 
 interface ContractScenario {
@@ -76,13 +78,19 @@ export function contractLoaderData(base: RecipeDetailLoaderData): RecipeDetailLo
   return { ...base, recipe: { ...base.recipe, id: recipe.id, title: recipe.title, steps } } as unknown as RecipeDetailLoaderData;
 }
 
-/** Each step whose HX timer runs now, with the scenario time it started. */
+/** The HX timer of the contract step `stepId`. */
+function stepTimer(controller: CookController, stepId: string) {
+  const step = controller.recipe.steps.find((candidate) => candidate.id === stepId)!;
+  return controller.timers.find((candidate) => candidate.stepNum === step.stepNum)!;
+}
+
+/** Each step whose HX timer runs now, with the scenario time it started. A timer whose end has passed has finished. */
 function running(controller: CookController): Record<string, number> {
   const result: Record<string, number> = {};
   for (const step of controller.recipe.steps) {
     const timer = controller.timers.find((candidate) => candidate.stepNum === step.stepNum);
     const stored = timer ? JSON.parse(window.localStorage.getItem(`ouro-timer:${timer.timerId}`) ?? "null") : null;
-    if (timer && stored?.status === "running") result[step.id] = stored.endsAt - timer.duration * 1000 - START;
+    if (timer && stored?.status === "running" && stored.endsAt > Date.now()) result[step.id] = stored.endsAt - timer.duration * 1000 - START;
   }
   return result;
 }
@@ -126,11 +134,16 @@ export function describeCookAutoTimer(name: string, makeHarness: (checked: strin
             expect(result.current.checkedIngredientIds.has(event.uncheck)).toBe(true);
             await act(async () => result.current.toggleIngredient(event.uncheck));
           } else if ("start" in event) {
-            const step = result.current.recipe.steps.find((candidate) => candidate.id === event.start)!;
-            const timer = result.current.timers.find((candidate) => candidate.stepNum === step.stepNum)!;
+            const timer = stepTimer(result.current, event.start);
             // What the step's Timer stores when the cook presses its Start.
             await act(async () => {
               restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: Date.now() + timer.duration * 1000 });
+            });
+          } else if ("cancel" in event || "dismiss" in event) {
+            // The step's Timer forgets its state when the cook presses its Cancel, or its Dismiss once it has ended.
+            const timer = stepTimer(result.current, "cancel" in event ? event.cancel : event.dismiss);
+            await act(async () => {
+              resetTimer(timer.timerId);
             });
           } else {
             expect(running(result.current), `running timers at ${event.at} ms`).toEqual(event.expect.running);
