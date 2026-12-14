@@ -1,5 +1,5 @@
 {
-  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. Checks start a step's timer at most once in a cook: once they have started it, or found it already started, checking the step again never starts it, whether that timer is still running, ran to its end, or was dismissed or cancelled. The cook's own Start always starts it. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started, and a timer stops running at its end (a step's duration in minutes after it started). cancel is the cook cancelling a running timer; dismiss is the cook dismissing a timer that ran to its end; clearProgress is the cook clearing the recipe's progress, which starts a new cook.",
+  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. Checks start a step's timer at most once in a cook: once they have started it, or found it already started, checking the step again never starts it, whether that timer is still running, ran to its end, or was dismissed or cancelled. The cook's own Start always starts it. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started, and a timer stops running at its end (a step's duration in minutes after it started). cancel is the cook cancelling a running timer; dismiss is the cook dismissing a timer that ran to its end; clearProgress is the cook clearing the recipe's progress, which starts a new cook. Whether checks may still start a step's timer belongs to the cook, apart from the timer's own state: reopen is the cook leaving and coming back on the same device (a reload, or the app relaunching), which restores both from what that device saved. Another device's cook is not part of this contract.",
   "pauseMs": 250,
   "recipe": {
     "id": "contract-lemon-herb-rice",
@@ -132,6 +132,34 @@
         { "at": 1300, "check": "ing-stock" },
         { "at": 1549, "expect": { "running": {} } },
         { "at": 1550, "expect": { "running": { "step-rice": 1550 } } }
+      ]
+    },
+    {
+      "name": "a cook restored after a reload keeps its running timer, and remembers that checks started it",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 1000, "reopen": true },
+        { "at": 1000, "expect": { "running": { "step-rice": 350 } } },
+        { "at": 1100, "cancel": "step-rice" },
+        { "at": 1200, "uncheck": "ing-stock" },
+        { "at": 1300, "check": "ing-stock" },
+        { "at": 2000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "clearing progress during the pause drops the old cook's start, and the new cook's checks start the timer after their own pause",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 200, "clearProgress": true },
+        { "at": 250, "check": "ing-rice" },
+        { "at": 300, "check": "ing-stock" },
+        { "at": 350, "expect": { "running": {} } },
+        { "at": 549, "expect": { "running": {} } },
+        { "at": 550, "expect": { "running": { "step-rice": 550 } } }
       ]
     }
   ]
