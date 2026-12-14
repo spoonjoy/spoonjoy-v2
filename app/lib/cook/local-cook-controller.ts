@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CookController, CookRecipe } from "~/components/cook/cook-controller";
 import { clampStepIndex, toggledId } from "~/components/cook/cook-controller";
 import { cookTimers } from "~/lib/cook-timers";
-import { useCookAutoStart } from "~/lib/cook/auto-timer";
+import { type CookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
 
 /** A cook's progress through one recipe, as a page without an account keeps it. */
 export interface CookProgress {
@@ -10,6 +10,8 @@ export interface CookProgress {
   checkedStepOutputIds: string[];
   activeStepIndex: number;
   scaleFactor: number;
+  /** The steps whose timers this cook's checks started, so they never start them again. Missing in older progress. */
+  autoStartedStepIds?: string[];
 }
 
 /** Where a local controller keeps progress between visits, such as the browser's storage. */
@@ -33,6 +35,9 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [scaleFactor, setScaleFactor] = useState(1);
   const [cookModeOpen, setCookModeOpen] = useState(false);
+  const [autoStartedStepIds, setAutoStartedStepIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Ahead of the next render, so a second start in the same pause sees the first.
+  const autoStarted = useRef(autoStartedStepIds);
   // Set in the same update as the restored progress, so the first write saves what was read.
   const [restored, setRestored] = useState(false);
   const stepCount = recipe.steps.length;
@@ -47,6 +52,9 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
       setActiveStepIndex(clampStepIndex(saved.activeStepIndex, recipe.steps.length));
       setScaleFactor(saved.scaleFactor);
     }
+    // What checks started belongs to the saved cook: with none saved, this is a new one.
+    autoStarted.current = new Set(saved?.autoStartedStepIds ?? []);
+    setAutoStartedStepIds(autoStarted.current);
     setRestored(true);
   }, [storage, recipe.id, recipe.steps.length]);
 
@@ -58,11 +66,19 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
       checkedStepOutputIds: [...checkedStepOutputIds],
       activeStepIndex,
       scaleFactor,
+      autoStartedStepIds: [...autoStartedStepIds],
     });
-  }, [storage, restored, recipe.id, checkedIngredientIds, checkedStepOutputIds, activeStepIndex, scaleFactor]);
+  }, [storage, restored, recipe.id, checkedIngredientIds, checkedStepOutputIds, activeStepIndex, scaleFactor, autoStartedStepIds]);
 
   const timers = useMemo(() => cookTimers(`local:${recipe.id}`, recipe.steps, null), [recipe.id, recipe.steps]);
-  const autoStart = useCookAutoStart(recipe, timers, checkedIngredientIds);
+  const autoStartMemory = useMemo<CookAutoStartMemory>(() => ({
+    has: (stepId) => autoStarted.current.has(stepId),
+    add: (stepId) => {
+      autoStarted.current = new Set([...autoStarted.current, stepId]);
+      setAutoStartedStepIds(autoStarted.current);
+    },
+  }), []);
+  const autoStart = useCookAutoStart(recipe, timers, checkedIngredientIds, autoStartMemory);
 
   return {
     recipe,
@@ -85,6 +101,8 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     clearProgress: () => {
       setCheckedIngredientIds(new Set());
       setCheckedStepOutputIds(new Set());
+      autoStarted.current = new Set();
+      setAutoStartedStepIds(autoStarted.current);
       autoStart.startOver();
     },
   };

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { CookRecipe, CookTimer } from "~/components/cook/cook-controller";
+import { cookAutoStartStorageKey, readSyncedCookAttemptId } from "~/lib/cook-session-sync";
 import { restoreTimer } from "~/lib/ouro/use-timer";
 
 /** The pause between the check that completes a step and its timer starting, so the tick lands first. */
@@ -21,10 +22,21 @@ export function stepsCompletedByCheck(recipe: CookRecipe, previous: ReadonlySet<
 }
 
 /**
+ * What a cook remembers about its automatic starts: the steps whose timers its checks started, or found already
+ * started. It belongs to the cook, apart from the timers' own state, so a timer the cook cancels or dismisses leaves it
+ * as it is.
+ */
+export interface CookAutoStartMemory {
+  /** Whether checks started, or found started, the step's timer in this cook. */
+  has(stepId: string): boolean;
+  /** Remembers that checks started, or found started, the step's timer in this cook. */
+  add(stepId: string): void;
+}
+
+/**
  * Starts the timer of each of `stepIds` whose ingredients `checked` still all checks, unless checks already started it
- * in this cook: `started` holds the timerIds they started or found started, and gains each one this call reaches. A
- * step whose timer already has a state (the cook started it, or it runs, is paused or ended) keeps it: HX's
- * restoreTimer never replaces a stored timer.
+ * in this cook: `memory` gains each step this call reaches. A step whose timer already has a state (the cook started
+ * it, or it runs, is paused or ended) keeps it: HX's restoreTimer never replaces a stored timer.
  */
 export function startCompletedStepTimers(
   recipe: CookRecipe,
@@ -32,15 +44,80 @@ export function startCompletedStepTimers(
   stepIds: readonly string[],
   checked: ReadonlySet<string>,
   now: number,
-  started: Set<string>,
+  memory: CookAutoStartMemory,
 ): void {
   for (const step of recipe.steps) {
     if (!stepIds.includes(step.id) || !ingredientIds(recipe, step.id).every((id) => checked.has(id))) continue;
     const timer = timers.find((candidate) => candidate.stepNum === step.stepNum);
-    if (!timer || started.has(timer.timerId)) continue;
-    started.add(timer.timerId);
+    if (!timer || memory.has(step.id)) continue;
+    memory.add(step.id);
     restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: now + timer.duration * 1000 });
   }
+}
+
+interface StoredAutoStarts {
+  /** The server attempt the signed-in cook's progress belonged to when checks first started a timer, if known. */
+  attemptId: string | null;
+  stepIds: string[];
+}
+
+const AUTO_START_MEMORY_VERSION = 1;
+
+function parseStoredAutoStarts(value: string | null): StoredAutoStarts | null {
+  const parsed = JSON.parse(value ?? "null") as unknown;
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record["version"] !== AUTO_START_MEMORY_VERSION || !Array.isArray(record["stepIds"])) return null;
+  return {
+    attemptId: typeof record["attemptId"] === "string" ? record["attemptId"] : null,
+    stepIds: record["stepIds"].filter((id): id is string => typeof id === "string"),
+  };
+}
+
+/**
+ * A route cook's memory, kept in this browser beside the cook's progress (under `cookAutoStartStorageKey`), so a
+ * reload restores it with the cook and signing out clears it with the cook's cached progress. A signed-in cook's
+ * memory names the server attempt its synced progress belonged to: once that progress belongs to another attempt, the
+ * memory is another cook's and reads as empty. Without storage it lasts as long as the page.
+ */
+export function storedCookAutoStartMemory(userId: string | null, recipeId: string): CookAutoStartMemory & { clear(): void } {
+  const key = cookAutoStartStorageKey(userId, recipeId);
+  const currentAttempt = () => (userId === null ? null : readSyncedCookAttemptId(userId, recipeId));
+  let unsaved: StoredAutoStarts | null = null;
+
+  const read = (): StoredAutoStarts => {
+    let stored = unsaved;
+    try {
+      stored = parseStoredAutoStarts(window.localStorage.getItem(key));
+    } catch {
+      // Unavailable or unreadable storage: what this page remembers is all there is.
+    }
+    const attemptId = currentAttempt();
+    if (!stored || (stored.attemptId !== null && attemptId !== null && stored.attemptId !== attemptId)) {
+      return { attemptId, stepIds: [] };
+    }
+    return stored;
+  };
+
+  const write = (next: StoredAutoStarts | null) => {
+    unsaved = next;
+    try {
+      if (next) window.localStorage.setItem(key, JSON.stringify({ version: AUTO_START_MEMORY_VERSION, ...next }));
+      else window.localStorage.removeItem(key);
+    } catch {
+      // Unavailable storage: the page still remembers it until it closes.
+    }
+  };
+
+  return {
+    has: (stepId) => read().stepIds.includes(stepId),
+    add: (stepId) => {
+      const stored = read();
+      if (stored.stepIds.includes(stepId)) return;
+      write({ attemptId: stored.attemptId ?? currentAttempt(), stepIds: [...stored.stepIds, stepId] });
+    },
+    clear: () => write(null),
+  };
 }
 
 /** A cook controller's automatic step timers: what `useCookAutoStart` returns. */
@@ -51,23 +128,27 @@ export interface CookAutoStart {
    * checked then and checks have not started its timer before in this cook.
    */
   afterCheck(previous: ReadonlySet<string>, next: ReadonlySet<string>): void;
-  /** Call when the cook clears the recipe's progress: a new cook, whose checks start each step's timer once again. */
+  /**
+   * Call when the cook clears the recipe's progress, after clearing the memory: a start still waiting out its pause
+   * belongs to the cook that was cleared, so it never happens.
+   */
   startOver(): void;
 }
 
 /**
  * A cook controller's automatic step timers, as in the native app: checks start a step's timer at most once in a cook,
- * and the cook's own Start always starts it.
+ * as `memory` remembers it, and the cook's own Start always starts it.
  */
 export function useCookAutoStart(
   recipe: CookRecipe,
   timers: readonly CookTimer[],
   checked: ReadonlySet<string>,
+  memory: CookAutoStartMemory,
 ): CookAutoStart {
-  const latest = useRef(checked);
+  const latest = useRef({ checked, memory });
   useEffect(() => {
-    latest.current = checked;
-  }, [checked]);
+    latest.current = { checked, memory };
+  }, [checked, memory]);
   const pending = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const handles = pending.current;
@@ -77,18 +158,19 @@ export function useCookAutoStart(
     };
   }, []);
 
-  const started = useRef(new Set<string>());
-
   return {
     afterCheck: (previous, next) => {
       const stepIds = stepsCompletedByCheck(recipe, previous, next);
       if (stepIds.length === 0) return;
       const handle = setTimeout(() => {
         pending.current.delete(handle);
-        startCompletedStepTimers(recipe, timers, stepIds, latest.current, Date.now(), started.current);
+        startCompletedStepTimers(recipe, timers, stepIds, latest.current.checked, Date.now(), latest.current.memory);
       }, COOK_AUTO_START_DELAY_MS);
       pending.current.add(handle);
     },
-    startOver: () => started.current.clear(),
+    startOver: () => {
+      for (const handle of pending.current) clearTimeout(handle);
+      pending.current.clear();
+    },
   };
 }

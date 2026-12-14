@@ -2,18 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirect } from "react-router";
 import * as recipeRoute from "~/routes/recipes.$id";
 import { getCookProgressStorageKey } from "~/hooks/use-route-cook-controller";
-import { syncedCookProgressStorageKey } from "~/lib/cook-session-sync";
+import { cookAutoStartStorageKey, syncedCookProgressStorageKey } from "~/lib/cook-session-sync";
 
 const deletedKey = syncedCookProgressStorageKey("user-1", "recipe-1");
 const otherRecipeKey = syncedCookProgressStorageKey("user-1", "recipe-2");
 const otherCookKey = syncedCookProgressStorageKey("user-2", "recipe-1");
 const deviceKey = getCookProgressStorageKey("recipe-1");
 const otherDeviceKey = getCookProgressStorageKey("recipe-2");
+// What each cook's checks started goes with that cook's progress.
+const deletedAutoStartKey = cookAutoStartStorageKey("user-1", "recipe-1");
+const otherCookAutoStartKey = cookAutoStartStorageKey("user-2", "recipe-1");
+const deviceAutoStartKey = cookAutoStartStorageKey(null, "recipe-1");
+const otherDeviceAutoStartKey = cookAutoStartStorageKey(null, "recipe-2");
 const pending = JSON.stringify({ progress: { scaleFactor: 2 }, server: { revision: 4 } });
 
 beforeEach(() => {
   window.localStorage.clear();
-  for (const key of [deletedKey, otherRecipeKey, otherCookKey, deviceKey, otherDeviceKey]) {
+  for (const key of [
+    deletedKey, otherRecipeKey, otherCookKey, deviceKey, otherDeviceKey,
+    deletedAutoStartKey, otherCookAutoStartKey, deviceAutoStartKey, otherDeviceAutoStartKey,
+  ]) {
     window.localStorage.setItem(key, pending);
   }
 });
@@ -30,14 +38,15 @@ function deleteOnClient(serverAction: () => Promise<unknown>, intent = "delete",
 }
 
 function expectUnrelatedProgress() {
-  for (const key of [otherRecipeKey, otherCookKey, otherDeviceKey]) {
+  for (const key of [otherRecipeKey, otherCookKey, otherDeviceKey, otherCookAutoStartKey, otherDeviceAutoStartKey]) {
     expect(window.localStorage.getItem(key)).toBe(pending);
   }
 }
 
 function expectPendingProgress() {
-  expect(window.localStorage.getItem(deletedKey)).toBe(pending);
-  expect(window.localStorage.getItem(deviceKey)).toBe(pending);
+  for (const key of [deletedKey, deviceKey, deletedAutoStartKey, deviceAutoStartKey]) {
+    expect(window.localStorage.getItem(key)).toBe(pending);
+  }
   expectUnrelatedProgress();
 }
 
@@ -51,15 +60,18 @@ describe("confirmed recipe deletion on the client", () => {
 
     if (delivery === "thrown") await expect(result).rejects.toBe(response);
     else await expect(result).resolves.toBe(response);
-    expect(window.localStorage.getItem(deletedKey)).toBeNull();
-    expect(window.localStorage.getItem(deviceKey)).toBeNull();
+    for (const key of [deletedKey, deviceKey, deletedAutoStartKey, deviceAutoStartKey]) {
+      expect(window.localStorage.getItem(key)).toBeNull();
+    }
     expectUnrelatedProgress();
   });
 
   it("does not clear signed-in entries when the page had device-only progress", async () => {
     await expect(deleteOnClient(async () => redirect("/recipes"), "delete", "")).resolves.toMatchObject({ status: 302 });
     expect(window.localStorage.getItem(deviceKey)).toBeNull();
+    expect(window.localStorage.getItem(deviceAutoStartKey)).toBeNull();
     expect(window.localStorage.getItem(deletedKey)).toBe(pending);
+    expect(window.localStorage.getItem(deletedAutoStartKey)).toBe(pending);
     expectUnrelatedProgress();
   });
 

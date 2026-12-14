@@ -56,6 +56,7 @@ import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync"
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
 import { useWriteToken } from "~/hooks/use-write-token";
+import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {
@@ -119,6 +120,7 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
     if (typeof userId === "string" && userId) confirmCookSessionRecipeDeletion(userId, params.id);
     try {
       window.localStorage.removeItem(getCookProgressStorageKey(params.id));
+      window.localStorage.removeItem(cookAutoStartStorageKey(null, params.id));
     } catch {
       // Storage can be unavailable; that must not replace the successful server redirect.
     }

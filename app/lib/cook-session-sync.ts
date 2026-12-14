@@ -291,6 +291,16 @@ export function syncedCookProgressStorageKey(userId: string, recipeId: string): 
   return `spoonjoy-cook-progress:user:${userId}:${recipeId}`;
 }
 
+/**
+ * Where this browser keeps which steps' timers a cook's checks have started (see `storedCookAutoStartMemory`): beside
+ * that cook's progress, under the same prefix, so signing out or another account's sign-in clears it with the progress.
+ */
+export function cookAutoStartStorageKey(userId: string | null, recipeId: string): string {
+  return userId === null
+    ? `spoonjoy-cook-progress:auto-started:${recipeId}`
+    : `spoonjoy-cook-progress:user:${userId}:auto-started:${recipeId}`;
+}
+
 const COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:";
 const SIGNED_IN_COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:user:";
 
@@ -346,10 +356,21 @@ export function readSyncedCookCache(
   }
 }
 
-/** Removes one signed-in cook's cached progress for one recipe. */
+/** Removes one signed-in cook's cached progress for one recipe, with what its checks started. */
 export function removeSyncedCookCache(userId: string, recipeId: string): void {
-  const key = syncedCookProgressStorageKey(userId, recipeId);
-  removeLocalStorageKeys((candidate) => candidate === key);
+  const keys = [syncedCookProgressStorageKey(userId, recipeId), cookAutoStartStorageKey(userId, recipeId)];
+  removeLocalStorageKeys((candidate) => keys.includes(candidate));
+}
+
+/** The server attempt this browser's cached progress for a signed-in cook belongs to, or null before its first sync. */
+export function readSyncedCookAttemptId(userId: string, recipeId: string): string | null {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(syncedCookProgressStorageKey(userId, recipeId)) ?? "null") as unknown;
+    if (!isRecord(parsed) || parsed.version !== SYNCED_CACHE_VERSION) return null;
+    return parseCookServerState(parsed.server)?.attemptId ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function writeSyncedCookCache(userId: string, recipeId: string, cache: SyncedCookCache): void {

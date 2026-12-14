@@ -1,7 +1,21 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CookRecipe } from "~/components/cook/cook-controller";
-import { COOK_AUTO_START_DELAY_MS, startCompletedStepTimers, stepsCompletedByCheck, useCookAutoStart } from "~/lib/cook/auto-timer";
+import {
+  COOK_AUTO_START_DELAY_MS,
+  type CookAutoStartMemory,
+  startCompletedStepTimers,
+  stepsCompletedByCheck,
+  storedCookAutoStartMemory,
+  useCookAutoStart,
+} from "~/lib/cook/auto-timer";
+import {
+  clearCookProgressCache,
+  cookAutoStartStorageKey,
+  DEFAULT_COOK_PROGRESS,
+  syncedCookProgressStorageKey,
+  writeSyncedCookCache,
+} from "~/lib/cook-session-sync";
 import { cookTimers } from "~/lib/cook-timers";
 import { contractCookRecipe } from "../components/cook/cook-auto-timer.contract";
 
@@ -9,6 +23,12 @@ import { contractCookRecipe } from "../components/cook/cook-auto-timer.contract"
 const RECIPE: CookRecipe = contractCookRecipe();
 const TIMERS = cookTimers("auto-timer-test", RECIPE.steps, null);
 const RICE = ["ing-rice", "ing-stock"];
+
+/** A cook's memory that lasts as long as the test. */
+function memory(): CookAutoStartMemory {
+  const stepIds = new Set<string>();
+  return { has: (stepId) => stepIds.has(stepId), add: (stepId) => void stepIds.add(stepId) };
+}
 
 function stored(stepNum: number) {
   const timer = TIMERS.find((candidate) => candidate.stepNum === stepNum)!;
@@ -36,28 +56,29 @@ describe("stepsCompletedByCheck", () => {
 
 describe("startCompletedStepTimers", () => {
   it("starts a still-complete step's timer from now", () => {
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, new Set());
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, memory());
     expect(stored(1)).toEqual({ status: "running", duration: 900, endsAt: 901_000 });
   });
 
   it("skips a step that lost a check, a step it wasn't asked for, and a step with no timer", () => {
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(["ing-rice"]), 1_000, new Set());
-    startCompletedStepTimers(RECIPE, TIMERS, [], new Set(RICE), 1_000, new Set());
-    startCompletedStepTimers(RECIPE, [], ["step-rice"], new Set(RICE), 1_000, new Set());
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(["ing-rice"]), 1_000, memory());
+    startCompletedStepTimers(RECIPE, TIMERS, [], new Set(RICE), 1_000, memory());
+    startCompletedStepTimers(RECIPE, [], ["step-rice"], new Set(RICE), 1_000, memory());
     expect(stored(1)).toBeNull();
   });
 
   it("leaves alone a timer checks already started in this cook, even once it is gone", () => {
-    const started = new Set<string>();
+    const started = memory();
     startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, started);
     window.localStorage.clear();
     startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 5_000, started);
     expect(stored(1)).toBeNull();
+    expect(started.has("step-rice")).toBe(true);
   });
 
   it("keeps a timer the step already has", () => {
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, new Set());
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 5_000, new Set());
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, memory());
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 5_000, memory());
     expect(stored(1)).toEqual({ status: "running", duration: 900, endsAt: 901_000 });
   });
 });
@@ -73,10 +94,96 @@ describe("useCookAutoStart", () => {
   });
 
   it("starts nothing when the controller goes away during the pause", () => {
-    const { result, unmount } = renderHook(() => useCookAutoStart(RECIPE, TIMERS, new Set(RICE)));
+    const { result, unmount } = renderHook(() => useCookAutoStart(RECIPE, TIMERS, new Set(RICE), memory()));
     result.current.afterCheck(new Set(["ing-rice"]), new Set(RICE));
     unmount();
     vi.advanceTimersByTime(COOK_AUTO_START_DELAY_MS);
     expect(stored(1)).toBeNull();
+  });
+});
+
+describe("storedCookAutoStartMemory", () => {
+  /** Signed-in progress cached for `attemptId`, as the cook-session sync leaves it. */
+  function syncedAttempt(userId: string, attemptId: string) {
+    writeSyncedCookCache(userId, RECIPE.id, {
+      progress: DEFAULT_COOK_PROGRESS,
+      server: { attemptId, revision: 1, progress: DEFAULT_COOK_PROGRESS },
+    });
+  }
+
+  it("keeps each account's cook apart, signed out included, and a reload restores it", () => {
+    storedCookAutoStartMemory("user-1", RECIPE.id).add("step-rice");
+
+    expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice")).toBe(true);
+    expect(storedCookAutoStartMemory("user-2", RECIPE.id).has("step-rice")).toBe(false);
+    expect(storedCookAutoStartMemory(null, RECIPE.id).has("step-rice")).toBe(false);
+    expect(storedCookAutoStartMemory("user-1", "another-recipe").has("step-rice")).toBe(false);
+  });
+
+  it("reads a memory kept for another server attempt as another cook's", () => {
+    syncedAttempt("user-1", "attempt-1");
+    const cook = storedCookAutoStartMemory("user-1", RECIPE.id);
+    cook.add("step-rice");
+    cook.add("step-rice");
+    expect(JSON.parse(window.localStorage.getItem(cookAutoStartStorageKey("user-1", RECIPE.id))!)).toEqual({
+      version: 1, attemptId: "attempt-1", stepIds: ["step-rice"],
+    });
+
+    syncedAttempt("user-1", "attempt-2");
+    expect(cook.has("step-rice")).toBe(false);
+    cook.add("step-dressing");
+    expect(cook.has("step-dressing")).toBe(true);
+    expect(cook.has("step-rice")).toBe(false);
+  });
+
+  it("takes the attempt of a cook's first sync for what its checks started before it", () => {
+    const cook = storedCookAutoStartMemory("user-1", RECIPE.id);
+    cook.add("step-rice");
+    syncedAttempt("user-1", "attempt-1");
+    cook.add("step-dressing");
+
+    expect(JSON.parse(window.localStorage.getItem(cookAutoStartStorageKey("user-1", RECIPE.id))!)).toEqual({
+      version: 1, attemptId: "attempt-1", stepIds: ["step-rice", "step-dressing"],
+    });
+  });
+
+  it("goes when the cook clears its progress, and with every cached cook at sign-out", () => {
+    const cleared = storedCookAutoStartMemory(null, RECIPE.id);
+    cleared.add("step-rice");
+    cleared.clear();
+    expect(cleared.has("step-rice")).toBe(false);
+    expect(window.localStorage.getItem(cookAutoStartStorageKey(null, RECIPE.id))).toBeNull();
+
+    storedCookAutoStartMemory(null, RECIPE.id).add("step-rice");
+    storedCookAutoStartMemory("user-1", RECIPE.id).add("step-rice");
+    clearCookProgressCache();
+    expect(storedCookAutoStartMemory(null, RECIPE.id).has("step-rice")).toBe(false);
+    expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice")).toBe(false);
+  });
+
+  it("remembers for as long as the page when storage is unavailable", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage blocked"); });
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage blocked"); });
+    try {
+      const cook = storedCookAutoStartMemory("user-1", RECIPE.id);
+      cook.add("step-rice");
+      expect(cook.has("step-rice")).toBe(true);
+      expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice")).toBe(false);
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+  });
+
+  it("starts empty from a stored memory or synced cache it cannot read", () => {
+    const key = cookAutoStartStorageKey("user-1", RECIPE.id);
+    window.localStorage.setItem(syncedCookProgressStorageKey("user-1", RECIPE.id), JSON.stringify({ version: 99 }));
+    for (const value of ["null", "5", JSON.stringify({ version: 2, stepIds: ["step-rice"] }), JSON.stringify({ version: 1 })]) {
+      window.localStorage.setItem(key, value);
+      expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice"), value).toBe(false);
+    }
+    window.localStorage.setItem(syncedCookProgressStorageKey("user-1", RECIPE.id), JSON.stringify({ version: 1, server: null }));
+    window.localStorage.setItem(key, JSON.stringify({ version: 1, attemptId: 7, stepIds: ["step-rice", 3] }));
+    expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice")).toBe(true);
   });
 });
