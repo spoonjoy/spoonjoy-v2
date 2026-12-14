@@ -1,0 +1,170 @@
+{
+  "$comment": "Which recipe a kitchen puts On the counter and the order it lists its recipes in, on the web and in the native app alike. A kitchen lists its recipes newest update first: updatedAt, then createdAt, then id, each descending, so exact ties always come out the same way. Only the kitchen's owner gets an On the counter card. It shows the recipe of the owner's unfinished cook they touched last, counting only cooks on recipes this kitchen still lists, and otherwise the first recipe in the kitchen's order. The recipe index lists the kitchen's other recipes in the same order, and the page's Cooking now row never repeats the counter's recipe. A visitor sees the same order, no counter card and nothing of the owner's cooks. In each scenario the recipes come in no particular order; elsewhere names recipes a cook can be on that this kitchen doesn't list (deleted, or another chef's); a finished cook is over, so it no longer counts as in progress; now is when the page is read. Times are UTC.",
+  "now": "2026-12-14T18:00:00.000Z",
+  "scenarios": [
+    {
+      "name": "with nothing cooking, the recipe updated last is on the counter",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-01T09:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" }
+      ],
+      "elsewhere": [],
+      "cooks": [],
+      "expected": {
+        "order": ["roasted-tomato-soup", "lemon-herb-rice"],
+        "counter": "roasted-tomato-soup",
+        "index": ["lemon-herb-rice"]
+      }
+    },
+    {
+      "name": "an edit moves a recipe to the front, however long ago it was created",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-03T10:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" },
+        { "id": "weeknight-dal", "createdAt": "2026-11-20T18:00:00.000Z", "updatedAt": "2026-12-02T08:00:00.000Z" }
+      ],
+      "elsewhere": [],
+      "cooks": [],
+      "expected": {
+        "order": ["lemon-herb-rice", "weeknight-dal", "roasted-tomato-soup"],
+        "counter": "lemon-herb-rice",
+        "index": ["weeknight-dal", "roasted-tomato-soup"]
+      }
+    },
+    {
+      "name": "recipes updated at the same moment come newest created first, then highest id first",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "apple-crumble", "createdAt": "2026-11-01T10:00:00.000Z", "updatedAt": "2026-12-05T12:00:00.000Z" },
+        { "id": "beet-salad", "createdAt": "2026-11-02T10:00:00.000Z", "updatedAt": "2026-12-05T12:00:00.000Z" },
+        { "id": "carrot-soup", "createdAt": "2026-11-02T10:00:00.000Z", "updatedAt": "2026-12-05T12:00:00.000Z" },
+        { "id": "dumplings", "createdAt": "2026-11-03T10:00:00.000Z", "updatedAt": "2026-12-04T12:00:00.000Z" }
+      ],
+      "elsewhere": [],
+      "cooks": [],
+      "expected": {
+        "order": ["carrot-soup", "beet-salad", "apple-crumble", "dumplings"],
+        "counter": "carrot-soup",
+        "index": ["beet-salad", "apple-crumble", "dumplings"]
+      }
+    },
+    {
+      "name": "a cook in progress puts its recipe on the counter, ahead of the recipe updated last",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-01T09:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" }
+      ],
+      "elsewhere": [],
+      "cooks": [
+        { "recipe": "lemon-herb-rice", "touchedAt": "2026-12-14T17:00:00.000Z", "finished": false }
+      ],
+      "expected": {
+        "order": ["roasted-tomato-soup", "lemon-herb-rice"],
+        "counter": "lemon-herb-rice",
+        "index": ["roasted-tomato-soup"]
+      }
+    },
+    {
+      "name": "of several cooks in progress, the one touched last is on the counter",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-01T09:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" },
+        { "id": "weeknight-dal", "createdAt": "2026-11-20T18:00:00.000Z", "updatedAt": "2026-12-02T08:00:00.000Z" }
+      ],
+      "elsewhere": [],
+      "cooks": [
+        { "recipe": "lemon-herb-rice", "touchedAt": "2026-12-14T16:00:00.000Z", "finished": false },
+        { "recipe": "roasted-tomato-soup", "touchedAt": "2026-12-14T17:30:00.000Z", "finished": false }
+      ],
+      "expected": {
+        "order": ["weeknight-dal", "roasted-tomato-soup", "lemon-herb-rice"],
+        "counter": "roasted-tomato-soup",
+        "index": ["weeknight-dal", "lemon-herb-rice"]
+      }
+    },
+    {
+      "name": "a finished cook, and cooks on recipes this kitchen doesn't list, don't count",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-01T09:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" },
+        { "id": "weeknight-dal", "createdAt": "2026-11-20T18:00:00.000Z", "updatedAt": "2026-12-02T08:00:00.000Z" }
+      ],
+      "elsewhere": [
+        { "id": "gone-gnocchi", "why": "deleted" },
+        { "id": "friends-stew", "why": "another chef's" }
+      ],
+      "cooks": [
+        { "recipe": "lemon-herb-rice", "touchedAt": "2026-12-14T15:00:00.000Z", "finished": false },
+        { "recipe": "roasted-tomato-soup", "touchedAt": "2026-12-14T17:00:00.000Z", "finished": true },
+        { "recipe": "gone-gnocchi", "touchedAt": "2026-12-14T17:30:00.000Z", "finished": false },
+        { "recipe": "friends-stew", "touchedAt": "2026-12-14T17:45:00.000Z", "finished": false }
+      ],
+      "expected": {
+        "order": ["weeknight-dal", "roasted-tomato-soup", "lemon-herb-rice"],
+        "counter": "lemon-herb-rice",
+        "index": ["weeknight-dal", "roasted-tomato-soup"]
+      }
+    },
+    {
+      "name": "with no cook that counts, the recipe updated last is on the counter",
+      "viewer": "owner",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-01T09:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" }
+      ],
+      "elsewhere": [
+        { "id": "gone-gnocchi", "why": "deleted" }
+      ],
+      "cooks": [
+        { "recipe": "roasted-tomato-soup", "touchedAt": "2026-12-14T17:00:00.000Z", "finished": true },
+        { "recipe": "gone-gnocchi", "touchedAt": "2026-12-14T17:30:00.000Z", "finished": false }
+      ],
+      "expected": {
+        "order": ["roasted-tomato-soup", "lemon-herb-rice"],
+        "counter": "roasted-tomato-soup",
+        "index": ["lemon-herb-rice"]
+      }
+    },
+    {
+      "name": "a visitor sees the same order, with nothing on the counter and none of the owner's cooks",
+      "viewer": "visitor",
+      "recipes": [
+        { "id": "lemon-herb-rice", "createdAt": "2026-12-01T09:00:00.000Z", "updatedAt": "2026-12-01T09:00:00.000Z" },
+        { "id": "roasted-tomato-soup", "createdAt": "2026-12-01T09:05:00.000Z", "updatedAt": "2026-12-01T09:05:00.000Z" },
+        { "id": "weeknight-dal", "createdAt": "2026-11-20T18:00:00.000Z", "updatedAt": "2026-12-02T08:00:00.000Z" }
+      ],
+      "elsewhere": [],
+      "cooks": [
+        { "recipe": "lemon-herb-rice", "touchedAt": "2026-12-14T17:00:00.000Z", "finished": false }
+      ],
+      "expected": {
+        "order": ["weeknight-dal", "roasted-tomato-soup", "lemon-herb-rice"],
+        "counter": null,
+        "index": ["weeknight-dal", "roasted-tomato-soup", "lemon-herb-rice"]
+      }
+    },
+    {
+      "name": "an empty kitchen has nothing on the counter, whatever its owner is cooking",
+      "viewer": "owner",
+      "recipes": [],
+      "elsewhere": [
+        { "id": "gone-gnocchi", "why": "deleted" },
+        { "id": "friends-stew", "why": "another chef's" }
+      ],
+      "cooks": [
+        { "recipe": "gone-gnocchi", "touchedAt": "2026-12-14T17:00:00.000Z", "finished": false },
+        { "recipe": "friends-stew", "touchedAt": "2026-12-14T17:10:00.000Z", "finished": false }
+      ],
+      "expected": {
+        "order": [],
+        "counter": null,
+        "index": []
+      }
+    }
+  ]
+}
