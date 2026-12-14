@@ -15,6 +15,7 @@ import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { KitchenHome, absoluteKitchenUrl } from "~/components/cookbook/KitchenHome";
 import { kitchenHouseholds } from "~/domains/households-and-identity";
+import { kitchenCounterRecipeId } from "~/domains/kitchen";
 import { getRecipeCoverDisplay } from "~/lib/recipe-cover.server";
 import { HERO_IMAGE_PROPS } from "~/lib/image-loading";
 import { cookingNowEntry } from "~/lib/cooking-now-entries.server";
@@ -112,6 +113,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       kitchenUser: null,
       recipes: [],
       cookbooks: [],
+      counterRecipeId: null,
       cookingNow: [] as CookingNowEntry[],
       households: null,
       renderedAt: Date.now(),
@@ -147,6 +149,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       kitchenUser: null,
       recipes: [],
       cookbooks: [],
+      counterRecipeId: null,
       cookingNow: [] as CookingNowEntry[],
       households: null,
       renderedAt: Date.now(),
@@ -180,6 +183,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   }));
 
   const isOwner = viewer?.id === kitchenUser.id;
+  const counterRecipeId = kitchenCounterRecipeId(recipesWithCover, cookingNow, isOwner);
   return {
     // The owner's households for Cook together, or null (no D1 binding, or another chef's kitchen) to leave it out.
     households: isOwner ? (ownHouseholds ?? (await kitchenHouseholds(context, kitchenUser.id))) : null,
@@ -188,15 +192,17 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     kitchenUser,
     isOwner,
     recipes: recipesWithCover,
+    // On the counter: the owner's cook in progress touched last, else their newest recipe; null for a visitor.
+    counterRecipeId,
     cookbooks: cookbooksWithCover,
-    // The cook's own recipes in progress; a visitor to another kitchen never sees them.
-    cookingNow: cookingNow.map(cookingNowEntry),
+    // The cook's own recipes in progress, less the one on the counter; a visitor to another kitchen never sees them.
+    cookingNow: cookingNow.filter((row) => row.recipe.id !== counterRecipeId).map(cookingNowEntry),
     renderedAt,
   };
 }
 
 export default function Index() {
-  const { kitchenUser, isOwner, recipes, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
+  const { kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
 
   if (!kitchenUser) {
     return (
@@ -274,6 +280,7 @@ export default function Index() {
       kitchenUser={kitchenUser}
       isOwner={isOwner}
       recipes={recipes}
+      counterRecipeId={counterRecipeId}
       cookbooks={cookbooks}
       households={households}
       cookingNow={
