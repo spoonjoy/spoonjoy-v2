@@ -30,6 +30,32 @@ function memory(): CookAutoStartMemory {
   return { has: (stepId) => stepIds.has(stepId), add: (stepId) => void stepIds.add(stepId) };
 }
 
+/** Signed-in progress cached for `attemptId`, as the cook-session sync leaves it. */
+function syncedAttempt(userId: string, attemptId: string) {
+  writeSyncedCookCache(userId, RECIPE.id, {
+    progress: DEFAULT_COOK_PROGRESS,
+    server: { attemptId, revision: 1, progress: DEFAULT_COOK_PROGRESS },
+  });
+}
+
+/** This browser's storage, still readable, refusing every write, as a full one does. */
+function storageRefusingWrites() {
+  const real = window.localStorage;
+  const refuse = (): never => {
+    throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+  };
+  return vi.spyOn(window, "localStorage", "get").mockReturnValue({
+    get length() {
+      return real.length;
+    },
+    key: (index: number) => real.key(index),
+    getItem: (key: string) => real.getItem(key),
+    setItem: refuse,
+    removeItem: refuse,
+    clear: () => real.clear(),
+  });
+}
+
 function stored(stepNum: number) {
   const timer = TIMERS.find((candidate) => candidate.stepNum === stepNum)!;
   return JSON.parse(window.localStorage.getItem(`ouro-timer:${timer.timerId}`) ?? "null");
@@ -100,16 +126,48 @@ describe("useCookAutoStart", () => {
     vi.advanceTimersByTime(COOK_AUTO_START_DELAY_MS);
     expect(stored(1)).toBeNull();
   });
+
+  it("starts nothing for a cook the page has moved on from during the pause, such as another account's", () => {
+    const first = memory();
+    const next = memory();
+    const { result, rerender } = renderHook(
+      ({ cook }: { cook: CookAutoStartMemory }) => useCookAutoStart(RECIPE, TIMERS, new Set(RICE), cook),
+      { initialProps: { cook: first } },
+    );
+    result.current.afterCheck(new Set(["ing-rice"]), new Set(RICE));
+    rerender({ cook: next });
+    vi.advanceTimersByTime(COOK_AUTO_START_DELAY_MS);
+
+    expect(stored(1)).toBeNull();
+    expect(first.has("step-rice")).toBe(false);
+    expect(next.has("step-rice")).toBe(false);
+  });
+
+  it("starts nothing once the signed-in cook's progress belongs to another server attempt", () => {
+    syncedAttempt("user-1", "attempt-1");
+    const cook = storedCookAutoStartMemory("user-1", RECIPE.id);
+    const { result } = renderHook(() => useCookAutoStart(RECIPE, TIMERS, new Set(RICE), cook));
+    result.current.afterCheck(new Set(["ing-rice"]), new Set(RICE));
+    syncedAttempt("user-1", "attempt-2");
+    vi.advanceTimersByTime(COOK_AUTO_START_DELAY_MS);
+
+    expect(stored(1)).toBeNull();
+    expect(cook.has("step-rice")).toBe(false);
+  });
+
+  it("starts the timer when the cook's first sync names its attempt during the pause", () => {
+    const cook = storedCookAutoStartMemory("user-1", RECIPE.id);
+    const { result } = renderHook(() => useCookAutoStart(RECIPE, TIMERS, new Set(RICE), cook));
+    result.current.afterCheck(new Set(["ing-rice"]), new Set(RICE));
+    syncedAttempt("user-1", "attempt-1");
+    vi.advanceTimersByTime(COOK_AUTO_START_DELAY_MS);
+
+    expect(stored(1)).toEqual({ status: "running", duration: 900, endsAt: 250 + 900_000 });
+    expect(cook.has("step-rice")).toBe(true);
+  });
 });
 
 describe("storedCookAutoStartMemory", () => {
-  /** Signed-in progress cached for `attemptId`, as the cook-session sync leaves it. */
-  function syncedAttempt(userId: string, attemptId: string) {
-    writeSyncedCookCache(userId, RECIPE.id, {
-      progress: DEFAULT_COOK_PROGRESS,
-      server: { attemptId, revision: 1, progress: DEFAULT_COOK_PROGRESS },
-    });
-  }
 
   it("keeps each account's cook apart, signed out included, and a reload restores it", () => {
     storedCookAutoStartMemory("user-1", RECIPE.id).add("step-rice");
@@ -159,6 +217,36 @@ describe("storedCookAutoStartMemory", () => {
     clearCookProgressCache();
     expect(storedCookAutoStartMemory(null, RECIPE.id).has("step-rice")).toBe(false);
     expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice")).toBe(false);
+  });
+
+  it("remembers a start for as long as the page when storage reads but cannot save it", () => {
+    const storage = storageRefusingWrites();
+    try {
+      const cook = storedCookAutoStartMemory(null, RECIPE.id);
+      cook.add("step-rice");
+      expect(cook.has("step-rice")).toBe(true);
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it("keeps a cleared cook cleared when storage reads but cannot remove what it saved", () => {
+    const cook = storedCookAutoStartMemory(null, RECIPE.id);
+    cook.add("step-rice");
+    const storage = storageRefusingWrites();
+    try {
+      cook.clear();
+      expect(cook.has("step-rice")).toBe(false);
+      cook.add("step-dressing");
+      expect(cook.has("step-dressing")).toBe(true);
+      expect(cook.has("step-rice")).toBe(false);
+    } finally {
+      storage.mockRestore();
+    }
+    // Once storage saves again, the page's memory goes back to it.
+    cook.add("step-rice");
+    expect(storedCookAutoStartMemory(null, RECIPE.id).has("step-rice")).toBe(true);
+    expect(storedCookAutoStartMemory(null, RECIPE.id).has("step-dressing")).toBe(true);
   });
 
   it("remembers for as long as the page when storage is unavailable", () => {
