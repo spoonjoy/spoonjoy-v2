@@ -21,8 +21,10 @@ export function stepsCompletedByCheck(recipe: CookRecipe, previous: ReadonlySet<
 }
 
 /**
- * Starts the timer of each of `stepIds` whose ingredients `checked` still all checks. A step whose timer already has
- * a state (the cook started it, or it runs or is paused) keeps it: HX's restoreTimer never replaces a stored timer.
+ * Starts the timer of each of `stepIds` whose ingredients `checked` still all checks, unless checks already started it
+ * in this cook: `started` holds the timerIds they started or found started, and gains each one this call reaches. A
+ * step whose timer already has a state (the cook started it, or it runs, is paused or ended) keeps it: HX's
+ * restoreTimer never replaces a stored timer.
  */
 export function startCompletedStepTimers(
   recipe: CookRecipe,
@@ -30,24 +32,38 @@ export function startCompletedStepTimers(
   stepIds: readonly string[],
   checked: ReadonlySet<string>,
   now: number,
+  started: Set<string>,
 ): void {
   for (const step of recipe.steps) {
     if (!stepIds.includes(step.id) || !ingredientIds(recipe, step.id).every((id) => checked.has(id))) continue;
     const timer = timers.find((candidate) => candidate.stepNum === step.stepNum);
-    if (timer) restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: now + timer.duration * 1000 });
+    if (!timer || started.has(timer.timerId)) continue;
+    started.add(timer.timerId);
+    restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: now + timer.duration * 1000 });
   }
 }
 
+/** A cook controller's automatic step timers: what `useCookAutoStart` returns. */
+export interface CookAutoStart {
+  /**
+   * Call with the checks before and after each check the cook makes (never with progress restored or synced from
+   * elsewhere). A check that completes a timed step starts its timer after the pause, if the step is still fully
+   * checked then and checks have not started its timer before in this cook.
+   */
+  afterCheck(previous: ReadonlySet<string>, next: ReadonlySet<string>): void;
+  /** Call when the cook clears the recipe's progress: a new cook, whose checks start each step's timer once again. */
+  startOver(): void;
+}
+
 /**
- * A cook controller's automatic step timers, as in the native app: call the returned function with the checks before
- * and after each check the cook makes (never with progress restored or synced from elsewhere). A check that completes
- * a timed step starts its timer after the pause, if the step is still fully checked then.
+ * A cook controller's automatic step timers, as in the native app: checks start a step's timer at most once in a cook,
+ * and the cook's own Start always starts it.
  */
 export function useCookAutoStart(
   recipe: CookRecipe,
   timers: readonly CookTimer[],
   checked: ReadonlySet<string>,
-): (previous: ReadonlySet<string>, next: ReadonlySet<string>) => void {
+): CookAutoStart {
   const latest = useRef(checked);
   useEffect(() => {
     latest.current = checked;
@@ -61,13 +77,18 @@ export function useCookAutoStart(
     };
   }, []);
 
-  return (previous, next) => {
-    const stepIds = stepsCompletedByCheck(recipe, previous, next);
-    if (stepIds.length === 0) return;
-    const handle = setTimeout(() => {
-      pending.current.delete(handle);
-      startCompletedStepTimers(recipe, timers, stepIds, latest.current, Date.now());
-    }, COOK_AUTO_START_DELAY_MS);
-    pending.current.add(handle);
+  const started = useRef(new Set<string>());
+
+  return {
+    afterCheck: (previous, next) => {
+      const stepIds = stepsCompletedByCheck(recipe, previous, next);
+      if (stepIds.length === 0) return;
+      const handle = setTimeout(() => {
+        pending.current.delete(handle);
+        startCompletedStepTimers(recipe, timers, stepIds, latest.current, Date.now(), started.current);
+      }, COOK_AUTO_START_DELAY_MS);
+      pending.current.add(handle);
+    },
+    startOver: () => started.current.clear(),
   };
 }

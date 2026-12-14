@@ -347,7 +347,7 @@ export function useRouteCookController(
   const toggleIngredient = (id: string) => {
     const newChecked = toggledId(checkedIngredients, id);
     setCheckedIngredients(newChecked);
-    autoStart(checkedIngredients, newChecked);
+    autoStart.afterCheck(checkedIngredients, newChecked);
 
     // PostHog: Track ingredient check/uncheck
     /* istanbul ignore next -- @preserve PostHog client-only analytics */
@@ -380,6 +380,7 @@ export function useRouteCookController(
   const clearProgress = () => {
     setCheckedIngredients(new Set());
     setCheckedStepOutputs(new Set());
+    autoStart.startOver();
   };
 
   useEffect(() => {

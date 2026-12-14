@@ -36,20 +36,28 @@ describe("stepsCompletedByCheck", () => {
 
 describe("startCompletedStepTimers", () => {
   it("starts a still-complete step's timer from now", () => {
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000);
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, new Set());
     expect(stored(1)).toEqual({ status: "running", duration: 900, endsAt: 901_000 });
   });
 
   it("skips a step that lost a check, a step it wasn't asked for, and a step with no timer", () => {
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(["ing-rice"]), 1_000);
-    startCompletedStepTimers(RECIPE, TIMERS, [], new Set(RICE), 1_000);
-    startCompletedStepTimers(RECIPE, [], ["step-rice"], new Set(RICE), 1_000);
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(["ing-rice"]), 1_000, new Set());
+    startCompletedStepTimers(RECIPE, TIMERS, [], new Set(RICE), 1_000, new Set());
+    startCompletedStepTimers(RECIPE, [], ["step-rice"], new Set(RICE), 1_000, new Set());
+    expect(stored(1)).toBeNull();
+  });
+
+  it("leaves alone a timer checks already started in this cook, even once it is gone", () => {
+    const started = new Set<string>();
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, started);
+    window.localStorage.clear();
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 5_000, started);
     expect(stored(1)).toBeNull();
   });
 
   it("keeps a timer the step already has", () => {
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000);
-    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 5_000);
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 1_000, new Set());
+    startCompletedStepTimers(RECIPE, TIMERS, ["step-rice"], new Set(RICE), 5_000, new Set());
     expect(stored(1)).toEqual({ status: "running", duration: 900, endsAt: 901_000 });
   });
 });
@@ -66,7 +74,7 @@ describe("useCookAutoStart", () => {
 
   it("starts nothing when the controller goes away during the pause", () => {
     const { result, unmount } = renderHook(() => useCookAutoStart(RECIPE, TIMERS, new Set(RICE)));
-    result.current(new Set(["ing-rice"]), new Set(RICE));
+    result.current.afterCheck(new Set(["ing-rice"]), new Set(RICE));
     unmount();
     vi.advanceTimersByTime(COOK_AUTO_START_DELAY_MS);
     expect(stored(1)).toBeNull();
