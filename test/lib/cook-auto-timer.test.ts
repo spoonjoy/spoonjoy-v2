@@ -162,16 +162,16 @@ describe("storedCookAutoStartMemory", () => {
   });
 
   it("remembers for as long as the page when storage is unavailable", () => {
-    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage blocked"); });
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage blocked"); });
+    const storage = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("Storage blocked");
+    });
     try {
       const cook = storedCookAutoStartMemory("user-1", RECIPE.id);
       cook.add("step-rice");
       expect(cook.has("step-rice")).toBe(true);
       expect(storedCookAutoStartMemory("user-1", RECIPE.id).has("step-rice")).toBe(false);
     } finally {
-      getItem.mockRestore();
-      setItem.mockRestore();
+      storage.mockRestore();
     }
   });
 
