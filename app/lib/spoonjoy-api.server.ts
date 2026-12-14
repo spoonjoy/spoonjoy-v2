@@ -976,14 +976,13 @@ function formatRecipe(recipe: RecipeWithDetails) {
       title: step.stepTitle,
       description: step.description,
       duration: step.duration,
-      ingredients: [...step.ingredients]
-        .sort((a, b) => a.ingredientRef.name.localeCompare(b.ingredientRef.name))
-        .map((ingredient) => ({
-          id: ingredient.id,
-          quantity: ingredient.quantity,
-          unit: ingredient.unit.name,
-          name: ingredient.ingredientRef.name,
-        })),
+      // In the order the chef added them, as the recipe page lists them.
+      ingredients: step.ingredients.map((ingredient) => ({
+        id: ingredient.id,
+        quantity: ingredient.quantity,
+        unit: ingredient.unit.name,
+        name: ingredient.ingredientRef.name,
+      })),
     }));
 
   const coverFields = activeCoverDisplayFields(recipe, recipe.covers);
