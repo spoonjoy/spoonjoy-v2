@@ -4,6 +4,7 @@ import type { CookController, CookRecipe } from "~/components/cook/cook-controll
 import { clampStepIndex, stepIngredients, stepOutputUses, toggledId } from "~/components/cook/cook-controller";
 import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimers } from "~/lib/cook-timers";
+import { useCookAutoStart } from "~/lib/cook/auto-timer";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -339,9 +340,14 @@ export function useRouteCookController(
     }
   };
 
+  const timers = useMemo(() => cookTimers(recipe.id, steps), [recipe.id, steps]);
+  // Only the cook's own checks start a step's timer: progress synced from another device or tab never does.
+  const autoStart = useCookAutoStart(recipe, timers, checkedIngredients);
+
   const toggleIngredient = (id: string) => {
     const newChecked = toggledId(checkedIngredients, id);
     setCheckedIngredients(newChecked);
+    autoStart(checkedIngredients, newChecked);
 
     // PostHog: Track ingredient check/uncheck
     /* istanbul ignore next -- @preserve PostHog client-only analytics */
@@ -551,7 +557,6 @@ export function useRouteCookController(
     cookProgressBounds,
   ]);
 
-  const timers = useMemo(() => cookTimers(recipe.id, steps), [recipe.id, steps]);
   useScreenWakeLock(cookMode);
 
   return {
