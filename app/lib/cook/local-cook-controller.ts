@@ -75,7 +75,7 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     toggleIngredient: (id) => {
       const next = toggledId(checkedIngredientIds, id);
       setCheckedIngredientIds(next);
-      autoStart(checkedIngredientIds, next);
+      autoStart.afterCheck(checkedIngredientIds, next);
     },
     toggleStepOutput: (id) => setCheckedStepOutputIds((current) => toggledId(current, id)),
     setScale: setScaleFactor,
@@ -85,6 +85,7 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     clearProgress: () => {
       setCheckedIngredientIds(new Set());
       setCheckedStepOutputIds(new Set());
+      autoStart.startOver();
     },
   };
 }
