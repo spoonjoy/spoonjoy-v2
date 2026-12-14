@@ -1,5 +1,5 @@
 {
-  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. A timer already running is never restarted. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started.",
+  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. Checks start a step's timer at most once in a cook: once they have started it, or found it already started, checking the step again never starts it, whether that timer is still running, ran to its end, or was dismissed or cancelled. The cook's own Start always starts it. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started, and a timer stops running at its end (a step's duration in minutes after it started). cancel is the cook cancelling a running timer; dismiss is the cook dismissing a timer that ran to its end.",
   "pauseMs": 250,
   "recipe": {
     "id": "contract-lemon-herb-rice",
@@ -65,6 +65,59 @@
       "checked": ["ing-rice", "ing-stock"],
       "events": [
         { "at": 1000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "a timer that ran to its end does not start again when its step is checked again",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 900349, "expect": { "running": { "step-rice": 350 } } },
+        { "at": 900350, "expect": { "running": {} } },
+        { "at": 901000, "uncheck": "ing-stock" },
+        { "at": 901100, "check": "ing-stock" },
+        { "at": 902000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "a finished timer the cook dismissed does not start again when its step is checked again",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 900350, "expect": { "running": {} } },
+        { "at": 900500, "dismiss": "step-rice" },
+        { "at": 901000, "uncheck": "ing-stock" },
+        { "at": 901100, "check": "ing-stock" },
+        { "at": 902000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "a timer the cook cancels does not start again when its step is checked again",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 350, "expect": { "running": { "step-rice": 350 } } },
+        { "at": 1000, "cancel": "step-rice" },
+        { "at": 1000, "expect": { "running": {} } },
+        { "at": 1100, "uncheck": "ing-stock" },
+        { "at": 1200, "check": "ing-stock" },
+        { "at": 2000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "the cook can still start a timer that checks already started once",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 1000, "cancel": "step-rice" },
+        { "at": 1100, "uncheck": "ing-stock" },
+        { "at": 1200, "check": "ing-stock" },
+        { "at": 1500, "start": "step-rice" },
+        { "at": 2000, "expect": { "running": { "step-rice": 1500 } } }
       ]
     }
   ]
