@@ -20,9 +20,13 @@ import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole 
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import type { Browser, BrowserContextOptions, Page, TestInfo } from "@playwright/test";
 import { pathUrl, waitForHydration } from "./support/navigation";
-import { personaStorageStatePath } from "./support/personas";
+import { resetCookProgress } from "./support/cook-progress";
+import { personaStorageStatePath, scratchForProject, scratchStorageStateForProject } from "./support/personas";
 
-const LEMON_RICE = "/recipes/qa-kitchen-recipe-lemon-rice";
+const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
+const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
+// The cook journey changes cook progress, so it cooks the chef's recipe as scratch index 17, never as the chef.
+const COOK_SCRATCH = 17;
 const WEEKNIGHT = "/cookbooks/qa-kitchen-cookbook-weeknight";
 const CHEF_PROFILE = "/users/qa_kitchen_chef";
 
@@ -165,3 +169,52 @@ test.describe("Parity capture", () => {
     await captureAll(browser, testInfo, DESKTOP, "dark");
   });
 });
+
+// The cook journey both apps walk on matched screens (spoonjoy-apple's ParityCapture.cookJourney walks it in the app):
+// open Lemon Herb Rice in cook mode, check both of step 1's ingredients, which starts the step's timer after a moment,
+// turn to step 2, and turn back to step 1, where both are still checked and the timer still runs. Shot as
+// cook-checked, cook-next and cook-back on the iPhone, the size in points of the app's simulator.
+function describeCookJourney(scheme: Scheme) {
+  test.describe(`Parity capture: the cook journey on the iPhone, ${scheme}`, () => {
+    test.use({ ...IPHONE.context, colorScheme: scheme, storageState: scratchStorageStateForProject(COOK_SCRATCH) });
+
+    test.beforeEach(async ({ page }, testInfo) => {
+      await resetCookProgress(page, LEMON_RICE_ID, scratchForProject(COOK_SCRATCH, testInfo.project.name).id);
+    });
+
+    test("checks step 1, turns to step 2 and back @mutates", async ({ page, verifyAfterReload }, testInfo) => {
+      const panel = page.getByTestId("cook-mode-panel");
+      const rice = panel.getByRole("checkbox", { name: "jasmine rice", exact: true });
+      const stock = panel.getByRole("checkbox", { name: "chicken stock", exact: true });
+      const running = panel.getByTestId("cook-mode-timer").getByRole("button", { name: "Pause timer", exact: true });
+
+      await open(page, LEMON_RICE, "Lemon Herb Rice");
+      await page.getByRole("link", { name: "Cook mode", exact: true }).click();
+      await expect(panel).toContainText("Step 1 of 3");
+      await rice.click();
+      await stock.click();
+      await expect(panel).toContainText("For this step · 2 of 2");
+      await expect(running).toBeVisible();
+      await shoot(page, testInfo, "cook-checked", IPHONE, scheme);
+
+      await panel.getByRole("button", { name: "Next step", exact: true }).click();
+      await expect(panel).toContainText("Step 2 of 3");
+      await shoot(page, testInfo, "cook-next", IPHONE, scheme);
+
+      await panel.getByRole("button", { name: "Previous step", exact: true }).click();
+      await expect(panel).toContainText("Step 1 of 3");
+      await expect(rice).toHaveAttribute("aria-checked", "true");
+      await expect(stock).toHaveAttribute("aria-checked", "true");
+      await expect(running).toBeVisible();
+      await shoot(page, testInfo, "cook-back", IPHONE, scheme);
+
+      await verifyAfterReload(async () => {
+        await expect(rice).toHaveAttribute("aria-checked", "true");
+        await expect(stock).toHaveAttribute("aria-checked", "true");
+      });
+    });
+  });
+}
+
+describeCookJourney("light");
+describeCookJourney("dark");
