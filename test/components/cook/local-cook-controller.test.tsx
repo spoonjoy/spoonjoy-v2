@@ -4,6 +4,7 @@ import type { CookRecipe } from "~/components/cook/cook-controller";
 import { toCookRecipe, type RecipeDetailLoaderData } from "~/hooks/use-route-cook-controller";
 import { useLocalCookController, type CookProgress, type CookProgressStorage } from "~/lib/cook/local-cook-controller";
 import loaderFixture from "../../fixtures/cook/recipe-detail-loader.json";
+import { contractCookRecipe, describeCookAutoTimer } from "./cook-auto-timer.contract";
 import { describeCookView } from "./recipe-cook-view.contract";
 
 // The same recipe the route controller cooks in the contract, from the same recorded loader data.
@@ -30,6 +31,14 @@ function memoryStorage(saved: Record<string, CookProgress> = {}) {
 describeCookView("local controller with storage", () => {
   const { storage } = memoryStorage();
   return { useController: () => useLocalCookController(RECIPE, storage) };
+});
+
+describeCookAutoTimer("local controller", (checked) => {
+  const recipe = contractCookRecipe();
+  const { storage } = memoryStorage({
+    [recipe.id]: { checkedIngredientIds: checked, checkedStepOutputIds: [], activeStepIndex: 0, scaleFactor: 1 },
+  });
+  return { useController: () => useLocalCookController(recipe, storage) };
 });
 
 describe("useLocalCookController", () => {
