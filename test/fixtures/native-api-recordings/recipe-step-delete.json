@@ -45,15 +45,15 @@
             "ingredients": [
               {
                 "id": "uuid_002",
-                "name": "salt",
-                "quantity": 1,
-                "unit": "tsp"
-              },
-              {
-                "id": "uuid_003",
                 "name": "spaghetti",
                 "quantity": 200,
                 "unit": "g"
+              },
+              {
+                "id": "uuid_003",
+                "name": "salt",
+                "quantity": 1,
+                "unit": "tsp"
               }
             ],
             "usingSteps": []
