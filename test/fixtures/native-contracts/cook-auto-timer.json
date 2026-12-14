@@ -1,0 +1,71 @@
+{
+  "$comment": "When checking off ingredients starts a step's timer by itself, on the web and in the native app alike. A check that completes a timed step's ingredients starts its timer pauseMs later, if the step is still fully checked then and has no timer of its own already. Only the cook's own check does it: progress restored from storage or from another device never starts a timer. A timer already running is never restarted. Times are milliseconds from the start of each scenario; running maps a step id to the time its timer started.",
+  "pauseMs": 250,
+  "recipe": {
+    "id": "contract-lemon-herb-rice",
+    "title": "Lemon Herb Rice",
+    "steps": [
+      { "id": "step-rice", "stepNum": 1, "stepTitle": "Cook the rice", "description": "Simmer rice in stock until tender.", "duration": 15, "ingredients": [{ "id": "ing-rice", "name": "jasmine rice", "quantity": 1, "unit": "cup" }, { "id": "ing-stock", "name": "chicken stock", "quantity": 2, "unit": "cup" }] },
+      { "id": "step-dressing", "stepNum": 2, "stepTitle": "Make the dressing", "description": "Whisk lemon juice, zest and herbs.", "duration": null, "ingredients": [{ "id": "ing-lemon", "name": "lemon", "quantity": 1, "unit": "whole" }] }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "checking a timed step's last ingredient starts its timer after the pause",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "expect": { "running": {} } },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 349, "expect": { "running": {} } },
+        { "at": 350, "expect": { "running": { "step-rice": 350 } } }
+      ]
+    },
+    {
+      "name": "unchecking an ingredient during the pause cancels the start",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 200, "uncheck": "ing-rice" },
+        { "at": 1000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "a timer the cook starts during the pause is the one that runs",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 200, "start": "step-rice" },
+        { "at": 1000, "expect": { "running": { "step-rice": 200 } } }
+      ]
+    },
+    {
+      "name": "unchecking and rechecking while the timer runs does not restart it",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-rice" },
+        { "at": 100, "check": "ing-stock" },
+        { "at": 1000, "uncheck": "ing-stock" },
+        { "at": 1100, "check": "ing-stock" },
+        { "at": 2000, "expect": { "running": { "step-rice": 350 } } }
+      ]
+    },
+    {
+      "name": "a step without a duration never starts a timer",
+      "checked": [],
+      "events": [
+        { "at": 0, "check": "ing-lemon" },
+        { "at": 1000, "expect": { "running": {} } }
+      ]
+    },
+    {
+      "name": "progress restored with every ingredient checked starts nothing",
+      "checked": ["ing-rice", "ing-stock"],
+      "events": [
+        { "at": 1000, "expect": { "running": {} } }
+      ]
+    }
+  ]
+}
