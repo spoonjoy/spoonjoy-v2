@@ -97,6 +97,23 @@ describe("MCP recipe tools on a D1 binding", () => {
     }
   });
 
+  it("returns a step's ingredients in the order the chef wrote them, as the recipe page lists them", async () => {
+    const placeholder = vi.spyOn(placeholderCoverModule, "scheduleAiPlaceholderCover").mockResolvedValue(undefined);
+    try {
+      const rice = [{
+        description: "Simmer rice in stock until tender.",
+        ingredients: [{ name: "jasmine rice", quantity: 1, unit: "cup" }, { name: "chicken stock", quantity: 2, unit: "cup" }],
+      }];
+      const created = await callSpoonjoyApiOperation("create_recipe", { title: "Lemon Herb Rice", steps: rice }, context(d1.binding)) as {
+        recipe: { steps: Array<{ ingredients: Array<{ name: string }> }> };
+      };
+
+      expect(created.recipe.steps[0].ingredients.map((ingredient) => ingredient.name)).toEqual(["jasmine rice", "chicken stock"]);
+    } finally {
+      placeholder.mockRestore();
+    }
+  });
+
   it("reports a title taken between the check and the write, and rethrows other failures", async () => {
     const racing: D1ReadDatabase = {
       prepare: (sql) => d1.binding.prepare(sql),
