@@ -25,6 +25,7 @@ const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
 const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
 // The seeded ingredient id (scripts/seed-qa-kitchen.mjs: <recipe id>-ingredient-<step>-<slug>).
 const JASMINE_RICE_ID = `${LEMON_RICE_ID}-ingredient-1-jasmine-rice`;
+const CHICKEN_STOCK_ID = `${LEMON_RICE_ID}-ingredient-1-chicken-stock`;
 // A checklist row's amount is the end of its checkbox's description (its aisle comes first).
 function amount(text: string) {
   return new RegExp(`(^| )${text}$`);
@@ -320,6 +321,40 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expect(stepTimer.getByRole("button", { name: "Start", exact: true })).toBeVisible();
       await expect(stepTimer).toContainText("15:00");
       await expect(tray).toBeHidden();
+    });
+
+    test("checking a timed step on the recipe page starts its timer, which the page shows and stops, once a cook @mutates", async ({ page, verifyAfterReload }, testInfo) => {
+      const rice = page.getByRole("checkbox", { name: "jasmine rice", exact: true });
+      const stock = page.getByRole("checkbox", { name: "chicken stock", exact: true });
+      const tray = page.getByRole("region", { name: "Running timers" });
+      const riceTimer = tray.getByRole("listitem").filter({ hasText: "Step 1 · Cook the rice" });
+
+      await openLemonRiceDirectly(page);
+      await expect(tray).toBeHidden();
+
+      // Checking step 1's last ingredient on the page, outside cook mode, starts its 15 minute timer, as in cook mode.
+      await rice.click();
+      await stock.click();
+      await expect(riceTimer.getByRole("timer")).toContainText("14:5");
+      await expect(riceTimer.getByRole("button", { name: /^Cancel/ })).toBeVisible();
+      await testInfo.attach("recipe-page-timer", { body: await page.screenshot(), contentType: "image/png" });
+
+      // The page stops it.
+      await riceTimer.getByRole("button", { name: /^Cancel/ }).click();
+      await expect(tray).toBeHidden();
+
+      // Unchecking and rechecking starts nothing: checks start a step's timer once a cook. The account's save comes
+      // 300 ms after the recheck, past the 250 ms pause, so a start would show by then.
+      await stock.click();
+      await expect(stock).toHaveAttribute("aria-checked", "false");
+      const rechecked = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.checkedIngredientIds.includes(CHICKEN_STOCK_ID));
+      await stock.click();
+      await rechecked;
+      await expect(tray).toBeHidden();
+      await verifyAfterReload(async () => {
+        await expect(stock).toHaveAttribute("aria-checked", "true");
+        await expect(tray).toBeHidden();
+      });
     });
 
     test("Clear progress unchecks everything and stays cleared after a reload @mutates", async ({ page, verifyAfterReload, expectAccessible }) => {
