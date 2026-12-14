@@ -1477,10 +1477,6 @@
           "count": 1
         },
         {
-          "identity": "button \"More for Roasted Tomato Soup\" [button/root] in region \"Your recipes\"",
-          "count": 1
-        },
-        {
           "identity": "button \"More for Soups\" [button/root] in region \"Cookbook shelf\"",
           "count": 1
         },
@@ -1510,10 +1506,6 @@
         },
         {
           "identity": "link \"Recipe: Roasted Tomato Soup\" [button/root] in region \"On the counter\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"Roasted Tomato Soup\" [item/link] in region \"Your recipes\"",
           "count": 1
         },
         {
@@ -5989,10 +5981,6 @@
           "count": 1
         },
         {
-          "identity": "button \"More for Roasted Tomato Soup\" [button/root] in region \"Your recipes\"",
-          "count": 1
-        },
-        {
           "identity": "button \"More for Soups\" [button/root] in region \"Cookbook shelf\"",
           "count": 1
         },
@@ -6022,10 +6010,6 @@
         },
         {
           "identity": "link \"Recipe: Roasted Tomato Soup\" [button/root] in region \"On the counter\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"Roasted Tomato Soup\" [item/link] in region \"Your recipes\"",
           "count": 1
         },
         {
