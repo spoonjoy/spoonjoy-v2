@@ -605,7 +605,7 @@ describe("Kitchen Index Route", () => {
             viewer: { id: "viewer-1", username: "chef", email: "chef@example.com", photoUrl: null },
             kitchenUser: { id: "viewer-1", username: "chef", photoUrl: null },
             recipes: [
-              { id: "recipe-0", title: "Toast", description: null, servings: null, coverImageUrl: null },
+              { id: "recipe-0", title: "Toast", description: null, servings: "6", coverImageUrl: null },
               {
                 id: "recipe-1",
                 title: "Fondue",
@@ -654,6 +654,7 @@ describe("Kitchen Index Route", () => {
       expect(screen.queryByRole("region", { name: "Recently Updated" })).not.toBeInTheDocument();
       expect(screen.queryByText("Latest from the kitchen")).not.toBeInTheDocument();
       expect(screen.getByText("On the counter")).toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "On the counter" })).getByText("Serves 6")).toBeInTheDocument();
       // The recipe index sits inside root.tsx's <main>, so it's a labelled region rather than
       // a complementary landmark (which must be top level) — see
       // landmark-complementary-is-top-level.
