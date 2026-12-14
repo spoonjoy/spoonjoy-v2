@@ -1470,14 +1470,13 @@ function recipeDetail(recipe: RecipeRow, origin: string) {
         stepTitle: step.stepTitle,
         description: step.description,
         duration: step.duration,
-        ingredients: [...step.ingredients]
-          .sort((a, b) => a.ingredientRef.name.localeCompare(b.ingredientRef.name))
-          .map((ingredient) => ({
-            id: ingredient.id,
-            name: ingredient.ingredientRef.name,
-            quantity: ingredient.quantity,
-            unit: ingredient.unit.name,
-          })),
+        // In the order the chef added them, as the recipe page lists them (the reader returns them so).
+        ingredients: step.ingredients.map((ingredient) => ({
+          id: ingredient.id,
+          name: ingredient.ingredientRef.name,
+          quantity: ingredient.quantity,
+          unit: ingredient.unit.name,
+        })),
         usingSteps: [...step.usingSteps]
           .sort((a, b) => a.outputStepNum - b.outputStepNum)
           .map((use) => ({
