@@ -108,7 +108,8 @@ describe("the On the counter card", () => {
       const clip = style.clipPath;
       expect(clip).toMatch(/^shape\(from -9999px -9999px/);
       // Since Ouro UI v1.3.886 the radius is capped at half the side, min(<radius>, 50%), and the curves are absolute.
-      expect(clip).toMatch(new RegExp(`move to 0px (${radius}px|min\\(${radius}px, 50%\\))`));
+      // Later releases cap it at half of each side, min(<radius>, 50%, 50%): the same squircle at the card's radius.
+      expect(clip).toMatch(new RegExp(`move to 0px (${radius}px|min\\(${radius}px, 50%(, 50%)?\\))`));
       expect(clip).toMatch(/curve (by|to)/);
       expect(clip).not.toMatch(/round|circle|ellipse|arc /);
       // Nothing between the card and its capsule clips the capsule or the text; the capsule's own clip only
