@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useNavigation } from "react-router";
 import type { CookController, CookRecipe } from "~/components/cook/cook-controller";
 import { clampStepIndex, stepIngredients, stepOutputUses, toggledId } from "~/components/cook/cook-controller";
 import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
-import { cookTimers } from "~/lib/cook-timers";
+import { cookTimerScope, cookTimers } from "~/lib/cook-timers";
 import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
@@ -340,7 +340,11 @@ export function useRouteCookController(
     }
   };
 
-  const timers = useMemo(() => cookTimers(recipe.id, steps), [recipe.id, steps]);
+  // The signed-in cook's own timers. Only a cook whose progress stays in this browser takes its older timers.
+  const timers = useMemo(
+    () => cookTimers(cookTimerScope(cookSessionUserId, recipe.id), steps, cookSessionUserId === null ? recipe.id : null),
+    [cookSessionUserId, recipe.id, steps],
+  );
   // Only the cook's own checks start a step's timer: progress synced from another device or tab never does.
   // What checks started belongs to this account's cook of this recipe, kept apart from the timers themselves.
   const autoStartMemory = useMemo(() => storedCookAutoStartMemory(cookSessionUserId, recipe.id), [cookSessionUserId, recipe.id]);

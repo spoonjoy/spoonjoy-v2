@@ -10,7 +10,7 @@ import {
   cookingNowStepLabel,
   type CookingNowEntry,
 } from "~/lib/cooking-now";
-import { soonestRunningCookTimerSeconds } from "~/lib/cook-timers";
+import { cookTimerScope, soonestRunningCookTimerSeconds } from "~/lib/cook-timers";
 import { formatDuration } from "~/lib/ouro/use-timer";
 
 /** The id the strip is reached by, from the nav's "Cooking" pill. */
@@ -20,9 +20,10 @@ export const COOKING_NOW_ANCHOR = "cooking-now";
  * The recipes the cook has in progress, one card each: the photo, the title, the step they are on,
  * how much is checked, and a running timer. Each card opens its recipe here or in a new window.
  * When exactly one recipe was touched in the last two hours, its card leads the strip as the
- * "Back to <recipe>" card, so the Kitchen never names the same recipe twice. Never a redirect.
+ * "Back to <recipe>" card, so the Kitchen never names the same recipe twice. Never a redirect. `userId` is the
+ * signed-in cook whose timers the cards count down; without one, the timers kept in this browser.
  */
-export function CookingNowStrip({ entries, now }: { entries: readonly CookingNowEntry[]; now: number }) {
+export function CookingNowStrip({ entries, now, userId = null }: { entries: readonly CookingNowEntry[]; now: number; userId?: string | null }) {
   if (entries.length === 0) return null;
   const hero = cookingNowBannerEntry(entries, now);
   const rest = hero ? entries.filter((entry) => entry !== hero) : entries;
@@ -45,13 +46,13 @@ export function CookingNowStrip({ entries, now }: { entries: readonly CookingNow
           {entries.length} {entries.length === 1 ? "recipe" : "recipes"}
         </p>
       </div>
-      {hero ? <CookingNowHero entry={hero} /> : null}
+      {hero ? <CookingNowHero entry={hero} userId={userId} /> : null}
       {rest.length > 0 ? (
         // A phone scrolls the cards sideways; a wider window lays them out in a grid.
         <ul data-fold-spread="" className="m-0 -mx-4 flex list-none snap-x snap-mandatory gap-6 overflow-x-auto px-4 pt-6 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3 xl:grid-cols-4">
           {rest.map((entry, index) => (
             <li key={entry.recipe.id} className="w-[min(17rem,78vw)] shrink-0 snap-start sm:w-auto">
-              <CookingNowCard entry={entry} index={index} />
+              <CookingNowCard entry={entry} index={index} userId={userId} />
             </li>
           ))}
         </ul>
@@ -74,14 +75,14 @@ function CookingNowCover({ entry, index, className }: { entry: CookingNowEntry; 
   );
 }
 
-function CookingNowProgress({ entry }: { entry: CookingNowEntry }) {
+function CookingNowProgress({ entry, userId }: { entry: CookingNowEntry; userId: string | null }) {
   const stepLabel = cookingNowStepLabel(entry);
   const progress = cookingNowProgress(entry);
   return (
     <>
       <div className="font-sj-ui mt-2 flex items-baseline justify-between gap-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
         {stepLabel ? <span data-testid="cooking-now-step">{stepLabel}</span> : <span />}
-        <CookingNowTimer recipeId={entry.recipe.id} />
+        <CookingNowTimer scope={cookTimerScope(userId, entry.recipe.id)} />
       </div>
       {entry.totalCount > 0 ? (
         <div className="mt-3">
@@ -106,7 +107,7 @@ function NewWindowLink({ entry }: { entry: CookingNowEntry }) {
 }
 
 /** The one recipe just cooked, leading the strip with Back to it. */
-function CookingNowHero({ entry }: { entry: CookingNowEntry }) {
+function CookingNowHero({ entry, userId }: { entry: CookingNowEntry; userId: string | null }) {
   const titleId = `cooking-now-${entry.recipe.id}-title`;
   return (
     <article
@@ -122,7 +123,7 @@ function CookingNowHero({ entry }: { entry: CookingNowEntry }) {
           {entry.recipe.title}
         </h3>
         <div className="max-w-sm">
-          <CookingNowProgress entry={entry} />
+          <CookingNowProgress entry={entry} userId={userId} />
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
           <Button href={entry.recipe.href}>Back to {entry.recipe.title}</Button>
@@ -133,7 +134,7 @@ function CookingNowHero({ entry }: { entry: CookingNowEntry }) {
   );
 }
 
-function CookingNowCard({ entry, index }: { entry: CookingNowEntry; index: number }) {
+function CookingNowCard({ entry, index, userId }: { entry: CookingNowEntry; index: number; userId: string | null }) {
   const titleId = `cooking-now-${entry.recipe.id}-title`;
 
   return (
@@ -142,7 +143,7 @@ function CookingNowCard({ entry, index }: { entry: CookingNowEntry; index: numbe
       <h3 id={titleId} className="font-sj-display mt-4 line-clamp-2 text-xl/7 font-semibold text-[var(--sj-ink)]">
         {entry.recipe.title}
       </h3>
-      <CookingNowProgress entry={entry} />
+      <CookingNowProgress entry={entry} userId={userId} />
       <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 pt-4">
         <Button href={entry.recipe.href} variant="plain" aria-label={`Open ${entry.recipe.title}`}>
           Open
@@ -153,19 +154,19 @@ function CookingNowCard({ entry, index }: { entry: CookingNowEntry; index: numbe
   );
 }
 
-/** The soonest running timer this browser has for the recipe, counting down; nothing when none runs. */
-function CookingNowTimer({ recipeId }: { recipeId: string }) {
+/** The soonest running timer this browser has under `scope` (`cookTimerScope`), counting down; nothing when none runs. */
+function CookingNowTimer({ scope }: { scope: string }) {
   const [label, setLabel] = useState<string | null>(null);
 
   useEffect(() => {
     const read = () => {
-      const seconds = soonestRunningCookTimerSeconds(recipeId, Date.now());
+      const seconds = soonestRunningCookTimerSeconds(scope, Date.now());
       setLabel(seconds === null ? null : formatDuration(seconds));
     };
     read();
     const interval = window.setInterval(read, 1000);
     return () => window.clearInterval(interval);
-  }, [recipeId]);
+  }, [scope]);
 
   if (label === null) return null;
   return (
