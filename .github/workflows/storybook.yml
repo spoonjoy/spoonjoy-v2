@@ -114,6 +114,13 @@ jobs:
         if: steps.scope.outputs.storybook != 'false'
         run: pnpm build-storybook
 
+      # iframe.html already runs the preview's entry, iframe-*.js; a chunk that preloads it again makes
+      # WebKit warn a few seconds after load, which the warning policy rejects in whichever spec is still
+      # running (scripts/check-storybook-preloads.mjs). Checked on the build, so it never depends on timing.
+      - name: 🧩 No chunk preloads the Storybook entry
+        if: steps.scope.outputs.storybook != 'false'
+        run: node scripts/check-storybook-preloads.mjs storybook-static
+
       # Ouro UI (app/components/ouro, installed from its shadcn registry) ships its own tests. They
       # run here, beside the Storybook they use, on each push to main the merge queue did not already
       # test and on each pull request and merge-queue run its scope above selects: the Vitest browser tests in Chromium, WebKit and a touch phone with 100% coverage of
