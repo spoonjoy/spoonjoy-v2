@@ -202,7 +202,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 export default function Index() {
-  const { viewer, kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
+  const { kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
 
   if (!kitchenUser) {
     return (
@@ -284,7 +284,8 @@ export default function Index() {
       cookbooks={cookbooks}
       households={households}
       cookingNow={
-        cookingNow.length > 0 ? <CookingNowStrip entries={cookingNow} now={renderedAt} userId={viewer?.id ?? null} /> : null
+        // Only the owner's own Kitchen lists their cooks in progress, so the kitchen's chef is the signed-in cook.
+        cookingNow.length > 0 ? <CookingNowStrip entries={cookingNow} now={renderedAt} userId={kitchenUser.id} /> : null
       }
     />
   );
