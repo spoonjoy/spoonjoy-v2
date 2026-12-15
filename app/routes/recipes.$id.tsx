@@ -640,14 +640,16 @@ function RecipeDetail() {
   }
 
   return (
-    <div className="sj-page pb-24">
-      {/* Running timers stay in view while the cook scrolls the steps: at the top, and on a wide screen just under the
-          desktop top bar (root.tsx's sticky .sj-desktop-topbar, an Ouro Navbar 3.5rem tall), not beneath it. */}
-      <div className="sticky top-0 z-20 bg-[var(--sj-page)] lg:top-14">
-        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-          <CookTimerTray timers={cookController.timers} />
-        </div>
+    <>
+    {/* Running timers stay in view while the cook scrolls the steps: at the top, and on a wide screen just under the
+        desktop top bar (root.tsx's sticky .sj-desktop-topbar, an Ouro Navbar 3.5rem tall), not beneath it. Outside
+        .sj-page, whose overflow: hidden makes it a scroll container that a sticky child would stick to instead. */}
+    <div className="sticky top-0 z-20 bg-[var(--sj-page)] lg:top-14">
+      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <CookTimerTray timers={cookController.timers} />
       </div>
+    </div>
+    <div className="sj-page pb-24">
       {/* Recipe Header with prominent image */}
       <RecipeHeader
         title={recipe.title}
@@ -840,5 +842,6 @@ function RecipeDetail() {
         </div>
       </RecipeCookView>
     </div>
+    </>
   );
 }
