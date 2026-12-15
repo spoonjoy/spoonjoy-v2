@@ -21,7 +21,17 @@ export interface CookTimer {
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-/** The start of the timerId of every timer under `scope` (a recipe's id): its steps' timers. */
+/**
+ * Whose timers a recipe's are. A signed-in cook's are theirs alone, so another cook signed in on this browser neither
+ * sees nor stops them, and they find them again when they sign back in. A cook whose progress stays in this browser
+ * (signed out, or without cook-session sync) has the recipe's own. Each id is URI-encoded, so no two cooks or
+ * recipes share a scope. A timer kept under the recipe's own scope is never a signed-in cook's.
+ */
+export function cookTimerScope(userId: string | null, recipeId: string): string {
+  return userId === null ? recipeId : `user:${encodeURIComponent(userId)}:${encodeURIComponent(recipeId)}`;
+}
+
+/** The start of the timerId of every timer under `scope` (`cookTimerScope`): its steps' timers. */
 export function cookTimerIdPrefix(scope: string): string {
   return `spoonjoy-cook-timer:${scope}:`;
 }

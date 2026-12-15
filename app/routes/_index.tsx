@@ -202,7 +202,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 export default function Index() {
-  const { kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
+  const { viewer, kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
 
   if (!kitchenUser) {
     return (
@@ -284,7 +284,7 @@ export default function Index() {
       cookbooks={cookbooks}
       households={households}
       cookingNow={
-        cookingNow.length > 0 ? <CookingNowStrip entries={cookingNow} now={renderedAt} /> : null
+        cookingNow.length > 0 ? <CookingNowStrip entries={cookingNow} now={renderedAt} userId={viewer?.id ?? null} /> : null
       }
     />
   );
