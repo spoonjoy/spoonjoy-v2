@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { entryPreloaders, main, storybookEntry } from "../../scripts/check-storybook-preloads.mjs";
 
 const ENTRY = "iframe-B_m-7N7f.js";
@@ -57,5 +57,15 @@ describe("scripts/check-storybook-preloads.mjs", () => {
     expect(lines.splice(0)).toEqual(["Storybook preloads: 0 chunks preload the entry iframe-B_m-7N7f.js."]);
     expect(main([], { log })).toBe(2);
     expect(lines).toEqual(["usage: node scripts/check-storybook-preloads.mjs <built Storybook directory>"]);
+  });
+
+  it("prints to the console when no log is given", () => {
+    const print = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(main([])).toBe(2);
+      expect(print).toHaveBeenCalledWith("usage: node scripts/check-storybook-preloads.mjs <built Storybook directory>");
+    } finally {
+      print.mockRestore();
+    }
   });
 });
