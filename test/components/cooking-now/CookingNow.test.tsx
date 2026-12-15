@@ -96,6 +96,20 @@ describe("CookingNowStrip", () => {
     expect(screen.getByTestId("cooking-now-timer")).toHaveTextContent("Timer 1:00");
   });
 
+  it("counts down only the signed-in cook's own timers", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const timer = (owner: string, step: number, state: object) =>
+      window.localStorage.setItem(`ouro-timer:spoonjoy-cook-timer:user:${owner}:r1:${step}`, JSON.stringify(state));
+    timer("user-1", 1, { status: "running", duration: 900, endsAt: NOW + 600_000 });
+    timer("user-2", 2, { status: "running", duration: 120, endsAt: NOW + 65_000 });
+    // A timer this browser kept before timers had owners.
+    window.localStorage.setItem("ouro-timer:spoonjoy-cook-timer:r1:3", JSON.stringify({ status: "running", duration: 60, endsAt: NOW + 30_000 }));
+    inRouter(<CookingNowStrip now={NOW} entries={[entry()]} userId="user-1" />);
+
+    expect(screen.getByTestId("cooking-now-timer"), "the strip counts down another cook's timer, or none of theirs").toHaveTextContent("Timer 10:00");
+  });
+
   it("shows no timer when none runs or timers cannot be read", () => {
     inRouter(<CookingNowStrip now={NOW} entries={[entry()]} />);
     expect(screen.queryByTestId("cooking-now-timer")).toBeNull();
