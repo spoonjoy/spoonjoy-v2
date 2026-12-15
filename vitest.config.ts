@@ -57,6 +57,7 @@ const coverageInclude = [
   "self-host/push-relay.mjs",
   "self-host/host-api.mjs",
   "scripts/check-domain-boundaries.mjs",
+  "scripts/check-storybook-preloads.mjs",
   "test/warning-policy.ts",
   "e2e/warning-policy.ts",
   "e2e/fixtures.ts",
