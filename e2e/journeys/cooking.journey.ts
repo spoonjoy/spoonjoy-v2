@@ -356,12 +356,13 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expectInViewAndUncovered(stock, "the ingredient just checked");
       await testInfo.attach("recipe-page-timer", { body: await page.screenshot(), contentType: "image/png" });
 
-      // The page stops it from there, without scrolling: its row goes. (The tray keeps focus once its last timer
-      // stops, so it stays until focus moves.)
-      const scrolled = await page.evaluate(() => window.scrollY);
+      // The page stops it from there: its row goes, and the steps stay where they are on screen. (The tray keeps focus
+      // once its last timer stops, so it stays until focus moves.)
+      const before = await stock.boundingBox();
       await cancel.click();
       await expect(tray.getByRole("listitem")).toHaveCount(0);
-      expect(await page.evaluate(() => window.scrollY), "stopping the timer scrolled the page").toBe(scrolled);
+      const after = await stock.boundingBox();
+      expect(Math.abs(after!.y - before!.y), "stopping the timer moved the steps on screen").toBeLessThanOrEqual(1);
 
       // Unchecking and rechecking starts nothing: checks start a step's timer once a cook. The account's save comes
       // 300 ms after the recheck, past the 250 ms pause, so a start would show by then.
