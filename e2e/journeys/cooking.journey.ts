@@ -37,6 +37,16 @@ const SCRATCH_INDEX = 7;
 const TOMATO_SOUP_ID = "qa-kitchen-recipe-tomato-soup";
 const TOMATO_SOUP = `/recipes/${TOMATO_SOUP_ID}`;
 
+// Whole on screen and on top where it is, so a tap at its centre reaches it: nothing, the top bar included, covers it.
+async function expectInViewAndUncovered(locator: Locator, what: string) {
+  await expect(locator, `${what} is whole on screen`).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = element.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && (hit === element || element.contains(hit));
+  }), { message: `a tap at the centre of ${what} reaches it` }).toBe(true);
+}
+
 function recipeHeading(page: Page) {
   return page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true });
 }
@@ -335,13 +345,23 @@ test.describe("Cooking Lemon Herb Rice", () => {
       // Checking step 1's last ingredient on the page, outside cook mode, starts its 15 minute timer, as in cook mode.
       await rice.click();
       await stock.click();
-      await expect(riceTimer.getByRole("timer")).toContainText("14:5");
-      await expect(riceTimer.getByRole("button", { name: /^Cancel/ })).toBeVisible();
+      const countdown = riceTimer.getByRole("timer");
+      const cancel = riceTimer.getByRole("button", { name: /^Cancel/ });
+      await expect(countdown).toContainText("14:5");
+
+      // The cook sees it where they are, without scrolling: the countdown and its Cancel are whole on screen and
+      // uncovered, under the desktop top bar rather than beneath it, and the ingredient just checked stays uncovered.
+      await expectInViewAndUncovered(countdown, "the running timer's countdown");
+      await expectInViewAndUncovered(cancel, "the running timer's Cancel");
+      await expectInViewAndUncovered(stock, "the ingredient just checked");
       await testInfo.attach("recipe-page-timer", { body: await page.screenshot(), contentType: "image/png" });
 
-      // The page stops it: its row goes. (The tray keeps focus once its last timer stops, so it stays until focus moves.)
-      await riceTimer.getByRole("button", { name: /^Cancel/ }).click();
+      // The page stops it from there, without scrolling: its row goes. (The tray keeps focus once its last timer
+      // stops, so it stays until focus moves.)
+      const scrolled = await page.evaluate(() => window.scrollY);
+      await cancel.click();
       await expect(tray.getByRole("listitem")).toHaveCount(0);
+      expect(await page.evaluate(() => window.scrollY), "stopping the timer scrolled the page").toBe(scrolled);
 
       // Unchecking and rechecking starts nothing: checks start a step's timer once a cook. The account's save comes
       // 300 ms after the recheck, past the 250 ms pause, so a start would show by then.
