@@ -13,6 +13,7 @@ import {
   useRouteCookController,
   type RecipeDetailLoaderData,
 } from "~/hooks/use-route-cook-controller";
+import { resetTimer, restoreTimer } from "~/lib/ouro/use-timer";
 import { createTestRoutesStub } from "../../utils";
 import loaderFixture from "../../fixtures/cook/recipe-detail-loader.json";
 import { contractLoaderData, describeCookAutoTimer } from "./cook-auto-timer.contract";
@@ -301,5 +302,96 @@ describe("each tab's own cooking state", () => {
     } finally {
       fetchMock.mockRestore();
     }
+  });
+});
+
+describe("each signed-in cook's own step timers", () => {
+  const loaderData = contractLoaderData(LOADER_DATA);
+  const path = `/recipes/${loaderData.recipe.id}`;
+  let fetchMock: { mockRestore(): void };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(Date.UTC(2026, 0, 1));
+    // A signed-in cook's progress syncs with their account; neither cook has any there yet.
+    fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ state: null })));
+  });
+
+  afterEach(() => {
+    fetchMock.mockRestore();
+    vi.useRealTimers();
+  });
+
+  async function cookAs(userId: string) {
+    const view = renderHook(() => useRouteCookController({ ...loaderData, cookSessionUserId: userId }), {
+      wrapper: ({ children }) => inRecipeRoute(<>{children}</>, path),
+    });
+    await act(async () => undefined);
+    return view;
+  }
+
+  /** The step's timer as HX's Timer keeps it in this browser, or null when it has none. */
+  function stored(timerId: string): unknown {
+    return JSON.parse(window.localStorage.getItem(`ouro-timer:${timerId}`) ?? "null");
+  }
+
+  /** What the step's Timer stores when the cook presses its Start. */
+  function start(timer: { timerId: string; duration: number }) {
+    act(() => {
+      restoreTimer(timer.timerId, { status: "running", duration: timer.duration, endsAt: Date.now() + timer.duration * 1000 });
+    });
+  }
+
+  it("another cook signed in on this browser neither sees nor stops the first cook's timer, and their own is theirs alone", async () => {
+    const first = await cookAs("user-a");
+    const [firstTimer] = first.result.current.timers;
+    start(firstTimer);
+    const firstState = stored(firstTimer.timerId);
+    first.unmount();
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    const second = await cookAs("user-b");
+    const [secondTimer] = second.result.current.timers;
+    expect(stored(secondTimer.timerId), "the second cook's step shows the first cook's running timer").toBeNull();
+
+    // Their Cancel, before they have started anything, leaves the first cook's timer running.
+    act(() => {
+      resetTimer(secondTimer.timerId);
+    });
+    expect(stored(firstTimer.timerId), "the second cook's Cancel stopped the first cook's timer").toEqual(firstState);
+
+    // Their own checks start a timer of their own, beside the first cook's, which their Cancel stops alone.
+    await act(async () => second.result.current.toggleIngredient("ing-rice"));
+    await act(async () => second.result.current.toggleIngredient("ing-stock"));
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(stored(secondTimer.timerId), "the second cook's checks started no timer of their own").toMatchObject({ status: "running", endsAt: Date.now() + secondTimer.duration * 1000 });
+    expect(stored(firstTimer.timerId)).toEqual(firstState);
+    act(() => {
+      resetTimer(secondTimer.timerId);
+    });
+    expect(stored(firstTimer.timerId), "the second cook's Cancel stopped the first cook's timer with their own").toEqual(firstState);
+    second.unmount();
+
+    // The first cook signs back in: their timer still runs, as they left it.
+    const again = await cookAs("user-a");
+    expect(again.result.current.timers[0].timerId).toBe(firstTimer.timerId);
+    expect(stored(firstTimer.timerId), "the first cook's timer is gone after another cook used the browser").toEqual(firstState);
+    again.unmount();
+  });
+
+  it("a timer this browser kept before timers had owners is no signed-in cook's, and is never moved to one", async () => {
+    const unowned = `ouro-timer:spoonjoy-cook-timer:${loaderData.recipe.id}:1`;
+    const running = JSON.stringify({ status: "running", duration: 900, endsAt: Date.now() + 600_000 });
+    window.localStorage.setItem(unowned, running);
+    const view = await cookAs("user-a");
+    const [timer] = view.result.current.timers;
+    expect(stored(timer.timerId), "a signed-in cook's step shows a timer no cook owns").toBeNull();
+    expect(timer.legacyStorageKey, "a signed-in cook's timers would take this browser's older timers").toBeNull();
+    expect(window.localStorage.getItem(unowned)).toBe(running);
+    view.unmount();
   });
 });

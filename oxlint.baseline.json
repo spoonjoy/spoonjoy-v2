@@ -297,7 +297,6 @@
     "react(globals)": 1
   },
   "test/components/cook/route-cook-controller.test.tsx": {
-    "eslint(no-unused-vars)": 1,
     "react(globals)": 1
   },
   "test/components/navigation/quick-actions.test.tsx": {
