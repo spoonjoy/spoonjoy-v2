@@ -123,9 +123,11 @@ describe("Storybook workflow scope", () => {
   const steps = parseDocument(readFileSync(".github/workflows/storybook.yml", "utf8")).toJS().jobs["build-storybook"].steps as { name?: string; if?: string }[];
   const step = (name: string) => steps.find((each) => each.name?.includes(name))!;
 
-  it("decides the scope before building, and skips the build and story check only when it says so", () => {
+  it("decides the scope before building, checks the build's preloads right after it, and skips the build and story check only when it says so", () => {
     expect(steps.indexOf(step("Ouro UI test scope"))).toBeLessThan(steps.indexOf(step("Build Storybook")));
     expect(step("Build Storybook").if).toBe("steps.scope.outputs.storybook != 'false'");
+    expect(steps.indexOf(step("No chunk preloads the Storybook entry"))).toBe(steps.indexOf(step("Build Storybook")) + 1);
+    expect(step("No chunk preloads the Storybook entry").if).toBe("steps.scope.outputs.storybook != 'false'");
     expect(step("Story accessibility").if).toBe("${{ !cancelled() && steps.scope.outputs.storybook != 'false' }}");
     expect(step("Ouro UI browser tests").if).toBe("steps.scope.outputs.ouro != 'false'");
   });
