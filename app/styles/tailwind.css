@@ -405,10 +405,13 @@ select {
   overflow-x: clip;
 }
 
+/* clip, unlike hidden, makes no scroll container, so a sticky child (the recipe page's running timers) sticks to the
+   screen rather than to the page; flow-root keeps the block formatting context hidden gave, so margins stay inside. */
 .sj-page {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  display: flow-root;
+  overflow: clip;
 }
 
 body:has(#cook) .sj-phone-brandbar,
