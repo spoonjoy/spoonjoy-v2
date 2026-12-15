@@ -55,6 +55,12 @@ describe("dependency advisory refresh contract", () => {
     expect(packageJson.pnpm.overrides.zod).toBe("4.6.6");
   });
 
+  it("keeps every locked semver outside GHSA-rfgr-cjwv-66j6", () => {
+    const lock = readFileSync(join(projectRoot, "pnpm-lock.yaml"), "utf8");
+    const versions = [...new Set([...lock.matchAll(/^  semver@([^:(\s]+)/gm)].map((match) => match[1]))];
+    expect(versions).toEqual(["6.3.2", "7.8.6"]);
+  });
+
   it("uses exact defensive transitive overrides and the reviewed React Router patch", () => {
     expect(packageJson.pnpm.overrides).toMatchObject({
       "@cloudflare/vitest-plugin>wrangler": "4.90.0",
@@ -78,6 +84,8 @@ describe("dependency advisory refresh contract", () => {
       "picomatch@2": "2.3.2",
       "picomatch@4": "4.0.4",
       "rollup@4": "4.59.0",
+      "semver@6": "6.3.2",
+      "semver@7": "7.8.6",
       "source-map-js": "1.2.2",
       "undici": "7.30.1",
       "ws@8": "8.23.1",
