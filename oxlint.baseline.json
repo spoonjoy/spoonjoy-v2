@@ -36,21 +36,6 @@
   "app/components/notifications-section.tsx": {
     "react(set-state-in-effect)": 1
   },
-  "app/components/ouro/collapsible/show-more.test.tsx": {
-    "react(jsx-key)": 14
-  },
-  "app/components/ouro/dialog/confirm-dialog.test.tsx": {
-    "react(globals)": 1
-  },
-  "app/components/ouro/form/form.test.tsx": {
-    "react(jsx-key)": 15
-  },
-  "app/components/ouro/menu/menu.test.tsx": {
-    "react(globals)": 1
-  },
-  "app/components/ouro/scroll-area/scroll-area.test.tsx": {
-    "react(jsx-key)": 3
-  },
   "app/components/recipe/CookTimers.tsx": {
     "react(only-export-components)": 1
   },
@@ -118,16 +103,6 @@
   },
   "app/lib/og-image.server.tsx": {
     "react(only-export-components)": 14
-  },
-  "app/lib/ouro/env.d.ts": {
-    "unused-disable-directive": 1
-  },
-  "app/lib/ouro/focus-handoff.test.tsx": {
-    "react(globals)": 1
-  },
-  "app/lib/ouro/use-install-prompt.test.tsx": {
-    "react(globals)": 1,
-    "react(immutability)": 1
   },
   "app/lib/security-headers.server.ts": {
     "eslint(no-unused-vars)": 1
