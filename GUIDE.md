@@ -386,7 +386,7 @@ For local development, email/password login works without any additional setup.
 
 - **GitHub**: https://github.com/arimendelow/spoonjoy-v2
 - **Issues**: Feature requests, bugs, ideas welcome
-- **Storybook (Live)**: https://697bd34029fa33717b859aff-inamkrsowd.chromatic.com/
+- **Storybook (Live)**: https://spoonjoy-storybook.pages.dev
 
 ---
 
