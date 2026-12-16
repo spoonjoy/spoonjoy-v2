@@ -23,6 +23,7 @@ const MERGE_QUEUE_BRANCH_PATTERN = /^gh-readonly-queue\/main\/pr-\d+-[0-9a-f]{40
 export const QUEUE_TESTED_MODES = Object.freeze({
   "queue-tested-ci": Object.freeze({ workflowPath: CI_WORKFLOW_PATH, jobs: CANONICAL_CI_JOB_NAMES }),
   "queue-tested-journeys": Object.freeze({ workflowPath: JOURNEYS_WORKFLOW_PATH, jobs: ["journeys"] }),
+  "queue-tested-storybook": Object.freeze({ workflowPath: STORYBOOK_WORKFLOW_PATH, jobs: ["build-storybook"] }),
 });
 const REPORT_ONLY_CI_JOB_NAMES = [
   "report-only-coverage",
