@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { ColorSchemeProvider } from "~/lib/ouro/color-scheme";
 import type { OAuthProvider } from "~/lib/env.server";
-import { AppNavbar } from "~/root";
+import { AppNavbar } from "~/components/navigation/app-navbar";
 
 function renderNavbar(userId: string | null = null, path = "/", oauthProviders: OAuthProvider[] = [], cookingNowCount?: number, oidcLabel?: string) {
   const router = createMemoryRouter(
@@ -149,6 +149,23 @@ describe("AppNavbar", () => {
     expect(screen.getByRole("link", { name: "Account" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("marks each link, and only it, on a page under it", () => {
+    renderNavbar("chef-1", "/");
+    const links = within(screen.getByRole("navigation", { name: "Main navigation" })).getAllByRole("link");
+    // Kitchen's page is the home page itself; every other link's section has pages under it.
+    const pages = links.map((link) => ({ label: link.textContent, path: link.getAttribute("href") === "/" ? "/" : `${link.getAttribute("href")}/page` }));
+    cleanup();
+
+    for (const { label, path } of pages) {
+      const { unmount } = renderNavbar("chef-1", path);
+      const nav = screen.getByRole("navigation", { name: "Main navigation" });
+      const current = within(nav).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+      expect(current.map((link) => link.textContent), path).toEqual([label]);
+      unmount();
+    }
+    expect(pages).toHaveLength(9);
+  });
+
   it("marks no link on a page outside the bar", () => {
     renderNavbar("chef-1", "/privacy");
 
@@ -167,7 +184,7 @@ describe("AppNavbar", () => {
     expect(screen.getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan");
     expect(screen.getByRole("link", { name: "Shopping List" })).toHaveAttribute("href", "/shopping-list");
     expect(screen.getByRole("link", { name: "Chefs" })).toHaveAttribute("href", "/chefs");
-    expect(screen.getByRole("link", { name: "Kitchen Search" })).toHaveAttribute("href", "/search");
+    expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/search");
     expect(screen.queryByRole("link", { name: "List" })).not.toBeInTheDocument();
   });
 
