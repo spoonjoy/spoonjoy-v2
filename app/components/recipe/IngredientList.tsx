@@ -68,9 +68,15 @@ export function uncheckedFirst<T extends { checked: boolean }>(items: readonly T
  * Slides each checklist row from where it was to where a reorder put it. React keeps a row's
  * element when its place changes, so the element's last measured top is its old place. Rows only
  * move when the order changes, and never with `prefers-reduced-motion: reduce`.
+ *
+ * When the cook's own check moves its row off the screen (the bottom row in view sinks below the
+ * rows checked before it), the page scrolls just far enough to show it again, at once with
+ * `prefers-reduced-motion: reduce`. Pass the id of the row the cook checks or unchecks to
+ * `noteToggle`; a reorder from anywhere else (Clear progress, another device) moves no page.
  */
 function useSinkMotion(order: string) {
   const root = useRef<HTMLDivElement>(null)
+  const toggled = useRef<string | null>(null)
   const tops = useRef(new Map<Element, number>())
   const lastOrder = useRef(order)
 
@@ -84,7 +90,12 @@ function useSinkMotion(order: string) {
     lastOrder.current = order
     const previous = tops.current
     tops.current = next
-    if (!reordered || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const moved = reordered ? rows[order.split('\n').indexOf(toggled.current ?? '')] : undefined
+    toggled.current = null
+    if (!reordered) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    keepInView(moved, reduced)
+    if (reduced) return
     for (const [row, top] of next) {
       const from = previous.get(row)
       if (from === undefined || from === top) continue
@@ -95,7 +106,18 @@ function useSinkMotion(order: string) {
     }
   })
 
-  return root
+  const noteToggle = (id: string) => {
+    toggled.current = id
+  }
+  return { root, noteToggle }
+}
+
+/** Scrolls the page just far enough to show `row` whole, when it is not. */
+function keepInView(row: Element | undefined, reduced: boolean) {
+  if (!row) return
+  const { top, bottom } = row.getBoundingClientRect()
+  if (top >= 0 && bottom <= window.innerHeight) return
+  row.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
 }
 
 /**
@@ -132,7 +154,7 @@ export function IngredientList({
       checked: checkedIds.has(ingredient.id),
     })),
   ])
-  const root = useSinkMotion(items.map((item) => item.id).join('\n'))
+  const { root, noteToggle } = useSinkMotion(items.map((item) => item.id).join('\n'))
 
   if (items.length === 0) {
     return null
@@ -144,7 +166,11 @@ export function IngredientList({
       label="Ingredients"
       hideLabel={hideLabel}
       items={items}
-      onCheckedChange={(id) => (outputIds.has(id) ? onStepOutputToggle(id) : onToggle(id))}
+      onCheckedChange={(id) => {
+        noteToggle(id)
+        if (outputIds.has(id)) onStepOutputToggle(id)
+        else onToggle(id)
+      }}
     />
   )
 }
