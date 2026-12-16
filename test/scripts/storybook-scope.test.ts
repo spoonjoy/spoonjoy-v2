@@ -126,7 +126,11 @@ describe("Storybook workflow scope", () => {
   it("decides the scope before building, and skips the build and story check only when it says so", () => {
     expect(steps.indexOf(step("Ouro UI test scope"))).toBeLessThan(steps.indexOf(step("Build Storybook")));
     expect(step("Build Storybook").if).toBe("steps.scope.outputs.storybook != 'false'");
-    expect(step("Story accessibility").if).toBe("${{ !cancelled() && steps.scope.outputs.storybook != 'false' }}");
-    expect(step("Ouro UI browser tests").if).toBe("steps.scope.outputs.ouro != 'false'");
+    expect(step("Story accessibility").if).toBe(
+      "${{ !cancelled() && steps.scope.outputs.storybook != 'false' && needs.queue-tested.outputs.tested != 'true' }}",
+    );
+    expect(step("Ouro UI browser tests").if).toBe(
+      "steps.scope.outputs.ouro != 'false' && needs.queue-tested.outputs.tested != 'true'",
+    );
   });
 });
