@@ -270,7 +270,8 @@ async function main() {
       page.getByTestId('recipe-header-list-action').click(),
     ])
     expect(addToListResponse.ok()).toBe(true)
-    await expect(page.getByTestId('recipe-header-list-action')).toContainText(/in list/i, { timeout: 10_000 })
+    // An icon button: its name is its aria-label, as the journeys check it.
+    await expect(page.getByTestId('recipe-header-list-action')).toHaveAccessibleName('In list', { timeout: 10_000 })
 
     await gotoApp(page, new URL('/shopping-list', baseUrl).toString())
     await expect(page.getByTestId('shopping-list-checklist-board')).toBeVisible({ timeout: 10_000 })
