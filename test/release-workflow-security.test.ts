@@ -487,3 +487,34 @@ describe("CI warning suppression at source", () => {
     expect(ci).not.toMatch(/^\s*corepack\s/m);
   });
 });
+
+describe("Storybook on a push to main", () => {
+  type Step = { name?: string; if?: string };
+  const parsed = parseDocument(workflowSource("storybook.yml")).toJS() as {
+    jobs: Record<string, { needs?: string; if?: string; steps: Step[] }>;
+  };
+  const build = parsed.jobs["build-storybook"];
+  const skipsWhenTested = (step: Step) => String(step.if ?? "").includes("needs.queue-tested.outputs.tested != 'true'");
+
+  it("asks whether the merge queue already tested this commit, and still builds when the answer is missing", () => {
+    expect(parsed.jobs["queue-tested"].if).toBe("github.event_name == 'push'");
+    expect(JSON.stringify(parsed.jobs["queue-tested"].steps)).toContain("node scripts/workflow-security.mjs queue-tested-storybook");
+    expect(build.needs).toBe("queue-tested");
+    expect(build.if).toBe("${{ !cancelled() }}");
+  });
+
+  it("skips only the tests the queue ran, and still builds and deploys Storybook", () => {
+    const skipped = build.steps.filter(skipsWhenTested).map((step) => step.name);
+    expect(skipped).toEqual([
+      "🧪 Ouro UI browser tests and coverage",
+      "⏱️ Ouro UI timing tests (not required)",
+      "🎭 Ouro UI specs against the built Storybook",
+      "♿ Story accessibility in both themes",
+    ]);
+    for (const name of ["📚 Build Storybook", "Prepare Cloudflare Pages deploy directory", "Deploy to Cloudflare Pages"]) {
+      const step = build.steps.find((candidate) => candidate.name === name);
+      expect(step, name).toBeDefined();
+      expect(skipsWhenTested(step!), name).toBe(false);
+    }
+  });
+});
