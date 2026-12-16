@@ -25,6 +25,7 @@ const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
 const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
 // The seeded ingredient id (scripts/seed-qa-kitchen.mjs: <recipe id>-ingredient-<step>-<slug>).
 const JASMINE_RICE_ID = `${LEMON_RICE_ID}-ingredient-1-jasmine-rice`;
+const CHICKEN_STOCK_ID = `${LEMON_RICE_ID}-ingredient-1-chicken-stock`;
 // A checklist row's amount is the end of its checkbox's description (its aisle comes first).
 function amount(text: string) {
   return new RegExp(`(^| )${text}$`);
@@ -342,12 +343,8 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expect(tray).toBeHidden();
 
       // Checking step 1's last ingredient on the page, outside cook mode, starts its 15 minute timer, as in cook mode.
-      // A checked row sinks below the unchecked ones, so checking the stock first and the rice last leaves the rice in
-      // its row: checked last the other way round, the stock moved down a row as it was checked, and off screen when the
-      // click had left it at the screen's bottom edge (main's Journeys run 49717570653).
-      await stock.click();
-      await expect(stock).toHaveAttribute("aria-checked", "true");
       await rice.click();
+      await stock.click();
       const countdown = riceTimer.getByRole("timer");
       const cancel = riceTimer.getByRole("button", { name: /^Cancel/ });
       await expect(countdown).toContainText("14:5");
@@ -356,28 +353,28 @@ test.describe("Cooking Lemon Herb Rice", () => {
       // uncovered, under the desktop top bar rather than beneath it, and the ingredient just checked stays uncovered.
       await expectInViewAndUncovered(countdown, "the running timer's countdown");
       await expectInViewAndUncovered(cancel, "the running timer's Cancel");
-      await expectInViewAndUncovered(rice, "the ingredient just checked");
+      await expectInViewAndUncovered(stock, "the ingredient just checked");
       await testInfo.attach("recipe-page-timer", { body: await page.screenshot(), contentType: "image/png" });
 
       // The page stops it from there: its row goes, and the steps stay where they are on screen. (The tray keeps focus
       // once its last timer stops, so it stays until focus moves.)
-      const before = await rice.boundingBox();
+      const before = await stock.boundingBox();
       await cancel.click();
       await expect(tray.getByRole("listitem")).toHaveCount(0);
-      const after = await rice.boundingBox();
+      const after = await stock.boundingBox();
       expect(Math.abs(after!.y - before!.y), "stopping the timer moved the steps on screen").toBeLessThanOrEqual(1);
 
       // Unchecking and rechecking starts nothing: checks start a step's timer once a cook. The account's save comes
       // 300 ms after the recheck, past the 250 ms pause, so a start would show by then.
-      await rice.click();
-      await expect(rice).toHaveAttribute("aria-checked", "false");
-      const rechecked = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.checkedIngredientIds.includes(JASMINE_RICE_ID));
-      await rice.click();
+      await stock.click();
+      await expect(stock).toHaveAttribute("aria-checked", "false");
+      const rechecked = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.checkedIngredientIds.includes(CHICKEN_STOCK_ID));
+      await stock.click();
       await rechecked;
       await expect(tray.getByRole("listitem")).toHaveCount(0);
       await expect(tray).toBeHidden();
       await verifyAfterReload(async () => {
-        await expect(rice).toHaveAttribute("aria-checked", "true");
+        await expect(stock).toHaveAttribute("aria-checked", "true");
         await expect(tray).toBeHidden();
       });
     });
