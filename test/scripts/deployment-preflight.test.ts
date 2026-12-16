@@ -5397,6 +5397,37 @@ describe("Storybook deploy warning cleanup", () => {
     expect(malformedWarningGate.errors.map((item) => item.name)).toContain("Storybook deploy workflow");
   });
 
+  it("accepts a queue-tested job that only asks whether the merge queue tested the commit, and no other extra job", () => {
+    const lookupJob = (lines: string[]) =>
+      [
+        "",
+        "  queue-tested:",
+        "    if: github.event_name == 'push'",
+        "    steps:",
+        ...lines,
+      ].join("\n");
+    const lookup = "      - run: node scripts/workflow-security.mjs queue-tested-storybook";
+    const accepted = validateDeploymentConfig(inputsWithStorybookWorkflow(validStorybookWorkflow() + lookupJob([lookup])));
+    expect(accepted.errors.map((item) => item.name)).not.toContain("Storybook deploy workflow");
+
+    for (const extra of [
+      [lookup, "        env:", "          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}"],
+      [lookup, "      - run: pnpm install"],
+      [lookup, "      - uses: cloudflare/wrangler-action@v4"],
+      ["      - run: node scripts/workflow-security.mjs queue-tested-ci"],
+    ]) {
+      const rejected = validateDeploymentConfig(inputsWithStorybookWorkflow(validStorybookWorkflow() + lookupJob(extra)));
+      expect(rejected.errors.map((item) => item.name), extra.join("\n")).toContain("Storybook deploy workflow");
+    }
+
+    const twoExtraJobs = validateDeploymentConfig(
+      inputsWithStorybookWorkflow(
+        validStorybookWorkflow() + lookupJob([lookup]) + lookupJob([lookup]).replace("queue-tested:", "queue-tested-again:"),
+      ),
+    );
+    expect(twoExtraJobs.errors.map((item) => item.name)).toContain("Storybook deploy workflow");
+  });
+
   it("rejects missing Storybook build job, steps, or build command", () => {
     const missingJob = validateDeploymentConfig(
       inputsWithStorybookWorkflow(validStorybookWorkflow().replace("  build-storybook:", "  compile-storybook:")),
