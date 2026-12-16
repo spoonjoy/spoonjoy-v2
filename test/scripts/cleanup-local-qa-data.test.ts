@@ -1584,6 +1584,54 @@ describe("cleanup-local-qa-data", () => {
     );
   });
 
+  it("checks thousands of candidate keys in reference queries that each fit one command-line argument", async () => {
+    // Linux refuses any single argument over 128 KiB (spawn E2BIG), which is what failed QA Data
+    // Cleanup daily once shared QA held a few thousand disposable photos.
+    const keys = Array.from({ length: 3000 }, (_, i) => `recipes/codex-user-${i}/recipe-${i}/cover-1797390001000-${i}.jpg`);
+    const lastKey = keys.at(-1)!;
+    const runCommand = vi.fn(async (_cmd: string, args: string[]) => {
+      const command = args.join(" ");
+      if (command.includes("candidate_r2_keys")) {
+        return { stdout: wranglerJson(keys.map((key) => ({ action: "delete", key }))), stderr: "" };
+      }
+      if (command.includes("sqlite_master") && command.includes("SearchDocument")) {
+        return { stdout: wranglerJson([{ name: "SearchDocument" }]), stderr: "" };
+      }
+      if (command.includes("FROM SearchDocument") && command.includes(lastKey)) {
+        return {
+          stdout: wranglerJson([{ action: "blocker_search_imageUrl", key: lastKey, reason: "SearchDocument.imageUrl still references candidate key" }]),
+          stderr: "",
+        };
+      }
+      return { stdout: wranglerJson(), stderr: "" };
+    });
+
+    await expect(cleanup.runCleanupCli({
+      argv: ["--target-env", "qa", "--apply"],
+      runCommand,
+      stdout: writableBuffer().stream,
+      stderr: writableBuffer().stream,
+    })).rejects.toThrow(`blocker_search_imageUrl:${lastKey}`);
+
+    const args = runCommand.mock.calls.flatMap((call) => call[1] as string[]);
+    for (const arg of args) expect(Buffer.byteLength(arg)).toBeLessThan(cleanup.MAX_D1_COMMAND_BYTES);
+    const referenceQueries = args.filter((arg) => arg.includes("r2_reference_keys(key)"));
+    const searchQueries = args.filter((arg) => arg.includes("search_r2_keys(key)"));
+    expect(referenceQueries.length).toBeGreaterThan(1);
+    expect(searchQueries.length).toBeGreaterThan(1);
+    for (const key of keys) {
+      expect(referenceQueries.filter((sql) => sql.includes(`('${key}')`))).toHaveLength(1);
+      expect(searchQueries.filter((sql) => sql.includes(`('${key}')`))).toHaveLength(1);
+    }
+    expect(args.join("\n")).not.toContain(buildApplySql());
+  });
+
+  it("refuses SQL too long for one command-line argument, naming the fix", () => {
+    expect(() => cleanup.wranglerD1Args("DB", "x".repeat(cleanup.MAX_D1_COMMAND_BYTES), { d1Args: ["--remote"] })).toThrow(
+      /too long for one wrangler --command argument.*split it/,
+    );
+  });
+
   it("reports D1 cleanup blockers before running the apply mutation", async () => {
     expect(typeof cleanup.buildBlockerReportSql).toBe("function");
     const blockerSql = cleanup.buildBlockerReportSql();
