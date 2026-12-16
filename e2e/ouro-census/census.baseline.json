@@ -3471,10 +3471,6 @@
           "count": 1
         },
         {
-          "identity": "link \"Kitchen Search\" [navigation-menu/link] in navigation \"Main navigation\"",
-          "count": 1
-        },
-        {
           "identity": "link \"Kitchen\" [navigation-menu/link] in navigation \"Main navigation\"",
           "count": 1
         },
@@ -3496,6 +3492,10 @@
         },
         {
           "identity": "link \"Saved\" [navigation-menu/link] in navigation \"Main navigation\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Search\" [navigation-menu/link] in navigation \"Main navigation\"",
           "count": 1
         },
         {
