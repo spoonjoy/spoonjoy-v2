@@ -21,7 +21,7 @@ describe("kitchen navigation design language", () => {
       "`Cookbooks` -> `/cookbooks`",
       "`Shopping List` -> `/shopping-list`",
       "`Chefs` -> `/chefs`",
-      "`Kitchen Search` -> `/search`",
+      "`Search` -> `/search`",
       "Saved Recipes are recipes saved through cookbooks owned by the signed-in cook",
       "Global search stays at `/search`",
       "personal drawer filters are local filters",
