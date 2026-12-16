@@ -343,7 +343,13 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expect(tray).toBeHidden();
 
       // Checking step 1's last ingredient on the page, outside cook mode, starts its 15 minute timer, as in cook mode.
+      // A checked row sinks below the unchecked ones, so the stock moves up a row once the rice is checked, and back
+      // down once it is checked too. The cook taps it in the middle of the screen. Left to the click, it ended up under
+      // the desktop bar, the click scrolled it to the screen's bottom edge to get past the bar, and that row down took
+      // it off screen (main's Journeys run 49717570653).
       await rice.click();
+      await expect(rice).toHaveAttribute("aria-checked", "true");
+      await stock.evaluate((element) => element.scrollIntoView({ block: "center" }));
       await stock.click();
       const countdown = riceTimer.getByRole("timer");
       const cancel = riceTimer.getByRole("button", { name: /^Cancel/ });
