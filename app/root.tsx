@@ -8,25 +8,22 @@ import {
   useLoaderData,
   useRouteError,
   useNavigation,
-  Form,
   useLocation,
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
 import { usePostHog } from "~/lib/use-posthog";
 import { getUserId } from "~/lib/session.server";
-import { House } from "lucide-react";
 import { flagsFor } from "~/domains/platform";
 import { touchLastSeen } from "~/lib/account-activity.server";
 import { NonceContext } from "~/lib/nonce";
 import { FOLD_BOOTSTRAP } from "~/lib/fold";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { revalidateUnlessNetworkFailure } from "~/lib/network-failure";
-import { getConfiguredOAuthProviders, getOidcButtonLabel, type OAuthProvider } from "~/lib/env.server";
+import { getConfiguredOAuthProviders, getOidcButtonLabel } from "~/lib/env.server";
 import { getOAuthEnv } from "~/lib/oauth-route.server";
 import { toAnalyticsPageUrl } from "~/lib/analytics";
 import { applyStorageSchemaMigration, THEME_STORAGE_KEY } from "~/lib/client-storage-schema";
-import { clearCookProgressCache } from "~/lib/cook-session-sync";
 import { useCookProgressCacheOwner } from "~/hooks/use-cook-session-sync";
 import { registerServiceWorkerOnPageLoad } from "~/lib/push-client";
 import { useHydratedMark } from "~/hooks/use-hydrated-mark";
@@ -34,26 +31,17 @@ import { ColorSchemeProvider } from "~/lib/ouro/color-scheme";
 import { colorSchemeScript } from "~/lib/ouro/color-scheme-script";
 import { fragmentFocusScript } from "~/lib/ouro/fragment-focus-script";
 import { OuroProvider } from "~/lib/ouro/ouro-provider";
-import { ColorSchemeToggle } from "~/components/ouro/color-scheme-toggle/color-scheme-toggle";
 import { RouteProgress } from "~/components/ouro/route-progress/route-progress";
 import { SkipLink } from "~/components/ouro/skip-link/skip-link";
 import { OuroRouterLink } from "~/components/navigation/ouro-router-link";
-import { Link } from "~/components/ouro/link/link";
-import { Navbar } from "~/components/ouro/navbar/navbar";
-import { Popover } from "~/components/ouro/popover/popover";
-import { Text } from "~/components/ouro/text/text";
-import { Tooltip } from "~/components/ouro/tooltip/tooltip";
 import { MobileNav, MobileNavInstallPrompt, MobileNavToaster, DockContextProvider } from "~/components/navigation";
-import { Button } from "~/components/ouro/button/button";
-import { OAuthButtonGroup } from "~/components/oauth";
-import { SpoonjoyLogo } from "~/components/spoonjoy-logo";
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { PhoneBrandBar } from "~/components/navigation/phone-brand-bar";
 import { useHistoryTrail } from "~/hooks/use-back-navigation";
 import { useUnsavedFormGuard } from "~/hooks/use-unsaved-form-guard";
 import { useCookingNow } from "~/hooks/use-cooking-now";
-import { CookingNowPill } from "~/components/cooking-now/CookingNow";
 import { SiteFooter } from "~/components/navigation/site-footer";
+import { AppNavbar } from "~/components/navigation/app-navbar";
 import { smartAppBannerContent } from "~/lib/app-store";
 import { XrayProvider } from "~/components/xray/xray-provider";
 import { UNKNOWN_SOURCE_SHA, buildSourceSha } from "~/lib/build-info.server";
@@ -104,115 +92,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const flags = flagsFor(context.cloudflare?.env, userId);
   const oidcLabel = getOidcButtonLabel(getOAuthEnv(context));
   return { userId, oauthProviders, oidcLabel, sourceSha, flags };
-}
-
-/**
- * Determine which nav item is active based on current path
- */
-function getActiveNav(pathname: string): string | null {
-  if (pathname === "/" || pathname === "") return "kitchen";
-  if (pathname.startsWith("/search")) return "search";
-  if (pathname.startsWith("/my-recipes")) return "my-recipes";
-  if (pathname.startsWith("/saved-recipes")) return "saved-recipes";
-  if (pathname.startsWith("/cookbooks")) return "cookbooks";
-  if (pathname.startsWith("/plan")) return "plan";
-  if (pathname.startsWith("/shopping-list")) return "shopping";
-  if (pathname.startsWith("/households")) return "households";
-  if (pathname.startsWith("/chefs")) return "chefs";
-  if (pathname.startsWith("/recipes")) return "recipes";
-  if (pathname.startsWith("/account")) return "account";
-  return null;
-}
-
-const signedInLinks = [
-  { label: "Kitchen", href: "/", nav: "kitchen" },
-  { label: "Recipes", href: "/recipes", nav: "recipes" },
-  { label: "My Recipes", href: "/my-recipes", nav: "my-recipes" },
-  { label: "Saved", href: "/saved-recipes", nav: "saved-recipes" },
-  { label: "Cookbooks", href: "/cookbooks", nav: "cookbooks" },
-  { label: "Plan", href: "/plan", nav: "plan" },
-  { label: "Shopping List", href: "/shopping-list", nav: "shopping" },
-  { label: "Chefs", href: "/chefs", nav: "chefs" },
-  { label: "Kitchen Search", href: "/search", nav: "search" },
-];
-
-const signedOutLinks = [
-  { label: "Search", href: "/search", nav: "search" },
-  { label: "Recipes", href: "/recipes", nav: "recipes" },
-  { label: "Cookbooks", href: "/cookbooks", nav: "cookbooks" },
-];
-
-/** Signing in from the desktop bar: an HX Popover with the providers, the password form and signup. */
-function LoginPopover({ oauthProviders, oidcLabel }: { oauthProviders: OAuthProvider[]; oidcLabel?: string }) {
-  return (
-    <Popover title="Sign in to SPOONJOY" align="end" trigger={<Button variant="outline" tone="secondary">Log in</Button>}>
-      {oauthProviders.length > 0 ? (
-        <OAuthButtonGroup providers={oauthProviders} oidcLabel={oidcLabel} />
-      ) : (
-        <Text tone="muted" size="sm">OAuth is not configured here, but email and password sign-in is available.</Text>
-      )}
-      <div className="mt-4 grid gap-2">
-        <Button href="/login" variant="outline" tone="secondary">Use Password</Button>
-        <Button href="/signup">Create Account</Button>
-      </div>
-    </Popover>
-  );
-}
-
-/** The desktop bar: HX Navbar with Spoonjoy's links, the current one marked, and the account actions. */
-export function AppNavbar({
-  userId,
-  oauthProviders = [],
-  oidcLabel,
-  cookingNowCount = 0,
-}: {
-  userId: string | null;
-  oauthProviders?: OAuthProvider[];
-  /** The server owner's label for its OpenID Connect button, when one is set up. */
-  oidcLabel?: string;
-  /** How many recipes the cook has in progress; the "Cooking" pill shows when there is one. */
-  cookingNowCount?: number;
-}) {
-  const location = useLocation();
-  const currentNav = getActiveNav(location.pathname);
-  const links = userId ? signedInLinks : signedOutLinks;
-
-  return (
-    <Navbar
-      label="Main navigation"
-      brand={
-        <Link href="/" tone="secondary" inline={false} aria-label="Spoonjoy kitchen" className="inline-flex items-center gap-4">
-          <SpoonjoyLogo width={42} height={26} aria-hidden="true" />
-          <span className="font-sj-display text-lg font-extrabold">SPOONJOY</span>
-        </Link>
-      }
-      items={links.map(({ label, href, nav }) => ({ label, href, current: currentNav === nav }))}
-      actions={userId ? (
-        <>
-          <CookingNowPill count={cookingNowCount} />
-          <ColorSchemeToggle />
-          {/* An icon action, as on the phone's Kitchen row, since a ninth page link overflows the bar at 1280px and
-              folds every link behind Menu. */}
-          <Tooltip content="Households" side="bottom">
-            <Button href="/households" variant="outline" tone="secondary" aria-label="Households" aria-current={currentNav === "households" ? "page" : undefined}>
-              <House />
-            </Button>
-          </Tooltip>
-          <Button href="/account/settings" variant="outline" tone="secondary" aria-current={currentNav === "account" ? "page" : undefined}>Account</Button>
-          <Form method="post" action="/logout" className="m-0" onSubmit={clearCookProgressCache}>
-            <Button type="submit" variant="outline" tone="secondary">Log out</Button>
-          </Form>
-        </>
-      ) : (
-        <>
-          <CookingNowPill count={cookingNowCount} />
-          <ColorSchemeToggle />
-          <LoginPopover oauthProviders={oauthProviders} oidcLabel={oidcLabel} />
-          <Button href="/signup">Sign up</Button>
-        </>
-      )}
-    />
-  );
 }
 
 /**
