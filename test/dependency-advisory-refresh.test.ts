@@ -27,7 +27,7 @@ describe("dependency advisory refresh contract", () => {
       "@storybook/react-vite": "10.6.2",
       "happy-dom": "21.0.4",
       "storybook": "10.6.2",
-      "vite": "7.3.7",
+      "vite": "7.3.8",
       // 4.1.12 patches @vitest/mocker's GHSA-qxg6-89mg-rqv8 and GHSA-xp26-3454-mjgp.
       "vitest": "4.1.12",
       "@vitest/ui": "4.1.12",
