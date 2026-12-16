@@ -78,33 +78,66 @@ function objectPath(key) {
   return key.split("/").map(encodeURIComponent).join("/");
 }
 
-/** Reads and writes R2 objects through the Cloudflare REST API. */
-export function createR2Client({ accountId, token, bucket, fetchImpl = fetch }) {
+/** How many times a request that fails in transit, or answers 5xx or 429, is tried. */
+export const REQUEST_TRIES = 3;
+
+function isTransient(response) {
+  return response.status >= 500 || response.status === 429;
+}
+
+/** Reads, lists and writes R2 objects through the Cloudflare REST API. */
+export function createR2Client({ accountId, token, bucket, fetchImpl = fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   if (!accountId || !token) {
     throw new Error("CLOUDFLARE_ACCOUNT_ID and an R2 API token are required.");
   }
-  const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects/`;
+  const objects = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucket}/objects`;
   const authorization = { Authorization: `Bearer ${token}` };
+  // A connection reset or a 5xx from the API is a reason to ask again, not a verdict on the photo:
+  // one such answer used to end the whole run.
+  async function request(url, init) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const response = await fetchImpl(url, init);
+        if (!isTransient(response) || attempt === REQUEST_TRIES) return response;
+      } catch (error) {
+        if (attempt === REQUEST_TRIES) throw error;
+      }
+      await sleep(1000 * attempt);
+    }
+  }
   return {
     async get(key) {
-      const response = await fetchImpl(base + objectPath(key), { headers: authorization });
+      const response = await request(`${objects}/${objectPath(key)}`, { headers: authorization });
       if (response.status === 404) return null;
       if (!response.ok) throw new Error(`R2 GET ${key} failed with HTTP ${response.status}.`);
       return Buffer.from(await response.arrayBuffer());
     },
-    async exists(key) {
-      const response = await fetchImpl(base + objectPath(key), { headers: authorization });
-      if (response.status === 404) return false;
-      if (!response.ok) throw new Error(`R2 GET ${key} failed with HTTP ${response.status}.`);
-      await response.arrayBuffer();
-      return true;
+    /** Every key under `prefix`, a thousand to a page. */
+    async listKeys(prefix) {
+      const keys = [];
+      let cursor = "";
+      do {
+        const query = new URLSearchParams({ prefix, per_page: "1000" });
+        if (cursor) query.set("cursor", cursor);
+        const response = await request(`${objects}?${query}`, { headers: authorization });
+        if (!response.ok) throw new Error(`R2 list ${prefix} failed with HTTP ${response.status}.`);
+        const body = await response.json();
+        if (body?.success !== true || !Array.isArray(body.result) || !body.result.every((object) => typeof object?.key === "string")) {
+          throw new Error(`R2 list ${prefix} answered without a list of objects.`);
+        }
+        keys.push(...body.result.map((object) => object.key));
+        const more = body.result_info?.is_truncated === true;
+        cursor = more ? body.result_info.cursor : "";
+        if (more && !cursor) throw new Error(`R2 list ${prefix} said there is more but gave no cursor.`);
+      } while (cursor);
+      return keys;
     },
     async put(key, body, contentType) {
       if (key === "" || !key.startsWith("variants/")) {
         // The generator only ever writes variants; an original is never overwritten.
         throw new Error(`Refusing to write ${key}: only variants/ keys may be written.`);
       }
-      const response = await fetchImpl(base + objectPath(key), {
+      const response = await request(`${objects}/${objectPath(key)}`, {
         method: "PUT",
         headers: { ...authorization, "Content-Type": contentType },
         body,
@@ -112,6 +145,20 @@ export function createR2Client({ accountId, token, bucket, fetchImpl = fetch }) 
       if (!response.ok) throw new Error(`R2 PUT ${key} failed with HTTP ${response.status}.`);
     },
   };
+}
+
+/**
+ * The photos whose variants are all written, from one listing of the smallest width: it is written
+ * last, so its presence means the photo is done. One listing replaces a GET per photo, which took
+ * about 22 minutes for QA's 5,600 photos and ran into the job's 30-minute limit.
+ */
+export async function doneKeys(r2) {
+  const prefix = `variants/w${VARIANT_WIDTHS[0]}/`;
+  const done = new Set();
+  for (const key of await r2.listKeys(prefix)) {
+    if (key.endsWith(".webp")) done.add(key.slice(prefix.length, -".webp".length));
+  }
+  return done;
 }
 
 /** Every variant of one image, largest first, each at most `width` wide and never enlarged. */
@@ -132,12 +179,12 @@ export async function renderVariants(original, { sharp }) {
  * Generates the missing variants. The smallest variant is written last, so its presence means the
  * photo is done; a photo whose read or write fails is reported and left for the next run.
  */
-export async function generateVariants({ keys, r2, sharp, apply, limit, io }) {
+export async function generateVariants({ keys, done, r2, sharp, apply, limit, io }) {
   const summary = { checked: 0, missing: 0, generated: 0, unsupported: 0, missingOriginal: 0, failed: 0, originalBytes: 0, variantBytes: 0 };
   for (const key of keys) {
     if (summary.generated + summary.unsupported + summary.missingOriginal + summary.failed >= limit) break;
     summary.checked += 1;
-    if (await r2.exists(variantKey(key, VARIANT_WIDTHS[0]))) continue;
+    if (done.has(key)) continue;
     summary.missing += 1;
     if (!apply) {
       io.log(`missing ${key}`);
@@ -191,7 +238,7 @@ export function defaultDeps() {
 }
 
 export async function main(argv = process.argv.slice(2), deps = defaultDeps()) {
-  const { env, execFile, fetchImpl, loadSharp, io } = { ...defaultDeps(), ...deps };
+  const { env, execFile, fetchImpl, loadSharp, io, sleep } = { ...defaultDeps(), ...deps };
   const options = parseArgs(argv);
   const keys = readPhotoKeys({ targetEnv: options.targetEnv, execFile });
   io.log(`${keys.length} stored photos referenced in ${options.targetEnv} D1.`);
@@ -200,9 +247,12 @@ export async function main(argv = process.argv.slice(2), deps = defaultDeps()) {
     token: env.CLOUDFLARE_R2_API_TOKEN || env.CLOUDFLARE_API_TOKEN,
     bucket: TARGETS[options.targetEnv].bucket,
     fetchImpl,
+    sleep,
   });
+  const done = await doneKeys(r2);
+  io.log(`${done.size} photos in R2 already have variants.`);
   const sharp = options.apply ? await loadSharp() : null;
-  const summary = await generateVariants({ keys, r2, sharp, apply: options.apply, limit: options.limit, io });
+  const summary = await generateVariants({ keys, done, r2, sharp, apply: options.apply, limit: options.limit, io });
   if (summary.failed > 0) {
     throw new Error(`${summary.failed} photo(s) could not get variants; see the lines above.`);
   }
