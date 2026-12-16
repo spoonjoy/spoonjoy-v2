@@ -1239,6 +1239,22 @@ describe("reportQueueTested", () => {
     expect((await report("queue-tested-journeys", pushEnv(), ciRun)).tested).toBe(false);
   });
 
+  it("checks Storybook against the queue's Storybook run and its build-storybook job", async () => {
+    const run = queueRunner({
+      workflowFile: "storybook.yml",
+      runs: [queueRun({}, ".github/workflows/storybook.yml")],
+      jobs: jobsOutput(["build-storybook"]),
+    });
+    expect((await report("queue-tested-storybook", pushEnv(), run)).tested).toBe(true);
+    // A Journeys run for the same commit is not Storybook evidence.
+    const journeysRun = queueRunner({
+      workflowFile: "storybook.yml",
+      runs: [queueRun({}, ".github/workflows/journeys.yml")],
+      jobs: jobsOutput(["build-storybook"]),
+    });
+    expect((await report("queue-tested-storybook", pushEnv(), journeysRun)).tested).toBe(false);
+  });
+
   it.each([
     ["a pull request", pushEnv({ GITHUB_EVENT_NAME: "pull_request" }), queueRunner(), "not a push to main"],
     ["a merge-queue group", pushEnv({ GITHUB_EVENT_NAME: "merge_group" }), queueRunner(), "not a push to main"],
@@ -1261,8 +1277,8 @@ describe("reportQueueTested", () => {
   it("fails, so the jobs run, without somewhere to write its answer or with an unknown mode", async () => {
     await expect(reportQueueTested({ mode: "queue-tested-ci", env: pushEnv({ GITHUB_OUTPUT: "" }), run: queueRunner(), appendFile: vi.fn() }))
       .rejects.toThrow("GITHUB_OUTPUT is required.");
-    await expect(reportQueueTested({ mode: "queue-tested-storybook", env: pushEnv(), run: queueRunner(), appendFile: vi.fn() }))
-      .rejects.toThrow("Unknown queue-tested mode: queue-tested-storybook.");
+    await expect(reportQueueTested({ mode: "queue-tested-photos", env: pushEnv(), run: queueRunner(), appendFile: vi.fn() }))
+      .rejects.toThrow("Unknown queue-tested mode: queue-tested-photos.");
     await expect(reportQueueTested()).rejects.toThrow("Unknown queue-tested mode: undefined.");
   });
 
