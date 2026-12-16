@@ -78,8 +78,7 @@ api-live-smoke-artifacts/
 /assistant/
 /feedback/
 /.progress/
-/.tasks/*
-!/.tasks/templates/
+/.tasks/
 /AUTOPILOT-STATE.md
 /auth-phase1-prompt.txt
 /20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/

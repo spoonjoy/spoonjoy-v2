@@ -21,7 +21,35 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 jobs:
+  # After a merge-queue merge, main's new commit is exactly the commit the queue's Storybook run
+  # already built and tested. On a push to main, queue-tested asks GitHub whether that run's
+  # build-storybook job passed; if it did, this push builds and deploys Storybook but skips the
+  # tests below. A push that bypassed the queue, a missing or failed queue run, or any lookup error
+  # runs them all.
+  queue-tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tested: ${{ steps.lookup.outputs.tested }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - name: Ask whether the merge queue already tested this commit
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/workflow-security.mjs queue-tested-storybook
   build-storybook:
+    needs: queue-tested
+    if: ${{ !cancelled() }}
     name: ${{ github.event_name == 'workflow_dispatch' && 'manual-build-storybook' || 'build-storybook' }}
     # The installed HX includes the swipe-actions rounding fix, so Storybook shares the pinned
     # browser image and installs neither browsers nor Ubuntu packages.
@@ -94,24 +122,24 @@ jobs:
         run: node scripts/check-storybook-preloads.mjs storybook-static
 
       # Ouro UI (app/components/ouro, installed from its shadcn registry) ships its own tests. They
-      # run here, beside the Storybook they use, on every push to main and on each pull request and
-      # merge-queue run its scope above selects: the Vitest browser tests in Chromium, WebKit and a touch phone with 100% coverage of
+      # run here, beside the Storybook they use, on each push to main the merge queue did not already
+      # test and on each pull request and merge-queue run its scope above selects: the Vitest browser tests in Chromium, WebKit and a touch phone with 100% coverage of
       # the Ouro UI files (vitest.ouro.config.ts), then the Playwright specs in e2e/ouro against
       # the Storybook just built (playwright.ouro.config.ts). Both run under the warning policy.
       - name: 🧪 Ouro UI browser tests and coverage
-        if: steps.scope.outputs.ouro != 'false'
+        if: steps.scope.outputs.ouro != 'false' && needs.queue-tested.outputs.tested != 'true'
         run: pnpm run verify:clean:test:ouro
 
       # Ouro UI's tests that race the clock on a shared runner (test/ouro/timing-quarantine.ts says
       # which and why) run here instead of in the step above, so they report without failing an
       # unrelated pull request. A failure here shows on the step and leaves the job green.
       - name: ⏱️ Ouro UI timing tests (not required)
-        if: ${{ !cancelled() && steps.scope.outputs.ouro != 'false' }}
+        if: ${{ !cancelled() && steps.scope.outputs.ouro != 'false' && needs.queue-tested.outputs.tested != 'true' }}
         continue-on-error: true
         run: pnpm run verify:clean:test:ouro:timing
 
       - name: 🎭 Ouro UI specs against the built Storybook
-        if: steps.scope.outputs.ouro != 'false'
+        if: steps.scope.outputs.ouro != 'false' && needs.queue-tested.outputs.tested != 'true'
         run: |
           python3 -m http.server 6006 --bind 127.0.0.1 --directory storybook-static > "$RUNNER_TEMP/storybook-server.log" 2>&1 &
           for _ in $(seq 50); do curl -sf http://127.0.0.1:6006/iframe.html > /dev/null && break; sleep 0.2; done
@@ -121,7 +149,7 @@ jobs:
       # (e2e/storybook/accessibility.spec.ts): any axe finding fails, including a check axe could
       # not decide that a pixel measurement does not settle. It runs even when the specs above fail.
       - name: ♿ Story accessibility in both themes
-        if: ${{ !cancelled() && steps.scope.outputs.storybook != 'false' }}
+        if: ${{ !cancelled() && steps.scope.outputs.storybook != 'false' && needs.queue-tested.outputs.tested != 'true' }}
         run: |
           python3 -m http.server 6007 --bind 127.0.0.1 --directory storybook-static > "$RUNNER_TEMP/storybook-a11y-server.log" 2>&1 &
           for _ in $(seq 50); do curl -sf http://127.0.0.1:6007/iframe.html > /dev/null && break; sleep 0.2; done

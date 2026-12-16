@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { compare, countHits, rises, ruleOf } from "../../scripts/lint.mjs";
 
@@ -39,5 +41,18 @@ describe("scripts/lint.mjs", () => {
       { rule: "s", base: 1, now: 2 },
       { rule: "t", base: 0, now: 1 },
     ]);
+  });
+
+  it("skips exactly the scripts Ouro UI installs, which Ouro UI lints and Spoonjoy may not edit", () => {
+    // Each Ouro update otherwise moved the baseline in files the design-system hygiene test pins to
+    // the tag's bytes, so the update failed lint on hits only Ouro UI could fix.
+    const config = JSON.parse(readFileSync(".oxlintrc.json", "utf8"));
+    const installed = new Set(Object.keys(JSON.parse(readFileSync(".github/ouro-hx-installed.json", "utf8")).files));
+    const ignored = (file: string) => config.ignorePatterns.some((pattern: string) =>
+      pattern.endsWith("/**") ? file.startsWith(pattern.slice(0, -2)) : file === pattern);
+    const scripts = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n").filter((file) => /\.(c|m)?[jt]sx?$/.test(file));
+    expect(scripts.filter((file) => ignored(file) !== installed.has(file))).toEqual([]);
+    const baseline = JSON.parse(readFileSync("oxlint.baseline.json", "utf8"));
+    expect(Object.keys(baseline).filter(ignored)).toEqual([]);
   });
 });

@@ -18,6 +18,13 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_LOCAL_BASE_URL = "http://localhost:5173";
 const DEFAULT_PRODUCTION_CLEANUP_BASE_URL = "https://spoonjoy.app";
 const MAX_WRANGLER_BUFFER = 1024 * 1024 * 8;
+/**
+ * Linux refuses any one command-line argument over 128 KiB (spawn E2BIG), and `wrangler d1 execute
+ * --command` takes the whole SQL as one. Statements that list R2 keys check them this many at a
+ * time, which keeps each well under that.
+ */
+export const MAX_D1_COMMAND_BYTES = 128 * 1024;
+export const R2_KEYS_PER_REFERENCE_QUERY = 500;
 const CLEANUP_SCRATCH_TABLES = [
   "__e2e_exact_mutation_tombstones",
   "__e2e_exact_idempotency_keys",
@@ -782,8 +789,12 @@ async function collectR2Candidates({ dbName, target, runCommand, existingSearchT
   assertNoR2Blockers(rows, targetLabel);
   const deleteKeys = unique(rows.filter((row) => row.action === "delete").map((row) => row.key));
   const retainedKeys = unique(rows.filter((row) => row.action === "retain").map((row) => row.key));
-  if (deleteKeys.length > 0) {
-    const referenceResult = await runCommand("pnpm", wranglerD1Args(dbName, buildR2ReferenceSql(deleteKeys, { createdBefore }), target), {
+  const keyBatches = [];
+  for (let i = 0; i < deleteKeys.length; i += R2_KEYS_PER_REFERENCE_QUERY) {
+    keyBatches.push(deleteKeys.slice(i, i + R2_KEYS_PER_REFERENCE_QUERY));
+  }
+  for (const keys of keyBatches) {
+    const referenceResult = await runCommand("pnpm", wranglerD1Args(dbName, buildR2ReferenceSql(keys, { createdBefore }), target), {
       encoding: "utf8",
       maxBuffer: MAX_WRANGLER_BUFFER,
     });
@@ -799,8 +810,8 @@ async function collectR2Candidates({ dbName, target, runCommand, existingSearchT
     );
     assertNoR2Blockers(referenceRows, targetLabel);
   }
-  if (deleteKeys.length > 0 && existingSearchTables.has("SearchDocument")) {
-    const searchResult = await runCommand("pnpm", wranglerD1Args(dbName, buildQaR2SearchReferenceSql(deleteKeys, { createdBefore }), target), {
+  for (const keys of existingSearchTables.has("SearchDocument") ? keyBatches : []) {
+    const searchResult = await runCommand("pnpm", wranglerD1Args(dbName, buildQaR2SearchReferenceSql(keys, { createdBefore }), target), {
       encoding: "utf8",
       maxBuffer: MAX_WRANGLER_BUFFER,
     });
@@ -1307,6 +1318,9 @@ export function wranglerLocalD1Args(dbName, sql, persistTo) {
 }
 
 export function wranglerD1Args(dbName, sql, target) {
+  if (Buffer.byteLength(sql) >= MAX_D1_COMMAND_BYTES) {
+    throw new Error(`SQL of ${Buffer.byteLength(sql)} bytes is too long for one wrangler --command argument (Linux allows under ${MAX_D1_COMMAND_BYTES}); split it into smaller statements.`);
+  }
   return ["exec", "wrangler", "d1", "execute", dbName, ...target.d1Args, "--command", sql];
 }
 

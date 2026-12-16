@@ -128,7 +128,11 @@ describe("Storybook workflow scope", () => {
     expect(step("Build Storybook").if).toBe("steps.scope.outputs.storybook != 'false'");
     expect(steps.indexOf(step("No chunk preloads the Storybook entry"))).toBe(steps.indexOf(step("Build Storybook")) + 1);
     expect(step("No chunk preloads the Storybook entry").if).toBe("steps.scope.outputs.storybook != 'false'");
-    expect(step("Story accessibility").if).toBe("${{ !cancelled() && steps.scope.outputs.storybook != 'false' }}");
-    expect(step("Ouro UI browser tests").if).toBe("steps.scope.outputs.ouro != 'false'");
+    expect(step("Story accessibility").if).toBe(
+      "${{ !cancelled() && steps.scope.outputs.storybook != 'false' && needs.queue-tested.outputs.tested != 'true' }}",
+    );
+    expect(step("Ouro UI browser tests").if).toBe(
+      "steps.scope.outputs.ouro != 'false' && needs.queue-tested.outputs.tested != 'true'",
+    );
   });
 });

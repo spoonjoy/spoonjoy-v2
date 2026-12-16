@@ -113,7 +113,7 @@ Signed-in navigation must use plain kitchen words and stable routes:
 - `Cookbooks` -> `/cookbooks`
 - `Shopping List` -> `/shopping-list`
 - `Chefs` -> `/chefs`
-- `Kitchen Search` -> `/search`
+- `Search` -> `/search`
 
 `Recipes` (`/recipes`) is the broader index of every public recipe, not the signed-in cook's authored drawer; it stays reachable from the desktop navigation and, on a phone, from the Recipes switch's `Everyone`.
 

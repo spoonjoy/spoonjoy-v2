@@ -1402,6 +1402,8 @@ function workflowUsesCorepackPnpmSetup(workflow: string): boolean {
   for (const [jobStart, jobEnd] of jobs) {
     const steps = childBlock(lines, jobStart, jobEnd, "steps");
     if (!steps) return false;
+    // A job that never runs pnpm needs no pnpm setup.
+    if (!lines.slice(jobStart, jobEnd).some((line) => /\bpnpm\b/.test(line.text))) continue;
 
     let nodeSetupStep = -1;
     let corepackStep = -1;
@@ -1685,6 +1687,17 @@ function pnpmWorkspaceHasIgnoredBuildPolicy(pnpmWorkspace: string): boolean {
   return REQUIRED_IGNORED_BUILD_PACKAGES.every((packageName) => allowBuilds.get(packageName) === "false");
 }
 
+const STORYBOOK_QUEUE_TESTED_LOOKUP = "node scripts/workflow-security.mjs queue-tested-storybook";
+
+function storybookQueueTestedJobIsLookupOnly(lines: WorkflowLine[], jobStart: number, jobEnd: number): boolean {
+  const text = lines.slice(jobStart, jobEnd).map((line) => line.text).join("\n");
+  return (
+    lines[jobStart].text === "queue-tested:" &&
+    text.includes(STORYBOOK_QUEUE_TESTED_LOOKUP) &&
+    !/secrets\.|pnpm|wrangler|deploy/i.test(text)
+  );
+}
+
 function workflowHasStorybookDeployContract(workflow: string): boolean {
   const lines = workflowLines(workflow);
   const activeText = lines.map((line) => line.text).join("\n").toLowerCase();
@@ -1698,62 +1711,65 @@ function workflowHasStorybookDeployContract(workflow: string): boolean {
   if (!workflowBuildsPullRequestsAndDeploysPushesToMain(workflow)) return false;
   if (!workflowHasGitDefaultBranchConfig(workflow)) return false;
 
+  // One job builds and deploys. The only other job allowed is queue-tested, which asks GitHub
+  // whether the merge queue already tested a push's commit and does nothing else.
   const jobs = workflowJobBlocks(lines);
-  if (jobs.length !== 1) return false;
-
-  for (const [jobStart, jobEnd] of jobs) {
-    if (lines[jobStart].text !== "build-storybook:") continue;
-    if (blockScalarChildValue(lines, jobStart, jobEnd, "name") !== STORYBOOK_REQUIRED_JOB_NAME) {
-      return false;
-    }
-    const permissions = childBlock(lines, jobStart, jobEnd, "permissions");
-    if (!permissions || blockScalarChildValue(lines, permissions[0], permissions[1], "deployments") !== "write") {
-      return false;
-    }
-
-    const steps = childBlock(lines, jobStart, jobEnd, "steps");
-    if (!steps) return false;
-
-    let storybookBuildStep = -1;
-    let prepareDeployDirStep = -1;
-    let prepareDeployDirStepCount = 0;
-    let wranglerDeployStep = -1;
-    let wranglerDeployStepCount = 0;
-
-    for (const [stepStart, stepEnd] of stepBlocks(lines, steps[0], steps[1])) {
-      const runText = stepRunText(lines, stepStart, stepEnd);
-      if (runTextIncludesPagesDeploy(runText)) return false;
-
-      if (runText === "pnpm build-storybook") {
-        storybookBuildStep = stepStart;
-      }
-
-      if (
-        stepIfEquals(lines, stepStart, stepEnd, "github.ref == 'refs/heads/main'") &&
-        storybookDeployPrepRunIsClean(runText)
-      ) {
-        prepareDeployDirStepCount += 1;
-        prepareDeployDirStep = stepStart;
-      }
-
-      if (!stepUses(lines, stepStart, stepEnd, "cloudflare/wrangler-action@")) continue;
-      if (!stepIfEquals(lines, stepStart, stepEnd, "github.ref == 'refs/heads/main'")) return false;
-      if (!storybookWranglerDeployStepIsClean(lines, stepStart, stepEnd)) return false;
-      wranglerDeployStepCount += 1;
-      wranglerDeployStep = stepStart;
-    }
-
-    return (
-      storybookBuildStep >= 0 &&
-      prepareDeployDirStepCount === 1 &&
-      wranglerDeployStepCount === 1 &&
-      prepareDeployDirStep > storybookBuildStep &&
-      wranglerDeployStep > prepareDeployDirStep &&
-      workflowUsesCorepackPnpmSetup(workflow)
-    );
+  const buildJobs = jobs.filter(([jobStart]) => lines[jobStart].text === "build-storybook:");
+  const otherJobs = jobs.filter(([jobStart]) => lines[jobStart].text !== "build-storybook:");
+  if (buildJobs.length !== 1 || otherJobs.length > 1) return false;
+  if (otherJobs.some(([jobStart, jobEnd]) => !storybookQueueTestedJobIsLookupOnly(lines, jobStart, jobEnd))) {
+    return false;
   }
 
-  return false;
+  const [jobStart, jobEnd] = buildJobs[0];
+  if (blockScalarChildValue(lines, jobStart, jobEnd, "name") !== STORYBOOK_REQUIRED_JOB_NAME) {
+    return false;
+  }
+  const permissions = childBlock(lines, jobStart, jobEnd, "permissions");
+  if (!permissions || blockScalarChildValue(lines, permissions[0], permissions[1], "deployments") !== "write") {
+    return false;
+  }
+
+  const steps = childBlock(lines, jobStart, jobEnd, "steps");
+  if (!steps) return false;
+
+  let storybookBuildStep = -1;
+  let prepareDeployDirStep = -1;
+  let prepareDeployDirStepCount = 0;
+  let wranglerDeployStep = -1;
+  let wranglerDeployStepCount = 0;
+
+  for (const [stepStart, stepEnd] of stepBlocks(lines, steps[0], steps[1])) {
+    const runText = stepRunText(lines, stepStart, stepEnd);
+    if (runTextIncludesPagesDeploy(runText)) return false;
+
+    if (runText === "pnpm build-storybook") {
+      storybookBuildStep = stepStart;
+    }
+
+    if (
+      stepIfEquals(lines, stepStart, stepEnd, "github.ref == 'refs/heads/main'") &&
+      storybookDeployPrepRunIsClean(runText)
+    ) {
+      prepareDeployDirStepCount += 1;
+      prepareDeployDirStep = stepStart;
+    }
+
+    if (!stepUses(lines, stepStart, stepEnd, "cloudflare/wrangler-action@")) continue;
+    if (!stepIfEquals(lines, stepStart, stepEnd, "github.ref == 'refs/heads/main'")) return false;
+    if (!storybookWranglerDeployStepIsClean(lines, stepStart, stepEnd)) return false;
+    wranglerDeployStepCount += 1;
+    wranglerDeployStep = stepStart;
+  }
+
+  return (
+    storybookBuildStep >= 0 &&
+    prepareDeployDirStepCount === 1 &&
+    wranglerDeployStepCount === 1 &&
+    prepareDeployDirStep > storybookBuildStep &&
+    wranglerDeployStep > prepareDeployDirStep &&
+    workflowUsesCorepackPnpmSetup(workflow)
+  );
 }
 
 export function validateDeploymentConfig(inputs: DeploymentPreflightInputs): DeploymentPreflightResult {

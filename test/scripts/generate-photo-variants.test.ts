@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createR2Client,
   defaultDeps,
+  doneKeys,
   generateVariants,
   isCliEntry,
   main,
@@ -34,7 +35,7 @@ function memoryR2(objects: Record<string, Buffer> = {}) {
     store,
     writes,
     get: vi.fn(async (key: string) => store.get(key) ?? null),
-    exists: vi.fn(async (key: string) => store.has(key)),
+    listKeys: vi.fn(async (prefix: string) => [...store.keys()].filter((key) => key.startsWith(prefix))),
     put: vi.fn(async (key: string, body: Buffer) => {
       writes.push(key);
       store.set(key, body);
@@ -105,6 +106,7 @@ describe("readPhotoKeys", () => {
 
 describe("createR2Client", () => {
   const base = "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/bucket/objects/";
+  const noSleep = async () => {};
 
   it("requires an account and a token", () => {
     expect(() => createR2Client({ accountId: "", token: "t", bucket: "b" })).toThrow("CLOUDFLARE_ACCOUNT_ID and an R2 API token are required.");
@@ -115,23 +117,94 @@ describe("createR2Client", () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (url.endsWith("missing.jpg")) return new Response(null, { status: 404 });
       if (url.endsWith("broken.jpg")) return new Response(null, { status: 500 });
+      if (url.endsWith("denied.jpg")) return new Response(null, { status: 403 });
       return new Response("bytes");
     });
-    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl });
+    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl, sleep: noSleep });
 
     expect((await r2.get("covers/a b.jpg"))?.toString()).toBe("bytes");
     expect(fetchImpl).toHaveBeenCalledWith(`${base}covers/a%20b.jpg`, { headers: { Authorization: "Bearer secret" } });
     expect(await r2.get("missing.jpg")).toBeNull();
     await expect(r2.get("broken.jpg")).rejects.toThrow("R2 GET broken.jpg failed with HTTP 500.");
+    await expect(r2.get("denied.jpg")).rejects.toThrow("R2 GET denied.jpg failed with HTTP 403.");
+  });
 
-    expect(await r2.exists("covers/a.jpg")).toBe(true);
-    expect(await r2.exists("missing.jpg")).toBe(false);
-    await expect(r2.exists("broken.jpg")).rejects.toThrow("R2 GET broken.jpg failed with HTTP 500.");
+  it("tries a request that fails in transit, answers 5xx or 429 three times, waiting longer each time, and nothing else twice", async () => {
+    const sleep = vi.fn(async () => {});
+    const answers: Array<Response | Error> = [new Error("fetch failed"), new Response(null, { status: 503 }), new Response("bytes")];
+    const fetchImpl = vi.fn(async () => {
+      const next = answers.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl, sleep });
+
+    expect((await r2.get("covers/a.jpg"))?.toString()).toBe("bytes");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls).toEqual([[1000], [2000]]);
+
+    fetchImpl.mockReset().mockResolvedValue(new Response(null, { status: 429 }));
+    await expect(r2.get("covers/a.jpg")).rejects.toThrow("R2 GET covers/a.jpg failed with HTTP 429.");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    fetchImpl.mockReset().mockRejectedValue(new Error("fetch failed"));
+    await expect(r2.get("covers/a.jpg")).rejects.toThrow("fetch failed");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    fetchImpl.mockReset().mockResolvedValue(new Response(null, { status: 403 }));
+    await expect(r2.get("covers/a.jpg")).rejects.toThrow("HTTP 403");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits a second, then two, by default between tries", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(null, { status: 500 })).mockResolvedValueOnce(new Response("bytes"));
+      const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl });
+      const read = r2.get("covers/a.jpg");
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await read)?.toString()).toBe("bytes");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists every key under a prefix, page by page", async () => {
+    const pages: Record<string, unknown> = {
+      "": { success: true, result: [{ key: "variants/w256/a.jpg.webp" }], result_info: { cursor: "c1", is_truncated: true } },
+      c1: { success: true, result: [{ key: "variants/w256/b c.jpg.webp" }], result_info: { cursor: "", is_truncated: false } },
+    };
+    const fetchImpl = vi.fn(async (url: string) => Response.json(pages[new URL(url).searchParams.get("cursor") ?? ""]));
+    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl, sleep: noSleep });
+
+    expect(await r2.listKeys("variants/w256/")).toEqual(["variants/w256/a.jpg.webp", "variants/w256/b c.jpg.webp"]);
+    expect(fetchImpl.mock.calls.map((call) => call[0])).toEqual([
+      "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/bucket/objects?prefix=variants%2Fw256%2F&per_page=1000",
+      "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/bucket/objects?prefix=variants%2Fw256%2F&per_page=1000&cursor=c1",
+    ]);
+    expect(fetchImpl.mock.calls[0][1]).toEqual({ headers: { Authorization: "Bearer secret" } });
+  });
+
+  it("fails a listing that is refused or comes back in a shape it does not know", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 403 }));
+    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl, sleep: noSleep });
+    await expect(r2.listKeys("variants/w256/")).rejects.toThrow("R2 list variants/w256/ failed with HTTP 403.");
+
+    fetchImpl.mockResolvedValue(Response.json({ success: true, result: null }));
+    await expect(r2.listKeys("variants/w256/")).rejects.toThrow("R2 list variants/w256/ answered without a list of objects.");
+    fetchImpl.mockResolvedValue(Response.json({ success: false, result: [] }));
+    await expect(r2.listKeys("variants/w256/")).rejects.toThrow("R2 list variants/w256/ answered without a list of objects.");
+    fetchImpl.mockResolvedValue(Response.json({ success: true, result: [{ key: 7 }] }));
+    await expect(r2.listKeys("variants/w256/")).rejects.toThrow("R2 list variants/w256/ answered without a list of objects.");
+    fetchImpl.mockResolvedValue(Response.json({ success: true, result: [], result_info: { is_truncated: true } }));
+    await expect(r2.listKeys("variants/w256/")).rejects.toThrow("R2 list variants/w256/ said there is more but gave no cursor.");
   });
 
   it("writes only variants", async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 200 }));
-    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl });
+    const r2 = createR2Client({ accountId: "acct", token: "secret", bucket: "bucket", fetchImpl, sleep: noSleep });
     const body = Buffer.from("webp");
 
     await r2.put("variants/w256/covers/a.jpg.webp", body, VARIANT_CONTENT_TYPE);
@@ -179,7 +252,7 @@ describe("generateVariants", () => {
     const r2 = memoryR2({ [variantKey("done.jpg", 256)]: Buffer.from("x") });
     const io = silentIo();
 
-    const summary = await generateVariants({ keys: ["done.jpg", "todo.jpg"], r2, sharp: null, apply: false, limit: Infinity, io });
+    const summary = await generateVariants({ keys: ["done.jpg", "todo.jpg"], done: await doneKeys(r2), r2, sharp: null, apply: false, limit: Infinity, io });
 
     expect(summary).toMatchObject({ checked: 2, missing: 1, generated: 0 });
     expect(io.log).toHaveBeenCalledWith("missing todo.jpg");
@@ -191,7 +264,7 @@ describe("generateVariants", () => {
     const r2 = memoryR2({ "covers/a.png": original });
     const io = silentIo();
 
-    const summary = await generateVariants({ keys: ["covers/a.png"], r2, sharp, apply: true, limit: Infinity, io });
+    const summary = await generateVariants({ keys: ["covers/a.png"], r2, sharp, apply: true, limit: Infinity, io, done: new Set<string>() });
 
     expect(r2.writes).toEqual([1536, 1024, 512, 256].map((width) => variantKey("covers/a.png", width)));
     expect(r2.store.get("covers/a.png")).toBe(original);
@@ -205,7 +278,7 @@ describe("generateVariants", () => {
     r2.put.mockRejectedValueOnce(new Error("R2 PUT failed"));
     const io = silentIo();
 
-    const summary = await generateVariants({ keys: ["covers/a.png", "covers/b.png"], r2, sharp, apply: true, limit: Infinity, io });
+    const summary = await generateVariants({ keys: ["covers/a.png", "covers/b.png"], r2, sharp, apply: true, limit: Infinity, io, done: new Set<string>() });
 
     expect(summary).toMatchObject({ missingOriginal: 1, failed: 1, generated: 0 });
     expect(io.log).toHaveBeenCalledWith("missing-original covers/a.png: the original is not in R2");
@@ -219,7 +292,7 @@ describe("generateVariants", () => {
       throw "unsupported image format";
     };
 
-    const summary = await generateVariants({ keys: ["covers/a.heic"], r2, sharp: brokenSharp, apply: true, limit: Infinity, io });
+    const summary = await generateVariants({ keys: ["covers/a.heic"], r2, sharp: brokenSharp, apply: true, limit: Infinity, io, done: new Set<string>() });
 
     expect(summary).toMatchObject({ unsupported: 1, failed: 0 });
     expect(io.log).toHaveBeenCalledWith("unsupported covers/a.heic: unsupported image format");
@@ -230,7 +303,7 @@ describe("generateVariants", () => {
     const r2 = memoryR2({ "covers/a.png": Buffer.from("not an image") });
     const io = silentIo();
 
-    const summary = await generateVariants({ keys: ["covers/a.png"], r2, sharp, apply: true, limit: Infinity, io });
+    const summary = await generateVariants({ keys: ["covers/a.png"], r2, sharp, apply: true, limit: Infinity, io, done: new Set<string>() });
 
     expect(summary).toMatchObject({ unsupported: 1, failed: 0 });
     expect(io.log).toHaveBeenCalledWith(expect.stringMatching(/^unsupported covers\/a\.png: .+/));
@@ -241,15 +314,31 @@ describe("generateVariants", () => {
     r2.get.mockRejectedValueOnce("network down");
     const io = silentIo();
 
-    await generateVariants({ keys: ["covers/a.png"], r2, sharp, apply: true, limit: Infinity, io });
+    await generateVariants({ keys: ["covers/a.png"], r2, sharp, apply: true, limit: Infinity, io, done: new Set<string>() });
 
     expect(io.error).toHaveBeenCalledWith("failed covers/a.png: network down");
+  });
+
+  it("reads which photos are done from one listing of the smallest variant, and fetches nothing for them", async () => {
+    const r2 = memoryR2({
+      [variantKey("covers/done.jpg", 256)]: Buffer.from("x"),
+      [variantKey("covers/half.jpg", 512)]: Buffer.from("x"),
+      "variants/w256/stray": Buffer.from("x"),
+    });
+
+    const done = await doneKeys(r2);
+
+    expect(r2.listKeys).toHaveBeenCalledWith("variants/w256/");
+    expect([...done]).toEqual(["covers/done.jpg"]);
+    const summary = await generateVariants({ keys: ["covers/done.jpg"], done, r2, sharp, apply: true, limit: Infinity, io: silentIo() });
+    expect(summary).toMatchObject({ checked: 1, missing: 0 });
+    expect(r2.get).not.toHaveBeenCalled();
   });
 
   it("stops after --limit photos have been processed", async () => {
     const r2 = memoryR2({ "a.png": await png(32, 32), "b.png": await png(32, 32) });
 
-    const summary = await generateVariants({ keys: ["a.png", "b.png"], r2, sharp, apply: true, limit: 1, io: silentIo() });
+    const summary = await generateVariants({ keys: ["a.png", "b.png"], done: new Set<string>(), r2, sharp, apply: true, limit: 1, io: silentIo() });
 
     expect(summary).toMatchObject({ checked: 1, generated: 1 });
   });
@@ -257,6 +346,7 @@ describe("generateVariants", () => {
 
 describe("main", () => {
   const d1 = () => JSON.stringify([{ results: [{ url: "/photos/covers/a.png" }] }]);
+  const emptyList = () => Response.json({ success: true, result: [], result_info: { cursor: "", is_truncated: false } });
 
   it("reads the command line and the real dependencies by default", async () => {
     const deps = defaultDeps();
@@ -270,7 +360,7 @@ describe("main", () => {
   });
 
   it("reports a dry run against the target bucket with the R2 token", async () => {
-    const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
+    const fetchImpl = vi.fn(async () => emptyList());
     const io = silentIo();
 
     const summary = await main(["--target-env", "production"], {
@@ -281,18 +371,20 @@ describe("main", () => {
     });
 
     expect(summary).toMatchObject({ missing: 1 });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl).toHaveBeenCalledWith(
-      "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/spoonjoy-photos/objects/variants/w256/covers/a.png.webp",
+      "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/spoonjoy-photos/objects?prefix=variants%2Fw256%2F&per_page=1000",
       { headers: { Authorization: "Bearer r2-token" } },
     );
     expect(io.log).toHaveBeenCalledWith("1 stored photos referenced in production D1.");
+    expect(io.log).toHaveBeenCalledWith("0 photos in R2 already have variants.");
   });
 
   it("generates with the default sharp and falls back to CLOUDFLARE_API_TOKEN for R2", async () => {
     const original = await png(40, 40);
     const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "PUT") return new Response(null, { status: 200 });
-      if (url.includes("/variants/")) return new Response(null, { status: 404 });
+      if (url.includes("?prefix=")) return emptyList();
       return new Response(original);
     });
 
@@ -304,12 +396,12 @@ describe("main", () => {
     });
 
     expect(summary).toMatchObject({ generated: 1 });
-    expect(fetchImpl.mock.calls[0][0]).toContain("/r2/buckets/spoonjoy-photos-qa/objects/");
+    expect(fetchImpl.mock.calls[0][0]).toContain("/r2/buckets/spoonjoy-photos-qa/objects?prefix=");
     expect(fetchImpl.mock.calls[0][1]).toEqual({ headers: { Authorization: "Bearer qa-token" } });
   });
 
   it("fails the run when a photo could not get variants", async () => {
-    const fetchImpl = vi.fn(async (url: string) => new Response(null, { status: url.includes("/variants/") ? 404 : 500 }));
+    const fetchImpl = vi.fn(async (url: string) => (url.includes("?prefix=") ? emptyList() : new Response(null, { status: 403 })));
 
     await expect(
       main(["--target-env", "qa", "--apply"], {

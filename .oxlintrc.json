@@ -2,6 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
   "jsPlugins": ["./scripts/lint/comments.mjs"],
+  "ignorePatterns": ["app/components/ouro/**", "app/lib/ouro/**", "e2e/ouro/**", "e2e/ouro-census/**", "scripts/ouro/ax/**", "scripts/ouro-source-rules.mjs"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": [
@@ -16,10 +17,6 @@
     "comments/no-restating-comment": "error"
   },
   "overrides": [
-    {
-      "files": ["app/components/ouro/**", "app/lib/ouro/**", "e2e/ouro/**", "e2e/ouro-census/**", "scripts/ouro/**"],
-      "rules": { "comments/no-orphan-doc": "off", "comments/no-restating-comment": "off" }
-    },
     {
       "files": ["e2e/**"],
       "rules": { "react/rules-of-hooks": "off" }
