@@ -24,7 +24,7 @@ test.describe("Round trips on desktop", () => {
     const cookbooks = nav.getByRole("link", { name: "Cookbooks", exact: true });
     const shoppingList = nav.getByRole("link", { name: "Shopping List", exact: true });
     const chefs = nav.getByRole("link", { name: "Chefs", exact: true });
-    const kitchenSearch = nav.getByRole("link", { name: "Kitchen Search", exact: true });
+    const search = nav.getByRole("link", { name: "Search", exact: true });
 
     await page.goto("/");
     await waitForHydration(page);
@@ -71,17 +71,17 @@ test.describe("Round trips on desktop", () => {
     await expect(chefs).toHaveAttribute("aria-current", "page");
     await expectAccessible();
 
-    await kitchenSearch.click();
+    await search.click();
     await expect(page).toHaveURL(pathUrl("/search"));
     await expect(page.getByRole("heading", { level: 1, name: "Find the thing you meant to cook.", exact: true })).toBeVisible();
-    await expect(kitchenSearch).toHaveAttribute("aria-current", "page");
+    await expect(search).toHaveAttribute("aria-current", "page");
     await expectAccessible();
 
     await kitchen.click();
     await expect(page).toHaveURL(pathUrl("/"));
     await expect(page.getByRole("heading", { level: 1, name: "My Kitchen", exact: true })).toBeVisible();
     await expect(kitchen).toHaveAttribute("aria-current", "page");
-    await expect(kitchenSearch).not.toHaveAttribute("aria-current");
+    await expect(search).not.toHaveAttribute("aria-current");
   });
 
   test("the recipe page's Recipes link goes back to the page the cook came from", async ({ page, expectAccessible }) => {
