@@ -228,6 +228,95 @@ describe('IngredientList sink motion', () => {
     expect(animate).not.toHaveBeenCalled()
   })
 
+  describe('keeping the row the cook checked on screen', () => {
+    const originalScroll = HTMLElement.prototype.scrollIntoView
+    const originalHeight = window.innerHeight
+
+    afterEach(() => {
+      HTMLElement.prototype.scrollIntoView = originalScroll
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight })
+    })
+
+    /** Rows 40px tall in DOM order from `start` down a page `height` tall, and a stub for scrolling them into view. */
+    function layOut(start: number, height: number) {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const rows = [...(this.parentElement?.children ?? [])]
+        const top = this.matches('[data-slot="checklist-row"]') ? start + rows.indexOf(this) * 40 : start
+        return { top, bottom: top + 40 } as DOMRect
+      })
+      const scrolled: string[] = []
+      const scrollIntoView = vi.fn(function (this: HTMLElement) {
+        scrolled.push(this.textContent ?? '')
+      })
+      HTMLElement.prototype.scrollIntoView = scrollIntoView
+      return { scrollIntoView, scrolled }
+    }
+
+    /** Checks or unchecks `name` as the cook, then shows the list with `checked` ticked, as the page does. */
+    async function toggleAs(cook: ReturnType<typeof userEvent.setup>, name: string, rerender: (ui: React.ReactElement) => void, checked: string[]) {
+      await cook.click(screen.getByRole('checkbox', { name }))
+      rerender(<IngredientList {...props} checkedIds={new Set(checked)} />)
+    }
+
+    it.each([
+      [false, 'smooth'],
+      [true, 'auto'],
+    ])('scrolls just far enough to show a row the cook checked that sank off the bottom of the screen (reduced motion %s)', async (reduce, behavior) => {
+      const { scrollIntoView, scrolled } = layOut(100, 200)
+      stubMotion(reduce)
+      const cook = userEvent.setup()
+      const { rerender } = render(<IngredientList {...props} checkedIds={new Set()} />)
+
+      // flour sinks from the top row, 100 to 140, to the bottom one, 180 to 220, past the screen's 200.
+      await toggleAs(cook, 'flour', rerender, ['1'])
+      expect(scrolled).toEqual([expect.stringContaining('flour')])
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior })
+    })
+
+    it('scrolls to show a row the cook unchecked that rose above the top of the screen', async () => {
+      const { scrolled } = layOut(-50, 1000)
+      stubMotion(false)
+      const cook = userEvent.setup()
+      const { rerender } = render(<IngredientList {...props} checkedIds={new Set(['1'])} />)
+
+      // flour rises from the bottom row to the top one, -50 to -10, above the screen.
+      await toggleAs(cook, 'flour', rerender, [])
+      expect(scrolled).toEqual([expect.stringContaining('flour')])
+    })
+
+    it('leaves the page where it is when the row the cook checked is still whole on screen', async () => {
+      const { scrollIntoView } = layOut(100, 1000)
+      stubMotion(false)
+      const cook = userEvent.setup()
+      const { rerender } = render(<IngredientList {...props} checkedIds={new Set()} />)
+
+      await toggleAs(cook, 'flour', rerender, ['1'])
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves the page where it is when the cook checks a row that keeps its place', async () => {
+      const { scrollIntoView } = layOut(100, 150)
+      stubMotion(false)
+      const cook = userEvent.setup()
+      const { rerender } = render(<IngredientList {...props} checkedIds={new Set()} />)
+
+      // butter is already the bottom row; checking it moves nothing, then a reorder from elsewhere moves no page.
+      await toggleAs(cook, 'butter', rerender, ['3'])
+      rerender(<IngredientList {...props} checkedIds={new Set(['1', '3'])} />)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('moves no page for a reorder the cook did not make here, such as another device or Clear progress', () => {
+      const { scrollIntoView } = layOut(100, 200)
+      stubMotion(false)
+      const { rerender } = render(<IngredientList {...props} checkedIds={new Set()} />)
+
+      rerender(<IngredientList {...props} checkedIds={new Set(['1'])} />)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+  })
+
   it('moves nothing when the cook prefers reduced motion', () => {
     layOutRows()
     const animate = stubMotion(true)
