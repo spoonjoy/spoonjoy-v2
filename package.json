@@ -147,7 +147,6 @@
     "mcp:xray": "tsx scripts/mcp-xray.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "chromatic": "chromatic --exit-zero-on-changes",
     "test:e2e": "env -u FORCE_COLOR -u NO_COLOR PLAYWRIGHT_FORCE_TTY=0 tsx scripts/warning-gate.ts -- pnpm exec playwright test --reporter=list,html",
     "test:e2e:ui": "env -u FORCE_COLOR -u NO_COLOR playwright test --ui",
     "db:migrate:local:option2": "wrangler d1 execute spoonjoy --local --file=./migrations/0003_shopping_list_item_option2.sql",
@@ -193,7 +192,6 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@chromatic-com/storybook": "^5.5.1",
     "@cloudflare/vitest-plugin": "1.0.0",
     "@cloudflare/workers-types": "^4.20260507.1",
     "@faker-js/faker": "^10.5.0",
@@ -224,7 +222,6 @@
     "autoprefixer": "^10.4.23",
     "axe-core": "4.13.0",
     "better-sqlite3": "13.0.0",
-    "chromatic": "^11.28.0",
     "happy-dom": "21.0.4",
     "jsdom-testing-mocks": "^1.16.0",
     "oxlint": "1.86.0",
