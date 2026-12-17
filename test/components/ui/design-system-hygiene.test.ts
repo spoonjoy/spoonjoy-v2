@@ -202,7 +202,10 @@ describe("Spoonjoy UI design-system hygiene", () => {
     expect(out).toMatch(
       /@supports \(not \(corner-shape: squircle\)\) and \(clip-path: shape\(from 0 0, close\)\) \{\s*\.sj-counter-card \{\s*--sq-tl: var\(--ouro-sq-r\);/,
     );
-    expect(out).toMatch(/\.sj-counter-card \{\s*--sq-clip: shape\(nonzero from -9999px -9999px[^;]*curve by[^;]*;\s*clip-path: var\(--sq-clip\)/);
+    // Its corners are cubic curves, placed from the last point (curve by) or in the box (curve to); without them the clip is a rectangle.
+    const clip = /\.sj-counter-card \{\s*--sq-clip: shape\(nonzero from -9999px -9999px[^;]*curve (?:by|to) [^;]*;\s*clip-path: var\(--sq-clip\)/;
+    expect(out).toMatch(clip);
+    expect(out.replace(/curve (?:by|to) /g, "line to ")).not.toMatch(clip);
   });
 
   it("keeps page mastheads from stacking a top rule under the desktop nav", () => {

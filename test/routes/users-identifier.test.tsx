@@ -562,37 +562,60 @@ describe("Users $identifier Route", () => {
     });
 
     it("renders owner actions, default avatar fallback, and empty states", async () => {
-      const Stub = createTestRoutesStub([
-        {
-          path: "/users/:identifier",
-          Component: UserProfile,
-          loader: () => ({
-            profile: {
-              id: "user-1",
-              username: "chef-empty",
-              photoUrl: null,
-              joinedAt: "2026-05-15T12:00:00.000Z",
-            },
-            isOwner: true,
-            recipes: [],
-            cookbooks: [],
-          }),
+      // HX draws a picture on its first frame when the browser already holds it with a width: one with no width is a
+      // picture the browser cannot draw. happy-dom holds every picture but fetches none, so none has a width. Here the
+      // default picture has one, as in a browser that holds it, and every other picture keeps happy-dom's.
+      const images = window.HTMLImageElement.prototype;
+      const naturalWidth = Object.getOwnPropertyDescriptor(images, "naturalWidth")!;
+      const widthOf = (src: string | null) => {
+        const image = new window.Image();
+        if (src !== null) image.src = src;
+        return image.naturalWidth;
+      };
+      Object.defineProperty(images, "naturalWidth", {
+        ...naturalWidth,
+        get(this: HTMLImageElement) {
+          return this.getAttribute("src") === DEFAULT_CHEF_AVATAR_URL ? 64 : naturalWidth.get!.call(this);
         },
-      ]);
+      });
+      try {
+        // A missing or different picture stays one the browser cannot draw.
+        expect([widthOf(DEFAULT_CHEF_AVATAR_URL), widthOf(null), widthOf("/images/not-the-default.png")]).toEqual([64, 0, 0]);
 
-      render(<Stub initialEntries={["/users/chef-empty"]} />);
+        const Stub = createTestRoutesStub([
+          {
+            path: "/users/:identifier",
+            Component: UserProfile,
+            loader: () => ({
+              profile: {
+                id: "user-1",
+                username: "chef-empty",
+                photoUrl: null,
+                joinedAt: "2026-05-15T12:00:00.000Z",
+              },
+              isOwner: true,
+              recipes: [],
+              cookbooks: [],
+            }),
+          },
+        ]);
 
-      expect(await screen.findByRole("heading", { name: "chef-empty" })).toBeInTheDocument();
-      // A chef with no photo gets the default picture. HX draws a picture the browser already holds on its first frame,
-      // and happy-dom holds every picture, so the default picture shows rather than the initials.
-      expect(screen.getByRole("img", { name: "chef-empty" }).querySelector("img")).toHaveAttribute("src", DEFAULT_CHEF_AVATAR_URL);
-      expect(profileLine("Joined May 2026")).toBeInTheDocument();
-      expectCounts("0 recipes", "0 cookbooks");
-      expect(screen.getByRole("link", { name: "Open settings" })).toHaveAttribute("href", "/account/settings");
-      expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
-      expect(screen.getByText("No recipes yet")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Create recipe" })).toHaveAttribute("href", "/recipes/new");
-      expect(screen.getByText("No cookbooks yet.")).toBeInTheDocument();
+        render(<Stub initialEntries={["/users/chef-empty"]} />);
+
+        expect(await screen.findByRole("heading", { name: "chef-empty" })).toBeInTheDocument();
+        // A chef with no photo gets the default picture, and it shows rather than the initials.
+        expect(screen.getByRole("img", { name: "chef-empty" }).querySelector("img")).toHaveAttribute("src", DEFAULT_CHEF_AVATAR_URL);
+        expect(profileLine("Joined May 2026")).toBeInTheDocument();
+        expectCounts("0 recipes", "0 cookbooks");
+        expect(screen.getByRole("link", { name: "Open settings" })).toHaveAttribute("href", "/account/settings");
+        expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
+        expect(screen.getByText("No recipes yet")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Create recipe" })).toHaveAttribute("href", "/recipes/new");
+        expect(screen.getByText("No cookbooks yet.")).toBeInTheDocument();
+      } finally {
+        Object.defineProperty(images, "naturalWidth", naturalWidth);
+      }
+      expect(widthOf(DEFAULT_CHEF_AVATAR_URL)).toBe(0);
     });
 
     it("renders the singular recipe count when a profile has exactly one recipe", async () => {
