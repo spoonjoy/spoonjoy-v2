@@ -23,8 +23,9 @@ import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { returnFocusTo } from "~/lib/ouro/return-focus";
 import { useMountedOpen } from "~/lib/ouro/use-mounted-open";
 import { useSheetPresentation } from "~/lib/ouro/use-sheet-presentation";
+import type { SheetOpenChangeReason } from "~/components/ouro/sheet/sheet";
 import { sheetHint } from "~/components/ouro/sheet/sheet-styles";
-import { SheetFrame } from "~/components/ouro/sheet/sheet";
+import { useLatchedSheet } from "~/components/ouro/sheet/sheet-loader";
 import {
   DialogBackdrop,
   DialogClose,
@@ -48,6 +49,9 @@ export type { DialogSize } from "~/components/ouro/dialog/dialog-parts";
  * @claim "How a Dialog presents: `auto` is" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::automatic presentation > renders the bottom sheet at 390px)
  */
 export type DialogPresentation = "auto" | "dialog" | "sheet";
+
+/** What changed the dialog's open state, as `onOpenChange`'s second argument: an Escape press, a press outside, the close button, a swipe or something else. */
+export type DialogOpenChangeReason = SheetOpenChangeReason;
 
 const presentations: readonly DialogPresentation[] = ["auto", "dialog", "sheet"];
 
@@ -79,6 +83,12 @@ export interface DialogBaseProps {
   closeOnOutsidePress?: boolean | undefined;
   /** A short line under the title, read out when the dialog opens. */
   description?: ReactNode;
+  /**
+   * Controls in the header beside the close button, separate from the footer.
+   * They remain available when the title is hidden, in both presentations.
+   * @claim "They remain available when the title is hidden, in both presentations" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::header actions > shows actions with a hidden title and a separate footer in %s presentation)
+   */
+  actions?: ReactNode;
   /**
    * `auto` renders a centered dialog from the `sm` breakpoint (640px) up and a
    * bottom sheet you can drag away below it. The server renders the dialog form
@@ -167,8 +177,11 @@ export type DialogControlledProps = DialogBaseProps & {
    * @claim "When a touch or pen tap" registry/ouro/components/ouro/dialog/dialog.touch.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.touch.test.tsx::initial focus in a controlled dialog opened from the app's own button > focuses the centered popup's first input after a keyboard open)
    */
   open: boolean;
-  /** Called with `false` when the user dismisses the dialog (close button, Escape, outside press, swipe). */
-  onOpenChange: (open: boolean) => void;
+  /**
+   * Called with `false` when the user dismisses the dialog, and with why as a second argument:
+   * `"close-press"` for the close button, `"escape-key"`, `"outside-press"` or `"swipe"`.
+   */
+  onOpenChange: (open: boolean, reason?: DialogOpenChangeReason) => void;
   /** Not with `open`. Remove `open` and `onOpenChange` to let a trigger open the dialog. */
   trigger?: never;
 };
@@ -184,6 +197,7 @@ type TriggerProps = {
   onKeyDown?: ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
   "aria-haspopup"?: string;
   "aria-expanded"?: boolean;
+  "aria-busy"?: boolean | undefined;
 };
 
 /**
@@ -229,7 +243,7 @@ const TEXT_ENTRY =
  */
 function firstFocus(popup: HTMLElement): HTMLElement {
   const candidates = [
-    ...popup.querySelectorAll<HTMLElement>(`[data-ouro-dialog-content] :is(${FOCUSABLE}), [data-ouro-footer] :is(${TEXT_ENTRY}), [data-ouro-dialog-close]`),
+    ...popup.querySelectorAll<HTMLElement>(`:is([data-ouro-dialog-content], [data-ouro-sheet-content]) :is(${FOCUSABLE}), [data-ouro-footer] :is(${TEXT_ENTRY}), [data-ouro-dialog-close]`),
     popup,
   ];
   return candidates.find((element) => element.getClientRects().length > 0)!;
@@ -296,6 +310,7 @@ export function Dialog(props: DialogProps): JSX.Element {
     hideTitle,
     closeLabel = "Close",
     description,
+    actions,
     closeOnOutsidePress,
     presentation: presentationProp = "auto",
     size: sizeProp = "auto",
@@ -315,7 +330,7 @@ export function Dialog(props: DialogProps): JSX.Element {
   } = props as DialogBaseProps & {
     trigger?: ReactElement;
     open?: boolean;
-    onOpenChange?: (open: boolean) => void;
+    onOpenChange?: (open: boolean, reason?: DialogOpenChangeReason) => void;
   };
 
   checkOpenMode("Dialog", "dialog", trigger !== undefined, open, onOpenChange);
@@ -370,6 +385,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       hideTitle={hideTitle}
       closeLabel={closeLabel}
       description={description}
+      actions={actions}
       closeOnOutsidePress={closeOnOutsidePress}
       presentation={presentation}
       size={size}
@@ -391,6 +407,8 @@ export interface DialogFrameProps {
   hideTitle?: boolean | undefined;
   closeLabel: string;
   description?: ReactNode;
+  /** Controls in the header beside the close button (`Dialog`'s `actions`). */
+  actions?: ReactNode;
   /** Whether a press on the backdrop closes the dialog (`Dialog`'s `closeOnOutsidePress`). @default true */
   closeOnOutsidePress?: boolean | undefined;
   presentation: DialogPresentation;
@@ -401,7 +419,7 @@ export interface DialogFrameProps {
   /** The opening element. May come with `open`, when a pattern such as `EditSheet` owns the state. */
   trigger?: ReactElement | undefined;
   open?: boolean | undefined;
-  onOpenChange?: ((open: boolean) => void) | undefined;
+  onOpenChange?: ((open: boolean, reason?: DialogOpenChangeReason) => void) | undefined;
   /** Called once an open or a close has finished, its transition included (`Dialog`'s `onOpenChangeComplete`). */
   onOpenChangeComplete?: ((open: boolean) => void) | undefined;
   /** Disables the close button, as `EditSheet` does while a save is pending. */
@@ -420,6 +438,7 @@ export function DialogFrame({
   hideTitle,
   closeLabel,
   description,
+  actions,
   closeOnOutsidePress = true,
   presentation,
   size,
@@ -437,7 +456,7 @@ export function DialogFrame({
   const [ownOpen, setOwnOpen] = useState(false);
   const controlled = open !== undefined;
   const isOpenNow = controlled ? open : ownOpen;
-  const setOpen = controlled ? onOpenChange! : setOwnOpen;
+  const setOpen: (open: boolean, reason?: DialogOpenChangeReason) => void = controlled ? onOpenChange! : setOwnOpen;
 
   // The trigger is rendered once, outside both presentations, so its DOM node (and
   // its focus, and the server-rendered node after hydration) survives a switch
@@ -449,6 +468,7 @@ export function DialogFrame({
   // software keyboard); the cloned trigger records it here instead.
   const [lastPointer, setLastPointer] = useState<string>();
   const [tapOpened, setTapOpened] = useState(false);
+  const { sheet, asSheet, waiting, entering } = useLatchedSheet(useSheetPresentation(presentation), isOpenNow);
   // A Server Component's trigger can arrive as a lazy wrapper; resolve it before cloning.
   const triggerElement = serverElement(trigger);
   const triggerProps = (triggerElement?.props ?? {}) as TriggerProps;
@@ -476,6 +496,8 @@ export function DialogFrame({
       },
       "aria-haspopup": "dialog",
       "aria-expanded": isOpenNow,
+      // A tap that beat the sheet's code shows busy until the sheet opens.
+      "aria-busy": waiting || undefined,
     });
   // Focus returns to the trigger on close, in either presentation, unless a dialog opened since has it. The
   // sheet's frame makes that check for its own popup; the centered popup makes it here.
@@ -484,7 +506,7 @@ export function DialogFrame({
   const centeredFinalFocus = trigger !== undefined ? { finalFocus: () => returnFocusTo(triggerRef.current) } : {};
   // Focus goes where firstFocus picks, never on a scrolling body. The centered dialog focuses
   // itself after a touch or pen open. A dialog without a trigger decides when it opens, from the
-  // last press on the page. (The sheet always focuses itself, like a plain Sheet.)
+  // last press on the page. (The sheet focuses the same first control.)
   const initialFocus = {
     initialFocus: () => {
       const touch = trigger === undefined ? lastInput() === "touch" || lastInput() === "pen" : tapOpened;
@@ -493,29 +515,36 @@ export function DialogFrame({
   };
 
   // The server and hydration render the dialog form; the client corrects it after.
-  const presented = useSheetPresentation(presentation) ? (
+  const SheetFrame = sheet?.SheetFrame;
+  const presented = asSheet && SheetFrame ? (
     <SheetFrame
       title={title}
       hideTitle={hideTitle}
       closeLabel={closeLabel}
       description={description}
+      actions={actions}
       side="bottom"
       closeOnOutsidePress={closeOnOutsidePress}
       className={className}
-      open={isOpenNow}
+      open={isOpenNow && !entering}
       onOpenChange={setOpen}
       footer={footer}
       presentation="sheet"
       closeDisabled={closeDisabled}
       onOpenChangeComplete={onOpenChangeComplete}
+      initialFocus={() => {
+        const sheet = [...document.querySelectorAll<HTMLElement>("[data-ouro-presentation='sheet']")].pop()!;
+        const touch = trigger === undefined ? lastInput() === "touch" || lastInput() === "pen" : tapOpened;
+        return touch ? sheet : firstFocus(sheet);
+      }}
       {...finalFocus}
     >
       {children}
     </SheetFrame>
   ) : (
     <DialogRoot
-      open={isOpenNow}
-      onOpenChange={(next) => setOpen(next)}
+      open={isOpenNow && !waiting}
+      onOpenChange={(next, details) => setOpen(next, details.reason)}
       onOpenChangeComplete={onOpenChangeComplete}
       disablePointerDismissal={!closeOnOutsidePress}
     >
@@ -530,9 +559,23 @@ export function DialogFrame({
             {...initialFocus}
           >
             {/* Always rendered: with a hidden title it still keeps the body clear of the close button. */}
-            <div data-slot="dialog-header" data-ouro-dialog-header="" className="box-border grid min-h-13 shrink-0 gap-1 pt-5 pe-13 pb-2 ps-5">
-              <DialogTitle visuallyHidden={hideTitle}>{title}</DialogTitle>
-              {description !== undefined && <DialogDescription>{description}</DialogDescription>}
+            <div data-slot="dialog-header" data-ouro-dialog-header="" className={`box-border min-h-13 shrink-0 pt-5 pe-13 pb-2 ps-5 ${actions !== undefined ? "flex items-center gap-3" : "grid gap-1"}`}>
+              {actions !== undefined ? (
+                <>
+                  <div data-slot="dialog-heading" title={title} className="grid min-w-0 flex-1 gap-1">
+                    <DialogTitle visuallyHidden={hideTitle} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</DialogTitle>
+                    {description !== undefined && <DialogDescription>{description}</DialogDescription>}
+                  </div>
+                  <div data-slot="dialog-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-2 *:max-w-full">
+                    {actions}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <DialogTitle visuallyHidden={hideTitle}>{title}</DialogTitle>
+                  {description !== undefined && <DialogDescription>{description}</DialogDescription>}
+                </>
+              )}
             </div>
             <DialogContent>{children}</DialogContent>
             {footer !== undefined && <DialogFooter>{footer}</DialogFooter>}

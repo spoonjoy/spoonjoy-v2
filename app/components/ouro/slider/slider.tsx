@@ -370,6 +370,7 @@ function SliderControl({
   const samples = isRange ? texts.map((text) => `${text} – ${text}`) : texts;
   const directed = (
     <BaseSlider.Root
+      data-slot="slider"
       ref={rootRef}
       {...shared}
       locale={locale}
@@ -381,15 +382,17 @@ function SliderControl({
       className={`group/slider ${rootClass}`}
     >
       <BaseSlider.Control
+        data-slot="slider-control"
         data-ouro-slider-control=""
         className={controlClass}
       >
-        <BaseSlider.Track className={trackClass}>
-          <BaseSlider.Indicator data-ouro-slider-indicator="" className={indicatorClass} />
+        <BaseSlider.Track data-slot="slider-track" className={trackClass}>
+          <BaseSlider.Indicator data-slot="slider-indicator" data-ouro-slider-indicator="" className={indicatorClass} />
           {Array.from({ length: count }, (_, index) => (
             <BaseSlider.Thumb
               key={index}
               index={index}
+              data-slot="slider-thumb"
               data-ouro-slider-thumb=""
               inputRef={index === 0 ? inputRef : undefined}
               aria-label={isRange ? `${thumbLabels[index] ?? index + 1}, ${label}` : undefined}
@@ -403,15 +406,16 @@ function SliderControl({
       </BaseSlider.Control>
       {showValue && (
         <BaseSlider.Value
+          data-slot="slider-value"
           data-ouro-slider-value=""
           className={valueClass}
         >
           {(formatted) => (
             <>
-              <span className="col-start-1 row-start-1">{formatted.join(" – ")}</span>
+              <span data-slot="slider-value-text" className="col-start-1 row-start-1">{formatted.join(" – ")}</span>
               {/* Empty, so they stay out of the text: each shows its sample as a hidden pseudo-element. */}
               {samples.map((sample) => (
-                <span key={sample} aria-hidden="true" data-ouro-slider-sample={sample} className={sampleClass} />
+                <span key={sample} aria-hidden="true" data-slot="slider-sample" data-ouro-slider-sample={sample} className={sampleClass} />
               ))}
             </>
           )}

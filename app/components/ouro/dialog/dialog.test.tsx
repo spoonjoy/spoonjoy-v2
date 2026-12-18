@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Button } from "~/components/ouro/button/button";
 import { Dialog, type DialogProps } from "~/components/ouro/dialog/dialog";
+import { guardDialogFocusListeners } from "~/components/ouro/dialog/dialog-styles";
 import {
   DialogBackdrop,
   DialogClose,
@@ -53,7 +54,6 @@ afterEach(async () => {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
   for (const node of mounted) node.remove();
   mounted = [];
-  await commands.resetMedia();
 });
 
 const popup = () => document.querySelector<HTMLElement>("[data-ouro-presentation]");
@@ -92,6 +92,74 @@ async function openUncontrolled(props: Partial<DialogProps> = {}) {
   await settled();
   return popup()!;
 }
+
+describe("header actions", () => {
+  it("keeps the centered header simple when actions are absent", async () => {
+    const element = await openUncontrolled({ presentation: "dialog" });
+    const header = element.querySelector<HTMLElement>('[data-slot="dialog-header"]')!;
+    expect(header.querySelector('[data-slot="dialog-actions"]')).toBeNull();
+    expect(header.querySelector('[data-slot="dialog-heading"]')).toBeNull();
+    expect(header.querySelector('[data-slot="dialog-title"]')?.parentElement).toBe(header);
+  });
+
+  it.each(["dialog", "sheet"] as const)("shows the title and description beside actions in %s presentation", async (presentation) => {
+    const element = await openUncontrolled({
+      presentation,
+      description: "Share this recipe.",
+      actions: <Button>Share</Button>,
+    });
+    const heading = element.querySelector<HTMLElement>(`[data-slot="${presentation}-heading"]`)!;
+    expect(heading.textContent).toContain("Edit recipe");
+    expect(heading.textContent).toContain("Share this recipe.");
+    const titleStyle = getComputedStyle(heading.querySelector<HTMLElement>("h2")!);
+    expect(titleStyle.overflow).toBe("hidden");
+    expect(titleStyle.textOverflow).toBe("ellipsis");
+    expect(titleStyle.whiteSpace).toBe("nowrap");
+    expect(element.querySelector(`[data-slot="${presentation}-actions"]`)?.textContent).toContain("Share");
+    const descriptionId = element.getAttribute("aria-describedby");
+    expect(descriptionId).toBeTruthy();
+    expect(heading.querySelector(`#${CSS.escape(descriptionId!)}`)?.textContent).toBe("Share this recipe.");
+    await expect.element(page.getByRole("dialog", { name: "Edit recipe" })).toBeVisible();
+  });
+
+  it.each(["dialog", "sheet"] as const)("shows actions with a hidden title and a separate footer in %s presentation", async (presentation) => {
+    const action = vi.fn();
+    const element = await openUncontrolled({
+      presentation,
+      hideTitle: true,
+      actions: <Button onClick={action}>Share</Button>,
+      footer: <Button>Done</Button>,
+    });
+    expect(element.querySelector(`[data-slot="${presentation}-header"]`)?.textContent).toContain("Share");
+    expect(element.querySelector(`[data-slot="${presentation}-description"]`)).toBeNull();
+    expect(element.querySelector("[data-ouro-footer]")?.textContent).toContain("Done");
+    await userEvent.click(page.getByRole("button", { name: "Share" }));
+    expect(action).toHaveBeenCalledOnce();
+    await expect.element(page.getByRole("dialog", { name: "Edit recipe" })).toBeVisible();
+  });
+
+  it.each(["dialog", "sheet"] as const)("keeps actions clear of close with doubled text in %s presentation", async (presentation) => {
+    await page.viewport(390, 844);
+    document.documentElement.style.fontSize = "32px";
+    try {
+      const element = await openUncontrolled({
+        presentation,
+        title: "A long title for the dialog",
+        actions: <><Button>Share</Button><Button>More options</Button></>,
+      });
+      const close = element.querySelector<HTMLElement>("[data-ouro-dialog-close], [data-ouro-sheet-close]")!.getBoundingClientRect();
+      const actions = element.querySelectorAll<HTMLElement>(`[data-slot="${presentation}-actions"] button`);
+      expect(actions).toHaveLength(2);
+      for (const action of actions) {
+        const rect = action.getBoundingClientRect();
+        expect(rect.right).toBeLessThanOrEqual(close.left + 0.5);
+        expect(rect.left).toBeGreaterThanOrEqual(element.getBoundingClientRect().left - 0.5);
+      }
+    } finally {
+      document.documentElement.style.fontSize = "";
+    }
+  });
+});
 
 /**
  * The compiled app CSS with its iOS-only rules (`@supports (-webkit-touch-callout: none)`)
@@ -178,6 +246,13 @@ describe("automatic presentation", () => {
     expect(Math.round(element.getBoundingClientRect().bottom)).toBe(innerHeight);
   });
 
+  it("gives the sheet's first field focus as it opens at 390px, not the sheet itself", async () => {
+    await page.viewport(390, 844);
+    const element = await openUncontrolled();
+    await expect.poll(() => document.activeElement?.getAttribute("aria-label")).toBe("Name");
+    expect(document.activeElement).not.toBe(element);
+  });
+
   it("follows presentation over the viewport", async () => {
     expect((await openUncontrolled({ presentation: "sheet" })).getAttribute("data-ouro-presentation")).toBe("sheet");
     await act(async () => roots.splice(0).forEach((root) => root.unmount()));
@@ -216,6 +291,36 @@ describe("automatic presentation", () => {
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => popup()).toBeNull();
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it.each([1280, 390])("tells onOpenChange why it closed: Escape, or the Close button, at %ipx", async (width) => {
+    await page.viewport(width, 844);
+    const onOpenChange = vi.fn();
+    function Controlled() {
+      const [open, setOpen] = useState(true);
+      return (
+        <Dialog
+          title="Edit recipe"
+          open={open}
+          onOpenChange={(next, reason) => {
+            onOpenChange(next, reason);
+            setOpen(next);
+          }}
+        >
+          <input aria-label="Name" />
+        </Dialog>
+      );
+    }
+    const { rerender } = await render(<Controlled />);
+    await settled();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => popup()).toBeNull();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, "escape-key");
+    await rerender(<Controlled key="again" />);
+    await settled();
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => popup()).toBeNull();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false, "close-press");
   });
 
   it("keeps an uncontrolled dialog open across a resize, and its trigger still opens it afterwards", async () => {
@@ -791,6 +896,233 @@ describe("Dialog's top edge while its content changes", () => {
     );
   }
   const box = () => dialogPopup()!.getBoundingClientRect();
+
+  function KeptSteps({ open, height, instant = false }: { open: boolean; height: number; instant?: boolean }) {
+    return (
+      <DialogRoot open={open} onOpenChange={() => {}}>
+        <DialogPortal keepMounted>
+          <DialogViewport>
+            <DialogPopup style={{ transitionDuration: instant ? "0s" : undefined }}>
+              <DialogTitle>Getting set up</DialogTitle>
+              <div style={{ height }} />
+            </DialogPopup>
+          </DialogViewport>
+        </DialogPortal>
+      </DialogRoot>
+    );
+  }
+
+  it("skips placement measurements while a kept-mounted popup is closed", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get");
+    const viewportHeight = vi.spyOn(Element.prototype, "clientHeight", "get");
+    const { rerender } = await render(<KeptSteps open={false} height={80} />);
+    const element = dialogPopup()!;
+    expect(element).not.toBeNull();
+    const viewport = element.parentElement!;
+    await nextFrame();
+    await nextFrame();
+    await rerender(<KeptSteps open={false} height={240} />);
+    await page.viewport(1280, 700);
+    await nextFrame();
+    await nextFrame();
+    expect(height.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    expect(top.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    expect(viewportHeight.mock.contexts.filter((node) => node === viewport)).toHaveLength(0);
+
+    await rerender(<KeptSteps open height={240} />);
+    await nextFrame();
+    expect(Math.abs(box().top - (700 - box().bottom))).toBeLessThanOrEqual(1);
+    expect(height.mock.contexts.filter((node) => node === element).length).toBeGreaterThan(0);
+
+    [height, top, viewportHeight].forEach((spy) => spy.mockClear());
+    await rerender(<KeptSteps open={false} height={240} />);
+    await expect.poll(() => element.hidden).toBe(true);
+    expect(height.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    expect(top.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    expect(viewportHeight.mock.contexts.filter((node) => node === viewport)).toHaveLength(0);
+
+    await rerender(<KeptSteps open height={240} />);
+    expect(element.hasAttribute("data-closed")).toBe(false);
+    [height, top, viewportHeight].forEach((spy) => spy.mockClear());
+    await act(async () => { element.hidden = true; });
+    await nextFrame();
+    await nextFrame();
+    expect(height.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    expect(top.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    expect(viewportHeight.mock.contexts.filter((node) => node === viewport)).toHaveLength(0);
+  });
+
+  it("reads the viewport's height once across a close and a same-size reopen, and again after a resize", async () => {
+    const viewportHeight = vi.spyOn(Element.prototype, "clientHeight", "get");
+    const { rerender } = await render(<KeptSteps open height={240} />);
+    await settled();
+    const element = dialogPopup()!;
+    const viewport = element.parentElement!;
+    await nextFrame();
+    await nextFrame();
+    await rerender(<KeptSteps open={false} height={240} />);
+    await expect.poll(() => element.hidden).toBe(true);
+    await nextFrame();
+    viewportHeight.mockClear();
+    await rerender(<KeptSteps open height={240} />);
+    await settled();
+    await nextFrame();
+    await nextFrame();
+    expect(viewportHeight.mock.contexts.filter((node) => node === viewport)).toHaveLength(0);
+    expect(Math.abs(box().top - (window.innerHeight - box().bottom))).toBeLessThanOrEqual(1);
+
+    await page.viewport(1280, 560);
+    await expect.poll(() => viewportHeight.mock.contexts.filter((node) => node === viewport).length).toBeGreaterThan(0);
+    await expect.poll(() => Math.abs(box().top - (window.innerHeight - box().bottom))).toBeLessThanOrEqual(1);
+    viewportHeight.mockRestore();
+  });
+
+  it("reads the viewport's padding once per viewport height, however often its content resizes", async () => {
+    const { rerender } = await render(<KeptSteps open height={80} />);
+    await settled();
+    const viewport = dialogPopup()!.parentElement!;
+    await nextFrame();
+    await nextFrame();
+    const styles = vi.spyOn(window, "getComputedStyle");
+    await rerender(<KeptSteps open height={240} />);
+    await expect.poll(() => box().height).toBeGreaterThan(200);
+    await rerender(<KeptSteps open height={120} />);
+    await expect.poll(() => box().height).toBeLessThan(200);
+    await nextFrame();
+    expect(styles.mock.calls.filter(([node]) => node === viewport)).toHaveLength(0);
+    styles.mockRestore();
+  });
+
+  it("places a reopened popup a frame later, forcing no layout read in the reopening itself", async () => {
+    const { rerender } = await render(<KeptSteps open height={240} />);
+    await settled();
+    const element = dialogPopup()!;
+    await rerender(<KeptSteps open={false} height={240} />);
+    await expect.poll(() => element.hidden).toBe(true);
+    const tops = vi.spyOn(HTMLElement.prototype, "offsetTop", "get");
+    element.hidden = false;
+    element.removeAttribute("data-closed");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(tops.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    await expect.poll(() => tops.mock.contexts.filter((node) => node === element).length).toBeGreaterThan(0);
+    tops.mockRestore();
+  });
+
+  it("writes the popup's top only when it changes", async () => {
+    await render(<KeptSteps open height={240} />);
+    await settled();
+    const element = dialogPopup()!;
+    await nextFrame();
+    await nextFrame();
+    const real = element.style;
+    const writes: string[] = [];
+    const spy = new Proxy(real, {
+      set(target, key, value) {
+        if (key === "top") writes.push(value);
+        return Reflect.set(target, key, value);
+      },
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    Object.defineProperty(element, "style", { configurable: true, get: () => spy });
+    const viewport = element.parentElement!;
+    const before = viewport.clientWidth;
+    await page.viewport(window.innerWidth - 40, window.innerHeight);
+    await expect.poll(() => viewport.clientWidth).toBeLessThan(before);
+    await nextFrame();
+    await nextFrame();
+    delete (element as { style?: unknown }).style;
+    expect(writes).toEqual([]);
+  });
+
+  it("does not place a popup whose open state was toggled and restored before its frame, as it never moved", async () => {
+    await render(<KeptSteps open height={240} />);
+    await settled();
+    const element = dialogPopup()!;
+    await nextFrame();
+    await nextFrame();
+    const tops = vi.spyOn(HTMLElement.prototype, "offsetTop", "get");
+    await act(async () => {
+      element.setAttribute("data-closed", "");
+      element.removeAttribute("data-closed");
+    });
+    await nextFrame();
+    await nextFrame();
+    expect(tops.mock.contexts.filter((node) => node === element)).toHaveLength(0);
+    tops.mockRestore();
+  });
+
+  it("hands the popup its own listener methods back when the dialog unmounts", async () => {
+    const { rerender } = await render(<KeptSteps open height={240} />);
+    await settled();
+    const element = dialogPopup()!;
+    expect(Object.prototype.hasOwnProperty.call(element, "addEventListener")).toBe(true);
+    await rerender(<div />);
+    expect(Object.prototype.hasOwnProperty.call(element, "addEventListener")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(element, "removeEventListener")).toBe(false);
+  });
+
+  it("cancels the pending placement frame when the popup changes state again and when it unmounts", async () => {
+    const { rerender } = await render(<KeptSteps open height={240} />);
+    await settled();
+    const element = dialogPopup()!;
+    await nextFrame();
+    await nextFrame();
+    const requests = vi.spyOn(window, "requestAnimationFrame");
+    const cancels = vi.spyOn(window, "cancelAnimationFrame");
+    const pending = () => requests.mock.results[requests.mock.results.length - 1]!.value as number;
+    element.setAttribute("data-closed", "");
+    element.removeAttribute("data-closed");
+    await Promise.resolve();
+    await Promise.resolve();
+    const first = pending();
+    element.setAttribute("data-closed", "");
+    element.removeAttribute("data-closed");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cancels).toHaveBeenCalledWith(first);
+    const second = pending();
+    cancels.mockClear();
+    await rerender(<div />);
+    expect(cancels).toHaveBeenCalledWith(second);
+    requests.mockRestore();
+    cancels.mockRestore();
+  });
+
+  it.each(["full", "reduced", "instant"] as const)("reopens centred before paint without a resize notification, with %s motion", async (motion) => {
+    await commands.emulateMedia({ reducedMotion: motion === "reduced" ? "reduce" : "no-preference" });
+    try {
+      const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+      const instant = motion === "instant";
+      const { rerender } = await render(<KeptSteps open height={80} instant={instant} />);
+      await settled();
+      const element = dialogPopup()!;
+      const opened = box();
+      await rerender(<KeptSteps open height={240} instant={instant} />);
+      await expect.poll(() => box().height).toBeGreaterThan(opened.height + 100);
+      await expect.poll(() => Math.round(box().top)).toBe(Math.round(opened.top));
+      expect(element.style.top).not.toBe("0px");
+
+      const placementObservers = observe.mock.calls.flatMap(([target], index) => {
+        const observer = observe.mock.contexts[index];
+        return (target === element || target === element.parentElement) && observer instanceof ResizeObserver ? [observer] : [];
+      });
+      expect(placementObservers.length).toBeGreaterThanOrEqual(2);
+      placementObservers.forEach((observer) => observer.disconnect());
+      await rerender(<KeptSteps open={false} height={240} instant={instant} />);
+      await expect.poll(() => element.hasAttribute("data-closed") && element.getAnimations().length === 0).toBe(true);
+      expect(dialogPopup()).toBe(element);
+      await rerender(<KeptSteps open height={240} instant={instant} />);
+      await nextFrame();
+      expect(Math.abs(box().top - (800 - box().bottom))).toBeLessThanOrEqual(1);
+    } finally {
+      await commands.emulateMedia({ reducedMotion: "no-preference" });
+    }
+  });
 
   it("opens centred, then keeps its top edge where it opened as its content grows", async () => {
     const { rerender } = await render(<Steps count={2} />);
@@ -1494,8 +1826,25 @@ describe("Dialog and the page's scroll", () => {
     document.documentElement.style.scrollBehavior = "smooth";
     document.querySelector<HTMLElement>('[data-ouro="button"]')!.focus({ preventScroll: true });
     const arrowScroll = scrollEnd();
+    const scrollStarted = new Promise<boolean>((resolve) => {
+      window.addEventListener("scroll", () => resolve(true), { once: true });
+      // real clock: WebKit sends no scroll at all for a synthetic arrow key, so none is waited for past this
+      setTimeout(() => resolve(false), 500);
+    });
     await userEvent.keyboard("{ArrowDown}");
-    await arrowScroll;
+    if (await scrollStarted) await arrowScroll;
+    // scrollend is not always the last word on a loaded runner: the arrow's scroll is over once the
+    // page holds the same position across two frames.
+    let last = -1;
+    await expect
+      .poll(async () => {
+        await frame();
+        await frame();
+        const settled = window.scrollY === last;
+        last = window.scrollY;
+        return settled;
+      })
+      .toBe(true);
     window.scrollTo({ top: 1500, behavior: "instant" });
     await frame();
     await frame();
@@ -1849,6 +2198,15 @@ describe("first focus after the last press, with and without a trigger", () => {
     await expect.poll(() => document.activeElement).toBe(name());
   });
 
+  it("focuses a phone sheet itself after a tap, so the keyboard stays down, and its first field after a mouse click", async () => {
+    await page.viewport(390, 844);
+    const element = await openWithTrigger("touch");
+    await expect.poll(() => document.activeElement).toBe(element);
+    await act(async () => roots.splice(0).forEach((root) => root.unmount()));
+    await openWithTrigger("mouse");
+    await expect.poll(() => document.activeElement).toBe(name());
+  });
+
   it("focuses the popup after a tap opens a dialog with a trigger", async () => {
     const element = await openWithTrigger("touch");
     await expect.poll(() => document.activeElement).toBe(element);
@@ -1921,5 +2279,214 @@ describe("DialogContent", () => {
     // The ring takes no pointer: a press on the sticky header lands on the header.
     const box = header.getBoundingClientRect();
     expect(document.elementFromPoint(box.left + box.width / 2, box.top + 1)).toBe(header);
+  });
+
+  it("matches the popup's bottom squircle corners when no footer follows it, and keeps square edges beside a header or footer", async () => {
+    const native = CSS.supports("corner-shape", "squircle");
+    await render(
+      <Dialog title="Notes" trigger={<Button>Open</Button>}>
+        <div style={{ height: 1200 }}>Body</div>
+      </Dialog>,
+    );
+    await userEvent.click(trigger());
+    await settled();
+    const element = popup()!;
+    const scroller = element.querySelector<HTMLElement>('[data-slot="dialog-scroller"]')!;
+    const ring = element.querySelector<HTMLElement>('[data-slot="dialog-focus-ring"]')!;
+    const expectMatchesPopup = () => {
+      const popupStyle = getComputedStyle(element);
+      const scrollerStyle = getComputedStyle(scroller);
+      const ringStyle = getComputedStyle(ring);
+      expect(popupStyle.boxShadow).not.toBe("none");
+      expect(scrollerStyle.borderBottomLeftRadius).toBe(popupStyle.borderBottomLeftRadius);
+      expect(scrollerStyle.borderBottomRightRadius).toBe(popupStyle.borderBottomRightRadius);
+      expect(ringStyle.borderBottomLeftRadius).toBe(popupStyle.borderBottomLeftRadius);
+      expect(ringStyle.borderBottomRightRadius).toBe(popupStyle.borderBottomRightRadius);
+      expect(scrollerStyle.borderTopLeftRadius).toBe("0px");
+      expect(scrollerStyle.borderTopRightRadius).toBe("0px");
+      if (native) {
+        expect(scrollerStyle.getPropertyValue("corner-shape")).toBe(popupStyle.getPropertyValue("corner-shape"));
+        expect(ringStyle.getPropertyValue("corner-shape")).toBe(popupStyle.getPropertyValue("corner-shape"));
+      } else {
+        expect(scrollerStyle.clipPath).toMatch(/^shape\(/);
+      }
+      return popupStyle;
+    };
+    // First check style parity under whatever radius the app's own theme sets.
+    expectMatchesPopup();
+
+    // Small or square themes (such as --radius: 0.375rem -> 8.4px, whose squircle diagonal cutout is 1.34px)
+    // leave no whole pixel outside the corner at 1px inset; pin a measurable radius for the geometry probes.
+    const root = document.documentElement;
+    const prevRadius = root.style.getPropertyValue("--radius");
+    const prevScale = root.style.getPropertyValue("--ouro-radius-scale");
+    root.style.setProperty("--radius", "0.9375rem");
+    root.style.setProperty("--ouro-radius-scale", "1");
+    try {
+      const popupStyle = expectMatchesPopup();
+      expect(parseFloat(popupStyle.borderBottomLeftRadius)).toBeGreaterThan(0);
+      const box = scroller.getBoundingClientRect();
+      expect(scroller.contains(document.elementFromPoint(box.left + 1, box.bottom - 1))).toBe(false);
+      expect(scroller.contains(document.elementFromPoint(box.right - 1, box.bottom - 1))).toBe(false);
+      // An opaque scroller surface must not spill outside the popup's bottom squircle corners.
+      scroller.style.backgroundColor = "rgb(255, 0, 0)";
+      const image = new Image();
+      image.src = `data:image/png;base64,${await page.screenshot({ save: false, element, animations: "disabled" })}`;
+      await image.decode();
+      const shot = document.createElement("canvas");
+      shot.width = image.naturalWidth;
+      shot.height = image.naturalHeight;
+      const context = shot.getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(image, 0, 0);
+      const scale = image.naturalWidth / element.getBoundingClientRect().width;
+      const inset = Math.max(1, Math.floor(1 * scale));
+      const cornerPixel = [...context.getImageData(inset, shot.height - 1 - inset, 1, 1).data.slice(0, 3)];
+      expect(cornerPixel[0]! - cornerPixel[1]!).toBeLessThan(40);
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => popup()).toBeNull();
+
+      // With a footer below the body, the normal-flow seam stays square and descendants keep --radius-ouro-xl.
+      await render(
+        <Dialog title="Notes" trigger={<Button>Open with footer</Button>} footer={<Button>Done</Button>}>
+          <div data-inner-card="" className="rounded-ouro-xl">Body</div>
+        </Dialog>,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Open with footer" }));
+      await settled();
+      const withFooter = [...document.querySelectorAll<HTMLElement>('[data-ouro="dialog"]')].at(-1)!;
+      const footerScroller = getComputedStyle(withFooter.querySelector<HTMLElement>('[data-slot="dialog-scroller"]')!);
+      const footerRing = getComputedStyle(withFooter.querySelector<HTMLElement>('[data-slot="dialog-focus-ring"]')!);
+      expect(footerScroller.borderBottomLeftRadius).toBe("0px");
+      expect(footerScroller.borderBottomRightRadius).toBe("0px");
+      expect(footerRing.borderBottomLeftRadius).toBe("0px");
+      expect(footerRing.borderBottomRightRadius).toBe("0px");
+      expect(parseFloat(getComputedStyle(withFooter.querySelector("[data-inner-card]")!).borderBottomLeftRadius)).toBeGreaterThan(0);
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => popup()).toBeNull();
+    } finally {
+      if (prevRadius) root.style.setProperty("--radius", prevRadius);
+      else root.style.removeProperty("--radius");
+      if (prevScale) root.style.setProperty("--ouro-radius-scale", prevScale);
+      else root.style.removeProperty("--ouro-radius-scale");
+    }
+
+    // In parts without a trailing DialogClose, DialogContent as :last-child still matches the popup's bottom corners.
+    await render(
+      <DialogRoot defaultOpen>
+        <DialogPortal>
+          <DialogViewport>
+            <DialogPopup>
+              <DialogTitle>Parts</DialogTitle>
+              <DialogContent>Body</DialogContent>
+            </DialogPopup>
+          </DialogViewport>
+        </DialogPortal>
+      </DialogRoot>,
+    );
+    await settled();
+    const partsPopup = [...document.querySelectorAll<HTMLElement>('[data-ouro="dialog"]')].at(-1)!;
+    const partsScroller = getComputedStyle(partsPopup.querySelector<HTMLElement>('[data-slot="dialog-scroller"]')!);
+    expect(partsScroller.borderBottomLeftRadius).toBe(getComputedStyle(partsPopup).borderBottomLeftRadius);
+    expect(partsScroller.borderBottomRightRadius).toBe(getComputedStyle(partsPopup).borderBottomRightRadius);
+  });
+});
+
+let guarded: HTMLDivElement;
+const fresh = () => {
+  guarded = document.createElement("div");
+  document.body.append(guarded);
+  return guarded;
+};
+
+describe("guardDialogFocusListeners", () => {
+  afterEach(() => guarded.remove());
+
+  it("never attaches a bubbling focusin listener, and removing it is harmless", () => {
+    const listener = vi.fn();
+    guardDialogFocusListeners(fresh());
+    guarded.addEventListener("focusin", listener);
+    guarded.dispatchEvent(new FocusEvent("focusin"));
+    guarded.removeEventListener("focusin", listener);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("skips a bubbling focusin listener given an options object, and removes a focusout listener it never saw", () => {
+    const listener = vi.fn();
+    const unseen = vi.fn();
+    guardDialogFocusListeners(fresh());
+    guarded.addEventListener("focusin", listener, { capture: false });
+    guarded.dispatchEvent(new FocusEvent("focusin"));
+    guarded.removeEventListener("focusout", unseen);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("keeps capture listeners and other event types", () => {
+    const capture = vi.fn();
+    const click = vi.fn();
+    guardDialogFocusListeners(fresh());
+    const object = vi.fn();
+    guarded.addEventListener("focusin", capture, true);
+    guarded.addEventListener("focusin", object, { capture: true });
+    guarded.addEventListener("click", click);
+    guarded.dispatchEvent(new FocusEvent("focusin"));
+    guarded.click();
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(object).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledTimes(1);
+    guarded.removeEventListener("focusin", capture, true);
+    guarded.removeEventListener("click", click);
+    guarded.click();
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a focusout listener while open, and skips it once closed or ending", () => {
+    const fn = vi.fn();
+    const object = { handleEvent: vi.fn() };
+    guardDialogFocusListeners(fresh());
+    guarded.addEventListener("focusout", fn);
+    guarded.addEventListener("focusout", object);
+    guarded.dispatchEvent(new FocusEvent("focusout"));
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(object.handleEvent).toHaveBeenCalledTimes(1);
+    guarded.setAttribute("data-closed", "");
+    guarded.dispatchEvent(new FocusEvent("focusout"));
+    guarded.removeAttribute("data-closed");
+    guarded.setAttribute("data-ending-style", "");
+    guarded.dispatchEvent(new FocusEvent("focusout"));
+    expect(fn).toHaveBeenCalledTimes(1);
+    guarded.removeAttribute("data-ending-style");
+    guarded.removeEventListener("focusout", fn);
+    guarded.dispatchEvent(new FocusEvent("focusout"));
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls a focusout listener on the popup, once for a repeated add, and ignores a null listener", () => {
+    const spy = vi.fn();
+    guardDialogFocusListeners(fresh());
+    guarded.addEventListener("focusout", spy);
+    guarded.addEventListener("focusout", spy);
+    guarded.addEventListener("focusout", null as unknown as EventListener);
+    guarded.removeEventListener("focusout", null as unknown as EventListener);
+    guarded.dispatchEvent(new FocusEvent("focusout"));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.contexts[0]).toBe(guarded);
+  });
+
+  it("puts the popup's own methods back, whether or not it had its own", () => {
+    const bare = fresh();
+    const undo = guardDialogFocusListeners(bare);
+    expect(Object.getOwnPropertyDescriptor(bare, "addEventListener")).toBeDefined();
+    undo();
+    expect(Object.getOwnPropertyDescriptor(bare, "addEventListener")).toBeUndefined();
+    expect(Object.getOwnPropertyDescriptor(bare, "removeEventListener")).toBeUndefined();
+
+    const own = fresh();
+    const add = vi.fn();
+    const remove = vi.fn();
+    Object.defineProperty(own, "addEventListener", { value: add, configurable: true, writable: true });
+    Object.defineProperty(own, "removeEventListener", { value: remove, configurable: true, writable: true });
+    guardDialogFocusListeners(own)();
+    expect(own.addEventListener).toBe(add);
+    expect(own.removeEventListener).toBe(remove);
   });
 });

@@ -25,13 +25,13 @@ export {
 /**
  * The box with chips (`multiple`): Field's control look, but at least one control tall and
  * growing a row at a time as the chips wrap. The chips start past its corner's curve: the start
- * inset is the corner's radius (`--ouro-sq-r`, which its `rounded-ouro-control-md` sets), and at least 6px.
+ * inset is the corner's radius (`--ouro-sq-r`, which its `rounded-ouro-control-md` sets), and at least 8px.
  *
  * @internal
  * @claim "The chips start past its corner's curve" registry/ouro/components/ouro/combobox/combobox.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.test.tsx::Combobox chips clear the field's corner > starts one chip and wrapped rows of chips past %s, with a gap between the rows)
  */
 const chipsGroupClass =
-  "relative m-0 box-border flex w-full min-w-0 flex-wrap items-center gap-1.5 py-1.5 ps-[max(calc(var(--spacing)*1.5),var(--ouro-sq-r))] pe-3 cursor-text " +
+  "relative m-0 box-border flex w-full min-w-0 flex-wrap items-center gap-(--ouro-gap-min) py-2 ps-[max(calc(var(--spacing)*2),var(--ouro-sq-r))] pe-3 cursor-text " +
   "min-h-(--ouro-control-h) [--ouro-control-h:calc(var(--spacing)*11)] sm:pointer-fine:[--ouro-control-h:calc(var(--spacing)*9)] " +
   "rounded-ouro-control-md border border-solid border-input bg-transparent text-base text-foreground sm:pointer-fine:text-sm " +
   "ouro-field-cue outline-ring outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid " +
@@ -40,13 +40,13 @@ const chipsGroupClass =
   "dark:bg-input/30";
 
 /**
- * The input after the chips: it takes the rest of the row, and wraps to its own row when
- * the chips leave it too little room.
+ * The input after the chips: it takes the rest of the row and wraps when the chips leave it
+ * too little room.
  *
  * @internal
  */
 const chipsInputClass =
-  "m-0 box-border h-8 min-w-16 flex-1 border-0 bg-transparent ps-1.5 py-0 sm:pointer-fine:h-6 " +
+  "m-0 box-border h-8 min-w-0 flex-1 border-0 bg-transparent ps-1.5 py-0 sm:pointer-fine:h-6 " +
   "text-[length:inherit] text-inherit font-[inherit] outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed";
 
 /**
@@ -56,7 +56,7 @@ const chipsInputClass =
  * @internal
  */
 const chipClass =
-  "inline-flex h-8 max-w-full min-w-0 items-center gap-0.5 rounded-ouro-sm bg-secondary ps-2 text-sm text-secondary-foreground " +
+  "inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-ouro-sm bg-secondary ps-2 text-sm text-secondary-foreground " +
   "sm:pointer-fine:h-6 outline-ring outline-offset-1 data-highlighted:outline-2 data-highlighted:outline-solid " +
   "[&>span]:truncate";
 
@@ -70,7 +70,7 @@ const chipClass =
 const chipRemoveClass =
   "press relative m-0 box-border inline-flex aspect-square h-full min-h-ouro-5 shrink-0 items-center justify-center rounded-ouro-sm border-0 p-0 " +
   "bg-transparent text-inherit cursor-pointer [-webkit-tap-highlight-color:transparent] pointer-fine:hover:bg-accent active:bg-accent motion-safe:active:scale-(--ouro-press-scale) " +
-  "focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid [&_svg]:size-ouro-3_5";
+  "focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-solid";
 
 /**
  * The popup: the input's width, on the popover surface. It opens at once and closes with a
@@ -83,7 +83,7 @@ const chipRemoveClass =
  */
 const popupClass =
   "box-border flex w-(--anchor-width) max-w-(--available-width) max-h-[min(var(--available-height),22rem)] flex-col " +
-  "origin-(--transform-origin) overflow-hidden rounded-ouro-md border border-solid border-border bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] " +
+  "origin-(--transform-origin) overflow-hidden rounded-ouro-md border border-solid border-border bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] " +
   "shadow-(--shadow-lg) outline-none " +
   "[transition:opacity_var(--ouro-duration-fast)_var(--ouro-ease-out),scale_var(--ouro-duration-fast)_var(--ouro-ease-out)] " +
   "data-starting-style:transition-none data-ending-style:opacity-0 data-ending-style:scale-95 " +
@@ -106,9 +106,10 @@ const listClass = "box-border min-h-0 flex-1 overflow-y-auto overscroll-contain 
  */
 const itemClass =
   "relative box-border grid min-h-ouro-11 cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-ouro-sm px-2 py-1.5 " +
-  "text-base leading-5 outline-none select-none sm:pointer-fine:min-h-8 sm:pointer-fine:text-sm " +
-  "data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-disabled:active:bg-accent not-data-disabled:active:text-accent-foreground " +
-  // Forced colours drop the fill, so the highlight takes the system's pair.
+  "text-base leading-5 outline-ring -outline-offset-2 select-none sm:pointer-fine:min-h-8 sm:pointer-fine:text-sm " +
+  "data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:outline-2 data-highlighted:outline-solid " +
+  "not-data-disabled:active:bg-accent not-data-disabled:active:text-accent-foreground " +
+  // Forced colours drop the fill, so the highlight takes the system's pair; its own outline still shows the option apart.
   "forced-colors:data-highlighted:bg-[Highlight] forced-colors:data-highlighted:text-[HighlightText] " +
   "data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
@@ -139,14 +140,14 @@ const triggerClass =
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
   "not-disabled:active:bg-accent/60 aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 " +
   "data-placeholder:text-muted-foreground [&>span]:truncate [&_svg]:shrink-0 [&_svg]:text-muted-foreground " +
-  "group-has-[[data-ouro-combobox-clear]]/combobox-field:[&>span]:me-10";
+  "has-[+button]:[&>span]:me-10";
 
 /**
  * The field on a phone: the button, with the clear button over its end, before the chevron.
  *
  * @internal
  */
-const sheetFieldClass = "group/combobox-field relative min-w-0";
+const sheetFieldClass = "relative min-w-0";
 
 /**
  * The field on a phone with `multiple`: the button under the chips, which grows a row at a
@@ -154,7 +155,7 @@ const sheetFieldClass = "group/combobox-field relative min-w-0";
  *
  * @internal
  */
-const sheetChipsFieldClass = "group/combobox-field relative grid min-w-0 [--ouro-control-h:calc(var(--spacing)*11)]";
+const sheetChipsFieldClass = "relative grid min-w-0 [--ouro-control-h:calc(var(--spacing)*11)]";
 
 /**
  * The button under a phone's chips: the field's whole box, so a tap anywhere but a remove
@@ -180,7 +181,7 @@ const sheetChipsTriggerClass =
  * @claim "They start past the button's corner" registry/ouro/components/ouro/combobox/combobox.touch.test.tsx verify:testExists(registry/ouro/components/ouro/combobox/combobox.touch.test.tsx::Combobox chips on a phone clear the field's corner > starts one chip and wrapped rows of chips past %s, with a gap between the rows)
  */
 const sheetChipsClass =
-  "pointer-events-none relative col-start-1 row-start-1 box-border flex min-w-0 flex-wrap items-center gap-1.5 self-center py-1.5 pe-9 " +
+  "pointer-events-none relative col-start-1 row-start-1 box-border flex min-w-0 flex-wrap items-center gap-(--ouro-gap-min) self-center py-1.5 pe-9 " +
   "ps-[max(calc(var(--spacing)*1.5),min(calc(var(--ouro-control-radius,var(--radius)*0.8)*var(--ouro-radius-scale,1)),calc(var(--ouro-control-h)/2)))] " +
   "empty:hidden [&_button]:pointer-events-auto";
 
@@ -194,12 +195,14 @@ const sheetChipsClass =
 const sheetClearClass = "absolute inset-y-0 end-9 my-auto";
 
 /**
- * The search input pinned at the top of the sheet.
+ * The search input pinned at the top of the sheet. Its opaque padding keeps the options
+ * outside Base UI's 16px input-tap hit slop, including when the list scrolls under it.
  *
  * @internal
+ * @claim "Its opaque padding keeps the options" https://github.com/mui/base-ui/blob/47b40521eab921c2756bf9bdb0b0f07fbfdb8c8c/packages/react/src/drawer/virtual-keyboard-provider/DrawerVirtualKeyboardProvider.tsx#L41; registry/ouro/components/ouro/combobox/combobox.touch.test.tsx verify:urlOk(https://github.com/mui/base-ui/blob/47b40521eab921c2756bf9bdb0b0f07fbfdb8c8c/packages/react/src/drawer/virtual-keyboard-provider/DrawerVirtualKeyboardProvider.tsx#L41) verify:fileLine(registry/ouro/components/ouro/combobox/combobox-styles.ts, /px-5 pb-4/) verify:testExists(registry/ouro/components/ouro/combobox/combobox.touch.test.tsx::Combobox on a phone > keeps keyboard-highlighted options below the sticky search while scrolling upward)
  */
 const sheetInputClass =
-  "sticky top-0 z-1 -mx-5 -mt-2 mb-2 box-border flex bg-popover px-5 pt-2 pb-2";
+  "sticky top-0 z-1 -mx-5 box-border flex flex-col bg-popover px-5 pb-4";
 
 /**
  * The sheet's list: items fill the width and scroll with the sheet's body.

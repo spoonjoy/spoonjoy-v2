@@ -1,4 +1,5 @@
 export {
+  compactTriggerClass,
   foldClass,
   iconClass,
   itemClass,
@@ -46,8 +47,22 @@ const rootClass = "box-border grid min-w-0 justify-items-start text-foreground";
  */
 const triggerClass =
   "group/trigger press relative m-0 box-border inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 " +
-  "min-h-ouro-11 sm:pointer-fine:min-h-9 px-0 py-2 rounded-ouro-md border-0 bg-transparent text-start forced-colors:border forced-colors:border-solid " +
+  "min-h-ouro-11 sm:pointer-fine:min-h-9 px-0 py-2 rounded-ouro-md border-0 bg-transparent text-start forced-colors:underline " +
   "font-[inherit] text-base font-medium text-foreground sm:pointer-fine:text-sm " +
+  "select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
+  "underline-offset-4 not-data-disabled:pointer-fine:hover:underline not-data-disabled:active:opacity-70 " +
+  "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
+  "data-disabled:cursor-not-allowed data-disabled:opacity-50";
+
+/**
+ * The title button of a compact row: a wrapping title sits beside a chevron aligned to its first line, the button fitted to its title.
+ *
+ * @internal
+ */
+const compactTriggerClass =
+  "group/trigger press relative m-0 box-border grid min-w-0 max-w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-2 " +
+  "min-h-0 px-0 py-0 rounded-ouro-md border-0 bg-transparent text-start forced-colors:underline " +
+  "font-[inherit] text-xs font-normal text-muted-foreground " +
   "select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "underline-offset-4 not-data-disabled:pointer-fine:hover:underline not-data-disabled:active:opacity-70 " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +

@@ -19,6 +19,7 @@ import {
   triggerClass,
   type SelectOptions,
 } from "~/components/ouro/select/select-styles";
+import { cn } from "~/lib/ouro/cn";
 import { controlRef } from "~/lib/ouro/control-ref";
 import { FieldOwnerContext, useField, useFormErrors, type ReadonlyErrorMessages } from "~/lib/ouro/use-field";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
@@ -26,6 +27,7 @@ import { useMediaQuery } from "~/lib/ouro/use-media-query";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { floatingPositionMethod } from "~/lib/ouro/floating";
 import { PortalScope, usePortalContainer } from "~/lib/ouro/portal-container";
+import { scrollThumbsRef } from "~/lib/ouro/scroll-thumb";
 
 export type { SelectOption, SelectOptionGroup, SelectOptions } from "~/components/ouro/select/select-styles";
 
@@ -266,13 +268,13 @@ function SelectControl({
             alignItemWithTrigger={!sheet}
             data-ouro-presentation={presentation}
           >
-            <BaseSelect.Popup data-slot="select-content" className={popupClass} data-ouro="select-popup" data-ouro-presentation={presentation} onFocus={focusOptionFromPopup}>
+            <BaseSelect.Popup data-slot="select-content" className={cn(popupClass, !sheet && "p-0")} data-ouro="select-popup" data-ouro-presentation={presentation} onFocus={focusOptionFromPopup}>
               {sheet && (
                 <div data-slot="select-sheet-title" aria-hidden="true" className={sheetTitleClass}>
                   {label}
                 </div>
               )}
-              <BaseSelect.List data-slot="select-list" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <BaseSelect.List ref={scrollThumbsRef} data-slot="select-list" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", !sheet && "p-1")}>
                 <SelectListScope>
                   {options
                     ? options.map((entry) =>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +6,7 @@ import { commands } from "vitest/browser";
 import { Avatar } from "~/components/ouro/avatar/avatar";
 import { Card } from "~/components/ouro/card/card";
 import { Item } from "~/components/ouro/item/item";
-import { breathMs, correctAnimationClock, joinWave, stillMs } from "~/components/ouro/skeleton/skeleton-styles";
+import { breathMs, correctAnimationClock, joinWave, scheduleAnimationCorrection, stillMs } from "~/components/ouro/skeleton/skeleton-styles";
 import { Skeleton, type SkeletonProps } from "~/components/ouro/skeleton/skeleton";
 import { Text } from "~/components/ouro/text/text";
 import { act } from "~/lib/ouro/testing/act";
@@ -58,12 +58,215 @@ afterEach(async () => {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
   for (const node of mounted) node.remove();
   mounted = [];
-  await commands.resetMedia();
 });
 
 const warnings = () => warn.mock.calls.map((call: unknown[]) => String(call[0]));
 
+function correctionScheduler(useIdle = true) {
+  let now = 4000;
+  const frames = new Map<number, FrameRequestCallback>();
+  const idle = new Map<number, { callback: IdleRequestCallback; due: number }>();
+  const timers = new Map<number, TimerHandler>();
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.set(0, callback);
+    return 0;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+  vi.stubGlobal("requestIdleCallback", useIdle ? (callback: IdleRequestCallback, options?: IdleRequestOptions) => {
+    idle.set(0, { callback, due: now + (options?.timeout ?? Infinity) });
+    return 0;
+  } : undefined);
+  const cancelIdle = vi.fn((id: number) => { idle.delete(id); });
+  vi.stubGlobal("cancelIdleCallback", cancelIdle);
+  const timer = window.setTimeout;
+  vi.stubGlobal("setTimeout", (callback: TimerHandler) => { timers.set(0, callback); return 0; });
+  const clearTimer = vi.spyOn(window, "clearTimeout").mockImplementation((id) => { if (typeof id === "number") timers.delete(id); });
+  return {
+    cancelIdle,
+    clearTimer,
+    advance: (at: number) => { now = at; },
+    paint: () => { frames.get(0)?.(now); frames.clear(); },
+    deadlines: () => {
+      for (const [id, job] of idle) {
+        if (job.due <= now) {
+          idle.delete(id);
+          job.callback({ didTimeout: true, timeRemaining: () => 0 });
+        }
+      }
+    },
+    timers: () => {
+      for (const [id, callback] of timers) {
+        timers.delete(id);
+        if (typeof callback === "function") callback();
+      }
+    },
+    restore: () => {
+      vi.unstubAllGlobals();
+      window.setTimeout = timer;
+      raf.mockRestore();
+      clock.mockRestore();
+      clearTimer.mockRestore();
+    },
+  };
+}
+
+describe("Skeleton correction scheduling", () => {
+  it("leaves discovery until after paint and meets the pre-breath deadline when idle stays busy", () => {
+    const scheduler = correctionScheduler();
+    try {
+      const discover = vi.fn();
+      scheduleAnimationCorrection(4000, discover);
+      scheduler.advance(4200);
+      scheduler.paint();
+      expect(discover).not.toHaveBeenCalled();
+      scheduler.advance(4949);
+      scheduler.deadlines();
+      expect(discover).not.toHaveBeenCalled();
+      scheduler.advance(4950);
+      scheduler.deadlines();
+      expect(discover).toHaveBeenCalledOnce();
+    } finally {
+      scheduler.restore();
+    }
+  });
+
+  it("corrects before paint at the last safe boundary", () => {
+    const scheduler = correctionScheduler();
+    try {
+      const discover = vi.fn();
+      scheduleAnimationCorrection(4000, discover);
+      scheduler.advance(4950);
+      scheduler.paint();
+      expect(discover).toHaveBeenCalledOnce();
+    } finally {
+      scheduler.restore();
+    }
+  });
+
+  it.each([[false, true], [true, true], [false, false], [true, false]])("cancels only its pending discovery with handle zero (after paint: %s, idle: %s)", (afterPaint, useIdle) => {
+    const scheduler = correctionScheduler(useIdle);
+    try {
+      const discover = vi.fn();
+      const cancel = scheduleAnimationCorrection(4000, discover);
+      if (afterPaint) scheduler.paint();
+      cancel();
+      scheduler.paint();
+      scheduler.advance(5000);
+      scheduler.deadlines();
+      scheduler.timers();
+      expect(discover).not.toHaveBeenCalled();
+      expect(scheduler.cancelIdle.mock.calls).toEqual(afterPaint && useIdle ? [[0]] : []);
+      expect(scheduler.clearTimer.mock.calls).toEqual(afterPaint && !useIdle ? [[0]] : []);
+    } finally {
+      scheduler.restore();
+    }
+  });
+});
+
 describe("Skeleton", () => {
+  it("cancels the component's discovery frame when it unmounts before paint", async () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(42);
+    const cancel = vi.spyOn(window, "cancelAnimationFrame");
+    try {
+      await render(<Skeleton />);
+      await act(async () => roots.pop()!.unmount());
+      expect(cancel).toHaveBeenCalledWith(42);
+    } finally {
+      frame.mockRestore();
+      cancel.mockRestore();
+    }
+  });
+
+  it("handles a discovered animation whose pending play is cancelled", async () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { callbacks.push(callback); return 42; });
+    try {
+      const row = await render(<Skeleton />);
+      const animation = row.getAnimations()[0]!;
+      const ready = vi.spyOn(animation, "ready", "get").mockImplementation(() => Promise.reject(new DOMException("cancelled", "AbortError")));
+      const animations = vi.spyOn(row, "getAnimations").mockReturnValue([animation]);
+      try {
+        frame.mockRestore();
+        for (const callback of callbacks) callback(performance.now());
+        await expect.poll(() => ready.mock.calls.length).toBeGreaterThan(0);
+      } finally {
+        animations.mockRestore();
+        ready.mockRestore();
+      }
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
+  it("defers still-wave discovery past paint, keeps only live rows, and corrects imminent breaths before paint", async () => {
+    // real clock: freeze at the actual initial time, without moving the shared wave into a synthetic future.
+    const initial = performance.now();
+    let now = initial;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    // The wave's start is module state an earlier test leaves behind: a wave started over a second ago and emptied
+    // within the last second is joined, not restarted, so a placeholder mounted "now" could be due its correction at once.
+    // A primer that mounts over a second past anything left behind starts a fresh wave at `origin`, and stays mounted so
+    // every row below joins that wave.
+    const origin = initial + stillMs + 1;
+    now = origin;
+    const quiet = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    await render(<Skeleton />);
+    const primerRoot = roots.at(-1)!;
+    quiet.mockRestore();
+    try {
+      for (const [idle, elapsed] of [[true, 0], [false, 0], [true, 999], [true, 1000], [true, 1001]] as const) {
+        now = origin;
+        let frame: FrameRequestCallback | undefined;
+        let deferred: (() => void) | undefined;
+        const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+          frame = callback;
+          return 0;
+        });
+        vi.stubGlobal("requestIdleCallback", idle ? (callback: () => void) => { deferred = callback; return 0; } : undefined);
+        vi.stubGlobal("cancelIdleCallback", () => {});
+        const row = await render(<Skeleton shape="row" count={3} />);
+        const root = roots.at(-1)!;
+        const spy = vi.spyOn(Element.prototype, "getAnimations");
+        const timer = window.setTimeout;
+        vi.stubGlobal("setTimeout", (callback: () => void) => {
+          deferred = callback;
+          return 0;
+        });
+        try {
+          now += elapsed;
+          frame!(0);
+          vi.stubGlobal("setTimeout", timer);
+          raf.mockRestore();
+          if (elapsed === 0) {
+            expect(spy).not.toHaveBeenCalled();
+            expect(deferred).toBeTypeOf("function");
+            await act(async () => root.render(<Skeleton shape="row" count={1} />));
+            deferred!();
+            expect(spy.mock.instances).toEqual([row]);
+          } else {
+            expect(deferred).toBeUndefined();
+            expect(spy.mock.instances).toHaveLength(3);
+          }
+        } finally {
+          vi.stubGlobal("setTimeout", timer);
+          raf.mockRestore();
+          now = origin;
+          await act(async () => root.unmount());
+          roots.pop();
+          spy.mockRestore();
+          vi.unstubAllGlobals();
+        }
+      }
+    } finally {
+      // Emptied long enough ago that the next placeholder starts its own wave, not one anchored in this test's future.
+      now = initial - 2 * stillMs;
+      await act(async () => primerRoot.unmount());
+      roots.splice(roots.indexOf(primerRoot), 1);
+      clock.mockRestore();
+    }
+  });
+
   it("is a decorative placeholder screen readers skip", async () => {
     const skeleton = await render(<Skeleton />);
     expect(skeleton.getAttribute("aria-hidden")).toBe("true");
@@ -294,9 +497,8 @@ describe("Skeleton", () => {
     const holdUntil = performance.now() + 300;
     while (performance.now() < holdUntil) { /* holds the main thread, no yield */ }
     const late = await render(<Skeleton />);
-    // Each animation's own clock is pegged, and the correction that follows it lands, on its own
-    // promise-and-frame chain (readiness commits on whatever frame a loaded host gets to it): a fixed
-    // frame count races that chain, so this polls the gap itself until it settles or the poll times out.
+    // Each clock settles and its ready promise resolves on the browser's own rendering turn.
+    // Wait for that correction, rather than assuming a fixed number of frames.
     await expect.poll(() => phaseGap(phase(first), phase(late))).toBeLessThan(phaseGapMs);
   });
 
@@ -307,72 +509,67 @@ describe("Skeleton", () => {
     const holdUntil = performance.now() + 2000;
     while (performance.now() < holdUntil) { /* holds the main thread, no yield */ }
     const late = await render(<Skeleton />);
-    // See above: polls past the correction's own promise-and-frame chain rather than assuming it settles in two frames.
+    // See above: wait for the ready correction rather than assuming it arrives within two frames.
     await expect.poll(() => phaseGap(phase(first), phase(late))).toBeLessThan(phaseGapMs);
   });
 
-  it("joins the shared phase on a row's and a card's own Bar, past a host held right after mounting", async () => {
-    // registerNode's node is the outer row/card span, not the Bar the animation plays on: the
-    // correction below must read each registered node's whole subtree to reach it.
-    for (const shape of ["row", "card"] as const) {
-      const host = (await render(<Skeleton shape={shape} />)).parentElement!;
-      const holdUntil = performance.now() + 300;
-      while (performance.now() < holdUntil) { /* holds the main thread, no yield */ }
-      const late = (await render(<Skeleton shape={shape} />)).parentElement!;
-      const firstAnimation = host.getAnimations({ subtree: true })[0]!;
-      const lateAnimation = late.getAnimations({ subtree: true })[0]!;
-      const localTime = (animation: Animation) => Number(animation.effect!.getComputedTiming().localTime) - Number(animation.effect!.getTiming().delay);
-      // See the host-held test above: polls past the correction's own promise-and-frame chain rather than
-      // assuming it settles in two frames.
-      await expect
-        .poll(() => phaseGap(localTime(firstAnimation), localTime(lateAnimation)), { message: shape })
-        .toBeLessThan(phaseGapMs);
+  it.each(["rect", "circle", "text", "row", "card"] as const)("joins %s on its first painted animation frame after a held mount", async (shape) => {
+    const first = await render(<Skeleton />);
+    await expect.poll(() => animationPhase(first)).toBeGreaterThan(1300);
+    const painted: number[][] = [];
+    let late: HTMLSpanElement | null = null;
+    function Held() {
+      useLayoutEffect(() => {
+        // real clock: hold the renderer after the child's delay was calculated, before its first frame.
+        const holdUntil = performance.now() + 300;
+        // real clock: a synthetic clock cannot hold the browser's animation timeline.
+        while (performance.now() < holdUntil) { /* holds the main thread, no yield */ }
+        let timer = 0;
+        const frame = requestAnimationFrame(() => {
+          timer = window.setTimeout(() => {
+            const phase = animationPhase(first);
+            painted.push(late!.parentElement!.getAnimations({ subtree: true }).map((animation) =>
+              phaseGap(phase, Number(animation.effect!.getComputedTiming().localTime) - Number(animation.effect!.getTiming().delay))));
+          }, 0);
+        });
+        return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+      }, []);
+      return <Skeleton shape={shape} ref={(node) => { late = node; }} />;
     }
-  });
-
-  it("drops a row's node from the correction map once it unmounts, so a frame already pending for it does not read a removed node", async () => {
-    // Holds the mount's own correction frame instead of letting it run: by the time a real one would
-    // fire, this test harness has already settled the render below it, which would otherwise race it.
-    let pendingFrame: FrameRequestCallback | undefined;
-    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      pendingFrame = callback;
-      return 0;
-    });
-    await render(<Skeleton shape="row" count={3} />);
-    const root = roots.at(-1)!;
-    raf.mockRestore();
-    const spy = vi.spyOn(Element.prototype, "getAnimations");
-    // Shrinks while the mount's correction frame is still held: the two dropped rows' nodes must leave the map themselves.
-    await act(async () => root.render(<Skeleton shape="row" count={1} />));
-    pendingFrame!(performance.now());
-    // The map should hold just the surviving row's node: one call, on that node alone.
-    expect(spy.mock.instances).toHaveLength(1);
+    await render(<Held />);
+    // Wait for the recorded first frame, never for a later phase correction to converge.
+    await expect.poll(() => painted.length).toBe(1);
+    expect(painted[0]!.length).toBeGreaterThan(0);
+    for (const gap of painted[0]!) expect(gap).toBeLessThan(phaseGapMs);
   });
 
   it("runs its correction frame without throwing where the DOM has no getAnimations, as in jsdom", async () => {
-    // jsdom, which apps' own component tests often run in, has no Element.getAnimations: the frame that corrects
-    // the wave's phase must skip the correction there rather than throw from a requestAnimationFrame callback.
-    let pendingFrame: FrameRequestCallback | undefined;
+    // real clock: preserve the actual wave's origin while moving only the controlled first frame past its still interval.
+    let now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    let frame: FrameRequestCallback | undefined;
     const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      pendingFrame = callback;
+      frame = callback;
       return 0;
     });
-    await render(<Skeleton shape="row" />);
+    await render(<Skeleton />);
+    now += 2000;
     raf.mockRestore();
     const own = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations")!;
     // @ts-expect-error -- removed on purpose, to stand for a DOM that never had it.
     delete Element.prototype.getAnimations;
-    // jsdom has no CSSAnimation either, so the frame must not reach the instanceof check at all.
+    // jsdom has no CSSAnimation either, so the correction must not reach the instanceof check at all.
     vi.stubGlobal("CSSAnimation", undefined);
     try {
-      expect(() => pendingFrame!(performance.now())).not.toThrow();
+      expect(() => frame!(0)).not.toThrow();
     } finally {
+      clock.mockRestore();
       vi.unstubAllGlobals();
       Object.defineProperty(Element.prototype, "getAnimations", own);
     }
   });
 
-  it("keeps each index's ref callback across renders, so a render that only changes a prop does not detach and reattach the node", async () => {
+  it("keeps the forwarded ref attached when a render only changes a prop", async () => {
     let attaches = 0;
     let detaches = 0;
     const track = (node: HTMLElement | null) => {
@@ -384,14 +581,6 @@ describe("Skeleton", () => {
     await act(async () => root.render(<Skeleton ref={track} className="extra" />));
     expect(attaches).toBe(1);
     expect(detaches).toBe(0);
-  });
-
-  it("cancels its pending correction frame on unmount, so an already-stale frame never reads a gone node", async () => {
-    const spy = vi.spyOn(window, "cancelAnimationFrame");
-    await render(<Skeleton />);
-    const root = roots.pop()!;
-    await act(async () => root.unmount());
-    expect(spy).toHaveBeenCalled();
   });
 
   it("re-measures its place when shimmer toggles on the same instance, without remounting", async () => {
@@ -426,6 +615,18 @@ describe("Skeleton", () => {
     const animation = { playState: "running", currentTime: null as number | null };
     correctAnimationClock(animation, 5000, 4000, 1000);
     expect(animation.currentTime).toBe(1000 - Number.parseFloat(joinWave(5000, 1, 0, 4000).delay));
+  });
+
+  it.each(["running", "paused", "without timeline"] as const)("corrects a %s animation without mixing its frame timestamp with the shared origin", (state) => {
+    const animation = { playState: state === "without timeline" ? "running" : state, currentTime: 17 as number | null, startTime: null as number | null, timeline: state === "without timeline" ? null : document.timeline };
+    correctAnimationClock(animation, 6500, 4000, 300);
+    if (state === "running") {
+      expect(animation.startTime).toBe(4700);
+      expect(animation.currentTime).toBe(17);
+    } else {
+      expect(animation.startTime).toBeNull();
+      expect(animation.currentTime).toBe(1800);
+    }
   });
 
   it("measures a phase gap the short way around the circle, so a near-whole-breath difference reads as close", () => {

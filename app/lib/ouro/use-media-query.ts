@@ -17,12 +17,44 @@ import { useCallback, useSyncExternalStore } from "react";
 let lists: Map<string, MediaQueryList> | null = null;
 // The `matchMedia` that made the lists: one swapped in (a test's stub) makes its own.
 let listsFrom: typeof matchMedia | null = null;
+let taskEnd: MessageChannel | null = null;
+let bound = false;
+
+const dropLists = () => (lists = null);
+
+/** Node's ports and timers keep a process alive until unref'd; a browser's lack the method. */
+function unref(handle: unknown) {
+  (handle as { unref?: () => void }).unref?.();
+}
+
+function endTaskSoon() {
+  if (!bound) {
+    bound = true;
+    // A message is a task of its own that a test's fake timers leave alone.
+    if (typeof MessageChannel === "function") {
+      taskEnd = new MessageChannel();
+      taskEnd.port1.onmessage = dropLists;
+      unref(taskEnd.port1);
+      unref(taskEnd.port2);
+    }
+    /* istanbul ignore next @preserve -- a browser always has a window and a document; a Node test with a matchMedia stub may not */
+    // Stryker disable next-line ConditionalExpression,StringLiteral: a browser always has a window, so the guard cannot be false there and its Node-only branch has no test.
+    if (typeof window !== "undefined") window.addEventListener("resize", dropLists, { passive: true });
+    // A page that was hidden may have its media changed unseen, so the lists made before go.
+    /* istanbul ignore next @preserve -- as above */
+    // Stryker disable next-line ConditionalExpression,StringLiteral: a browser always has a document, as above.
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", dropLists, { passive: true });
+  }
+  if (taskEnd !== null) taskEnd.port2.postMessage(null);
+  else unref(setTimeout(dropLists, 0));
+}
 
 function listFor(query: string): MediaQueryList {
   if (lists === null || listsFrom !== matchMedia) {
     lists = new Map();
     listsFrom = matchMedia;
-    queueMicrotask(() => (lists = null));
+    // The lists go once the task's work is done: a microtask would drop them between renders of one long task.
+    endTaskSoon();
   }
   const kept = lists.get(query);
   if (kept !== undefined) return kept;

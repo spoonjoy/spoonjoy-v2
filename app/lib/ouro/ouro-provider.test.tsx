@@ -10,8 +10,6 @@ import { useOuro } from "~/lib/ouro/use-ouro";
 import { useReducedMotion } from "~/lib/ouro/use-reduced-motion";
 import { act } from "~/lib/ouro/testing/act";
 
-
-
 const roots: ReturnType<typeof createRoot>[] = [];
 afterEach(async () => {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
@@ -108,6 +106,7 @@ describe("OuroProvider and useOuro", () => {
     );
     expect(html).toBe('<a href="/recipes" class="mt-2">Recipes</a>');
   });
+
 });
 
 describe("OuroProvider motion", () => {
@@ -407,5 +406,13 @@ describe("OuroProvider quiet", () => {
       await act(async () => root.unmount());
       style.remove();
     }
+  });
+
+  it("draws squircles with no script: it observes nothing and asks nothing of the engine's corner-shape", async () => {
+    const mutationObserve = vi.spyOn(MutationObserver.prototype, "observe");
+    const resizeObserve = vi.spyOn(ResizeObserver.prototype, "observe");
+    const supports = vi.spyOn(CSS, "supports");
+    await mount(<OuroProvider>content</OuroProvider>);
+    expect([mutationObserve.mock.calls, resizeObserve.mock.calls, supports.mock.calls.filter(([prop]) => prop === "corner-shape")]).toEqual([[], [], []]);
   });
 });

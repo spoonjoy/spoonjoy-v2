@@ -119,7 +119,7 @@ const floatingPositionMethod = "fixed" satisfies "fixed";
  * Opens with a scale from 0.96 and a fade, from the side of the trigger it grows out of
  * (`--transform-origin`), on the ease-out token; a component sets `--ouro-floating-duration`
  * to change the length (200ms by default). Closes in the fast duration. Reduced motion
- * keeps only the fade.
+ * keeps only the fade, over the fast duration.
  *
  * @internal
  * @claim "Opens with a scale from 0.96" registry/ouro/lib/ouro/floating.test.ts verify:testExists(registry/ouro/lib/ouro/floating.test.ts::floatingMotionClass > eases on the ease-out token, never ease-in, and grows from the trigger)
@@ -130,7 +130,7 @@ const floatingMotionClass =
   "data-starting-style:[transform:scale(0.96)] data-starting-style:opacity-0 " +
   "data-ending-style:[transform:scale(0.96)] data-ending-style:opacity-0 " +
   "data-ending-style:duration-(--ouro-duration-fast) " +
-  "motion-reduce:[transition:opacity_var(--ouro-duration-base)_var(--ouro-ease-out)] " +
+  "motion-reduce:[transition:opacity_var(--ouro-duration-fast)_var(--ouro-ease-out)] " +
   "motion-reduce:data-starting-style:[transform:none] motion-reduce:data-ending-style:[transform:none]";
 
 /**
@@ -142,8 +142,12 @@ const floatingMotionClass =
  * @claim "Forced colours draw the ring as a solid border" registry/ouro/components/ouro/popover/popover.test.tsx verify:testExists(registry/ouro/components/ouro/popover/popover.test.tsx::Popover under forced colours > keeps its own edge, whether or not a plain button inside it draws one (#3103))
  */
 const floatingSurfaceClass =
-  "box-border rounded-ouro-lg bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] outline-none " +
-  "ring-1 ring-border/60 shadow-(--shadow-lg) forced-colors:border forced-colors:border-solid";
+  "box-border rounded-ouro-lg bg-popover text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] outline-none " +
+  "ring-1 ring-border/60 shadow-(--shadow-lg) forced-colors:border forced-colors:border-solid " +
+  "not-supports-[corner-shape:squircle]:relative not-supports-[corner-shape:squircle]:ring-0 " +
+  "not-supports-[corner-shape:squircle]:after:pointer-events-none not-supports-[corner-shape:squircle]:after:absolute not-supports-[corner-shape:squircle]:after:inset-0 " +
+  "not-supports-[corner-shape:squircle]:after:content-[''] not-supports-[corner-shape:squircle]:after:bg-border/60 " +
+  "not-supports-[corner-shape:squircle]:after:[clip-path:squircle-stroke()]";
 
 /**
  * The Fix code for an appearance class on a floating surface: the theme's CSS variables

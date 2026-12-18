@@ -2,7 +2,7 @@ import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
 // Ouro's radius steps (rounded-ouro-lg, from ouro-base) are rounded-* classes too, so they merge as one.
-// The fixed-size steps (size-ouro-8, h-ouro-144) are spacing utilities, so an app's w-20 or h-80 overrides them as well.
+// The fixed-size steps are spacing utilities, so an app's width or height overrides them as well.
 const merge = extendTailwindMerge({
   extend: {
     theme: {

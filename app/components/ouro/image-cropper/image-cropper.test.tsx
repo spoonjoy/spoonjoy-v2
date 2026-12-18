@@ -320,8 +320,10 @@ describe("ImageCropper", () => {
     const toBlob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => callback(null));
     await render(<Harness image={file} onCropped={onCropped} onOpen={onOpen} onError={onError} labels={{ save: "Use photo", saveError: "Nicht gespeichert." }} />);
     await loaded();
+    expect(status().classList.contains("sr-only")).toBe(true);
     await userEvent.click(page.getByRole("button", { name: "Use photo" }));
     await expect.poll(() => status().textContent).toBe("Nicht gespeichert.");
+    expect(status().classList.contains("sr-only")).toBe(false);
     await expect.element(page.getByRole("button", { name: "Use photo" })).toBeEnabled();
     expect(onError).toHaveBeenCalledExactlyOnceWith("save");
     expect(announced.count("Nicht gespeichert.")).toBe(1);

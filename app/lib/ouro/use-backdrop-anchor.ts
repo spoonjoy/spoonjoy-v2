@@ -28,7 +28,7 @@ export function useBackdropAnchor<T extends HTMLElement>(appRef: Ref<T> | undefi
   return useCallback(
     (element: T) => {
       // The condition iosBackdrop's rules apply under.
-      if (!CSS.supports("-webkit-touch-callout", "none")) return attachRef(appRef, element);
+      if (!CSS.supports?.("-webkit-touch-callout", "none")) return attachRef(appRef, element);
       const anchor = () => {
         const current = Number.parseFloat(element.style.getPropertyValue("--ouro-backdrop-top")) || 0;
         element.style.setProperty("--ouro-backdrop-top", `${current - element.getBoundingClientRect().top}px`);

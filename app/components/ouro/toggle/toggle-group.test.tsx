@@ -71,6 +71,9 @@ describe("ToggleGroup", () => {
     expect(root.querySelector("span")!.hasAttribute("aria-hidden")).toBe(false);
     await expect.element(page.getByRole("group", { name: "Alignment" })).toBeVisible();
     expect(toggles.map((toggle) => toggle.textContent)).toEqual(["Left", "Center", "Right"]);
+    const firstLabel = toggles[0]!.querySelector<HTMLElement>('[data-slot="toggle-group-item-label"]')!;
+    expect(getComputedStyle(firstLabel).position).toBe("relative");
+    expect(firstLabel.classList.contains("sr-only")).toBe(false);
     expect(pressed(toggles)).toEqual([false, false, false]);
     expect(toggles.every((toggle) => toggle.type === "button")).toBe(true);
   });
@@ -361,7 +364,8 @@ describe("ToggleGroup development messages", () => {
   });
 
   it("warns for an item with hideLabel and no icon", async () => {
-    await render(<ToggleGroup label="Alignment" items={[{ value: "left", label: "Left", hideLabel: true }]} />);
+    const { toggles } = await render(<ToggleGroup label="Alignment" items={[{ value: "left", label: "Left", hideLabel: true }]} />);
+    expect(toggles[0]!.querySelector('[data-slot="toggle-group-item-label"]')!.classList.contains("sr-only")).toBe(true);
     expect(warn).toHaveBeenCalledWith(
       '[ouro-ui] ToggleGroup: item "left" hides its label without an icon. Fix: { value: "left", label: "Left", icon: LeftIcon, hideLabel: true }.',
     );

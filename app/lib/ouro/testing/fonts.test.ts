@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadFonts } from "~/lib/ouro/testing/fonts";
 
+const LOCAL = 'local("Helvetica"), local("Arial"), local("Liberation Sans"), local("DejaVu Sans")';
 const declared: HTMLStyleElement[] = [];
 
 /** Declares a font face in a stylesheet, as an app's stylesheet does, and returns the face the browser lists for it. */
@@ -34,5 +35,26 @@ describe("loadFonts", () => {
     await expect(loadFonts()).resolves.toBeUndefined();
 
     expect(face.status).toBe("error");
+  });
+
+  it("loads again when a face is still unloaded after a pass", async () => {
+    const face = declareFace("DrainSettles", LOCAL);
+    const realLoad = face.load.bind(face);
+    const load = vi.spyOn(face, "load").mockResolvedValueOnce(face).mockImplementation(realLoad);
+
+    await loadFonts();
+
+    expect(face.status).toBe("loaded");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after five passes on a face that never settles", async () => {
+    const face = declareFace("DrainStuck", LOCAL);
+    const load = vi.spyOn(face, "load").mockResolvedValue(face);
+
+    await loadFonts();
+
+    expect(face.status).toBe("unloaded");
+    expect(load).toHaveBeenCalledTimes(5);
   });
 });

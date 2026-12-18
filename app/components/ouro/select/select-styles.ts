@@ -110,14 +110,14 @@ const sheetQuery = "(max-width: 639.98px) and (pointer: coarse)";
  * @claim "The trigger: Field's control look (44px" registry/ouro/components/ouro/select/select.test.tsx verify:testExists(registry/ouro/components/ouro/select/select.test.tsx::Select > is 36px tall with a fine pointer from sm up, with 32px options)
  */
 const triggerClass =
-  "relative m-0 box-border flex w-full min-w-0 items-center justify-between gap-2 h-(--ouro-control-h) px-3 py-0 " +
+  "relative m-0 box-border flex w-full min-w-0 items-center justify-between gap-2 h-(--ouro-control-h) px-3 " +
   "[--ouro-control-h:calc(var(--spacing)*11)] sm:pointer-fine:[--ouro-control-h:calc(var(--spacing)*9)] " +
   "pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-5 " +
   "rounded-ouro-control-md border border-solid border-input bg-transparent text-start text-base text-foreground sm:pointer-fine:text-sm " +
   "font-[inherit] cursor-pointer select-none [-webkit-tap-highlight-color:transparent] " +
-  "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
+  "outline-ring outline-offset-2 focus-visible:outline-2 " +
   "transition-[border-color,background-color] duration-(--ouro-duration-fast) ease-[ease] " +
-  "pointer-fine:hover:not-data-disabled:border-ring/60 not-data-disabled:active:bg-accent/60 aria-invalid:border-destructive " +
+  "pointer-fine:hover:not-data-disabled:border-(--ouro-ring-hover) not-data-disabled:active:bg-accent/60 aria-invalid:border-destructive " +
   "data-disabled:cursor-not-allowed data-disabled:opacity-50 dark:bg-input/30 " +
   "[&_[data-placeholder]]:text-muted-foreground [&>svg]:size-ouro-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
 
@@ -141,12 +141,12 @@ const positionerClass =
  */
 const popupClass =
   "box-border flex max-h-(--available-height) min-w-(--anchor-width) flex-col overflow-hidden outline-none " +
-  "rounded-ouro-md border border-solid border-border bg-popover p-1 text-popover-foreground [--ouro-scroller-surface:var(--popover)] " +
+  "rounded-ouro-md border border-solid border-border bg-popover p-1 text-popover-foreground [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] " +
   "shadow-(--shadow-lg) origin-(--transform-origin) " +
   "[transition:opacity_var(--ouro-duration-base)_var(--ouro-ease-out),scale_var(--ouro-duration-base)_var(--ouro-ease-out)] data-ending-style:duration-(--ouro-duration-fast) " +
   "data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 " +
   "data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100 " +
-  "motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 " +
+  "motion-reduce:[transition:opacity_var(--ouro-duration-fast)_var(--ouro-ease-out)] motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 " +
   "data-[ouro-presentation=sheet]:max-h-[min(70dvh,calc(100dvh-4rem))] data-[ouro-presentation=sheet]:min-w-0 " +
   "data-[ouro-presentation=sheet]:rounded-none data-[ouro-presentation=sheet]:rounded-t-ouro-xl data-[ouro-presentation=sheet]:border-x-0 " +
   "data-[ouro-presentation=sheet]:border-b-0 data-[ouro-presentation=sheet]:px-2 data-[ouro-presentation=sheet]:pt-2 " +

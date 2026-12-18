@@ -84,7 +84,7 @@ describe("Navbar current-page marks", () => {
   });
 
   for (const direction of ["ltr", "rtl"] as const) {
-    it(`underlines the current page in its ${direction} bar, as FamilyBar marks the current site`, async () => {
+    it(`underlines the current page in its ${direction} bar`, async () => {
       document.documentElement.dir = direction;
       await render(<Navbar label="Main" items={[{ label: "Recipes", href: "/recipes" }, { label: "Cookbooks", href: "/cookbooks" }]} currentPath="/recipes" />);
       assertMark();
@@ -276,12 +276,13 @@ describe("Navbar", () => {
 
   it("builds the sheet as soon as the browser says the page is idle, before the half second a browser without an idle callback waits", async () => {
     // An idle callback that comes at once.
-    vi.stubGlobal("requestIdleCallback", (callback: () => void) => setTimeout(callback, 0));
+    const idle = vi.fn((callback: () => void) => setTimeout(callback, 0));
+    vi.stubGlobal("requestIdleCallback", idle);
     vi.stubGlobal("cancelIdleCallback", (id: number) => clearTimeout(id));
     await page.viewport(390, 844);
     await render(<Navbar label="Main" items={items} />);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(document.querySelector<HTMLElement>('[data-ouro="sheet"]')?.hidden).toBe(true);
+    await expect.poll(() => document.querySelector<HTMLElement>('[data-ouro="sheet"]')?.hidden).toBe(true);
+    expect(idle).toHaveBeenCalled();
   });
 
   it("builds the sheet half a second in where the browser has no idle callback (Safari)", async () => {
@@ -364,6 +365,7 @@ describe("Navbar", () => {
     });
   }
 
+  // Opens and closes the sheet three times, each a full slide; a loaded WebKit shard took 7.6 s.
   it("opens afresh after each close: the menu prop's state and the sheet's scroll as the first open had them", async () => {
     function Filter() {
       const [text, setText] = useState("");
@@ -396,7 +398,7 @@ describe("Navbar", () => {
       await userEvent.keyboard("{Escape}");
       await expect.poll(() => document.querySelector<HTMLElement>('[data-ouro="sheet"]')?.hidden).toBe(true);
     }
-  });
+  }, 30_000);
 
   it("builds no sheet where the links fit the bar", async () => {
     await page.viewport(1024, 768);
@@ -657,10 +659,49 @@ describe("Navbar at tablet widths and with groups", () => {
     await expect.element(sheet.getByRole("link", { name: "Cookbooks" })).toBeVisible();
   });
 
+  it("opens a group's own content as its panel, marks the group current, and shows the content under its name in the sheet", async () => {
+    const items = [
+      { label: "Platforms", current: true, fit: true, content: <a href="/apple/">Apple</a> },
+      { label: "Pricing", href: "/pricing" },
+    ];
+    await render(<Navbar label="Main" items={items} currentPath="/apple/" />);
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const button = nav.getByRole("button", { name: "Platforms" });
+    expect(button.element().hasAttribute("data-current")).toBe(true);
+    await userEvent.click(button);
+    await expect.element(page.getByRole("link", { name: "Apple" })).toBeVisible();
+    await page.viewport(390, 844);
+    await userEvent.keyboard("{Escape}");
+    const menu = page.getByRole("button", { name: "Menu" });
+    await expect.element(menu).toBeVisible();
+    await userEvent.click(menu);
+    await expect.element(page.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Apple" })).toBeVisible();
+  });
+
   it("puts a group's button and the bar's links in the server HTML", () => {
     const html = renderToString(<Navbar label="Main" items={grouped} currentPath="/cookbooks" />);
     expect(html).toMatch(/<button[^>]*>Recipes/);
     expect(html).toMatch(/aria-current="page"[^>]*>Cookbooks</);
+  });
+});
+
+describe("Navbar panels", () => {
+  it("opens a panel clear of the bar's bottom edge, an even gap below the hairline, not measured from the shorter trigger", async () => {
+    await page.viewport(1280, 800);
+    const { bar } = await render(
+      <Navbar
+        label="Main"
+        className="min-h-20"
+        items={[{ label: "Recipes", links: [{ label: "Drafts", href: "/drafts" }] }]}
+      />,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Recipes" }));
+    await expect
+      .poll(() => {
+        const panel = document.querySelector<HTMLElement>('[data-ouro="navigation-menu-popup"]')!;
+        return Math.round(panel.getBoundingClientRect().top - bar.getBoundingClientRect().bottom);
+      })
+      .toBe(8);
   });
 });
 
@@ -676,5 +717,117 @@ describe("willOverflow", () => {
   it("folds as soon as the links need more than the room, unfolded or not", () => {
     expect(willOverflow(false, 100, 100)).toBe(false);
     expect(willOverflow(false, 101, 100)).toBe(true);
+  });
+});
+
+describe("Navbar font loading", () => {
+  // Single-word labels never wrap onto a second line when widened, so widening them changes only `list.scrollWidth`,
+  // not `slot` or `list`'s box size (the exact case ResizeObserver misses in ourostack/ouro-ui#6502).
+  const many = [
+    { label: "Recipes", href: "/recipes" },
+    { label: "Cookbooks", href: "/cookbooks" },
+    { label: "Shopping", href: "/shopping" },
+    { label: "Planning", href: "/planning" },
+    { label: "Pantry", href: "/pantry" },
+  ];
+
+  const linksWidth = (list: HTMLElement) =>
+    list.lastElementChild!.getBoundingClientRect().right - list.firstElementChild!.getBoundingClientRect().left;
+  const twoFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+  it("folds when a font arriving after hydration widens the links past the slot, and unfolds even within the resize margin once a narrower font fits", async () => {
+    await page.viewport(1024, 768);
+    const { host, bar, menuButton } = await render(<Navbar label="Main" brand="Spoonjoy" items={many} currentPath="/recipes" />);
+    const slot = host.querySelector<HTMLElement>("[data-ouro-navbar-links]")!;
+    const list = slot.querySelector<HTMLElement>("ul")!;
+    // Size the bar so the links fit with 4px to spare (inside the 8px resize hysteresis margin).
+    const needed = Math.ceil(linksWidth(list));
+    const chrome = bar.clientWidth - slot.clientWidth;
+    host.style.width = `${chrome + needed + 4}px`;
+    await expect.poll(() => slot.clientWidth - needed).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => slot.clientWidth - needed).toBeLessThan(8);
+    await twoFrames();
+    expect(getComputedStyle(menuButton).display).toBe("none");
+
+    // A wider web font widens scrollWidth without changing slot or list size: ResizeObserver alone misses it.
+    list.style.letterSpacing = "3px";
+    await twoFrames();
+    expect(getComputedStyle(menuButton).display).toBe("none");
+    await act(async () => document.fonts.dispatchEvent(new Event("loadingdone")));
+    await expect.poll(() => getComputedStyle(menuButton).display).not.toBe("none");
+
+    // A narrower web font arrives via loading -> ready (WebKit's path) leaving only 4px to spare:
+    // the fallback-font fold must not stay latched, so hydration-first matches font-first.
+    list.style.letterSpacing = "";
+    await twoFrames();
+    expect(getComputedStyle(menuButton).display).not.toBe("none");
+    await act(async () => {
+      document.fonts.dispatchEvent(new Event("loading"));
+      await document.fonts.ready;
+    });
+    await expect.poll(() => getComputedStyle(menuButton).display).toBe("none");
+  });
+
+  it("re-measures when fonts already loading at mount become ready, and cleans up after unmount", async () => {
+    await page.viewport(1024, 768);
+    // Load every declared face first so mounting Navbar triggers no browser "loading" event of its own.
+    await Promise.allSettled([...document.fonts].map((face) => face.load()));
+    await document.fonts.ready;
+    let resolveReady!: (fonts: FontFaceSet) => void;
+    const pendingReady = new Promise<FontFaceSet>((resolve) => {
+      resolveReady = resolve;
+    });
+    const readySpy = vi.spyOn(document.fonts, "ready", "get").mockReturnValue(pendingReady);
+    const addSpy = vi.spyOn(document.fonts, "addEventListener");
+    const removeSpy = vi.spyOn(document.fonts, "removeEventListener");
+    const disconnectSpy = vi.spyOn(ResizeObserver.prototype, "disconnect");
+    try {
+      const { host, bar, menuButton } = await render(<Navbar label="Main" brand="Spoonjoy" items={many} currentPath="/recipes" />);
+      expect(readySpy).toHaveBeenCalled();
+      const slot = host.querySelector<HTMLElement>("[data-ouro-navbar-links]")!;
+      const list = slot.querySelector<HTMLElement>("ul")!;
+      const needed = Math.ceil(linksWidth(list));
+      const chrome = bar.clientWidth - slot.clientWidth;
+      host.style.width = `${chrome + needed + 4}px`;
+      await expect.poll(() => slot.clientWidth - needed).toBeGreaterThanOrEqual(2);
+      await twoFrames();
+      expect(getComputedStyle(menuButton).display).toBe("none");
+
+      // The font that was already loading before mount arrives with no post-mount font event.
+      list.style.letterSpacing = "3px";
+      await twoFrames();
+      expect(getComputedStyle(menuButton).display).toBe("none");
+      await act(async () => {
+        resolveReady(document.fonts);
+        await pendingReady;
+      });
+      await expect.poll(() => getComputedStyle(menuButton).display).not.toBe("none");
+
+      // Unmounting while another fonts.ready promise is in flight neither throws nor leaks listeners.
+      let resolveAfterUnmount!: (fonts: FontFaceSet) => void;
+      const afterUnmount = new Promise<FontFaceSet>((resolve) => {
+        resolveAfterUnmount = resolve;
+      });
+      readySpy.mockReturnValue(afterUnmount);
+      document.fonts.dispatchEvent(new Event("loading"));
+      const loadingHandler = addSpy.mock.calls.find(([type]) => type === "loading")?.[1];
+      const doneHandler = addSpy.mock.calls.find(([type]) => type === "loadingdone")?.[1];
+      expect(loadingHandler).toEqual(expect.any(Function));
+      expect(doneHandler).toEqual(expect.any(Function));
+      const root = roots.pop()!;
+      await act(async () => root.unmount());
+      expect(disconnectSpy).toHaveBeenCalled();
+      expect(removeSpy).toHaveBeenCalledWith("loading", loadingHandler);
+      expect(removeSpy).toHaveBeenCalledWith("loadingdone", doneHandler);
+      await act(async () => {
+        resolveAfterUnmount(document.fonts);
+        await afterUnmount;
+      });
+    } finally {
+      readySpy.mockRestore();
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+      disconnectSpy.mockRestore();
+    }
   });
 });

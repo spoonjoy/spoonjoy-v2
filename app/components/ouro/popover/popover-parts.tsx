@@ -161,7 +161,7 @@ export type PopoverPopupProps = Omit<BasePopover.Popup.Props, "className"> & { c
  * keeps only the fade. Put a `PopoverTitle` first: it names the popover.
  * @claim "Part: the popover panel, 18rem wide" registry/ouro/components/ouro/popover/popover.test.tsx verify:testExists(registry/ouro/components/ouro/popover/popover.test.tsx::Popover > is 18rem wide by default, and className sets layout)
  * @claim "It grows from the trigger over" registry/ouro/components/ouro/popover/popover.test.tsx verify:testExists(registry/ouro/components/ouro/popover/popover.test.tsx::Popover motion > grows from the trigger's side on the ease-out token and fades)
- * @claim "It grows from the trigger over" registry/ouro/components/ouro/popover/popover.test.tsx verify:testExists(registry/ouro/components/ouro/popover/popover.test.tsx::Popover motion > drops the scale under reduced motion and keeps the fade)
+ * @claim "It grows from the trigger over" registry/ouro/components/ouro/popover/popover.test.tsx verify:testExists(registry/ouro/components/ouro/popover/popover.test.tsx::Popover motion > drops the scale under reduced motion and keeps the fade, over the fast duration)
  */
 export function PopoverPopup(props: PopoverPopupProps): JSX.Element {
   useAppearanceClassNameCheck(

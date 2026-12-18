@@ -432,7 +432,7 @@ export function Checklist(props: ChecklistProps): JSX.Element {
         />
       ))}
       {entries.length === 0 && empty !== undefined && (
-        <div data-ouro-checklist-empty="" className={emptyClass}>
+        <div data-slot="checklist-empty" data-ouro-checklist-empty="" className={emptyClass}>
           {empty}
         </div>
       )}

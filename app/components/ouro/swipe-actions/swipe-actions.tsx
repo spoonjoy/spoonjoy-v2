@@ -99,7 +99,7 @@ const toneOf = (action: SwipeAction): ToneName => (action.tone !== undefined && 
 
 function EllipsisIcon(): JSX.Element {
   return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="size-ouro-4">
+    <svg aria-hidden="true" data-slot="swipe-actions-menu-icon" viewBox="0 0 16 16" fill="currentColor" className="size-ouro-4">
       <circle cx="3" cy="8" r="1.5" />
       <circle cx="8" cy="8" r="1.5" />
       <circle cx="13" cy="8" r="1.5" />
@@ -128,6 +128,7 @@ function Strip({
   return (
     <div
       ref={stripRef}
+      data-slot="swipe-actions-strip"
       data-ouro-swipe-actions-side={side}
       data-open={open ? "" : undefined}
       inert={!open}
@@ -137,6 +138,7 @@ function Strip({
         <button
           key={index}
           type="button"
+          data-slot="swipe-actions-action"
           data-tone={toneOf(action)}
           data-primary={action === primary ? "" : undefined}
           data-ouro-control="swipe-actions"
@@ -514,7 +516,7 @@ export function SwipeActions(props: SwipeActionsProps): JSX.Element {
   };
 
   const content = (
-    <div ref={contentRef} data-ouro-swipe-actions-content="" className={contentClass}>
+    <div ref={contentRef} data-slot="swipe-actions-content" data-ouro-swipe-actions-content="" className={contentClass}>
       {children}
     </div>
   );
@@ -539,6 +541,7 @@ export function SwipeActions(props: SwipeActionsProps): JSX.Element {
   return (
     <div
       ref={setRoot}
+      data-slot="swipe-actions"
       data-ouro="swipe-actions"
       data-open={open ?? undefined}
       className={cn(rootClass, className)}
@@ -566,7 +569,7 @@ export function SwipeActions(props: SwipeActionsProps): JSX.Element {
       onClickCapture={onClickCapture}
       onFocus={(event) => void (focusedIn.current = event.target)}
     >
-      <div ref={trackRef} data-ouro-swipe-actions-track="" className={trackClass}>
+      <div ref={trackRef} data-slot="swipe-actions-track" data-ouro-swipe-actions-track="" className={trackClass}>
         <Strip side="leading" actions={leading} open={open === "leading"} stripRef={leadingRef} onAction={tapped} />
         {all.length > 0 ? (
           // A long press on the row opens the actions at the finger: the way in for a touch that cannot swipe.
@@ -575,7 +578,7 @@ export function SwipeActions(props: SwipeActionsProps): JSX.Element {
           content
         )}
         {all.length > 0 && (
-          <div data-ouro-swipe-actions-menu="" className={menuClass}>
+          <div data-slot="swipe-actions-menu" data-ouro-swipe-actions-menu="" className={menuClass}>
             <Menu
               trigger={
                 <Button variant="plain" tone="secondary" size="sm" aria-label={actionsLabel.replaceAll("{label}", label)} data-ouro-control="swipe-actions" data-ouro-part="menu">

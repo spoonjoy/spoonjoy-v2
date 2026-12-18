@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, HTMLAttributes, JSX, Ref, RefCallback } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
-import { correctAnimationClock, joinWave } from "~/components/ouro/skeleton/skeleton-styles";
+import { correctAnimationClock, joinWave, scheduleAnimationCorrection } from "~/components/ouro/skeleton/skeleton-styles";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 
@@ -72,7 +72,7 @@ export interface SkeletonCircleShape {
   /** The outline of what is loading: `rect` (a block), `text` (lines), `circle` (an avatar), `row` (a list row) or `card`. */
   shape: "circle";
   /**
-   * Avatar's size, so it is the avatar's exact box. A layout class (`size-12`) sizes it instead.
+   * Avatar's size, so it is the avatar's exact box. A layout class (`size-*`) sizes it instead.
    * @default "md"
    */
   size?: SkeletonAvatarSize | (string & { 'Use Avatar\'s sizes: "xs", "sm", "md", "lg", "xl", "2xl" or "3xl"': never }) | undefined;
@@ -208,11 +208,9 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
       if (breathing === 0) emptiedAt = performance.now();
     };
   }, [shimmer]);
-  // The delay above is a clock read at commit time, written into a custom property before the first frame draws.
-  // A CSS animation's own clock (its startTime) is pegged only once that frame actually draws, which, past a hold
-  // of the main thread between the two, can land much later than the read the delay came from — so the animation
-  // starts that much out of step with the rest of the wave. Once a frame finally draws, read the join fresh and
-  // set each animation's own clock to it directly, so the join no longer depends on when that frame lands.
+  // A CSS animation normally pegs its startTime when it first draws. A hold after commit can leave that
+  // clock behind the shared wave. Correct its anchor before a visible breath; while the wave is still,
+  // doing this after paint avoids forcing styles and layout in the first frame.
   useLayoutEffect(() => {
     // Stryker disable next-line ConditionalExpression,LogicalOperator: whichever side is true, this placeholder
     // has no CSS animation at all yet (still, or not yet past its first frame), so the loop below finds none and
@@ -221,12 +219,10 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
     const start = startRef.current;
     const staleDelayMs = Number.parseFloat(claim.delay);
     let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      // Stryker disable next-line ConditionalExpression: cancelAnimationFrame below always runs before a
-      // cancelled frame could fire, so this callback never actually observes cancelled true.
-      /* istanbul ignore next @preserve -- cancelAnimationFrame below always runs before a cancelled frame could
-         fire, so this callback never actually observes cancelled true; the guard only protects a browser race
-         no test can force. */
+    const correct = () => {
+      // Stryker disable next-line ConditionalExpression: cleanup cancels every scheduled callback before it runs.
+      /* istanbul ignore next @preserve -- cleanup cancels every scheduled callback before it runs; the guard
+         only protects a browser race no test can force. */
       if (cancelled) return;
       for (const node of nodesRef.current.values()) {
         // jsdom, where apps often run their component tests, has no getAnimations: there is no wave to correct.
@@ -237,11 +233,8 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
              which carry no animation but the breathe one this component applies itself, so the non-matching
              branch never runs. */
           if (!(animation instanceof CSSAnimation) || animation.animationName !== breatheAnimationName) continue;
-          // A freshly created animation can still be pending here (its play has not yet committed): a
-          // currentTime write made while pending can be silently discarded once that pending play resolves,
-          // undoing the correction. Waiting for ready makes this write the last one and so the one that
-          // sticks; joinWave reruns here, at ready's later moment, rather than reusing the frame's own read,
-          // because the delay this correction is chasing keeps moving while the wait lasts.
+          correctAnimationClock(animation, performance.now(), start, staleDelayMs);
+          // A dormant timeline can leave the play pending. Retry with a fresh clock once it becomes ready.
           void animation.ready
             .then(() => {
               // Stryker disable next-line ConditionalExpression: a test can unmount before this resolves,
@@ -258,11 +251,12 @@ function useBreathes(shimmer: boolean): { breathes: boolean; style: CSSPropertie
             .catch(() => undefined);
         }
       }
-    });
+    };
+    const cancelDiscovery = scheduleAnimationCorrection(start, correct);
     return () => {
       // Stryker disable next-line BooleanLiteral: only read by the cancelled check above, itself disabled as unreachable.
       cancelled = true;
-      cancelAnimationFrame(frame);
+      cancelDiscovery();
     };
   }, [shimmer, claim.delay]);
   return {
@@ -320,7 +314,7 @@ function atLeastOne(value: number | undefined): number {
 }
 
 function Bar({ className, shimmer }: { className: string | undefined; shimmer: boolean }): JSX.Element {
-  return <span className={cn(fill, !shimmer && still, bar, className)} />;
+  return <span data-slot="skeleton-bar" className={cn(fill, !shimmer && still, bar, className)} />;
 }
 
 /**
@@ -397,14 +391,14 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
 
   if (shape === "rect" || shape === "circle") {
     const shapeClass = shape === "circle" ? cn(shapes.circle, avatarSizes[(size ?? "md") as SkeletonAvatarSize]) : shapes.rect;
-    return <span {...rest} {...common} ref={mergedRef} style={waveStyle ? { ...rest.style, ...waveStyle } : rest.style} className={cn(fill, !shimmer && still, shapeClass, className)} />;
+    return <span data-slot="skeleton" {...rest} {...common} ref={mergedRef} style={waveStyle ? { ...rest.style, ...waveStyle } : rest.style} className={cn(fill, !shimmer && still, shapeClass, className)} />;
   }
   if (shape === "text") {
     const lines = atLeastOne(linesProp);
     return (
-      <span {...rest} {...common} ref={mergedRef} style={waveStyle ? { ...rest.style, ...waveStyle } : rest.style} className={cn("block w-full", size && textSizes[size as keyof typeof textSizes], className)}>
+      <span data-slot="skeleton" {...rest} {...common} ref={mergedRef} style={waveStyle ? { ...rest.style, ...waveStyle } : rest.style} className={cn("block w-full", size && textSizes[size as keyof typeof textSizes], className)}>
         {Array.from({ length: lines }, (_, index) => (
-          <span key={index} className={line}>
+          <span key={index} data-slot="skeleton-line" className={line}>
             <Bar shimmer={shimmer} className={lines > 1 && index === lines - 1 ? "w-2/3" : "w-full"} />
           </span>
         ))}
@@ -421,13 +415,13 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
         const detail = detailWidths[index % detailWidths.length];
         if (shape === "row") {
           return (
-            <span key={index} {...own} {...common} style={waveStyle ? { ...own.style, ...waveStyle } : own.style} className={cn("grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4", rowSizes[frame], className)}>
+            <span key={index} data-slot="skeleton" {...own} {...common} style={waveStyle ? { ...own.style, ...waveStyle } : own.style} className={cn("grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4", rowSizes[frame], className)}>
               <Bar shimmer={shimmer} className="mt-0.75 size-ouro-10 self-start rounded-ouro-md" />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className={cn(line, "text-base")}>
+              <span data-slot="skeleton-row-body" className="flex min-w-0 flex-col gap-0.5">
+                <span data-slot="skeleton-line" className={cn(line, "text-base")}>
                   <Bar shimmer={shimmer} className={title} />
                 </span>
-                <span className={cn(line, "text-sm")}>
+                <span data-slot="skeleton-line" className={cn(line, "text-sm")}>
                   <Bar shimmer={shimmer} className={detail} />
                 </span>
               </span>
@@ -438,24 +432,25 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
         return (
           <span
             key={index}
+            data-slot="skeleton"
             {...own}
             {...common}
             style={waveStyle ? { ...own.style, ...waveStyle } : own.style}
             className={cn("flex min-w-0 flex-col overflow-hidden rounded-ouro-xl border border-border bg-card", card.root, className)}
           >
-            <span className={cn("flex min-w-0 flex-col gap-1", card.pad)}>
-              <span className={cn(line, card.title)}>
+            <span data-slot="skeleton-card-header" className={cn("flex min-w-0 flex-col gap-1", card.pad)}>
+              <span data-slot="skeleton-line" className={cn(line, card.title)}>
                 <Bar shimmer={shimmer} className={title} />
               </span>
-              <span className={cn(line, "text-sm")}>
+              <span data-slot="skeleton-line" className={cn(line, "text-sm")}>
                 <Bar shimmer={shimmer} className={detail} />
               </span>
             </span>
-            <span className={cn("block min-w-0 text-sm", card.pad)}>
-              <span className={line}>
+            <span data-slot="skeleton-card-body" className={cn("block min-w-0 text-sm", card.pad)}>
+              <span data-slot="skeleton-line" className={line}>
                 <Bar shimmer={shimmer} className="w-full" />
               </span>
-              <span className={line}>
+              <span data-slot="skeleton-line" className={line}>
                 <Bar shimmer={shimmer} className="w-2/3" />
               </span>
             </span>

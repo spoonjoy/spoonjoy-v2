@@ -38,7 +38,11 @@ export interface TabsItem {
   value: string;
   /** The tab's text. Keep it short: one or two words. */
   label: ReactNode;
-  /** What the panel shows while this tab is selected. */
+  /**
+   * What the panel shows while this tab is selected. With nothing to show (`null`, `undefined`, `false` or `""`) the tab
+   * gets no panel, so Tab doesn't stop on an empty one.
+   * @claim "the tab gets no panel" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > draws no panel for an item with no content, so Tab never stops on an empty panel and no tab controls a missing one)
+   */
   content: ReactNode;
   /** Shows the tab but keeps it from being selected. */
   disabled?: boolean | undefined;
@@ -140,6 +144,9 @@ export interface TabsProps {
 }
 
 /** The first value that appears twice, or undefined. Development only. */
+// An item with nothing to show gets no panel: an empty panel would only be one more tab stop, holding nothing.
+const hasPanel = (item: { content?: ReactNode }): boolean => item.content != null && item.content !== false && item.content !== "";
+
 function duplicateValue(items: readonly { value: string }[]): string | undefined {
   const seen = new Set<string>();
   for (const item of items) {
@@ -311,7 +318,11 @@ export function Tabs(props: TabsProps): JSX.Element {
                     className={cn(tabClass, tabLinkClass)}
                   >
                     <span data-slot="tabs-face" className={tabFaceClass}>{item.label}</span>
-                    {here && <span aria-hidden="true" data-slot="tabs-indicator" data-ouro-tabs-indicator="" data-orientation={shown} className={linkIndicatorClass} />}
+                    {here && (
+                      <span aria-hidden="true" data-slot="tabs-indicator-clip" className="pointer-events-none absolute inset-0 overflow-hidden rounded-ouro-md">
+                        <span aria-hidden="true" data-slot="tabs-indicator" data-ouro-tabs-indicator="" data-orientation={shown} className={linkIndicatorClass} />
+                      </span>
+                    )}
                   </RouterLink>
                 </li>
               );
@@ -340,18 +351,21 @@ export function Tabs(props: TabsProps): JSX.Element {
             disabled={item.disabled}
             {...("disabledReason" in item ? { disabledReason: item.disabledReason } : {})}
             id={`${id}tab${index}`}
-            aria-controls={item.value === selected ? `${id}panel${index}` : undefined}
+            aria-controls={item.value === selected && hasPanel(item) ? `${id}panel${index}` : undefined}
           >
             {item.label}
           </TabsTab>
         ))}
         <TabsIndicator />
       </TabsList>
-      {items.map((item, index) => (
-        <TabsPanel key={item.value} value={item.value} id={`${id}panel${index}`} aria-labelledby={`${id}tab${index}`}>
-          {item.content}
-        </TabsPanel>
-      ))}
+      {items.map(
+        (item, index) =>
+          hasPanel(item) && (
+            <TabsPanel key={item.value} value={item.value} id={`${id}panel${index}`} aria-labelledby={`${id}tab${index}`}>
+              {item.content}
+            </TabsPanel>
+          ),
+      )}
     </TabsRootUnchecked>
   );
 }

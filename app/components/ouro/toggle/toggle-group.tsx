@@ -1,6 +1,6 @@
 "use client";
 
-import { Toggle as BaseToggle } from "@base-ui/react/toggle";
+import { NativeToggle } from "~/lib/ouro/native-button";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
@@ -8,6 +8,7 @@ import { devThrow } from "~/lib/ouro/dev";
 import { useDisabledReason } from "~/lib/ouro/disabled-reason";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { TouchTarget } from "~/lib/ouro/touch-target";
+import { scrollThumbsRef } from "~/lib/ouro/scroll-thumb";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Tooltip } from "~/components/ouro/tooltip/tooltip";
 import {
@@ -72,7 +73,7 @@ function GroupItem(props: {
   const dataAttributes = useMemo(() => Object.fromEntries(Object.entries(item).filter(([name]) => name.startsWith("data-"))), [item]);
   const iconOnly = Boolean(iconOnlyItem && Icon);
   const toggle = (
-    <BaseToggle
+    <NativeToggle
       {...dataAttributes}
       pressed={pressed}
       onPressedChange={(next) => {
@@ -94,9 +95,9 @@ function GroupItem(props: {
     >
       <TouchTarget />
       {Icon && <Icon aria-hidden="true" className={cn(iconClass, "relative", !iconOnlyItem && "-ms-0.5")} />}
-      {!iconOnly && <span className={cn("relative", iconOnlyItem && "sr-only")}>{label}</span>}
+      {!iconOnly && <span data-slot="toggle-group-item-label" className={cn("relative", iconOnlyItem && "sr-only")}>{label}</span>}
       {reason.note}
-    </BaseToggle>
+    </NativeToggle>
   );
   return reason.wrapped ? <Tooltip content={reason.reason}>{toggle}</Tooltip> : toggle;
 }
@@ -412,9 +413,9 @@ export function ToggleGroup(props: ToggleGroupProps): JSX.Element {
   ));
 
   return (
-    <div data-ouro="toggle-group" className={cn("box-border grid min-w-0 content-start justify-items-start gap-2", className)}>
+    <div data-slot="toggle-group" data-ouro="toggle-group" className={cn("box-border grid min-w-0 content-start justify-items-start gap-2", className)}>
       {/* aria-hidden drops hideLabel's sr-only text from reading order; aria-labelledby still reads a hidden element, so the group keeps its name. */}
-      <span id={labelId} aria-hidden={hideLabel || undefined} className={cn("m-0 text-sm leading-5 font-medium text-foreground select-none", hideLabel && "sr-only")}>
+      <span id={labelId} data-slot="toggle-group-label" aria-hidden={hideLabel || undefined} className={cn("m-0 text-sm leading-5 font-medium text-foreground select-none", hideLabel && "sr-only")}>
         {label}
       </span>
       {overflow === "scroll" ? (
@@ -425,6 +426,7 @@ export function ToggleGroup(props: ToggleGroupProps): JSX.Element {
         <div
           ref={ref}
           role="group"
+          data-slot="toggle-group-items"
           aria-labelledby={labelId}
           onKeyDown={move}
           className="m-0 box-border inline-flex max-w-full flex-wrap items-center gap-2"
@@ -439,7 +441,7 @@ export function ToggleGroup(props: ToggleGroupProps): JSX.Element {
 /**
  * {@link ToggleGroupBaseProps.overflow} `"scroll"`: the one-line row itself, isolated from
  * {@link ToggleGroup} so the default `"wrap"` row stays free of its scroll handling. A layout
- * effect keeps the pressed toggle in view, on mount and whenever the value changes.
+ * effect keeps the pressed toggle in view, on mount and whenever the value changes, not when Activity shows the row again with the same value.
  *
  * @internal
  */
@@ -453,15 +455,23 @@ function ScrollRow(props: {
   const { labelId, outerRef, onKeyDown, pressedKey, children } = props;
   const pressedRef = useRef<HTMLDivElement>(null);
   const rowRef = useMergedRef(outerRef, pressedRef);
+  const scrollerRef = useMergedRef(rowRef, scrollThumbsRef);
+  const scrolledTo = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     // Stryker disable next-line OptionalChaining: the ref is attached by the time this effect runs
     const pressedButton = pressedRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    const first = scrolledTo.current === undefined;
+    // Effects run again when Activity shows the row; a value already scrolled to would force a layout of the whole page for nothing.
+    if (scrolledTo.current === pressedKey) return;
+    scrolledTo.current = pressedKey;
+    // The first toggle is already in view at scrollLeft 0; scrolling it would force a layout of the whole page mid-commit.
+    if (first && !pressedButton?.previousElementSibling) return;
     pressedButton?.scrollIntoView({ inline: "nearest", block: "nearest" });
     // Stryker disable next-line ArrayDeclaration: the ref is stable; only a value change need run this again
   }, [pressedKey]);
   return (
     <div
-      ref={rowRef}
+      ref={scrollerRef}
       data-slot="toggle-group-scroller"
       role="group"
       aria-labelledby={labelId}

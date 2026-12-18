@@ -180,6 +180,15 @@ export const WithFooter: Story = {
   },
 };
 
+export const WithHeaderActions: Story = {
+  parameters: { screenshot: { name: "dialog-header-actions", open: true } },
+  args: {
+    description: "Changes are saved to every cookbook with this recipe.",
+    actions: <Button variant="plain" tone="secondary">Share</Button>,
+    footer: <Button>Save</Button>,
+  },
+};
+
 /** By default the dialog fits its content: a short question keeps md's 32rem, so it never looks cramped. */
 export const ShortQuestion: Story = {
   args: {

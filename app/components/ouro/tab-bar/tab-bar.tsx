@@ -218,7 +218,7 @@ function ownedPaths(items: readonly TabBarItem[]): Array<{ path: string; index: 
  *   ]}
  *   accessory={{ label: "Search", href: "/search", icon: <Search /> }}
  * />
- * @claim "Each tab is 64px tall, well" registry/ouro/components/ouro/tab-bar/tab-bar.touch.test.tsx verify:testExists(registry/ouro/components/ouro/tab-bar/tab-bar.touch.test.tsx::fits five tabs and an accessory on a phone, each well over 44px, and a tap reaches the tab under the finger)
+ * @claim "Each tab is 64px tall, well" registry/ouro/components/ouro/tab-bar/tab-bar.touch.test.tsx verify:testExists(registry/ouro/components/ouro/tab-bar/tab-bar.touch.test.tsx::fits five tabs and an accessory on a %ipx phone, each at least 44px, and a tap reaches the tab under the finger)
  * @claim "The bar of tabs at the" registry/ouro/components/ouro/tab-bar/tab-bar.test.tsx verify:testExists(registry/ouro/components/ouro/tab-bar/tab-bar.test.tsx::TabBar > sits fixed at the bottom of a phone screen, with equal 64px tabs, and keeps its room in the page)
  * @claim "The bar is navigation only and" registry/ouro/components/ouro/tab-bar/tab-bar.test.tsx verify:fileLine(registry/ouro/components/ouro/tab-bar/tab-bar.test.tsx, /hides\sfrom\s%s\s\(%ipx\),\sand\swith\snever\sstays/)
  * @claim "It hides from `hideFrom` (640px by" registry/ouro/components/ouro/tab-bar/tab-bar.test.tsx verify:fileLine(registry/ouro/components/ouro/tab-bar/tab-bar.test.tsx, /hides\sfrom\s%s\s\(%ipx\),\sand\swith\snever\sstays/)
@@ -286,9 +286,10 @@ export function TabBar(props: TabBarProps): JSX.Element {
   const aside = useSyncExternalStore(subscribeKept, keptKeyboardUp, serverFalse);
 
   return (
-    <div data-ouro="tab-bar" className={cn(rootClass, breakpoints[hideFrom], className)}>
+    <div data-slot="tab-bar" data-ouro="tab-bar" className={cn(rootClass, breakpoints[hideFrom], className)}>
       <nav
         ref={ref}
+        data-slot="tab-bar-nav"
         aria-label={label}
         data-ouro-part="bar"
         data-open={aside ? undefined : ""}
@@ -296,14 +297,14 @@ export function TabBar(props: TabBarProps): JSX.Element {
         inert={aside}
         className={barClass}
       >
-        <ul className={listClass}>
+        <ul data-slot="tab-bar-list" className={listClass}>
           {items.map((item, index) => (
-            <li key={index} className="flex min-w-0 flex-1">
+            <li key={index} data-slot="tab-bar-item" className="flex min-w-0 flex-1">
               <RouterLink href={item.href} aria-current={isCurrent(index)} data-ouro-control="tab-bar" data-ouro-part="tab" className={tabClass}>
-                <span aria-hidden="true" className={iconClass}>
+                <span aria-hidden="true" data-slot="tab-bar-icon" className={iconClass}>
                   {item.icon}
                 </span>
-                <span className={labelClass}>{item.label}</span>
+                <span data-slot="tab-bar-label" className={labelClass}>{item.label}</span>
               </RouterLink>
             </li>
           ))}
@@ -316,10 +317,10 @@ export function TabBar(props: TabBarProps): JSX.Element {
             data-ouro-part="accessory"
             className={accessoryClass}
           >
-            <span aria-hidden="true" className={cn(iconClass, "size-ouro-6")}>
+            <span aria-hidden="true" data-slot="tab-bar-accessory-icon" className={cn(iconClass, "size-ouro-6")}>
               {accessory.icon}
             </span>
-            <span className="sr-only">{accessory.label}</span>
+            <span data-slot="tab-bar-accessory-label" className="sr-only">{accessory.label}</span>
           </RouterLink>
         )}
       </nav>

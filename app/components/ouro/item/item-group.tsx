@@ -1,9 +1,30 @@
 "use client";
 
-import { Children, isValidElement, type HTMLAttributes, type JSX, type ReactNode, type Ref, useId } from "react";
+import { Children, isValidElement, type CSSProperties, type HTMLAttributes, type JSX, type ReactNode, type Ref, useId } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
-import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
+import { useDevWarnings, type DevWarning } from "~/lib/ouro/use-dev-messages";
+
+/** How many items sit side by side in an {@link ItemGroup} row. */
+export type ItemGroupColumnCount = 1 | 2 | 3;
+
+/** Column counts for {@link ItemGroup} by viewport breakpoint: `base`, `sm`, `md` and `lg`. */
+export interface ItemGroupResponsiveColumns {
+  /** Column count below `sm`. @default 1 */
+  base?: ItemGroupColumnCount | (number & { "Use 1, 2 or 3": never }) | undefined;
+  /** Column count from `sm` up. */
+  sm?: ItemGroupColumnCount | (number & { "Use 1, 2 or 3": never }) | undefined;
+  /** Column count from `md` up. */
+  md?: ItemGroupColumnCount | (number & { "Use 1, 2 or 3": never }) | undefined;
+  /** Column count from `lg` up. */
+  lg?: ItemGroupColumnCount | (number & { "Use 1, 2 or 3": never }) | undefined;
+}
+
+/** A fixed column count or a responsive breakpoint map for {@link ItemGroup}. */
+export type ItemGroupColumns =
+  | ItemGroupColumnCount
+  | ItemGroupResponsiveColumns
+  | (number & { "Use 1, 2, 3 or { sm: 2, lg: 3 }": never });
 
 /** The props ItemGroup adds to the div attributes it passes through. */
 export interface ItemGroupOwnProps {
@@ -31,6 +52,19 @@ export interface ItemGroupOwnProps {
    * @default "divided"
    */
   variant?: "divided" | "outline" | "plain" | (string & { 'Use "divided", "outline" or "plain"': never }) | undefined;
+  /**
+   * How many items sit side by side: `1`, `2` or `3`, or a responsive map by viewport
+   * breakpoint (`{ sm: 2, lg: 3 }`). Defaults to a single column; multi-column layouts
+   * switch to a CSS grid with row hairlines and no dangling borders on short last rows.
+   * @default 1
+   * @claim "Defaults to a single column" registry/ouro/components/ouro/item/item-group.test.tsx verify:testExists(registry/ouro/components/ouro/item/item-group.test.tsx::ItemGroup > arranges rows in two or three columns with row hairlines and no dangling border on a short last row)
+   * @claim "Defaults to a single column" registry/ouro/components/ouro/item/item-group.test.tsx verify:testExists(registry/ouro/components/ouro/item/item-group.test.tsx::ItemGroup > changes column count and row hairlines across responsive breakpoints)
+   */
+  columns?:
+    | ItemGroupColumnCount
+    | ItemGroupResponsiveColumns
+    | (number & { "Use 1, 2, 3 or { sm: 2, lg: 3 }": never })
+    | undefined;
   /** Renders an ordered list (`<ol>`), for rows whose order means something, such as steps. */
   ordered?: boolean | undefined;
   /** Layout only: margins, width, grid placement (`mt-4`). Appearance classes warn in development; use `variant`. */
@@ -50,22 +84,82 @@ export type ItemGroupProps = Omit<HTMLAttributes<HTMLDivElement>, keyof ItemGrou
 
 // The group sets its Items' frame: no outline of their own, and padding in an outlined group.
 // A row a person chooses keeps its padding and corners in a divided or plain group, so its selected colour has room.
+// Mirrors Item's own test for a row a person chooses from, on the row's props.
+function chooses(row: ReactNode) {
+  if (!isValidElement<{ href?: unknown; onSelect?: unknown; selected?: unknown }>(row)) return false;
+  const { href, onSelect, selected } = row.props;
+  return href === undefined ? onSelect !== undefined : selected !== undefined;
+}
+
 const choosable = "[&_[data-ouro=item][data-choosable]]:rounded-ouro-lg [&_[data-ouro=item][data-choosable]]:px-3";
+const plain =
+  "[&_[data-ouro=item]]:rounded-none [&_[data-ouro=item]]:border-0 [&_[data-ouro=item]]:px-0 [&_[data-ouro=item]:where([data-linked])]:px-2 " + choosable;
 // The outlined group doesn't clip what is in it: clipping a whole live list to a squircle repaints all of it on each change (#2349).
 // Its first and last rows round their own outer corners to its radius less its border, and clip only their own highlight.
 const outlineEnds =
   "[&>li:first-child]:overflow-clip [&>li:first-child]:rounded-t-[calc(var(--radius-ouro-xl)-1px)] " +
   "[&>li:last-child]:overflow-clip [&>li:last-child]:rounded-b-[calc(var(--radius-ouro-xl)-1px)]";
+const outlineSurfaceClass =
+  "rounded-ouro-xl border border-border bg-card [--ouro-scroller-surface:var(--card)] [--ouro-message-list-bubble-default:var(--muted)] text-card-foreground ";
 const variants = {
-  divided:
-    "[&>li:not(:last-child)]:border-b [&>li]:border-border [&_[data-ouro=item]]:rounded-none [&_[data-ouro=item]]:border-0 [&_[data-ouro=item]]:px-0 " +
-    choosable,
+  divided: "[&>li:not(:last-child)]:border-b [&>li]:border-border " + plain,
   outline:
-    "rounded-ouro-xl border border-border bg-card [--ouro-scroller-surface:var(--card)] text-card-foreground [&>li:not(:last-child)]:border-b [&>li]:border-border " +
+    outlineSurfaceClass +
+    "[&>li:not(:last-child)]:border-b [&>li]:border-border " +
     outlineEnds +
     " [&_[data-ouro=item]]:rounded-none [&_[data-ouro=item]]:border-0 [&_[data-ouro=item]]:px-4",
-  plain: `[&_[data-ouro=item]]:rounded-none [&_[data-ouro=item]]:border-0 [&_[data-ouro=item]]:px-0 ${choosable}`,
+  plain,
 } as const;
+
+const columnBreakpoints = ["base", "sm", "md", "lg"] as const;
+type ColumnBreakpoint = (typeof columnBreakpoints)[number];
+
+function isColumnCount(value: unknown): value is ItemGroupColumnCount {
+  return value === 1 || value === 2 || value === 3;
+}
+
+function resolveColumns(columnsProp: ItemGroupColumns | undefined): Partial<Record<ColumnBreakpoint, ItemGroupColumnCount>> | null {
+  if (typeof columnsProp === "number") {
+    return isColumnCount(columnsProp) && columnsProp > 1 ? { base: columnsProp } : null;
+  }
+  if (typeof columnsProp === "object" && columnsProp !== null) {
+    const counts: Partial<Record<ColumnBreakpoint, ItemGroupColumnCount>> = {};
+    let multi = false;
+    for (const bp of columnBreakpoints) {
+      const value = columnsProp[bp];
+      if (isColumnCount(value)) {
+        counts[bp] = value;
+        if (value > 1) multi = true;
+      }
+    }
+    if (!multi) return null;
+    counts.base ??= 1;
+    return counts;
+  }
+  return null;
+}
+
+function columnWarnings(columnsProp: ItemGroupColumns | undefined): DevWarning[] {
+  if (columnsProp === undefined) return [];
+  if (typeof columnsProp === "number") {
+    return isColumnCount(columnsProp)
+      ? []
+      : [[`columns={${String(columnsProp)}} is not a column count; use 1, 2, 3 or { sm: 2, lg: 3 }`, "<ItemGroup columns={{ sm: 2, lg: 3 }}>"]];
+  }
+  if (typeof columnsProp === "object" && columnsProp !== null) {
+    return Object.entries(columnsProp).flatMap(([key, value]): DevWarning[] => {
+      if (value === undefined) return [];
+      if (!(columnBreakpoints as readonly string[]).includes(key)) {
+        return [[`columns.${key} is not a breakpoint; use base, sm, md or lg`, "<ItemGroup columns={{ sm: 2, lg: 3 }}>"]];
+      }
+      if (!isColumnCount(value)) {
+        return [[`columns.${key}={${String(value)}} is not a column count; use 1, 2 or 3`, "<ItemGroup columns={{ sm: 2, lg: 3 }}>"]];
+      }
+      return [];
+    });
+  }
+  return [[`columns={${String(columnsProp)}} is not a column count; use 1, 2, 3 or { sm: 2, lg: 3 }`, "<ItemGroup columns={{ sm: 2, lg: 3 }}>"]];
+}
 
 /**
  * A list of `Item` rows, with an optional label that names it, lines between the rows, and
@@ -87,10 +181,13 @@ const variants = {
  * @claim "It wraps each Item in an" registry/ouro/components/ouro/item/item-group.test.tsx verify:testExists(registry/ouro/components/ouro/item/item-group.test.tsx::ItemGroup > is a list labelled by its label, with each Item a list item)
  */
 export function ItemGroup(props: ItemGroupProps): JSX.Element {
-  const { label, children, empty, variant: variantProp = "divided", ordered, className, title, items, divided, ...rest } = props;
+  const { label, children, empty, variant: variantProp = "divided", columns: columnsProp, ordered, className, title, items, divided, ...rest } = props;
   const labelId = useId();
   const variant = Object.hasOwn(variants, variantProp) ? (variantProp as keyof typeof variants) : "divided";
+  const counts = resolveColumns(columnsProp);
+  const gridHairlines = counts !== null && variant !== "plain";
   const rows = Children.toArray(children);
+  const hasChoosable = rows.some(chooses);
   useAppearanceClassNameCheck(
     "ItemGroup",
     className,
@@ -110,6 +207,7 @@ export function ItemGroup(props: ItemGroupProps): JSX.Element {
             `variant="${String(variantProp)}" is not a variant; use "divided", "outline", "plain"`,
             '<ItemGroup variant="divided">',
           ],
+          ...columnWarnings(columnsProp),
           title !== undefined && ["title is not a prop", `<ItemGroup label="${String(title)}">`],
           items !== undefined && [
             "items is not a prop; ItemGroup takes Items as children",
@@ -129,7 +227,7 @@ export function ItemGroup(props: ItemGroupProps): JSX.Element {
     <div {...wrapper} data-ouro="item-group" className={cn("group/item-group flex min-w-0 flex-col gap-2", className)}>
       {label && (
         // Lined up with the rows' text when they keep padding to show a selected row.
-        <div id={labelId} className={cn("text-sm font-medium text-muted-foreground", variant !== "outline" && "group-has-[[data-choosable]]/item-group:px-3")}>
+        <div id={labelId} className={cn("text-sm font-medium text-muted-foreground", variant !== "outline" && hasChoosable && "px-3")}>
           {label}
         </div>
       )}
@@ -137,10 +235,36 @@ export function ItemGroup(props: ItemGroupProps): JSX.Element {
         <List
           aria-label={ariaLabel}
           aria-labelledby={label ? labelId : ariaLabelledBy}
-          className={cn("m-0 flex list-none flex-col p-0", variants[variant])}
+          style={
+            counts
+              ? ({
+                  gridTemplateColumns: "repeat(var(--ouro-ig-c,var(--ouro-ig-b)),minmax(0,1fr))",
+                  "--ouro-ig-b": counts.base,
+                  "--ouro-ig-s": counts.sm,
+                  "--ouro-ig-m": counts.md,
+                  "--ouro-ig-l": counts.lg,
+                } as CSSProperties)
+              : undefined
+          }
+          className={cn(
+            "m-0 list-none p-0",
+            counts
+              ? [
+                  "grid gap-x-6",
+                  counts.sm && "sm:[--ouro-ig-c:var(--ouro-ig-s)]",
+                  counts.md && "md:[--ouro-ig-c:var(--ouro-ig-m)]",
+                  counts.lg && "lg:[--ouro-ig-c:var(--ouro-ig-l)]",
+                  variant === "outline" ? `${outlineSurfaceClass}px-4 py-1 ${plain}` : plain,
+                ]
+              : ["flex flex-col", variants[variant]],
+          )}
         >
           {rows.map((row, index) => (
-            <li key={isValidElement(row) ? row.key : index} className="m-0 min-w-0 p-0">
+            <li
+              key={isValidElement(row) ? row.key : index}
+              className={gridHairlines ? "m-0 min-w-0 border-t border-border p-0" : "m-0 min-w-0 p-0"}
+              style={gridHairlines ? { borderTopWidth: `clamp(0px,calc((${index + 1} - var(--ouro-ig-c,var(--ouro-ig-b))) * 1px),1px)` } : undefined}
+            >
               {row}
             </li>
           ))}

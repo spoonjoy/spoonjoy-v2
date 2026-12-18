@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Avatar } from "~/components/ouro/avatar/avatar";
-import { markPicturesReady } from "~/lib/ouro/avatar-pictures";
+import { isPictureKnown, markPicturesReady, trimReadyPictures } from "~/lib/ouro/avatar-pictures";
 
 // A 2x2 PNG that always loads, and one that never does.
 const photo =
@@ -106,5 +106,68 @@ describe("Avatar with pictures the app marked ready", () => {
     expect(avatar.querySelector("img")).toBeNull();
     expect(drawn(avatar)).toBe("AL");
     await expect.poll(() => avatar.getAttribute("data-image")).toBe("error");
+  });
+});
+
+describe("Avatar whose ready picture later fails", () => {
+  it("falls back to the initials and forgets the picture when its image errors", async () => {
+    const src = await freshPicture();
+    markPicturesReady([await settled(src)]);
+    const avatar = firstPaint(src);
+    const img = avatar.querySelector("img")!;
+    expect(avatar.getAttribute("data-image")).toBe("loaded");
+    flushSync(() => img.dispatchEvent(new Event("error")));
+    expect(avatar.getAttribute("data-image")).toBe("error");
+    expect(avatar.querySelector("img")).toBeNull();
+    expect(drawn(avatar)).toBe("AL");
+    expect(isPictureKnown(src)).toBe(false);
+  });
+});
+
+describe("Avatar that held its picture", () => {
+  it("keeps drawing a picture the cache dropped, and tries a new picture after one failed", async () => {
+    const src = await freshPicture();
+    markPicturesReady([await settled(src)]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    hosts.push(host);
+    const root = createRoot(host);
+    roots.push(root);
+    flushSync(() => root.render(<Avatar name="Ana Lind" src={src} />));
+    const avatar = host.querySelector<HTMLElement>('[data-ouro="avatar"]')!;
+    expect(avatar.getAttribute("data-image")).toBe("loaded");
+    trimReadyPictures(new Set());
+    incompleteImages();
+    flushSync(() => root.render(<Avatar name="Ana Lind" src={src} />));
+    expect(avatar.getAttribute("data-image")).toBe("loaded");
+    expect(avatar.querySelector("img")).not.toBeNull();
+    vi.unstubAllGlobals();
+
+    flushSync(() => root.render(<Avatar name="Ana Lind" src={broken} />));
+    await expect.poll(() => avatar.getAttribute("data-image")).toBe("error");
+    const next = await freshPicture();
+    flushSync(() => root.render(<Avatar name="Ana Lind" src={next} />));
+    await expect.poll(() => avatar.getAttribute("data-image")).toBe("loaded");
+  });
+});
+
+describe("Avatar with a picture the browser holds but cannot draw", () => {
+  it("keeps the initials for an image that is complete with no width, on the first frame and after it loads", async () => {
+    const src = await freshPicture();
+    await settled(src);
+    class Empty extends window.Image {
+      override get complete(): boolean {
+        return true;
+      }
+      override get naturalWidth(): number {
+        return 0;
+      }
+    }
+    vi.stubGlobal("Image", Empty);
+    const avatar = firstPaint(src);
+    expect(avatar.querySelector("img")).toBeNull();
+    expect(drawn(avatar)).toBe("AL");
+    await expect.poll(() => avatar.getAttribute("data-image")).toBe("error");
+    expect(drawn(avatar)).toBe("AL");
   });
 });

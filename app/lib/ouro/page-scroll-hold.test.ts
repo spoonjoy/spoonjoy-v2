@@ -1,6 +1,7 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { holdPageAtPress, holdPageScroll } from "~/lib/ouro/page-scroll-hold";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as PageScrollHoldImpl from "~/lib/ouro/page-scroll-hold-impl";
+import { holdPageAtPress, holdPageScroll, preloadPageScrollHold } from "~/lib/ouro/page-scroll-hold";
 
 // A tall page scrolled to (40, 2000), and a portal like a Base UI overlay's, its popup open.
 // Performance's clock is held, so how long the person's scroll lasts is set by the test.
@@ -27,6 +28,9 @@ async function scrollTo(left: number, top: number) {
   return at();
 }
 
+// The wrapper loads the implementation these tests exercise.
+beforeAll((): Promise<typeof PageScrollHoldImpl> => preloadPageScrollHold());
+
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["performance"] });
   page = document.body.appendChild(document.createElement("div"));
@@ -48,6 +52,22 @@ afterEach(async () => {
 });
 
 describe("holdPageScroll", () => {
+  it("hears a wheel or a touch on the page with nothing held, and does nothing with it", () => {
+    const errors: unknown[] = [];
+    const caught = (event: ErrorEvent) => {
+      errors.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", caught);
+    try {
+      document.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
+      document.dispatchEvent(new Event("touchmove", { bubbles: true }));
+    } finally {
+      window.removeEventListener("error", caught);
+    }
+    expect(errors).toEqual([]);
+  });
+
   it("undoes a page scroll while a popup is open, before the next frame paints it", async () => {
     portal();
     expect(await scrollTo(0, 4200)).toEqual([40, 2000]);
@@ -175,15 +195,15 @@ describe("holdPageScroll", () => {
     const removeFromWindow = vi.spyOn(window, "removeEventListener");
     const first = portal();
     const second = portal();
-    // One set of listeners, however many popups hold the page.
-    expect(add).toHaveBeenCalledTimes(5);
+    // One set of listeners, however many popups hold the page; the wheel's and the touch's are on the page from load.
+    expect(add).toHaveBeenCalledTimes(3);
+    expect(add.mock.calls.map(([type]) => type)).not.toContain("wheel");
+    expect(add.mock.calls.map(([type]) => type)).not.toContain("touchmove");
     second.release();
     expect(remove).not.toHaveBeenCalled();
     expect(removeFromWindow).not.toHaveBeenCalled();
     first.release();
     expect(remove.mock.calls.map(([type, , options]) => [type, options])).toEqual([
-      ["wheel", { capture: true, passive: true }],
-      ["touchmove", { capture: true, passive: true }],
       ["pointerdown", { capture: true, passive: true }],
       ["click", { capture: true, passive: true }],
       ["scroll", undefined],
@@ -296,7 +316,7 @@ describe("holdPageAtPress", () => {
     pointerDown();
     const { popup, release } = portal();
     // One set of listeners for the press and the popup.
-    expect(add).toHaveBeenCalledTimes(5);
+    expect(add).toHaveBeenCalledTimes(3);
     expect(await scrollTo(40, 3000)).toEqual([40, 2000]);
     // The popup alone holds the page now: once it is closing, nothing does, though the press was just now.
     popup.removeAttribute("data-open");
@@ -455,5 +475,67 @@ describe("holdPageAtPress", () => {
     // The next Space nothing handles is theirs.
     page.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: " " }));
     expect(await scrollTo(40, 3000)).toEqual([40, 3000]);
+  });
+});
+
+describe("page scroll hold loading", () => {
+  // A copy of the module that has loaded nothing yet; its code, once loaded, is the one the other tests share.
+  let copies = 0;
+  const fresh = (): Promise<typeof import("~/lib/ouro/page-scroll-hold")> =>
+    import(/* @vite-ignore */ `./page-scroll-hold.ts?copy=${(copies += 1)}`);
+  const scrollBehavior = () => document.documentElement.style.scrollBehavior;
+
+  it("holds a portal opened before its code loaded once it loads, and not one released or removed before", async () => {
+    const hold = await fresh();
+    const open = document.body.appendChild(document.createElement("div"));
+    open.appendChild(document.createElement("div")).setAttribute("data-open", "");
+    const released = document.body.appendChild(document.createElement("div"));
+    released.appendChild(document.createElement("div")).setAttribute("data-open", "");
+    const removed = document.body.appendChild(document.createElement("div"));
+    removed.appendChild(document.createElement("div")).setAttribute("data-open", "");
+    releases.push(hold.holdPageScroll(open));
+    hold.holdPageScroll(released)();
+    hold.holdPageScroll(removed);
+    removed.remove();
+    expect(scrollBehavior()).toBe("");
+    await hold.preloadPageScrollHold();
+    await expect.poll(scrollBehavior).toBe("auto");
+    releases.pop()!();
+    expect(scrollBehavior()).toBe("");
+  });
+
+  it("loads its code after the first paint without a press, then holds a portal at once", async () => {
+    const hold = await fresh();
+    await expect
+      .poll(() => {
+        const element = document.body.appendChild(document.createElement("div"));
+        element.appendChild(document.createElement("div")).setAttribute("data-open", "");
+        releases.push(hold.holdPageScroll(element));
+        return scrollBehavior();
+      })
+      .toBe("auto");
+  });
+
+  it("imports where there is no animation frame, as on a server, and loads at a press", async () => {
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    try {
+      const hold = await fresh();
+      expect(typeof hold.holdPageScroll).toBe("function");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("loads its code at a first press, which holds nothing yet", async () => {
+    const hold = await fresh();
+    const event = { button: 0, isPrimary: true, pointerType: "mouse", currentTarget: document.body, nativeEvent: new PointerEvent("pointerdown") };
+    hold.holdPageAtPress.button.onPointerDown(event as never);
+    expect(scrollBehavior()).toBe("");
+    const second = await fresh();
+    second.holdPageAtPress.button.onKeyDown({ key: "Enter", currentTarget: document.body, nativeEvent: new KeyboardEvent("keydown") } as never);
+    expect(scrollBehavior()).toBe("");
+    await second.preloadPageScrollHold();
+    const module = await hold.preloadPageScrollHold();
+    expect(await hold.preloadPageScrollHold()).toBe(module);
   });
 });

@@ -11,6 +11,11 @@ export { loadFonts };
  * @claim "Loads every font face the page's stylesheets declare" registry/ouro/lib/ouro/testing/fonts.test.ts verify:testExists(registry/ouro/lib/ouro/testing/fonts.test.ts::loadFonts > loads a declared font face, which the browser otherwise loads only once text uses it)
  */
 async function loadFonts(): Promise<void> {
-  await Promise.allSettled([...document.fonts].map((face) => face.load()));
-  await document.fonts.ready;
+  // WebKit can rebuild the face set after a stylesheet changes, so a face listed before the
+  // rebuild is replaced by an unloaded one; load again until every listed face has settled.
+  for (let pass = 0; pass < 5; pass += 1) {
+    await Promise.allSettled([...document.fonts].map((face) => face.load()));
+    await document.fonts.ready;
+    if ([...document.fonts].every((face) => face.status === "loaded" || face.status === "error")) return;
+  }
 }

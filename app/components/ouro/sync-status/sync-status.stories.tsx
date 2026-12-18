@@ -55,7 +55,10 @@ export const InContext: Story = {
         <SyncStatus status={status} onRetry={() => save(online)} />
         <Switch label="Connected" checked={online} onCheckedChange={(next) => {
           setOnline(next);
-          if (!next) setStatus("offline");
+          if (!next) {
+            clearTimeout(timer.current);
+            setStatus("offline");
+          }
         }} />
       </div>
     );

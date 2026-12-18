@@ -1,8 +1,9 @@
 import type {} from "@vitest/browser-playwright";
-import type { CDPSession, Frame, Page } from "playwright";
+import type { BrowserContext, CDPSession, Frame, Page } from "playwright";
 import type { BrowserCommand } from "vitest/node";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { hrtime } from "node:process";
+import { mkdir, writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export interface EmulateMediaOptions {
@@ -22,6 +23,45 @@ const DEFAULT_MEDIA: MediaState = { reducedMotion: "no-preference", colorScheme:
 const emulatedMedia = new WeakMap<object, MediaState>();
 
 const currentMedia = (page: object): MediaState => emulatedMedia.get(page) ?? DEFAULT_MEDIA;
+
+/** The top-level page's real viewport size, in CSS pixels. */
+export interface ViewportSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * A fallback for a headed run whose context has an unfixed viewport (Playwright's
+ * `page.viewportSize()` reads `null` there, since the page adopts the real window). CI runs
+ * headless, where a context has one, so this path is a headed-only edge case.
+ */
+const NO_FIXED_VIEWPORT_FALLBACK: ViewportSize = { width: 1280, height: 720 };
+
+/** The value this kit last set for a page's real viewport; a page not yet resized has its project's configured default. */
+const resizedViewport = new WeakMap<object, ViewportSize>();
+
+/**
+ * The page's own size before this kit resized it: the Playwright context's viewport (the `page`
+ * option of `ouroTestProjects`, or Playwright's default). This reads the page's real size the first
+ * time a file in its worker asks for it, before this kit has resized it, and keeps that reading as
+ * the default for a later file sharing the same page. Vitest's `browser.viewport` is not it: Vitest
+ * always resolves one (414x896 when unset), and it sizes the test frame, not the page.
+ *
+ * @claim "This reads the page's real size the first time a file in its worker asks for it" registry/ouro/lib/ouro/testing/commands.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.test.ts::projectDefaultViewport reads the page's own unconfigured viewport instead of a hardcoded guess)
+ * @claim "Vitest's `browser.viewport` is not it" scripts/reset-viewport-page.test.mjs verify:testExists(scripts/reset-viewport-page.test.mjs::a test that resizes the page is put back to the context's size, not the frame's)
+ */
+const originalViewport = new WeakMap<object, ViewportSize>();
+
+function projectDefaultViewport(ctx: Parameters<BrowserCommand<[]>>[0]): ViewportSize {
+  let original = originalViewport.get(ctx.page);
+  if (!original) {
+    original = ctx.page.viewportSize() ?? NO_FIXED_VIEWPORT_FALLBACK;
+    originalViewport.set(ctx.page, original);
+  }
+  return original;
+}
+
+const currentViewport = (ctx: Parameters<BrowserCommand<[]>>[0]): ViewportSize => resizedViewport.get(ctx.page) ?? projectDefaultViewport(ctx);
 
 export interface DragOptions {
   /** Viewport coordinates of the pointer-down point. */
@@ -79,6 +119,174 @@ export const restoreMedia: BrowserCommand<[MediaState]> = async (ctx, state) => 
 /** Puts the browser's defaults back, for the start of a test file. */
 export const resetMedia: BrowserCommand<[]> = async (ctx) => {
   await restoreMedia(ctx, DEFAULT_MEDIA);
+};
+
+/**
+ * Sets the top-level page's real viewport size (Playwright's `setViewportSize`), independent of
+ * `vitest/browser`'s own `page.viewport()` client channel. A direct set like this (a custom
+ * command, a CDP call, anything that does not go through that channel) leaves no trace for
+ * `vitest/browser`'s own per-file reset to see, so it carries over into the next file in the
+ * same browser session unless this kit's own `resetViewport` puts it back.
+ *
+ * @claim "A direct set like this (a custom command, a CDP call, anything that does not go through that channel) leaves no trace for `vitest/browser`'s own per-file reset to see, so it carries over into the next file in the same browser session unless this kit's own `resetViewport` puts it back." scripts/reset-order.test.mjs verify:testExists(scripts/reset-order.test.mjs::the kit resets the real viewport and media between files sharing a worker, not just between tests)
+ */
+export const setViewport: BrowserCommand<[ViewportSize]> = async (ctx, size) => {
+  await ctx.page.setViewportSize(size);
+  resizedViewport.set(ctx.page, size);
+};
+
+/**
+ * The page's real viewport size, read directly from Playwright. A test or setup reads it before
+ * a change, to put it back with `restoreViewport`.
+ */
+export const viewportState: BrowserCommand<[]> = async (ctx) => ({ ...currentViewport(ctx) });
+
+/** Puts back a viewport size `viewportState` read, only if the page's real size has since changed. */
+export const restoreViewport: BrowserCommand<[ViewportSize]> = async (ctx, size) => {
+  const current = currentViewport(ctx);
+  if (current.width !== size.width || current.height !== size.height) await setViewport(ctx, size);
+};
+
+/** Puts the project's configured viewport size back, for the start of a test file. */
+export const resetViewport: BrowserCommand<[]> = async (ctx) => {
+  await restoreViewport(ctx, projectDefaultViewport(ctx));
+};
+
+/** What `mediaState` and `viewportState` read together, in one round trip. */
+export interface EnvironmentState {
+  media: MediaState;
+  viewport: ViewportSize;
+}
+
+/**
+ * `mediaState` and `viewportState` together, in one round trip, for `beforeEach` to read before a
+ * change this kit's cross-file reset (ourostack/ouro-ui#3300, #3319) added. Put both back with
+ * `restoreEnvironment`.
+ */
+export const snapshotEnvironment: BrowserCommand<[PageWatch?]> = async (ctx, watch) => {
+  await startTrace(ctx);
+  if (watch) watchPage(ctx, watch);
+  return { media: currentMedia(ctx.page), viewport: currentViewport(ctx) };
+};
+
+/** Which test a trace chunk belongs to, and whether to keep it. */
+export interface TraceEnd {
+  id: string;
+  title: string;
+  file: string;
+  keep: boolean;
+}
+
+const traced = new WeakSet<object>();
+
+/** The test a page is running, and its own timeout in milliseconds. A test without a positive timeout is not watched. */
+export interface PageWatch extends Omit<TraceEnd, "keep"> {
+  timeout: number;
+}
+
+/** How long past its timeout a test may keep its page before the page is closed. The timeout counts inside the page, so a frozen page cannot end it. */
+function watchdogMargin(): number {
+  const set = Number(process.env.OURO_PAGE_WATCHDOG_MARGIN_MS);
+  return set > 0 ? set : 15_000;
+}
+
+const watchdogs = new WeakMap<object, NodeJS.Timeout>();
+
+/** Stops the watchdog a test armed, because its page answered. */
+function disarmWatchdog(ctx: Parameters<BrowserCommand<[]>>[0]): void {
+  clearTimeout(watchdogs.get(ctx.context));
+  watchdogs.delete(ctx.context);
+}
+
+/**
+ * Arms a Node-side watchdog for the test that is about to run. Vitest's test timeout runs inside
+ * the page, so a page whose main thread is frozen cannot end it, and the shard waits for its step
+ * limit. When the test's page has not reached its `afterEach` within the timeout plus a margin, the
+ * running script is stopped from Node so the page can hand over the test's trace, the trace is kept,
+ * the page is closed, and the run fails naming the test, instead of waiting for the step limit.
+ */
+function watchPage(ctx: Parameters<BrowserCommand<[]>>[0], watch: PageWatch): void {
+  disarmWatchdog(ctx);
+  if (!(watch.timeout > 0)) return;
+  const waited = watch.timeout + watchdogMargin();
+  // Attached now, while the page answers: a frozen page cannot finish attaching a session.
+  const session = chromiumSession(ctx).catch(() => undefined);
+  const timer = setTimeout(() => {
+    watchdogs.delete(ctx.context);
+    void closeFrozenPage(ctx, watch, waited, session);
+  }, waited);
+  timer.unref();
+  watchdogs.set(ctx.context, timer);
+}
+
+/** Stops the frozen page's script so its trace can be read, keeps the trace, reports the test by name, and closes the page. The steps are bounded, since the page may not answer them. */
+async function closeFrozenPage(ctx: Parameters<BrowserCommand<[]>>[0], watch: PageWatch, waited: number, session: Promise<CDPSession | undefined>): Promise<void> {
+  const bound = <T>(work: Promise<T>) => Promise.race([work.catch(() => undefined), sleep(5_000).then(() => undefined)]);
+  const error = new Error(
+    `The page stopped answering during "${watch.title}" (${watch.file}). Its ${watch.timeout}ms timeout runs inside the page, which did not end the test within ${waited}ms, so the page was closed.`,
+  );
+  await bound(session.then((attached) => attached?.send("Runtime.terminateExecution")));
+  await bound(endTrace(ctx, { ...watch, keep: true }));
+  ctx.project.vitest.state.catchError(error, "Frozen browser page");
+  await bound(ctx.page.close({ runBeforeUnload: false }));
+}
+
+/**
+ * Starts a Playwright trace chunk for the test that is about to run. The kit traces by itself
+ * and names the file by the test's short id (see `endTrace`), because Vitest's own `trace` option
+ * names the file after the title, and a long title then fails with ENAMETOOLONG. The trace leaves
+ * out screencast frames, which slow WebKit tests down a great deal, and keeps DOM snapshots only when
+ * CI runs a job again (`GITHUB_RUN_ATTEMPT` past 1), the run that looks into a failure, or when the run
+ * sets `OURO_TRACE_SNAPSHOTS=1`, since a snapshot around each action slows a test down, passing or not.
+ * @claim "keeps DOM snapshots only when" scripts/failure-evidence.test.mjs verify:testExists(scripts/failure-evidence.test.mjs::a failing browser test's trace keeps DOM snapshots when CI runs its job again) verify:testExists(scripts/failure-evidence.test.mjs::a failing browser test's trace keeps DOM snapshots when the run sets OURO_TRACE_SNAPSHOTS=1) verify:fileLine(scripts/failure-evidence.test.mjs, /a first attempt's trace has no DOM snapshots/)
+ */
+async function startTrace(ctx: Parameters<BrowserCommand<[]>>[0]): Promise<void> {
+  const tracing = (ctx as unknown as { context?: BrowserContext }).context?.tracing;
+  if (!tracing) return;
+  if (!traced.has(ctx.context)) {
+    traced.add(ctx.context);
+    await tracing.start({ screenshots: false, snapshots: Number(process.env.GITHUB_RUN_ATTEMPT ?? 1) > 1 || process.env.OURO_TRACE_SNAPSHOTS === "1" });
+  }
+  await tracing.startChunk();
+}
+
+/**
+ * Ends the test's trace chunk: kept as `.vitest/traces/<project>-<id>.zip` for a failed test, with
+ * `<project>-<id>.json` beside it naming the test in full, and dropped for a passed one.
+ */
+async function endTrace(ctx: Parameters<BrowserCommand<[]>>[0], end: TraceEnd): Promise<void> {
+  const tracing = (ctx as unknown as { context?: BrowserContext }).context?.tracing;
+  if (!tracing || !traced.has(ctx.context)) return;
+  if (!end.keep) return tracing.stopChunk();
+  const name = `${ctx.project.name.replace(/[^\w-]+/g, "-")}-${end.id.replace(/[^\w-]+/g, "")}`;
+  await mkdir(".vitest/traces", { recursive: true });
+  await tracing.stopChunk({ path: `.vitest/traces/${name}.zip` });
+  await writeFile(`.vitest/traces/${name}.json`, JSON.stringify({ project: ctx.project.name, file: end.file, title: end.title }, null, 1));
+}
+
+/**
+ * `restoreMedia` and `restoreViewport` together, in one round trip; only the feature that actually
+ * changed is touched. Passed the test's `TraceEnd`, it also ends the test's trace chunk first.
+ */
+export const restoreEnvironment: BrowserCommand<[EnvironmentState, TraceEnd?]> = async (ctx, state, end) => {
+  disarmWatchdog(ctx);
+  if (end) await endTrace(ctx, end);
+  await Promise.all([restoreMedia(ctx, state.media), restoreViewport(ctx, state.viewport)]);
+};
+
+/**
+ * Writes a failed test's performance timeline to `.vitest/timelines/`, which CI uploads with the
+ * trace and the screenshot. Vitest refuses an annotation once a test has failed, so the file is
+ * written here instead.
+ */
+export const saveTimeline: BrowserCommand<[name: string, json: string]> = async (_ctx, name, json) => {
+  await mkdir(".vitest/timelines", { recursive: true });
+  await writeFile(`.vitest/timelines/${name.replace(/[^\w.-]+/g, "-").slice(0, 150)}.json`, json);
+};
+
+/** `resetMedia` and `resetViewport` together, in one round trip, for the start of a test file. */
+export const resetEnvironment: BrowserCommand<[]> = async (ctx) => {
+  await restoreEnvironment(ctx, { media: DEFAULT_MEDIA, viewport: projectDefaultViewport(ctx) });
 };
 
 async function applyMedia(ctx: Parameters<BrowserCommand<[]>>[0], options: EmulateMediaOptions): Promise<void> {
@@ -364,8 +572,8 @@ const TOUCH_WATCH = `(action, expected) => {
   }
   if (action === "wait") {
     const result = () => ({ seen: state.seen, active: state.active, moved: state.moved, saw: state.saw });
-    // A touchmove before the gesture's first one in this frame is not on its way: see sendTouch.
-    if (state.seen || !state.expected || (state.expected.type === "touchmove" && !state.moved)) return result();
+    // A touchmove within touch slop before the gesture's first one in this frame is not on its way: see sendTouch.
+    if (state.seen || !state.expected || (state.expected.type === "touchmove" && state.expected.slop && !state.moved)) return result();
     return new Promise((resolve) => {
       const timer = setTimeout(() => state.resolve(), ${TOUCH_HANDLED_TIMEOUT_MS});
       state.resolve = () => {
@@ -388,6 +596,8 @@ interface TouchPoint {
   type: "touchStart" | "touchMove" | "touchEnd";
   x: number;
   y: number;
+  /** True when a touchMove stays within Chromium's touch-slop distance of its touchStart. */
+  slop?: boolean;
 }
 interface TouchSeen {
   /** The frame handled the expected event. */
@@ -1091,9 +1301,10 @@ async function sendTraced(
   const results = answers.map((answer) => answer.value ?? none);
   const targetFrame = "frame" in target ? target.frame : undefined;
   const targetObservation = answers.find((answer) => answer.frame === targetFrame && answer.error === undefined)?.value;
-  // Slop needs an active gesture in this document and no contradictory event, not a missing-data fallback.
+  // Slop needs a move within TOUCH_SLOP_PX of touchStart, an active gesture in this document and no contradictory event, not a missing-data fallback.
   if (
     expected.type === "touchMove" &&
+    expected.slop === true &&
     !results.some((result) => result.moved) &&
     targetObservation?.active === true &&
     targetObservation.moved === false &&
@@ -1183,7 +1394,7 @@ export const touchDrag: BrowserCommand<[TouchDragOptions]> = async (ctx, { from,
     const send = async (type: "touchStart" | "touchMove" | "touchEnd", point: [number, number], t: number) => {
       if (refused) return;
       if (type === "touchEnd") fingersDown.delete(page);
-      else fingersDown.set(page, { x: point[0], y: point[1], frame: undefined });
+      else fingersDown.set(page, { x: point[0], y: point[1], startX: from[0], startY: from[1], frame: undefined });
       const delivery = touch(type, point, t);
       if (durationMs === undefined) await delivery;
       else deliveries.push(delivery);
@@ -1251,7 +1462,7 @@ export const doubleTap: BrowserCommand<[DoubleTapOptions]> = async (ctx, { at, g
       for (const [type, ms] of [["touchStart", offset], ["touchEnd", offset + down]] as const) {
         if (refused) return;
         if (type === "touchEnd") fingersDown.delete(page);
-        else fingersDown.set(page, { x, y, frame: undefined });
+        else fingersDown.set(page, { x, y, startX: x, startY: y, frame: undefined });
         deliveries.push(session.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }], timestamp: start + ms / 1000 }));
       }
       await Promise.all(deliveries);
@@ -1303,9 +1514,10 @@ export const pointerPress: BrowserCommand<[PointerPressOptions]> = async (ctx, {
  * The browser re-checks hover after layout (WebKit late), and a button under the pointer then
  * fades to its hover colour. The point is outside the viewport, which the test frame fills, so the
  * move leaves the page's own pointer listeners quiet: a point inside it would count as the person's input.
- * The mouse projects call this before each test (testing/pointer-setup.ts).
+ * The mouse projects call this before each test (testing/pointer-setup.ts), and so does `ouro-touch` (testing/touch-setup.ts).
  * @claim "Moves the real mouse off the test frame, so a test starts with no hover from an earlier one." registry/ouro/components/ouro/button/button.test.tsx verify:testExists(registry/ouro/components/ouro/button/button.test.tsx::the pointer between tests > renders a button under the old pointer without hovering it, under a theme with a hover colour)
  * @claim "The mouse projects call this before each test" registry/ouro/lib/ouro/testing/pointer-setup.ts verify:fileLine(registry/ouro/lib/ouro/testing/pointer-setup.ts, /commands\.parkPointer/)
+ * @claim "and so does `ouro-touch`" registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/touch-setup.touch.test.ts::the next test renders under the old pointer without hovering it)
  * @claim "leaves the page's own pointer listeners quiet" registry/ouro/lib/ouro/use-mounted-open.test.tsx verify:testExists(registry/ouro/lib/ouro/use-mounted-open.test.tsx::useMountedOpen > does not count an overlay open before anything was pressed)
  */
 export const parkPointer: BrowserCommand<[]> = async (ctx) => {
@@ -1476,7 +1688,9 @@ export type TouchStepOptions =
  * @claim "Where the finger `touchStep` left down" registry/ouro/lib/ouro/testing/commands.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.touch.test.ts::touchStep resolves once the page has handled its event, also a move during a scroll)
  * @claim "Where the finger `touchStep` left down" registry/ouro/lib/ouro/testing/commands.touch.test.ts verify:testExists(registry/ouro/lib/ouro/testing/commands.touch.test.ts::lifts a finger a test left down before the next gesture starts)
  */
-const fingersDown = new WeakMap<object, { x: number; y: number; frame: Frame | undefined }>();
+const TOUCH_SLOP_PX = 16;
+
+const fingersDown = new WeakMap<object, { x: number; y: number; startX: number; startY: number; frame: Frame | undefined }>();
 
 /**
  * Sends a touch event (`send`, Input.dispatchTouchEvent) and waits for Chromium to acknowledge it,
@@ -1564,7 +1778,15 @@ export const touchStep: BrowserCommand<[TouchStepOptions]> = async (ctx, step) =
   if (step.type === "touchStart") await releaseFinger("touchStep", page, session);
   const { type, x, y } = step;
   const last = fingersDown.get(page);
-  const finger: { x: number; y: number; frame: Frame | undefined } = { x, y, frame: type === "touchMove" ? last?.frame : undefined };
+  const startX = type === "touchMove" && last ? last.startX : x;
+  const startY = type === "touchMove" && last ? last.startY : y;
+  const finger: { x: number; y: number; startX: number; startY: number; frame: Frame | undefined } = {
+    x,
+    y,
+    startX,
+    startY,
+    frame: type === "touchMove" ? last?.frame : undefined,
+  };
   // The finger is down once the event is sent, and not before: a touch the kit refuses to send leaves none to lift.
   // One Chromium refuses leaves the finger where it was, or none when Chromium holds no finger.
   const send = async () => {
@@ -1583,17 +1805,32 @@ export const touchStep: BrowserCommand<[TouchStepOptions]> = async (ctx, step) =
   if (type === "touchMove" && last?.x === x && last.y === y) await acknowledged("touchStep", { type, x, y }, send, TOUCH_HANDLED_TIMEOUT_MS);
   else {
     // A move goes to the frame that handled the touchstart; a touchstart, or a move with no finger down, to the frame at the point.
-    const handler = await sendTouch("touchStep", page, session, { type, x, y }, finger.frame ? { frame: finger.frame } : { point: { x, y } }, send);
+    const slop = type === "touchMove" && last !== undefined && Math.hypot(x - startX, y - startY) <= TOUCH_SLOP_PX;
+    const handler = await sendTouch("touchStep", page, session, { type, x, y, ...(slop ? { slop: true } : {}) }, finger.frame ? { frame: finger.frame } : { point: { x, y } }, send);
     if (type === "touchStart") finger.frame = handler;
   }
 };
 
+/** Slows the page's CPU by a factor, and a factor of one puts it back (Chromium only; another browser ignores it). */
+export const throttleCpu: BrowserCommand<[number]> = async (ctx, rate) => {
+  const session = await chromiumSession(ctx);
+  await session?.send("Emulation.setCPUThrottlingRate", { rate });
+};
+
 export const commands = {
+  saveTimeline,
   compositedLayers,
   emulateMedia,
   mediaState,
   restoreMedia,
   resetMedia,
+  setViewport,
+  viewportState,
+  restoreViewport,
+  resetViewport,
+  snapshotEnvironment,
+  restoreEnvironment,
+  resetEnvironment,
   doubleTap,
   drag,
   flick,
@@ -1604,6 +1841,7 @@ export const commands = {
   restoreTouch,
   setPageZoom,
   tap,
+  throttleCpu,
   touchDrag,
   touchStep,
 };
@@ -1614,6 +1852,14 @@ declare module "vitest/browser" {
     mediaState: () => Promise<MediaState>;
     restoreMedia: (state: MediaState) => Promise<void>;
     resetMedia: () => Promise<void>;
+    setViewport: (size: ViewportSize) => Promise<void>;
+    viewportState: () => Promise<ViewportSize>;
+    restoreViewport: (size: ViewportSize) => Promise<void>;
+    resetViewport: () => Promise<void>;
+    snapshotEnvironment: (watch?: PageWatch) => Promise<EnvironmentState>;
+    saveTimeline: (name: string, json: string) => Promise<void>;
+    restoreEnvironment: (state: EnvironmentState, end?: TraceEnd) => Promise<void>;
+    resetEnvironment: () => Promise<void>;
     parkPointer: () => Promise<void>;
     drag: (options: DragOptions) => Promise<void>;
     flick: (options: FlickOptions) => Promise<void>;
@@ -1626,6 +1872,7 @@ declare module "vitest/browser" {
     resetPageZoom: () => Promise<void>;
     restoreTouch: () => Promise<void>;
     setPageZoom: (scale: number) => Promise<void>;
+    throttleCpu: (rate: number) => Promise<void>;
     compositedLayers: () => Promise<CompositedLayer[]>;
   }
 }

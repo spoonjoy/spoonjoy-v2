@@ -41,20 +41,16 @@ const toggleBase =
   "border border-solid whitespace-nowrap " +
   "no-underline select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
-  "before:pointer-events-none before:absolute before:-inset-px before:rounded-[inherit] before:[corner-shape:inherit] before:bg-current " +
-  "before:opacity-0 before:transition-opacity before:duration-(--ouro-duration-fast) before:ease-[ease] " +
+  // The state layer (ouro-base.css) paints the hover and pressed wash on the control itself and its border colour from --ouro-bd.
+  "bg-(--ouro-bg) state-layer " +
   // Stryker disable next-line StringLiteral: a class string in a class position; test/state-hovers.test.tsx reads its tokens, outside this file's tests
-  "not-data-disabled:not-active:pointer-fine:hover:before:opacity-[var(--ouro-state-hover,8%)] not-data-disabled:active:before:opacity-[var(--ouro-state-pressed,14%)] " +
-  // Where corner-shape is missing, the surface slot paints the background, border and state layer instead (see ouro-base.css).
-  "bg-(--ouro-bg) border-(--ouro-bd) " +
-  // Stryker disable next-line StringLiteral: a class string in a class position; test/state-hovers.test.tsx reads its tokens, outside this file's tests
-  "not-data-disabled:not-active:pointer-fine:hover:[--ouro-state:var(--ouro-state-hover,8%)] not-data-disabled:active:[--ouro-state:var(--ouro-state-pressed,14%)] " +
+  "not-data-disabled:not-active:pointer-fine:hover:[--ouro-state:var(--ouro-state-hover,8%)] not-data-disabled:active:[--ouro-state:var(--ouro-state-pressed,14%)] not-data-disabled:pointer-fine:hover:state-wash not-data-disabled:active:state-wash " +
   "motion-safe:not-data-disabled:active:scale-(--ouro-press-scale) " +
   "disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 " +
-  // Pressed: the primary tone at 10% behind text mixed 20% toward the foreground, as Button's soft look.
+  // Pressed: the primary tone at 10% behind text mixed toward the foreground, with more foreground on the scroller.
   // Forced colours drop the tint, so a pressed toggle fills with the system highlight there. It opts
   // out of forcing, or the label's backplate would hide HighlightText; its focus ring stays a system colour.
-  "data-pressed:[--ouro-bg:color-mix(in_oklab,var(--primary)_10%,transparent)] data-pressed:text-[color-mix(in_oklab,var(--primary)_80%,var(--foreground))] contrast-more:data-pressed:[--ouro-bd:currentColor] " +
+  "data-pressed:[--ouro-bg:color-mix(in_oklab,var(--primary)_10%,transparent)] data-pressed:text-[color-mix(in_oklab,var(--primary)_var(--ouro-toggle-ink-primary,80%),var(--foreground))] contrast-more:data-pressed:[--ouro-bd:currentColor] " +
   "forced-colors:data-pressed:forced-color-adjust-none forced-colors:data-pressed:[--ouro-bd:Highlight] forced-colors:data-pressed:[--ouro-bg:Highlight] " +
   "forced-colors:data-pressed:text-[HighlightText] forced-colors:data-pressed:outline-[CanvasText]";
 
@@ -155,7 +151,7 @@ const iconClass = "size-[1.25em] shrink-0";
  * @internal
  */
 const overflowScrollerClass = cn(
-  "flex-nowrap overflow-x-auto overflow-y-hidden overscroll-x-contain " +
+  "-m-1 flex-nowrap p-1 overflow-x-auto overflow-y-hidden overscroll-x-contain bg-muted [--ouro-toggle-ink-primary:70%] " +
     "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden " +
     "forced-colors:rounded-ouro-md forced-colors:outline-1 forced-colors:outline-solid forced-colors:-outline-offset-1",
 );

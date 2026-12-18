@@ -17,6 +17,7 @@ import {
   FieldRoot,
 } from "~/components/ouro/field/field-parts";
 import { act } from "~/lib/ouro/testing/act";
+import { pressTab } from "~/lib/ouro/testing/tab";
 import { FieldOwnerContext, useField, type FieldOwner } from "~/lib/ouro/use-field";
 
 const roots: Root[] = [];
@@ -488,7 +489,8 @@ describe("Field looks", () => {
         <FieldControl />
       </Field>,
     );
-    input.focus();
+    await pressTab();
+    expect(document.activeElement).toBe(input);
     const style = getComputedStyle(input);
     expect(style.outlineStyle).toBe("solid");
   });

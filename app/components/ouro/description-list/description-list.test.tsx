@@ -61,14 +61,11 @@ describe("DescriptionList", () => {
     const { list } = await render(<DescriptionList items={items} />, 448);
     const [dt1, dd1, dt2, dd2] = boxes(list);
     expect(dd1!.rect.top).toBe(dt1!.rect.top);
-    expect(dd1!.rect.left).toBeGreaterThanOrEqual(dt1!.rect.right);
+    expect(dd1!.rect.left - dt1!.rect.right).toBeGreaterThanOrEqual(15);
     expect(dd2!.rect.left).toBe(dd1!.rect.left);
-    expect(dt2!.rect.top).toBeGreaterThanOrEqual(dd1!.rect.bottom - 1);
-    // A line between the pairs, none above the first.
-    expect(getComputedStyle(list.children[0]!).borderTopWidth).toBe("0px");
-    expect(getComputedStyle(list.children[1]!).borderTopWidth).toBe("0px");
-    expect(getComputedStyle(list.children[2]!).borderTopWidth).toBe("1px");
-    expect(getComputedStyle(list.children[3]!).borderTopWidth).toBe("1px");
+    expect(dt2!.rect.top - dd1!.rect.bottom).toBeGreaterThanOrEqual(11);
+    // Side by side, row space alone separates pairs — no hairlines between them.
+    for (const cell of list.children) expect(getComputedStyle(cell).borderTopWidth).toBe("0px");
     // Each term's text lines up with its details' text.
     expect(getComputedStyle(list.children[0]!).paddingTop).toBe(getComputedStyle(list.children[1]!).paddingTop);
     expect(getComputedStyle(list.children[2]!).paddingTop).toBe(getComputedStyle(list.children[3]!).paddingTop);
@@ -134,13 +131,51 @@ describe("DescriptionList", () => {
     const { list: md } = await render(<DescriptionList items={items} stackBelow="md" />, 500);
     const [dt, dd] = boxes(md);
     expect(dd!.rect.top).toBeGreaterThanOrEqual(dt!.rect.bottom - 1);
+    expect(getComputedStyle(md.children[2]!).borderTopWidth).toBe("1px");
     const { list: sm } = await render(<DescriptionList items={items} />, 500);
     const [smDt, smDd] = boxes(sm);
     expect(smDd!.rect.top).toBe(smDt!.rect.top);
     const { list: wide } = await render(<DescriptionList items={items} stackBelow="md" />, 512);
-    const [wideDt, wideDd] = boxes(wide);
+    const [wideDt, wideDd, wideDt2] = boxes(wide);
     expect(wideDd!.rect.top).toBe(wideDt!.rect.top);
-    expect(getComputedStyle(wide.children[3]!).borderTopWidth).toBe("1px");
+    expect(wideDt2!.rect.top - wideDd!.rect.bottom).toBeGreaterThanOrEqual(11);
+    for (const cell of wide.children) expect(getComputedStyle(cell).borderTopWidth).toBe("0px");
+  });
+
+  it("keeps short pairs side by side in a 24rem card with stackBelow=xs, and stacks below 18rem", async () => {
+    const approval = [
+      { term: "Requested by", details: "Sal Example" },
+      { term: "Build", details: "4521" },
+      { term: "Release window", details: "Today, 4:00 PM" },
+    ];
+    const { list: card } = await render(<DescriptionList items={approval} stackBelow="xs" />, 384);
+    const [dt1, dd1, dt2, dd2] = boxes(card);
+    expect(dd1!.rect.top).toBe(dt1!.rect.top);
+    expect(dd1!.rect.left - dt1!.rect.right).toBeGreaterThanOrEqual(15);
+    expect(dd2!.rect.left).toBe(dd1!.rect.left);
+    expect(dt2!.rect.top - dd1!.rect.bottom).toBeGreaterThanOrEqual(11);
+    for (const cell of card.children) expect(getComputedStyle(cell).borderTopWidth).toBe("0px");
+
+    const { list: edge } = await render(<DescriptionList items={approval} stackBelow="xs" />, 288);
+    const [edgeDt, edgeDd] = boxes(edge);
+    expect(edgeDd!.rect.top).toBe(edgeDt!.rect.top);
+    for (const cell of edge.children) expect(getComputedStyle(cell).borderTopWidth).toBe("0px");
+
+    const { list: narrow } = await render(<DescriptionList items={approval} stackBelow="xs" />, 280);
+    const [nDt, nDd] = boxes(narrow);
+    expect(nDd!.rect.top).toBeGreaterThanOrEqual(nDt!.rect.bottom - 1);
+    expect(getComputedStyle(narrow.children[2]!).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(narrow.children[3]!).borderTopWidth).toBe("0px");
+  });
+
+  it("keeps pairs side by side at any width with stackBelow=never", async () => {
+    const { list } = await render(<DescriptionList items={items} stackBelow="never" />, 240);
+    const [dt1, dd1, dt2, dd2] = boxes(list);
+    expect(dd1!.rect.top).toBe(dt1!.rect.top);
+    expect(dd1!.rect.left - dt1!.rect.right).toBeGreaterThanOrEqual(15);
+    expect(dd2!.rect.left).toBe(dd1!.rect.left);
+    expect(dt2!.rect.top - dd1!.rect.bottom).toBeGreaterThanOrEqual(11);
+    for (const cell of list.children) expect(getComputedStyle(cell).borderTopWidth).toBe("0px");
   });
 
   it("passes attributes and a ref through, and lets layout classes win", async () => {
@@ -157,7 +192,7 @@ describe("DescriptionList development messages", () => {
   it.each([
     ["data", { data: items, items: undefined }, "data is not a prop", "<DescriptionList items={[{ term: …, details: … }]}>"],
     ["children", { children: "x" }, "children are not rendered; the list comes from items", '<DescriptionList items={[{ term: "Prep time", details: "20 minutes" }]}>'],
-    ["stackBelow", { stackBelow: "lg" }, 'stackBelow="lg" is not a breakpoint; use "sm", "md"', '<DescriptionList stackBelow="sm">'],
+    ["stackBelow", { stackBelow: "lg" }, 'stackBelow="lg" is not a breakpoint; use "never", "xs", "sm", "md"', '<DescriptionList stackBelow="sm">'],
   ])("warns for %s with the fix", async (_name, extra, problem, fix) => {
     await render(<DescriptionList {...({ items, ...extra } as unknown as Parameters<typeof DescriptionList>[0])} />);
     expect(warn).toHaveBeenCalledWith(`[ouro-ui] DescriptionList: ${problem}. Fix: ${fix}.`);

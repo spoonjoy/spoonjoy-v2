@@ -6,7 +6,8 @@ import type { TimerOptions } from "~/lib/ouro/use-timer";
 // Type tests: `pnpm typecheck` compiles this file.
 
 expectTypeOf<{ label: "Pasta"; duration: 600 }>().toExtend<TimerProps>();
-expectTypeOf<{ label: "Pasta"; duration: 600; timerId: "pasta"; id: "pasta-timer"; silent: true; size: "lg"; labels: { start: "Go" }; onDone: () => void; className: "mt-6" }>().toExtend<TimerProps>();
+expectTypeOf<{ label: "Pasta"; duration: 600; hint: "Tap to start or check both"; timerId: "pasta"; id: "pasta-timer"; silent: true; size: "lg"; labels: { start: "Go" }; onDone: () => void; className: "mt-6" }>().toExtend<TimerProps>();
+expectTypeOf<{ label: "Pasta"; duration: 600; hint: 123 }>().not.toExtend<TimerProps>();
 expectTypeOf<ComponentProps<typeof Timer>>().toEqualTypeOf<TimerProps>();
 
 // label and duration are required.

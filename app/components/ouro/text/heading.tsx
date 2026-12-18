@@ -68,7 +68,7 @@ const sizes = {
   lg: "text-xl tracking-[calc(-0.015em*var(--ouro-heading-tracking,1))]",
   xl: "text-2xl tracking-[calc(-0.02em*var(--ouro-heading-tracking,1))]",
   "2xl": "text-3xl tracking-[calc(-0.025em*var(--ouro-heading-tracking,1))]",
-  display: "text-[2.5rem] leading-[1.05] tracking-[calc(-0.035em*var(--ouro-heading-tracking,1))] sm:text-6xl sm:leading-[1.02]",
+  display: "text-[2.5rem] leading-[1.35] tracking-[calc(-0.035em*var(--ouro-heading-tracking,1))] sm:text-6xl",
   // No type-scale step of its own: the surrounding text sets the size, line height and tracking.
   inherit: "text-[length:inherit] leading-[inherit] tracking-[inherit]",
 } as const;

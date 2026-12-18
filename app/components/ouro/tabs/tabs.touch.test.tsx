@@ -126,7 +126,7 @@ it("keeps 44px links with 16px text on a phone, and the current one in view in a
   const list = host.querySelector<HTMLElement>("ul")!;
   const link = host.querySelector<HTMLElement>('[aria-current="page"]')!;
   expect(list.scrollWidth).toBeGreaterThan(list.clientWidth);
-  expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
+  await expect.poll(() => link.getBoundingClientRect().right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
   await expectTouchSize(host, '[data-ouro-part="link"]');
   for (const target of host.querySelectorAll('[data-ouro-part="link"]')) expect(target.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
 });

@@ -44,6 +44,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fadeStyle.remove();
   handle?.release();
   handle = undefined;
@@ -122,7 +123,8 @@ async function frames(count = 2) {
 async function tab(name: string) {
   for (let presses = 0; presses < 10 && document.activeElement?.getAttribute("data-case") !== name; presses++) await pressTab();
   expect(document.activeElement?.getAttribute("data-case")).toBe(name);
-  await frames();
+  // The browser's turn to scroll the control into view: a covered control moves the stack once it has ended.
+  await frames(3);
 }
 
 const advance = (ms: number) => vi.advanceTimersByTime(ms);
@@ -133,6 +135,17 @@ const stateOf = (bar: HTMLElement) => ({
   fading: bar.hasAttribute("data-ouro-toaster-fading"),
   edge: bar.getAttribute("data-edge"),
 });
+
+const realRect = Element.prototype.getBoundingClientRect;
+/** Counts the boxes read from toasts, until the test's mocks are restored. */
+function countToastReads(): { count: number } {
+  const reads = { count: 0 };
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.matches('[data-ouro="toast"]')) reads.count++;
+    return realRect.call(this);
+  });
+  return reads;
+}
 
 const padding = () => document.documentElement.style.scrollPaddingBottom;
 const movedTop = (bar: HTMLElement) => bar.style.getPropertyValue("--ouro-toaster-moved-top");
@@ -196,6 +209,30 @@ describe("keepFocusClear", () => {
       await tab("covered");
       advance(FADE_MS);
       expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+    });
+
+    it("moves the stack for a covered control once the edge reads bottom, when it read top as focus landed", async () => {
+      const bar = setup({ edge: "top" });
+      control("covered", COVERED);
+      await tab("covered");
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBeNull();
+      bar.setAttribute("data-edge", "bottom");
+      await frames();
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBe("top");
+    });
+
+    it("stops watching the edge once released", async () => {
+      const bar = setup({ edge: "top" });
+      control("covered", COVERED);
+      await tab("covered");
+      advance(FADE_MS);
+      handle!.release();
+      bar.setAttribute("data-edge", "bottom");
+      await frames();
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBeNull();
     });
 
     it("leaves a toaster at the top edge alone, and keeps the page's own padding for it", async () => {
@@ -366,7 +403,8 @@ describe("keepFocusClear", () => {
       await frames(3);
       await pressTab({ shift: true });
       expect(document.activeElement).toBe(caseOf("covered"));
-      await frames();
+      // The browser's turn to scroll the control into view: the stack moves once it has ended.
+      await frames(3);
       advance(FADE_MS);
       expect(stateOf(bar).moved).toBe("top");
     });
@@ -375,7 +413,7 @@ describe("keepFocusClear", () => {
       const bar = setup();
       control("covered", COVERED);
       caseOf("covered").focus();
-      await frames();
+      await frames(3);
       advance(FADE_MS);
       expect(stateOf(bar).moved).toBe("top");
     });
@@ -443,13 +481,112 @@ describe("keepFocusClear", () => {
       expect(stateOf(bar).moved).toBeNull();
     });
 
-    it("leaves a scroll that starts after the browser's turn, three frames from the focus change, to the person: the stack stays", async () => {
-      const { bar, scrollBack } = await focusBeforeTheScroll("the window");
-      // Its scroll would start on the fourth frame: a focus change that needed none, then a scroll the page hears no key or wheel for.
+    it("does not move the stack for a covered control before the browser's scroll on the second frame brings it clear", async () => {
+      const bar = setup();
+      // 790px down the window while the page is scrolled 1000px: under the bottom stack.
+      const low = scrolledAway("low", "the window", 1790);
+      await frames(3);
+      low.node.focus({ preventScroll: true });
       await frame();
-      scrollBack();
+      // WebKit's scroll to the focused control starts on the second frame and leaves it 290px down the window.
+      scrollTo(0, 1500);
+      await frames(3);
+      expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+    });
+
+    it("leaves a scroll that starts after the browser's turn, three frames from the focus change, to the person: the stack stays", async () => {
+      const bar = setup();
+      control("covered", COVERED);
+      // In view already (500px down the window while scrolled 1000px): a focus change that needs no browser scroll.
+      const inView = scrolledAway("in-view", "the window", 1500);
+      await tab("covered");
+      advance(FADE_MS);
+      await frames();
+      expect(stateOf(bar).moved).toBe("top");
+      inView.node.focus({ preventScroll: true });
+      // Its scroll starts on the fourth frame: a focus change that needed none, then a scroll the page hears no key or wheel for.
+      await frames(3);
+      scrollTo(0, 1480);
       await frames(3);
       expect(stateOf(bar)).toEqual({ moved: "top", collapsed: false, fading: false, edge: "top" });
+    });
+
+    it("waits up to 200ms for a browser scroll when focus lands on a control above the window, and leaves a scroll at 200ms to the person (#6021)", async () => {
+      const runAt = async (top: number, waitMs: number, expectedFade: boolean) => {
+        const bar = setup();
+        control("covered", COVERED);
+        const above = scrolledAway("above", "the window", top);
+        await tab("covered");
+        advance(FADE_MS);
+        await frames();
+        expect(stateOf(bar).moved).toBe("top");
+        // An unrelated scroll before focus must not count as this control's browser scroll.
+        document.dispatchEvent(new Event("scroll"));
+        const held = holdFrames();
+        try {
+          above.node.focus({ preventScroll: true });
+          let remaining = waitMs;
+          while (remaining > 0) {
+            const step = Math.min(16, remaining);
+            held.step(step);
+            remaining -= step;
+          }
+          const saw = new Promise<void>((resolve) => window.addEventListener("scroll", () => resolve(), { once: true }));
+          scrollTo(0, top - 20);
+          await saw;
+          held.step(16);
+          held.step(16);
+          held.step(16);
+          expect(stateOf(bar).fading).toBe(expectedFade);
+          if (expectedFade) {
+            advance(FADE_MS);
+            expect(stateOf(bar).moved).toBeNull();
+          }
+        } finally {
+          held.release();
+          handle?.release();
+          handle = undefined;
+          for (const node of added.splice(0)) node.remove();
+        }
+      };
+      // Bottom at 0 (wholly above the window): still watching at 199ms, finished at 200ms.
+      await runAt(1000 - TOP.height, 199, true);
+      await runAt(1000 - TOP.height, 200, false);
+      // Bottom at 1 (1px inside the window): ends on the 3-frame in-view turn (64ms).
+      await runAt(1000 - TOP.height + 1, 64, false);
+    });
+
+    it("waits up to 200ms for a browser scroll when focus lands on a control below the window (#6021)", async () => {
+      const runAt = async (top: number, expectedFade: boolean) => {
+        const bar = setup();
+        const below = scrolledAway("below", "the window", top);
+        await frames();
+        const held = holdFrames();
+        try {
+          below.node.focus({ preventScroll: true });
+          for (let index = 0; index < 5; index++) held.step(16);
+          const saw = new Promise<void>((resolve) => window.addEventListener("scroll", () => resolve(), { once: true }));
+          scrollTo(0, top - COVERED.top);
+          await saw;
+          held.step(16);
+          held.step(16);
+          held.step(16);
+          expect(stateOf(bar).fading).toBe(expectedFade);
+          if (expectedFade) {
+            advance(FADE_MS);
+            expect(stateOf(bar).moved).toBe("top");
+          }
+        } finally {
+          held.release();
+          handle?.release();
+          handle = undefined;
+          for (const node of added.splice(0)) node.remove();
+        }
+      };
+      // Top at innerHeight (wholly below the window): still watching at 80ms (> 3 frames).
+      await runAt(1000 + innerHeight, true);
+      // Top at innerHeight - 1 (1px inside the window): ends on the 3-frame in-view turn (80ms).
+      await runAt(1000 + innerHeight - 1, false);
     });
 
     it("gives each focus change its own turn: an earlier one's does not cut the next one's short", async () => {
@@ -487,6 +624,45 @@ describe("keepFocusClear", () => {
       expect(stateOf(bar).fading).toBe(true);
     });
 
+    it("waits out the focus turn when an earlier scroll arrives on the first frame and this control's scroll arrives a quiet frame later (#5896)", async () => {
+      const bar = setup();
+      // Mirrors a two-Tab jump on a tall page: 834px down after the earlier focus's scroll to 964 (clear), then 820px after this control's scroll to 978 (covered).
+      const foot = scrolledAway("foot", "the window", 1798);
+      await frames();
+      scrollTo(0, 964);
+      await frames();
+      foot.node.focus({ preventScroll: true });
+      // Frame 1: the earlier focus's scroll event arrives while the page is still at 964 (uncovered).
+      document.dispatchEvent(new Event("scroll"));
+      // Frame 1 and a quiet Frame 2 pass before the browser scrolls the newly focused control on Frame 3.
+      await frames(2);
+      scrollTo(0, 978);
+      await frames(3);
+      expect(stateOf(bar).fading).toBe(true);
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBe("top");
+    });
+
+    it("keeps watching across a single quiet frame when a scroll arrives on the second frame and continues on the fourth (#5896)", async () => {
+      const bar = setup();
+      const foot = scrolledAway("foot", "the window", 1798);
+      await frames();
+      scrollTo(0, 964);
+      await frames();
+      foot.node.focus({ preventScroll: true });
+      // Frame 1: no scroll yet.
+      await frame();
+      // Frame 2: the earlier focus's scroll event arrives while the page is still at 964 (uncovered).
+      document.dispatchEvent(new Event("scroll"));
+      // Frame 2 and a quiet Frame 3 pass before the browser scrolls the newly focused control on Frame 4.
+      await frames(2);
+      scrollTo(0, 978);
+      await frames(3);
+      expect(stateOf(bar).fading).toBe(true);
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBe("top");
+    });
+
     it("waits for a scroll that lasts several frames to stop before it looks", async () => {
       const { bar } = await focusBeforeTheScroll("the window");
       // Over the control from the second frame on, the stack must not decide until the scroll has stopped.
@@ -519,6 +695,17 @@ describe("keepFocusClear", () => {
       expect(stateOf(bar)).toEqual({ moved: "top", collapsed: false, fading: false, edge: "top" });
     });
 
+    it("looks at a covered control as a key press ends the browser's turn, before the person's scroll", async () => {
+      const bar = setup();
+      control("top", TOP);
+      control("covered", COVERED);
+      await tab("top");
+      caseOf("covered").focus();
+      expect(stateOf(bar).fading).toBe(false);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }));
+      expect(stateOf(bar).fading).toBe(true);
+    });
+
     it("looks again for the first scroll after a focus change only: a later one is the person's", async () => {
       const bar = setup();
       // 790px down the window once the page is scrolled 2000px: under the bottom stack.
@@ -533,6 +720,10 @@ describe("keepFocusClear", () => {
       expect(stateOf(bar).fading).toBe(false);
       // A scroll after it, with no key or wheel the page hears, as a screen reader's or the scrollbar's: the stack stays too.
       scrollTo(0, 2000);
+      await frames(3);
+      expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+      // A key press once the turn has ended, with no focus change, does not look again either.
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
       await frames(3);
       expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
     });
@@ -799,6 +990,99 @@ describe("keepFocusClear", () => {
       expect(stateOf(bar).moved).toBe("top");
     });
 
+    it("ignores full-screen fixed overlays in clearance so a sheet backdrop mounting mid-fade never moves the stack off screen (#6615)", async () => {
+      const bar = setup();
+      header({ left: 0, top: 0, width: 390, height: 60 });
+      control("covered", COVERED);
+      await tab("covered");
+      expect(stateOf(bar).fading).toBe(true);
+      // A full-screen sheet backdrop and viewport (fixed inset-0) mount during the fade.
+      header({ left: 0, top: 0, width: 390, height: innerHeight });
+      advance(FADE_MS);
+      expect(stateOf(bar)).toEqual({ moved: "top", collapsed: false, fading: false, edge: "top" });
+      expect(movedTop(bar)).toBe("76px");
+    });
+
+    it("cancels a pending top move when the app moves the viewport to the top or a tall header leaves no room mid-fade (#6615)", async () => {
+      // Case 1: app moves the viewport to the top via CSS during the fade (before markEdge updates data-edge).
+      const bar = setup();
+      control("covered", COVERED);
+      await tab("covered");
+      expect(stateOf(bar).fading).toBe(true);
+      bar.style.top = "16px";
+      bar.style.removeProperty("bottom");
+      advance(FADE_MS);
+      expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+      expect(movedTop(bar)).toBe("");
+
+      // Case 2: data-edge changes to top during the fade while the viewport still sits at the bottom.
+      handle!.release();
+      for (const node of added.splice(0)) node.remove();
+      const barEdge = setup();
+      control("covered", COVERED);
+      await tab("covered");
+      expect(stateOf(barEdge).fading).toBe(true);
+      barEdge.setAttribute("data-edge", "top");
+      advance(FADE_MS);
+      expect(stateOf(barEdge)).toEqual({ moved: null, collapsed: false, fading: false, edge: "top" });
+      expect(movedTop(barEdge)).toBe("");
+      expect(padding()).toBe("");
+
+      // Case 3: a real tall header (< innerHeight) mounts mid-fade so top + height > innerHeight; once removed, later moves still work.
+      handle!.release();
+      for (const node of added.splice(0)) node.remove();
+      const barTall = setup();
+      control("covered", COVERED);
+      control("middle", MIDDLE);
+      await tab("covered");
+      expect(stateOf(barTall).fading).toBe(true);
+      const tall = header({ left: 0, top: 0, width: 390, height: 760 });
+      advance(FADE_MS);
+      expect(stateOf(barTall)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+      expect(movedTop(barTall)).toBe("");
+      // Confirm fading cleared cleanly so a subsequent focus move works once the tall header is gone.
+      tall.remove();
+      await tab("middle");
+      await tab("covered");
+      advance(FADE_MS);
+      expect(stateOf(barTall).moved).toBe("top");
+    });
+
+    it("keeps data-edge top when relaxing a moved stack whose own layout now sits at the top, and bottom when lifted by avoid (#6615)", async () => {
+      const bar = setup();
+      control("covered", COVERED);
+      control("middle", MIDDLE);
+      await tab("covered");
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBe("top");
+      // App switches Toaster's own layout to top-4 bottom-auto while the stack is moved to top.
+      bar.style.top = "16px";
+      bar.style.removeProperty("bottom");
+      await tab("middle");
+      advance(SETTLE_MS);
+      advance(FADE_MS);
+      expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "top" });
+      expect(movedTop(bar)).toBe("");
+
+      // Exact middle (top === innerHeight / 2) is still bottom, and an inline bottom lift above middle stays bottom.
+      handle!.release();
+      for (const node of added.splice(0)) node.remove();
+      for (const style of [`position: fixed; left: 16px; top: ${innerHeight / 2}px; width: 358px; height: 0;`, "position: fixed; left: 16px; bottom: 500px; width: 358px; height: 0;"]) {
+        const lifted = setup();
+        control("covered", COVERED);
+        control("clear", { left: 100, top: 150, width: 100, height: 30 });
+        await tab("covered");
+        advance(FADE_MS);
+        lifted.style.cssText = style;
+        await tab("clear");
+        advance(SETTLE_MS);
+        advance(FADE_MS);
+        expect(stateOf(lifted)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+        handle!.release();
+        for (const node of added.splice(0)) node.remove();
+      }
+    });
+
     it("lands a move on the next frame when no fade starts, without waiting for the fallback", async () => {
       const bar = setup();
       bar.style.transition = "none";
@@ -866,6 +1150,32 @@ describe("keepFocusClear", () => {
       advance(FADE_MS);
       expect(stateOf(bar).moved).toBe("top");
     });
+
+    it("keeps the stack where it is for a press on it while it fades out to move, and moves it for the next keyboard focus it covers (#6151)", async () => {
+      const bar = setup();
+      control("covered", COVERED);
+      control("covered-too", { left: 100, top: 795, width: 100, height: 20 });
+      await tab("covered");
+      expect(bar.hasAttribute("data-ouro-toaster-fading")).toBe(true);
+      // A press begins on a toast, and the fade ends before its release: a move then would send the release elsewhere.
+      bar.querySelector('[data-ouro="toast"]')!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      bar.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true, propertyName: "opacity" }));
+      advance(FADE_MS);
+      await frames();
+      expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
+      await tab("covered-too");
+      advance(FADE_MS);
+      expect(stateOf(bar).moved).toBe("top");
+    });
+
+    it("lets a move land for a press outside the stack while it fades out", async () => {
+      const bar = setup();
+      control("covered", COVERED);
+      await tab("covered");
+      caseOf("covered").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      advance(FADE_MS);
+      expect(stateOf(bar)).toEqual({ moved: "top", collapsed: false, fading: false, edge: "top" });
+    });
   });
 
   describe("the padding", () => {
@@ -923,10 +1233,12 @@ describe("keepFocusClear", () => {
   });
 
   describe("without an active element", () => {
-    it("decides nothing while the document reports no active element", () => {
+    it("decides nothing while the document reports no active element", async () => {
       const bar = setup();
       Object.defineProperty(document, "activeElement", { configurable: true, get: () => null });
       try {
+        document.dispatchEvent(new FocusEvent("focusin"));
+        await frames(3);
         document.dispatchEvent(new FocusEvent("focusout"));
         handle!.refresh();
         expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
@@ -984,12 +1296,62 @@ describe("keepFocusClear", () => {
       expect(stateOf(bar)).toEqual({ moved: null, collapsed: false, fading: false, edge: "bottom" });
     });
 
+    it("measures a window resize after the page has laid out, not inside the listener, once for a burst", async () => {
+      setup();
+      await frames(4);
+      const toastReads = countToastReads();
+      await frames(2);
+      expect(toastReads.count).toBe(0);
+      window.dispatchEvent(new Event("resize"));
+      window.dispatchEvent(new Event("resize"));
+      expect(toastReads.count).toBe(0);
+      await expect.poll(() => toastReads.count).toBe(2);
+      await frames(2);
+      expect(toastReads.count).toBe(2);
+      // Once the one-shot observer fires it disconnects, so later document resizes without a window resize do not refresh.
+      const prevMinHeight = document.documentElement.style.minHeight;
+      document.documentElement.style.minHeight = "2000px";
+      try {
+        await frames(2);
+        expect(toastReads.count).toBe(2);
+      } finally {
+        document.documentElement.style.minHeight = prevMinHeight;
+      }
+      // A subsequent window resize arms a fresh one-shot observation.
+      window.dispatchEvent(new Event("resize"));
+      expect(toastReads.count).toBe(2);
+      await expect.poll(() => toastReads.count).toBe(4);
+    });
+
+    it("cancels a pending resize observation when it is released", async () => {
+      setup();
+      await frames(4);
+      const toastReads = countToastReads();
+      window.dispatchEvent(new Event("resize"));
+      handle!.release();
+      await frames(3);
+      expect(toastReads.count).toBe(0);
+      window.dispatchEvent(new Event("resize"));
+      await frames(3);
+      expect(toastReads.count).toBe(0);
+    });
+
+    it("measures a window resize inside the listener where there is no ResizeObserver", () => {
+      vi.stubGlobal("ResizeObserver", undefined);
+      setup();
+      const toastReads = countToastReads();
+      window.dispatchEvent(new Event("resize"));
+      vi.unstubAllGlobals();
+      expect(toastReads.count).toBeGreaterThan(0);
+    });
+
     it("stops listening to focus, the window's size and the viewport's transitions when it is released", async () => {
       document.documentElement.style.scrollPaddingBottom = "7px";
       const bar = setup();
       handle!.release();
       window.dispatchEvent(new Event("resize"));
       bar.dispatchEvent(new TransitionEvent("transitionend", { bubbles: true, propertyName: "opacity" }));
+      await frames(2);
       expect(padding()).toBe("7px");
       control("covered", COVERED);
       await tab("covered");

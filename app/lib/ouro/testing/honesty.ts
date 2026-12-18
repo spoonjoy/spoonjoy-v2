@@ -1,7 +1,7 @@
 export { honesty };
 
 /**
- * The honesty check: among `elements`, nothing paints a gradient, every corner with a radius is a squircle (`corner-shape:
+ * The honesty check: among `elements`, nothing paints a gradient (one with a single colour is a flat fill), every corner with a radius is a squircle (`corner-shape:
  * squircle`, which Chromium computes as `superellipse(2)`), and no shadow is blurred, since a blur reads as a gradient.
  * A flat ring (a box shadow with no blur) is allowed. Returns how many elements and rounded corners it looked at, and
  * each problem as a line naming the element.
@@ -18,7 +18,7 @@ function honesty(elements: Iterable<Element>): { elements: number; rounded: numb
     const style = getComputedStyle(element);
     const name = describe(element);
     for (const property of ["background-image", "border-image-source", "mask-image", "list-style-image"]) {
-      if (style.getPropertyValue(property).includes("gradient")) problems.push(`${name}: ${property} has a gradient`);
+      if (drawsGradient(style.getPropertyValue(property))) problems.push(`${name}: ${property} has a gradient`);
     }
     for (const corner of ["top-left", "top-right", "bottom-right", "bottom-left"]) {
       if (parseFloat(style.getPropertyValue(`border-${corner}-radius`)) > 0) {
@@ -40,6 +40,42 @@ function honesty(elements: Iterable<Element>): { elements: number; rounded: numb
     }
   }
   return { elements: count, rounded, problems };
+}
+
+/**
+ * Whether a computed image value draws a gradient: a gradient function whose stops hold two colours or more. One with a single
+ * colour is a flat fill, as the state layer paints its wash (`linear-gradient(<colour> 0 0)`).
+ * @claim "Whether a computed image value draws a gradient: a gradient function whose stops hold two colours or more." registry/ouro/lib/ouro/testing/honesty.test.tsx verify:testExists(registry/ouro/lib/ouro/testing/honesty.test.tsx::honesty > passes a one-colour gradient, a flat fill such as the state layer's wash, and still finds one with two colours)
+ */
+function drawsGradient(value: string): boolean {
+  for (const match of value.matchAll(/(?:repeating-)?(?:linear|radial|conic)-gradient\(/g)) {
+    const colours = new Set<string>();
+    for (const [index, arg] of topLevel(value, match.index! + match[0].length).entries()) {
+      // The first argument may set the direction, shape or start (`to right`, `45deg`, `circle at center`, `from 90deg`).
+      if (index === 0 && /^(to |from |at |circle|ellipse|closest|farthest|-?[\d.]+(deg|grad|rad|turn)\b)/.test(arg)) continue;
+      const colour = arg.replace(/(\s+-?[\d.]+(px|%|em|rem)?)+$/, "").trim();
+      if (colour && !/^-?[\d.]+(px|%|em|rem)?$/.test(colour)) colours.add(colour);
+    }
+    if (colours.size > 1) return true;
+  }
+  return false;
+}
+
+/** The function's comma-separated arguments, trimmed, from where its argument list starts. */
+function topLevel(value: string, start: number): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let from = start;
+  for (let i = start; i < value.length; i++) {
+    const c = value[i];
+    if (c === "(") depth++;
+    else if (c === ")" && depth-- === 0) return [...args, value.slice(from, i).trim()];
+    else if (c === "," && depth === 0) {
+      args.push(value.slice(from, i).trim());
+      from = i + 1;
+    }
+  }
+  return args;
 }
 
 /** An element as a person can find it: its tag, its Ouro names and its first classes. */

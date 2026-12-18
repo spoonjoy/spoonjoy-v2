@@ -50,7 +50,7 @@ async function render(node: ReactNode) {
     root,
     timer,
     time: () => host.querySelector<HTMLElement>('[role="timer"]')!,
-    caption: () => timer().querySelector<HTMLElement>("p")!,
+    caption: () => timer().querySelector<HTMLElement>('p:not([role="timer"])')!,
     primary: () => host.querySelector<HTMLButtonElement>('[data-ouro-part="primary"]')!,
     secondary: () => host.querySelector<HTMLButtonElement>('[data-ouro-part="secondary"]'),
   };
@@ -387,6 +387,63 @@ describe("Timer", () => {
     expect(timer().getAttribute("data-step")).toBe("2");
     expect(getComputedStyle(timer()).marginTop).toBe("24px");
   });
+
+  it("shows hint while idle in plain and ring variants, keeps label as the accessible name and done alert, and restores label once started", async () => {
+    const announced = watchAnnouncements();
+    try {
+      for (const variant of ["plain", "ring"] as const) {
+        const label = variant === "plain" ? "Pasta" : "Rice";
+        const hint = "Tap to start or check both";
+        const { timer, caption, primary, secondary, root } = await render(<Timer label={label} duration={3} variant={variant} hint={hint} silent />);
+        expect(timer().getAttribute("aria-label")).toBe(label);
+        expect(timer().hasAttribute("hint")).toBe(false);
+        expect(caption().textContent).toBe(hint);
+        expect(getComputedStyle(caption()).color).toBe(probe("var(--muted-foreground)"));
+
+        // Running restores the label caption.
+        await press(primary());
+        expect(timer().getAttribute("data-status")).toBe("running");
+        expect(caption().textContent).toBe(`${label} · 3 s`);
+
+        // Paused keeps the label caption.
+        await press(primary());
+        expect(timer().getAttribute("data-status")).toBe("paused");
+        expect(caption().textContent).toBe(`${label} · 3 s`);
+
+        // Cancel returns to idle and shows the hint again.
+        await press(secondary()!);
+        expect(timer().getAttribute("data-status")).toBe("idle");
+        expect(caption().textContent).toBe(hint);
+
+        // Reaching zero shows Time's up and announces label, never hint.
+        await press(primary());
+        await advance(3000);
+        await advance(200);
+        expect(timer().getAttribute("data-status")).toBe("done");
+        expect(caption().textContent).toBe("Time's up");
+        expect(timer().getAttribute("aria-label")).toBe(label);
+        expect(announced.count(`${label}: Time's up`)).toBe(1);
+
+        // Dismiss returns to idle and shows the hint again.
+        await press(primary());
+        expect(timer().getAttribute("data-status")).toBe("idle");
+        expect(caption().textContent).toBe(hint);
+
+        await act(async () => root.unmount());
+      }
+    } finally {
+      announced.stop();
+    }
+  });
+
+  it("falls back to the label caption while idle when hint is omitted or empty", async () => {
+    for (const variant of ["plain", "ring"] as const) {
+      const omitted = await render(<Timer label="Rice" duration={600} variant={variant} />);
+      expect(omitted.caption().textContent).toBe("Rice · 10 min");
+      const empty = await render(<Timer label="Rice" duration={600} variant={variant} hint="" />);
+      expect(empty.caption().textContent).toBe("Rice · 10 min");
+    }
+  });
 });
 
 describe("Timer ring", () => {
@@ -504,6 +561,10 @@ describe("Timer development messages", () => {
     const html = renderToString(<Timer label="Pasta" duration={600} timerId="pasta" />);
     expect(html).toContain('data-ouro="timer"');
     expect(html).toContain("10:00");
+    const withHint = renderToString(<Timer label="Pasta" duration={600} hint="Click to start" />);
+    expect(withHint).toContain("Click to start");
+    expect(withHint).toContain('aria-label="Pasta"');
+    expect(withHint).not.toContain('hint="');
     expect(error).not.toHaveBeenCalled();
   });
 });

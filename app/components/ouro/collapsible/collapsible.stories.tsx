@@ -9,9 +9,6 @@ import { Text } from "~/components/ouro/text/text";
 function Surface({ children }: { children: ReactNode }) {
   return (
     <div
-      // Its own edge drops under forced colours: each Collapsible trigger inside already draws
-      // its own, so this edge would only double it.
-      className="forced-colors:border-0!"
       style={{
         background: "var(--background)",
         color: "var(--foreground)",
@@ -55,6 +52,28 @@ export const InContext: Story = {
       <Collapsible title="Equipment" defaultOpen>
         <Text>A heavy pot with a lid, and tongs.</Text>
       </Collapsible>
+    </Surface>
+  ),
+};
+
+/** `fill` stretches the title button across the row, so a trailing time lines up in every row and the chevron sits at the end. */
+export const Fill: Story = {
+  render: () => (
+    <Surface>
+      {["Short", "A much longer title that takes more of the row"].map((t) => (
+        <Collapsible
+          key={t}
+          fill
+          title={
+            <span style={{ display: "flex", flex: 1, minWidth: 0, justifyContent: "space-between", gap: 8 }}>
+              <Text as="span" size="sm" truncate>{t}</Text>
+              <Text as="span" size="sm" tone="muted">10:22 PM</Text>
+            </span>
+          }
+        >
+          <Text>Details.</Text>
+        </Collapsible>
+      ))}
     </Surface>
   ),
 };

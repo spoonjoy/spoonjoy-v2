@@ -176,6 +176,7 @@ function RadioCircle(props: { value: string; ref: Ref<HTMLElement> | undefined; 
   const reason = useDisabledReason(props, field.describedBy);
   const circle = (
     <BaseRadio.Root
+      data-slot="radio-group-item"
       value={value}
       ref={ref}
       // A real button, so the label's `for` names it and not the hidden input: its label finds one control.
@@ -195,7 +196,7 @@ function RadioCircle(props: { value: string; ref: Ref<HTMLElement> | undefined; 
       className={radioClass}
     >
       <TouchTarget />
-      <BaseRadio.Indicator keepMounted data-ouro-radio-dot="" className={dotClass} />
+      <BaseRadio.Indicator keepMounted data-slot="radio-group-indicator" data-ouro-radio-dot="" className={dotClass} />
       {reason.note}
     </BaseRadio.Root>
   );
@@ -259,6 +260,7 @@ function Choices(props: {
   const field = useField()!;
   const directed = (
     <BaseRadioGroup
+      data-slot="radio-group"
       ref={merged}
       value={value}
       defaultValue={defaultValue}
@@ -268,6 +270,9 @@ function Choices(props: {
       aria-labelledby={field.labelId}
       aria-describedby={field.describedBy}
       className={choicesClass[orientation]}
+      // A key checks a radio at once; only a pointer animates the dot.
+      onKeyDownCapture={(event) => quietForKeys(event.currentTarget, true)}
+      onPointerDownCapture={(event) => quietForKeys(event.currentTarget, false)}
     >
       {children}
     </BaseRadioGroup>
@@ -381,4 +386,11 @@ export function RadioGroup(props: RadioGroupProps): JSX.Element {
       </Field>
     </FieldOwnerContext.Provider>
   );
+}
+
+/** Under a key, the dot changes at once: its transition reads `--ouro-duration-fast`, which a key makes instant. A pointer brings the motion back. */
+function quietForKeys(element: HTMLElement, keys: boolean): void {
+  element.toggleAttribute("data-ouro-keyboard", keys);
+  if (keys) element.style.setProperty("--ouro-duration-fast", "0s");
+  else element.style.removeProperty("--ouro-duration-fast");
 }

@@ -231,11 +231,12 @@ const mediaWithDescription = {
 } as const;
 
 // revealActions follows the row's hover with a mouse, focus anywhere in it, and a menu of its actions left
-// open. It hides them only where the pointer can hover, since Tailwind also negates group-hover under
+// open (--ouro-item-exp, set on the row, which an opening menu's aria-expanded raises to 1). It hides them only where the pointer can hover, since Tailwind also negates group-hover under
 // not (hover: hover), which would hide them for good from a stylus.
+// It fades over the fast duration, as a row people hover again and again should.
 const revealActionsClass =
-  "transition-opacity duration-(--ouro-duration-base) ease-(--ouro-ease-out) motion-reduce:duration-(--ouro-duration-fast) " +
-  "pointer-fine:[@media(hover:hover)]:not-group-hover/item:not-group-focus-within/item:not-group-has-[[aria-expanded=true]]/item:opacity-0";
+  "transition-opacity duration-(--ouro-duration-fast) ease-(--ouro-ease-out) " +
+  "pointer-fine:[@media(hover:hover)]:not-group-hover/item:not-group-focus-within/item:opacity-(--ouro-item-exp)";
 
 // Columns for each layout, and the stacked layout below a breakpoint, where the actions
 // move under the text into the title's column. Literal strings so the app's Tailwind finds them.
@@ -258,7 +259,7 @@ const stacked = {
 // control in the row sits above it (`raiseControlsClass`), as in Card and Table.
 // A linked row is a full touch target on a coarse pointer, at either size.
 const linkRoot =
-  "press cursor-pointer outline-ring -outline-offset-2 has-[[data-item-link]:focus-visible]:outline-2 has-[[data-item-link]:focus-visible]:outline-solid " +
+  "press cursor-pointer px-2 outline-ring -outline-offset-2 has-[[data-item-link]:focus-visible]:outline-2 has-[[data-item-link]:focus-visible]:outline-solid " +
   "pointer-coarse:min-h-ouro-11";
 // A row a person chooses (onSelect, or href with selected): its own padding and corners, so the selected colour has room
 // in a group that strips them, and the selected colour when it is the one shown. Its description mixes 20% toward the
@@ -378,6 +379,7 @@ export function Item(props: ItemProps): JSX.Element {
   const element = (elements as readonly string[]).includes(asProp) ? (asProp as (typeof elements)[number]) : "div";
   const linked = href !== undefined;
   const pressable = !linked && onSelect !== undefined;
+  const interactive = linked || pressable;
   // A row in a list a person chooses from: a button row, or a link row told whether it is the one shown.
   const choosable = pressable || (linked && selected !== undefined);
   const descriptionId = `${useId()}description`;
@@ -457,42 +459,44 @@ export function Item(props: ItemProps): JSX.Element {
   return createElement(
     element,
     {
+      "data-slot": "item",
       ...rest,
       // A click anywhere on a linked row opens its link, wherever the app's layout leaves the link's layer.
       onClick: (event: MouseEvent<HTMLElement>) => (rest.onClick?.(event), followStretchedLink(event)),
       onAuxClick: (event: MouseEvent<HTMLElement>) => (rest.onAuxClick?.(event), followStretchedLink(event)),
       "data-ouro": "item",
-      "data-linked": linked || pressable ? "" : undefined,
-      "data-follows-link": linked || pressable ? "" : undefined,
+      "data-linked": interactive ? "" : undefined,
+      "data-follows-link": interactive ? "" : undefined,
       "data-choosable": choosable ? "" : undefined,
       className: cn(
         "relative isolate grid min-w-0 list-none items-center gap-x-4 gap-y-2",
         columns[hasMedia][hasTrailing ? "actions" : "none"],
         lifted?.root[hasTrailing ? "actions" : "none"],
         stackLayouts.map((layout) => layout.root),
+        interactive && [linkRoot, raiseControlsClass],
         variants[variant],
         sizes[size],
-        (linked || pressable) && linkRoot,
-        (linked || pressable) && raiseControlsClass,
         choosable && variant === "plain" && choosableRoot,
         choosable && selected && selectedRoot,
-        reveal && "group/item",
+        reveal && "group/item [--ouro-item-exp:0] has-aria-expanded:[--ouro-item-exp:1]",
         className,
       ),
     },
     media && (
       <div
+        data-slot="item-media"
         aria-hidden={mediaSize === "icon" ? true : undefined}
         className={cn("shrink-0", mediaSizes[mediaSize], description && !lifted && mediaWithDescription[mediaSize], lifted?.media)}
       >
         {media}
       </div>
     ),
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <div className={cn("text-base font-medium", choosable && selected ? "text-accent-foreground" : "text-foreground")}>
+    <div data-slot="item-body" className="flex min-w-0 flex-col gap-0.5">
+      <div data-slot="item-title" className={cn("text-base font-medium", choosable && selected ? "text-accent-foreground" : "text-foreground")}>
         {pressable ? (
           <button
             type="button"
+            data-slot="item-select"
             ref={buttonRef}
             onClick={onSelect}
             aria-current={selected ? "true" : undefined}
@@ -520,14 +524,14 @@ export function Item(props: ItemProps): JSX.Element {
             className={cn(stretchedLinkClass, variant === "outline" ? "after:rounded-ouro-xl" : choosable && "after:rounded-ouro-lg", choosable && choosableControl)}
           >
             {title}
-            {external && <span className="sr-only"> (opens in a new tab)</span>}
+            {external && <span data-slot="item-external" className="sr-only"> (opens in a new tab)</span>}
           </RouterLink>
         ) : (
           title
         )}
       </div>
       {description && (
-        <div id={linked || pressable ? descriptionId : undefined} data-ouro-text="" className="text-sm text-muted-foreground">
+        <div data-slot="item-description" id={interactive ? descriptionId : undefined} data-ouro-text="" className="text-sm text-muted-foreground">
           {description}
         </div>
       )}
@@ -545,6 +549,7 @@ export function Item(props: ItemProps): JSX.Element {
       actions && (
         <div
           data-item-actions=""
+          data-slot="item-actions"
           className={cn("flex flex-wrap items-center justify-end gap-2", stackLayouts.map((layout) => layout.actions), reveal && revealActionsClass)}
         >
           {actions}

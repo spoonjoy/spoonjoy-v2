@@ -32,6 +32,18 @@ const SETTLE_MS = 600;
 const EDGE_GAP = 16;
 /** How many frames after a focus change the browser's own scroll to the control may start: WebKit's starts on the second. */
 const FOCUS_SCROLL_FRAMES = 3;
+/**
+ * How many frames with no scroll end a browser scroll inside that turn: WebKit can fire an earlier focus's scroll on one frame, skip the next, and scroll the new control on the one after (#5896).
+ *
+ * @claim "How many frames with no scroll" registry/ouro/lib/ouro/keep-focus-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-focus-clear.test.ts::keepFocusClear > a scroll that brings focus into view late > keeps watching across a single quiet frame when a scroll arrives on the second frame and continues on the fourth (#5896))
+ */
+const SCROLL_SETTLE_FRAMES = 2;
+/**
+ * How long a focus change to an off-screen control still waits for the browser's scroll to start when no scroll has fired yet: under load WebKit can delay scrolling an off-screen control past three frames (#6021).
+ *
+ * @claim "How long a focus change to an off-screen control" registry/ouro/lib/ouro/keep-focus-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-focus-clear.test.ts::keepFocusClear > a scroll that brings focus into view late > waits up to 200ms for a browser scroll when focus lands on a control above the window, and leaves a scroll at 200ms to the person (#6021))
+ */
+const OFFSCREEN_SCROLL_MS = 200;
 /** How long a move waits for its fade's end before it lands without it. */
 const FADE_FALLBACK_MS = 300;
 /** The places a stack may move to from its current place, in the order they are tried. */
@@ -50,8 +62,10 @@ const CANDIDATES: Record<Place, Place[]> = {
  * covers and the stack has rested since its last move, provided the control focus is on is not covered
  * at the bottom. A pointer's focus does not move the stack to the top. A move
  * cross-fades in opacity in both motion settings, because the stack hangs from the other edge once it
- * has moved.
+ * has moved. A press on the stack while it fades out to move keeps it where it is, so the press ends on
+ * the button it began on.
  *
+ * @claim "A press on the stack while it fades out" registry/ouro/lib/ouro/keep-focus-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-focus-clear.test.ts::keepFocusClear > the fade > keeps the stack where it is for a press on it while it fades out to move, and moves it for the next keyboard focus it covers (#6151))
  * @claim "Keeps the control keyboard focus is on out" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::keyboard focus under the stack > moves the stack to the top when focus lands under it at the page's end, and back once focus has left and it has rested)
  * @claim "While toasts show, the page's scroll padding" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::keyboard focus under the stack > sets the page's scroll padding to the stack's height while toasts show, and gives back the app's own value after)
  * @claim "so the browser scrolls a control it brings into view above the stack" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::keyboard focus under the stack > lets the browser scroll a control above a stack in the middle of the page, and leaves the stack at the bottom)
@@ -84,6 +98,9 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
   /** Whether the stack may move: it is at the bottom edge, or it has moved from there to the top. */
   const movable = () => place === "top" || viewport.getAttribute("data-edge") === "bottom";
 
+  /** Whether the viewport's own CSS sits in the window's upper half (not lifted from the bottom by `avoid`). */
+  const ownTop = () => !viewport.style.bottom && viewport.getBoundingClientRect().top < innerHeight / 2;
+
   /**
    * Measures the stack's toasts: its column, its height, and the gap under
    * it while it is at the bottom. It reads the toasts' boxes, not the viewport's, which is an anchor
@@ -113,8 +130,12 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
             checked.add(node);
             const { position } = getComputedStyle(node);
             if (viewport.contains(node) || (position !== "fixed" && position !== "sticky")) continue;
-            // An element under the window's top edge, or one whose child reaches it, keeps the stack below its bottom.
-            if (node.checkVisibility({ visibilityProperty: true })) bottom = Math.max(bottom, node.getBoundingClientRect().bottom);
+            // An element under the window's top edge, or one whose child reaches it, keeps the stack below its bottom;
+            // full-window overlays and backdrops (`fixed inset-0`) span the screen rather than sitting at the top edge.
+            if (node.checkVisibility({ visibilityProperty: true })) {
+              const nodeBottom = node.getBoundingClientRect().bottom;
+              if (nodeBottom < innerHeight) bottom = Math.max(bottom, nodeBottom);
+            }
           }
         }
       }
@@ -159,16 +180,16 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
   }
 
   /** Puts the stack in `next` place and its state attributes; a stack at the top hangs from the top edge, as an app's top toaster does. */
-  function apply(next: Place): void {
+  function apply(next: Place, top?: number): void {
     place = next;
     if (next === "top") {
       viewport.setAttribute("data-ouro-toaster-moved", "top");
-      viewport.style.setProperty("--ouro-toaster-moved-top", `${clearance()}px`);
+      viewport.style.setProperty("--ouro-toaster-moved-top", `${top}px`);
     } else {
       viewport.removeAttribute("data-ouro-toaster-moved");
       viewport.style.removeProperty("--ouro-toaster-moved-top");
     }
-    viewport.setAttribute("data-edge", next === "top" ? "top" : "bottom");
+    viewport.setAttribute("data-edge", next === "top" || ownTop() ? "top" : "bottom");
   }
 
   /** Cross-fades the stack out, moves it to `next` where it is invisible, and fades it back in. */
@@ -192,11 +213,30 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
     };
   }
 
+  /** Stops a move that is fading out, if one is: the stack fades back in where it is. */
+  function stay(): void {
+    stopFade();
+    viewport.removeAttribute("data-ouro-toaster-fading");
+    fading = false;
+  }
+
   /** Ends a move: the stack is where it was sent, it rests SETTLE_MS, and focus is looked at again, as it may have moved while the stack faded. */
   function land(next: Place): void {
     stopFade();
     stopFade = () => {};
-    apply(next);
+    if (next === "top") {
+      const top = clearance();
+      // Abort if the app moved the viewport to the top itself during the fade, or a header grew so the stack no longer fits.
+      if (!movable() || ownTop() || top + size.height > innerHeight) {
+        viewport.removeAttribute("data-ouro-toaster-fading");
+        fading = false;
+        refresh();
+        return;
+      }
+      apply("top", top);
+    } else {
+      apply("bottom");
+    }
     viewport.removeAttribute("data-ouro-toaster-fading");
     fading = false;
     ready = false;
@@ -233,7 +273,13 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
     const active = document.activeElement;
     if (fading || !active || viewport.contains(active) || !movable() || !measure()) return;
     const box = active === document.body ? undefined : active.getBoundingClientRect();
-    if (box && !pointing && active.matches(":focus-visible") && covers(box, zone(place))) choose(box);
+    // While the browser may still scroll the control into view, a covered control waits: the move would come before the scroll.
+    if (box && !pointing && !focusScroll && active.matches(":focus-visible")) {
+      // The gap to judge by is the viewport's, where the toasts rest: a toast still sliding in hangs below it, and a stack
+      // lifted by `avoid` above this control would read as covering it.
+      if (place !== "top") size.gap = innerHeight - viewport.getBoundingClientRect().bottom;
+      if (covers(box, zone(place))) choose(box);
+    }
     relax(box);
   }
 
@@ -245,61 +291,76 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(decide);
   };
-  // WebKit sometimes scrolls the control into view a frame after that check (#1818), so a scroll that starts within
-  // FOCUS_SCROLL_FRAMES of a focus change, before a key press or the wheel, is the browser's: once it has stopped for a
-  // frame, focus is looked at again. Any other scroll is the person's (a screen reader's, the scrollbar's), and leaves the
-  // stack where it is, as before.
+  // WebKit sometimes scrolls the control into view a frame after that check (#1818), fires an earlier focus's
+  // scroll on one frame and the new control's scroll after a quiet frame (#5896), or under load delays scrolling an
+  // off-screen control past three frames (#6021): the turn stays open for FOCUS_SCROLL_FRAMES frames (and up to
+  // OFFSCREEN_SCROLL_MS while the focused control remains off-screen with no scroll yet), and after any scroll inside
+  // it until SCROLL_SETTLE_FRAMES frames pass with no scroll, when focus is looked at again. Until that turn ends, a
+  // covered control does not move the stack, because the scroll may still bring it clear; a key press or the wheel
+  // ends it early. Any other scroll is the person's (a screen reader's, the scrollbar's), and leaves the stack where
+  // it is, as before.
   let focusScroll = false;
-  // Stryker disable next-line BooleanLiteral: a wait for the scroll to stop starts only from a scroll, which sets scrolled first.
+  // Stryker disable next-line BooleanLiteral: onFocusIn clears scrolled before starting watchFocusScroll, and nothing else reads it.
   let scrolled = false;
-  let scrollFrame = 0;
   let focusFrame = 0;
-  /** Ends the browser's turn to scroll `left` frames from now, unless its scroll has started by then. */
-  const awaitScroll = (left: number) => {
+  /** Whether the focused control sits wholly outside the window, so the browser may still scroll it into view. */
+  const offscreen = () => {
+    const box = document.activeElement?.getBoundingClientRect();
+    return box !== undefined && (box.bottom <= 0 || box.top >= innerHeight);
+  };
+  /**
+   * Ends the browser's turn to scroll once `left` frames pass with no scroll (or up to `until` while an off-screen control waits for its first scroll); any scroll resets the quiet count to `SCROLL_SETTLE_FRAMES`.
+   *
+   * @claim "Ends the browser's turn to scroll" registry/ouro/lib/ouro/keep-focus-clear.test.ts verify:testExists(registry/ouro/lib/ouro/keep-focus-clear.test.ts::keepFocusClear > a scroll that brings focus into view late > waits out the focus turn when an earlier scroll arrives on the first frame and this control's scroll arrives a quiet frame later (#5896))
+   */
+  const watchFocusScroll = (left: number, until: number, sawScroll: boolean) => {
     focusFrame = requestAnimationFrame(() => {
-      if (scrollFrame !== 0) return;
-      if (left > 1) awaitScroll(left - 1);
-      else focusScroll = false;
+      if (scrolled) {
+        scrolled = false;
+        watchFocusScroll(SCROLL_SETTLE_FRAMES, until, true);
+      } else if (left > 1) {
+        watchFocusScroll(left - 1, until, sawScroll);
+      } else if (!sawScroll && performance.now() < until && offscreen()) {
+        watchFocusScroll(left, until, sawScroll);
+      } else {
+        focusScroll = false;
+        decide();
+      }
     });
   };
-  const afterScroll = () => {
-    scrollFrame = 0;
-    if (scrolled) {
-      scrolled = false;
-      scrollFrame = requestAnimationFrame(afterScroll);
-    } else {
-      focusScroll = false;
-      decide();
-    }
-  };
   const onScroll = () => {
-    if (!focusScroll) return;
     scrolled = true;
-    if (!scrollFrame) scrollFrame = requestAnimationFrame(afterScroll);
   };
   // A focus change takes the turn over: an earlier control's scroll still being waited out is not this one's.
   const onFocusIn = () => {
     focusScroll = true;
-    cancelAnimationFrame(scrollFrame);
-    scrollFrame = 0;
+    scrolled = false;
     cancelAnimationFrame(focusFrame);
-    awaitScroll(FOCUS_SCROLL_FRAMES);
+    watchFocusScroll(FOCUS_SCROLL_FRAMES, performance.now() + OFFSCREEN_SCROLL_MS, false);
     later();
   };
   // Focus that falls to nothing (a blur, a click on the page) is a move away from every control.
   const onFocusOut = (event: FocusEvent) => {
     if (!event.relatedTarget) later();
   };
-  const onPointerDown = () => {
+  // A press on the stack while it fades out to move keeps it where it is: a move that landed before the release would
+  // send the release, and so the click, to whatever was under the stack (#6151).
+  const onPointerDown = (event: PointerEvent) => {
     pointing = true;
+    if (viewport.contains(event.target as Node)) stay();
+  };
+  // A key press or the wheel ends the browser's turn: focus is looked at before the person's scroll, as the turn's end would.
+  const endTurn = () => {
+    if (!focusScroll) return;
+    focusScroll = false;
+    cancelAnimationFrame(focusFrame);
+    decide();
   };
   const onKeyDown = () => {
     pointing = false;
-    focusScroll = false;
+    endTurn();
   };
-  const onWheel = () => {
-    focusScroll = false;
-  };
+  const onWheel = endTurn;
   document.addEventListener("focusin", onFocusIn);
   // Scroll events do not bubble, so a scroll container's reaches the document only while capturing.
   document.addEventListener("scroll", onScroll, true);
@@ -309,8 +370,24 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
   document.addEventListener("focusout", onFocusOut);
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("keydown", onKeyDown, true);
-  addEventListener("resize", refresh);
+  // A resize is measured once the page has laid out, in a one-shot observer's first delivery, rather than inside the listener where the reads lay the page out early.
+  let afterLayout: ResizeObserver | undefined;
+  const onResize = () => {
+    if (typeof ResizeObserver === "undefined") return refresh();
+    if (afterLayout) return;
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      afterLayout = undefined;
+      refresh();
+    });
+    afterLayout = observer;
+    observer.observe(document.documentElement);
+  };
+  addEventListener("resize", onResize);
   viewport.addEventListener("transitionend", refresh);
+  // The edge is read on a frame of its own, so a stack that was not yet at the bottom when focus landed is judged when it is.
+  const edgeWatch = new MutationObserver(later);
+  edgeWatch.observe(viewport, { attributes: true, attributeFilter: ["data-edge"] });
   refresh();
   decide();
 
@@ -320,9 +397,8 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
       stopFade();
       clearTimeout(settle);
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(scrollFrame);
-      // Stryker disable next-line CallExpression: a released keeper's countdown only clears a flag that nothing reads once the scroll listener is gone.
       cancelAnimationFrame(focusFrame);
+      edgeWatch.disconnect();
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("scroll", onScroll, true);
       // Stryker disable next-line CallExpression,StringLiteral,BooleanLiteral: a released keeper's wheel listener only clears a flag that nothing reads once the scroll listener is gone.
@@ -330,7 +406,8 @@ function keepFocusClear(viewport: HTMLElement): FocusClearHandle {
       document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
-      removeEventListener("resize", refresh);
+      removeEventListener("resize", onResize);
+      afterLayout?.disconnect();
       viewport.removeEventListener("transitionend", refresh);
       restorePadding();
       if (place !== "bottom") apply("bottom");

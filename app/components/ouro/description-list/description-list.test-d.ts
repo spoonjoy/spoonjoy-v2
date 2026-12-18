@@ -5,6 +5,8 @@ import { DescriptionList, type DescriptionListProps } from "~/components/ouro/de
 // Type tests: `pnpm typecheck` compiles this file.
 
 expectTypeOf<ComponentProps<typeof DescriptionList>>().toEqualTypeOf<DescriptionListProps>();
+expectTypeOf<{ items: [{ term: "Prep time"; details: "20 minutes" }]; stackBelow: "never" }>().toExtend<DescriptionListProps>();
+expectTypeOf<{ items: [{ term: "Prep time"; details: "20 minutes" }]; stackBelow: "xs" }>().toExtend<DescriptionListProps>();
 expectTypeOf<{ items: [{ term: "Prep time"; details: "20 minutes" }]; stackBelow: "md" }>().toExtend<DescriptionListProps>();
 
 // Items are { term, details }; the names other libraries use are hint types.

@@ -129,7 +129,7 @@ describe("RouteProgress", () => {
     try {
       await act(async () => root.render(<RouteProgress active />));
       await act(async () => vi.advanceTimersByTime(149));
-      expect(bar.hasAttribute("data-closed")).toBe(true);
+      expect(bar.getAttribute("data-closed")).toBe("");
       expect(region.textContent).toBe("");
       await act(async () => root.render(<RouteProgress active={false} />));
       await act(async () => vi.advanceTimersByTime(5000));
@@ -141,7 +141,7 @@ describe("RouteProgress", () => {
       await act(async () => vi.advanceTimersByTime(149));
       expect(bar.hasAttribute("data-open")).toBe(false);
       await act(async () => vi.advanceTimersByTime(1));
-      expect(bar.hasAttribute("data-open")).toBe(true);
+      expect(bar.getAttribute("data-open")).toBe("");
       await expect.poll(() => announcements.count("Loading")).toBe(1);
       await act(async () => vi.advanceTimersByTime(10_000));
       expect(announcements.changes).toHaveLength(1);

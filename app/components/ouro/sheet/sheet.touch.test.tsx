@@ -9,11 +9,15 @@ import { rotate } from "~/lib/ouro/testing/rotate";
 
 // Runs in the `touch` project: Chromium as a 390x844 phone with a coarse pointer.
 
+const DURATION_VARS = ["--ouro-duration-sheet", "--ouro-duration-column"] as const;
+const setDuration = (value: string) => DURATION_VARS.forEach((name) => document.documentElement.style.setProperty(name, value));
+const clearDuration = () => DURATION_VARS.forEach((name) => document.documentElement.style.removeProperty(name));
+
 let root: Root | undefined;
 const nodes: Element[] = [];
 afterEach(async () => {
   await commands.touchStep({ type: "touchEnd" });
-  document.documentElement.style.removeProperty("--ouro-duration-sheet");
+  clearDuration();
   await act(async () => root?.unmount());
   for (const node of nodes.splice(0)) node.remove();
   await rotate(390, 844);
@@ -74,10 +78,10 @@ async function openSheet(props: OpenProps = {}, body: ReactNode = <p style={{ ma
   document.body.append(host);
   nodes.push(host);
   root = createRoot(host);
-  document.documentElement.style.setProperty("--ouro-duration-sheet", QUICK);
+  setDuration(QUICK);
   await act(async () => root!.render(<OpenSheet props={props} body={body} />));
   await settled();
-  document.documentElement.style.removeProperty("--ouro-duration-sheet");
+  clearDuration();
   return popup()!;
 }
 
@@ -140,7 +144,7 @@ async function restFinger(distance: number) {
  * Returns where the sheet stands.
  */
 async function releaseAndFreeze(sheet: HTMLElement, dx: number, dy: number, from = grip(sheet)) {
-  document.documentElement.style.setProperty("--ouro-duration-sheet", "20s");
+  setDuration("20s");
   const pauseAtStart = (event: Event) => {
     if (event.target !== sheet) return;
     for (const animation of sheet.getAnimations()) animation.pause();
@@ -178,7 +182,7 @@ describe("Sheet on a phone", () => {
       await expect.poll(() => Math.abs(translation(sheet).y - (frozen + 20))).toBeLessThan(1);
       await restFinger(40);
     } finally {
-      document.documentElement.style.setProperty("--ouro-duration-sheet", QUICK);
+      setDuration(QUICK);
       await commands.touchStep({ type: "touchEnd" });
     }
     // Let go, it comes to rest where it belongs.
@@ -187,7 +191,7 @@ describe("Sheet on a phone", () => {
   });
 
   it("does not jump when a finger comes down on it while it is still opening", async () => {
-    document.documentElement.style.setProperty("--ouro-duration-sheet", "20s");
+    setDuration("20s");
     const host = document.createElement("div");
     document.body.append(host);
     nodes.push(host);
@@ -215,7 +219,7 @@ describe("Sheet on a phone", () => {
       await commands.touchStep({ type: "touchMove", x, y: y + 20 });
       expect(translation(sheet).y).toBeGreaterThanOrEqual(frozen - 1);
     } finally {
-      document.documentElement.style.removeProperty("--ouro-duration-sheet");
+      clearDuration();
       await commands.touchStep({ type: "touchEnd" });
     }
   });
@@ -235,7 +239,7 @@ describe("Sheet on a phone", () => {
       await expect.poll(() => Math.abs(translation(sheet).y - (frozen + 20))).toBeLessThan(1);
       await restFinger(40);
     } finally {
-      document.documentElement.style.setProperty("--ouro-duration-sheet", QUICK);
+      setDuration(QUICK);
       await commands.touchStep({ type: "touchEnd" });
     }
     await settled();
@@ -245,6 +249,8 @@ describe("Sheet on a phone", () => {
   it("stays under the finger when a side sheet is caught on its way back to rest", async () => {
     const sheet = await openSheet({ side: "right" });
     const frozen = (await releaseAndFreeze(sheet, 110, 0)).x;
+    // Side sheets read --ouro-duration-column, so releaseAndFreeze must slow it too (not just --ouro-duration-sheet, #5429).
+    expect(sheet.getAnimations()[0]?.effect?.getTiming().duration).toBe(20_000);
     expect(frozen).toBeGreaterThan(40);
     const [x, y] = grip(sheet);
     try {
@@ -255,7 +261,7 @@ describe("Sheet on a phone", () => {
       await expect.poll(() => Math.abs(translation(sheet).x - (frozen + 20))).toBeLessThan(1);
       await restFinger(40);
     } finally {
-      document.documentElement.style.setProperty("--ouro-duration-sheet", QUICK);
+      setDuration(QUICK);
       await commands.touchStep({ type: "touchEnd" });
     }
     await settled();
@@ -284,7 +290,7 @@ describe("Sheet on a phone", () => {
       await expect.poll(() => Math.abs(translation(sheet).y - (frozen + 30))).toBeLessThan(1);
       await restFinger(30);
     } finally {
-      document.documentElement.style.setProperty("--ouro-duration-sheet", QUICK);
+      setDuration(QUICK);
       await commands.touchStep({ type: "touchEnd" });
     }
     await settled();
@@ -305,9 +311,15 @@ describe("Sheet on a phone", () => {
     await commands.touchDrag({ from: [x, y], to: [x, y - 120], steps: 10, durationMs: 100 });
     expect(popup()).toBe(sheet);
     // The tap follows at once, on the button, while the sheet is still on its way back. The
-    // sheet stays under the finger for the tap, so the click lands on the button.
+    // sheet stays under the finger for the tap, so the click lands on the button. Where the
+    // button is and the touch that lands there are two round trips apart, and the settle would
+    // carry the button out from under that touch on a slow runner: it is held still for the tap,
+    // as a finger already on it holds it, and goes on after.
+    const settling = sheet.getAnimations();
+    await freeze(sheet);
     await tapNow(button);
     await expect.poll(() => clicks).toBe(1);
+    for (const animation of settling) animation.play();
     expect(save).toHaveBeenCalledTimes(1);
     expect(popup()).toBe(sheet);
     // At rest, the button is where the finger finds it.
@@ -315,5 +327,45 @@ describe("Sheet on a phone", () => {
     await tapNow(button);
     await expect.poll(() => save.mock.calls.length).toBe(2);
     expect(clicks).toBe(2);
+  });
+
+  it("lets a tap on a non-focusable composite option within 16px of an input select the option without stealing focus (#5022)", async () => {
+    const picked: string[] = [];
+    const sheet = await openSheet(
+      {},
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <input type="text" aria-label="Filter items" style={{ height: 36 }} />
+        <div role="listbox" aria-label="Items">
+          <div role="option" aria-selected={false} onClick={() => picked.push("bare")} style={{ height: 44, display: "flex", alignItems: "center" }}>
+            <span>Add custom value</span>
+          </div>
+          <div role="option" tabIndex={-1} aria-selected={false} onClick={() => picked.push("neg")} style={{ height: 44, display: "flex", alignItems: "center" }}>
+            <span>Second option</span>
+          </div>
+        </div>
+      </div>,
+    );
+    const input = sheet.querySelector<HTMLInputElement>('input[aria-label="Filter items"]')!;
+    const [bare, neg] = sheet.querySelectorAll<HTMLElement>('[role="option"]') as unknown as [HTMLElement, HTMLElement];
+    const bareRect = bare.getBoundingClientRect();
+    // Tap 2px inside the first option's top edge, well inside Base UI's 16px input hit slop.
+    await commands.touchStep({ type: "touchStart", x: bareRect.left + bareRect.width / 2, y: bareRect.top + 2 });
+    await commands.touchStep({ type: "touchEnd" });
+    await expect.poll(() => picked).toEqual(["bare"]);
+    expect(document.activeElement).not.toBe(input);
+    expect(bare.getAttribute("tabindex")).toBeNull();
+
+    // A composite option with tabIndex={-1} keeps its tabindex and receives its tap too.
+    const negRect = neg.getBoundingClientRect();
+    await commands.touchStep({ type: "touchStart", x: negRect.left + negRect.width / 2, y: negRect.top + 2 });
+    await commands.touchStep({ type: "touchEnd" });
+    await expect.poll(() => picked).toEqual(["bare", "neg"]);
+    expect(neg.getAttribute("tabindex")).toBe("-1");
+
+    // Tapping empty whitespace 4px below the input still uses Base UI's hit slop to focus the input.
+    const inputRect = input.getBoundingClientRect();
+    await commands.touchStep({ type: "touchStart", x: inputRect.left + inputRect.width / 2, y: inputRect.bottom + 2 });
+    await commands.touchStep({ type: "touchEnd" });
+    await expect.poll(() => document.activeElement).toBe(input);
   });
 });

@@ -20,3 +20,18 @@ export function isTransparent(color: string): boolean {
   // Compare the token, not pixels or a float that could underflow a tiny painted alpha to zero.
   return zero.test(alpha);
 }
+
+/**
+ * A computed color as the sRGB channels and alpha it paints, whatever form the engine serializes it in (`rgb(…)`,
+ * `color(srgb …)` from a `color-mix()`, `oklab(…)`), so colors written differently compare by what they draw.
+ * @example
+ * expect(paintedColor(style.borderTopColor)).toEqual(paintedColor(style.color));
+ */
+export function paintedColor(color: string): [number, number, number, number] {
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  context.canvas.width = context.canvas.height = 1;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+  return [r!, g!, b!, a!];
+}

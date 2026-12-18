@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { ShowMore, type ShowMoreProps } from "~/components/ouro/collapsible/show-more";
+import { seedShowMoreHeightFit } from "~/lib/ouro/show-more-fit";
 import { act } from "~/lib/ouro/testing/act";
 
 const roots: Root[] = [];
@@ -763,6 +764,89 @@ describe("ShowMore with maxHeight", () => {
     expect(root.querySelector("[data-ouro-show-more-toggle]")).toBeNull();
   });
 
+  it("folds content more than minHidden taller than maxHeight, and shows the rest whole", async () => {
+    const whole = await render(<ShowMore maxHeight={120} minHidden={40}><div style={{ height: 160 }} /></ShowMore>);
+    await expect.poll(() => fold(whole.root).getBoundingClientRect().height).toBeCloseTo(160, 0);
+    expect(whole.button).toBeNull();
+    const over = await render(<ShowMore maxHeight={120} minHidden={40}><div style={{ height: 161 }} /></ShowMore>);
+    await expect.poll(() => over.button).not.toBeNull();
+    expect(fold(over.root).getBoundingClientRect().height).toBeCloseTo(120, 0);
+    // A fifth would show 121px whole; minHidden={0} folds anything taller than maxHeight.
+    const strict = await render(<ShowMore maxHeight={120} minHidden={0}><div style={{ height: 121 }} /></ShowMore>);
+    await expect.poll(() => strict.button).not.toBeNull();
+  });
+
+  it("measures again when minHidden changes", async () => {
+    const r = await render(<ShowMore maxHeight={120}><div style={{ height: 130 }} /></ShowMore>);
+    await expect.poll(() => fold(r.root).getBoundingClientRect().height).toBeCloseTo(130, 0);
+    await r.rerender(<ShowMore maxHeight={120} minHidden={0}><div style={{ height: 130 }} /></ShowMore>);
+    await expect.poll(() => r.button).not.toBeNull();
+  });
+
+  it("puts its toggle one line tall, 4px below the fold and flush with the content's start edge", async () => {
+    const r = await render(<ShowMore maxHeight={120}><Tall height={400} /></ShowMore>);
+    await expect.poll(() => r.button).not.toBeNull();
+    const button = r.button!;
+    const box = button.getBoundingClientRect();
+    const foldBox = fold(r.root).getBoundingClientRect();
+    expect(box.top - foldBox.bottom).toBeCloseTo(4, 0);
+    expect(box.height).toBeCloseTo(parseFloat(getComputedStyle(button).lineHeight), 0);
+    const label = document.createRange();
+    label.selectNodeContents(button.lastChild!);
+    expect(label.getBoundingClientRect().left).toBeCloseTo(foldBox.left, 0);
+    expect(getComputedStyle(button).backgroundImage).toBe("none");
+    // Its part name, which a stylesheet can select.
+    expect(button.getAttribute("data-slot")).toBe("show-more-toggle");
+  });
+
+  it("takes a press 6px above and below its line, and 8px past either end", async () => {
+    const r = await render(<ShowMore maxHeight={120}><Tall height={400} /></ShowMore>);
+    await expect.poll(() => r.button).not.toBeNull();
+    const button = r.button!;
+    const box = button.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const at = (px: number, py: number) => document.elementFromPoint(px, py)?.closest("[data-ouro-show-more-toggle]") ?? null;
+    for (const [px, py] of [[x, box.top - 5], [x, box.bottom + 5], [box.left - 7, y], [box.right + 7, y]] as const) expect(at(px, py)).toBe(button);
+    for (const [px, py] of [[x, box.bottom + 8], [box.right + 10, y]] as const) expect(at(px, py)).toBeNull();
+  });
+
+  it("ends a paragraph marked data-ouro-fold-clamp on its lines with an ellipsis while folded, and shows it whole unfolded", async () => {
+    const clamped = { margin: 0, lineHeight: "20px", "--ouro-fold-lines": 3 } as CSSProperties;
+    const { root } = await render(
+      <ShowMore maxHeight={60} minHidden={0}>
+        <p data-ouro-fold-clamp="" style={clamped}>{longText}</p>
+      </ShowMore>,
+    );
+    await expect.poll(() => root.querySelector("[data-ouro-show-more-toggle]")).not.toBeNull();
+    const paragraph = root.querySelector<HTMLElement>("[data-ouro-fold-clamp]")!;
+    expect(getComputedStyle(paragraph).webkitLineClamp).toBe("3");
+    expect(paragraph.getBoundingClientRect().height).toBeCloseTo(60, 0);
+    expect(paragraph.scrollHeight).toBeGreaterThan(paragraph.clientHeight);
+    // The clamp folding turns on makes the content fit maxHeight, and it still stays folded: nothing flips back and forth.
+    let writes = 0;
+    const watch = new MutationObserver((records) => void (writes += records.length));
+    watch.observe(root, { attributes: true, childList: true, subtree: true });
+    await settle();
+    await settle();
+    watch.disconnect();
+    expect(writes).toBe(0);
+    expect(fold(root).hasAttribute("data-folded")).toBe(true);
+    await userEvent.click(root.querySelector<HTMLElement>("[data-ouro-show-more-toggle]")!);
+    expect(getComputedStyle(paragraph).webkitLineClamp).toBe("none");
+    expect(paragraph.scrollHeight).toBe(paragraph.clientHeight);
+    expect(paragraph.getBoundingClientRect().height).toBeGreaterThan(60);
+    // Content that fits never clamps its marked paragraph.
+    const fits = await render(
+      <ShowMore maxHeight={40} minHidden={0}>
+        <p data-ouro-fold-clamp="" style={clamped}>Lunch at noon?</p>
+      </ShowMore>,
+    );
+    await settle();
+    expect(fits.button).toBeNull();
+    expect(getComputedStyle(fits.root.querySelector("[data-ouro-fold-clamp]")!).webkitLineClamp).toBe("none");
+  });
+
   it("measures again when maxHeight changes, and stops measuring once gone", async () => {
     // Every ShowMore shares one observer, which stops watching a ShowMore that is gone.
     const unobserve = vi.spyOn(ResizeObserver.prototype, "unobserve");
@@ -823,10 +907,10 @@ describe("ShowMore with maxHeight", () => {
 describe("ShowMore toggle semantics", () => {
   it("names the list, the text or the fold it opens and says whether it is open, in every mode that folds", async () => {
     const cases: [ReactElement, string][] = [
-      [<ShowMore items={recipes} />, "ul"],
-      [<ShowMore lines={2}>{longText}</ShowMore>, "[data-ouro-show-more-text]"],
+      [<ShowMore key="k0" items={recipes} />, "ul"],
+      [<ShowMore key="k0" lines={2}>{longText}</ShowMore>, "[data-ouro-show-more-text]"],
       [
-        <ShowMore maxHeight={120}>
+        <ShowMore key="k1" maxHeight={120}>
           <div style={{ height: 400 }} />
         </ShowMore>,
         "[data-ouro-show-more-fold]",
@@ -965,6 +1049,7 @@ describe("ShowMore development messages", () => {
     ["initialCount", { items: recipes, initialCount: 0 }, "initialCount={0} is not a whole number above 0", "<ShowMore items={items} initialCount={5}>"],
     ["lines", { lines: -1, children: longText }, "lines={-1} is not a whole number above 0", "<ShowMore lines={3}>"],
     ["maxHeight", { maxHeight: 0, children: longText }, "maxHeight={0} is not a number of pixels above 0", "<ShowMore maxHeight={240}>"],
+    ["minHidden", { maxHeight: 120, minHidden: -1, children: longText }, "minHidden={-1} is not a number of pixels of 0 or more", "<ShowMore maxHeight={240} minHidden={0}>"],
     ["open", { items: recipes, open: true }, "open without onOpenChange: its button can't change it", "<ShowMore open={open} onOpenChange={setOpen}>"],
   ])("warns for %s with the fix", async (_name, extra, problem, fix) => {
     const props = extra as unknown as ShowMoreProps;
@@ -992,6 +1077,7 @@ describe("ShowMore development messages", () => {
     await render(<ShowMore items={recipes} initialCount={3} />);
     await render(<ShowMore lines={2}>{longText}</ShowMore>);
     await render(<ShowMore maxHeight={120}>{longText}</ShowMore>);
+    await render(<ShowMore maxHeight={120} minHidden={0}>{longText}</ShowMore>);
     await render(<ShowMore items={recipes} hasMore={false} onShowMore={() => {}} />);
     await render(<ShowMore items={recipes} open onOpenChange={() => {}} />);
     expect(warn).not.toHaveBeenCalled();
@@ -1007,6 +1093,12 @@ describe("ShowMore development messages", () => {
     const { root } = await render(<ShowMore {...({ maxHeight: Number.NaN, children: <div style={{ height: 600 }} /> } as unknown as ShowMoreProps)} />);
     await expect.poll(() => root.querySelector("[data-ouro-show-more-toggle]")).not.toBeNull();
     expect(root.querySelector<HTMLElement>("[data-ouro-show-more-fold]")!.getBoundingClientRect().height).toBeCloseTo(240, 0);
+  });
+
+  it("shows content up to a fifth taller whole for an invalid minHidden", async () => {
+    const { root } = await render(<ShowMore maxHeight={120} minHidden={-1}><div style={{ height: 130 }} /></ShowMore>);
+    await expect.poll(() => root.querySelector<HTMLElement>("[data-ouro-show-more-fold]")!.getBoundingClientRect().height).toBeCloseTo(130, 0);
+    expect(root.querySelector("[data-ouro-show-more-toggle]")).toBeNull();
   });
 
   it("checks the className", async () => {
@@ -1055,13 +1147,13 @@ describe("ShowMore in its first frame", () => {
   const textOf = (host: Element) => host.querySelector<HTMLElement>("[data-ouro-show-more-text]")!;
 
   it.each([
-    ["long text", <ShowMore lines={2}>{longText}</ShowMore>],
-    ["short text", <ShowMore lines={4}>Hi</ShowMore>],
-    ["tall content", <ShowMore maxHeight={120}><Opaque /></ShowMore>],
-    ["short content", <ShowMore maxHeight={120}><Opaque height={20} /></ShowMore>],
-    ["content an estimate calls short", <ShowMore maxHeight={120} estimate={{ text: "Hi" }}><Opaque /></ShowMore>],
-    ["text an estimate calls long", <ShowMore lines={4} estimate={{ text: "word ".repeat(100) }}>Hi</ShowMore>],
-    ["text shown whole from the start", <ShowMore lines={2} open>{longText}</ShowMore>],
+    ["long text", <ShowMore key="k2" lines={2}>{longText}</ShowMore>],
+    ["short text", <ShowMore key="k3" lines={4}>Hi</ShowMore>],
+    ["tall content", <ShowMore key="k4" maxHeight={120}><Opaque /></ShowMore>],
+    ["short content", <ShowMore key="k5" maxHeight={120}><Opaque height={20} /></ShowMore>],
+    ["content an estimate calls short", <ShowMore key="k6" maxHeight={120} estimate={{ text: "Hi" }}><Opaque /></ShowMore>],
+    ["text an estimate calls long", <ShowMore key="k7" lines={4} estimate={{ text: "word ".repeat(100) }}>Hi</ShowMore>],
+    ["text shown whole from the start", <ShowMore key="k8" lines={2} open>{longText}</ShowMore>],
   ])("with %s, has no button as React commits it, because it guesses nothing about overflow", (_, node) => {
     expect(toggle(committed(node))).toBeNull();
   });
@@ -1079,10 +1171,10 @@ describe("ShowMore in its first frame", () => {
   it("does not move short content or the box of long content when the browser has measured it", async () => {
     const boxes = (host: Element) => [...host.querySelectorAll("[data-ouro-show-more-text],[data-ouro-show-more-fold]")].map((box) => box.getBoundingClientRect().toJSON());
     for (const node of [
-      <ShowMore lines={4}>{"Lunch at noon?"}</ShowMore>,
-      <ShowMore lines={2}>{longText}</ShowMore>,
-      <ShowMore maxHeight={120}><Opaque height={20} /></ShowMore>,
-      <ShowMore maxHeight={120}><Opaque /></ShowMore>,
+      <ShowMore key="k9" lines={4}>{"Lunch at noon?"}</ShowMore>,
+      <ShowMore key="k10" lines={2}>{longText}</ShowMore>,
+      <ShowMore key="k11" maxHeight={120}><Opaque height={20} /></ShowMore>,
+      <ShowMore key="k12" maxHeight={120}><Opaque /></ShowMore>,
     ]) {
       const host = committed(node);
       const before = boxes(host);
@@ -1166,6 +1258,29 @@ describe("ShowMore in its first frame", () => {
 });
 
 describe("ShowMore as its app renders again", () => {
+  it("neither folds nor measures content when maxHeight is a million pixels or more", async () => {
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight")!;
+    let reads = 0;
+    Object.defineProperty(Element.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: Element) {
+        reads++;
+        return own.get!.call(this);
+      },
+    });
+    try {
+      const { root } = await render(<ShowMore maxHeight={1_000_000}><div style={{ height: 900 }} /></ShowMore>);
+      await settle();
+      const fold = root.querySelector<HTMLElement>("[data-ouro-show-more-fold]")!;
+      expect(fold.className).not.toContain("max-h-");
+      expect(fold.getBoundingClientRect().height).toBeGreaterThanOrEqual(900);
+      expect(root.querySelector("[data-ouro-show-more-toggle]")).toBeNull();
+      expect(reads).toBe(0);
+    } finally {
+      Object.defineProperty(Element.prototype, "scrollHeight", own);
+    }
+  });
+
   it("reads no layout when the app renders the same text again, and measures text that changed", async () => {
     const { root, rerender } = await render(<ShowMore lines={2}><>{longText}</></ShowMore>);
     await settle();
@@ -1385,6 +1500,20 @@ describe("ShowMore as a row mounts again", () => {
     expect(host.querySelector("[data-ouro-show-more-fold]")!.hasAttribute("data-folded")).toBe(true);
   });
 
+  it("remembers a fit for its minHidden, so the same key with another minHidden starts folded by CSS and measures", async () => {
+    const body = <div style={{ height: 130 }} />;
+    expect((await writesAfterMount(<ShowMore maxHeight={120} measureKey="min-hidden">{body}</ShowMore>)).buttons).toBe(0);
+    const host = document.createElement("div");
+    host.style.width = "360px";
+    document.body.append(host);
+    mounted.push(host);
+    const root = createRoot(host);
+    roots.push(root);
+    flushSync(() => root.render(<ShowMore maxHeight={120} minHidden={0} measureKey="min-hidden">{body}</ShowMore>));
+    expect(host.querySelector("[data-ouro-show-more-fold]")!.className).toContain("max-h-");
+    await expect.poll(() => host.querySelector("[data-ouro-show-more-toggle]")).not.toBeNull();
+  });
+
   it("measures every mount when it has no measureKey, and a different key measures again", async () => {
     const body = <div style={{ height: 300 }} />;
     await writesAfterMount(<ShowMore maxHeight={120}>{body}</ShowMore>);
@@ -1393,6 +1522,27 @@ describe("ShowMore as a row mounts again", () => {
     expect((await writesAfterMount(<ShowMore lines={2}>{longText}</ShowMore>)).writes).toBeGreaterThan(0);
     const other = await writesAfterMount(<ShowMore maxHeight={120} measureKey="never-seen">{body}</ShowMore>);
     expect(other.writes).toBeGreaterThan(0);
+  });
+
+  it("leaves an unkeyed height fold unmeasured inside a pending region, and measures it once a key arrives", async () => {
+    const host = document.createElement("div");
+    host.style.width = "360px";
+    document.body.append(host);
+    mounted.push(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const tree = (measureKey: string | undefined) => (
+      <div data-ouro-fold-pending="">
+        <ShowMore maxHeight={120} measureKey={measureKey}>
+          <div style={{ height: 300 }} />
+        </ShowMore>
+      </div>
+    );
+    flushSync(() => root.render(tree(undefined)));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    expect(host.querySelector("[data-ouro-show-more-toggle]")).toBeNull();
+    flushSync(() => root.render(tree("pending-region")));
+    await expect.poll(() => host.querySelector("[data-ouro-show-more-toggle]")).not.toBeNull();
   });
 
   it("corrects a remembered answer that is wrong now, with the new width", async () => {
@@ -1425,5 +1575,147 @@ describe("ShowMore as a row mounts again", () => {
     roots.push(again);
     flushSync(() => again.render(<ShowMore lines={2} measureKey="bulk-999">{`999: ${longText}`}</ShowMore>));
     expect(newest.querySelector("[data-ouro-show-more-toggle]")).not.toBeNull();
+  });
+});
+
+describe("seedShowMoreHeightFit", () => {
+  const body = <div style={{ height: 300 }} />;
+  const box = { w: 360, h: 300 };
+  let reads: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    reads = vi.spyOn(Element.prototype, "scrollHeight", "get");
+  });
+
+  const mount = (node: ReactElement) => {
+    const host = document.createElement("div");
+    host.style.width = "360px";
+    document.body.append(host);
+    mounted.push(host);
+    const root = createRoot(host);
+    roots.push(root);
+    flushSync(() => root.render(node));
+    return { host, root };
+  };
+  const toggle = (host: Element) => host.querySelector("[data-ouro-show-more-toggle]");
+  const settle = async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  const keyed = (measureKey: string | undefined) => (
+    <ShowMore maxHeight={120} measureKey={measureKey}>
+      {body}
+    </ShowMore>
+  );
+
+  it("starts a mount with the seeded answer and leaves out its first read", async () => {
+    seedShowMoreHeightFit("seed-mount", 120, undefined, false, box);
+    const { host } = mount(keyed("seed-mount"));
+    expect(toggle(host)).not.toBeNull();
+    await settle();
+    expect(reads).not.toHaveBeenCalled();
+    expect(toggle(host)).not.toBeNull();
+  });
+
+  it("takes the seeded answer as a key arrives later, keeps the old answer for a key nobody measured, and reads once for it", async () => {
+    seedShowMoreHeightFit("seed-late", 120, undefined, false, box);
+    const { host, root } = mount(keyed(undefined));
+    expect(toggle(host)).toBeNull();
+    flushSync(() => root.render(keyed("seed-late")));
+    expect(toggle(host)).not.toBeNull();
+    await settle();
+    expect(reads).not.toHaveBeenCalled();
+    flushSync(() => root.render(keyed("seed-other")));
+    expect(toggle(host)).not.toBeNull();
+    await settle();
+    expect(reads).toHaveBeenCalled();
+  });
+
+  it("reads again when an unseeded fold is resized", async () => {
+    const { host } = mount(keyed("seed-none-resize"));
+    await settle();
+    reads.mockClear();
+    host.style.width = "200px";
+    await expect.poll(() => reads.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("skips only the first report, so a later report of the seeded size reads again", async () => {
+    seedShowMoreHeightFit("seed-first", 120, undefined, false, box);
+    const { host } = mount(keyed("seed-first"));
+    await settle();
+    expect(reads).not.toHaveBeenCalled();
+    host.style.width = "200px";
+    await expect.poll(() => reads.mock.calls.length).toBeGreaterThan(0);
+    await settle();
+    reads.mockClear();
+    host.style.width = "360px";
+    await expect.poll(() => reads.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("reads again when the content is not the size the seed measured, and corrects a wrong seeded answer", async () => {
+    seedShowMoreHeightFit("seed-wrong", 120, undefined, true, { w: 360, h: 100 });
+    const { host } = mount(keyed("seed-wrong"));
+    expect(toggle(host)).toBeNull();
+    await expect.poll(() => toggle(host)).not.toBeNull();
+    expect(reads).toHaveBeenCalled();
+  });
+
+  it("reads again when only the width differs from the seed", async () => {
+    seedShowMoreHeightFit("seed-wide", 120, undefined, false, { w: 200, h: 300 });
+    mount(keyed("seed-wide"));
+    await expect.poll(() => reads.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("reads on mount for a seed without a size", async () => {
+    seedShowMoreHeightFit("seed-no-size", 120, undefined, false);
+    const { host } = mount(keyed("seed-no-size"));
+    expect(toggle(host)).not.toBeNull();
+    await settle();
+    expect(reads).toHaveBeenCalled();
+  });
+
+  it("reads on mount when the seeded answer has left the cache, and still measures it", async () => {
+    seedShowMoreHeightFit("seed-evicted", 120, undefined, false, box);
+    for (let index = 0; index < 1000; index += 1) seedShowMoreHeightFit(`filler-${index}`, 120, undefined, true);
+    const { host } = mount(keyed("seed-evicted"));
+    expect(toggle(host)).toBeNull();
+    await expect.poll(() => toggle(host)).not.toBeNull();
+  });
+
+  it("ignores a seed with no key", async () => {
+    seedShowMoreHeightFit(undefined, 120, undefined, false, box);
+    const { host } = mount(keyed(undefined));
+    await settle();
+    expect(reads).toHaveBeenCalled();
+    expect(toggle(host)).not.toBeNull();
+  });
+
+  it("keeps the 64 newest sizes, and a size seeded again counts as newest", async () => {
+    for (let index = 0; index < 64; index += 1) seedShowMoreHeightFit(`size-${index}`, 120, undefined, false, box);
+    seedShowMoreHeightFit("size-0", 120, undefined, false, box);
+    mount(keyed("size-0"));
+    mount(keyed("size-1"));
+    await settle();
+    expect(reads).not.toHaveBeenCalled();
+    seedShowMoreHeightFit("size-64", 120, undefined, false, box);
+    mount(keyed("size-0"));
+    await settle();
+    expect(reads).not.toHaveBeenCalled();
+    mount(keyed("size-1"));
+    await settle();
+    expect(reads).toHaveBeenCalled();
+  });
+
+  it("asks for no frame once its only fold is gone, and keeps the frame while another waits", async () => {
+    const queued = vi.spyOn(window, "requestAnimationFrame");
+    const cancelled = vi.spyOn(window, "cancelAnimationFrame");
+    const first = mount(keyed("frame-a"));
+    expect(queued).toHaveBeenCalledOnce();
+    flushSync(() => first.root.unmount());
+    expect(cancelled).toHaveBeenCalledWith(queued.mock.results[0]!.value);
+    const one = mount(keyed("frame-b"));
+    const two = mount(keyed("frame-c"));
+    flushSync(() => one.root.unmount());
+    expect(cancelled).toHaveBeenCalledOnce();
+    await expect.poll(() => toggle(two.host)).not.toBeNull();
   });
 });
