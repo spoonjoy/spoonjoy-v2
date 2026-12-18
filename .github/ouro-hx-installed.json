@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1264",
-  "tagCommit": "7ab62d6bf4ac83de54cc755c16debe3c7d678d6a",
+  "tag": "v1.3.1267",
+  "tagCommit": "aa0e1ae39d7b90965ca8fe6b0d49f498a8a535ce",
   "files": {
     "app/components/ouro/alert/alert.stories.tsx": "ae487ed6a3febdafb1f95002120837ec1be5cdd3e5600b0cfaf27770be8fe36e",
     "app/components/ouro/alert/alert.test-d.ts": "f60fa946e10cc89dd3a53fc812f3cb458e8e903d034bd7a3e8d1965c62cd0ad4",
@@ -529,8 +529,8 @@
     "app/lib/ouro/css-panel.tsx": "e3559aa9f399ac183dfeb8cf83f61a1f24c0789313d605985d5760f12850d8c4",
     "app/lib/ouro/current-path.test.ts": "673a243110ddadee1ea715573546ea96c7ea09d213f1266e738673ec23b0316c",
     "app/lib/ouro/current-path.ts": "bbb63ed157c7458ddec1d11ccf615da1f0978a5f224eeffb7c8fe0ab7a2cc3f6",
-    "app/lib/ouro/dev.test.ts": "4f04ca134b9859af0913b2e5c0795244e01f078a5d372cc4a91f4876162a31b9",
-    "app/lib/ouro/dev.ts": "879a9ffb702a6f30e82f47c4d0dd36c9ed1f66a9ee125e4f6c8a3cc5add33091",
+    "app/lib/ouro/dev.test.ts": "d8c5b1e3a3bfdd71a8fa6cf5574cd6f7cc23e72d9b3ce0b5e554b2b3f74d8d15",
+    "app/lib/ouro/dev.ts": "99833d06425b08d39b9d37528f79577ed8f432759642880176a90d5fd09c08ae",
     "app/lib/ouro/disabled-reason.tsx": "72737119caf8070444f18b17baacbc7b604368c692046e15e3ebd0236b31a3e0",
     "app/lib/ouro/env.d.ts": "b9b1f9fbff01e0acecd2452110007846804d4d30e159a302f56312d2771fe90c",
     "app/lib/ouro/exit-handoff.test.tsx": "f685a79767196a106cb956a2e1610a33c4c57595cec8fbfebb583669343f9c19",
