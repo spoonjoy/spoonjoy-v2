@@ -243,7 +243,10 @@ function CookModePanel({
             <p className="sj-type-display mt-5 max-w-3xl whitespace-pre-wrap text-[var(--sj-ink)] lg:text-6xl/[1.05]">
               {step.description}
             </p>
-            <CookStepTimer timer={timers.find((timer) => timer.stepNum === step.stepNum)} />
+            <CookStepTimer
+              timer={timers.find((timer) => timer.stepNum === step.stepNum)}
+              ingredientCount={ingredients.length}
+            />
           </article>
 
           {/* A <div>, not <aside>: this ingredient checklist and scale selector are core

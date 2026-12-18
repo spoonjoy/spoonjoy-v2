@@ -295,10 +295,13 @@ test.describe("Cooking Lemon Herb Rice", () => {
       const onStepTwo = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.activeStepIndex === 1);
       await page.getByRole("link", { name: "Cook mode", exact: true }).click();
       await expect(panel).toContainText("Step 1 of 3");
-      // Step 1 ("Cook the rice") is seeded with a 15 minute timer.
-      await expect(stepTimer).toContainText("Step 1 · Cook the rice · 15 min");
+      // Step 1 ("Cook the rice") is seeded with a 15 minute timer and two ingredients, which start it too once both
+      // are checked. The ring says so until it runs, with "Tap" for a touch screen, as the Apple app does.
+      const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+      await expect(stepTimer).toContainText(`${touch ? "Tap" : "Click"} to start or check both`);
       await stepTimer.getByRole("button", { name: "Start", exact: true }).click();
       await expect(stepTimer.getByRole("button", { name: "Pause timer", exact: true })).toBeVisible();
+      await expect(stepTimer).toContainText("Step 1 · Cook the rice · 15 min");
       await expect(stepTimer).toContainText("14:5");
 
       // Moving on to the dressing keeps the rice timer counting, in the tray.

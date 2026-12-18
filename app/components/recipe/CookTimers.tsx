@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { Timer } from "~/components/ouro/timer/timer";
 import { TimerTray } from "~/components/ouro/timer/timer-tray";
+import { useMediaQuery } from "~/lib/ouro/use-media-query";
 import { useTimer, type TimerDoneEvent } from "~/lib/ouro/use-timer";
 import { restoreCookTimer, type CookTimer } from "~/lib/cook-timers";
 
@@ -17,8 +18,22 @@ const DONE = "Time's up";
 /** A finished timer notifies only when it ended a moment ago, not when a page opens long after. */
 const FRESH_MS = 60_000;
 
+/**
+ * What the idle ring says under its ▶, as the Apple app's does: tap on a touch screen and click with a mouse, and
+ * checking the step's ingredients starts the timer too.
+ */
+function startHint(ingredientCount: number, touch: boolean): string {
+  const start = touch ? "Tap to start" : "Click to start";
+  if (ingredientCount === 0) return start;
+  if (ingredientCount === 1) return `${start} or check it off`;
+  if (ingredientCount === 2) return `${start} or check both`;
+  return `${start} or check all ${ingredientCount}`;
+}
+
 /** The current step's timer, inside the cook-mode step page. */
-export function CookStepTimer({ timer }: { timer: CookTimer | undefined }) {
+export function CookStepTimer({ timer, ingredientCount }: { timer: CookTimer | undefined; ingredientCount: number }) {
+  // The server can't tell the pointer, so its page says "Tap" until the browser answers.
+  const touch = useMediaQuery("(pointer: coarse)", true);
   useEffect(() => {
     if (timer) restoreCookTimer(timer);
   }, [timer]);
@@ -33,6 +48,7 @@ export function CookStepTimer({ timer }: { timer: CookTimer | undefined }) {
       size="md"
       className="sj-cook-timer mt-5 w-full max-w-44 self-center"
       label={timer.label}
+      hint={startHint(ingredientCount, touch)}
       duration={timer.duration}
       timerId={timer.timerId}
       labels={RING_LABELS}
