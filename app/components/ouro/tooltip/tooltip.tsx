@@ -288,7 +288,7 @@ export function Tooltip(props: TooltipProps): JSX.Element {
       ...(hasContent ? { "data-base-ui-tooltip-trigger": "" } : {}),
       onPointerEnter: (event: { pointerType: string; timeStamp: number }) => {
         if (event.pointerType === "touch") return;
-        setArmed(true);
+        if (hasContent) setArmed(true);
         // Inside OuroProvider a neighbour opens at once while one shows, or a moment after it went.
         if (grouped && (shown.count > 0 || event.timeStamp - shown.closedAt < GROUP_TIMEOUT)) show("delay");
         else after(OPEN_DELAY, () => show("now"));
@@ -296,7 +296,7 @@ export function Tooltip(props: TooltipProps): JSX.Element {
       onPointerLeave: () => after(CLOSE_DELAY, () => setOpen(false)),
       onFocus: (event: { currentTarget: Element }) => {
         if (!event.currentTarget.matches(":focus-visible")) return;
-        setArmed(true);
+        if (hasContent) setArmed(true);
         clearTimeout(timer.current);
         show("focus");
       },

@@ -45,14 +45,47 @@ function visibleAnimation(element: SVGSVGElement): () => void {
     const schedule = () => {
       if (!frame && !postLayout) frame = window.requestAnimationFrame(tick);
     };
-    const onEvent = () => {
-      if (live()) schedule();
+    const liveIcons = () => [...elements].filter((icon) => shown.get(icon) && icon.closest("[inert]") == null);
+    const beside = (icon: Element) => {
+      const parent = icon.parentElement;
+      return parent && parent !== document.documentElement && parent !== document.body ? parent : null;
+    };
+    // A change can only alter an icon's visibility from the icon, its ancestors or the elements beside it.
+    const affectsLiveIcon = (element: Element | null) => {
+      const icons = liveIcons();
+      if (!element) return icons.length > 0;
+      const parent = beside(element);
+      return icons.some((icon) => element.contains(icon) || icon.contains(element) || parent?.contains(icon));
+    };
+    // Moving between two elements matters only where an ancestor of an icon holds one and not the other.
+    const hoverOrFocusAffectsLiveIcon = (target: Node | null, related: Node | null) =>
+      liveIcons().some((icon) => {
+        const parent = beside(icon);
+        if (parent?.contains(target)) return true;
+        for (let ancestor: Element | null = icon; ancestor; ancestor = ancestor.parentElement) {
+          const hasTarget = ancestor.contains(target);
+          const hasRelated = ancestor.contains(related);
+          if (hasTarget !== hasRelated) return true;
+        }
+        return false;
+      });
+    const onEvent = (event?: Event) => {
+      const type = event?.type;
+      if (type === "pointerover" || type === "pointerout" || type === "focusin" || type === "focusout") {
+        if (hoverOrFocusAffectsLiveIcon(event!.target as Node | null, (event as FocusEvent | PointerEvent).relatedTarget as Node | null)) schedule();
+      } else if (type === "input" || type === "change") {
+        if (affectsLiveIcon(event!.target instanceof Element ? event!.target : null)) schedule();
+      } else if (live()) schedule();
     };
     const mutations = new MutationObserver((records) => {
       // Only a stylesheet's text can change what a box shows; other text is content.
       const hit = ({ type, attributeName, target }: MutationRecord) => {
         const element = target instanceof Element ? target : target.parentElement;
-        return attributeName !== paused && (attributeName === "inert" || ((type !== "characterData" || element?.tagName === "STYLE") && !element!.closest("[inert]")));
+        if (attributeName === paused) return false;
+        if (attributeName === "inert") return true;
+        // A text node that has left the page has no element to read.
+        if (!element || element.closest("[inert]")) return false;
+        return element.tagName === "STYLE" || (type !== "characterData" && affectsLiveIcon(element));
       };
       if (records.some(hit)) schedule();
     });

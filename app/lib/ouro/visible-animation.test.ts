@@ -260,6 +260,24 @@ describe("visibleAnimation", () => {
     expect(running(second!)).toBe(false);
   });
 
+  it("reads once an ancestor's visibility changes after the first sizes and transitions have settled, and not for its own paused marker", async () => {
+    const [icon] = render("<div><svg></svg></div>");
+    await frames();
+    await frames();
+    const read = vi.spyOn(icon!, "checkVisibility");
+    icon!.toggleAttribute("data-ouro-animation-paused", true);
+    icon!.toggleAttribute("data-ouro-animation-paused", false);
+    await frames();
+    expect(read).not.toHaveBeenCalled();
+    icon!.parentElement!.style.visibility = "hidden";
+    await frames();
+    expect(read).toHaveBeenCalled();
+    expect(running(icon!)).toBe(false);
+    icon!.parentElement!.style.visibility = "";
+    await frames();
+    expect(running(icon!)).toBe(true);
+  });
+
   it("tracks checkedness changed by native input without another focus or pointer event", async () => {
     const [icon] = render('<style>.panel:has(input:checked) {opacity:0}</style><div class="panel"><input type="checkbox"><svg></svg></div>');
     const input = host.querySelector("input")!;
@@ -285,6 +303,112 @@ describe("visibleAnimation", () => {
     target.dispatchEvent(new Event(type, { bubbles: true }));
     await frames();
     expect(running(icon!)).toBe(true);
+  });
+
+  it.each(["input", "change"])("refreshes visibility on a %s that no element sent", async (type) => {
+    const [icon] = render('<style>.panel:has(input:checked) {opacity:0}</style><div class="panel"><input type="checkbox"><svg></svg></div>');
+    await frames();
+    host.querySelector("input")!.checked = true;
+    document.dispatchEvent(new Event(type));
+    await frames();
+    expect(running(icon!)).toBe(false);
+  });
+
+  describe("a change away from every live icon", () => {
+    const away = async () => {
+      const [icon] = render('<div class="near"><svg></svg></div><div class="away"><button id="one"></button><button id="two"></button><input></div>');
+      await frames();
+      return { read: vi.spyOn(icon!, "checkVisibility"), one: host.querySelector<HTMLElement>("#one")!, two: host.querySelector<HTMLElement>("#two")!, input: host.querySelector("input")! };
+    };
+
+    it.each(["pointerover", "pointerout", "focusin", "focusout"])("reads no visibility on %s between two elements that neither hold nor sit beside it", async (type) => {
+      const { read, one, two } = await away();
+      one.dispatchEvent(new FocusEvent(type, { bubbles: true, relatedTarget: two }));
+      await frames();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it.each(["input", "change"])("reads no visibility on %s from a control that neither holds nor sits beside it", async (type) => {
+      const { read, input } = await away();
+      input.dispatchEvent(new Event(type, { bubbles: true }));
+      await frames();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it("reads no visibility for a mutation that neither holds nor sits beside it", async () => {
+      const { read, one } = await away();
+      one.setAttribute("data-x", "");
+      await frames();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it("reads when the pointer leaves the page, whatever it left", async () => {
+      const { read, one } = await away();
+      one.dispatchEvent(new FocusEvent("pointerout", { bubbles: true, relatedTarget: null }));
+      await frames();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads when the pointer moves between two elements beside it, and when it leaves a branch of an ancestor", async () => {
+      const [icon] = render('<section><div><svg></svg><b id="a"></b><i id="b"></i></div><p id="far"></p></section><u id="out"></u>');
+      await frames();
+      const read = vi.spyOn(icon!, "checkVisibility");
+      host.querySelector("#a")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: host.querySelector("#b") }));
+      await frames();
+      expect(read).toHaveBeenCalledTimes(1);
+      host.querySelector("#far")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: host.querySelector("#out") }));
+      await frames();
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads nothing between two elements beside an icon that sits directly in the body or the root", async () => {
+      render('<button id="one"></button><button id="two"></button>');
+      const stop = [document.body, document.documentElement].map((parent) => {
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("data-ouro-spinner", "");
+        icon.style.cssText = "width:20px;height:20px;animation:ouro-spin .8s linear infinite";
+        parent.append(icon);
+        cleanups.push(visibleAnimation(icon));
+        return icon;
+      });
+      await frames();
+      const reads = stop.map((icon) => vi.spyOn(icon, "checkVisibility"));
+      host.querySelector("#one")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: host.querySelector("#two") }));
+      await frames();
+      const counts = reads.map((read) => read.mock.calls.length);
+      stop.forEach((icon) => icon.remove());
+      expect(counts).toEqual([0, 0]);
+    });
+
+    it("reads when only one of two icons is held by what changed", async () => {
+      const [, second] = render('<section><div id="one"><svg></svg></div></section><section><div id="two"><svg></svg></div></section>');
+      await frames();
+      const read = vi.spyOn(second!, "checkVisibility");
+      host.querySelector("#two")!.setAttribute("data-x", "");
+      await frames();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks for no frame on an input or a finished animation while every icon is inert", async () => {
+      const [icon] = render("<div><svg></svg></div>");
+      await frames();
+      icon!.parentElement!.inert = true;
+      await frames();
+      const ask = vi.spyOn(window, "requestAnimationFrame");
+      document.body.dispatchEvent(new Event("input", { bubbles: true }));
+      document.dispatchEvent(new Event("change"));
+      document.body.dispatchEvent(new Event("animationend", { bubbles: true }));
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it("still reads when the pointer moves into the element that holds it", async () => {
+      const [icon] = render('<div class="near"><svg></svg></div><div class="away"><button id="one"></button></div>');
+      await frames();
+      const read = vi.spyOn(icon!, "checkVisibility");
+      host.querySelector(".near")!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: host.querySelector("#one") }));
+      await frames();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("pauses after a fade out and resumes during a fade in, without a loop at rest", async () => {

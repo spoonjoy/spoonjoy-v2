@@ -521,7 +521,7 @@ type Sides = [string, string, string, string];
  * edges sit `shift` outside the host's. A corner keeps its curve's centre: its box runs from `out` outside the edge to the
  * radius inside it, as an engine grows a squircle for an outline and shrinks it for a border's inner edge.
  */
-function squircle(out: Sides, shift = "0px", start = "move to", reverse = false, radiusOf?: (corner: string) => string): string {
+function squircle(out: Sides, shift = "0px", start = "move to", reverse = false, stroke = false): string {
   const [top, right, bottom, left] = out;
   // Each corner as [key, its vertical side's growth, its horizontal side's growth, right?, bottom?, the order of its own axes].
   const corners = [["tl", left, top, false, false], ["tr", right, top, true, false], ["br", right, bottom, true, true], ["bl", left, bottom, false, true]] as const;
@@ -529,7 +529,7 @@ function squircle(out: Sides, shift = "0px", start = "move to", reverse = false,
   const zero = (v: string) => v === "0px";
   const at = (offset: string, far: boolean) => {
     const terms = [...(zero(shift) ? [] : [shift]), ...(offset ? [offset] : [])];
-    if (far) return `calc(100% - ${terms.join(" - ") || "0px"})`;
+    if (far) return `calc(${stroke ? "var(--sq-f)" : "100%"} - ${terms.join(" - ") || "0px"})`;
     return terms.length ? `calc(${terms.join(" + ")})` : "0px";
   };
   const points = corners.flatMap(([k, ex, ey, far, low], i) => {
@@ -537,7 +537,7 @@ function squircle(out: Sides, shift = "0px", start = "move to", reverse = false,
     // shrunk past zero is a square corner. Keeping 50% (minus shift on an inset layer) beside var(--sq-m) guarantees neither
     // axis ever crosses half the box even when --sq-m is stale or wider than an axis, and stops a host-sized --sq-m from
     // having shift subtracted off it.
-    const radius = radiusOf?.(k) ?? `min(var(--sq-${k}, 0px), var(--sq-m), ${zero(shift) ? "50%" : `50% - ${shift}`})`;
+    const radius = stroke ? `var(--sq-r-${k})` : `min(var(--sq-${k}, 0px), var(--sq-m), ${zero(shift) ? "50%" : `50% - ${shift}`})`;
     const axis = (grow: string, t: number) => {
       const size = zero(grow) ? radius : `max(0px, ${radius} + ${grow})`;
       const scaled = t === 0 ? "" : t === 1 ? size : `${t} * ${size}`;
@@ -571,21 +571,18 @@ const RING_OUTER = `(var(--sq-oo) + ${RING_WIDTH})`;
 /** How far the ring's layer reaches outside the host's border box: room for any ring Ouro draws. */
 const REACH = "16px";
 
-const STROKE_SIDES = ["top", "right", "bottom", "left"] as const;
-const STROKE_CORNERS = ["tl", "tr", "br", "bl"] as const;
-
-// The stroke names its radii and widths once, as custom properties on the host, so its two long subpaths stay short.
+// Both contours share the far edge, radii and widths. Without ouro-base the edge stays at the full, unsnapped extent.
 function strokeVars(): [string, string][] {
   return [
-    ...STROKE_CORNERS.map((k): [string, string] => [`--sq-r-${k}`, `min(var(--sq-${k}, 0px), var(--sq-m), 50%)`]),
-    ...STROKE_SIDES.map((side): [string, string] => [`--sq-s-${side}`, `calc(-1 * clamp(0px, var(--ouro-squircle-stroke-${side}, 1px), 50%))`]),
+    ["--sq-f", "var(--ouro-sf, 100%)"],
+    ...KEYS.map((k): [string, string] => [`--sq-r-${k}`, `min(var(--sq-${k}, 0px), var(--sq-m), 50%)`]),
+    ...sideNames.map((side): [string, string] => [`--sq-s${side[0]}`, `calc(-1 * clamp(0px, var(--ouro-squircle-stroke-${side}, 1px), 50%))`]),
   ];
 }
 
 function strokePath(): string {
-  const radius = (k: string) => `var(--sq-r-${k})`;
-  const widths = STROKE_SIDES.map((side) => `var(--sq-s-${side})`) as Sides;
-  return `shape(evenodd ${squircle(uniform("0px"), "0px", "from", false, radius)}, ${squircle(widths, "0px", "move to", false, radius)})`;
+  const widths = sideNames.map((side) => `var(--sq-s${side[0]})`) as Sides;
+  return `shape(evenodd ${squircle(uniform("0px"), "0px", "from", false, true)}, ${squircle(widths, "0px", "move to", false, true)})`;
 }
 
 // The host's clip, nonzero: everything outside its box (a shadow, an outline, overflow), the squircle inside it, and the focus

@@ -19,6 +19,7 @@ function watchSquircleHosts(): () => void {
       if (style.getPropertyValue("--sq-m") !== value) style.setProperty("--sq-m", value);
     }
   });
+  const hosts = new Set<Element>();
   const visit = (nodes: NodeList, fn: (element: Element) => void): void => {
     const match = selector || "style,link[rel=stylesheet]";
     nodes.forEach((node) => {
@@ -27,8 +28,18 @@ function watchSquircleHosts(): () => void {
       node.querySelectorAll(match).forEach(fn);
     });
   };
-  const take = (element: Element) => sizes.observe(element);
-  const drop = (element: Element) => sizes.unobserve(element);
+  const take = (element: Element) => {
+    hosts.add(element);
+    sizes.observe(element);
+  };
+  // A removed host is found by what stayed in the set and left the document, so a removal costs no subtree query.
+  const sweep = (): void => {
+    for (const element of hosts) {
+      if (element.isConnected) continue;
+      hosts.delete(element);
+      sizes.unobserve(element);
+    }
+  };
   const read = (): void => {
     const listed = getComputedStyle(document.documentElement).getPropertyValue("--sq-hosts").trim();
     if (!listed || listed === selector) return;
@@ -37,15 +48,15 @@ function watchSquircleHosts(): () => void {
     added.observe(document, { childList: true, subtree: true });
     document.removeEventListener("load", onLoad, true);
   };
-  // Images and frames fire load too; only a stylesheet link's can bring the list, so only it reads styles.
+  // Images, frames and preloaded scripts fire load too; only a stylesheet link (the one target with that rel) can bring the list, so only it reads styles.
   const onLoad = (event: Event): void => {
-    if ((event.target as Element).localName === "link") read();
+    if ((event.target as HTMLLinkElement).rel === "stylesheet") read();
   };
   const added = new MutationObserver((records) => {
     for (const { addedNodes, removedNodes } of records) {
       if (!selector) visit(addedNodes, read);
       else {
-        visit(removedNodes, drop);
+        if (removedNodes.length > 0) sweep();
         visit(addedNodes, take);
       }
     }

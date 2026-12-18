@@ -78,6 +78,27 @@ describe("ToggleGroup", () => {
     expect(toggles.every((toggle) => toggle.type === "button")).toBe(true);
   });
 
+  it("sits a label's ink at the toggle's middle, trimmed to its caps", async () => {
+    const { toggles } = await render(<ToggleGroup label="Alignment" items={align} />);
+    const label = [...toggles[0]!.querySelectorAll<HTMLElement>("span")].find((span) => span.textContent === "Left")!;
+    const style = getComputedStyle(label);
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const line = range.getBoundingClientRect();
+    const box = toggles[0]!.getBoundingClientRect();
+    const trimmed = style.getPropertyValue("text-box-trim");
+    if (trimmed && trimmed !== "none") expect(Math.abs(line.top + line.height / 2 - (box.top + box.height / 2))).toBeLessThanOrEqual(1.5);
+    else expect(label.className).toContain("text-box:trim-both");
+  });
+
+  it("hides the text of an item that hides its label with no icon, and shows the others' text", async () => {
+    const { toggles } = await render(<ToggleGroup label="Alignment" items={[{ ...align[0]!, hideLabel: true }, align[1]!]} />);
+    const text = (toggle: HTMLElement) => [...toggle.querySelectorAll<HTMLElement>("span")].find((span) => span.textContent !== "")!;
+    expect(text(toggles[0]!).getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    expect(toggles[0]!).toHaveAccessibleName("Left");
+    expect(text(toggles[1]!).getBoundingClientRect().width).toBeGreaterThan(1);
+  });
+
   it("passes an item's data attributes to its button and keeps Ouro's own markers", async () => {
     const { toggles } = await render(
       <ToggleGroup

@@ -80,17 +80,26 @@ const viewports = {
 const focusable =
   "a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex='-1']),[contenteditable='true']";
 
+const fadeWidth = 32;
+// Fades the edge that hides content sideways with a mask, so nothing lies over the content (a contrast check sees its own
+// background) and nothing takes focus or a ring. Set inline only while content is hidden sideways, so a region that fits stays
+// unmasked and no page's stylesheet carries it.
+const fade =
+  "linear-gradient(to right,transparent,#000 var(--scroll-area-fade-left),#000 calc(100% - var(--scroll-area-fade-right)),transparent)"; // fade-ok: fades the edge of scrolled content, not a picture; gradient-ok: a mask that says more content is cut off past its edge
+
 /**
  * Makes the viewport a tab stop while its content overflows, so a keyboard user can scroll it, and
  * says how far it hides content above and below: `data-overflow-y-start` and `data-overflow-y-end`
  * while that side hides more, with `--scroll-area-overflow-y-start` and `--scroll-area-overflow-y-end`
- * in pixels. Reads sizes when the browser reports a resize or a scroll, after layout, not while React commits.
+ * in pixels, and the same sideways with `data-overflow-x-start`, `data-overflow-x-end` and `--scroll-area-overflow-x-*`. Reads sizes when the browser reports a resize or a scroll, after layout, not while React commits.
  */
-function useScrollTabStop(viewportRef: { current: HTMLDivElement | null }, vertical: boolean): void {
+function useScrollTabStop(viewportRef: { current: HTMLDivElement | null }, vertical: boolean, sideways: boolean): void {
   // Whether the viewport scrolls up and down, from its orientation, which sets its overflow: an update reads no style to know.
   const scrollsY = useRef(vertical);
+  const scrollsX = useRef(sideways);
   useLayoutEffect(() => {
     scrollsY.current = vertical;
+    scrollsX.current = sideways;
   });
   // Watching starts in the commit, not after paint: the resize observer's first report comes before the first frame is drawn,
   // so the overflow is already marked there. It reads no size itself, so the commit still forces no layout.
@@ -98,9 +107,12 @@ function useScrollTabStop(viewportRef: { current: HTMLDivElement | null }, verti
     const viewport = viewportRef.current!;
     let hasFocusable: boolean | null = null;
     let prev = "";
-    // Seeded from the inline style, which outlives an Activity's hide and show, so a return at the same size writes nothing.
-    let prevStart = viewport.style.getPropertyValue("--scroll-area-overflow-y-start");
-    let prevEnd = viewport.style.getPropertyValue("--scroll-area-overflow-y-end");
+    // Each property is seeded from the inline style on its first write; the style outlives an Activity's hide and show, so a return at the same size writes nothing.
+    const written: Record<string, string> = {};
+    const write = (name: string, value: string) => {
+      written[name] ??= viewport.style.getPropertyValue(name);
+      if (written[name] !== value) viewport.style.setProperty(name, (written[name] = value));
+    };
     let pauseWatch: MutationObserver | null = null;
     // Stryker disable next-line BooleanLiteral: initial mount's unpaused update() always resets deferredCheck to false before any pause can read it
     let deferredCheck = false;
@@ -159,7 +171,14 @@ function useScrollTabStop(viewportRef: { current: HTMLDivElement | null }, verti
       if (viewport.tabIndex !== stop) viewport.tabIndex = stop;
       const s = scrolls ? start : 0;
       const e = scrolls ? end : 0;
-      const next = `${scrolls ? 1 : 0}|${s}|${e}`;
+      const hiddenX = viewport.scrollWidth - viewport.clientWidth;
+      const sidewaysOn = hiddenX > 1 && scrollsX.current;
+      // The direction is asked of the viewport, not read from its style, so an update still reads no style.
+      const rtl = viewport.matches(":dir(rtl)");
+      const left = !sidewaysOn ? 0 : Math.max(0, rtl ? hiddenX - Math.abs(viewport.scrollLeft) : viewport.scrollLeft);
+      const right = sidewaysOn ? Math.max(0, hiddenX - left) : 0;
+      const [xs, xe] = sidewaysOn ? (rtl ? [right, left] : [left, right]) : [0, 0];
+      const next = `${scrolls ? 1 : 0}|${s}|${e}|${xs}|${xe}|${left}|${right}`;
       if (next === prev) return;
       prev = next;
       // Stryker disable next-line EqualityOperator: a one pixel threshold only absorbs rounding; no test can place a scroll offset at exactly one pixel
@@ -168,10 +187,20 @@ function useScrollTabStop(viewportRef: { current: HTMLDivElement | null }, verti
       const eOn = scrolls && end > 1;
       if (viewport.hasAttribute("data-overflow-y-start") !== sOn) viewport.toggleAttribute("data-overflow-y-start", sOn);
       if (viewport.hasAttribute("data-overflow-y-end") !== eOn) viewport.toggleAttribute("data-overflow-y-end", eOn);
-      const startPx = `${s}px`;
-      const endPx = `${e}px`;
-      if (startPx !== prevStart) viewport.style.setProperty("--scroll-area-overflow-y-start", (prevStart = startPx));
-      if (endPx !== prevEnd) viewport.style.setProperty("--scroll-area-overflow-y-end", (prevEnd = endPx));
+      write("--scroll-area-overflow-y-start", `${s}px`);
+      write("--scroll-area-overflow-y-end", `${e}px`);
+      // Stryker disable next-line EqualityOperator: a one pixel threshold only absorbs rounding; no test can place a scroll offset at exactly one pixel
+      const xsOn = xs > 1;
+      // Stryker disable next-line EqualityOperator: a one pixel threshold only absorbs rounding; no test can place a scroll offset at exactly one pixel
+      const xeOn = xe > 1;
+      if (viewport.hasAttribute("data-overflow-x-start") !== xsOn) viewport.toggleAttribute("data-overflow-x-start", xsOn);
+      if (viewport.hasAttribute("data-overflow-x-end") !== xeOn) viewport.toggleAttribute("data-overflow-x-end", xeOn);
+      write("--scroll-area-overflow-x-start", `${xs}px`);
+      write("--scroll-area-overflow-x-end", `${xe}px`);
+      // The edge fade grows with the hidden distance up to its full width, so it is gone at the end and never animates.
+      write("--scroll-area-fade-left", `${sidewaysOn ? Math.min(fadeWidth, left) : 0}px`);
+      write("--scroll-area-fade-right", `${sidewaysOn ? Math.min(fadeWidth, right) : 0}px`);
+      viewport.style.maskImage = xsOn || xeOn ? fade : "";
     };
     const onScroll = () => update(false);
     const observer = new ResizeObserver(() => update());
@@ -301,7 +330,9 @@ function useOpaqueStripCheck(viewportRef: { current: HTMLDivElement | null }, he
  * that goes on past an edge is cut off there.
  * A vertical area also marks the viewport with `data-overflow-y-start` and `data-overflow-y-end`
  * while that edge hides content, and sets `--scroll-area-overflow-y-start` and `--scroll-area-overflow-y-end`
- * (pixels hidden), so a parent can draw a hairline once it is scrolled from the start. Its focus ring
+ * (pixels hidden), so a parent can draw a hairline once it is scrolled from the start. A horizontal or
+ * both-ways area does the same sideways (`data-overflow-x-start`, `data-overflow-x-end`) and fades the edge that hides
+ * content until it is scrolled to the end. The fade is static, so reduced motion sees the same. Its focus ring
  * is drawn over the content, so a header that sticks to the top never hides an edge of it.
  *
  * The viewport paints `--ouro-scroller-surface`, falling back to its local `--muted`; Card, Popover,
@@ -339,7 +370,7 @@ export function ScrollArea(props: ScrollAreaProps): JSX.Element {
   useOpaqueStripCheck(viewportRef, held);
   useUnnamedRegionCheck(viewportRef, label);
   const orientation = (orientations as readonly string[]).includes(orientationProp) ? (orientationProp as ScrollAreaOrientation) : "vertical";
-  useScrollTabStop(viewportRef, orientation !== "horizontal");
+  useScrollTabStop(viewportRef, orientation !== "horizontal", orientation !== "vertical");
   useAppearanceClassNameCheck(
     "ScrollArea",
     className,

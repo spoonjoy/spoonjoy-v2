@@ -146,12 +146,14 @@ const iconClass = "size-[1.25em] shrink-0";
  * {@link ToggleGroupBaseProps.overflow} `"scroll"`: the row keeps to one line and scrolls
  * sideways, with its scrollbar hidden (a fine pointer's wheel still scrolls it;
  * `overscroll-x-contain` keeps a swipe at either end from paging back). Forced colours keep an
- * outline around the row, as a sign that it scrolls.
+ * outline around the row, as a sign that it scrolls. Its negative margin gives back its padding, so
+ * its widest is the room plus that padding: `box-content` holds `max-w-full` to the content box,
+ * where a border box would scroll a row that fit by that padding.
  *
  * @internal
  */
 const overflowScrollerClass = cn(
-  "-m-1 flex-nowrap p-1 overflow-x-auto overflow-y-hidden overscroll-x-contain bg-muted [--ouro-toggle-ink-primary:70%] " +
+  "-m-1 box-content flex-nowrap p-1 overflow-x-auto overflow-y-hidden overscroll-x-contain bg-muted [--ouro-toggle-ink-primary:70%] " +
     "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden " +
     "forced-colors:rounded-ouro-md forced-colors:outline-1 forced-colors:outline-solid forced-colors:-outline-offset-1",
 );

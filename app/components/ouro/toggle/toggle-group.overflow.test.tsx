@@ -86,6 +86,18 @@ describe("ToggleGroup overflow scroll", () => {
     }
   });
 
+  it("does not scroll a row that fits, though its padding takes more than the room", async () => {
+    const { row } = await render(
+      <ToggleGroup label="Show" hideLabel overflow="scroll" items={filters.slice(0, 3)} value="all" onValueChange={() => {}} />,
+    );
+    const host = row.parentElement!;
+    host.style.width = "2000px";
+    const natural = row.scrollWidth;
+    // The row's margin gives its padding back, so it may be that much wider than the room.
+    host.style.width = `${natural - 4}px`;
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  });
+
   it("stays one line tall, narrower than the toggles, instead of wrapping", async () => {
     await page.viewport(320, 400);
     const { row, toggles } = await render(
