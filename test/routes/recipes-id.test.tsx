@@ -3711,10 +3711,10 @@ describe("Recipes $id Route", () => {
         await user.click(screen.getByTestId("recipe-header-cook-action"));
 
         const cookMode = await screen.findByTestId("cook-mode-panel");
-        expect(within(cookMode).getByText(/· 1 min$/)).toBeInTheDocument();
         await settleBrowserTasks();
         vi.useFakeTimers();
         fireEvent.click(within(cookMode).getByRole("button", { name: "Start" }));
+        expect(within(cookMode).getByText(/· 1 min$/)).toBeInTheDocument();
         await act(async () => {
           await vi.advanceTimersByTimeAsync(60_000);
         });

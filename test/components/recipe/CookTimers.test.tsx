@@ -35,7 +35,7 @@ describe("cook-mode timers", () => {
     window.localStorage.setItem("ouro-timer:spoonjoy-cook-timer:cook-timers-test:1", JSON.stringify({
       status: "running", duration: 60, endsAt: NOW + 30_000,
     }));
-    render(<CookStepTimer timer={pasta} />);
+    render(<CookStepTimer timer={pasta} ingredientCount={0} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
     const timer = screen.getByTestId("cook-mode-timer");
@@ -47,13 +47,13 @@ describe("cook-mode timers", () => {
   });
 
   it("leaves the arc empty before the timer starts", () => {
-    render(<CookStepTimer timer={pasta} />);
+    render(<CookStepTimer timer={pasta} ingredientCount={0} />);
     const arc = screen.getByTestId("cook-mode-timer").querySelector("[data-ouro-timer-arc]")!;
     expect(arc.getAttribute("stroke-dashoffset")).toBe("1");
   });
 
   it("renders nothing for a step without a timer", () => {
-    const { container } = render(<CookStepTimer timer={undefined} />);
+    const { container } = render(<CookStepTimer timer={undefined} ingredientCount={0} />);
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -65,7 +65,7 @@ describe("cook-mode timers", () => {
     window.localStorage.setItem("spoonjoy-cook-timers:v1:cook-timers-test", JSON.stringify({ "1": stored }));
     render(
       <>
-        <CookStepTimer timer={pasta} />
+        <CookStepTimer timer={pasta} ingredientCount={0} />
         <CookTimerTray timers={[pasta, sauce]} currentStepNum={1} />
       </>,
     );
@@ -86,7 +86,7 @@ describe("cook-mode timers", () => {
     window.localStorage.setItem("ouro-timer:spoonjoy-cook-timer:cook-timers-test:1", JSON.stringify({
       status: "paused", duration: 60, remainingMs: 15_000,
     }));
-    render(<CookStepTimer timer={pasta} />);
+    render(<CookStepTimer timer={pasta} ingredientCount={0} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByRole("timer")).toHaveTextContent("0:15");
     expect(window.localStorage.getItem("spoonjoy-cook-timers:v1:cook-timers-test")).toBeNull();
@@ -98,7 +98,7 @@ describe("cook-mode timers", () => {
       "1": { status: "paused", durationSeconds: 60, remainingMs: 45_000 },
       "99": otherStep,
     }));
-    render(<CookStepTimer timer={pasta} />);
+    render(<CookStepTimer timer={pasta} ingredientCount={0} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByRole("timer")).toHaveTextContent("0:45");
     expect(JSON.parse(window.localStorage.getItem("spoonjoy-cook-timers:v1:cook-timers-test")!)).toEqual({ "99": otherStep });
@@ -113,7 +113,7 @@ describe("cook-mode timers", () => {
       write.call(this, key, value);
     });
     try {
-      render(<CookStepTimer timer={pasta} />);
+      render(<CookStepTimer timer={pasta} ingredientCount={0} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(screen.getByRole("timer")).toHaveTextContent("0:45");
       expect(screen.getByRole("button", { name: "Resume timer" })).toBeInTheDocument();
@@ -144,7 +144,7 @@ describe("cook-mode timers", () => {
   });
 
   it("draws the step's ring at the Apple app's size, with light tabular figures and a ▶ Start", () => {
-    render(<CookStepTimer timer={pasta} />);
+    render(<CookStepTimer timer={pasta} ingredientCount={0} />);
     const timer = screen.getByTestId("cook-mode-timer");
     // About 45% of a phone's width (11rem of 390pt), so the step's ingredients stay above the fold.
     expect(timer).toHaveClass("sj-cook-timer", "max-w-44");
@@ -162,14 +162,15 @@ describe("cook-mode timers", () => {
     const onGoToStep = vi.fn();
     render(
       <>
-        <CookStepTimer timer={pasta} />
+        <CookStepTimer timer={pasta} ingredientCount={0} />
         <CookTimerTray timers={[pasta, sauce]} currentStepNum={2} onGoToStep={onGoToStep} />
       </>,
     );
     const step = screen.getByTestId("cook-mode-timer");
-    expect(step).toHaveTextContent("Step 1 · Boil pasta · 1 min");
     fireEvent.click(within(step).getByRole("button", { name: "Start" }));
     expect(within(step).getByRole("button", { name: "Pause timer" })).toBeInTheDocument();
+    // Once it runs, the ring's caption names the timer.
+    expect(step).toHaveTextContent("Step 1 · Boil pasta · 1 min");
 
     const tray = screen.getByRole("region", { name: "Running timers" });
     expect(within(tray).getAllByRole("listitem")).toHaveLength(1);
@@ -184,7 +185,7 @@ describe("cook-mode timers", () => {
     document.title = "Pasta Night";
     render(
       <>
-        <CookStepTimer timer={pasta} />
+        <CookStepTimer timer={pasta} ingredientCount={0} />
         <CookTimerTray timers={[pasta]} />
       </>,
     );
@@ -208,7 +209,7 @@ describe("cook-mode timers", () => {
     const vibrate = vi.fn(() => true);
     Object.defineProperty(navigator, "vibrate", { configurable: true, value: vibrate });
     try {
-      render(<CookStepTimer timer={pasta} />);
+      render(<CookStepTimer timer={pasta} ingredientCount={0} />);
       fireEvent.click(screen.getByRole("button", { name: "Start" }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(65_000);
@@ -229,7 +230,7 @@ describe("cook-mode timers", () => {
     Object.defineProperty(navigator, "vibrate", { configurable: true, value: vibrate });
     render(
       <>
-        <CookStepTimer timer={pasta} />
+        <CookStepTimer timer={pasta} ingredientCount={0} />
         <CookTimerTray timers={[pasta]} />
       </>,
     );
@@ -257,7 +258,7 @@ describe("cook-mode timers", () => {
     Object.defineProperty(navigator, "vibrate", { configurable: true, value: vibrate });
     const { unmount } = render(
       <>
-        <CookStepTimer timer={pasta} />
+        <CookStepTimer timer={pasta} ingredientCount={0} />
         <CookTimerTray timers={[pasta]} />
       </>,
     );
@@ -293,7 +294,7 @@ describe("cook-mode timers", () => {
   it("alerts from the tray when no step timer shows the timer", async () => {
     const vibrate = vi.fn(() => true);
     Object.defineProperty(navigator, "vibrate", { configurable: true, value: vibrate });
-    const { unmount } = render(<CookStepTimer timer={sauce} />);
+    const { unmount } = render(<CookStepTimer timer={sauce} ingredientCount={0} />);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     unmount();
     render(<CookTimerTray timers={[sauce]} />);
@@ -310,14 +311,14 @@ describe("cook-mode timers", () => {
     try {
       const { rerender } = render(
         <>
-          <CookStepTimer timer={pasta} />
+          <CookStepTimer timer={pasta} ingredientCount={0} />
           <CookTimerTray timers={[pasta, sauce]} currentStepNum={1} />
         </>,
       );
       fireEvent.click(screen.getByRole("button", { name: "Start" }));
       rerender(
         <>
-          <CookStepTimer timer={sauce} />
+          <CookStepTimer timer={sauce} ingredientCount={0} />
           <CookTimerTray timers={[pasta, sauce]} currentStepNum={2} />
         </>,
       );
@@ -342,7 +343,7 @@ describe("cook-mode timers", () => {
     try {
       const { rerender } = render(
         <>
-          <CookStepTimer timer={pasta} />
+          <CookStepTimer timer={pasta} ingredientCount={0} />
           <CookTimerTray timers={[pasta, sauce]} currentStepNum={1} />
         </>,
       );
@@ -354,7 +355,7 @@ describe("cook-mode timers", () => {
 
       rerender(
         <>
-          <CookStepTimer timer={sauce} />
+          <CookStepTimer timer={sauce} ingredientCount={0} />
           <CookTimerTray timers={[pasta, sauce]} currentStepNum={2} />
         </>,
       );
@@ -380,7 +381,7 @@ describe("cook-mode timers", () => {
     setVisibility("hidden");
     const { rerender } = render(
       <>
-        <CookStepTimer timer={pasta} />
+        <CookStepTimer timer={pasta} ingredientCount={0} />
         <CookTimerTray timers={[pasta, sauce]} currentStepNum={1} />
       </>,
     );
@@ -388,7 +389,7 @@ describe("cook-mode timers", () => {
     if (view === "tray") {
       rerender(
         <>
-          <CookStepTimer timer={sauce} />
+          <CookStepTimer timer={sauce} ingredientCount={0} />
           <CookTimerTray timers={[pasta, sauce]} currentStepNum={2} />
         </>,
       );
