@@ -17,6 +17,7 @@ import {
   FieldRoot,
 } from "~/components/ouro/field/field-parts";
 import { act } from "~/lib/ouro/testing/act";
+import { mockInputMetrics } from "~/lib/ouro/testing/fonts";
 import { pressTab } from "~/lib/ouro/testing/tab";
 import { FieldOwnerContext, useField, type FieldOwner } from "~/lib/ouro/use-field";
 
@@ -1006,5 +1007,39 @@ describe("Field under a press", () => {
     expect(removedFromForm).toHaveBeenCalledWith("pointerdown", expect.any(Function));
     expect(removed).toHaveBeenCalledWith("pointerup", expect.any(Function), true);
     await commands.pointerPress({ action: "up" });
+  });
+
+  it("sets font-metric centering padding on single-line inputs via FieldControl", async () => {
+    // An app can set the font on inputs directly and already have measured it before this test.
+    await render(
+      <>
+        <style>{'input { font-family: "FieldAppUI", sans-serif; }'}</style>
+        <Field label="Previous">
+          <FieldControl />
+        </Field>
+      </>,
+    );
+    const measure = mockInputMetrics();
+    const { host } = await render(
+      <>
+        <Field label="Name">
+          <FieldControl />
+        </Field>
+        <FieldRoot>
+          <FieldLabel>Email</FieldLabel>
+          <FieldControl />
+        </FieldRoot>
+        <Field label="Search">
+          <FieldControl className="py-0" />
+        </Field>
+      </>,
+    );
+    const [plain, part, custom] = [...host.querySelectorAll("input")];
+    expect(measure).toHaveBeenCalledWith("H");
+    for (const input of [plain!, part!]) {
+      expect(getComputedStyle(input).paddingBlockStart).toBe("0px");
+      expect(getComputedStyle(input).paddingBlockEnd).toBe("2px");
+    }
+    expect(getComputedStyle(custom!).paddingBlockEnd).toBe("0px");
   });
 });

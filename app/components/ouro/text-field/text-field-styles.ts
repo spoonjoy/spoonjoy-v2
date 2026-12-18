@@ -134,7 +134,7 @@ const groupClass = `${groupBaseClass} ${groupVariants.outline} ${groupSizes.md}`
  * @internal
  */
 const inputClass =
-  "m-0 box-border block h-full min-w-0 flex-1 self-stretch border-0 bg-transparent p-0 " +
+  "ouro-input m-0 box-border block h-full min-w-0 flex-1 self-stretch border-0 bg-transparent px-0 " +
   "text-[length:inherit] text-inherit font-[inherit] outline-none placeholder:text-muted-foreground " +
   "disabled:cursor-not-allowed [&::-webkit-date-and-time-value]:text-start";
 

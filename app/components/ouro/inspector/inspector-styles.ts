@@ -10,6 +10,7 @@ export { actionsClass, frameClass, isPartOf, itemFor, labelClass, layerClass, li
  * @claim "Roots that only position or hold" registry/ouro/components/ouro/inspector/inspector.test.tsx verify:testExists(registry/ouro/components/ouro/inspector/inspector.test.tsx::Inspector > does not outline itself, an overlay's wrappers, a hidden component or a part apart from its component)
  */
 const aliases: Readonly<Record<string, string>> = {
+  "agent-change-target": "agent-change",
   "avatar-group": "avatar",
   "combobox-popup": "combobox",
   "edit-sheet-discard": "edit-sheet",

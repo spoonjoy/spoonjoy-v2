@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import "~/components/ouro/toast/toaster-parts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { watchToastTabs } from "~/components/ouro/toast/toaster-parts";
+
+beforeEach(() => watchToastTabs(document));
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -223,6 +225,27 @@ describe("reachModal", () => {
 });
 
 describe("keydown scan", () => {
+  it("shares a document's listener until the last viewport leaves and starts again on remount", () => {
+    const other = document.implementation.createHTMLDocument();
+    const scan = vi.spyOn(other, "querySelector");
+    const tab = () => other.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    const first = watchToastTabs(other);
+    const second = watchToastTabs(other);
+    tab();
+    expect(scan).toHaveBeenCalledTimes(1);
+    first();
+    tab();
+    expect(scan).toHaveBeenCalledTimes(2);
+    second();
+    tab();
+    expect(scan).toHaveBeenCalledTimes(2);
+    const last = watchToastTabs(other);
+    tab();
+    expect(scan).toHaveBeenCalledTimes(3);
+    last();
+    scan.mockRestore();
+  });
+
   it("looks for the toaster only when Tab is pressed and nothing has handled it", () => {
     build();
     const scan = vi.spyOn(document, "querySelector");

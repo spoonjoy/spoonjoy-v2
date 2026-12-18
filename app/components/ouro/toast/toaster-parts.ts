@@ -8,17 +8,36 @@ const OPEN_DIALOG = '[role="dialog"][data-open]:not([data-ouro="toast"])';
  * A modal dialog traps Tab, so toasts outside it need their own way in. While a
  * dialog holds focus, Tab past its last control goes to the toasts, and Tab past the last toast control
  * returns to the dialog's first (Shift+Tab goes the other way), so a toast's action stays within reach.
- * Loading this module starts the hand-over, which looks up the toasts' viewport when Tab is pressed.
  */
 const tabbables = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(tabbable)].filter(reachable);
 // A modal traps Tab and, where it can, hides the rest of the page; a popover left non-modal does neither.
 const hidesPage = (dialog: HTMLElement, viewport: HTMLElement) =>
   dialog.hasAttribute("data-ouro-modal") ||
-  [...document.body.children].some((child) => child.getAttribute("aria-hidden") === "true" && !child.contains(dialog) && !child.contains(viewport));
+  [...dialog.ownerDocument.body.children].some((child) => child.getAttribute("aria-hidden") === "true" && !child.contains(dialog) && !child.contains(viewport));
 
-document.addEventListener(
-  "keydown",
-  (event) => {
+const handovers = new WeakMap<Document, { count: number; stop: () => void }>();
+
+/**
+ * Share one capture listener while toast viewports overlap in a document.
+ * @internal
+ */
+export function watchToastTabs(document: Document): () => void {
+  let handover = handovers.get(document);
+  if (!handover) {
+    handover = { count: 0, stop: listen(document) };
+    handovers.set(document, handover);
+  }
+  handover.count++;
+  return () => {
+    if (--handover.count === 0) {
+      handover.stop();
+      handovers.delete(document);
+    }
+  };
+}
+
+function listen(document: Document): () => void {
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Tab" || event.defaultPrevented) return;
     const viewport = document.querySelector<HTMLElement>('[data-ouro="toaster"]');
     if (!viewport) return;
@@ -37,8 +56,7 @@ document.addEventListener(
     // Going forward into the toasts lands on the newest toast's action, and on the toast itself only when it has none.
     const first = !inToasts && !event.shiftKey ? other[0]!.querySelector<HTMLElement>('[data-ouro-part=action]') : null;
     (first ?? (event.shiftKey ? other[other.length - 1] : other[0]))!.focus();
-  },
-  true,
-);
-
-export {};
+  };
+  document.addEventListener("keydown", onKeyDown, true);
+  return () => document.removeEventListener("keydown", onKeyDown, true);
+}

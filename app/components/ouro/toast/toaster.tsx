@@ -17,6 +17,7 @@ import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { useDrag, type DragState } from "~/lib/ouro/use-drag";
 import { useReducedMotion } from "~/lib/ouro/use-reduced-motion";
 import { PortalScope } from "~/lib/ouro/portal-container";
+import { watchToastTabs } from "~/components/ouro/toast/toaster-parts";
 import {
   actionClass,
   closeClass,
@@ -162,7 +163,7 @@ export function Toaster(props: ToasterProps): JSX.Element | null {
   const edgeRef = useCallback(
     (element: HTMLElement | null) => {
       viewportElement.current = element;
-      return readEdge(element);
+      return mountViewport(element);
     },
     // Stryker disable next-line ArrayDeclaration: any list that never changes keeps the same ref, as this one does.
     [],
@@ -290,8 +291,6 @@ function Connect({ onActive }: { onActive: (active: boolean) => void }): null {
   const state = useRef({ shown: new Set<string>(), queue: [] as ToastRecord[] });
   const key = useRef({});
   useEffect(() => {
-    // The Tab hand-over for a modal loads at the first focus change, keeping it out of a page's first load.
-    addEventListener("focusin", () => import("~/components/ouro/toast/toaster-parts"));
     const { shown } = state.current;
     const next = () => {
       while (shown.size < VISIBLE && state.current.queue.length > 0) {
@@ -463,10 +462,11 @@ function markEdgeInFrame(viewport: HTMLElement): void {
   );
 }
 
-function readEdge(viewport: HTMLElement | null): (() => void) | undefined {
+function mountViewport(viewport: HTMLElement | null): (() => void) | undefined {
   /* istanbul ignore if @preserve -- React 19 calls a ref that returns a cleanup only with the element */
   // Stryker disable next-line ConditionalExpression,BooleanLiteral: React 19 calls a ref that returns a cleanup only with the element.
   if (!viewport) return undefined;
+  const stopTabs = watchToastTabs(viewport.ownerDocument);
   const read = () => markEdgeInFrame(viewport);
   // Deferring the read out of the ResizeObserver delivery avoids calling getBoundingClientRect() mid-delivery,
   // which in WebKit can flush pending stylesheet invalidation and jump a newly mounted viewport from 0x0 to its
@@ -482,6 +482,7 @@ function readEdge(viewport: HTMLElement | null): (() => void) | undefined {
       // Stryker disable next-line CallExpression: viewport is unmounting so its WeakMap entry is never read again.
       edgeFrames.delete(viewport);
     }
+    stopTabs();
     sizes.disconnect();
     window.removeEventListener("resize", read);
   };

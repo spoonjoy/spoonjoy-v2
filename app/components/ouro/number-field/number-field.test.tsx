@@ -6,6 +6,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { NumberField, type NumberFieldProps } from "~/components/ouro/number-field/number-field";
 import { Form } from "~/components/ouro/form/form";
 import { act } from "~/lib/ouro/testing/act";
+import { mockInputMetrics } from "~/lib/ouro/testing/fonts";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -458,5 +459,11 @@ describe("NumberField stepper press feedback", () => {
     } finally {
       await commands.pointerPress({ action: "up" });
     }
+  });
+
+  it("applies font-metric centering padding to its input", async () => {
+    mockInputMetrics();
+    const view = await render(<NumberField label="Servings" defaultValue={2} />);
+    expect(getComputedStyle(view.input).paddingBlockEnd).toBe("2px");
   });
 });

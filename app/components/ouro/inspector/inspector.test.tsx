@@ -981,7 +981,7 @@ describe("Inspector", () => {
     }
   });
   it("tags a part's own root with the item it ships in, and its docs", () => {
-    expect([itemFor("time-grid-nav"), itemFor("toast"), itemFor("time-grid"), itemFor("snap-pip-frame"), itemFor("snap-pip-hint"), itemFor("page-section"), itemFor("model-picker-popup")]).toEqual(["time-grid", "toaster", "time-grid", "snap-pip", "snap-pip", "page-shell", "model-picker"]);
+    expect([itemFor("time-grid-nav"), itemFor("toast"), itemFor("time-grid"), itemFor("snap-pip-frame"), itemFor("snap-pip-hint"), itemFor("page-section"), itemFor("model-picker-popup"), itemFor("agent-change-target")]).toEqual(["time-grid", "toaster", "time-grid", "snap-pip", "snap-pip", "page-shell", "model-picker", "agent-change"]);
   });
 
   it("outlines every Ouro component on the page, each tagged with its item and linked to its docs", async () => {

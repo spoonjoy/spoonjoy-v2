@@ -18,6 +18,7 @@ import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { usePickerSheet } from "~/lib/ouro/use-sheet-presentation";
 import { controlRef } from "~/lib/ouro/control-ref";
 import { PageDirection } from "~/lib/ouro/page-direction";
+import { centerInput } from "~/lib/ouro/input-center";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { floatingPositionMethod } from "~/lib/ouro/floating";
@@ -1044,7 +1045,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
   const searchFocusedBeforeClear = useRef(false);
   // Stryker disable next-line BooleanLiteral: a pointer press on the input resets this before any mousedown it ends in, so the starting value never decides the guard
   const dismissedSincePress = useRef(false);
-  const setInputRef = useMergedRef(inputRef, resetInputRef);
+  const setInputRef = useMergedRef(useMergedRef(inputRef, resetInputRef), centerInput);
   // React calls a ref callback that returns a cleanup only with the element, and the sheet's search always sits in its content.
   const markSheetSearch = useCallback((element: HTMLDivElement) => {
     const scroller = element.closest<HTMLElement>("[data-ouro-sheet-content]")!;
@@ -1210,6 +1211,8 @@ function ComboboxControl(props: ControlProps): JSX.Element {
   // The sheet's clear button, beside the field for a single pick that can change.
   // Stryker disable next-line ConditionalExpression,LogicalOperator,BooleanLiteral: the sheet shows only on a coarse-pointer phone, which the Chromium project mutation runs in cannot be; combobox.touch.test.tsx holds a read-only field's missing clear button there.
   const sheetClear = !multiple && !readOnly;
+  // The clear button's own mounted life, which outlasts the selection while it exits.
+  const [clearNode, setClearNode] = useState<HTMLElement | null>(null);
   const showEmpty = !onInputChange || (inputValue ?? text) !== "";
 
   // A picked item's chip, in the desktop box or beside the button on a phone. On a phone its
@@ -1439,7 +1442,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
             data-ouro-combobox-trigger=""
             data-ouro-control="combobox"
             data-ouro-part="trigger"
-            className={multiple ? sheetChipsTriggerClass : triggerClass}
+            className={multiple ? sheetChipsTriggerClass : clearNode ? `${triggerClass} [&>span]:me-10` : triggerClass}
             // With an inline list there is no Base UI popup for the trigger to open: it opens the sheet.
             onClick={() => setOpen(true)}
             // A button that opens the sheet's dialog. Base UI, finding no input outside a popup, makes it a combobox that
@@ -1468,6 +1471,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
             // Beside the button, not in it: a button can't hold another. It is in the Tab order
             // here, since the button, not an input, has focus; clearing puts focus back on the button.
             <BaseCombobox.Clear
+              ref={setClearNode}
               tabIndex={0}
               data-ouro-combobox-clear=""
               className={sheetClearClass}
@@ -1611,7 +1615,7 @@ function AutocompleteControl(props: ControlProps): JSX.Element {
   const suggestions = useMemo(() => items.map((item) => toOption(item)), [items]);
   const report = onValueChange as ((value: string) => void) | undefined;
   const resetInputRef = useRef<HTMLInputElement>(null);
-  const setInputRef = useMergedRef(inputRef, resetInputRef);
+  const setInputRef = useMergedRef(useMergedRef(inputRef, resetInputRef), centerInput);
   useCustomReset(resetInputRef, value, props.onReset);
   const directed = (
     <BaseAutocomplete.Root

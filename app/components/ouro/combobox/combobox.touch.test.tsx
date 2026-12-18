@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { Combobox } from "~/components/ouro/combobox/combobox";
 import { act } from "~/lib/ouro/testing/act";
+import { mockInputMetrics } from "~/lib/ouro/testing/fonts";
 import { watchAnnouncements } from "~/lib/ouro/testing/announcements";
 import { pressTint } from "~/lib/ouro/testing/press";
 import { rotate } from "~/lib/ouro/testing/rotate";
@@ -827,6 +828,21 @@ describe("Combobox on a phone", () => {
     expect(panel.querySelector('[data-ouro-part="search-clear"]')).toBeNull();
   });
 
+  it("leaves no end space on an empty single trigger, which has no clear button beside it", async () => {
+    const host = await render(
+      <>
+        <Combobox label="Herb" items={herbs} />
+        <Combobox label="Tag" allowCustomValue items={["Mint"]} value="" onValueChange={() => {}} />
+      </>,
+    );
+    expect(host.querySelector("button[data-ouro-combobox-clear]")).toBeNull();
+    const triggers = host.querySelectorAll(TRIGGER);
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) {
+      expect(parseFloat(getComputedStyle(trigger.querySelector<HTMLElement>(":scope > span")!).marginInlineEnd)).toBe(0);
+    }
+  });
+
   it.each(["ltr", "rtl"] as const)("keeps a single value clear of its exiting action in %s", async (direction) => {
     const longText = "An exceptionally long herb name that reaches the clear button";
     const host = await render(
@@ -1475,5 +1491,14 @@ describe("Combobox pressed on a phone", () => {
     const { rest, pressed, active } = await pressTint(host.querySelector<HTMLElement>("[data-ouro-combobox-chip-remove]")!);
     expect(active).toBe(true);
     expect(pressed).not.toBe(rest);
+  });
+
+  it("applies font-metric centering padding to the phone sheet search input", async () => {
+    mockInputMetrics();
+    await render(<Combobox label="Herb" items={herbs} />);
+    await commands.tap(OPEN);
+    await opened();
+    const input = document.querySelector<HTMLInputElement>('input[data-ouro-part="input"]')!;
+    expect(getComputedStyle(input).paddingBlockEnd).toBe("2px");
   });
 });
