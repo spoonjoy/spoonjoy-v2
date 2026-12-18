@@ -16,7 +16,7 @@ import {
 } from "~/lib/ouro/use-field";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { FieldDescription, FieldError, FieldLabel } from "~/components/ouro/field/field-parts";
-import { fieldHint, inlineRootClass, labelFrameClass, requiredMarkClass, rootClass } from "~/components/ouro/field/field-styles";
+import { contractWarnings, fieldHint, inlineRootClass, labelFrameClass, requiredMarkClass, rootClass } from "~/components/ouro/field/field-styles";
 
 /**
  * The props every Ouro form control takes, with these exact names: a required `label`,
@@ -277,12 +277,7 @@ export function Field(props: FieldProps): JSX.Element {
             `<Field label="${label}"><FieldControl /></Field>, or <FieldControl render={<textarea />} /> for another element`,
           ],
           htmlFor !== undefined && ["htmlFor is not a prop; Field connects the label itself", '<Field label="Email"><FieldControl /></Field>'],
-          errorMessage !== undefined && ["errorMessage is not a prop", `<Field error="${String(errorMessage)}">`],
-          helperText !== undefined && ["helperText is not a prop", `<Field description="${String(helperText)}">`],
-          isInvalid !== undefined && ["isInvalid is not a prop", '<Field error="What is wrong">'],
-          invalidGuess !== undefined && ["invalid is not a prop", '<Field error="What is wrong">'],
-          isRequired !== undefined && ["isRequired is not a prop", "<Field required>"],
-          isDisabled !== undefined && ["isDisabled is not a prop", "<Field disabled>"],
+          ...contractWarnings("Field", { errorMessage, helperText, isInvalid, invalid: invalidGuess, isRequired, isDisabled }),
           placeholder !== undefined && [
             "placeholder is not a label",
             '<Field label="Email"><FieldControl placeholder="you@example.com" /></Field>',
