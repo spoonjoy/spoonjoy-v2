@@ -25,6 +25,7 @@ describe("cook-mode timers", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     window.localStorage.clear();
     Reflect.deleteProperty(window, "Notification");
     Reflect.deleteProperty(document, "visibilityState");
@@ -120,6 +121,26 @@ describe("cook-mode timers", () => {
     } finally {
       blocked.mockRestore();
     }
+  });
+
+  it.each([
+    [0, true, "Tap to start"],
+    [1, true, "Tap to start or check it off"],
+    [2, false, "Click to start or check both"],
+    [3, false, "Click to start or check all 3"],
+  ])("says under the idle ring how to start it, as the Apple app does: %i ingredients, coarse pointer %s", (ingredientCount, coarse, hint) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: coarse && query === "(pointer: coarse)",
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }));
+    render(<CookStepTimer timer={pasta} ingredientCount={ingredientCount} />);
+    expect(within(screen.getByTestId("cook-mode-timer")).getByText(hint, { selector: "p" })).toBeInTheDocument();
   });
 
   it("draws the step's ring at the Apple app's size, with light tabular figures and a ▶ Start", () => {
