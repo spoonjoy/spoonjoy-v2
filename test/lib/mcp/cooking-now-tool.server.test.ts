@@ -84,6 +84,18 @@ describe("get_cooking_now", () => {
     expect(answer).toEqual({ recipes: [] });
   });
 
+  it("reads a local cook's list by email, and answers an email with no account with nothing, making no account", async () => {
+    const { cook, newer } = await cookWithTwoRecipes();
+    const local = { db, env: { SPOONJOY_BASE_URL: "https://qa.spoonjoy.test" } } as unknown as SpoonjoyMcpContext;
+
+    const answer = JSON.parse(await callSpoonjoyMcpTool("get_cooking_now", { ownerEmail: cook.email }, local));
+    expect(answer.recipes[0].recipe).toMatchObject({ id: newer.id, canonicalUrl: `https://qa.spoonjoy.test/recipes/${newer.id}` });
+
+    const nobody = "nobody-cooking@example.com";
+    expect(JSON.parse(await callSpoonjoyMcpTool("get_cooking_now", { ownerEmail: nobody }, local))).toEqual({ recipes: [] });
+    expect(await db.user.findFirst({ where: { email: nobody } })).toBeNull();
+  });
+
   it("needs the kitchen:read scope", async () => {
     const { cook } = await cookWithTwoRecipes();
     await expect(callSpoonjoyMcpTool("get_cooking_now", {}, await signedIn(cook.id, ["shopping_list:read"]))).rejects.toThrow(
