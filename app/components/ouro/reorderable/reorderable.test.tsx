@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -421,8 +421,13 @@ describe("Reorderable", () => {
       let atMove: Element | null = null;
       const watch = new MutationObserver(() => (atMove ??= document.activeElement));
       watch.observe(element, { childList: true });
-      let closing: boolean | undefined;
-      grip.addEventListener("focus", () => (closing ??= document.querySelector('[role="menu"]') !== null));
+      let closing = "the handle was never focused";
+      let focused = false;
+      grip.addEventListener("focus", () => {
+        if (focused) return;
+        focused = true;
+        closing = document.querySelector('[role="menu"]') !== null ? "menu still open" : "menu already gone when the handle took focus";
+      });
       await userEvent.click(item);
       watch.disconnect();
       expect(order(element)).toEqual(["Sear", "Deglaze", "Braise", "Soften"]);
@@ -430,7 +435,7 @@ describe("Reorderable", () => {
       expect(atMove).toBe(item);
       await expect.poll(() => document.activeElement).toBe(grip);
       // Back before the menu has gone, so a press on another handle meanwhile finds focus on this one.
-      expect(closing).toBe(true);
+      expect(closing).toBe("menu still open");
       await menuClosed();
     });
 
@@ -604,13 +609,209 @@ describe("Reorderable", () => {
       await act(async () => grip.click());
       await menuClosed();
       expect(grip.getAttribute("aria-expanded")).toBe("false");
+      await page.viewport(1024, 768);
+      try {
+        // A real pointer click on the same handle while its desktop non-modal menu is open closes without reopening,
+        // and clicking blank space then clicking the handle again opens it cleanly.
+        await userEvent.click(grip);
+        await menuOpen();
+        await menuSettled();
+        await userEvent.click(grip);
+        await menuClosed();
+        expect(grip.getAttribute("aria-expanded")).toBe("false");
+        // A keyboard/screen-reader activation (no pointerdown) right after a pointer close still opens the menu.
+        await act(async () => grip.click());
+        await menuOpen();
+        await press("{Escape}");
+        await menuClosed();
+        await userEvent.click(grip);
+        await menuOpen();
+        await menuSettled();
+        await userEvent.click(document.body);
+        await menuClosed();
+        await userEvent.click(grip);
+        await menuOpen();
+        await press("{Escape}");
+        await menuClosed();
+        // ArrowUp and ArrowDown on an ungrabbed handle open the menu and prevent default scrolling.
+        for (const arrow of ["ArrowUp", "ArrowDown"]) {
+          const ev = new KeyboardEvent("keydown", { key: arrow, bubbles: true, cancelable: true });
+          await act(async () => grip.dispatchEvent(ev));
+          expect(ev.defaultPrevented).toBe(true);
+          await menuOpen();
+          await press("{Escape}");
+          await menuClosed();
+        }
+        // Starting a touch drag while the desktop menu is open closes it (touch pointerdown skips mouse outside-press).
+        await act(async () => grip.click());
+        await menuOpen();
+        await menuSettled();
+        const box = grip.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        await act(async () => {
+          grip.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 9, pointerType: "touch", isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+          grip.dispatchEvent(new PointerEvent("pointermove", { pointerId: 9, pointerType: "touch", isPrimary: true, button: 0, clientX: x, clientY: y + 20, bubbles: true, cancelable: true }));
+          grip.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 9, pointerType: "touch", isPrimary: true, bubbles: true }));
+        });
+        await menuClosed();
+      } finally {
+        await page.viewport(414, 896);
+      }
+    });
+
+    it("avoids checkVisibility layout scans when handing focus back after a menu move and keeps controlled resets in sync", async () => {
+      await page.viewport(1024, 768);
+      try {
+        let resetOrder!: () => void;
+        function Controlled() {
+          const [items, setItems] = useState(steps());
+          useEffect(() => {
+            resetOrder = () => setItems(steps());
+          });
+          return (
+            <Reorderable
+              label="Steps"
+              items={items}
+              onReorder={(ids) => setItems(ids.map((id) => items.find((item) => item.id === id)!))}
+            />
+          );
+        }
+        const element = await render(<Controlled />);
+        const grip = handle("Braise");
+        await userEvent.click(grip);
+        await menuOpen();
+        await menuSettled();
+        const item = move("Move to top").element() as HTMLElement;
+        item.focus();
+        // Count checkVisibility scans during focusout from the closing menu: blurring the
+        // menuitem first makes relatedTarget null so Base UI's FloatingPortal skips tabbable().
+        let inFocusOut = false;
+        let focusOutChecks = 0;
+        let menuFocusOut: EventTarget | null | undefined;
+        let blurredInMenu = false;
+        const beforeOut = (event: FocusEvent) => {
+          inFocusOut = true;
+          if ((event.target as Element).closest('[data-ouro="menu"]')) menuFocusOut = event.relatedTarget;
+        };
+        const afterOut = () => {
+          inFocusOut = false;
+        };
+        const origBlur = HTMLElement.prototype.blur;
+        const blurSpy = vi.spyOn(HTMLElement.prototype, "blur").mockImplementation(function (this: HTMLElement) {
+          if (this.closest('[data-ouro="menu"]')) blurredInMenu = true;
+          return origBlur.call(this);
+        });
+        const origCheckVis = Element.prototype.checkVisibility;
+        const checkVis = vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(function (this: Element, ...args) {
+          if (inFocusOut) focusOutChecks += 1;
+          return origCheckVis.apply(this, args);
+        });
+        document.addEventListener("focusout", beforeOut, true);
+        document.addEventListener("focusout", afterOut, false);
+        try {
+          let afterMicrotask: Element | null = null;
+          await act(async () => {
+            item.click();
+            // Flush microtasks only (before Menu's returnFocus setTimeout macrotask): focus must already be on grip.
+            await Promise.resolve();
+            await Promise.resolve();
+            afterMicrotask = document.activeElement;
+          });
+          expect(blurredInMenu).toBe(true);
+          if (menuFocusOut !== undefined) expect(menuFocusOut).toBeNull();
+          expect(afterMicrotask).toBe(grip);
+          expect(focusOutChecks).toBe(0);
+        } finally {
+          document.removeEventListener("focusout", beforeOut, true);
+          document.removeEventListener("focusout", afterOut, false);
+          blurSpy.mockRestore();
+          checkVis.mockRestore();
+        }
+        expect(order(element)).toEqual(["Braise", "Sear", "Soften", "Deglaze"]);
+        await menuClosed();
+        // A later external reset back to the original order still takes effect.
+        await act(async () => resetOrder());
+        expect(order(element)).toEqual(names);
+        // External order change while a menu is open closes the menu cleanly.
+        let flipOrder!: () => void;
+        function Flippable() {
+          const [items, setItems] = useState(steps());
+          useEffect(() => {
+            flipOrder = () => setItems((prev) => [...prev].reverse());
+          });
+          return <Reorderable label="Steps" items={items} />;
+        }
+        await render(<Flippable />);
+        await userEvent.click(handle("Braise"));
+        await menuOpen();
+        await menuSettled();
+        await act(async () => flipOrder());
+        await menuClosed();
+      } finally {
+        await page.viewport(414, 896);
+      }
+    });
+
+    it("follows its handle when a scrollable list scrolls while open, and stays put while closing after a move", async () => {
+      await page.viewport(1024, 768);
+      try {
+        const many = Array.from({ length: 10 }, (_, i) => ({ id: `row-${i}`, label: `Row ${i}` }));
+        await render(<Reorderable label="Long" className="max-h-40 overflow-auto" items={many} />);
+        const scroller = document.querySelector<HTMLElement>('[data-ouro="reorderable"]')!;
+        const grip = handle("Row 3");
+        await userEvent.click(grip);
+        await menuOpen();
+        await menuSettled();
+        const popup = () => document.querySelector<HTMLElement>('[role="menu"]');
+        const openTop = popup()!.getBoundingClientRect().top;
+        // Scrolling while open keeps the menu attached to its handle.
+        scroller.scrollTop = 60;
+        await expect.poll(() => Math.round(popup()!.getBoundingClientRect().top)).toBe(Math.round(openTop - 60));
+        const positioner = document.querySelector<HTMLElement>('[data-ouro="menu-positioner"]')!;
+        const scrolledTop = popup()!.getBoundingClientRect().top;
+        // Moving the row freezes the leaving menu at the handle's pre-move spot instead of jumping with the row.
+        const tops: number[] = [];
+        const watch = new MutationObserver(() => {
+          const el = popup();
+          if (el) tops.push(el.getBoundingClientRect().top);
+        });
+        watch.observe(positioner, { attributes: true, attributeFilter: ["style"] });
+        const item = move("Move to bottom").element() as HTMLElement;
+        await act(async () => item.click());
+        const afterClick = popup();
+        if (afterClick) tops.push(afterClick.getBoundingClientRect().top);
+        await menuClosed();
+        watch.disconnect();
+        for (const top of tops) expect(Math.abs(top - scrolledTop)).toBeLessThan(2);
+      } finally {
+        await page.viewport(414, 896);
+      }
+    });
+
+    it("fills {n} and {total} placeholders in handleLabel for both the handle and its menu", async () => {
+      await render(list({ handleLabel: "Reorder {label}, {n} of {total}" }));
+      const grip = page.getByRole("button", { name: "Reorder Sear, 1 of 4" }).element() as HTMLButtonElement;
+      const other = page.getByRole("button", { name: "Reorder Soften, 2 of 4" }).element() as HTMLButtonElement;
+      expect(grip.getAttribute("aria-label")).toBe("Reorder Sear, 1 of 4");
+      expect(grip.getAttribute("aria-controls")).toBeNull();
+      await act(async () => grip.click());
+      await menuOpen();
+      const popup = document.querySelector('[role="menu"]');
+      expect(popup?.getAttribute("aria-label")).toBe("Reorder Sear, 1 of 4");
+      expect(popup?.id).toBeTruthy();
+      expect(grip.getAttribute("aria-controls")).toBe(popup?.id);
+      expect(other.getAttribute("aria-controls")).toBeNull();
+      await press("{Escape}");
+      await menuClosed();
+      expect(grip.getAttribute("aria-controls")).toBeNull();
     });
 
     it("keeps Space for picking up: it opens no menu, held down it does nothing more, and any activation drops the row", async () => {
       const element = await render(list());
       await focus("Sear");
       await press(" ");
-      expect(handle("Sear").hasAttribute("data-grabbed")).toBe(true);
+      expect(handle("Sear").getAttribute("data-grabbed")).toBe("");
       expect(handle("Sear").getAttribute("aria-expanded")).toBe("false");
       expect(document.querySelector('[role="menu"]')).toBeNull();
       // A key held down repeats: the row is not dropped and picked up again.
@@ -676,7 +877,7 @@ describe("Reorderable", () => {
       const far = Math.round(height * 2.2);
       const near = Math.round(height * 1.1);
       await pointer(window, "pointermove", x, y + far);
-      expect(element.hasAttribute("data-dragging")).toBe(true);
+      expect(element.getAttribute("data-dragging")).toBe("");
       expect(first.hasAttribute("data-dragging")).toBe(true);
       expect(first.style.transform).toBe(`translateY(${far}px)`);
       expect(second.style.transform).toBe(`translateY(${-height}px)`);
@@ -1246,6 +1447,24 @@ describe("Reorderable", () => {
       // Focus comes back from the menu to the handle that opened it.
       await expect.poll(() => document.activeElement).toBe(handle("Soften"));
       expect(onReorder).not.toHaveBeenCalled();
+    });
+
+    it("leaves focus in a text field the person moved to, when it turns on", async () => {
+      const field = (props: Parameters<typeof list>[0] = {}) => (
+        <>
+          {list(props)}
+          <input aria-label="Notes" data-test-harness="" />
+        </>
+      );
+      await render(field());
+      await focus("Braise");
+      await press(" ");
+      // Focus that leaves a held row drops it where it is, so no put-back is left to run.
+      const notes = page.getByLabelText("Notes").element() as HTMLElement;
+      notes.focus();
+      await render(field({ disabled: true }));
+      await act(async () => {});
+      expect(document.activeElement).toBe(notes);
     });
 
     it("puts back a row being dragged when it turns on, and reports nothing", async () => {

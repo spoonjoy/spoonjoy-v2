@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
+import { PaneHeader } from "~/components/ouro/pane-header/pane-header";
 import { ScrollArea } from "~/components/ouro/scroll-area/scroll-area";
 import { Text } from "~/components/ouro/text/text";
 
@@ -93,5 +94,43 @@ export const InContext: Story = {
         </div>
       </ScrollArea>
     </div>
+  ),
+};
+
+const scrolledTo = (top: number) => (viewport: HTMLElement | null) => {
+  if (viewport) viewport.scrollTop = top;
+};
+
+/** A flush header held at the top: the list scrolls under it and it turns to frosted glass. */
+export const FlushHeader: Story = {
+  render: () => (
+    <Surface>
+      <ScrollArea className="h-72" label="Method" header={<PaneHeader flush title="Method" />} ref={(area) => scrolledTo(40)(area?.querySelector("[data-scroll-viewport]") ?? null)}>
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          {steps.map((step, index) => (
+            <Text key={step}>
+              {index + 1}. {step}
+            </Text>
+          ))}
+        </div>
+      </ScrollArea>
+    </Surface>
+  ),
+};
+
+/** Floating pills held over the list, which passes under them. */
+export const FloatingHeader: Story = {
+  render: () => (
+    <Surface>
+      <ScrollArea className="h-72" label="Method" header={<PaneHeader floating title="Method" />} ref={(area) => scrolledTo(40)(area?.querySelector("[data-scroll-viewport]") ?? null)}>
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
+          {steps.map((step, index) => (
+            <Text key={step}>
+              {index + 1}. {step}
+            </Text>
+          ))}
+        </div>
+      </ScrollArea>
+    </Surface>
   ),
 };

@@ -5,6 +5,7 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { createContext, useCallback, useContext, type JSX, type Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { devThrow } from "~/lib/ouro/dev";
+import { useExitHandoff } from "~/lib/ouro/exit-handoff";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { useBackdropAnchor } from "~/lib/ouro/use-backdrop-anchor";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
@@ -13,7 +14,7 @@ import { cn } from "~/lib/ouro/cn";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { PortalScope } from "~/lib/ouro/portal-container";
 import { footerClass, iosBackdrop, sheetHint } from "~/components/ouro/sheet/sheet-styles";
-import { dialogSizes, dialogSizeWarning, type DialogSize } from "~/components/ouro/dialog/dialog-styles";
+import { dialogSizes, dialogSizeWarning, guardDialogFocusListeners, type DialogSize } from "~/components/ouro/dialog/dialog-styles";
 
 export type { DialogSize } from "~/components/ouro/dialog/dialog-styles";
 
@@ -44,7 +45,7 @@ const viewportClass =
 const popupClass =
   "relative isolate box-border flex max-h-full min-h-0 flex-col outline-none " +
   "rounded-ouro-xl bg-(--ouro-bg) text-popover-foreground ring-1 ring-border/60 " +
-  "[--ouro-bg:var(--popover)] [--ouro-scroller-surface:var(--popover)] [--ouro-bd:color-mix(in_oklab,var(--border)_60%,transparent)] " +
+  "[--ouro-bg:var(--popover)] [--ouro-scroller-surface:var(--popover)] [--ouro-message-list-bubble-default:var(--muted)] [--ouro-bd:color-mix(in_oklab,var(--border)_60%,transparent)] " +
   "shadow-(--shadow-xl) " +
   "[transition:transform_var(--ouro-dialog-duration)_var(--ouro-dialog-ease),opacity_var(--ouro-dialog-duration)_var(--ouro-dialog-ease)] " +
   "data-starting-style:[transform:scale(0.96)] data-starting-style:opacity-0 " +
@@ -255,11 +256,13 @@ export function DialogPopupUnchecked({
   ...props
 }: Omit<DialogPopupProps, "size"> & { size: DialogSize }): JSX.Element {
   useDialogPart("DialogPopup", "…");
-  const holdRef = useMergedRef(ref, useHeldTop());
+  const handoff = useExitHandoff(props.finalFocus, props.initialFocus);
+  const holdRef = useMergedRef(useMergedRef(ref, useHeldTop()), handoff.ref);
   return (
     <BaseDialog.Popup
       data-slot="dialog-content"
       {...props}
+      finalFocus={handoff.finalFocus as DialogPopupProps["finalFocus"]}
       ref={holdRef}
       className={cn(popupClass, popupSizes[size], className)}
       aria-modal="true"
@@ -279,37 +282,80 @@ export function DialogPopupUnchecked({
  */
 function useHeldTop(): (popup: HTMLElement) => () => void {
   return useCallback((popup: HTMLElement) => {
+    const unguardFocus = guardDialogFocusListeners(popup);
     const viewport = popup.parentElement!;
     // Where the popup's top is held, from the viewport's top: where the viewport centred it when it opened.
     let held: number | undefined;
+    let screenHeight: number | undefined;
+    // The viewport's height is read again only after it reports a size change, so a reopen at the same size reads none.
+    let screenChanged = true;
+    let paddingBottom = 0;
+    let reopenFrame = 0;
     // A relative offset from where the viewport's centring puts it, so the popup's own margins (Lightbox's full
     // screen) stay as they are.
     const place = () => {
+      if (popup.hasAttribute("data-closed") || popup.hidden) {
+        held = undefined;
+        return;
+      }
+      if (screenChanged) {
+        screenChanged = false;
+        const viewportHeight = viewport.clientHeight;
+        // A window of a new height centres it again; a width change (a page's scroll bar coming or going) does not.
+        if (screenHeight !== viewportHeight) {
+          held = undefined;
+          screenHeight = viewportHeight;
+          paddingBottom = parseFloat(getComputedStyle(viewport).paddingBottom);
+        }
+      }
+      const viewportHeight = screenHeight!;
       const height = popup.offsetHeight;
       const natural = popup.offsetTop - (parseFloat(popup.style.top) || 0);
-      const lowest = viewport.clientHeight - parseFloat(getComputedStyle(viewport).paddingBottom) - height;
+      const lowest = viewportHeight - paddingBottom - height;
       held ??= natural;
       // Taller than the room, it stays where the viewport puts it; otherwise as near the held top as it fits.
       // Stryker disable next-line EqualityOperator: at natural === lowest the popup fills the room, so held >= lowest and both give 0.
-      popup.style.top = `${natural > lowest ? 0 : Math.min(held, lowest) - natural}px`;
+      const top = `${natural > lowest ? 0 : Math.min(held, lowest) - natural}px`;
+      if (popup.style.top !== top) popup.style.top = top;
     };
     place();
     const content = new ResizeObserver(place);
     content.observe(popup);
-    // A window of a new height centres it again; a width change (a page's scroll bar coming or going) does not.
-    let screenHeight = viewport.clientHeight;
-    const screen = new ResizeObserver(() => {
-      if (viewport.clientHeight !== screenHeight) held = undefined;
-      screenHeight = viewport.clientHeight;
+    // The observer reports the viewport's height as part of its entry, so a reopen at the same size costs no read.
+    let observedHeight: number | undefined;
+    const screen = new ResizeObserver((entries) => {
+      const height = entries[entries.length - 1]!.borderBoxSize[0]!.blockSize;
+      // A hidden viewport reports no height, and the same height after it shows again is no change.
+      if (height > 0 && height !== observedHeight) {
+        observedHeight = height;
+        screenChanged = true;
+      }
       place();
     });
     screen.observe(viewport);
+    // A same-size reopen need not notify ResizeObserver, so one frame after it opens, place it if nothing has. Opening
+    // forces no layout of its own: the observers report the new geometry after layout.
+    const state = new MutationObserver(() => {
+      cancelAnimationFrame(reopenFrame);
+      if (popup.hasAttribute("data-closed") || popup.hidden) {
+        held = undefined;
+        return;
+      }
+      reopenFrame = requestAnimationFrame(() => {
+        if (held === undefined) place();
+      });
+    });
+    state.observe(popup, { attributes: true, attributeFilter: ["data-closed"] });
     // Stryker disable next-line BlockStatement: the observers watch a popup and viewport that are leaving the page, so no test sees them stop.
     return () => {
+      cancelAnimationFrame(reopenFrame);
       // Stryker disable next-line CallExpression: as above.
       content.disconnect();
       // Stryker disable next-line CallExpression: as above.
       screen.disconnect();
+      // Stryker disable next-line CallExpression: as above.
+      state.disconnect();
+      unguardFocus();
     };
   },
   // Stryker disable next-line ArrayDeclaration: the callback reads nothing from render, so any dependency list keeps it.
@@ -376,9 +422,13 @@ export function DialogContent({ className, ref, ...props }: DialogContentProps):
       : /* istanbul ignore next @preserve -- production only */ "",
   );
   // The wrapper takes the body's place in the dialog's column; the scroller fills it. Its focus ring is a sibling drawn
-  // over the scroller, so content that sticks to an edge inside the body never covers it.
+  // over the scroller, so content that sticks to an edge inside the body never covers it. When no normal-flow sibling
+  // (such as a footer) follows the body — only an optional absolute close button — both scroller and focus ring take the
+  // popup's bottom squircle corners so an opaque scroller or focused body never paints square corners over the popup.
+  const bottomCorners =
+    "rounded-b-ouro-xl group-has-[+:not([data-slot=dialog-close])]/db:rounded-none group-has-[+:not([data-slot=dialog-close])]/db:[--sq-br:0px] group-has-[+:not([data-slot=dialog-close])]/db:[--sq-bl:0px]";
   return (
-    <div data-slot="dialog-body" className="relative box-border flex min-h-0 flex-auto flex-col">
+    <div data-slot="dialog-body" className="group/db relative box-border flex min-h-0 flex-auto flex-col">
       <div
         data-slot="dialog-scroller"
         data-ouro-control="dialog"
@@ -388,6 +438,7 @@ export function DialogContent({ className, ref, ...props }: DialogContentProps):
         data-ouro-dialog-content=""
         className={cn(
           "peer box-border min-h-0 flex-auto overflow-y-auto overscroll-contain px-5 pt-2 pb-5 outline-none focus-visible:isolate",
+          bottomCorners,
           // Under forced colours, where the body ends while it is one.
           "forced-colors:[&[tabindex='0']]:outline-1 forced-colors:[&[tabindex='0']]:outline-solid forced-colors:[&[tabindex='0']]:-outline-offset-1",
           className,
@@ -397,7 +448,10 @@ export function DialogContent({ className, ref, ...props }: DialogContentProps):
         aria-hidden="true"
         data-slot="dialog-focus-ring"
         data-dialog-focus-ring=""
-        className="pointer-events-none absolute inset-0 hidden rounded-[inherit] outline-ring -outline-offset-2 peer-focus-visible:block peer-focus-visible:outline-2 peer-focus-visible:outline-solid"
+        className={cn(
+          "pointer-events-none absolute inset-0 hidden outline-ring -outline-offset-2 peer-focus-visible:block peer-focus-visible:outline-2 peer-focus-visible:outline-solid",
+          bottomCorners,
+        )}
       />
     </div>
   );

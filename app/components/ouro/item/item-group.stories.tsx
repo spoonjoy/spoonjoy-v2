@@ -87,3 +87,29 @@ export const InContext: Story = {
     </Page>
   ),
 };
+
+const directory = [
+  { slug: "design-tokens", title: "Design tokens", detail: "Color, type and spacing values." },
+  { slug: "keyboard-map", title: "Keyboard map", detail: "Focus order and roving groups." },
+  { slug: "motion-curves", title: "Motion curves", detail: "CSS easings and reduced motion." },
+  { slug: "theme-presets", title: "Theme presets", detail: "Per-theme variables and chrome." },
+  { slug: "agent-doors", title: "Agent doors", detail: "CLI and MCP action contracts." },
+];
+
+/** Responsive multi-column lists: single column on a phone, two from sm, three from lg. */
+export const Columns: Story = {
+  render: () => (
+    <Page>
+      <ItemGroup label="Guides" columns={{ sm: 2, lg: 3 }}>
+        {directory.map((entry) => (
+          <Item key={entry.slug} href={`#${entry.slug}`} title={entry.title} description={entry.detail} />
+        ))}
+      </ItemGroup>
+      <ItemGroup label="Shortcuts" variant="outline" columns={{ sm: 2 }}>
+        {directory.slice(0, 4).map((entry) => (
+          <Item key={entry.slug} href={`#${entry.slug}`} title={entry.title} description={entry.detail} />
+        ))}
+      </ItemGroup>
+    </Page>
+  ),
+};

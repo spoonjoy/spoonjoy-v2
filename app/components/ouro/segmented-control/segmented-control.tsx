@@ -1,16 +1,19 @@
 "use client";
 
-import { Toggle } from "@base-ui/react/toggle";
-import { useEffect, useId, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
 import { Tooltip } from "~/components/ouro/tooltip/tooltip";
 import { useDisabledReason } from "~/lib/ouro/disabled-reason";
+import { NativeButton } from "~/lib/ouro/native-button";
 import { TouchTarget } from "~/lib/ouro/touch-target";
 import { devThrow, devWarn } from "~/lib/ouro/dev";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import {
+  countClass,
+  glassGroupClass,
   groupClass,
+  iconClass,
   labelClass,
   ownLook,
   revealClass,
@@ -25,6 +28,17 @@ export interface SegmentedControlItem {
   value: string;
   /** The segment's text. Keep it to one short word; every segment gets the width of the longest. */
   label: string;
+  /** An icon before the label. With `glass`, an unchecked segment shows only this, and the label stays for screen readers. */
+  icon?: ReactNode | undefined;
+  /** A count shown in a small pill after the label (unread messages, matches). Large counts are compact in the reader's locale; screen readers hear the full count. */
+  count?: number | undefined;
+  /**
+   * Called when the person right-clicks the segment, presses the context-menu key or ⇧F10 on it. `at` is the pointer's
+   * position, or the segment itself for a key. The browser's own menu is replaced only when this is set.
+   */
+  onContextMenu?: ((at: { x: number; y: number } | HTMLElement) => void) | undefined;
+  /** Called when the person double-clicks the segment. */
+  onDoubleClick?: (() => void) | undefined;
   /** Shows the segment but keeps it from being pressed. */
   disabled?: boolean | undefined;
   /**
@@ -67,6 +81,12 @@ export interface SegmentedControlProps {
   /** Stretches the control to the width of its container, with the segments sharing it equally. */
   fullWidth?: boolean | undefined;
   /**
+   * Draws the control as a Liquid Glass capsule for a window toolbar, in the theme's glass behind blur, with a glass
+   * thumb. The checked segment shows its label and count while the others show their `icon`, so give the segments an
+   * `icon`. It turns solid under reduced transparency or more contrast.
+   */
+  glass?: boolean | undefined;
+  /**
    * For a secondary control laid over content, such as a switch on a slide: on a screen with a
    * mouse the control stays transparent, keeping its room, until the pointer rests on it or focus
    * is in it, then fades in. On a touch screen it shows from the start. Screen readers reach it
@@ -97,16 +117,22 @@ function Segment(props: {
   disabled: boolean | undefined;
   arrowedRef: { current: boolean };
   choose: (value: string) => void;
+  glass: boolean | undefined;
+  locale: string | undefined;
 }): JSX.Element {
-  const { item, selected, tabStop, disabled, arrowedRef, choose } = props;
+  const { item, selected, tabStop, disabled, arrowedRef, choose, glass, locale } = props;
   const reason = useDisabledReason(item);
+  const fullCount = item.count?.toString();
+  // Stryker disable next-line OptionalChaining: an absent count cannot pass the magnitude check and is not rendered.
+  const compactCount = Math.abs(item.count ?? 0) < 1000 ? fullCount : item.count?.toLocaleString(locale, { notation: "compact", useGrouping: "always", maximumFractionDigits: 1 });
   const segment = (
-    <Toggle
-      pressed={selected}
+    <NativeButton
+      role="radio"
+      aria-checked={selected}
+      data-pressed={selected ? "" : undefined}
       // Pressing the checked segment would leave none checked. Keep it.
-      onPressedChange={(next) => {
-        // Stryker disable next-line ConditionalExpression: only the checked segment reports false, and choose ignores the checked value
-        if (next && !reason.off) choose(item.value);
+      onClick={() => {
+        if (!selected && !reason.off) choose(item.value);
       }}
       disabled={disabled || (item.disabled && !reason.off)}
       {...(reason.off ? { "data-disabled": "" } : {})}
@@ -116,10 +142,27 @@ function Segment(props: {
       className={segmentClass}
       aria-describedby={reason.describedBy}
       aria-disabled={reason.off || undefined}
-      // A radio, not a toggle button: pressing the checked one does not uncheck it.
-      render={(segmentProps, state) => <button {...segmentProps} role="radio" aria-checked={state.pressed} aria-pressed={undefined} />}
       // The checked segment is the one Tab lands on, as in a radio group.
       tabIndex={tabStop ? 0 : -1}
+      onContextMenu={
+        item.onContextMenu
+          ? (e) => {
+              e.preventDefault();
+              item.onContextMenu!({ x: e.clientX, y: e.clientY });
+            }
+          : undefined
+      }
+      onDoubleClick={item.onDoubleClick ? () => item.onDoubleClick!() : undefined}
+      onKeyDown={
+        item.onContextMenu
+          ? (e) => {
+              if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                e.preventDefault();
+                item.onContextMenu!(e.currentTarget);
+              }
+            }
+          : undefined
+      }
       onFocus={() => {
         if (!arrowedRef.current) return;
         arrowedRef.current = false;
@@ -127,12 +170,29 @@ function Segment(props: {
       }}
     >
       <TouchTarget />
-      <span className="relative min-w-0 truncate">{item.label}</span>
+      {item.icon !== undefined && (
+        <span aria-hidden="true" data-slot="segmented-control-icon" className={cn(iconClass, glass && !selected && "me-0")}>
+          {item.icon}
+        </span>
+      )}
+      {/* sr-only alone: beside relative, which sets position too, the hidden label could stay in the row and push the icon aside. */}
+      <span data-slot="segmented-control-label" className={glass && !selected && item.icon !== undefined ? "sr-only" : "relative min-w-0 truncate"}>{item.label}</span>
+      {item.count !== undefined && (glass ? selected : true) && (
+        <span data-slot="segmented-control-count" className={countClass}>
+          <span data-ouro-feel-count="" aria-hidden={compactCount !== fullCount || undefined}>{compactCount}</span>
+          {compactCount !== fullCount && <span data-slot="segmented-control-count-full" className="sr-only">{fullCount}</span>}
+        </span>
+      )}
       {reason.note}
-    </Toggle>
+    </NativeButton>
   );
   return reason.wrapped ? <Tooltip content={reason.reason}>{segment}</Tooltip> : segment;
 }
+
+// Stryker disable next-line ArrowFunction: React treats no unsubscribe as no cleanup, and this store subscribes to nothing.
+const noSubscription = () => () => {};
+const inBrowser = () => undefined;
+const onServer = () => "en-US";
 
 /** The first value that appears twice, or undefined. */
 function duplicateValue(items: readonly SegmentedControlItem[]): string | undefined {
@@ -188,6 +248,7 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
     onValueChange,
     disabled,
     fullWidth,
+    glass,
     revealOnHover,
     name,
     className,
@@ -236,6 +297,7 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
   const index = items.findIndex((item) => item.value === selected);
   const tabStop = index === -1 ? items.find((item) => !item.disabled)?.value : selected;
   const labelId = useId();
+  const locale = useSyncExternalStore<string | undefined>(noSubscription, inBrowser, onServer);
   // Set while an arrow, Home or End key moves focus, so the segment it lands on gets checked,
   // as a radio button does. Tab and pointer focus leave the value alone.
   const arrowed = useRef(false);
@@ -264,9 +326,10 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
     if (process.env.NODE_ENV !== "production") {
       const group = document.querySelector<HTMLElement>(`[aria-labelledby="${labelId}"]`)!;
       const observer = new ResizeObserver(() => {
-        // The group grows to its labels' width; the component's root is the room it has.
+        // The group grows to its labels' width; the component's root is the room it has. A root 0px wide has not been
+        // laid out yet (or is hidden), so nothing spills from it: the next observation, with real room, decides.
         const [need, room] = [group.offsetWidth, group.parentElement!.clientWidth];
-        if (need <= room) return;
+        if (room === 0 || need <= room) return;
         // Stryker disable next-line EqualityOperator: of two labels as long as each other, either makes the example
         const longest = items.reduce((a, b) => (b.label.length > a.label.length ? b : a));
         devWarn(
@@ -299,6 +362,25 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
     // Stryker disable next-line OptionalChaining: target is always inside segments
     segments[target]?.focus();
   };
+  const thumbRef = useRef<HTMLSpanElement>(null);
+  const before = useRef<number | null>(null);
+  // When the choice changes, the thumb slides from the old segment's layout box to the new one's as
+  // a transform (a layout box, unlike the drawn one, ignores a press's shrink). The first commit
+  // reads nothing: anchor positioning already places the thumb.
+  useLayoutEffect(() => {
+    const from = before.current;
+    before.current = index;
+    if (from === null || from === -1 || index === -1) return;
+    const thumb = thumbRef.current!;
+    const segments = thumb.parentElement!.querySelectorAll<HTMLElement>("[data-ouro-segment]");
+    const [a, b] = [segments[from]!, segments[index]!];
+    if (b.offsetWidth <= 0) return;
+    thumb.style.transition = "none";
+    thumb.style.transform = `translateX(${a.offsetLeft - b.offsetLeft}px) scaleX(${a.offsetWidth / b.offsetWidth})`;
+    void thumb.offsetWidth;
+    thumb.style.transition = "";
+    thumb.style.transform = "";
+  }, [index]);
   const thumbStyle = {
     opacity: index === -1 ? 0 : undefined,
   } as CSSProperties;
@@ -330,10 +412,11 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
           // It also ends what the person asked for here: a check the app makes after this is its own.
           if (!event.currentTarget.contains(event.relatedTarget)) asked.current.clear();
         }}
-        // Stryker disable next-line ConditionalExpression,LogicalOperator: fullWidth is tested on the plain group
-        className={cn(groupClass, fullWidth && "grid w-full")}
+        data-glass={glass ? "" : undefined}
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: fullWidth is tested on the plain group; the glass class sets its own look
+        className={cn(groupClass, glass && glassGroupClass, fullWidth && "grid w-full")}
       >
-        <span aria-hidden="true" data-ouro-segment-thumb="" className={thumbClass} style={thumbStyle} />
+        <span ref={thumbRef} aria-hidden="true" data-ouro-segment-thumb="" className={thumbClass} style={thumbStyle} />
         {items.map((item) => (
           <Segment
             key={item.value}
@@ -343,6 +426,8 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
             disabled={disabled}
             arrowedRef={arrowed}
             choose={choose}
+            glass={glass}
+            locale={locale}
           />
         ))}
       </div>

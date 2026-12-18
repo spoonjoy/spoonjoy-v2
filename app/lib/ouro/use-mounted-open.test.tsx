@@ -48,6 +48,12 @@ describe("useMountedOpen", () => {
     expect(probe()).toBe("false");
   });
 
+  it("does not count an overlay open when only a mouse has moved, as WebKit reports for a page laid out under a resting pointer", async () => {
+    document.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" }));
+    await render(<Probe open />);
+    expect(probe()).toBe("false");
+  });
+
   it("counts an overlay mounted open after a press or a key", async () => {
     document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
     await render(<Probe open />);

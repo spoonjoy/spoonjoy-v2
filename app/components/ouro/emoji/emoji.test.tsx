@@ -445,6 +445,46 @@ describe("Emoji's animation", () => {
     await expect.poll(() => fetched(sources)).toContain(party.animatedSrc);
   });
 
+  it("lets go of the fetched animation once it has loaded, or when the emoji goes first", async () => {
+    await motion();
+    const released: HTMLImageElement[] = [];
+    const remove = HTMLImageElement.prototype.removeAttribute;
+    vi.spyOn(HTMLImageElement.prototype, "removeAttribute").mockImplementation(function (this: HTMLImageElement, name: string) {
+      if (name === "src") released.push(this);
+      remove.call(this, name);
+    });
+    const warmed: HTMLImageElement[] = [];
+    const set = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!.set!;
+    vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (this: HTMLImageElement, src: string) {
+      if (src === party.animatedSrc) warmed.push(this);
+      set.call(this, src);
+    });
+    await render(<Emoji item={party} />);
+    await expect.poll(() => warmed.length).toBe(1);
+    await expect.poll(() => released).toContain(warmed[0]);
+    // Gone while the animation is still loading: it is let go of then.
+    vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (this: HTMLImageElement, src: string) {
+      if (src === blink.filmstrip!.src) warmed.push(this);
+    });
+    const loading = await render(<Emoji item={blink} />);
+    await expect.poll(() => warmed.length).toBe(2);
+    expect(released).not.toContain(warmed[1]);
+    await loading.rerender(null);
+    expect(released).toContain(warmed[1]);
+  });
+
+  it("fetches nothing for an emoji that goes before its still has decoded", async () => {
+    await motion();
+    const sources = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+    let settle!: () => void;
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockReturnValue(new Promise<void>((resolve) => (settle = resolve)));
+    const { rerender } = await render(<Emoji item={party} />);
+    await rerender(null);
+    settle();
+    await act(() => Promise.resolve());
+    expect(fetched(sources)).not.toContain(party.animatedSrc);
+  });
+
   it("is not fetched under reduced motion, which plays nothing, or for a still that fails to load", async () => {
     const sources = vi.spyOn(HTMLImageElement.prototype, "src", "set");
     const { host, rerender } = await render(<Emoji item={party} />);
@@ -795,6 +835,22 @@ describe("EmojiText", () => {
     expect(parts(host)).toEqual([drawn(tones[2]!, "Waving hand"), drawn(wave, "Waving hand"), " hi ", drawn(heart, "Red heart"), " and ", drawn(heart, "Red heart")]);
   });
 
+  it("draws the first item listing an emoji text, even when later themed items share it", async () => {
+    const smile: EmojiItem = { id: "smile", name: "Smile", text: "🙂", src: image("smile") };
+    const stingray: EmojiItem = { id: "stingray", name: "Stingray", text: "🙂\uFE0F", src: image("stingray") };
+    const anniversary: EmojiItem = { id: "50th_smile", name: "50th Smile", text: "🙂", src: image("50th smile") };
+    const shared: EmojiCatalogue = {
+      categories: [
+        { id: "main", label: "Main", items: [smile] },
+        { id: "themed", label: "Themed", items: [stingray, anniversary] },
+      ],
+    };
+    const { host } = await render(<EmojiText text="🙂 🙂️ :50th_smile:" catalogue={shared} />);
+    expect(parts(host)).toEqual([drawn(smile, "Smile"), " ", drawn(smile, "Smile"), " ", drawn(anniversary, "50th Smile")]);
+    expect(catalogueIndex(shared).byText.get("🙂")).toEqual({ item: smile, tone: "default" });
+    expect(emojiTextToTokens("🙂", shared)).toBe(":smile:");
+  });
+
   it("enlarges up to three emoji alone, and nothing with other text, more emoji or without enlarge", async () => {
     const { host, rerender } = await render(
       <p style={{ fontSize: 16 }}>
@@ -880,6 +936,32 @@ describe("EmojiText", () => {
 describe("Emoji helpers", () => {
   const keycap: EmojiItem = { id: "keycap-star", name: "Keycap asterisk", text: "*️⃣", src: image("keycap") };
   const withKeycap: EmojiCatalogue = { categories: [...catalogue.categories, { id: "keys", label: "Keys", items: [keycap] }] };
+
+  it("initializes grapheme matching only for the first nonempty conversion and reuses it", async () => {
+    // Counted with a subclass rather than vi.spyOn: an app's Vitest 4 spy on this native class hands
+    // back an instance without `segment` (spoonjoy/spoonjoy-v2#1074), where Vitest 5's does not.
+    const intl = Intl as { Segmenter: typeof Intl.Segmenter };
+    const Native = intl.Segmenter;
+    let constructed = 0;
+    intl.Segmenter = class extends Native {
+      constructor(...args: ConstructorParameters<typeof Native>) {
+        super(...args);
+        constructed += 1;
+      }
+    };
+    try {
+      const fresh: typeof import("./emoji-styles") = await import(/* @vite-ignore */ new URL("./emoji-styles.ts?first-conversion", import.meta.url).href);
+      expect(constructed).toBe(0);
+      expect(fresh.emojiTextToTokens("", catalogue)).toBe("");
+      expect(constructed).toBe(0);
+      expect(fresh.emojiTextToTokens("hello", catalogue)).toBe("hello");
+      expect(constructed).toBe(1);
+      expect(fresh.emojiTextToTokens("👋🏽 🎉", catalogue)).toBe(":wave-tone3: :party:");
+      expect(constructed).toBe(1);
+    } finally {
+      intl.Segmenter = Native;
+    }
+  });
 
   it("indexes a catalogue once, each emoji once, by id, tone id, token and text", () => {
     const index = catalogueIndex(catalogue);

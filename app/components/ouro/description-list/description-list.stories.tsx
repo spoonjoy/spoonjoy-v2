@@ -21,7 +21,7 @@ const meta = {
       { term: "Serves", details: "6" },
     ],
   },
-  argTypes: { stackBelow: { control: "inline-radio", options: ["sm", "md"] } },
+  argTypes: { stackBelow: { control: "inline-radio", options: ["never", "xs", "sm", "md"] } },
 } satisfies Meta<typeof DescriptionList>;
 export default meta;
 
@@ -61,6 +61,24 @@ export const InANarrowPane: Story = {
             { term: "Saved", details: "You saved it after cooking it twice last month, both times on a Sunday." },
             { term: "Shared", details: "Two friends shared it with you, and one left a note about the oven." },
             { term: "Season", details: "Short ribs are on sale this week at the market you follow." },
+          ]}
+        />
+      </div>
+    </div>
+  ),
+};
+
+/** Short facts in a 24rem chat card stay side by side with `stackBelow="xs"`, separated by space with no hairlines. */
+export const InAChatCard: Story = {
+  render: () => (
+    <div style={{ background: "var(--background)", color: "var(--foreground)", padding: 24 }}>
+      <div style={{ width: "min(100%, 24rem)", border: "1px solid var(--border)", borderRadius: "calc(var(--radius) + 4px)", padding: 16 }}>
+        <DescriptionList
+          stackBelow="xs"
+          items={[
+            { term: "Requested by", details: "Sal Example" },
+            { term: "Build", details: "4521" },
+            { term: "Release window", details: "Today, 4:00 PM" },
           ]}
         />
       </div>

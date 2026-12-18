@@ -1,4 +1,4 @@
-export { dialogSizes, dialogSizeWarning };
+export { dialogSizes, dialogSizeWarning, guardDialogFocusListeners };
 export type { DialogSize };
 
 // Value lists and dev-message helpers shared by Dialog and its parts, apart from the
@@ -38,4 +38,49 @@ const dialogSizes: readonly DialogSize[] = ["auto", "sm", "md", "lg", "xl", "2xl
  */
 function dialogSizeWarning(size: string, fix: string): readonly [string, string] {
   return [`size="${size}" is not a size; use ${dialogSizes.map((name) => `"${name}"`).join(", ")}`, fix];
+}
+
+const isCapture = (options?: boolean | AddEventListenerOptions): boolean => (typeof options === "boolean" ? options : Boolean(options?.capture));
+
+/**
+ * Keeps Base UI's focus manager from reading styles on a dialog popup for nothing: its bubbling `focusin` listener
+ * (dead under the popup's own focus restore) is left off, and its bubbling `focusout` listener is skipped while
+ * the popup is closing. Capture listeners and an open popup's `focusout` are left as they are. Returns the undo.
+ * @internal
+ */
+function guardDialogFocusListeners(popup: HTMLElement): () => void {
+  const ownAdd = Object.getOwnPropertyDescriptor(popup, "addEventListener");
+  const ownRemove = Object.getOwnPropertyDescriptor(popup, "removeEventListener");
+  const nativeAdd = popup.addEventListener.bind(popup);
+  const nativeRemove = popup.removeEventListener.bind(popup);
+  const skipped = new WeakSet<EventListenerOrEventListenerObject>();
+  const wrapped = new WeakMap<EventListenerOrEventListenerObject, EventListener>();
+  popup.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) => {
+    if (!listener) return;
+    if (isCapture(options)) return nativeAdd(type, listener, options);
+    if (type === "focusin") return void skipped.add(listener);
+    if (type !== "focusout") return nativeAdd(type, listener, options);
+    let guarded = wrapped.get(listener);
+    if (!guarded) {
+      guarded = (event: Event) => {
+        if (popup.hasAttribute("data-closed") || popup.hasAttribute("data-ending-style")) return;
+        if (typeof listener === "function") listener.call(popup, event);
+        else listener.handleEvent(event);
+      };
+      wrapped.set(listener, guarded);
+    }
+    return nativeAdd(type, guarded, options);
+  }) as typeof popup.addEventListener;
+  popup.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => {
+    if (!listener) return;
+    if (isCapture(options)) return nativeRemove(type, listener, options);
+    if (type === "focusin" && skipped.delete(listener)) return;
+    return nativeRemove(type, type === "focusout" ? (wrapped.get(listener) ?? listener) : listener, options);
+  }) as typeof popup.removeEventListener;
+  return () => {
+    if (ownAdd) Object.defineProperty(popup, "addEventListener", ownAdd);
+    else delete (popup as { addEventListener?: unknown }).addEventListener;
+    if (ownRemove) Object.defineProperty(popup, "removeEventListener", ownRemove);
+    else delete (popup as { removeEventListener?: unknown }).removeEventListener;
+  };
 }

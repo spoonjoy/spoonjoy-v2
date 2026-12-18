@@ -1,7 +1,7 @@
 "use client";
 
 import { createElement, type AnchorHTMLAttributes, type ComponentProps, type JSX, type Ref } from "react";
-import { useOuro, type OuroLinkComponent } from "~/lib/ouro/use-ouro";
+import { DefaultLink, useOuro, type OuroLinkComponent } from "~/lib/ouro/use-ouro";
 
 // The one path every Ouro link takes (Button with href, Link): internal paths render through
 // OuroProvider's linkComponent, document loads and downloads as a plain <a>.
@@ -60,5 +60,6 @@ export function RouterLink({ href, target, rel, reloadDocument, ...props }: Rout
     rel: external && target === "_blank" ? safeRel(rel) : rel,
   } as ComponentProps<OuroLinkComponent>;
   const download = props.download !== undefined && props.download !== null && props.download !== false;
-  return external || reloadDocument || download ? createElement("a", linkProps) : createElement(linkComponent, linkProps);
+  // Without an app router, the default link only draws an anchor, so draw it here and skip that component.
+  return external || reloadDocument || download || linkComponent === DefaultLink ? createElement("a", linkProps) : createElement(linkComponent, linkProps);
 }

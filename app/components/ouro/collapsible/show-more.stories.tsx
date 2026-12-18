@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { ShowMore } from "~/components/ouro/collapsible/show-more";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
@@ -125,6 +125,27 @@ export const LongPost: Story = {
           </Text>
           <Link href="#sign-up">Sign up for a dish</Link>
         </div>
+      </ShowMore>
+    </Surface>
+  ),
+};
+
+const note =
+  "Thanks for coming to the harvest supper. Almost nobody went home with leftovers, which tells us the braised short " +
+  "ribs were the right call. Next year we will start the polenta earlier, because the last pot was still loose when the " +
+  "ribs came out, and we will ask for another salad, since the green one ran out before the bread did. The crumble " +
+  "recipe is on the shared board for anyone who asked, and the long table goes back to the hall on Monday morning if " +
+  "you can help carry it.";
+
+/** A plain-text note folded on a line: the paragraph the fold cuts ends on an ellipsis, not a line cut in half. */
+export const FoldedText: Story = {
+  parameters: { mode: "height" },
+  render: () => (
+    <Surface>
+      <ShowMore maxHeight={120} minHidden={48}>
+        <Text data-ouro-fold-clamp="" style={{ "--ouro-fold-lines": 5 } as CSSProperties}>
+          {note}
+        </Text>
       </ShowMore>
     </Surface>
   ),

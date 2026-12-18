@@ -1,4 +1,4 @@
-export { groupClass, labelClass, ownLook, revealClass, rootClass, segmentClass, thumbClass };
+export { countClass, glassGroupClass, groupClass, iconClass, labelClass, ownLook, revealClass, rootClass, segmentClass, thumbClass };
 
 // Class strings for SegmentedControl, apart from the component so its file exports only
 // components (React Fast Refresh). Class strings are literal so the app's Tailwind finds
@@ -47,24 +47,24 @@ const groupClass =
   "rounded-ouro-control bg-muted forced-colors:border forced-colors:border-solid";
 
 /**
- * The raised thumb behind the pressed segment, whose edges it takes by CSS anchor positioning
- * (the pressed segment is the anchor, Baseline since January 2026): no measuring, and server
- * HTML already has it right.
- * It slides on the ease-in-out token; with reduced motion, or on an arrow key, it moves at once.
+ * The raised thumb behind the pressed segment. Server HTML places it by CSS anchor positioning
+ * (the pressed segment is the anchor, Baseline since January 2026), so it is right before any
+ * script runs. When the choice changes it slides as a transform from the old segment's layout box
+ * to the new one's, on the ease-out token, and only transform and opacity animate; with reduced motion, or on an arrow key, it moves at once.
  *
  * @internal
- * @claim "no measuring, and server HTML already has it right" registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx verify:testExists(registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx::SegmentedControl > slides the thumb under the pressed segment with a transition)
- * @claim "no measuring, and server HTML already has it right" registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx verify:testExists(registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx::SegmentedControl > keeps the label id and pressed state in server HTML and hydrates without a mismatch)
+ * @claim "so it is right before any script runs" registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx verify:testExists(registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx::SegmentedControl > slides the thumb under the pressed segment with a transition)
+ * @claim "so it is right before any script runs" registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx verify:testExists(registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx::SegmentedControl > keeps the label id and pressed state in server HTML and hydrates without a mismatch)
  */
 const thumbClass =
   "pointer-events-none absolute top-0.5 bottom-0.5 -z-1 rounded-ouro-control-md " +
-  "[position-anchor:--ouro-segment] start-[anchor(start)] end-[anchor(end)] " +
+  "[position-anchor:--ouro-segment] start-[anchor(start)] end-[anchor(end)] [transform-origin:0_50%] " +
   "bg-background dark:bg-[color-mix(in_oklab,var(--foreground)_16%,var(--muted))] " +
   // Comes after dark:, so under forced colours the fill is Highlight in either theme: the dark fill
   // would otherwise win the cascade and be forced to Canvas, leaving HighlightText unreadable on it.
   "forced-colors:bg-[Highlight] forced-colors:dark:bg-[Highlight] " +
   "shadow-(--shadow-sm) " +
-  "[transition:inset-inline-start_var(--ouro-duration-base)_var(--ouro-ease-in-out),inset-inline-end_var(--ouro-duration-base)_var(--ouro-ease-in-out),opacity_var(--ouro-duration-fast)_ease] " +
+  "[transition:transform_var(--ouro-duration-base)_var(--ouro-ease-out),opacity_var(--ouro-duration-fast)_ease] " +
   "motion-reduce:[transition:opacity_var(--ouro-duration-fast)_ease] in-data-ouro-keyboard:[transition:none]";
 
 /**
@@ -90,3 +90,26 @@ const segmentClass =
   "motion-safe:not-data-disabled:active:scale-(--ouro-press-scale) data-pressed:[anchor-name:--ouro-segment] " +
   "outline-ring outline-offset-1 focus-visible:outline-2 focus-visible:outline-solid " +
   "data-disabled:cursor-not-allowed data-disabled:opacity-50";
+
+/** A segment's icon, before its label. @internal */
+const iconClass = "me-1.5 flex [&:only-child]:me-0 [&_svg]:size-[1.25em]";
+
+/** A count pill inside the segment, after its label. @internal */
+const countClass =
+  "ms-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-foreground/15 px-1 text-[10px] leading-none tabular-nums";
+
+/**
+ * Liquid Glass for a window toolbar: a capsule of the theme's glass with a rim, and a glass thumb.
+ *
+ * @internal
+ */
+const glassGroupClass =
+  // ButtonGroup's glass height class, so the docs CSS carries it once; cn's merge drops the group's own h-.
+  "h-(--ouro-glass-h,calc(var(--spacing)*10)) " +
+  "min-h-ouro-8 [--sq-hold:0.90] rounded-full [corner-shape:superellipse(1.05)] border border-(--ouro-glass-rim) " +
+  "bg-[color-mix(in_oklab,var(--ouro-glass)_var(--ouro-glass-tint),transparent)] shadow-(--shadow-sm) backdrop-blur-xl " +
+  "[&_[data-ouro-segment-thumb]]:rounded-full [&_[data-ouro-segment-thumb]]:bg-foreground/10 " +
+  // Stryker disable next-line StringLiteral: a test cannot emulate reduced transparency (Playwright has no option for it)
+  "[@media(prefers-reduced-transparency:reduce)]:bg-(--ouro-glass-solid) [@media(prefers-reduced-transparency:reduce)]:border-(--ouro-glass-edge) " +
+  "[@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none " +
+  "contrast-more:bg-(--ouro-glass-solid) contrast-more:border-current contrast-more:backdrop-blur-none";

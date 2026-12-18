@@ -175,6 +175,22 @@ describe("LocalDate", () => {
   });
 });
 
+const countingIntl = (name: "DateTimeFormat" | "RelativeTimeFormat") => {
+  const real = Intl[name] as unknown as new (...args: unknown[]) => object;
+  const counter = { calls: 0 };
+  Object.defineProperty(Intl, name, {
+    configurable: true,
+    writable: true,
+    value: new Proxy(real, {
+      construct(target, args) {
+        counter.calls++;
+        return Reflect.construct(target, args);
+      },
+    }),
+  });
+  return { counter, restore: () => Object.defineProperty(Intl, name, { configurable: true, writable: true, value: real }) };
+};
+
 describe("dateText", () => {
   const west = "America/Los_Angeles";
 
@@ -194,6 +210,21 @@ describe("dateText", () => {
     expect(written.text.replace(/\s/g, " ")).toMatch(/^Jun 1, 2026(,| at) 2:30 AM$/);
     expect(written.dateTime).toBe("2026-06-01T09:30:00.000Z");
     expect(dateText("2026-06-01T03:00:00Z", "date", "en-US", west)!.text).toBe("May 31, 2026");
+  });
+
+  it("builds one formatter per locale and options however many dates it writes", () => {
+    const { counter: made, restore } = countingIntl("DateTimeFormat");
+    try {
+      dateText("2026-06-01T09:30:00Z", "datetime", "en-x-ld", west, true);
+      const first = made.calls;
+      expect(first).toBeGreaterThan(0);
+      dateText("2026-06-02T10:30:00Z", "datetime", "en-x-ld", west, true);
+      dateText("2026-06-02", "date", "en-x-ld", west);
+      dateText("2026-06-03", "date", "en-x-ld", west);
+      expect(made.calls).toBe(first + 1);
+    } finally {
+      restore();
+    }
   });
 
   it("treats only a whole calendar date as one", () => {

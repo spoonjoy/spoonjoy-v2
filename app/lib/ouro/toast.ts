@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import { devWarn } from "~/lib/ouro/dev";
 import type { ToneName } from "~/lib/ouro/tones";
 
+/** Dispatched on `window` when `toast()` queues a toast before a `<Toaster />` connects, so an app can load `<Toaster />` on demand. */
+export const TOAST_PENDING_EVENT = "ouro:toast-pending";
+
 /** A button in a toast: `{ label: "Undo", onClick: undo }`. Pressing it runs `onClick`, then dismisses the toast. */
 export interface ToastAction {
   /** The button's text: a short verb, such as "Undo" or "View". */
@@ -108,6 +111,34 @@ const MISSING_TOASTER_MS = 1000;
  */
 const DEFAULT_DURATION = 5000;
 
+/**
+ * Confirms an app update after restart with a small, self-dismissing toast. Render `Toaster` at the
+ * app root, and call this from the startup result, not from render. Keep release notes available
+ * in About or settings too: the optional What's new action opens them elsewhere.
+ *
+ * Focus stays where it was; screen readers hear the update politely, once.
+ * Use `UpdateChit` instead when an update is ready, and `UpdateSurface` inline in About or settings.
+ *
+ * @group Feedback
+ * @see https://ui.ouroboros.bot/docs/update-surface
+ * @example
+ * announceUpdated({ appName: "Tandem", version: "1.4", onOpenRelease: openReleaseNotes });
+ * @claim "Focus stays where it was" registry/ouro/components/ouro/update-surface/update-surface.updated.test.tsx verify:testExists(registry/ouro/components/ouro/update-surface/update-surface.updated.test.tsx::announceUpdated > confirms politely once without taking focus and expires on normal toast timing)
+ */
+export function announceUpdated({ appName, version, onOpenRelease }: {
+  /** The app that restarted. */
+  appName: string;
+  /** The version now running. */
+  version: string;
+  /** Opens release notes outside the toast. Keep them available in About or settings too. */
+  onOpenRelease?: (() => void) | undefined;
+}): string {
+  return toast(`${appName} updated to ${version}`, {
+    duration: DEFAULT_DURATION,
+    action: onOpenRelease ? { label: "What's new", onClick: onOpenRelease } : undefined,
+  });
+}
+
 /** The mounted Toasters, in mount order. The first shows toasts; the others wait to take over. */
 let sinks: ToasterSink[] = [];
 let pending: ToastRecord[] = [];
@@ -193,6 +224,8 @@ export function toast(message: string, options: ToastOptions = {}): string {
     sink.add(record);
   } else {
     pending = [...pending.filter((item) => item.id !== id), record].slice(-MAX_PENDING);
+    (window as unknown as { __ouroToastPending?: boolean }).__ouroToastPending = true;
+    window.dispatchEvent(new Event(TOAST_PENDING_EVENT));
     /* istanbul ignore else @preserve -- the else path exists only in production bundles; scripts/dev-strip.test.mjs covers it */
     if (process.env.NODE_ENV !== "production") scheduleMissingCheck();
   }
@@ -224,8 +257,15 @@ function scheduleMissingCheck(): void {
 toast.dismiss = function dismiss(id?: string): void {
   const sink = sinks[0];
   if (sink) sink.close(id);
-  else pending = id === undefined ? [] : pending.filter((item) => item.id !== id);
+  else {
+    pending = id === undefined ? [] : pending.filter((item) => item.id !== id);
+    if (pending.length === 0) clearPendingFlag();
+  }
 };
+
+function clearPendingFlag(): void {
+  delete (globalThis as { __ouroToastPending?: boolean }).__ouroToastPending;
+}
 
 /** A Sonner shortcut: it works, and warns in development with the Ouro UI call. */
 function sonnerAlias(name: string, tone: ToneName) {
@@ -274,5 +314,6 @@ function activate(next: ToasterSink): void {
   next.activate();
   const waiting = pending;
   pending = [];
+  clearPendingFlag();
   for (const record of waiting) next.add(record);
 }

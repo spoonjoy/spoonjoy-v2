@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 import { Collapsible, type CollapsibleProps } from "~/components/ouro/collapsible/collapsible";
 import { watchLayoutReads } from "~/lib/ouro/testing/layout-reads";
@@ -81,12 +81,12 @@ describe("Collapsible", () => {
     expect(watch.names()).toEqual([]);
   });
 
-  it("keeps the trigger's edge under forced colours, which drop its fill", async () => {
+  it("draws the trigger as an underlined title under forced colours, with no box", async () => {
     await commands.emulateMedia({ forcedColors: "active" });
     try {
       const { trigger } = await render(<Collapsible title="Nutrition facts">{facts}</Collapsible>);
-      expect(parseFloat(getComputedStyle(trigger).borderTopWidth)).toBeGreaterThan(0);
-      expect(getComputedStyle(trigger).borderTopStyle).toBe("solid");
+      expect(parseFloat(getComputedStyle(trigger).borderTopWidth)).toBe(0);
+      expect(getComputedStyle(trigger).textDecorationLine).toContain("underline");
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }
@@ -101,6 +101,42 @@ describe("Collapsible", () => {
     const panel = root.querySelector<HTMLElement>("[data-ouro-collapsible-panel]")!;
     expect(panel.hasAttribute("hidden")).toBe(true);
     expect(panel.getBoundingClientRect().height).toBe(0);
+  });
+
+  it("stretches the title button across the row with fill, so every row's trailing edge lines up", async () => {
+    const row = (name: string, fill: boolean) => (
+      <Collapsible fill={fill} title={<span style={{ display: "flex", flex: 1, justifyContent: "space-between" }}><span>{name}</span><span data-end="">time</span></span>}>
+        <p>Body</p>
+      </Collapsible>
+    );
+    const { host } = await render(<>{row("a", true)}{row("a much longer name", true)}</>);
+    const ends = [...host.querySelectorAll("[data-end]")].map((e) => Math.round(e.getBoundingClientRect().right));
+    expect(ends[0]).toBe(ends[1]);
+    const buttons = host.querySelectorAll("button");
+    expect(buttons[0]!.getBoundingClientRect().width).toBeGreaterThan(host.getBoundingClientRect().width - 60);
+    const plain = await render(<>{row("a", false)}{row("a much longer name", false)}</>);
+    const widths = [...plain.host.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().width));
+    expect(widths[0]).not.toBe(widths[1]);
+  });
+
+  it("sets a compact row in small muted text with no padding, and no inset around the opened content", async () => {
+    const { host } = await render(
+      <>
+        <Collapsible compact defaultOpen title="A title that wraps over several lines of a narrow row">
+          <p data-body="">Body</p>
+        </Collapsible>
+        <Collapsible defaultOpen title="Nutrition facts">
+          <p data-body="">Body</p>
+        </Collapsible>
+      </>,
+    );
+    const [compact, plain] = [...host.querySelectorAll<HTMLElement>("button")] as [HTMLElement, HTMLElement];
+    expect(getComputedStyle(compact).paddingTop).toBe("0px");
+    expect(getComputedStyle(plain).paddingTop).not.toBe("0px");
+    expect(parseFloat(getComputedStyle(compact).fontSize)).toBeLessThan(parseFloat(getComputedStyle(plain).fontSize));
+    const [inCompact, inPlain] = [...host.querySelectorAll("[data-body]")].map((e) => getComputedStyle(e.parentElement!).paddingBottom);
+    expect(inCompact).toBe("0px");
+    expect(inPlain).not.toBe("0px");
   });
 
   it("opens and closes on press, and calls onOpenChange", async () => {
@@ -233,6 +269,34 @@ describe("Collapsible", () => {
       expect(r.panel.getAttribute("hidden")).toBe("");
       expect(r.panel.getBoundingClientRect().height).toBe(0);
     }
+  });
+
+  it("names a closing panel from its trigger until the panel leaves the page, and again from the frame it returns", async () => {
+    const { host } = await render(<Collapsible title="Nutrition facts" defaultOpen>{facts}</Collapsible>);
+    const trigger = host.querySelector<HTMLElement>("button[aria-expanded]")!;
+    const panel = host.querySelector<HTMLElement>("[data-ouro-collapsible-panel]")!;
+    const disagreements: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (panel.hasAttribute("hidden") === trigger.hasAttribute("aria-controls")) disagreements.push(`hidden=${panel.getAttribute("hidden")} aria-controls=${trigger.getAttribute("aria-controls")}`);
+    });
+    observer.observe(host, { attributes: true, subtree: true, attributeFilter: ["aria-controls", "hidden"] });
+    onTestFinished(() => observer.disconnect());
+    panel.style.transitionDuration = "60s";
+    await userEvent.click(trigger);
+    await expect.poll(() => panel.getAnimations().length).toBeGreaterThan(0);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.hasAttribute("hidden")).toBe(false);
+    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(panel);
+    for (const animation of panel.getAnimations()) animation.finish();
+    await expect.poll(() => panel.hasAttribute("hidden")).toBe(true);
+    expect(trigger.hasAttribute("aria-controls")).toBe(false);
+    panel.style.transitionDuration = "";
+    await userEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.hasAttribute("hidden")).toBe(false);
+    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(panel);
+    await expect.poll(() => panel.getAnimations().length).toBe(0);
+    expect(disagreements).toEqual([]);
   });
 
   it("marks its state on the trigger and panel, hides again once closed, and ignores a page search after unmount", async () => {
@@ -372,19 +436,18 @@ describe("Collapsible's title width", () => {
 });
 
 describe("Collapsible in a bordered container, under forced colours", () => {
-  it("drops the container's own edge, since each trigger inside already draws its own (#3187)", async () => {
+  it("leaves the container's own edge alone, since no trigger draws a box to double it (#3764)", async () => {
     try {
       const view = await render(
-        <div style={{ border: "1px solid black" }} className="forced-colors:border-0!" data-test-surface="">
+        <div style={{ border: "1px solid black" }} data-test-surface="">
           <Collapsible title="Equipment">A heavy pot with a lid, and tongs.</Collapsible>
         </div>,
       );
       const surface = view.host.querySelector<HTMLElement>("[data-test-surface]")!;
       await commands.emulateMedia({ forcedColors: "active" });
       expect(matchMedia("(forced-colors: active)").matches).toBe(true);
-      // The container's own edge is gone, so only the trigger's edge remains: it is not doubled.
-      expect(parseFloat(getComputedStyle(surface).borderTopWidth)).toBe(0);
-      expect(parseFloat(getComputedStyle(view.trigger).borderTopWidth)).toBeGreaterThan(0);
+      expect(parseFloat(getComputedStyle(surface).borderTopWidth)).toBe(1);
+      expect(parseFloat(getComputedStyle(view.trigger).borderTopWidth)).toBe(0);
     } finally {
       await commands.emulateMedia({ forcedColors: "none" });
     }

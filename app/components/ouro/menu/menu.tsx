@@ -5,9 +5,11 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Menubar } from "@base-ui/react/menubar";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type HTMLAttributes,
@@ -43,6 +45,7 @@ import { useSheetPresentation } from "~/lib/ouro/use-sheet-presentation";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { PortalScope, usePortalContainer } from "~/lib/ouro/portal-container";
 import { Kbd } from "~/components/ouro/kbd/kbd";
+import { oneText } from "~/lib/ouro/one-text";
 import {
   menuBackdropClass,
   menuBarClass,
@@ -136,6 +139,12 @@ export interface MenuSubmenuEntry {
   type: "submenu";
   label: string;
   items: readonly MenuEntry[];
+  /**
+   * An icon before the label, as an item's `icon`, so the words line up with the items beside it:
+   * an `<svg>` drawn at 16px in the item's color, which screen readers skip.
+   * @claim "An icon before the label, as" registry/ouro/components/ouro/menu/menu.test.tsx verify:testExists(registry/ouro/components/ouro/menu/menu.test.tsx::Menu items > shows a submenu's icon before its label, level with an item's, out of its name)
+   */
+  icon?: ReactNode;
   disabled?: boolean | undefined;
   /** The text of the item that goes back from the submenu in the phone sheet. Default "Back". */
   backLabel?: string | undefined;
@@ -165,7 +174,7 @@ export interface MenuBaseProps {
   /** Called when the menu opens or closes. */
   onOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * Layout only, applied to the menu panel: width (`w-64`; at least 12rem by default) and
+   * Layout only, applied to the menu panel: width (`w-*`; at least 12rem by default) and
    * margins. The phone sheet keeps its full width. Appearance classes warn in development.
    * @claim "Layout only, applied to the menu" registry/ouro/components/ouro/menu/menu.test.tsx verify:testExists(registry/ouro/components/ouro/menu/menu.test.tsx::Menu dropdown > is at least 12rem wide, and className sets layout)
    */
@@ -175,6 +184,19 @@ export interface MenuBaseProps {
    * switch users, who cannot swipe or tap the backdrop. Default "Close".
    */
   closeLabel?: string | undefined;
+  /**
+   * The area the popup is confined to, in place of its clipping ancestors (the default):
+   * an element such as the pane it opens in, so a long item stays short of that
+   * element's own edge even where the element itself does not clip (a `position: fixed`
+   * popup is not confined by an ancestor's `overflow: hidden` alone).
+   * @default 'clipping-ancestors'
+   */
+  collisionBoundary?: Element | Element[] | DOMRect | undefined;
+  /**
+   * Space to keep between the popup and the edge of `collisionBoundary` (or the viewport,
+   * with the default boundary). @default 8
+   */
+  collisionPadding?: number | undefined;
 
   /** Not a prop. Ouro UI uses `open` with `onOpenChange`: `<Menu open={open} onOpenChange={setOpen} trigger={…}>`. */
   isOpen?: { 'Use <Menu open={open} onOpenChange={setOpen} trigger={...}>': never };
@@ -297,6 +319,8 @@ export type MenuAnchorProps = MenuBaseProps &
     onOpenChange: (open: boolean) => void;
     /** What screen readers hear for the menu, in place of a button's name: "Actions for Ana's message". */
     "aria-label": string;
+    /** Optional id for the menu popup, so the button that opened it can point `aria-controls` at it. */
+    id?: string | undefined;
     /**
      * Where focus goes when the menu closes (Escape, an item chosen), such as the row it opened for.
      * An item that moved focus itself, as one opening a dialog does, keeps it there.
@@ -388,7 +412,7 @@ function renderEntries(entries: readonly MenuEntry[]): ReactNode {
         );
       case "submenu":
         return (
-          <MenuSub key={index} label={entry.label} disabled={entry.disabled} backLabel={entry.backLabel}>
+          <MenuSub key={index} label={entry.label} icon={entry.icon} disabled={entry.disabled} backLabel={entry.backLabel}>
             {renderEntries(entry.items)}
           </MenuSub>
         );
@@ -401,19 +425,24 @@ function renderEntries(entries: readonly MenuEntry[]): ReactNode {
             shortcut={entry.shortcut}
             tone={entry.tone}
             disabled={entry.disabled}
-            {...("disabledReason" in entry ? { disabledReason: entry.disabledReason } : {})}
+            disabledReason={entry.disabledReason}
             axAction={entry.axAction}
           >
-            {entry.icon !== undefined && (
-              <span aria-hidden="true" data-ouro-menu-icon="" className="flex shrink-0">
-                {entry.icon}
-              </span>
-            )}
+            <MenuIcon icon={entry.icon} />
             {entry.label}
           </MenuItem>
         );
     }
   });
+}
+
+/** An entry's icon before its label: decoration, so screen readers skip it. */
+function MenuIcon({ icon }: { icon: ReactNode }): JSX.Element | null {
+  return icon === undefined ? null : (
+    <span aria-hidden="true" data-slot="menu-icon" data-ouro-menu-icon="" className="flex shrink-0">
+      {icon}
+    </span>
+  );
 }
 
 /** Marks a context area as pressed while a finger is down, so the class turns off selection and the callout. */
@@ -432,8 +461,12 @@ function MenuSurface({
   closeLabel,
   anchor,
   point,
+  id,
   label,
+  open,
   finalFocus,
+  collisionBoundary,
+  collisionPadding = 8,
 }: {
   sheet: boolean;
   context: boolean;
@@ -447,13 +480,30 @@ function MenuSurface({
   anchor?: Element | { getBoundingClientRect: () => DOMRect } | undefined;
   /** At a point: the menu opens right at it, as a context menu opens at the pointer. */
   point?: boolean | undefined;
+  /** An anchored menu's popup id, for a button's `aria-controls`. */
+  id?: string | undefined;
   /** An anchored menu's name. */
   label?: string | undefined;
+  /** Whether an anchored menu is currently open, so a reopen while closing still takes focus. */
+  open?: boolean | undefined;
   /** An anchored menu's focus on closing. */
   finalFocus?: (() => HTMLElement | boolean) | undefined;
+  /** See {@link MenuBaseProps.collisionBoundary} and {@link MenuBaseProps.collisionPadding}. */
+  collisionBoundary?: MenuBaseProps["collisionBoundary"];
+  collisionPadding?: MenuBaseProps["collisionPadding"];
 }): JSX.Element {
   const Positioner = context ? ContextMenu.Positioner : BaseMenu.Positioner;
   const portal = usePortalContainer("Menu", true);
+  // A menu the app opens at an anchor takes focus in the task its popup attaches (only anchored menus pass `open`).
+  // Base UI focuses it a frame later, and a frame can take 300 ms on a slow machine: keys pressed meanwhile went to
+  // the trigger, and Enter reopened the menu.
+  const takeFocus = useCallback(
+    (popup: HTMLDivElement | null) => {
+      if (popup && open) popup.focus({ preventScroll: true });
+    },
+    // Stryker disable next-line ArrayDeclaration: re-running when open or anchor changes focuses a popup reopened while closing.
+    [open],
+  );
   // An open menu leaves two focus guards beside its trigger (Base UI's FloatingPortal): a menubar's menu leaves them in
   // the bar, a submenu in its menu. In WebKit on Apple platforms they are role="button", so that VoiceOver's cursor
   // lands on them and is sent into the popup (Base UI utils/FocusGuard), and a menubar or a menu may hold no buttons
@@ -485,35 +535,38 @@ function MenuSurface({
   // Stryker disable next-line ArrayDeclaration: the effect reads only the holder, the same element for the surface's life, so it runs once whatever it lists.
   []);
   const surface = (
-    <BaseMenu.Portal {...portal} data-ouro="menu-portal" className={floatingPortalClass}>
+    <BaseMenu.Portal data-slot="menu-portal" {...portal} data-ouro="menu-portal" className={floatingPortalClass}>
       <PortalScope>
-        {sheet && <BaseMenu.Backdrop data-ouro="menu-backdrop" className={menuBackdropClass} />}
+        {sheet && <BaseMenu.Backdrop data-slot="menu-overlay" data-ouro="menu-backdrop" className={menuBackdropClass} />}
         <Positioner
+          data-slot="menu-positioner"
           data-ouro="menu-positioner"
           className={sheet ? menuSheetPositionerClass : menuPositionerClass}
           sideOffset={context || point ? 0 : 4}
-          collisionPadding={8}
-          // Stryker disable next-line ConditionalExpression: Base UI reads an anchor of undefined as none, as it reads no anchor.
-          {...(anchor !== undefined ? { anchor } : {})}
+          collisionBoundary={collisionBoundary}
+          collisionPadding={collisionPadding}
+          anchor={anchor}
           // Placed fixed from its first frame, as every floating layer is (see floatingPositionMethod): placed absolutely, a
           // popup's first frame could be drawn offset by where the portal layer sits on the page, then corrected a frame later.
           positionMethod={floatingPositionMethod}
-          {...(side ? { side } : {})}
-          {...(align ? { align } : {})}
+          side={side}
+          align={align}
         >
           <BaseMenu.Popup
+            data-slot="menu-content"
+            ref={takeFocus}
+            id={id}
             data-ouro="menu"
             data-ouro-presentation={sheet ? "sheet" : "menu"}
             aria-label={label}
-            // Stryker disable next-line ConditionalExpression: Base UI reads a finalFocus of undefined as none, as it reads no finalFocus.
-            {...(finalFocus !== undefined ? { finalFocus } : {})}
+            finalFocus={finalFocus}
             className={cn(sheet ? menuSheetPopupClass : menuPopupClass, sheet ? undefined : className)}
           >
             <MenuContext.Provider value={{ sheet }}>{children}</MenuContext.Provider>
             {sheet && closeLabel !== undefined && (
               <>
-                <BaseMenu.Separator className={menuSeparatorClass} />
-                <BaseMenu.Item data-ouro-menu-close="" data-ouro-control="menu" data-ouro-part="close" className={menuItemClass}>
+                <BaseMenu.Separator data-slot="menu-separator" className={menuSeparatorClass} />
+                <BaseMenu.Item data-slot="menu-close" data-ouro-menu-close="" data-ouro-control="menu" data-ouro-part="close" className={menuItemClass}>
                   <span data-ouro-menu-label="">{closeLabel}</span>
                 </BaseMenu.Item>
               </>
@@ -525,7 +578,7 @@ function MenuSurface({
   );
   if (!inside) return surface;
   return (
-    <span ref={guards} data-ouro-menu-guards="" className={menuGuardsClass}>
+    <span ref={guards} data-slot="menu-guards" data-ouro-menu-guards="" className={menuGuardsClass}>
       {surface}
     </span>
   );
@@ -585,6 +638,7 @@ export function Menu(props: MenuProps): JSX.Element {
     contextTrigger,
     label,
     anchor,
+    id,
     "aria-label": ariaLabel,
     returnFocus,
     items,
@@ -602,6 +656,8 @@ export function Menu(props: MenuProps): JSX.Element {
     placement,
     asChild,
     options,
+    collisionBoundary,
+    collisionPadding,
   } = props as MenuBaseProps &
     MenuPlacementProps & {
       trigger?: ReactElement;
@@ -609,6 +665,7 @@ export function Menu(props: MenuProps): JSX.Element {
       label?: string;
       modal?: boolean | undefined;
       anchor?: MenuAnchor;
+      id?: string;
       "aria-label"?: string;
       returnFocus?: HTMLElement | null | undefined;
     };
@@ -688,6 +745,10 @@ export function Menu(props: MenuProps): JSX.Element {
   const movedTo = useRef<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contextRef = useRef<HTMLDivElement | null>(null);
+  const returnTo = useRef(returnFocus);
+  useLayoutEffect(() => {
+    returnTo.current = returnFocus;
+  });
   useEffect(() => {
     // An anchored menu has no trigger: its page is the one it runs in.
     const doc = anchor !== undefined ? document : triggerRef.current?.ownerDocument;
@@ -696,36 +757,37 @@ export function Menu(props: MenuProps): JSX.Element {
     movedTo.current = null;
     const away = (event: FocusEvent) => {
       const target = event.target as Element;
-      if (triggerRef.current?.contains(target) || target.closest('[data-ouro="menu-positioner"], [data-base-ui-focus-guard]')) return;
+      if (triggerRef.current?.contains(target) || target.getAttribute("aria-controls") === id || target.closest('[data-ouro="menu-positioner"], [data-base-ui-focus-guard]')) return;
       movedTo.current = target as HTMLElement;
       actions.current!.close();
     };
     doc.addEventListener("focusin", away);
-    // Stryker disable next-line ArrowFunction: a listener left on a closed menu's page only calls close(), which does nothing.
-    return () => doc.removeEventListener("focusin", away);
-  }, [isShown, anchor]);
-  const returnTo = useRef(returnFocus);
-  useLayoutEffect(() => {
-    returnTo.current = returnFocus;
-  });
+    return () => {
+      doc.removeEventListener("focusin", away);
+      // An anchored menu puts focus back on returnFocus when it closes (whether via Base UI or a controlled `open` flip),
+      // unless another menu opened (or this one reopened) or the chosen item moved focus elsewhere.
+      // Stryker disable next-line ConditionalExpression: a dropdown or context menu has no returnFocus, so past this line finds nothing of theirs to focus.
+      if (anchor === undefined) return;
+      setTimeout(() => {
+        if (backToTrigger()) (movedTo.current?.isConnected ? movedTo.current : returnTo.current)?.focus({ preventScroll: true });
+      });
+    };
+  }, [isShown, anchor, id]);
   const changed = (next: boolean) => {
     setShown(next);
     onOpenChange?.(next);
-    // An anchored menu puts focus back on returnFocus, unless the chosen item (or the press that closed it) put it somewhere else.
-    // Stryker disable next-line ConditionalExpression,LogicalOperator: Base UI opens through here only at a trigger, which an anchored menu has none of, and a dropdown has no returnFocus, so past this line either finds nothing of theirs to focus.
-    if (anchor === undefined || next) return;
-    setTimeout(() => {
-      // The body when nothing has focus: null only in a document with no body, which a menu's page always has.
-      const active = document.activeElement as Element;
-      if (active !== document.body && active.closest('[data-ouro="menu-positioner"]') === null) return;
-      (movedTo.current?.isConnected ? movedTo.current : returnTo.current)?.focus({ preventScroll: true });
-    });
   };
   // Stryker disable next-line ConditionalExpression: Base UI reads an `open` of undefined as uncontrolled, as it reads none.
   const control = open !== undefined ? { open, onOpenChange: changed } : { onOpenChange: changed };
 
+  // One object per point: a new one each render makes Base UI set its position reference again, which renders again.
+  const pointX = point?.x;
+  const pointY = point?.y;
+  // Stryker disable next-line ConditionalExpression,LogicalOperator: past the point's own check this only runs for a menu without a point, whose place is read from its anchor instead, so a guard that passes or fails on it changes nothing read.
+  const pointPlace = useMemo(() => (pointX === undefined || pointY === undefined ? undefined : { getBoundingClientRect: () => new DOMRect(pointX, pointY, 0, 0) }), [pointX, pointY]);
+
   if (anchor !== undefined) {
-    const place = point === undefined ? (anchor as Exclude<MenuAnchor, { x: number }>) : { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) };
+    const place = point === undefined ? (anchor as Exclude<MenuAnchor, { x: number }>) : pointPlace!;
     // Focus goes back in `changed`, once the closing event is over and any chosen item has run.
     // Stryker disable next-line ArrowFunction: with no trigger, Base UI has no focus of its own to give back, so a finalFocus that says nothing does as false does.
     const finalFocus = () => false;
@@ -740,8 +802,12 @@ export function Menu(props: MenuProps): JSX.Element {
           closeLabel={closeLabel}
           anchor={place}
           point={point !== undefined}
+          id={id}
           label={ariaLabel}
+          open={isShown}
           finalFocus={finalFocus}
+          collisionBoundary={collisionBoundary}
+          collisionPadding={collisionPadding}
         >
           {body}
         </MenuSurface>
@@ -755,6 +821,7 @@ export function Menu(props: MenuProps): JSX.Element {
     const directed = (
       <ContextMenu.Root {...control}>
         <ContextMenu.Trigger
+          data-slot="menu-context-trigger"
           ref={contextRef}
           render={contextTrigger}
           className={menuContextTriggerClass}
@@ -777,7 +844,7 @@ export function Menu(props: MenuProps): JSX.Element {
   const menu = (
     <BaseMenu.Root {...control} actionsRef={actions} modal={label === undefined ? sheet || modal : undefined}>
       {label !== undefined ? (
-        <BaseMenu.Trigger data-ouro-control="menu" data-ouro-part="bar-trigger" className={menuBarTriggerClass} {...holdPageAtPress.listButton}>
+        <BaseMenu.Trigger data-slot="menu-bar-trigger" data-ouro-control="menu" data-ouro-part="bar-trigger" className={menuBarTriggerClass} {...holdPageAtPress.listButton}>
           {label}
         </BaseMenu.Trigger>
       ) : (
@@ -791,6 +858,8 @@ export function Menu(props: MenuProps): JSX.Element {
         className={className}
         closeLabel={closeLabel}
         finalFocus={backToTrigger}
+        collisionBoundary={collisionBoundary}
+          collisionPadding={collisionPadding}
       >
         {body}
       </MenuSurface>
@@ -870,7 +939,7 @@ export function MenuBar({ children, className, ...rest }: MenuBarProps): JSX.Ele
     process.env.NODE_ENV !== "production" ? "wrap the MenuBar in an element with that class" : /* istanbul ignore next @preserve -- production only */ "",
   );
   const directed = (
-    <Menubar {...rest} ref={bar} data-ouro="menu-bar" className={cn(menuBarClass, className)}>
+    <Menubar data-slot="menu-bar" {...rest} ref={bar} data-ouro="menu-bar" className={cn(menuBarClass, className)}>
       <MenuBarContext.Provider value>{children}</MenuBarContext.Provider>
     </Menubar>
   );
@@ -950,8 +1019,8 @@ function ItemBody({ children, shortcut }: { children: ReactNode; shortcut: MenuS
   const keys = shortcutKeys(shortcut);
   return (
     <>
-      <span data-ouro-menu-label="" className="flex min-w-0 flex-1 items-center gap-2">
-        {children}
+      <span data-slot="menu-item-label" data-ouro-menu-label="" className="flex min-w-0 flex-1 items-center gap-2">
+        {oneText(children)}
       </span>
       {keys && <Kbd keys={keys} aria-hidden="true" className="ms-auto" />}
     </>
@@ -1004,11 +1073,12 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
   // A disabled link is a disabled item: nothing to follow.
   const item =
     href !== undefined && !disabled && !reason.off ? (
-      <BaseMenu.LinkItem {...shared} aria-current={current ? "page" : undefined} closeOnClick render={<RouterLink href={href} />}>
+      <BaseMenu.LinkItem data-slot="menu-item" {...shared} aria-current={current ? "page" : undefined} closeOnClick render={<RouterLink href={href} />}>
         {body}
       </BaseMenu.LinkItem>
     ) : (
       <BaseMenu.Item
+        data-slot="menu-item"
         {...shared}
         {...(reason.wrapped ? { "aria-describedby": reason.describedBy, closeOnClick: !reason.off } : {})}
         disabled={Boolean(disabled || reason.off)}
@@ -1065,9 +1135,9 @@ export function MenuCheckboxItem({ children, shortcut, onCheckedChange, axAction
     process.env.NODE_ENV !== "production" ? () => [shortcutWarning("MenuCheckboxItem", shortcut)] : /* istanbul ignore next @preserve -- production only */ undefined,
   );
   return (
-    <BaseMenu.CheckboxItem data-ouro-control="menu" data-ouro-part="checkbox-item" data-ax-action={axAction} {...rest} {...keyShortcutProps(shortcut, platform)} {...(onCheckedChange ? { onCheckedChange: (next: boolean) => onCheckedChange(next) } : {})} className={menuItemClass}>
-      <span data-ouro-menu-indicator="" className={menuIndicatorClass}>
-        <BaseMenu.CheckboxItemIndicator className="flex">
+    <BaseMenu.CheckboxItem data-slot="menu-checkbox-item" data-ouro-control="menu" data-ouro-part="checkbox-item" data-ax-action={axAction} {...rest} {...keyShortcutProps(shortcut, platform)} {...(onCheckedChange ? { onCheckedChange: (next: boolean) => onCheckedChange(next) } : {})} className={menuItemClass}>
+      <span data-slot="menu-item-indicator" data-ouro-menu-indicator="" className={menuIndicatorClass}>
+        <BaseMenu.CheckboxItemIndicator data-slot="menu-checkbox-indicator" className="flex">
           <CheckIcon />
         </BaseMenu.CheckboxItemIndicator>
       </span>
@@ -1109,7 +1179,7 @@ export function MenuRadioGroup({ children, label, onValueChange, ...rest }: Menu
   useMenuPart("MenuRadioGroup", '<MenuRadioGroup><MenuRadioItem value="a">A</MenuRadioItem></MenuRadioGroup>');
   return (
     <BaseMenu.RadioGroup {...rest} {...(onValueChange ? { onValueChange: (next: string) => onValueChange(next) } : {})}>
-      {label !== undefined && <BaseMenu.GroupLabel className={menuGroupLabelClass}>{label}</BaseMenu.GroupLabel>}
+      {label !== undefined && <BaseMenu.GroupLabel data-slot="menu-label" className={menuGroupLabelClass}>{label}</BaseMenu.GroupLabel>}
       <RadioGroupContext.Provider value>{children}</RadioGroupContext.Provider>
     </BaseMenu.RadioGroup>
   );
@@ -1153,9 +1223,9 @@ export function MenuRadioItem({ children, shortcut, ...rest }: MenuRadioItemProp
     process.env.NODE_ENV !== "production" ? () => [shortcutWarning("MenuRadioItem", shortcut)] : /* istanbul ignore next @preserve -- production only */ undefined,
   );
   return (
-    <BaseMenu.RadioItem data-ouro-control="menu" data-ouro-part="radio-item" {...rest} {...keyShortcutProps(shortcut, platform)} className={menuItemClass}>
-      <span data-ouro-menu-indicator="" className={menuIndicatorClass}>
-        <BaseMenu.RadioItemIndicator className="flex">
+    <BaseMenu.RadioItem data-slot="menu-radio-item" data-ouro-control="menu" data-ouro-part="radio-item" {...rest} {...keyShortcutProps(shortcut, platform)} className={menuItemClass}>
+      <span data-slot="menu-item-indicator" data-ouro-menu-indicator="" className={menuIndicatorClass}>
+        <BaseMenu.RadioItemIndicator data-slot="menu-radio-indicator" className="flex">
           <CheckIcon />
         </BaseMenu.RadioItemIndicator>
       </span>
@@ -1200,7 +1270,7 @@ export function MenuGroup({ label, children }: MenuGroupProps): JSX.Element {
   );
   return (
     <BaseMenu.Group>
-      <BaseMenu.GroupLabel className={menuGroupLabelClass}>{label}</BaseMenu.GroupLabel>
+      <BaseMenu.GroupLabel data-slot="menu-label" className={menuGroupLabelClass}>{label}</BaseMenu.GroupLabel>
       {children}
     </BaseMenu.Group>
   );
@@ -1209,7 +1279,7 @@ export function MenuGroup({ label, children }: MenuGroupProps): JSX.Element {
 /** A chevron pointing to the inline end, for a submenu's item; and back, for its Back item. */
 function ChevronIcon({ back }: { back?: boolean }): JSX.Element {
   return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className={back ? "rotate-180 rtl:rotate-0" : "ms-auto rtl:rotate-180"}>
+    <svg aria-hidden="true" data-slot="menu-sub-chevron" viewBox="0 0 16 16" fill="none" className={back ? "rotate-180 rtl:rotate-0" : "ms-auto rtl:rotate-180"}>
       <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -1221,6 +1291,8 @@ export interface MenuSubProps {
   label: string;
   /** The submenu's items. */
   children: ReactNode;
+  /** An icon before the label, as `MenuItem` shows one in its children, so the submenu's words line up with its neighbours'. */
+  icon?: ReactNode;
   /** The item cannot open the submenu. */
   disabled?: boolean | undefined;
   /**
@@ -1245,7 +1317,7 @@ export interface MenuSubProps {
  *   <MenuItem href={mailto}>Email</MenuItem>
  * </MenuSub>
  */
-export function MenuSub({ label, children, disabled, backLabel = "Back" }: MenuSubProps): JSX.Element {
+export function MenuSub({ label, icon, children, disabled, backLabel = "Back" }: MenuSubProps): JSX.Element {
   const { sheet } = useMenuPart("MenuSub", '<MenuSub label="Share">…</MenuSub>');
   // Owned here, so the Back item can close only this submenu.
   const [open, setOpen] = useState(false);
@@ -1277,6 +1349,7 @@ export function MenuSub({ label, children, disabled, backLabel = "Back" }: MenuS
   return (
     <BaseMenu.SubmenuRoot open={open} onOpenChange={onOpenChange} disabled={disabled}>
       <BaseMenu.SubmenuTrigger
+        data-slot="menu-sub-trigger"
         data-ouro-control="menu"
         data-ouro-part="submenu-trigger"
         className={menuItemClass}
@@ -1289,14 +1362,15 @@ export function MenuSub({ label, children, disabled, backLabel = "Back" }: MenuS
           setOpen(true);
         }}
       >
-        <span data-ouro-menu-label="" className="flex min-w-0 flex-1 items-center gap-2">
+        <span data-slot="menu-item-label" data-ouro-menu-label="" className="flex min-w-0 flex-1 items-center gap-2">
+          <MenuIcon icon={icon} />
           {label}
         </span>
         <ChevronIcon />
       </BaseMenu.SubmenuTrigger>
       <MenuSurface sheet={sheet} context={false}>
         {sheet && (
-          <BaseMenu.Item data-ouro-menu-back="" data-ouro-control="menu" data-ouro-part="back" className={menuItemClass} closeOnClick={false} onClick={() => setOpen(false)}>
+          <BaseMenu.Item data-slot="menu-sub-back" data-ouro-menu-back="" data-ouro-control="menu" data-ouro-part="back" className={menuItemClass} closeOnClick={false} onClick={() => setOpen(false)}>
             <ChevronIcon back />
             <span data-ouro-menu-label="">{backLabel}</span>
           </BaseMenu.Item>
@@ -1322,5 +1396,5 @@ export function MenuSub({ label, children, disabled, backLabel = "Back" }: MenuS
  */
 export function MenuSeparator(): JSX.Element {
   useMenuPart("MenuSeparator", "<MenuSeparator />");
-  return <BaseMenu.Separator className={menuSeparatorClass} />;
+  return <BaseMenu.Separator data-slot="menu-separator" className={menuSeparatorClass} />;
 }

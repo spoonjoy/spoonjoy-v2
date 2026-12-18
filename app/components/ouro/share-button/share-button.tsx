@@ -177,7 +177,7 @@ export function ShareButton(props: ShareButtonProps): JSX.Element {
   const shown = status === "copied" ? copiedLabel : status === "failed" ? failed.label : label;
   const Icon = status === "copied" ? CheckIcon : ShareIcon;
   return (
-    <span data-ouro="share-button" data-status={status} className={cn("inline-flex", className)}>
+    <span data-slot="share-button" data-ouro="share-button" data-status={status} className={cn("inline-flex", className)}>
       <Button
         data-ouro-control="share-button"
         data-ouro-part="trigger"

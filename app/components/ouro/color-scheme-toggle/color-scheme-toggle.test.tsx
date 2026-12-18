@@ -44,6 +44,7 @@ afterEach(async () => {
   await act(async () => roots.splice(0).forEach((root) => root.unmount()));
   for (const node of mounted) node.remove();
   mounted = [];
+  for (const meta of document.head.querySelectorAll('meta[name="theme-color"]')) meta.remove();
   localStorage.removeItem("ouro-color-scheme");
   html.classList.remove("dark");
   html.style.colorScheme = "";
@@ -100,6 +101,11 @@ describe("ColorSchemeToggle", () => {
     await userEvent.click(option("System"));
     await expect.poll(dark).toBe(false);
     expect(localStorage.getItem("ouro-color-scheme")).toBe("system");
+    await userEvent.click(trigger);
+    await menuSettled();
+    await userEvent.click(option("Light"));
+    await expect.poll(() => localStorage.getItem("ouro-color-scheme")).toBe("light");
+    expect(dark()).toBe(false);
   });
 
   it("follows the system while the choice is System", async () => {

@@ -7,6 +7,7 @@ import {
   type ColorSchemeOptions,
   type ResolvedColorScheme,
 } from "~/lib/ouro/color-scheme-script";
+import { scheduleThemeColor, syncThemeColor } from "~/lib/ouro/theme-color";
 
 export type { ColorScheme, ColorSchemeOptions, ResolvedColorScheme } from "~/lib/ouro/color-scheme-script";
 
@@ -85,7 +86,8 @@ const resolve = (scheme: ColorScheme, dark: boolean): ResolvedColorScheme => (sc
 
 /**
  * Keeps the page's color scheme: it applies the person's choice (`light`, `dark` or
- * `system`) as the `.dark` class on `<html>`, which is how shadcn themes switch, keeps it in
+ * `system`) as the `.dark` class on `<html>`, which is how shadcn themes switch, syncs
+ * `<meta name="theme-color" data-ouro-theme-color>` to `--background`, keeps it in
  * `localStorage`, and follows the system's setting live while the choice is `system`. Every
  * `ColorSchemeToggle` and `useColorScheme` under it share its options.
  *
@@ -129,7 +131,10 @@ export function ColorSchemeProvider({ children, storageKey = COLOR_SCHEME_DEFAUL
   // Before paint, so a change of choice or of the system's setting never shows a frame of the old
   // scheme. It reads the live choice and system setting, not the render's: while React hydrates,
   // the render holds the server's default, and applying that would undo colorSchemeScript().
-  useLayoutEffect(() => apply(resolve(stored(storageKey, defaultScheme), systemDark())), [resolved, storageKey, defaultScheme]);
+  useLayoutEffect(() => {
+    apply(resolve(stored(storageKey, defaultScheme), systemDark()));
+    return scheduleThemeColor();
+  }, [resolved, storageKey, defaultScheme]);
   return createElement(ColorSchemeContext.Provider, { value }, children);
 }
 
@@ -161,6 +166,7 @@ export function useColorScheme(): ColorSchemeValue {
       keep(storageKey, next);
       // Applied here too, so a toggle without a provider still switches the page.
       apply(resolve(next, systemDark()));
+      syncThemeColor();
       for (const listener of listeners) listener();
     },
     [storageKey],

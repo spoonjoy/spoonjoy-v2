@@ -26,8 +26,17 @@ export type { TimerAlert, TimerLabels } from "~/components/ouro/timer/timer-styl
 export interface TimerOwnProps {
   /** How long it runs, in seconds: `duration={600}`. */
   duration: number;
-  /** What the timer is for, shown above the time and naming it for screen readers: "Pasta", "Break". */
+  /** What the timer is for, shown as its caption (unless `hint` is shown while idle) and naming it for screen readers and done alerts: "Pasta", "Break". */
   label: string;
+  /**
+   * Optional instruction shown in place of the label caption while the timer is idle, such as
+   * "Tap to start or check both". `label` still names the timer for screen readers, `TimerTray`
+   * entries and done alerts, and returns as the caption once the timer starts.
+   *
+   * @claim "Optional instruction shown in place" registry/ouro/components/ouro/timer/timer.test.tsx verify:testExists(registry/ouro/components/ouro/timer/timer.test.tsx::Timer > shows hint while idle in plain and ring variants, keeps label as the accessible name and done alert, and restores label once started)
+   * @claim "`label` still names the timer" registry/ouro/components/ouro/timer/timer.test.tsx verify:testExists(registry/ouro/components/ouro/timer/timer.test.tsx::Timer > shows hint while idle in plain and ring variants, keeps label as the accessible name and done alert, and restores label once started)
+   */
+  hint?: string | undefined;
   /**
    * Keeps the timer through a reload and a closed tab, and shares it with a `TimerTray` and
    * every other `Timer` or `useTimer` given the same `timerId`. Without it the timer ends with
@@ -151,6 +160,7 @@ export function Timer(props: TimerProps): JSX.Element {
   const {
     duration,
     label,
+    hint,
     timerId,
     onDone,
     silent,
@@ -252,7 +262,7 @@ export function Timer(props: TimerProps): JSX.Element {
   ) : null;
   const caption = (
     <p className={cn("m-0 min-w-0 truncate text-sm leading-5 font-medium", done ? doneText : "text-muted-foreground")}>
-      {done ? words.done : `${label} · ${lengthOf(timer.duration)}`}
+      {done ? words.done : status === "idle" && hint ? hint : `${label} · ${lengthOf(timer.duration)}`}
     </p>
   );
   const paused = status === "paused" ? <span className="ms-3 align-middle text-sm font-medium text-muted-foreground">{words.paused}</span> : null;

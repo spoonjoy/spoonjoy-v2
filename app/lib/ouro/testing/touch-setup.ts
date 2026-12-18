@@ -11,6 +11,10 @@ import { commands } from "vitest/browser";
 // a tall page; without this, one failure fails every later test that needs a coarse pointer.
 beforeEach(() => commands.restoreTouch());
 
+// And every test starts with the mouse off the frame, as in the mouse projects (pointer-setup.ts): some touch tests use
+// the mouse, and a later one would otherwise render under it, hovered, with a Tooltip there opening on its own.
+beforeEach(() => commands.parkPointer());
+
 afterEach(async ({ task }) => {
   const zoom = await commands.pageZoom();
   if (Math.abs(zoom - 1) < 0.001) return;

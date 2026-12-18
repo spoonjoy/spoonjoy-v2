@@ -71,3 +71,17 @@ it("gives Show more a 44px hit area and moves focus to the first new item on tap
   await commands.tap("[data-ouro-show-more-toggle]");
   expect(document.activeElement).toBe(host.querySelectorAll("a")[1]);
 });
+
+it("gives the height fold's one-line Show more a 44px hit area on a coarse pointer, with 16px text", async () => {
+  const host = await render(<ShowMore maxHeight={120}><div style={{ height: 400 }} /></ShowMore>);
+  await expect.poll(() => host.querySelector("[data-ouro-show-more-toggle]")).not.toBeNull();
+  const button = host.querySelector<HTMLElement>("[data-ouro-show-more-toggle]")!;
+  expect(parseFloat(getComputedStyle(button).fontSize)).toBeGreaterThanOrEqual(16);
+  const rect = button.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  for (const y of [rect.top + rect.height / 2 - 21, rect.top + rect.height / 2 + 21]) {
+    expect(document.elementFromPoint(cx, y)?.closest("[data-ouro-show-more-toggle]")).toBe(button);
+  }
+  await commands.tap("[data-ouro-show-more-toggle]");
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+});

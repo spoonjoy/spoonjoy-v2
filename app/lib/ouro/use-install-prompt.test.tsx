@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +24,10 @@ function offer(outcome: "accepted" | "dismissed" = "dismissed", fails = false) {
 async function probe(options?: InstallPromptOptions) {
   const state = {} as { current: InstallPromptState };
   function Probe() {
-    state.current = useInstallPrompt(options);
+    const prompt = useInstallPrompt(options);
+    useEffect(() => {
+      state.current = prompt;
+    });
     return null;
   }
   const host = document.createElement("div");
@@ -152,12 +156,10 @@ describe("useInstallPrompt", () => {
   });
 
   it("offers nothing on the server", () => {
-    let seen: InstallPromptState | undefined;
     function Probe() {
-      seen = useInstallPrompt();
-      return null;
+      const { available, installed } = useInstallPrompt();
+      return <output>{JSON.stringify({ available, installed })}</output>;
     }
-    renderToString(<Probe />);
-    expect(seen).toMatchObject({ available: false, installed: false });
+    expect(renderToString(<Probe />)).toContain("{&quot;available&quot;:false,&quot;installed&quot;:false}");
   });
 });

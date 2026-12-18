@@ -23,9 +23,11 @@ expectTypeOf<{
   description: "Pick one";
   side: "left";
   snapPoints: [0.5, "320px", "20rem", 1];
+  keepMounted: true;
   className: "mx-auto";
   children: "Body";
 }>().toExtend<SheetProps>();
+expectTypeOf<{ title: "Save"; open: boolean; onOpenChange: SetOpen; keepMounted: false; children: "Body" }>().toExtend<SheetProps>();
 expectTypeOf<ComponentProps<typeof Sheet>>().toEqualTypeOf<SheetProps>();
 
 // The title is required.
@@ -38,6 +40,8 @@ expectTypeOf<{ title: "Save"; open: true; children: "Body" }>().not.toExtend<She
 expectTypeOf<{ title: "Save"; trigger: ReactElement; snapPoints: ["50%"]; children: "Body" }>().not.toExtend<SheetProps>();
 // Unknown sides fail.
 expectTypeOf<{ title: "Save"; trigger: ReactElement; side: "center"; children: "Body" }>().not.toExtend<SheetProps>();
+// keepMounted takes a boolean.
+expectTypeOf<{ title: "Save"; trigger: ReactElement; keepMounted: "yes"; children: "Body" }>().not.toExtend<SheetProps>();
 // The guessed names are declared `never`.
 expectTypeOf<{ title: "Save"; trigger: ReactElement; isOpen: true; children: "Body" }>().not.toExtend<SheetProps>();
 expectTypeOf<{ title: "Save"; trigger: ReactElement; onClose: () => void; children: "Body" }>().not.toExtend<SheetProps>();

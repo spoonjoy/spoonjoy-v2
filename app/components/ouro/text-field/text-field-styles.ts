@@ -70,12 +70,13 @@ const typeDefaults: Readonly<Record<TextFieldType, TypeDefaults>> = {
 /**
  * The box around the input and its adornments, whatever its variant and size: the focus
  * outline is on the box while the input has keyboard focus. Its height is one unprefixed
- * class that reads a variable the size sets.
+ * class that reads a variable the size sets. With an action, its minimum leaves room for
+ * the action's inset focus ring even at a compact spacing.
  *
  * @internal
  */
 const groupBaseClass =
-  "relative m-0 box-border flex w-full min-w-0 items-center gap-2 h-(--ouro-control-h) py-0 cursor-text " +
+  "relative m-0 box-border flex w-full min-w-0 items-center gap-(--ouro-gap-min) h-(--ouro-control-h) py-px cursor-text " +
   "rounded-ouro-control-md text-foreground " +
   "ouro-field-cue outline-ring outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid " +
   "has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50";
@@ -100,21 +101,22 @@ const groupVariants = {
 
 /**
  * The box's height and font size. `sm` takes Button's `sm` height, padding and type, and
- * keeps a coarse pointer's touch box; its icons are sized in em, as Button's. `md` is 44px tall with a 16px font on phones, stepping down
+ * keeps a coarse pointer's touch box and 16px text; fine pointers keep 14px text. Its icons are sized in em, as Button's. `md` is 44px tall with a 16px font on phones, stepping down
  * from `sm` with a fine pointer. `lg` is 56px tall, 48px from `sm` with a fine pointer, with
  * a 20px font and 20px icons at every width.
  *
  * @internal
+ * @claim "`sm` takes Button's `sm` height" registry/ouro/components/ouro/text-field/text-field.touch.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.touch.test.tsx::keeps size sm readable and a 44px box on a coarse pointer, at phone and landscape widths) verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField variant and size > sizes sm like Button sm and keeps md, icons following each size)
  * @claim "`md` is 44px tall with a" registry/ouro/components/ouro/text-field/text-field.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField looks > uses a 16px font on phones, so iOS does not zoom on focus, and a 44px box)
  * @claim "`lg` is 56px tall, 48px from" registry/ouro/components/ouro/text-field/text-field.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField variant and size > sets 20px text in a taller box with size lg, at phone and desktop widths)
  */
 const groupSizes = {
   sm:
-    "[--ouro-control-h:calc(var(--spacing)*9)] sm:[--ouro-control-h:calc(var(--spacing)*8)] pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-6 " +
-    "sm:[--ouro-control-px:calc(var(--spacing)*2.5)] text-sm [--ouro-field-icon:1.25em]",
-  md: "[--ouro-control-h:calc(var(--spacing)*11)] pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-5 sm:pointer-fine:[--ouro-control-h:calc(var(--spacing)*9)] text-base sm:pointer-fine:text-sm [--ouro-field-icon:1rem]",
+    "[--ouro-control-h:calc(var(--spacing)*9)] sm:[--ouro-control-h:calc(var(--spacing)*8)] pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-7 " +
+    "sm:[--ouro-control-px:calc(var(--spacing)*2.5)] text-base pointer-fine:text-sm [--ouro-field-icon:1.25em]",
+  md: "[--ouro-control-h:calc(var(--spacing)*11)] pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-7 sm:pointer-fine:[--ouro-control-h:calc(var(--spacing)*9)] text-base sm:pointer-fine:text-sm [--ouro-field-icon:1rem]",
   lg:
-    "[--ouro-control-h:calc(var(--spacing)*14)] pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-6 sm:pointer-fine:[--ouro-control-h:calc(var(--spacing)*12)] text-xl [--ouro-field-icon:1.25rem]",
+    "[--ouro-control-h:calc(var(--spacing)*14)] pointer-coarse:min-h-ouro-11 pointer-fine:min-h-ouro-7 sm:pointer-fine:[--ouro-control-h:calc(var(--spacing)*12)] text-xl [--ouro-field-icon:1.25rem]",
 } as const;
 
 /**
@@ -152,15 +154,18 @@ const adornmentClass = "flex shrink-0 items-center whitespace-nowrap text-muted-
 
 /**
  * The trailing buttons (clear, show password) sit close to the box's end edge. On a coarse
- * pointer they sit 12px apart, so their 44px touch areas do not overlap. A plain box has no
- * padding to pull them into, so TextField sets `me-0` there.
+ * pointer they sit 12px apart, so their 44px touch areas do not overlap. Their inset focus ring
+ * stays clear of the field frame. A plain box has no padding to pull them into, so TextField
+ * sets `last:me-0` there.
  *
  * @internal
  * @claim "On a coarse pointer they sit" registry/ouro/components/ouro/text-field/text-field.touch.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.touch.test.tsx::gives the toggle a 44px hit area, though it is smaller than the box)
  * @claim "On a coarse pointer they sit" registry/ouro/components/ouro/text-field/text-field.touch.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.touch.test.tsx::keeps the clear button's and the toggle's touch areas apart)
- * @claim "A plain box has no padding" registry/ouro/components/ouro/text-field/text-field.tsx verify:fileLine(registry/ouro/components/ouro/text-field/text-field.tsx, /variant\s===\s"plain"\s&&\s"me-0"/)
+ * @claim "A plain box has no padding" registry/ouro/components/ouro/text-field/text-field.tsx verify:fileLine(registry/ouro/components/ouro/text-field/text-field.tsx, /variant\s===\s"plain"\s&&\s"last:me-0"/)
  */
-const endSlotClass = "-me-2 flex shrink-0 items-center gap-1 pointer-coarse:gap-3";
+const endSlotClass =
+  "flex h-full shrink-0 items-center gap-1 pointer-coarse:gap-3 *:max-h-full *:-outline-offset-2 " +
+  "last:me-[calc(var(--ouro-gap-min)-var(--ouro-control-px))]";
 
 /** Types that are another component's job, with why and the fix. */
 const otherComponents: Readonly<Record<string, (label: string) => readonly [string, string]>> = {

@@ -6,11 +6,11 @@ export type { CliIo, RunOptions };
 
 import { checksText, isChecksReport } from "./checks.ts";
 import { doctorText, isDoctorReport } from "./doctor.ts";
-import { checkOwner, flagsOf, findCommand, invocation, parse, type ArgSpec, type Cli, type CommandDef, type Input, type InputValue, type Parsed, type RunContext } from "./ax-command.ts";
+import { checkOwner, checkSwitch, flagsOf, findCommand, invocation, parse, type ArgSpec, type Cli, type CommandDef, type Input, type InputValue, type Parsed, type RunContext } from "./ax-command.ts";
 import { DRY_RUN_FLAG } from "./effects.ts";
 import { AxError, errorJson, errorLine, errorMessage, isAxError, type AxErrorShape } from "./problem.ts";
 import { commandManifest, helpJson, renderCommand, renderOverview, type OverviewOptions } from "./help.ts";
-import { isOutcome, outcome, outcomeExit, outcomeText, type Outcome } from "./outcome.ts";
+import { isOutcome, nextStep, outcome, outcomeExit, outcomeText, type Outcome } from "./outcome.ts";
 import { render } from "./output.ts";
 import { terminalStyle } from "./terminal.ts";
 import { isWait, waitExit, waitText } from "./wait.ts";
@@ -72,6 +72,7 @@ async function dispatch<C extends RunContext>(cli: Cli<C>, parsed: Parsed, ctx: 
   if (dryRun && !cmd.plan) throw new AxError({ code: "no-preview", exit: cli.exits.code("usage"), thing: `${cmd.name} --${DRY_RUN_FLAG}`, problem: "this command has no preview, so nothing was done", fix: null });
   if (!dryRun && !cmd.run) throw new AxError({ code: "not-runnable", exit: cli.exits.code("error"), thing: cmd.name, problem: "this command has no run() in its definition", fix: null });
   await checkOwner(cli, cmd, parsed.input, ctx);
+  if (!dryRun) await checkSwitch(cli, cmd, ctx);
   return dryRun ? cmd.plan!(parsed.input, ctx) : cmd.run!(parsed.input, ctx);
 }
 
@@ -152,6 +153,18 @@ function dataExit(cli: Cli, cmd: CommandDef, result: unknown, input: Input): num
   return cli.exits.code(name);
 }
 
+/**
+ * A wait that answered with less than was asked (its freshness is not live) gets one more next step, the tool's feedback
+ * command (ax-feedback-command), so the people who make the tool hear where it fell back. A tool without one is unchanged.
+ *
+ * @claim "gets one more next step, the tool's feedback" registry/ouro/ax/cli.test.mts verify:testExists(registry/ouro/ax/cli.test.mts::an answer with less than was asked names the feedback command as a next step, when the tool has one)
+ */
+function withFeedbackStep(cli: Cli, result: unknown): unknown {
+  if (!isWait(result) || !result.fresh || result.fresh.state === "live" || !cli.commands.some((c) => c.name === "feedback")) return result;
+  const step = nextStep(`${cli.name} feedback "<what you asked for and what came back>"`, `this answer is ${result.fresh.state}, less than you asked for`);
+  return { ...result, next: [...result.next, step] };
+}
+
 /** The process's environment, read without Node's types so the kit also type-checks without them. */
 // Node always has a process; the fallback is for a runtime without one.
 /* node:coverage ignore next */
@@ -205,15 +218,17 @@ async function runCli(cli: Cli, argv: readonly string[], io: CliIo, options: Run
     };
     const input = await withStdin(cli, cmd, parsed.input, stdin);
     const result = await dispatch(cli, { ...parsed, input }, { stdin, json });
-    return printResult(cli, cmd, input, result, json, io, voice, options.env ?? processEnv());
+    return printResult(cli, cmd, input, withFeedbackStep(cli, result), json, io, voice, options.env ?? processEnv());
   } catch (e) {
-    const shape: AxErrorShape = isAxError(e) ? e.shape : { code: "error", exit: cli.exits.code("error"), thing: cli.name, problem: e instanceof Error ? e.message : String(e), fix: null };
+    // An error the tool did not expect has no fix of its own; a tool with a feedback command (ax-feedback-command) names it.
+    const feedback = cli.commands.some((c) => c.name === "feedback") ? `${cli.name} feedback "<what you were doing when it failed>"` : null;
+    const shape: AxErrorShape = isAxError(e) ? e.shape : { code: "error", exit: cli.exits.code("error"), thing: cli.name, problem: e instanceof Error ? e.message : String(e), fix: feedback };
     // A message that is already a whole `<tool>: ...` line (a failure the tool's own code built) is printed as it is, not prefixed again.
     const whole = !isAxError(e) && e instanceof Error && /^[a-z][a-z0-9-]*: /.test(e.message);
     io.stderr.write(`${whole ? shape.problem.replace(/\s*[\r\n]+\s*/g, " ") : errorLine(cli.name, shape)}\n`);
-    // A person-only word, or another agent's item, is a refusal of an action, so --json answers with its outcome, which
+    // A person-only word, a switch the person owns that is off, or another agent's item, is a refusal of an action, so --json answers with its outcome, which
     // carries the same error.
-    if (json) io.stdout.write(`${JSON.stringify(shape.code === "person-only" || shape.code === "not-yours" ? outcome({ action: shape.thing, state: "refused", summary: errorMessage(shape), error: shape }) : errorJson(shape), null, 2)}\n`);
+    if (json) io.stdout.write(`${JSON.stringify(shape.code === "person-only" || shape.code === "not-yours" || shape.code === "switch-off" ? outcome({ action: shape.thing, state: "refused", summary: errorMessage(shape), error: shape }) : errorJson(shape), null, 2)}\n`);
     return shape.exit;
   }
 }

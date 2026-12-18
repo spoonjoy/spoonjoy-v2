@@ -101,6 +101,32 @@ export const ListRows: Story = {
   ),
 };
 
+/**
+ * Skeletons on a page: what is already known (the page's title, each person's name) stays as words beside the bones, and
+ * nothing is written over them. The skeleton says the list is loading, so no status line does.
+ */
+export const OnAPage: Story = {
+  render: () => (
+    <Surface>
+      <div style={{ display: "grid", gap: 4 }}>
+        <h2 style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 600 }}>Shared recipes</h2>
+        <p style={{ margin: 0, color: "var(--muted-foreground)" }}>From the people you cook with</p>
+      </div>
+      <div aria-busy="true" aria-label="Loading shared recipes" role="group" style={{ display: "grid", gap: 16 }}>
+        {["Ada Lovelace", "Grace Hopper", "Katherine Johnson"].map((name) => (
+          <div key={name} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Skeleton shape="circle" />
+            <div style={{ display: "grid", gap: 6, flex: 1 }}>
+              <span style={{ fontWeight: 500 }}>{name}</span>
+              <Skeleton shape="text" className="w-2/3" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Surface>
+  ),
+};
+
 /** Cards while they load, each its own element, so they sit in the grid the cards will fill. */
 export const Cards: Story = {
   parameters: { screenshot: { name: "skeleton-cards" } },
@@ -113,7 +139,7 @@ export const Cards: Story = {
 
 function LongScrollerList({ shimmer }: { shimmer: boolean }): JSX.Element {
   return (
-    <div aria-label="Long scroller" role="region" style={{ height: 800, width: "100%", maxWidth: 1000, overflowY: "auto", border: "1px solid var(--border)" }}>
+    <div aria-label="Long scroller" role="region" style={{ height: 800, width: "100%", maxWidth: 1000, overflowY: "auto", padding: 4, border: "1px solid var(--border)" }}>
       <button data-test-harness="" type="button">Top</button>
       {Array.from({ length: 200 }, (_, row) => (
         <div key={row} data-row="" style={{ padding: 8, display: "grid", gap: 6 }}>

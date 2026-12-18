@@ -66,6 +66,16 @@ export const Ring: Story = {
   ),
 };
 
+/** `variant="ring"` with `hint`: the idle instruction replaces the caption until the timer starts, while `label` still names it for screen readers. */
+export const RingWithHint: Story = {
+  args: { label: "Rice", duration: 900, variant: "ring", size: "lg", hint: "Tap to start or check both" },
+  render: (args) => (
+    <div data-ouro-allow="overlap" data-ouro-allow-why="The time and its controls sit inside the progress ring on purpose: the ring is the timer's face.">
+      <Timer {...args} />
+    </div>
+  ),
+};
+
 /** The ring part way: its arc is the time left, with Resume inside and Cancel under it. */
 export const RingPaused: Story = {
   render: () => {

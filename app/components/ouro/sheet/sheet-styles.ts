@@ -1,4 +1,4 @@
-export { sheetSides, sideWarning, iosBackdrop, footerClass, sheetHint, registerSheetProperties };
+export { sheetSides, sideWarning, iosBackdrop, footerClass, sheetHint, registerSheetProperties, guardSheetFocusListeners, guardCompositeTouchEnd, releaseCompositeTouchEnd };
 export type { SheetSide };
 
 // Shared class strings, value lists and dev-message helpers for Sheet, its parts and
@@ -52,10 +52,10 @@ const iosBackdrop =
  *
  * @internal
  * @claim "The actions row of a Dialog" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::footer > renders footer as the actions row after the body, and closes from an action wrapped in SheetClose)
- * @claim "The actions row of a Dialog" registry/ouro/components/ouro/sheet/sheet-styles.ts verify:fileLine(registry/ouro/components/ouro/sheet/sheet-styles.ts, /const\sfooterClass\s=\s"box-border\sflex\sshrink-0\sjustify-end\sgap-3\spx-5\spt-3\spb-5\smax-sm:flex-col\smax-sm:\*:w-full"/)
+ * @claim "The actions row of a Dialog" registry/ouro/components/ouro/sheet/sheet-styles.ts verify:fileLine(registry/ouro/components/ouro/sheet/sheet-styles.ts, /const\sfooterClass\s=\s"box-border\sflex\sshrink-0\sjustify-end\sgap-3\spx-5\spt-3\spb-5\s\[@media\(min-height:36rem\)\]:max-sm:flex-col\s\[@media\(min-height:36rem\)\]:max-sm:\*:w-full"/)
  * @claim "The actions row of a Dialog" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::footer > lays out actions in a row at the end on wide screens)
  */
-const footerClass = "box-border flex shrink-0 justify-end gap-3 px-5 pt-3 pb-5 max-sm:flex-col max-sm:*:w-full";
+const footerClass = "box-border flex shrink-0 justify-end gap-3 px-5 pt-3 pb-5 [@media(min-height:36rem)]:max-sm:flex-col [@media(min-height:36rem)]:max-sm:*:w-full";
 
 /**
  * The Fix code for an appearance class on a sheet part: the theme's CSS variables
@@ -111,4 +111,92 @@ function registerSheetProperties(): void {
       // Registered already, or nothing to register with.
     }
   }
+}
+
+const isCapture = (options?: boolean | AddEventListenerOptions): boolean => (typeof options === "boolean" ? options : Boolean(options?.capture));
+
+/**
+ * Keeps Base UI's focus manager from reading styles on a sheet popup for nothing: its bubbling `focusin` listener
+ * (dead under the popup's own focus restore) is left off, and its bubbling `focusout` listener is skipped while
+ * the popup is closing. Capture listeners and an open popup's `focusout` are left as they are. Returns the undo.
+ * @internal
+ */
+function guardSheetFocusListeners(popup: HTMLElement): () => void {
+  const ownAdd = Object.getOwnPropertyDescriptor(popup, "addEventListener");
+  const ownRemove = Object.getOwnPropertyDescriptor(popup, "removeEventListener");
+  const nativeAdd = popup.addEventListener.bind(popup);
+  const nativeRemove = popup.removeEventListener.bind(popup);
+  const skipped = new WeakSet<EventListenerOrEventListenerObject>();
+  const wrapped = new WeakMap<EventListenerOrEventListenerObject, EventListener>();
+  popup.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) => {
+    if (!listener) return;
+    if (isCapture(options)) return nativeAdd(type, listener, options);
+    if (type === "focusin") return void skipped.add(listener);
+    if (type !== "focusout") return nativeAdd(type, listener, options);
+    let guarded = wrapped.get(listener);
+    if (!guarded) {
+      guarded = (event: Event) => {
+        if (popup.hasAttribute("data-closed") || popup.hasAttribute("data-ending-style")) return;
+        if (typeof listener === "function") listener.call(popup, event);
+        else listener.handleEvent(event);
+      };
+      wrapped.set(listener, guarded);
+    }
+    return nativeAdd(type, guarded, options);
+  }) as typeof popup.addEventListener;
+  popup.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => {
+    if (!listener) return;
+    if (isCapture(options)) return nativeRemove(type, listener, options);
+    if (type === "focusin" && skipped.delete(listener)) return;
+    return nativeRemove(type, type === "focusout" ? (wrapped.get(listener) ?? listener) : listener, options);
+  }) as typeof popup.removeEventListener;
+  return () => {
+    if (ownAdd) Object.defineProperty(popup, "addEventListener", ownAdd);
+    else delete (popup as { addEventListener?: unknown }).addEventListener;
+    if (ownRemove) Object.defineProperty(popup, "removeEventListener", ownRemove);
+    else delete (popup as { removeEventListener?: unknown }).removeEventListener;
+  };
+}
+
+const compositeItemSelector =
+  '[role="option"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="treeitem"],[role="gridcell"],[role="tab"],[role="radio"],[role="checkbox"],[role="switch"],[role="link"]';
+const nativeInteractiveSelector = 'input,textarea,label,button,a[href],[role="button"],select,[tabindex]:not([tabindex="-1"])';
+
+let restoreCompositeTouch: (() => void) | null = null;
+
+/**
+ * Keeps Base UI's virtual-keyboard input hit slop from stealing a touch on a non-focusable ARIA composite item
+ * (`[role="option"]`, `[role="menuitem"]`, etc.) near an input inside a Sheet (#5022). Temporarily marks the touched
+ * item focusable only for the synchronous `Drawer.Viewport` `onTouchEnd` pass, then restores its exact `tabindex`
+ * attribute immediately so keyboard navigation is unchanged.
+ * @internal
+ * @claim "Keeps Base UI's virtual-keyboard input hit slop" registry/ouro/components/ouro/sheet/sheet.touch.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.touch.test.tsx::Sheet on a phone > lets a tap on a non-focusable composite option within 16px of an input select the option without stealing focus (#5022))
+ */
+function guardCompositeTouchEnd(event: {
+  currentTarget: HTMLElement;
+  changedTouches: { readonly length: number; readonly [index: number]: { readonly clientX: number; readonly clientY: number } | undefined };
+}): void {
+  releaseCompositeTouchEnd();
+  const touch = event.changedTouches[0];
+  if (!touch) return;
+  const root = event.currentTarget.getRootNode() as Document | ShadowRoot;
+  const exact = root.elementFromPoint(touch.clientX, touch.clientY);
+  if (!exact || exact.closest(nativeInteractiveSelector) || (exact as HTMLElement).isContentEditable) return;
+  const item = exact.closest(compositeItemSelector);
+  if (!item || !event.currentTarget.contains(item)) return;
+  const previous = item.getAttribute("tabindex");
+  item.setAttribute("tabindex", "0");
+  const restore = () => {
+    if (restoreCompositeTouch !== restore) return;
+    restoreCompositeTouch = null;
+    if (previous === null) item.removeAttribute("tabindex");
+    else item.setAttribute("tabindex", previous);
+  };
+  restoreCompositeTouch = restore;
+  queueMicrotask(restore);
+}
+
+/** Restores any `tabindex` set by {@link guardCompositeTouchEnd} once `Drawer.Viewport`'s `onTouchEnd` finishes. @internal */
+function releaseCompositeTouchEnd(): void {
+  restoreCompositeTouch?.();
 }

@@ -95,7 +95,7 @@ export type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof Link
 // Class strings are literal so the app's Tailwind finds them when it compiles.
 const base =
   "rounded-xs underline decoration-current/40 decoration-1 underline-offset-4 " +
-  "transition-[text-decoration-color] duration-(--ouro-duration-fast) ease-[ease] pointer-fine:hover:decoration-current active:opacity-70 " +
+  "transition-[text-decoration-color] duration-(--ouro-duration-fast) ease-[ease] focus-visible:duration-0 pointer-fine:hover:decoration-current active:opacity-70 " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid";
 
 // On a coarse pointer a link that is not in running text is a 44px box with its text
@@ -202,7 +202,7 @@ function linkHint(token: string): string {
  * <Link href="/guide/2" current>Chapter 2</Link>
  * @claim "On a touch screen a link" registry/ouro/components/ouro/link/link.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.test.tsx::Link with a mouse > is as tall as its text with a fine pointer, standing alone or in a sentence)
  * @claim "On a touch screen a link" registry/ouro/components/ouro/link/link.touch.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.touch.test.tsx::gives a link on its own line a 44px box, centred on its text)
- * @claim "Keyboard focus draws an outline" registry/ouro/components/ouro/link/link.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.test.tsx::Link > marks keyboard focus in running text with a thick underline in the ring's colour, not an outline drawn over the next character)
+ * @claim "Keyboard focus draws an outline" registry/ouro/components/ouro/link/link.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.test.tsx::Link > marks keyboard focus in running text with a thick underline in the ring's colour at once, not an outline drawn over the next character)
  * @claim "An icon you put in the" registry/ouro/components/ouro/link/link.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.test.tsx::Link > keeps an icon of the app's own on its text's line, a little apart, wherever the link is laid out)
  * @claim "With a mouse every link is" registry/ouro/components/ouro/link/link.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.test.tsx::Link with a mouse > is as tall as its text with a fine pointer, standing alone or in a sentence)
  */

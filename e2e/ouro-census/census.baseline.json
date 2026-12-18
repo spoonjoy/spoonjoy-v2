@@ -2385,7 +2385,7 @@
     "recipe-organize": {
       "default": [
         {
-          "identity": "button \"Clear\" [combobox/clear] in main",
+          "identity": "button \"Clear all selections\" [combobox/clear] in main",
           "count": 3
         },
         {

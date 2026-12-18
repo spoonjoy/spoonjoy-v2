@@ -190,6 +190,41 @@ describe("useMediaQuery", () => {
     await act(async () => again.unmount());
   });
 
+  it("keeps a query's list across a microtask within one task, and asks again after a resize", async () => {
+    await page.viewport(1000, 800);
+    const query = "(min-width: 643px)";
+    const real = window.matchMedia.bind(window);
+    let calls = 0;
+    vi.stubGlobal("matchMedia", (asked: string) => {
+      if (asked === query) calls++;
+      return real(asked);
+    });
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    flushSync(() => root.render(<Probe query={query} serverDefault={false} />));
+    await Promise.resolve();
+    flushSync(() => root.render(<><Probe query={query} serverDefault={false} /><Probe query={query} serverDefault={false} /></>));
+    expect(calls).toBe(1);
+    window.dispatchEvent(new Event("resize"));
+    flushSync(() => root.render(<><Probe query={query} serverDefault={false} /><Probe query={query} serverDefault={false} /><Probe query={query} serverDefault={false} /></>));
+    expect(calls).toBe(2);
+    await act(async () => root.unmount());
+  });
+
+  it("binds its resize listener once, however many tasks make lists", async () => {
+    await page.viewport(1000, 800);
+    const bound = vi.spyOn(window, "addEventListener");
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    for (const query of ["(min-width: 651px)", "(min-width: 652px)", "(min-width: 653px)"]) {
+      await act(async () => root.render(<Probe query={query} serverDefault={false} />));
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    expect(bound.mock.calls.filter(([type]) => type === "resize").length).toBeLessThanOrEqual(1);
+    await act(async () => root.unmount());
+    bound.mockRestore();
+  });
+
   it("reads a matchMedia swapped in after the real one made a list for the same query, as a test's stub is", async () => {
     await page.viewport(1000, 800);
     const query = "(min-width: 642px)";
@@ -213,5 +248,124 @@ describe("useMediaQuery", () => {
     await act(async () => root.render(<Probe query="(min-width: 644px)" serverDefault={false} />));
     expect(container.textContent).toBe("true");
     await act(async () => root.unmount());
+  });
+
+  describe("in a fresh module, as a process that has not made a list yet", () => {
+    let version = 0;
+    // The same module made again, so its once-only setup runs again; React stays the one the test renders with.
+    const load = async () => (await import(/* @vite-ignore */ `./use-media-query.ts?fresh=${++version}`)) as typeof import("~/lib/ouro/use-media-query");
+
+    async function mount(query: string) {
+      const real = window.matchMedia.bind(window);
+      const state = { calls: 0 };
+      vi.stubGlobal("matchMedia", (asked: string) => {
+        if (asked === query) state.calls++;
+        return real(asked);
+      });
+      const { useMediaQuery: read } = await load();
+      function FreshProbe() {
+        return <span>{String(read(query, false))}</span>;
+      }
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      // Renders in one task, as a scroll that draws rows makes.
+      flushSync(() => root.render(<span />));
+      await act(async () => {});
+      const render = (count: number) => flushSync(() => root.render(<>{Array.from({ length: count }, (_, at) => <FreshProbe key={at} />)}</>));
+      return { state, render, unmount: () => act(async () => root.unmount()) };
+    }
+
+    // React's scheduler needs MessageChannel too, so it goes missing only from the hook's first read of matchMedia to its next timer.
+    function withoutMessageChannel(probe: { state: { calls: number } }, onTimer: (run: () => void, delay: number | undefined) => unknown) {
+      const Real = MessageChannel;
+      const realMatchMedia = window.matchMedia;
+      let hidden = false;
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        get() {
+          if (!hidden) vi.stubGlobal("MessageChannel", undefined);
+          hidden = true;
+          return realMatchMedia;
+        },
+      });
+      vi.stubGlobal("setTimeout", (run: () => void, delay?: number) => {
+        vi.stubGlobal("MessageChannel", Real);
+        Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: realMatchMedia });
+        return onTimer(run, delay);
+      });
+      return probe;
+    }
+
+    it("lets a Node process exit: neither port of its task-end channel keeps the event loop alive", async () => {
+      const Real = MessageChannel;
+      const made: MessageChannel[] = [];
+      const unrefs = new Map<MessagePort, ReturnType<typeof vi.fn>>();
+      vi.stubGlobal(
+        "MessageChannel",
+        class extends Real {
+          constructor() {
+            super();
+            made.push(this);
+            for (const port of [this.port1, this.port2]) unrefs.set(port, ((port as unknown as { unref: unknown }).unref = vi.fn()));
+            vi.spyOn(this.port2, "postMessage");
+          }
+        },
+      );
+      const probe = await mount("(min-width: 660px)");
+      probe.render(1);
+      probe.render(2);
+      const channels = made.filter((channel) => [channel.port1, channel.port2].every((port) => unrefs.get(port)!.mock.calls.length === 1));
+      expect(channels).toHaveLength(1);
+      expect(channels[0]!.port1.onmessage).toEqual(expect.any(Function));
+      expect(channels[0]!.port2.postMessage).toHaveBeenCalledTimes(1);
+      await probe.unmount();
+    });
+
+    it("falls back to a timer where MessageChannel is missing, which does not keep a Node process alive either, and the timer drops the lists", async () => {
+      const probe = await mount("(min-width: 661px)");
+      const unref = vi.fn();
+      const timers: { run: () => void; delay: number | undefined }[] = [];
+      withoutMessageChannel(probe, (run, delay) => {
+        timers.push({ run, delay });
+        return { unref };
+      });
+      probe.render(1);
+      probe.render(2);
+      expect(probe.state.calls).toBe(1);
+      expect(timers.map((timer) => timer.delay)).toEqual([0]);
+      expect(unref).toHaveBeenCalledTimes(1);
+      timers[0]!.run();
+      probe.render(3);
+      expect(probe.state.calls).toBe(2);
+      await probe.unmount();
+    });
+
+    it("reads a timer that has no unref, as a browser's is", async () => {
+      const probe = await mount("(min-width: 662px)");
+      withoutMessageChannel(probe, () => 1);
+      probe.render(1);
+      expect(probe.state.calls).toBe(1);
+      await probe.unmount();
+    });
+
+    it("asks again after the page's visibility changes within a task, and listens for it passively, once", async () => {
+      const added = vi.spyOn(document, "addEventListener");
+      const probe = await mount("(min-width: 663px)");
+      probe.render(1);
+      probe.render(2);
+      expect(probe.state.calls).toBe(1);
+      document.dispatchEvent(new Event("visibilitychange"));
+      probe.render(3);
+      expect(probe.state.calls).toBe(2);
+      expect(added.mock.calls.filter(([type]) => type === "visibilitychange")).toEqual([["visibilitychange", expect.any(Function), { passive: true }]]);
+      await probe.unmount();
+    });
+
+    it("listens for a resize passively", async () => {
+      const added = vi.spyOn(window, "addEventListener");
+      const probe = await mount("(min-width: 664px)");
+      probe.render(1);
+      expect(added.mock.calls.filter(([type]) => type === "resize")).toEqual([["resize", expect.any(Function), { passive: true }]]);
+      await probe.unmount();
+    });
   });
 });

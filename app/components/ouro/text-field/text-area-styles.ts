@@ -14,6 +14,7 @@ export {
   highlightRuns,
   highlightTone,
   highlightTones,
+  calmTones,
   highlightWarnings,
   highlightsKey,
   mirroredStyles,
@@ -136,13 +137,14 @@ function clearFit(textarea: HTMLTextAreaElement): void {
 }
 
 /**
- * Sizes a textarea to its content, between `rows` and `maxRows` lines, and lets it scroll
- * only once it is capped, where the browser cannot grow it itself. What scrolls around it stays where it was while it measures. Only an `autoGrow` TextArea calls it; without `autoGrow` the
+ * Sizes a textarea to its content, between `rows` lines and its max-height (`maxRows` lines, which
+ * `autoGrowBounds` sets, or a smaller cap of the page's own), and lets it scroll only once it is
+ * capped, where the browser cannot grow it itself. What scrolls around it stays where it was while it measures. Only an `autoGrow` TextArea calls it; without `autoGrow` the
  * inline height belongs to the user's resize handle.
  *
  * @internal
  */
-function fitHeight(textarea: HTMLTextAreaElement, rows: number, maxRows: number | undefined): void {
+function fitHeight(textarea: HTMLTextAreaElement, rows: number): void {
   // The height is measured here, so the browser's own sizing (autoGrowClass) stays off.
   textarea.style.setProperty("field-sizing", "fixed");
   const style = getComputedStyle(textarea);
@@ -150,7 +152,8 @@ function fitHeight(textarea: HTMLTextAreaElement, rows: number, maxRows: number 
   const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
   const min = rows * line + padding + border;
-  const max = maxRows === undefined ? Infinity : Math.max(min, maxRows * line + padding + border);
+  // The cap is the textarea's max-height, as where the browser grows it: maxRows (autoGrowBounds), or a page's own, smaller one (a Composer's share of the window).
+  const max = Math.max(min, parseFloat(style.maxHeight.replace("none", "Infinity")));
   // Collapse first so scrollHeight measures the content, not the current height. Collapsing can
   // pull up the end of what scrolls around it (a conversation it sits at the end of), and the
   // browser then scrolls that back into range, so each of those is put back where it was.
@@ -190,6 +193,21 @@ const highlightTones = {
   success: "bg-success/10 underline decoration-success decoration-dotted decoration-2 underline-offset-4",
   destructive: "underline decoration-destructive decoration-wavy decoration-[1.5px] underline-offset-4",
   warning: "underline decoration-warning decoration-wavy decoration-[1.5px] underline-offset-4",
+} as const;
+
+/**
+ * The marks' looks with `highlightStyle="calm"`: a soft rounded tint without a line, except under
+ * forced colours and increased contrast, which draw the underline. `destructive` and `warning` keep
+ * their wavy underline.
+ *
+ * @internal
+ */
+const calmTones = {
+  primary: "rounded-[3px] bg-primary/10 dark:bg-primary/20 forced-colors:underline contrast-more:underline decoration-primary decoration-dotted decoration-2 underline-offset-4",
+  secondary: "rounded-[3px] bg-muted dark:bg-muted-foreground/25 forced-colors:underline contrast-more:underline decoration-muted-foreground decoration-dotted decoration-2 underline-offset-4",
+  success: "rounded-[3px] bg-success/10 dark:bg-success/20 forced-colors:underline contrast-more:underline decoration-success decoration-dotted decoration-2 underline-offset-4",
+  destructive: highlightTones.destructive,
+  warning: highlightTones.warning,
 } as const;
 
 /**

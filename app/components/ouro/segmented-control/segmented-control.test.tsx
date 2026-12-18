@@ -60,6 +60,91 @@ async function settled(element: Element) {
 }
 
 describe("SegmentedControl", () => {
+  it("formats actual counts in the reader's locale without a hydration mismatch", async () => {
+    const format = vi.spyOn(Number.prototype, "toLocaleString");
+    const runtimeLocale = (locale: string) => {
+      format.mockImplementation(function (this: number, requested?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        return new Intl.NumberFormat(requested ?? locale, options).format(this);
+      });
+    };
+    const countItems = [
+      { value: "all", label: "All", count: 121043 },
+      { value: "new", label: "New", count: 1000 },
+      { value: "none", label: "None", count: 0 },
+    ];
+    const control = <SegmentedControl label="View" items={countItems} />;
+    try {
+      runtimeLocale("de-DE");
+      const html = renderToString(control);
+      const server = new DOMParser().parseFromString(html, "text/html");
+      expect([...server.querySelectorAll("[data-ouro-feel-count]")].map((element) => element.textContent)).toEqual(["121K", "1K", "0"]);
+      expect(server.querySelector('[data-slot="segmented-control-count"] .sr-only')?.textContent).toBe("121043");
+      runtimeLocale("de-DE");
+      const host = document.createElement("div");
+      host.style.width = "800px";
+      host.innerHTML = html;
+      document.body.append(host);
+      mounted.push(host);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const recoverable = vi.fn();
+      let root!: Root;
+      await act(async () => {
+        root = hydrateRoot(host, control, { onRecoverableError: recoverable });
+      });
+      roots.push(root);
+      const compact = new Intl.NumberFormat("de-DE", { notation: "compact", useGrouping: "always", maximumFractionDigits: 1 });
+      expect([...host.querySelectorAll("[data-ouro-feel-count]")].map((element) => element.textContent)).toEqual(
+        [121043, 1000, 0].map((value) => compact.format(value)),
+      );
+      await expect.element(page.getByRole("radio", { name: "All 121043", exact: true })).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "New 1000", exact: true })).toBeVisible();
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      format.mockRestore();
+    }
+  });
+
+  it("keeps a count that needs no compact form in the radio's accessible name", async () => {
+    const { segments } = await render(<SegmentedControl label="View" items={[{ value: "places", label: "Places", count: 14 }]} />);
+    const pill = segments[0]!.querySelector('[data-slot="segmented-control-count"]')!;
+    expect(pill.textContent).toBe("14");
+    expect(pill.querySelector('[data-slot="segmented-control-count-full"]')).toBeNull();
+    await expect.element(page.getByRole("radio", { name: "Places 14", exact: true })).toBeVisible();
+  });
+
+  it("announces the full count once when its visible form is compact, including fractional digits", async () => {
+    const format = vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, requested?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+      return new Intl.NumberFormat(requested ?? "en-US", options).format(this);
+    });
+    try {
+      const { segments } = await render(<SegmentedControl label="View" items={[{ value: "all", label: "All", count: 121043.12345 }]} />);
+      expect(segments[0]!.querySelector("[data-ouro-feel-count]")!.textContent).toBe("121K");
+      expect(segments[0]!.querySelector('[data-slot="segmented-control-count-full"]')!.textContent).toBe("121043.12345");
+      await expect.element(page.getByRole("radio", { name: "All 121043.12345", exact: true })).toBeVisible();
+    } finally {
+      format.mockRestore();
+    }
+  });
+
+  it("keeps small and negative fractional counts exact and compacts large negative counts", async () => {
+    const format = vi.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, requested?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+      return new Intl.NumberFormat(requested ?? "en-US", options).format(this);
+    });
+    try {
+      const { segments } = await render(<SegmentedControl label="View" items={[
+        { value: "small", label: "Small", count: 999.12345 },
+        { value: "negative", label: "Negative", count: -121043 },
+      ]} />);
+      expect(segments[0]!.querySelector("[data-ouro-feel-count]")!.textContent).toBe("999.12345");
+      expect(segments[1]!.querySelector("[data-ouro-feel-count]")!.textContent).toBe("-121K");
+      await expect.element(page.getByRole("radio", { name: "Small 999.12345", exact: true })).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "Negative -121043", exact: true })).toBeVisible();
+    } finally {
+      format.mockRestore();
+    }
+  });
+
   it("renders a labelled radio group with the first segment checked", async () => {
     const { root, segments } = await render(<SegmentedControl label="View" items={items} />);
     expect(root.getAttribute("data-ouro")).toBe("segmented-control");
@@ -68,6 +153,7 @@ describe("SegmentedControl", () => {
     expect(segments.map((segment) => segment.getAttribute("role"))).toEqual(["radio", "radio", "radio"]);
     expect(segments.map((segment) => segment.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(segments.some((segment) => segment.hasAttribute("aria-pressed"))).toBe(false);
+    expect(segments.map((segment) => segment.getAttribute("data-pressed"))).toEqual(["", null, null]);
     await expect.element(page.getByRole("radio", { name: "List" })).toBeChecked();
     await expect.element(page.getByText("View", { exact: true })).toBeVisible();
   });
@@ -275,6 +361,15 @@ describe("SegmentedControl", () => {
     expect(segments[2]!.getAttribute("aria-checked")).toBe("true");
   });
 
+  it("tabs to the first enabled segment when the controlled value matches none and the first segment is disabled", async () => {
+    const { segments } = await render(
+      <SegmentedControl label="View" value="missing" onValueChange={() => {}} items={[{ ...items[0]!, disabled: true }, items[1]!, items[2]!]} />,
+    );
+    expect(segments.map((segment) => segment.tabIndex)).toEqual([-1, 0, -1]);
+    await pressTab();
+    expect(document.activeElement).toBe(segments[1]);
+  });
+
   it("moves focus to the segment the app checks, so the ring and the thumb mark one segment", async () => {
     const theme = [
       { value: "system", label: "Match my computer" },
@@ -414,6 +509,13 @@ describe("SegmentedControl", () => {
     const { root, host } = await render(<SegmentedControl label="View" items={items} fullWidth hideLabel />);
     const group = root.querySelector('[role="radiogroup"]')!;
     expect(Math.round(group.getBoundingClientRect().width)).toBe(Math.round(host.getBoundingClientRect().width - 48));
+    expect(group.className.split(" ")).toEqual(expect.arrayContaining(["grid", "w-full"]));
+  });
+
+  it("leaves the group's own grid-flow columns without fullWidth", async () => {
+    const { root } = await render(<SegmentedControl label="View" items={items} hideLabel />);
+    const group = root.querySelector('[role="radiogroup"]')!;
+    expect(group.className.split(" ")).not.toEqual(expect.arrayContaining(["w-full"]));
   });
 
   it("stretches its label across with fullWidth, and keeps it to its text without", async () => {
@@ -476,16 +578,42 @@ describe("SegmentedControl", () => {
     expect(spills()).toEqual([]);
   });
 
+  it("slides the thumb from the old segment's box: its offset and width ratio, set with no transition, once per change", async () => {
+    const r = await render(<SegmentedControl label="View" items={items} />);
+    const seen: { transform: string; transition: string }[] = [];
+    Object.defineProperty(r.thumb, "offsetWidth", {
+      configurable: true,
+      get: () => (seen.push({ transform: r.thumb.style.transform, transition: r.thumb.style.transition }), 1),
+    });
+    const [a, b] = [r.segments[0]!, r.segments[2]!];
+    await userEvent.click(b);
+    expect(seen).toEqual([
+      { transform: `translateX(${a.offsetLeft - b.offsetLeft}px) scaleX(${a.offsetWidth / b.offsetWidth})`, transition: "none" },
+    ]);
+    expect([r.thumb.style.transform, r.thumb.style.transition]).toEqual(["", ""]);
+    await userEvent.click(b);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("does not slide a thumb whose group has no width", async () => {
+    const r = await render(<SegmentedControl label="View" items={items} value="grid" onValueChange={() => {}} />);
+    let reads = 0;
+    Object.defineProperty(r.thumb, "offsetWidth", { configurable: true, get: () => (reads++, 1) });
+    r.host.style.display = "none";
+    await r.rerender(<SegmentedControl label="View" items={items} value="map" onValueChange={() => {}} />);
+    expect(reads).toBe(0);
+  });
+
   it("slides the thumb under the pressed segment with a transition", async () => {
     const r = await render(<SegmentedControl label="View" items={items} />);
     const thumb = r.thumb;
     const offset = (segment: HTMLElement) => Math.round(thumb.getBoundingClientRect().left - segment.getBoundingClientRect().left) + 0;
     // Within a pixel: the thumb's width is a fraction of the track, and WebKit rounds it.
     expect(Math.abs(offset(r.segments[0]!))).toBeLessThanOrEqual(1);
-    // The thumb's edges follow the pressed segment (CSS anchor positioning), so its sides slide.
+    // The thumb slides as a transform, which the GPU draws, never as layout.
     let slideStarted = false;
     const record = (event: TransitionEvent) => {
-      if (event.target === thumb && /^(left|right)$/.test(event.propertyName)) slideStarted = true;
+      if (event.target === thumb && event.propertyName === "transform") slideStarted = true;
     };
     thumb.addEventListener("transitionrun", record);
     try {
@@ -599,19 +727,19 @@ describe("SegmentedControl", () => {
     }
   });
 
-  it("slides the thumb on the ease-in-out token, and moves it at once on an arrow key", async () => {
+  it("slides the thumb on the ease-out token, and moves it at once on an arrow key", async () => {
     const r = await render(<SegmentedControl label="View" items={items} />);
     const style = () => getComputedStyle(r.thumb);
-    expect(style().transitionProperty).toBe("inset-inline-start, inset-inline-end, opacity");
-    expect(style().transitionDuration).toBe("0.2s, 0.2s, 0.15s");
-    expect(style().transitionTimingFunction).toBe("cubic-bezier(0.77, 0, 0.175, 1), cubic-bezier(0.77, 0, 0.175, 1), ease");
+    expect(style().transitionProperty).toBe("transform, opacity");
+    expect(style().transitionDuration).toBe("0.2s, 0.15s");
+    expect(style().transitionTimingFunction).toBe("cubic-bezier(0.23, 1, 0.32, 1), ease");
     r.segments[0]!.focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(r.thumb.parentElement!.hasAttribute("data-ouro-keyboard")).toBe(true);
     expect(style().transitionProperty).toBe("none");
     await userEvent.click(r.segments[2]!);
     expect(r.thumb.parentElement!.hasAttribute("data-ouro-keyboard")).toBe(false);
-    expect(style().transitionProperty).toBe("inset-inline-start, inset-inline-end, opacity");
+    expect(style().transitionProperty).toBe("transform, opacity");
   });
 
   it("moves the thumb without a transition under reduced motion", async () => {
@@ -699,6 +827,33 @@ describe("SegmentedControl development messages", () => {
     expect(warn.mock.calls[0]![0]).toBe(
       `[ouro-ui] SegmentedControl: its labels need ${group.offsetWidth}px and it has ${r.root.clientWidth}px, so they spill out of it. Fix: { value: "system", label: "Match" }.`,
     );
+  });
+
+  it.each([
+    ["enough room", 640, false],
+    ["too little room", 150, true],
+  ])("waits out a root that is 0px wide, then judges the room it gets: %s", async (_name, width, spills) => {
+    const theme = [{ value: "light", label: "Light" }, { value: "system", label: "Match my computer" }, { value: "dark", label: "Dark" }];
+    const ui = (room: number) => (
+      <div style={{ width: room }}>
+        <SegmentedControl label="Theme" hideLabel fullWidth items={theme} />
+      </div>
+    );
+    const r = await render(ui(0));
+    const group = r.root.querySelector<HTMLElement>('[role="radiogroup"]')!;
+    await act(async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    // The root has no width yet, though its labels do: nothing spills from a control that has not been laid out.
+    expect(r.root.clientWidth).toBe(0);
+    expect(group.offsetWidth).toBeGreaterThan(0);
+    expect(warn).not.toHaveBeenCalled();
+    await r.rerender(ui(width));
+    await act(async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (spills) {
+      await expect.poll(() => warn.mock.calls.length).toBe(1);
+      expect(warn.mock.calls[0]![0]).toBe(
+        `[ouro-ui] SegmentedControl: its labels need ${group.offsetWidth}px and it has ${r.root.clientWidth}px, so they spill out of it. Fix: { value: "system", label: "Match" }.`,
+      );
+    } else expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -793,5 +948,47 @@ describe("SegmentedControl revealOnHover", () => {
       </>,
     );
     for (const root of screen.host.querySelectorAll('[data-ouro="segmented-control"]')) expect(getComputedStyle(root).opacity).toBe("1");
+  });
+
+  it("reports a right-click, the context-menu key and ⇧F10 on a segment, and a double-click", async () => {
+    const menu = vi.fn();
+    const twice = vi.fn();
+    const icon = <svg width="16" height="16" />;
+    const screen = await render(
+      <SegmentedControl
+        label="Places"
+        hideLabel
+        glass
+        defaultValue="a"
+        items={[
+          { value: "a", label: "A", icon },
+          { value: "b", label: "B", icon, onContextMenu: menu, onDoubleClick: twice },
+          { value: "c", label: "C", icon },
+        ]}
+      />,
+    );
+    const [a, b] = screen.segments;
+    const right = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 11, clientY: 12 });
+    await act(async () => void b!.dispatchEvent(right));
+    expect(right.defaultPrevented).toBe(true);
+    expect(menu).toHaveBeenLastCalledWith({ x: 11, y: 12 });
+    await act(async () => void b!.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })));
+    expect(menu).toHaveBeenLastCalledWith(b);
+    const key = new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true });
+    await act(async () => void b!.dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(true);
+    expect(menu).toHaveBeenCalledTimes(3);
+    // Neither F10 alone, nor Shift with another key, nor any other key opens the menu or keeps its default.
+    for (const init of [{ key: "F10" }, { key: "x", shiftKey: true }, { key: "x" }]) {
+      const other = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      await act(async () => void b!.dispatchEvent(other));
+      expect(other.defaultPrevented, init.key).toBe(false);
+    }
+    expect(menu).toHaveBeenCalledTimes(3);
+    await act(async () => void b!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(twice).toHaveBeenCalledTimes(1);
+    const plain = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    await act(async () => void a!.dispatchEvent(plain));
+    expect(plain.defaultPrevented).toBe(false);
   });
 });

@@ -92,7 +92,7 @@ const tones = {
  *   <Separator orientation="vertical" />
  *   <Button variant="plain">Share</Button>
  * </div>
- * <Separator label="or" className="my-6" />
+ * <Separator label="or" className="my-4" />
  * <Separator tone="primary" label="New since you left · 2 messages" />
  * @claim "With `label` it is a horizontal" registry/ouro/components/ouro/separator/separator.test.tsx verify:testExists(registry/ouro/components/ouro/separator/separator.test.tsx::Separator > puts a label in the middle of a horizontal line, read as text while the lines are hidden)
  */

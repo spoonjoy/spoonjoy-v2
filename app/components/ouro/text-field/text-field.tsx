@@ -88,13 +88,14 @@ export interface TextFieldOwnProps {
   variant?: "outline" | "plain" | (string & { 'default is "outline"; ghost, unstyled and borderless are "plain"': never }) | undefined;
   /**
    * Control size. `sm` matches Button's `sm`: 36px tall (32px from the `sm` breakpoint) with
-   * 14px text and 12px side padding (10px), and a coarse pointer keeps a 44px box; adornment
+   * 14px text for fine pointers and 16px text for coarse pointers, with 12px side padding (10px) and a 44px coarse-pointer box. Adornment
    * icons size to the field (1.25em at `sm`, 16px at `md`, 20px at `lg`). `md` is 44px tall with 16px text on phones and steps down to desktop
    * density from the `sm` breakpoint (640px). `lg` is 56px tall (48px on desktop) with 20px
    * text at every width, for a page's main search. The font family is inherited, so set a
    * display font on a parent. It replaces the input's own `size` attribute (a width in
    * characters); set the width with `className`. @default "md"
    * @claim "`sm` matches Button's `sm`: 36px tall (32px" registry/ouro/components/ouro/text-field/text-field.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField variant and size > sizes sm like Button sm and keeps md, icons following each size)
+   * @claim "Adornment icons size to the field" registry/ouro/components/ouro/text-field/text-field.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField variant and size > sizes sm like Button sm and keeps md, icons following each size) verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField variant and size > sets 20px text in a taller box with size lg, at phone and desktop widths)
    * @claim "`md` is 44px tall with 16px" registry/ouro/components/ouro/text-field/text-field.touch.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.touch.test.tsx::keeps 16px text and a 44px box on a landscape phone, past the sm breakpoint)
    * @claim "`lg` is 56px tall (48px on" registry/ouro/components/ouro/text-field/text-area.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-area.test.tsx::TextArea variant and size > sets 20px text on 28px lines with size lg, at phone and desktop widths)
    * @claim "`md` is 44px tall with 16px" registry/ouro/components/ouro/text-field/text-field.test.tsx verify:testExists(registry/ouro/components/ouro/text-field/text-field.test.tsx::TextField looks > uses a 16px font on phones, so iOS does not zoom on focus, and a 44px box)
@@ -179,7 +180,7 @@ const preventFocusMove = (event: MouseEvent) => event.preventDefault();
 const isText = (node: ReactNode): node is string | number => typeof node === "string" || typeof node === "number";
 
 /** The value prop as text, to know whether there is something to clear. */
-const textOf = (value: unknown): string => (value === undefined || value === null ? "" : String(value));
+const textOf = (value: unknown): string => String(value ?? "");
 
 /**
  * Icons drawn in the text color at 16px, like the other Ouro icons.
@@ -230,6 +231,8 @@ function Icon({ children }: { children: ReactNode }): JSX.Element {
  * `variant="plain"` draws no frame, and `size="lg"` sets 20px text: together they put the
  * field inside a row your app frames, such as a page's main search between two rules.
  *
+ * For native-host quiet reading, see the [Resting caret guide](https://ui.ouroboros.bot/docs/resting-caret/).
+ *
  * @group Forms
  * @see https://ui.ouroboros.bot/docs/text-field
  *
@@ -241,7 +244,7 @@ function Icon({ children }: { children: ReactNode }): JSX.Element {
  *
  * @example
  * // A hero search: the row draws the rules, the field has no frame and large text.
- * <form action="/recipes" className="flex items-center gap-3 border-y border-border font-serif">
+ * <form action="/recipes" className="flex items-center gap-3 border-y border-border font-mono">
  *   <SearchIcon aria-hidden="true" className="size-5 shrink-0" />
  *   <TextField label="Search recipes" hideLabel type="search" name="q" placeholder="tomato, beans, lemon" variant="plain" size="lg" className="flex-1" />
  *   <Button type="submit">Search</Button>
@@ -275,7 +278,6 @@ export function TextField(props: TextFieldProps): JSX.Element {
     onChange,
     readOnly,
     inputMode,
-    autoComplete,
     "aria-describedby": describedByProp,
     // Guard props (hint types), dropped here so they never reach the DOM.
     errorMessage,
@@ -299,8 +301,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
   const type: TextFieldType = textFieldTypes.includes(typeProp as TextFieldType) ? (typeProp as TextFieldType) : "text";
   const variant = Object.hasOwn(groupVariants, variantProp) ? (variantProp as keyof typeof groupVariants) : "outline";
   const size = Object.hasOwn(groupSizes, sizeProp) ? (sizeProp as keyof typeof groupSizes) : "md";
-  // A number that fell back to text still gets a number keyboard.
-  const defaults = typeProp === "number" ? { ...typeDefaults.text, inputMode: "decimal" as const } : typeDefaults[type];
+  const defaults = typeDefaults[type];
   const id = useId();
   const startId = `${id}-start`;
   const endId = `${id}-end`;
@@ -397,18 +398,16 @@ export function TextField(props: TextFieldProps): JSX.Element {
   // Pressing the box outside the input (its padding, a text adornment) focuses the input, as
   // pressing a plain input's padding does. Buttons and links inside keep their own focus.
   const focusInput = (event: MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
     // Only controls inside the box count: a dialog around the field has a tabindex too.
-    const control = target.closest("button, a, input, select, textarea, [tabindex]");
-    if (target === inputRef.current || (control && event.currentTarget.contains(control))) return;
+    if (event.currentTarget.contains((event.target as HTMLElement).closest("button, a, input, select, textarea, [tabindex]"))) return;
     event.preventDefault();
     inputRef.current!.focus();
   };
 
   const setRef = useMergedRef(ref, inputRef);
 
-  const hasStart = startAdornment !== undefined && startAdornment !== null && startAdornment !== false;
-  const hasEnd = endAdornment !== undefined && endAdornment !== null && endAdornment !== false;
+  const hasStart = (startAdornment ?? false) !== false;
+  const hasEnd = (endAdornment ?? false) !== false;
   const describedBy =
     [isText(startAdornment) && startId, isText(endAdornment) && endId, describedByProp].filter(Boolean).join(" ") || undefined;
   const showClear = clearable && filled && !disabled && !readOnly;
@@ -440,6 +439,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
           )}
           <FieldControl
             data-slot="input"
+            {...defaults}
             {...rest}
             ref={setRef}
             value={value}
@@ -448,11 +448,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
             onKeyDown={handleKeyDown}
             readOnly={readOnly}
             type={password && revealed ? "text" : type}
-            inputMode={inputMode ?? defaults.inputMode}
-            autoComplete={autoComplete ?? defaults.autoComplete}
-            autoCapitalize={rest.autoCapitalize ?? defaults.autoCapitalize}
-            spellCheck={rest.spellCheck ?? defaults.spellCheck}
-            enterKeyHint={rest.enterKeyHint ?? defaults.enterKeyHint}
+            inputMode={inputMode ?? (typeProp === "number" ? "decimal" : defaults.inputMode)}
             aria-describedby={describedBy}
             render={(controlProps) => (
               <input data-slot="input" {...controlProps} data-ouro-control="text-field" data-ouro-part="input" className={cn(inputClass, clearable && type === "search" && nativeClearClass)} />
@@ -462,7 +458,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
               label text, so a label lookup for the field ("Password") would also find a button
               whose label contains it ("Show password"). */}
           {(showClear || password) && (
-            <span data-slot="text-field-actions" className={cn(endSlotClass, variant === "plain" && "me-0")}>
+            <span data-slot="text-field-actions" className={cn(endSlotClass, variant === "plain" && "last:me-0")}>
               {showClear && (
                 <Button
                   variant="plain"

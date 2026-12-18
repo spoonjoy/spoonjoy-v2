@@ -633,3 +633,31 @@ describe("TextArea highlights server rendering", () => {
     expect(getComputedStyle(host.querySelector("[data-ouro-highlights-layer]")!).visibility).toBe("visible");
   });
 });
+
+describe("TextArea highlightStyle", () => {
+  it.each(["primary", "secondary", "success"] as const)("draws a %s mark as a soft tint with no line, and keeps the label", async (tone) => {
+    const { host } = await render(<TextArea label="Reply" defaultValue="A word" highlightStyle="calm" highlights={[{ start: 2, end: 6, label: "Marked", tone }]} />);
+    const mark = host.querySelector<HTMLElement>("[data-ouro-highlight]")!;
+    const look = getComputedStyle(mark);
+    expect(look.textDecorationLine).toBe("none");
+    expect(look.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(parseFloat(look.borderTopLeftRadius)).toBeGreaterThan(0);
+    expect(host.querySelector("[hidden]")!.textContent).toContain("Marked");
+  });
+
+  it("keeps a wavy line on destructive marks in the calm style", async () => {
+    const { host } = await render(<TextArea label="Reply" defaultValue="A word" highlightStyle="calm" highlights={[{ start: 2, end: 6, label: "Marked", tone: "destructive" }]} />);
+    const look = getComputedStyle(host.querySelector<HTMLElement>("[data-ouro-highlight]")!);
+    expect(look.textDecorationLine).toBe("underline");
+    expect(look.textDecorationStyle).toBe("wavy");
+  });
+
+  it("keeps the dotted line by default and for an unknown style, which warns in development", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host } = await render(<TextArea label="Reply" defaultValue="A word" highlightStyle={"soft" as never} highlights={[{ start: 2, end: 6, label: "Marked" }]} />);
+    expect(getComputedStyle(host.querySelector<HTMLElement>("[data-ouro-highlight]")!).textDecorationStyle).toBe("dotted");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('highlightStyle="soft"'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('<TextArea highlightStyle="calm" highlights={[...]}>'));
+    warn.mockRestore();
+  });
+});
