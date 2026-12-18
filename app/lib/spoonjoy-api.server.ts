@@ -3963,6 +3963,7 @@ const TOOL_ANNOTATIONS = {
   get_meal_plan: declaredAnnotations("get_meal_plan"),
   plan_meal: declaredAnnotations("plan_meal"),
   remove_meal_plan_entry: declaredAnnotations("remove_meal_plan_entry"),
+  get_cooking_now: declaredAnnotations("get_cooking_now"),
 } satisfies Record<string, McpToolAnnotations>;
 
 /**
