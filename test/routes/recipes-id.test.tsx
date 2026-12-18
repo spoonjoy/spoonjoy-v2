@@ -3610,10 +3610,10 @@ describe("Recipes $id Route", () => {
       await user.click(screen.getByTestId("recipe-header-cook-action"));
 
       const cookMode = await screen.findByTestId("cook-mode-panel");
-      expect(within(cookMode).getByText(/· 5 min$/)).toBeInTheDocument();
       expect(within(cookMode).getByText("5:00")).toBeInTheDocument();
       await user.click(within(cookMode).getByRole("button", { name: "Start" }));
       expect(within(cookMode).getByRole("button", { name: "Pause timer" })).toBeInTheDocument();
+      expect(within(cookMode).getByText(/· 5 min$/)).toBeInTheDocument();
       await user.click(within(cookMode).getByRole("button", { name: "Pause timer" }));
       expect(within(cookMode).getByRole("button", { name: "Resume timer" })).toBeInTheDocument();
       await user.click(within(cookMode).getByRole("button", { name: "Resume timer" }));
