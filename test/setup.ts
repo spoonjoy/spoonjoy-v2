@@ -52,6 +52,20 @@ beforeAll(() => {
   if (typeof document !== "undefined") document.documentElement.style.setProperty("--ouro-layer", "50");
 });
 
+// Ouro's Tooltip loads its popup the first time a trigger is hovered. Left to a test, that load can
+// finish after the test's act() scopes (React's "A suspended resource finished loading" warning,
+// which fails the warning gate), so each file loads it here, inside act().
+beforeAll(async () => {
+  if (typeof document === 'undefined') return;
+  const [{ act, fireEvent, render }, { Tooltip }] = await Promise.all([import('@testing-library/react'), import('~/components/ouro/tooltip/tooltip')]);
+  const { getByRole, unmount } = render(React.createElement(Tooltip, { content: 'Load' }, React.createElement('button', null, 'Load')));
+  await act(async () => {
+    fireEvent.pointerEnter(getByRole('button'));
+    await import('~/components/ouro/tooltip/tooltip-lazy');
+  });
+  unmount();
+});
+
 // Mock Motion's Reorder components to render children directly in tests
 // This is needed because Reorder.Group and Reorder.Item have complex animation
 // logic that doesn't work well with happy-dom
