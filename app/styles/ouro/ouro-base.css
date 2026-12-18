@@ -532,6 +532,15 @@
   corner-shape: var(--ouro-check-corner-shape, var(--ouro-corner-shape));
 }
 
+@utility ouro-option-highlighted {
+  background-color: var(--ouro-option-highlighted-bg, var(--accent));
+  outline: var(--ouro-option-highlighted-outline, none);
+}
+@utility ouro-option-ring {
+  background-color: var(--ouro-option-highlighted-bg, var(--accent));
+  outline: var(--ouro-option-highlighted-outline, 2px solid var(--ring));
+}
+
 @utility press {
   transition:
     scale var(--ouro-duration-press) var(--ouro-ease-out),
@@ -913,7 +922,7 @@
  * box. System fonts carry asymmetric ascent and descent, and the browser rounds them to whole pixels, so 14px
  * text in a 20px line sat 0.57px low in a button or field. An app puts "Ouro Text" first in its --font-sans
  * to use it. WebKit and WebView2 adjust a system font this way; Chromium cannot, so the face falls through
- * to the next font there; field text is centred by the trim below instead.
+ * to the next font there, and single-line inputs shift their block padding from their computed font metrics.
  */
 @font-face {
   font-family: "Ouro Text";
@@ -922,9 +931,12 @@
   descent-override: 14.75%;
 }
 
-/* A button's label is trimmed to its cap height, so the text sits at the middle of the button in every engine, whether or not the face took effect. A field's text is not: trimming an input's editor clips the descenders of g, j, p, q and y at the baseline. */
+/* Trimming an input's editor clips descenders. Centre its text with the block padding measured by centerInput instead. */
 @layer base {
   [data-slot="button-label"] {
     text-box: trim-both cap alphabetic;
+  }
+  input.ouro-input {
+    padding-block: var(--ouro-input-py, 0);
   }
 }

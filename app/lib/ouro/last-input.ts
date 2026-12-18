@@ -1,4 +1,4 @@
-export { lastInput };
+export { lastInput, lastPress };
 
 // The keys that move focus, as in Fluent's keyborg. Shift+Tab is Tab with a modifier.
 const focusKeys = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
@@ -48,6 +48,8 @@ function modality(next: "keyboard" | "pointer"): void {
 
 // The pointer type of the last `pointerdown` (or mouse or pen `pointermove`) on the document, or "keyboard" after a later key press.
 let input = "";
+// The same, for presses and keys only: a moving pointer leaves it as it was.
+let pressed = "";
 
 /**
  * How the user last interacted with the page: "mouse", "touch" or "pen" (the last
@@ -77,6 +79,22 @@ function lastInput(): string {
   return input;
 }
 
+/**
+ * What the user last pressed on the page's document: "mouse", "touch" or "pen" after a
+ * `pointerdown`, "keyboard" after a later key, or "" before either. Unlike `lastInput()`,
+ * a moving mouse or pen leaves it as it was, so a change a key asked for is still the
+ * key's when the mouse moves before it lands: a `Switch` turned by a key lands its thumb at once.
+ *
+ * Internal: Ouro UI components use it; apps don't need to.
+ *
+ * @example
+ * const keyed = lastPress() === "keyboard";
+ * @claim "a moving mouse or pen leaves it as it was" registry/ouro/lib/ouro/last-input.test.ts verify:testExists(registry/ouro/lib/ouro/last-input.test.ts::records the last press or key, which a moving mouse or pen leaves as it was)
+ */
+function lastPress(): string {
+  return pressed;
+}
+
 // From module load, not from the first overlay's mount: an app that mounts its Dialog on
 // the tap that opens it (`{editing && <Dialog open … />}`) must still see that tap. The
 // capture phase means nothing can stop it.
@@ -85,7 +103,7 @@ if (typeof document !== "undefined") {
   document.addEventListener(
     "pointerdown",
     (event) => {
-      input = event.pointerType;
+      input = pressed = event.pointerType;
       modality("pointer");
     },
     true,
@@ -93,7 +111,7 @@ if (typeof document !== "undefined") {
   document.addEventListener(
     "keydown",
     (event) => {
-      input = "keyboard";
+      input = pressed = "keyboard";
       // Only a key that moves focus shows the keyboard is steering: Escape, Enter, a shortcut such as ⌘K or a typed character is not.
       if (focusKeys.has(event.key)) modality("keyboard");
     },

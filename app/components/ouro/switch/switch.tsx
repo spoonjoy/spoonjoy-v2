@@ -8,6 +8,7 @@ import { contractWarnings } from "~/components/ouro/field/field-styles";
 import { devThrow } from "~/lib/ouro/dev";
 import { controlRef } from "~/lib/ouro/control-ref";
 import { useDisabledReason } from "~/lib/ouro/disabled-reason";
+import { lastPress } from "~/lib/ouro/last-input";
 import { TouchTarget } from "~/lib/ouro/touch-target";
 import { FieldOwnerContext, useField, type ReadonlyErrorMessages } from "~/lib/ouro/use-field";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
@@ -138,7 +139,13 @@ function SwitchTrack(props: {
       className={trackClass}
     >
       <TouchTarget />
-      <BaseSwitch.Thumb data-slot="switch-thumb" data-ouro-switch-thumb="" className={thumbClass} />
+      <BaseSwitch.Thumb
+        data-slot="switch-thumb"
+        data-ouro-switch-thumb=""
+        className={thumbClass}
+        // Read as the thumb draws each change: one made while a key was the last press on the page's document lands at once.
+        style={() => (lastPress() === "keyboard" ? { transition: "none" } : undefined)}
+      />
       {reason.note}
     </BaseSwitch.Root>
   );
@@ -148,7 +155,7 @@ function SwitchTrack(props: {
 /**
  * A labeled on/off switch on the Field contract, with the label to its right: pass `label`,
  * and `checked` with `onCheckedChange` (or `defaultChecked`). Clicking the label or pressing
- * Space flips it; the thumb slides and stretches while pressed. With
+ * Space or Enter flips it; a pointer's thumb slides and stretches while pressed, and a key's lands at once. With
  * `name`, a switch that is on submits `name=value` with its form.
  *
  * Use it for a setting that takes effect at once. Use `Checkbox` instead for a choice that

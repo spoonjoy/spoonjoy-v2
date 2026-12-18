@@ -46,7 +46,7 @@ const chipsGroupClass =
  * @internal
  */
 const chipsInputClass =
-  "m-0 box-border h-8 min-w-0 flex-1 border-0 bg-transparent ps-1.5 py-0 sm:pointer-fine:h-6 " +
+  "ouro-input m-0 box-border h-8 min-w-0 flex-1 border-0 bg-transparent px-0 ps-1.5 sm:pointer-fine:h-6 " +
   "text-[length:inherit] text-inherit font-[inherit] outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed";
 
 /**
@@ -107,7 +107,7 @@ const listClass = "box-border min-h-0 flex-1 overflow-y-auto overscroll-contain 
 const itemClass =
   "relative box-border grid min-h-ouro-11 cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-ouro-sm px-2 py-1.5 " +
   "text-base leading-5 outline-ring -outline-offset-2 select-none sm:pointer-fine:min-h-8 sm:pointer-fine:text-sm " +
-  "data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:outline-2 data-highlighted:outline-solid " +
+  "data-highlighted:ouro-option-ring data-highlighted:text-accent-foreground " +
   "not-data-disabled:active:bg-accent not-data-disabled:active:text-accent-foreground " +
   // Forced colours drop the fill, so the highlight takes the system's pair; its own outline still shows the option apart.
   "forced-colors:data-highlighted:bg-[Highlight] forced-colors:data-highlighted:text-[HighlightText] " +
@@ -139,8 +139,7 @@ const triggerClass =
   "text-start text-base text-foreground font-[inherit] cursor-pointer [-webkit-tap-highlight-color:transparent] " +
   "outline-ring outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid " +
   "not-disabled:active:bg-accent/60 aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 " +
-  "data-placeholder:text-muted-foreground [&>span]:truncate [&_svg]:shrink-0 [&_svg]:text-muted-foreground " +
-  "has-[+button]:[&>span]:me-10";
+  "data-placeholder:text-muted-foreground [&>span]:truncate [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
 
 /**
  * The field on a phone: the button, with the clear button over its end, before the chevron.

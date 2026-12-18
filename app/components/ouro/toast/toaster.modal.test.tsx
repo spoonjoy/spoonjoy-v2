@@ -18,6 +18,35 @@ afterEach(async () => {
 });
 
 describe("Toaster beside a modal", () => {
+  it("hands off the first Tab in the same turn as focus and stops listening on unmount", async () => {
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("data-open", "");
+    dialog.setAttribute("data-ouro-modal", "");
+    const last = dialog.appendChild(document.createElement("button"));
+    const tab = () => {
+      last.focus();
+      // Do not yield between focus and the key: a cold module has no time to load.
+      last.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    };
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => root!.render(<Toaster />));
+    await act(async () => void toast("Event deleted", { duration: 0, action: { label: "Undo", onClick: () => {} } }));
+    await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
+    tab();
+    expect(document.activeElement?.textContent).toBe("Undo");
+
+    await act(async () => root!.unmount());
+    root = undefined;
+    const scan = vi.spyOn(document, "querySelector");
+    try {
+      tab();
+      expect(scan).not.toHaveBeenCalledWith('[data-ouro="toaster"]');
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
   it("stays in the accessibility tree while a modal popover is open, so its Undo button can be reached", async () => {
     function Example({ open }: { open: boolean }) {
       const anchor = useRef<HTMLButtonElement>(null);

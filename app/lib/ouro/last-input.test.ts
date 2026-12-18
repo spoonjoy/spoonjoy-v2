@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { lastInput } from "~/lib/ouro/last-input";
+import { lastInput, lastPress } from "~/lib/ouro/last-input";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 const move = (pointerType: string) => document.dispatchEvent(new PointerEvent("pointermove", { pointerType }));
@@ -23,6 +23,7 @@ it("hides the ring on script focus before any input, shows it on the first Tab, 
   try {
     expect(modality()).toBeNull();
     expect(lastInput()).toBe("");
+    expect(lastPress()).toBe("");
     first!.focus();
     expect(document.activeElement).toBe(first);
     expect(first!.matches(":focus-visible")).toBe(true);
@@ -312,4 +313,17 @@ it("leaves an element's wrappers alone when a focus event finds it already marke
   } finally {
     shell.remove();
   }
+});
+
+it("records the last press or key, which a moving mouse or pen leaves as it was", () => {
+  press("touch");
+  expect(lastPress()).toBe("touch");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+  expect(lastPress()).toBe("keyboard");
+  move("mouse");
+  move("pen");
+  expect(lastInput()).toBe("pen");
+  expect(lastPress()).toBe("keyboard");
+  press("mouse");
+  expect(lastPress()).toBe("mouse");
 });

@@ -259,3 +259,25 @@ export const Highlighted: Story = {
     await frameUntil(() => canvasElement.ownerDocument.querySelector('[role="option"][data-highlighted]'));
   },
 };
+
+/**
+ * The highlighted option restyled with `--ouro-option-highlighted-bg` and `--ouro-option-highlighted-outline`,
+ * which Command's options read too. The list opens in a portal, so the tokens sit on the page's root, not on the field.
+ */
+export const HighlightedTokens: Story = {
+  render: () => {
+    function Scoped() {
+      useEffect(() => {
+        const root = document.documentElement.style;
+        root.setProperty("--ouro-option-highlighted-bg", "var(--ouro-row-selected)");
+        root.setProperty("--ouro-option-highlighted-outline", "1px solid var(--ring)");
+        return () => {
+          root.removeProperty("--ouro-option-highlighted-bg");
+          root.removeProperty("--ouro-option-highlighted-outline");
+        };
+      }, []);
+      return <Combobox label="Herb" name="herb" items={herbs} />;
+    }
+    return <Scoped />;
+  },
+};

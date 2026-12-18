@@ -1,7 +1,4 @@
-export { loadFonts };
-
-// The export list comes first because the shadcn CLI drops comments before a file's
-// first statement, which would take the JSDoc below with it.
+import { onTestFinished, vi } from "vitest";
 
 /**
  * Loads every font face the page's stylesheets declare and waits for each to settle. A face that
@@ -10,7 +7,7 @@ export { loadFonts };
  *
  * @claim "Loads every font face the page's stylesheets declare" registry/ouro/lib/ouro/testing/fonts.test.ts verify:testExists(registry/ouro/lib/ouro/testing/fonts.test.ts::loadFonts > loads a declared font face, which the browser otherwise loads only once text uses it)
  */
-async function loadFonts(): Promise<void> {
+export async function loadFonts(): Promise<void> {
   // WebKit can rebuild the face set after a stylesheet changes, so a face listed before the
   // rebuild is replaced by an unloaded one; load again until every listed face has settled.
   for (let pass = 0; pass < 5; pass += 1) {
@@ -18,4 +15,19 @@ async function loadFonts(): Promise<void> {
     await document.fonts.ready;
     if ([...document.fonts].every((face) => face.status === "loaded" || face.status === "error")) return;
   }
+}
+
+let inputFont = 0;
+
+/** Give the centering mock a fresh font key even when the app sets a font directly on inputs. */
+export function mockInputMetrics() {
+  const style = document.createElement("style");
+  style.textContent = `input.ouro-input { font-family: "OuroInputCenterTest${++inputFont}" !important; }`;
+  document.head.append(style);
+  onTestFinished(() => style.remove());
+  return vi.spyOn(CanvasRenderingContext2D.prototype, "measureText").mockReturnValue({
+    fontBoundingBoxAscent: 15,
+    fontBoundingBoxDescent: 3,
+    actualBoundingBoxAscent: 10,
+  } as TextMetrics);
 }

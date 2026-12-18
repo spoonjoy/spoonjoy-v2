@@ -30,7 +30,7 @@ const groupClass =
  * @internal
  */
 const inputClass =
-  "m-0 box-border block h-full min-w-0 flex-1 border-0 bg-transparent px-2 py-0 text-center tabular-nums " +
+  "ouro-input m-0 box-border block h-full min-w-0 flex-1 border-0 bg-transparent px-2 text-center tabular-nums " +
   "text-[length:inherit] text-inherit font-[inherit] outline-none placeholder:text-muted-foreground " +
   "disabled:cursor-not-allowed";
 
