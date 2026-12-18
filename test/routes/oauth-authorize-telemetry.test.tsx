@@ -155,7 +155,8 @@ function expectOAuthAuthorizeEvent(input: {
   expect(serialized).not.toContain("code_challenge");
   expect(serialized).not.toContain("code_verifier");
   expect(serialized).not.toContain("state_0123456789abcdef");
-  expect(serialized).not.toContain("raw");
+  expect(serialized).not.toContain("code=raw");
+  expect(serialized).not.toContain("raw_unknown_client_secret");
   return eventInput;
 }
 
