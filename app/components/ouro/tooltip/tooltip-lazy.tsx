@@ -38,7 +38,12 @@ export default function TooltipPopup({ open, onClose, anchor, portal, side, alig
     <BaseTooltip.Root
       open={open}
       // Base UI asks only to close a tooltip it holds no trigger for: on Escape or a press outside it.
-      onOpenChange={onClose}
+      // Escape closes it and goes on to the focused control or pane, as when it is hovered while focus is in an input: the
+      // trigger's own Escape is taken by the trigger, so only an Escape from elsewhere reaches this.
+      onOpenChange={(_open, details) => {
+        details.allowPropagation();
+        onClose();
+      }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) onClosed();
       }}

@@ -546,6 +546,20 @@
       --ouro-state-duration: 0s;
     }
   }
+  /* Round the stroke's far edge to a device pixel at 1x, 2x and 3x. */
+  :root {
+    --ouro-sf: round(100%, 1px);
+  }
+  @media (min-resolution: 2dppx) {
+    :root {
+      --ouro-sf: round(100%, 0.5px);
+    }
+  }
+  @media (min-resolution: 3dppx) {
+    :root {
+      --ouro-sf: round(100%, calc(1px / 3));
+    }
+  }
 }
 
 /* The fade a row that scrolls sideways draws over its cut-off end, in a left-to-right page (FamilyBar's row). An
@@ -560,6 +574,46 @@
 @utility ouro-fade-start {
   /* fade-ok: fades a scrolling row of links, not a picture; gradient-ok: a hard mask, not a drawn gradient: it says more of the row is cut off past this edge. */
   mask-image: linear-gradient(to left, #000 calc(100% - 3rem), transparent);
+}
+
+/* The scroll-driven fade of a row that no script has measured, as when it renders without script: the browser
+   sizes each end's fade from the row's own scroll position. */
+@property --ouro-fade-s {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --ouro-fade-e {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes ouro-fade-s {
+  to {
+    --ouro-fade-s: 3rem;
+  }
+}
+@keyframes ouro-fade-e {
+  from {
+    --ouro-fade-e: 3rem;
+  }
+  to {
+    --ouro-fade-e: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .ouro-fade-scroll:not([data-before], [data-more], [data-ouro-measured]) {
+    animation: ouro-fade-s linear both, ouro-fade-e linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 3rem, calc(100% - 3rem) 100%;
+    /* fade-ok: fades scrolling links, not a picture; gradient-ok: shows which edges are cut off. */
+    mask-image: linear-gradient(to right, transparent, #000 var(--ouro-fade-s), #000 calc(100% - var(--ouro-fade-e)), transparent);
+  }
+  .ouro-fade-scroll:not([data-before], [data-more], [data-ouro-measured]):dir(rtl) {
+    /* fade-ok: fades scrolling links, not a picture; gradient-ok: shows which edges are cut off. */
+    mask-image: linear-gradient(to left, transparent, #000 var(--ouro-fade-s), #000 calc(100% - var(--ouro-fade-e)), transparent);
+  }
 }
 
 @utility ouro-fade-scroll {
