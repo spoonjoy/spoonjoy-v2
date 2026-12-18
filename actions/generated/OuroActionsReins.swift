@@ -184,6 +184,10 @@ extension RemoveMealPlanEntryInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["entryId": .string], required: ["entryId"]) }
 }
 
+extension GetCookingNowInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
 extension ApproveAgentConnectionInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["requestId": .string], required: ["requestId"]) }
 }
@@ -412,6 +416,11 @@ extension ReinsAction {
     /// Remove planned meal: Take a meal off your meal plan.
     public static func removeMealPlanEntry() -> ReinsAction {
         ReinsAction("removeMealPlanEntry", "Remove planned meal", input: RemoveMealPlanEntryInput.self) { input in _ = try await RemoveMealPlanEntryAction.run(input) }
+    }
+
+    /// Cooking now: See the recipes you're in the middle of cooking.
+    public static func getCookingNow() -> ReinsAction {
+        ReinsAction("getCookingNow", "Cooking now", input: GetCookingNowInput.self) { input in _ = try await GetCookingNowAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.

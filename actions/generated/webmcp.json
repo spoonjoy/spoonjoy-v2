@@ -1668,6 +1668,25 @@
         "readOnlyHint": false,
         "consequentialHint": false
       }
+    },
+    {
+      "name": "get_cooking_now",
+      "description": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "consequentialHint": false
+      }
     }
   ],
   "refusals": {

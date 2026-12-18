@@ -10,6 +10,7 @@
 import { defineAction, defineActions, field } from "../tools/ouro-actions/ouro-actions.mts";
 import { access } from "./access.mts";
 import { cookbooks } from "./cookbooks.mts";
+import { cooking } from "./cooking.mts";
 import { covers } from "./covers.mts";
 import { planning } from "./planning.mts";
 import { recipes } from "./recipes.mts";
@@ -38,4 +39,4 @@ export const approveAgentConnection = defineAction({
   cli: "connection approve",
 });
 
-export default defineActions("spoonjoy", [...access, ...recipes, ...shopping, ...cookbooks, ...spoons, ...covers, ...planning, approveAgentConnection], { tool: "spoonjoy" });
+export default defineActions("spoonjoy", [...access, ...recipes, ...shopping, ...cookbooks, ...spoons, ...covers, ...planning, ...cooking, approveAgentConnection], { tool: "spoonjoy" });

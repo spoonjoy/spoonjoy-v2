@@ -178,6 +178,7 @@ describe("spoonjoy MCP tools", () => {
       "get_meal_plan",
       "plan_meal",
       "remove_meal_plan_entry",
+      "get_cooking_now",
     ]);
   });
 

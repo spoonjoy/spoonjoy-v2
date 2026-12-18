@@ -32,6 +32,7 @@ import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.s
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
+import { listCookingNow } from "~/lib/cooking-now.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
@@ -3280,6 +3281,35 @@ const getMealPlanTool: SpoonjoyApiOperation = {
   },
 };
 
+// The person's Cooking now list, the same rows as GET /api/v1/cooking-now and the app's Cooking now card. A read never
+// creates an account: a local owner email with none answers an empty list.
+const getCookingNowTool: SpoonjoyApiOperation = {
+  ...declaredOperation("get_cooking_now"),
+  requiredScopes: ["kitchen:read"],
+  async handle(args, context) {
+    const email = requireOwnerEmail(args, context);
+    const ownerId = context.principal?.id ?? (await findOwnerByEmail(context.db, email))?.id;
+    const rows = ownerId ? await listCookingNow(context.db, ownerId) : [];
+    const origin = context.env?.SPOONJOY_BASE_URL ?? "https://spoonjoy.app";
+    return json({
+      recipes: rows.map((row) => {
+        const href = `/recipes/${row.recipe.id}`;
+        return {
+          recipe: { id: row.recipe.id, title: row.recipe.title, href, canonicalUrl: new URL(href, origin).toString() },
+          activeStepId: row.activeStepId,
+          activeStepIndex: row.activeStepIndex,
+          stepCount: row.stepCount,
+          checkedCount: row.checkedCount,
+          totalCount: row.totalCount,
+          allCheckedAt: row.allCheckedAt?.toISOString() ?? null,
+          touchedAt: row.touchedAt.toISOString(),
+          expiresAt: row.expiresAt.toISOString(),
+        };
+      }),
+    });
+  },
+};
+
 const planMealTool: SpoonjoyApiOperation = {
   ...declaredOperation("plan_meal"),
   requiredScopes: ["kitchen:write"],
@@ -3876,6 +3906,7 @@ const tools: SpoonjoyApiOperation[] = [
   getMealPlanTool,
   planMealTool,
   removeMealPlanEntryTool,
+  getCookingNowTool,
 ];
 
 /**
