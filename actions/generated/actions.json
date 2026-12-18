@@ -1771,6 +1771,23 @@
       "idempotent": true
     },
     {
+      "id": "get_cooking_now",
+      "consent": "read",
+      "label": "Cooking now",
+      "description": "See the recipes you're in the middle of cooking.",
+      "agent": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
       "id": "approve_agent_connection",
       "consent": "person-only",
       "label": "Approve access",

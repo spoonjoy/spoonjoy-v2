@@ -76,6 +76,7 @@ public enum OuroActions {
         "get_meal_plan": .read,
         "plan_meal": .write,
         "remove_meal_plan_entry": .write,
+        "get_cooking_now": .read,
         "approve_agent_connection": .personOnly,
     ]
 
@@ -4338,6 +4339,85 @@ public struct RemoveMealPlanEntryButton<Label: View>: View {
 extension RemoveMealPlanEntryButton where Label == Text {
     public init(_ input: RemoveMealPlanEntryInput) {
         self.init(input) { Text(verbatim: "Remove planned meal") }
+    }
+}
+
+// MARK: get_cooking_now (read)
+
+public struct GetCookingNowInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct GetCookingNowOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Cooking now: See the recipes you're in the middle of cooking.
+@MainActor
+public enum GetCookingNowAction {
+    public static let id = "get_cooking_now"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (GetCookingNowInput) async throws -> GetCookingNowOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (GetCookingNowInput, Result<GetCookingNowOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: GetCookingNowInput) async throws -> GetCookingNowOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct GetCookingNowIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Cooking now"
+    public static let description = IntentDescription("List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.")
+
+    public init() {}
+
+    public init(_ input: GetCookingNowInput) {
+        self.init()
+    }
+
+    public var input: GetCookingNowInput {
+        GetCookingNowInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<GetCookingNowOutput, any Error>
+        do { result = .success(try await GetCookingNowAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = GetCookingNowAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for get_cooking_now: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct GetCookingNowButton<Label: View>: View {
+    public let input: GetCookingNowInput
+    let label: Label
+
+    public init(_ input: GetCookingNowInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: GetCookingNowIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See the recipes you're in the middle of cooking."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension GetCookingNowButton where Label == Text {
+    public init(_ input: GetCookingNowInput) {
+        self.init(input) { Text(verbatim: "Cooking now") }
     }
 }
 
