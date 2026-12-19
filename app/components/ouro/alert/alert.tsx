@@ -7,6 +7,7 @@ import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
 import { useFocusHandoff } from "~/lib/ouro/focus-handoff";
 import { useMergedRef } from "~/lib/ouro/refs";
+import { StatusRow } from "~/lib/ouro/status-row";
 import { toneWarning, type ToneName } from "~/lib/ouro/tones";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 
@@ -53,10 +54,11 @@ export interface AlertOwnProps {
   /** The close button's accessible name, for other languages. @default "Dismiss" */
   dismissLabel?: string | undefined;
   /**
-   * The icon at the start, as a component: `icon={WifiOffIcon}`. Each tone has its own
-   * by default; `null` shows none.
-   * @claim "Each tone has its own by" registry/ouro/components/ouro/alert/alert.test.tsx verify:testExists(registry/ouro/components/ouro/alert/alert.test.tsx::Alert > takes an icon component, or none)
-   * @claim "Each tone has its own by" registry/ouro/components/ouro/alert/alert.test.tsx verify:testExists(registry/ouro/components/ouro/alert/alert.test.tsx::Alert > gives every tone a distinct look)
+   * The icon at the start, as a component: `icon={WifiOffIcon}`. Destructive, success and warning have their own
+   * by default, and primary and secondary a small tone dot. Pass `null` to show none.
+   * @claim "Destructive, success and warning have" registry/ouro/components/ouro/alert/alert.test.tsx verify:testExists(registry/ouro/components/ouro/alert/alert.test.tsx::Alert > gives every tone a distinct look)
+   * @claim "primary and secondary a small tone dot" registry/ouro/components/ouro/alert/alert.test.tsx verify:testExists(registry/ouro/components/ouro/alert/alert.test.tsx::Alert > renders the title and description in a status region by default)
+   * @claim "Pass `null` to show none" registry/ouro/components/ouro/alert/alert.test.tsx verify:testExists(registry/ouro/components/ouro/alert/alert.test.tsx::Alert > takes an icon component, or none)
    */
   icon?: AlertIcon | null | undefined;
   /** Layout only: margins, width, grid placement (`mt-4`). Appearance classes warn in development; use `tone`. */
@@ -78,25 +80,13 @@ export interface AlertOwnProps {
 /** Props for {@link Alert}: its own props and the `<div>` attributes it passes through. */
 export type AlertProps = Omit<HTMLAttributes<HTMLDivElement>, keyof AlertOwnProps | "role"> & AlertOwnProps;
 
-const tones = {
-  primary: {
-    root: "bg-primary/10",
-    accent: "text-[color-mix(in_oklab,var(--primary)_80%,var(--foreground))]",
-  },
-  secondary: { root: "bg-foreground/[0.04] ring-1 ring-inset ring-border/60", accent: "text-foreground" },
-  destructive: {
-    root: "bg-destructive/10",
-    accent: "text-[color-mix(in_oklab,var(--destructive)_80%,var(--foreground))]",
-  },
-  success: {
-    root: "bg-success/10",
-    accent: "text-[color-mix(in_oklab,var(--success)_80%,var(--foreground))]",
-  },
-  warning: {
-    root: "bg-warning/10",
-    accent: "text-[color-mix(in_oklab,var(--warning)_80%,var(--foreground))]",
-  },
-} as const;
+const tones: Record<ToneName, string> = {
+  primary: "bg-primary/10",
+  secondary: "bg-foreground/[0.04] ring-1 ring-inset ring-border/60",
+  destructive: "bg-destructive/10",
+  success: "bg-success/10",
+  warning: "bg-warning/10",
+};
 
 /** Tones a reader must hear at once. */
 const urgent = new Set<ToneName>(["destructive", "warning"]);
@@ -106,15 +96,6 @@ function Glyph({ children, ...props }: SVGProps<SVGSVGElement>): JSX.Element {
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" {...props}>
       {children}
     </svg>
-  );
-}
-
-function InfoIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
-  return (
-    <Glyph {...props}>
-      <circle cx="10" cy="10" r="7.5" />
-      <path d="M10 9v4.5M10 6.5v.01" />
-    </Glyph>
   );
 }
 
@@ -145,9 +126,8 @@ function ErrorIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
   );
 }
 
-const icons: Record<ToneName, AlertIcon> = {
-  primary: InfoIcon,
-  secondary: InfoIcon,
+/** The tone icons. Primary and secondary, the information tones, show a small tone dot instead, so a note stays calm. */
+const icons: Partial<Record<ToneName, AlertIcon>> = {
   destructive: ErrorIcon,
   success: SuccessIcon,
   warning: WarningIcon,
@@ -250,9 +230,6 @@ export function Alert(props: AlertProps): JSX.Element {
         ]
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
-  const Icon = icon === undefined ? icons[tone] : icon;
-  const accent = tones[tone].accent;
-  // A banner (title, description and an action) sets its text on one line when it fits, and keeps its action level with it.
   const compact = description !== undefined && action !== undefined;
   return (
     <div
@@ -265,45 +242,18 @@ export function Alert(props: AlertProps): JSX.Element {
       className={cn(
         "box-border flex w-full items-start gap-3 rounded-ouro-lg border-0 text-foreground forced-colors:outline forced-colors:outline-1 forced-colors:-outline-offset-1 forced-colors:outline-[CanvasText] ouro-arrive",
         compact ? "px-4 py-3 sm:items-center sm:py-2" : "p-4",
-        tones[tone].root,
+        tones[tone],
         className,
       )}
     >
-      {Icon && <Icon aria-hidden="true" data-slot="alert-icon" data-ouro-alert-icon="" className={cn("mt-0.5 size-ouro-5 shrink-0", compact && "sm:mt-0", accent)} />}
-      {/* A long word (an address in an error) wraps anywhere, so it stays inside the alert, however narrow. */}
-      {/* With no description, the title and the action share a line where they fit: the title keeps its whole line
-          before the action wraps under it. The action overhangs its line as the dismiss button does, so the line stays the
-          title's, level with the icon and the dismiss button; the body's foot and the row gap give the overhang back, so a
-          wrapped action sits 12px under the title and 16px over the alert's edge, as before. The action shrinks to the row,
-          so a row of buttons in it wraps or scrolls inside the alert. */}
-      <div data-slot="alert-body" className={cn("flex min-w-0 flex-1 [overflow-wrap:anywhere]", action === undefined ? "flex-col gap-1" : description === undefined ? "flex-row flex-wrap items-center gap-x-3 gap-y-[18px] pb-1.5" : "flex-row flex-wrap items-center gap-x-4 gap-y-3")}>
-        {description !== undefined && action !== undefined ? (
-          <div data-slot="alert-text" className="flex min-w-0 flex-[1_1_14rem] flex-wrap items-baseline gap-x-1.5 gap-y-1">
-            <div data-slot="alert-title" data-ouro-alert-title="" data-ouro-text="" className={cn("max-w-full text-base/6 font-medium sm:pointer-fine:text-sm/5", accent)}>
-              {title}
-            </div>
-            <div data-slot="alert-description" data-ouro-alert-description="" data-ouro-text="" className="min-w-0 text-base/6 text-[color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))] sm:pointer-fine:text-sm/5">
-              {description}
-            </div>
-          </div>
-        ) : (
-          <>
-            <div data-slot="alert-title" data-ouro-alert-title="" data-ouro-text="" className={cn("max-w-full shrink-0 text-base/6 font-medium sm:pointer-fine:text-sm/5", accent)}>
-              {title}
-            </div>
-            {description !== undefined && (
-              <div data-slot="alert-description" data-ouro-alert-description="" data-ouro-text="" className="text-base/6 sm:pointer-fine:text-sm/5">
-                {description}
-              </div>
-            )}
-          </>
-        )}
-        {action !== undefined && (
-          <div data-slot="alert-action" data-ouro-alert-action="" className={cn("flex flex-wrap gap-2", description === undefined ? "-my-1.5 min-w-0" : "max-w-full shrink-0")}>
-            {action}
-          </div>
-        )}
-      </div>
+      <StatusRow
+        slot="alert"
+        tone={tone}
+        icon={icon === undefined ? icons[tone] : icon}
+        title={title}
+        description={description}
+        action={action}
+      />
       {onDismiss && (
         <Button
           variant="plain"
