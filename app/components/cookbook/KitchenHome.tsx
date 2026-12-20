@@ -61,6 +61,7 @@ export function KitchenHome({
   const counter = isOwner ? recipes.find((recipe) => recipe.id === counterRecipeId) : undefined;
   // The index lists the kitchen's other recipes, so the page never names the counter's recipe twice.
   const indexed = recipes.filter((recipe) => recipe !== counter);
+  const emptyKitchen = isOwner && recipes.length === 0 && cookbooks.length === 0;
   const handleShareRecipe = async (recipe: KitchenRecipe) => {
     await share({
       title: recipe.title,
@@ -115,40 +116,45 @@ export function KitchenHome({
           </div>
         </header>
 
-        {isOwner && households ? (
-          <div className="mt-8" data-fold-page="right">
-            <CookTogether households={households} />
-          </div>
-        ) : null}
-
-        {isOwner && recipes.length === 0 && cookbooks.length === 0 ? (
-          <div className="mt-8" data-fold-page="right">
-            <TableIsSet />
-          </div>
-        ) : (
-          <>
-            {counter ? (
-              <div className="mt-8" data-fold-page="right">
-                <OnTheCounter recipe={counter} />
-              </div>
-            ) : null}
-
-            {/* A kitchen whose only recipe is on the counter has no index, as in the Apple app. */}
-            {indexed.length > 0 || !counter ? (
-              <div className="mt-10" data-fold-page="right">
-                <RecipeIndex
-                  recipes={indexed}
-                  isOwner={isOwner}
-                  meta={`${recipeCount} · ${cookbookCount}`}
-                  onShare={handleShareRecipe}
-                />
-              </div>
-            ) : null}
-
-            <div data-fold-page="left">
-              <CookbookShelf cookbooks={cookbooks} isOwner={isOwner} onShare={handleShareCookbook} />
+        {/* One right page, so its sections run down it one under another on a foldable held like a book. */}
+        <div data-fold-page="right">
+          {isOwner && households ? (
+            <div className="mt-8">
+              <CookTogether households={households} />
             </div>
-          </>
+          ) : null}
+
+          {emptyKitchen ? (
+            <div className="mt-8">
+              <TableIsSet />
+            </div>
+          ) : (
+            <>
+              {counter ? (
+                <div className="mt-8">
+                  <OnTheCounter recipe={counter} />
+                </div>
+              ) : null}
+
+              {/* A kitchen whose only recipe is on the counter has no index, as in the Apple app. */}
+              {indexed.length > 0 || !counter ? (
+                <div className="mt-10">
+                  <RecipeIndex
+                    recipes={indexed}
+                    isOwner={isOwner}
+                    meta={`${recipeCount} · ${cookbookCount}`}
+                    onShare={handleShareRecipe}
+                  />
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        {emptyKitchen ? null : (
+          <div data-fold-page="left">
+            <CookbookShelf cookbooks={cookbooks} isOwner={isOwner} onShare={handleShareCookbook} />
+          </div>
         )}
       </section>
     </CookbookPage>

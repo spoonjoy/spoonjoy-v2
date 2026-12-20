@@ -132,8 +132,9 @@
     margin-top: 0;
   }
 
-  /* The index variant: left-page parts stack down the left page in order, and the one right-page part
-     (a long index) runs down the right beside them. */
+  /* The index variant: left-page parts stack down the left page in order, and the right page runs down the
+     right beside them. It is one part however many sections it holds (the Kitchen's Cook together, On the
+     counter and Your recipes), so they run one under another, the first level with the top of the left page. */
   :root[data-fold="vertical"] [data-fold-book="index"] > [data-fold-page="left"] {
     grid-column: 1;
     grid-row: auto;
@@ -143,6 +144,10 @@
   :root[data-fold="vertical"] [data-fold-book="index"] > [data-fold-page="right"] {
     grid-column: 2;
     grid-row: 1 / -1;
+    margin-top: 0;
+  }
+
+  :root[data-fold="vertical"] [data-fold-book="index"] > [data-fold-page="right"] > :first-child {
     margin-top: 0;
   }
 
