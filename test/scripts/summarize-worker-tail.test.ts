@@ -957,6 +957,22 @@ describe("Journeys workflow tail wiring", () => {
       .toBe("");
   });
 
+  it("names the queue behind requestless invocations in the CPU budget warning", () => {
+    const summarise = step("Stop QA Worker tail and summarise it") as { run?: string };
+    const filter = /jq -r '(\.budget[\s\S]*?)' \\\n/.exec(summarise.run ?? "")?.[1];
+    expect(filter).toBeDefined();
+    const { raw } = summarize([815, 509].map((cpuTime) => ({
+      outcome: "ok",
+      cpuTime,
+      wallTime: 12000,
+      event: { queue: "spoonjoy-jobs-qa", batchSize: 1 },
+    })));
+
+    expect(execFileSync("jq", ["-r", filter!], { input: raw, encoding: "utf8" }).trimEnd()).toBe(
+      "::warning::CPU budget: queue:spoonjoy-jobs-qa has p95 CPU 815 ms (max 815 ms over 2 requests), over the 10 ms budget.",
+    );
+  });
+
   it("prints the hang and stall counts in the step log and warns, without failing, when any request hung", () => {
     const summarise = step("Stop QA Worker tail and summarise it") as { run?: string; "continue-on-error"?: boolean };
     const run = summarise.run ?? "";
