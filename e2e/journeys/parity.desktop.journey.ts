@@ -18,7 +18,7 @@
 // cooking-now-postures.desktop.journey.ts does. The shots go up as the parity-shots artifact.
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
 import { waitForHydrationOnLoad } from "./support/app-ready";
-import type { Browser, BrowserContextOptions, Page, TestInfo } from "@playwright/test";
+import type { Browser, BrowserContextOptions, Locator, Page, TestInfo } from "@playwright/test";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { resetCookProgress } from "./support/cook-progress";
 import { personaStorageStatePath, scratchForProject, scratchStorageStateForProject } from "./support/personas";
@@ -206,6 +206,55 @@ test.describe("Parity capture: images in view", () => {
     await open(page, "/cookbooks", "Cookbooks");
     await shoot(page, testInfo, "slow-covers", DESKTOP, "light");
     expect(await imagesNotShown(page)).toEqual([]);
+  });
+});
+
+/**
+ * What a shot of a book-held page would show as one part drawn over another: a part that starts before the part above
+ * it ends, or sits on the left page, given the parts in the order they run down the right page.
+ */
+async function rightPageClashes(page: Page, parts: Array<[string, Locator]>): Promise<string[]> {
+  const half = (page.viewportSize()?.width ?? 0) / 2;
+  const boxes = await Promise.all(parts.map(([, part]) => part.boundingBox()));
+  return parts.flatMap(([name], index) => {
+    const box = boxes[index];
+    const above = index > 0 ? boxes[index - 1] : null;
+    if (!box) return [`${name} is not on the page`];
+    return [
+      ...(box.x < half ? [`${name} is on the left page`] : []),
+      ...(above && box.y < above.y + above.height ? [`${name} starts inside ${parts[index - 1][0]}`] : []),
+    ];
+  });
+}
+
+// Held like a book, the Kitchen sets its name and shelf on the left page and the rest down the right. Each right-page
+// part used to take the whole right column from its top, so they were drawn over one another: Your recipes' first row
+// across the counter's photo with Cook together hidden under it, and Cook together across The table is set in an
+// empty kitchen (Journeys run 50648861173, parity-kitchen-duo-open and parity-kitchen-empty-duo-open).
+test.describe("Parity capture: the Kitchen held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("runs Cook together, On the counter and Your recipes down the right page, one under another", async ({ page }) => {
+    await open(page, "/", "My Kitchen");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await rightPageClashes(page, [
+      ["Cook together", page.getByRole("region", { name: "Cook together", exact: true })],
+      ["On the counter", page.getByRole("region", { name: "On the counter", exact: true })],
+      ["Your recipes", page.getByRole("region", { name: "Your recipes", exact: true })],
+    ])).toEqual([]);
+  });
+});
+
+test.describe("Parity capture: the empty Kitchen held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("newbie") });
+
+  test("runs Cook together and The table is set down the right page, one under another", async ({ page }) => {
+    await open(page, "/");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await rightPageClashes(page, [
+      ["Cook together", page.getByRole("region", { name: "Cook together", exact: true })],
+      ["The table is set", page.getByRole("region", { name: "The table is set", exact: true })],
+    ])).toEqual([]);
   });
 });
 
