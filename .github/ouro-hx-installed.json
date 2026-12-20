@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1290",
-  "tagCommit": "a6b003e1b5d31df7821b2747504ebf47a2501948",
+  "tag": "v1.3.1293",
+  "tagCommit": "8ef8850b74f1f2dc60661cedbc6e78b1856e0d9f",
   "files": {
     "app/components/ouro/alert/alert.stories.tsx": "ae487ed6a3febdafb1f95002120837ec1be5cdd3e5600b0cfaf27770be8fe36e",
     "app/components/ouro/alert/alert.test-d.ts": "f60fa946e10cc89dd3a53fc812f3cb458e8e903d034bd7a3e8d1965c62cd0ad4",
@@ -529,8 +529,8 @@
     "app/lib/ouro/css-panel.tsx": "e3559aa9f399ac183dfeb8cf83f61a1f24c0789313d605985d5760f12850d8c4",
     "app/lib/ouro/current-path.test.ts": "673a243110ddadee1ea715573546ea96c7ea09d213f1266e738673ec23b0316c",
     "app/lib/ouro/current-path.ts": "bbb63ed157c7458ddec1d11ccf615da1f0978a5f224eeffb7c8fe0ab7a2cc3f6",
-    "app/lib/ouro/dev.test.ts": "6ae991c35e1bf1ce49c09973413439c7205874b98eea9b7143ca59b9752b97f2",
-    "app/lib/ouro/dev.ts": "42221a17649248cedeb78a39c563bb2422ff9d1c8d99725b0a0532b7a7963584",
+    "app/lib/ouro/dev.test.ts": "45be591f7426d9e5b7814a50125dcecb00b32474fe729d62b181cdd7bf296a1c",
+    "app/lib/ouro/dev.ts": "8affe8a046cf67966c7c4b9113528d6f5fc24da282fcb02f9938a845f45257a5",
     "app/lib/ouro/disabled-reason.tsx": "72737119caf8070444f18b17baacbc7b604368c692046e15e3ebd0236b31a3e0",
     "app/lib/ouro/env.d.ts": "b9b1f9fbff01e0acecd2452110007846804d4d30e159a302f56312d2771fe90c",
     "app/lib/ouro/exit-handoff.test.tsx": "f685a79767196a106cb956a2e1610a33c4c57595cec8fbfebb583669343f9c19",
@@ -686,7 +686,7 @@
     "app/lib/ouro/use-until-found.ts": "5a922672844a7ff93dcf653b2491ccbd06c55534cdd26aa42c7c00f857a32b45",
     "app/lib/ouro/visible-animation.test.ts": "0c60869e11e165d89901519bb1e8a0aaaf905e2de99cdc05101246d8a6eb46ca",
     "app/lib/ouro/visible-animation.ts": "d87aad1a6a9f1f2d2655543e2fc663775d5fc226741697f37411f02ac6d01734",
-    "app/styles/ouro/ouro-base.css": "aa6dbac4608ce07c77e45ba85fb6a80931a5c082e7c0872a33adeeb2c0d3baca",
+    "app/styles/ouro/ouro-base.css": "de2474f38fd20f2831d99a7940160a58a20c27d6941c369f7b18e8034f3ae2b6",
     "e2e/ouro-census/census-axe-version.mjs": "ff44771ab93c60b047d14b06604b1f47f8f8a965ed6be36687e05d7cc7c9a3de",
     "e2e/ouro-census/census-collect.d.mts": "49a8bacdf386c980f4b9eff803bcb9f9d1e412653c81b1b062245e73c1898f52",
     "e2e/ouro-census/census-collect.mjs": "e3c783ea00f1a8d3522c164e27e4662248bf11df6ad0d26a7ddbe5d12a44c578",
