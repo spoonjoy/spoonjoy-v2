@@ -171,6 +171,7 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
   return (
     <fieldset
       ref={ref}
+      data-slot="choice-card"
       data-ouro="choice-card"
       disabled={disabled}
       aria-labelledby={`${id}-legend`}
@@ -178,6 +179,7 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
       className={cn("[@layer_ouro-reset]:m-0 grid min-w-0 gap-3 border-0 p-0", className)}
     >
       <legend
+        data-slot="choice-card-legend"
         data-ouro-legend=""
         data-ouro-required={required ? "" : undefined}
         className={cn(
@@ -190,11 +192,11 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
         <span id={`${id}-legend`}>{legend}</span>
       </legend>
       {description != null ? (
-        <div id={`${id}-description`} className="text-sm leading-5 text-muted-foreground">
+        <div id={`${id}-description`} data-slot="choice-card-description" className="text-sm leading-5 text-muted-foreground">
           {description}
         </div>
       ) : null}
-      <div className={cn("grid gap-3", columnClasses[columns])}>
+      <div data-slot="choice-card-grid" className={cn("grid gap-3", columnClasses[columns])}>
         {items.map((item, index) => {
           const checked = chosen === item.value;
           const key = `${id}-${index}`;
@@ -202,6 +204,7 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
           return (
             <label
               key={`${index}:${item.value}`}
+              data-slot="choice-card-item"
               data-ouro-part="card"
               data-checked={checked ? "" : undefined}
               data-disabled={off ? "" : undefined}
@@ -209,6 +212,7 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
               className={cardClass}
             >
               <input
+                data-slot="choice-card-input"
                 data-ouro-control="choice-card"
                 data-ouro-part="input"
                 type="radio"
@@ -224,24 +228,25 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
                 className="peer sr-only"
               />
               {item.media != null ? (
-                <span className="block aspect-[4/3] w-full overflow-clip rounded-t-[calc(var(--radius-ouro-lg)-1px)] bg-muted [&>img]:block [&>img]:size-full [&>img]:object-cover">{item.media}</span>
+                <span data-slot="choice-card-media" className="block aspect-[4/3] w-full overflow-clip rounded-t-[calc(var(--radius-ouro-lg)-1px)] bg-muted [&>img]:block [&>img]:size-full [&>img]:object-cover">{item.media}</span>
               ) : null}
-              <span className="grid gap-0.5 p-3 pe-ouro-10">
-                <span id={`${key}-label`} className="text-sm leading-5 font-medium">
+              <span data-slot="choice-card-body" className="grid gap-0.5 p-3 pe-ouro-10">
+                <span id={`${key}-label`} data-slot="choice-card-label" className="text-sm leading-5 font-medium">
                   {item.label}
                 </span>
                 {item.description != null ? (
                   // Mixed toward the foreground: the chosen card's tint is a muted surface.
-                  <span id={`${key}-description`} className="text-sm leading-5 text-[color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))]">
+                  <span id={`${key}-description`} data-slot="choice-card-item-description" className="text-sm leading-5 text-[color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))]">
                     {item.description}
                   </span>
                 ) : null}
               </span>
               <span
                 aria-hidden="true"
+                data-slot="choice-card-indicator"
                 className="absolute end-2 bottom-2.5 flex size-ouro-6 items-center justify-center rounded-full border border-solid border-border bg-background text-transparent group-data-checked/card:border-primary group-data-checked/card:bg-primary group-data-checked/card:text-primary-foreground"
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="size-ouro-3_5">
+                <svg data-slot="choice-card-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="size-ouro-3_5">
                   <path d="M20 6 9 17l-5-5" />
                 </svg>
               </span>
@@ -250,9 +255,9 @@ export function ChoiceCard(props: ChoiceCardProps): JSX.Element {
         })}
       </div>
       {invalid ? (
-        <div id={`${id}-error`} className="grid gap-1 text-sm leading-5 text-destructive">
+        <div id={`${id}-error`} data-slot="choice-card-error" className="grid gap-1 text-sm leading-5 text-destructive">
           {messages.map((message, index) => (
-            <p key={index} className="m-0">
+            <p key={index} data-slot="choice-card-error-item" className="m-0">
               {message}
             </p>
           ))}
