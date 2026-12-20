@@ -59,6 +59,24 @@ async function settle(page: Page) {
   });
 }
 
+/**
+ * The paths of the images in view that a shot would show as an empty tile: still loading, or failed. The loaded ones
+ * are decoded first, so they are painted by the time the list comes back empty.
+ */
+async function imagesNotShown(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const inView = [...document.images].filter((image) => {
+      const box = image.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0
+        && box.top < window.innerHeight && box.left < window.innerWidth;
+    });
+    const loaded = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
+    await Promise.all(inView.filter(loaded).map((image) => image.decode().catch(() => undefined)));
+    return inView.filter((image) => !loaded(image))
+      .map((image) => new URL(image.currentSrc || image.src, window.location.href).pathname);
+  });
+}
+
 async function shoot(page: Page, testInfo: TestInfo, screen: string, device: Device, scheme: Scheme) {
   const name = parityShotName(screen, device.name, scheme);
   const path = testInfo.outputPath(`${name}.png`);
@@ -167,6 +185,24 @@ test.describe("Parity capture", () => {
   test("desktop, light and dark", async ({ browser }, testInfo) => {
     await captureAll(browser, testInfo, DESKTOP, "light");
     await captureAll(browser, testInfo, DESKTOP, "dark");
+  });
+});
+
+// The Cookbooks shelf loads its covers lazily, and a cover still on its way when the shot is taken shows as an empty
+// tile under its "AI generated" badge, which the sheet then pairs with the app's photo (Journeys run 50642594670,
+// desktop dark; run 50517969285, iPad on its side, dark). Here every image arrives three seconds late, and none may
+// still be missing once shoot() has its shot.
+test.describe("Parity capture: images in view", () => {
+  test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
+
+  test("shoots the Cookbooks shelf only once its covers have loaded", async ({ page }, testInfo) => {
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() === "image") await new Promise((resolve) => setTimeout(resolve, 3_000));
+      await route.fallback();
+    });
+    await open(page, "/cookbooks", "Cookbooks");
+    await shoot(page, testInfo, "slow-covers", DESKTOP, "light");
+    expect(await imagesNotShown(page)).toEqual([]);
   });
 });
 
