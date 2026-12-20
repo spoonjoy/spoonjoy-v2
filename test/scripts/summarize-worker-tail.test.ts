@@ -501,6 +501,39 @@ describe("summarize-worker-tail.jq", () => {
     });
   });
 
+  it("groups invocations without a request under what started them, so the CPU budget names the queue, cron or alarm", () => {
+    const background = (event: TailEvent | undefined, cpuTime: number, extra: TailEvent = {}): TailEvent => ({
+      outcome: "ok",
+      eventTimestamp: 1,
+      wallTime: 12000,
+      cpuTime,
+      ...(event === undefined ? {} : { event }),
+      ...extra,
+    });
+    const events = [
+      // Journeys run 50588448582: the QA move-in's queued segments, reported as one route with an empty path.
+      background({ queue: "spoonjoy-jobs-qa", batchSize: 1 }, 815),
+      background({ queue: "spoonjoy-jobs-qa", batchSize: 1 }, 509),
+      background({ cron: "23 */6 * * *", scheduledTime: 1790000000000 }, 40),
+      background({ scheduledTime: 1790000000000 }, 30, { executionModel: "durableObject", entrypoint: "CookSession" }),
+      background({ queue: "jobs\n::error::injected", batchSize: 1 }, 20),
+      background({}, 25),
+      background(undefined, 12),
+    ];
+
+    const { summary } = summarize(events);
+
+    expect(summary.budget.overBudget).toEqual([
+      { path: "queue:spoonjoy-jobs-qa", count: 2, cpuTime: { p50: 509, p95: 815, max: 815 } },
+      { path: "scheduled", count: 1, cpuTime: { p50: 40, p95: 40, max: 40 } },
+      { path: "alarm:CookSession", count: 1, cpuTime: { p50: 30, p95: 30, max: 30 } },
+      { path: "no-request", count: 2, cpuTime: { p50: 12, p95: 25, max: 25 } },
+      { path: "queue", count: 1, cpuTime: { p50: 20, p95: 20, max: 20 } },
+    ]);
+    expect(summary.nonOkInvocations).toEqual([]);
+    expect(summary.slowest.every((invocation: { path: string }) => invocation.path === "")).toBe(true);
+  });
+
   it.each([
     { count: 1, p50: 1, p95: 1 },
     { count: 2, p50: 1, p95: 2 },
