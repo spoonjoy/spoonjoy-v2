@@ -304,6 +304,20 @@ def collapse_segment:
 
 def path_pattern: request_path | split("/") | map(if . == "" then . else collapse_segment end) | join("/");
 
+# An invocation without a request (a queued job, a cron run, a Durable Object alarm) has no path,
+# so it is grouped under what started it. Only Cloudflare's fixed fields name it: a queue name made
+# of queue-name characters and the Durable Object class as an identifier, never the cron expression.
+def trigger_label:
+  (.event | if type == "object" then . else {} end) as $event
+  | if ($event.queue | type) == "string"
+      then "queue" + ($event.queue | if test("^[A-Za-z0-9_-]{1,63}$") then ":" + . else "" end)
+    elif $event.cron != null then "scheduled"
+    elif $event.scheduledTime != null
+      then "alarm" + ((.entrypoint | ident) as $class | if $class == null then "" else ":" + $class end)
+    else "no-request" end;
+
+def route_label: if (.event | type) == "object" and (.event.request | type) == "object" then path_pattern else trigger_label end;
+
 # Nearest-rank percentile over the numeric values present; null when there are none.
 def percentile($p): if length == 0 then null else sort | .[((length * $p | ceil) - 1)] end;
 
@@ -321,8 +335,8 @@ def cpu_budget_ms: 10;
 def status_counts: map((.event.response.status // null) | if . == null then "none" else tostring end)
   | group_by(.) | map({ key: .[0], value: length }) | from_entries;
 
-def by_path: group_by(path_pattern)
-  | map({ path: (.[0] | path_pattern), count: length, statuses: status_counts, wallTime: timing("wallTime"), cpuTime: timing("cpuTime") })
+def by_path: group_by(route_label)
+  | map({ path: (.[0] | route_label), count: length, statuses: status_counts, wallTime: timing("wallTime"), cpuTime: timing("cpuTime") })
   | sort_by(-(.wallTime.p95 // 0));
 
 def stalled: (.cpuTime | type) == "number" and (.wallTime | type) == "number" and .cpuTime < 5 and .wallTime > 2000;
