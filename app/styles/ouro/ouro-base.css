@@ -586,7 +586,9 @@
 }
 
 /* The scroll-driven fade of a row that no script has measured, as when it renders without script: the browser
-   sizes each end's fade from the row's own scroll position. */
+   draws each end's fade at once, 3rem wide, past the same 1px the script measures, as the measured row does.
+   Each end steps once, at the end of its range: the start's past 1.01px of scroll, the end's one pixel short of the
+   far end. The end's keyframes name only where it starts, since it ends at the property's initial 0px. */
 @property --ouro-fade-s {
   syntax: "<length>";
   inherits: false;
@@ -606,22 +608,19 @@
   from {
     --ouro-fade-e: 3rem;
   }
-  to {
-    --ouro-fade-e: 0px;
-  }
 }
 
 @supports (animation-timeline: scroll()) {
   .ouro-fade-scroll:not([data-before], [data-more], [data-ouro-measured]) {
-    animation: ouro-fade-s linear both, ouro-fade-e linear both;
+    animation: ouro-fade-s steps(1, jump-end) both, ouro-fade-e steps(1, jump-end) both;
     animation-timeline: scroll(self inline);
-    animation-range: 0 3rem, calc(100% - 3rem) 100%;
+    animation-range: 0 1.01px, 0 calc(100% - 1px);
+    --ouro-fade-d: right;
     /* fade-ok: fades scrolling links, not a picture; gradient-ok: shows which edges are cut off. */
-    mask-image: linear-gradient(to right, transparent, #000 var(--ouro-fade-s), #000 calc(100% - var(--ouro-fade-e)), transparent);
+    mask-image: linear-gradient(to var(--ouro-fade-d), transparent, #000 var(--ouro-fade-s), #000 calc(100% - var(--ouro-fade-e)), transparent);
   }
   .ouro-fade-scroll:not([data-before], [data-more], [data-ouro-measured]):dir(rtl) {
-    /* fade-ok: fades scrolling links, not a picture; gradient-ok: shows which edges are cut off. */
-    mask-image: linear-gradient(to left, transparent, #000 var(--ouro-fade-s), #000 calc(100% - var(--ouro-fade-e)), transparent);
+    --ouro-fade-d: left;
   }
 }
 
