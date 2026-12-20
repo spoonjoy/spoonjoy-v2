@@ -7,6 +7,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { Button } from "~/components/ouro/button/button";
 import { Checkbox, type CheckboxProps } from "~/components/ouro/checkbox/checkbox";
 import { Form, type FormErrors } from "~/components/ouro/form/form";
+import { RadioGroup } from "~/components/ouro/radio-group/radio-group";
 import { act } from "~/lib/ouro/testing/act";
 import { expectMotion, expectNoMotion, expectTransition, parseDuration } from "~/lib/ouro/testing/motion";
 
@@ -520,6 +521,20 @@ describe("Checkbox look", () => {
 
 describe("Checkbox development messages", () => {
   const messages = () => warn.mock.calls.map((call: unknown[]) => String(call[0]));
+
+  it("throws with the fix for a Checkbox in a RadioGroup", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      render(
+        <RadioGroup legend="Size">
+          <Checkbox value="small" label="Small" />
+        </RadioGroup>,
+      ),
+    ).rejects.toThrow(
+      '[ouro-ui] Checkbox: a RadioGroup takes Radio choices. Fix: <RadioGroup legend="Size"><Radio value="small" label="Small" /></RadioGroup>, or a CheckboxGroup for several choices.',
+    );
+    error.mockRestore();
+  });
 
   it("names the real prop for guessed ones", async () => {
     const guesses = {

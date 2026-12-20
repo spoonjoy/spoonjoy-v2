@@ -3,7 +3,6 @@ import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { Checkbox } from "~/components/ouro/checkbox/checkbox";
 import { Radio, RadioGroup, type RadioGroupProps, type RadioProps } from "~/components/ouro/radio-group/radio-group";
 import { Form, type FormErrors } from "~/components/ouro/form/form";
 import { act } from "~/lib/ouro/testing/act";
@@ -440,20 +439,6 @@ describe("RadioGroup development messages", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(render(<Radio value="small" label="Small" />)).rejects.toThrow(
       '[ouro-ui] Radio: must be rendered inside <RadioGroup>. Fix: <RadioGroup legend="Size"><Radio value="small" label="Small" /></RadioGroup>.',
-    );
-    error.mockRestore();
-  });
-
-  it("throws with the fix for a Checkbox in a RadioGroup", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(
-      render(
-        <RadioGroup legend="Size">
-          <Checkbox value="small" label="Small" />
-        </RadioGroup>,
-      ),
-    ).rejects.toThrow(
-      '[ouro-ui] Checkbox: a RadioGroup takes Radio choices. Fix: <RadioGroup legend="Size"><Radio value="small" label="Small" /></RadioGroup>, or a CheckboxGroup for several choices.',
     );
     error.mockRestore();
   });
