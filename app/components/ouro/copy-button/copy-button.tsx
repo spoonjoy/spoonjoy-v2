@@ -209,7 +209,7 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
   const shown = status === "copied" ? copiedLabel : status === "failed" ? failedLabel : label;
   const Icon = status === "copied" ? CheckIcon : status === "failed" ? FailedIcon : CopyIcon;
   return (
-    <span data-ouro="copy-button" data-status={status} className={cn("inline-flex", className)}>
+    <span data-slot="copy-button" data-ouro="copy-button" data-status={status} className={cn("inline-flex", className)}>
       <Button
         data-ouro-control="copy-button"
         data-ouro-part="trigger"

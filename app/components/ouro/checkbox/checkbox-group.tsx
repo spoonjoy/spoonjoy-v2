@@ -172,6 +172,7 @@ function Choices(props: {
 
   return (
     <BaseCheckboxGroup
+      data-slot="checkbox-group"
       ref={setRef}
       value={value}
       defaultValue={defaultValue}
