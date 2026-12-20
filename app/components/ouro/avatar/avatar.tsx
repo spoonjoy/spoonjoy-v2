@@ -445,13 +445,23 @@ function useImageStatus(src: string | undefined): { status: "idle" | "loading" |
 /** The first letters of the first and last words, by code point so emoji stay whole. */
 // An agent with no icon or picture shows this neutral agent shape (a hexagon within a hexagon) in its hue, not an initial.
 // Never a sparkle: that says "AI" for every product alike. An app that has its agent's own mark passes it as `icon`.
-function AgentGlyph(): ReactNode {
+const AGENT_GLYPH: ReactNode = (
+  <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" data-ouro-avatar-glyph="">
+    <path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5zM12 5l-6 3.5v7L12 19l6-3.5v-7zM12 9.2l2.4 1.4v2.8L12 14.8l-2.4-1.4v-2.8z" />
+  </svg>
+);
+
+function agentCornerGlyph(own: boolean): JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" data-ouro-avatar-glyph="">
-      <path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5zM12 5l-6 3.5v7L12 19l6-3.5v-7zM12 9.2l2.4 1.4v2.8L12 14.8l-2.4-1.4v-2.8z" />
+    <svg data-slot="avatar-agent-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" width="70%" height="70%">
+      <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" />
+      {own && <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z" />}
     </svg>
   );
 }
+
+// The corner mark's two drawings, built once: an own agent adds a second, smaller sparkle.
+const AGENT_CORNER_GLYPHS = [agentCornerGlyph(false), agentCornerGlyph(true)] as const;
 
 function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -566,7 +576,7 @@ const dotFill = "M16 8C16 15.35 15.35 16 8 16C0.65 16 0 15.35 0 8C0 0.65 0.65 0 
 const dotRing = "M15 8C15 14.43 14.43 15 8 15C1.57 15 1 14.43 1 8C1 1.57 1.57 1 8 1C14.43 1 15 1.57 15 8Z";
 
 /** The presence dot's glyph: a shape per state, so color is not the only cue. */
-function PresenceGlyph({ presence, plain }: { presence: AvatarPresence; plain: boolean }): JSX.Element {
+function presenceGlyph(presence: AvatarPresence, plain: boolean): JSX.Element {
   // Every state draws its mark at every size, not just from 40px up (ourostack/ouro-ui#3805 for
   // available and away): a bare ring at 8 or 9px reads as an empty checkbox. At the 8 and 9px dot sizes, the mark's own stroke widens from 1.75 to 2.5 of this
   // 16-unit viewBox's units so it still anti-aliases to a crisp, bold edge rather than fading, as
@@ -610,6 +620,15 @@ function PresenceGlyph({ presence, plain }: { presence: AvatarPresence; plain: b
     </svg>
   );
 }
+
+const glyphStates = ["available", "busy", "do-not-disturb", "away", "offline", "out-of-office"] as const;
+// Drawn once, so mounting or updating an Avatar allocates neither a glyph component nor its SVG tree.
+const PRESENCE_GLYPHS = Object.fromEntries(
+  glyphStates.map((state) => [state, [presenceGlyph(state, false), presenceGlyph(state, true)] as const]),
+) as Record<(typeof glyphStates)[number], readonly [JSX.Element, JSX.Element]>;
+
+// Stryker disable next-line ArrayDeclaration: the slices are read only for a group, so what a non-group holds here is never drawn.
+const NO_SLICES: readonly never[] = [];
 
 /**
  * A person's picture, or their initials until it loads or when it fails, in a color picked
@@ -769,9 +788,8 @@ export function Avatar(props: AvatarProps): JSX.Element {
   const groupWords = group ? membersLabel(members!.map((member) => member.name)) : "";
   const label = [alt ?? (nameLoading ? nameLoadingLabel : [name, groupWords].filter(Boolean).join(", ")), spoken, agent && agentWords[agent]].filter(Boolean).join(", ");
   // Two slices below 40px, three from 40px up: a quarter of a smaller avatar is too small to tell who it is.
-  // Stryker disable next-line ArrayDeclaration: the slices are read only for a group, so what a non-group holds here is never drawn.
-  const slices = group ? members!.slice(0, plainSizes.includes(size) ? 2 : 3) : [];
-  const glyph = icon !== undefined && icon !== null ? icon : shape === "agent" ? <AgentGlyph /> : undefined;
+  const slices = group ? members!.slice(0, plainSizes.includes(size) ? 2 : 3) : NO_SLICES;
+  const glyph = icon !== undefined && icon !== null ? icon : shape === "agent" ? AGENT_GLYPH : undefined;
   const iconShown = glyph !== undefined;
   const tint = color === "neutral" ? neutral : color === "brand" ? brand : hueOf(idForColor ?? name);
   const [fill, ink] = tint;
@@ -857,10 +875,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
             presenceBoxes[size],
           )}
         >
-          <svg data-slot="avatar-agent-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" width="70%" height="70%">
-            <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" />
-            {agent === "own" && <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z" />}
-          </svg>
+          {AGENT_CORNER_GLYPHS[agent === "own" ? 1 : 0]}
         </span>
       )}
       {presence && (
@@ -868,7 +883,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
           data-ouro-avatar-presence=""
           className={cn("pointer-events-none absolute box-border flex", presenceBoxes[size], presenceBottoms[size], !drawn && "invisible")}
         >
-          {drawn && <PresenceGlyph presence={presence} plain={plainSizes.includes(size)} />}
+          {drawn && PRESENCE_GLYPHS[presence as (typeof glyphStates)[number]][plainSizes.includes(size) ? 1 : 0]}
         </span>
       )}
     </span>

@@ -122,9 +122,9 @@ function CodeWithEmoji({ code, catalogue }: { code: string; catalogue: EmojiCata
     typeof part === "string" ? (
       part
     ) : (
-      <span key={index} data-ouro-code-emoji="" className="relative">
-        <span className="text-transparent [forced-color-adjust:none]">{part.source}</span>
-        <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+      <span key={index} data-slot="code-block-emoji" data-ouro-code-emoji="" className="relative">
+        <span data-slot="code-block-emoji-text" className="text-transparent [forced-color-adjust:none]">{part.source}</span>
+        <span aria-hidden="true" data-slot="code-block-emoji-graphic" className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <Emoji item={part.item} skinTone={part.tone} play={false} alt="" className="size-[1em] align-baseline" />
         </span>
       </span>
@@ -142,7 +142,7 @@ function AnsiCode({ code, catalogue }: { code: string; catalogue: EmojiCatalogue
   return parseAnsi(code).map((run, index) => {
     const text = catalogue ? <CodeWithEmoji code={run.text} catalogue={catalogue} /> : run.text;
     return run.style ? (
-      <span key={index} data-ouro-ansi="" className={ansiClassName(run.style)}>
+      <span key={index} data-slot="code-block-ansi" data-ouro-ansi="" className={ansiClassName(run.style)}>
         {text}
       </span>
     ) : (
@@ -228,6 +228,7 @@ export function CodeBlock(props: CodeBlockProps): JSX.Element {
   // <figcaption> names the figure, so the button stays out of it.
   return (
     <figure
+      data-slot="code-block"
       {...rest}
       ref={ref}
       data-ouro="code-block"
@@ -245,10 +246,10 @@ export function CodeBlock(props: CodeBlockProps): JSX.Element {
     >
       {caption != null ? (
         <figcaption
-          data-slot="caption"
+          data-slot="code-block-caption"
           className="[[data-ouro-message-content]_&]:sr-only col-start-1 row-start-1 flex min-w-0 items-center ps-4 pe-2 text-xs leading-5 font-medium text-[color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))]"
         >
-          <span className="min-w-0 truncate">{caption}</span>
+          <span data-slot="code-block-caption-text" className="min-w-0 truncate">{caption}</span>
         </figcaption>
       ) : null}
       {copy ? (
@@ -265,10 +266,10 @@ export function CodeBlock(props: CodeBlockProps): JSX.Element {
       ) : null}
       {bar ? (
         // The hairline sits beside the code, under its transparent top border, so it spans the figure from border to border (#530).
-        <span aria-hidden="true" data-slot="rule" className="[[data-ouro-message-content]_&]:hidden pointer-events-none col-span-2 col-start-1 row-start-2 h-px self-start border-0 border-t border-solid border-border" />
+        <span aria-hidden="true" data-slot="code-block-rule" className="[[data-ouro-message-content]_&]:hidden pointer-events-none col-span-2 col-start-1 row-start-2 h-px self-start border-0 border-t border-solid border-border" />
       ) : null}
       <div
-        data-slot="code-clip"
+        data-slot="code-block-clip"
         className={cn(
           "col-span-2 col-start-1 grid min-h-0 min-w-0 overflow-hidden",
           bar ? "row-start-2 [[data-ouro-message-content]_&]:row-start-1" : "row-start-1",
@@ -277,6 +278,7 @@ export function CodeBlock(props: CodeBlockProps): JSX.Element {
       >
         <pre
           ref={scrollable}
+          data-slot="code-block-pre"
           data-ouro-control="code-block"
           data-ouro-part="code"
           className={cn(
@@ -286,7 +288,7 @@ export function CodeBlock(props: CodeBlockProps): JSX.Element {
             wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
           )}
         >
-          <code className={cn("[font-family:inherit]", wrap ? "block" : "block w-max min-w-full")}>{ansi ? <AnsiCode code={code} catalogue={catalogue} /> : catalogue ? <CodeWithEmoji code={code} catalogue={catalogue} /> : code}</code>
+          <code data-slot="code-block-code" className={cn("[font-family:inherit]", wrap ? "block" : "block w-max min-w-full")}>{ansi ? <AnsiCode code={code} catalogue={catalogue} /> : catalogue ? <CodeWithEmoji code={code} catalogue={catalogue} /> : code}</code>
         </pre>
       </div>
     </figure>

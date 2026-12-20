@@ -28,7 +28,7 @@ async function render(node: ReactNode) {
       return host.querySelector<HTMLElement>('[data-ouro="code-block"]')!;
     },
     get caption() {
-      return host.querySelector<HTMLElement>('[data-slot="caption"]');
+      return host.querySelector<HTMLElement>('[data-slot="code-block-caption"]');
     },
     get pre() {
       return host.querySelector<HTMLPreElement>('[data-ouro-part="code"]')!;
@@ -75,7 +75,7 @@ describe("CodeBlock", () => {
     const style = getComputedStyle(block);
     expect(style.backgroundColor).toBe(probe("backgroundColor", "var(--muted)"));
     expect(style.borderTopColor).toBe(probe("borderColor", "var(--border)"));
-    const rule = block.querySelector<HTMLElement>('[data-slot="rule"]')!;
+    const rule = block.querySelector<HTMLElement>('[data-slot="code-block-rule"]')!;
     expect(getComputedStyle(rule).borderTopColor).toBe(probe("borderColor", "var(--border)"));
     // The code's own top border stays, transparent, so the code keeps its place under the rule.
     expect(getComputedStyle(pre).borderTopWidth).toBe("1px");
@@ -135,7 +135,7 @@ describe("CodeBlock", () => {
     const expectClear = () => {
       const frame = block.getBoundingClientRect();
       const button = copy.getBoundingClientRect();
-      const rule = block.querySelector<HTMLElement>('[data-slot="rule"]')!.getBoundingClientRect();
+      const rule = block.querySelector<HTMLElement>('[data-slot="code-block-rule"]')!.getBoundingClientRect();
       const style = getComputedStyle(block);
       const top = button.top - frame.top - parseFloat(style.borderTopWidth);
       const end = direction === "rtl"
@@ -358,7 +358,7 @@ describe("CodeBlock", () => {
       </div>,
     );
     await expect.poll(() => pre.scrollWidth > pre.clientWidth).toBe(true);
-    const rule = block.querySelector<HTMLElement>('[data-slot="rule"]')!;
+    const rule = block.querySelector<HTMLElement>('[data-slot="code-block-rule"]')!;
     expect(pre.contains(rule)).toBe(false);
     expect(getComputedStyle(rule).maskImage).toBe("none");
     const figure = block.getBoundingClientRect();
@@ -373,7 +373,7 @@ describe("CodeBlock", () => {
 
   it("draws no hairline without a bar", async () => {
     const { block } = await render(<CodeBlock code="ok" copy={false} />);
-    expect(block.querySelector('[data-slot="rule"]')).toBeNull();
+    expect(block.querySelector('[data-slot="code-block-rule"]')).toBeNull();
   });
 
   it("audits a page of many overflowing code blocks without screenshotting their code, within a time budget", async () => {
@@ -653,7 +653,7 @@ describe("CodeBlock terminal output", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const html = renderToString(<CodeBlock language="ansi" code={`${esc}[2mthinking${esc}[0m reply`} />);
     expect(html).not.toContain(esc);
-    expect(html).toMatch(/<span data-ouro-ansi="" class="[^"]*muted-foreground[^"]*">thinking<\/span> reply/);
+    expect(html).toMatch(/<span data-slot="code-block-ansi" data-ouro-ansi="" class="[^"]*muted-foreground[^"]*">thinking<\/span> reply/);
     expect(error).not.toHaveBeenCalled();
   });
 

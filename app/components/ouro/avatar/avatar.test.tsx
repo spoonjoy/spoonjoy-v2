@@ -1991,3 +1991,23 @@ describe("Avatar's drawn letters", () => {
     }
   });
 });
+
+describe("Avatar presence glyphs", () => {
+  // The element React was handed for the dot: a shared one is a plain svg, a rebuilt one is a new component element each time.
+  const handed = (span: Element) => {
+    const key = Object.keys(span).find((name) => name.startsWith("__reactProps$"))!;
+    return (span as unknown as Record<string, { children: { type: unknown } }>)[key]!.children;
+  };
+
+  it("draws a state's glyph once and hands the same element to every avatar showing it", async () => {
+    const { host } = await render(
+      <>
+        <Avatar name="Ana Lind" presence="busy" presenceLabel="Busy" />
+        <Avatar name="Ana Lind" presence="busy" presenceLabel="Busy" />
+      </>,
+    );
+    const [one, two] = [...host.querySelectorAll("[data-ouro-avatar-presence]")].map(handed);
+    expect(one!.type).toBe("svg");
+    expect(two).toBe(one);
+  });
+});
