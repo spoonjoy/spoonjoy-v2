@@ -80,6 +80,9 @@ async function imagesNotShown(page: Page): Promise<string[]> {
 async function shoot(page: Page, testInfo: TestInfo, screen: string, device: Device, scheme: Scheme) {
   const name = parityShotName(screen, device.name, scheme);
   const path = testInfo.outputPath(`${name}.png`);
+  // A lazy cover still on its way, or one that failed, would go up as an empty tile beside the app's photo, so the
+  // shot waits for the images in view and fails naming any that never arrive.
+  await expect.poll(() => imagesNotShown(page), { message: "images in view that have not loaded" }).toEqual([]);
   // Viewport only: a full-page screenshot resizes the window, which turns the book-held Duo tall.
   await page.screenshot({ path, animations: "disabled" });
   await testInfo.attach(name, { path, contentType: "image/png" });
