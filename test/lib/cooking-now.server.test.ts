@@ -269,6 +269,21 @@ describe("reading the list", () => {
     expect(rows[0]).toMatchObject({ allCheckedAt: null, expiresAt: new Date(T0 - 1000 + COOKING_NOW_IDLE_MS) });
   });
 
+  // The row's step and count are from the last cook-session write; the card must still name the step cook mode opens.
+  it("finds the cook's step by its id in the recipe as it is now, after its steps were reordered", async () => {
+    await recordCookingNow(d1.binding, write({ activeStepId: stepIds[1], activeStepIndex: 1 }));
+    await db.recipeStep.update({ where: { id: stepIds[1] }, data: { stepNum: 0 } });
+
+    expect(await list(userId, T0)).toEqual([expect.objectContaining({ activeStepId: stepIds[1], activeStepIndex: 0, stepCount: 3 })]);
+  });
+
+  it("keeps the saved step within the steps left when the recipe no longer has that step", async () => {
+    await recordCookingNow(d1.binding, write({ activeStepId: stepIds[2], activeStepIndex: 2 }));
+    await db.recipeStep.delete({ where: { id: stepIds[2] } });
+
+    expect(await list(userId, T0)).toEqual([expect.objectContaining({ activeStepId: stepIds[2], activeStepIndex: 1, stepCount: 2 })]);
+  });
+
   it("drops another cook's recipe once it is private, and keeps a cook's own private recipe", async () => {
     const theirs = await recipeWithSteps(otherUserId, "Their recipe");
     await recordCookingNow(d1.binding, write());
