@@ -26,7 +26,8 @@ test.describe("Search on a phone", () => {
     await expect(page).toHaveURL(/[?&]scope=shopping-list(?:&|$)/);
     await expect(main.getByRole("heading", { name: "Shopping List", exact: true })).toBeVisible();
     await scopes.scrollIntoViewIfNeeded();
-    await expect(scopes.getByRole("link", { name: "Shopping List", exact: true }), "the chosen scope shows in its row").toBeInViewport({ ratio: 1 });
+    // The row scrolls by whole pixels, so up to a pixel of the chosen link can sit past its end (iPhone run 50745193443: 0.9992).
+    await expect(scopes.getByRole("link", { name: "Shopping List", exact: true }), "the chosen scope shows in its row").toBeInViewport({ ratio: 0.99 });
     await expectAccessible();
   });
 });
