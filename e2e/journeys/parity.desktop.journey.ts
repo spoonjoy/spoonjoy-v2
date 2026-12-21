@@ -3,7 +3,7 @@
 // same screen (desk task spoonjoy/web-native-visual-parity, plan Task 4). The names match the native
 // ParityJourneys exactly.
 //
-// Screens: kitchen, recipe, cook-step, shopping, cookbooks, cookbook, chef, sign-in, kitchen-empty.
+// Screens: kitchen, recipe, cook-step, shopping, cookbooks, cookbook, chef, search, sign-in, kitchen-empty.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
 // sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
 // native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
@@ -19,7 +19,7 @@
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import type { Browser, BrowserContextOptions, Locator, Page, TestInfo } from "@playwright/test";
-import { pathUrl, waitForHydration } from "./support/navigation";
+import { pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
 import { resetCookProgress } from "./support/cook-progress";
 import { personaStorageStatePath, scratchForProject, scratchStorageStateForProject } from "./support/personas";
 
@@ -29,6 +29,8 @@ const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
 const COOK_SCRATCH = 17;
 const WEEKNIGHT = "/cookbooks/qa-kitchen-cookbook-weeknight";
 const CHEF_PROFILE = "/users/qa_kitchen_chef";
+// The native capture opens spoonjoy://search?q=lemon, the same search.
+const SEARCH_LEMON = "/search?q=lemon";
 
 type Scheme = "light" | "dark";
 
@@ -145,6 +147,10 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
 
   await open(page, CHEF_PROFILE, "qa_kitchen_chef");
   await shoot(page, testInfo, "chef", device, scheme);
+
+  await open(page, SEARCH_LEMON, "Find the thing you meant to cook.");
+  await expect(seededRecipeLink(page.getByRole("region", { name: "Search results" }), "Lemon Herb Rice", LEMON_RICE)).toBeVisible();
+  await shoot(page, testInfo, "search", device, scheme);
 }
 
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
