@@ -1587,6 +1587,10 @@
         {
           "identity": "link \"Start Your Kitchen\" [button/root] in main",
           "count": 1
+        },
+        {
+          "identity": "link \"The only way to cook\" [link/root] in main",
+          "count": 1
         }
       ]
     },
@@ -6090,6 +6094,10 @@
         },
         {
           "identity": "link \"Start Your Kitchen\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"The only way to cook\" [link/root] in main",
           "count": 1
         }
       ]
