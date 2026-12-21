@@ -191,7 +191,8 @@ export default function Search() {
           </div>
         </header>
 
-        <div className="grid gap-8 py-8 lg:grid-cols-[13.75rem_minmax(0,1fr)]">
+        {/* One column of minmax(0, 1fr) below lg, so the phone's row of scope tabs scrolls inside it instead of widening it. */}
+        <div className="grid grid-cols-1 gap-8 py-8 lg:grid-cols-[13.75rem_minmax(0,1fr)]">
           <div className="border-t border-[var(--sj-border)] pt-4 lg:border-r lg:border-t-0 lg:pr-6 lg:pt-0">
             <Heading level={2} size="lg">{SCOPE_LABELS[scope]}</Heading>
             <p className="text-base/6 text-[var(--sj-ink-soft)] mt-2 font-sj-body text-sm/6 normal-case tracking-normal">{SCOPE_DESCRIPTIONS[scope]}</p>
