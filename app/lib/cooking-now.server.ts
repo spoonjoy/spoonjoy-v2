@@ -1,4 +1,5 @@
 import { readableRecipeSqlForViewerColumn, readableRecipeWhere } from "~/domains/kitchen";
+import { normalizeStepIndex } from "~/lib/cook-session-sync";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import type { PrismaClient, RecipeCover } from "@prisma/client";
 import { d1EpochMsSql, type D1Query, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
@@ -152,6 +153,15 @@ export interface CookingNowRow {
 
 type CookingNowDb = Pick<PrismaClient, "cookingNow" | "recipeSpoon" | "householdMember">;
 
+/**
+ * Where the cook's step is in the recipe as it is now, as cook mode resumes it (`normalizeCookProgress`): found by its
+ * id, else the saved index kept within the steps left. A row's own step and count are from the last cook-session
+ * write, and the recipe's steps may have been reordered or removed since.
+ */
+function stepNow(savedIndex: number, indexById: number | null, stepCount: number) {
+  return { activeStepIndex: indexById ?? normalizeStepIndex(savedIndex, stepCount), stepCount };
+}
+
 /** The cook's Cooking now list, most recently touched first. */
 export async function listCookingNow(db: CookingNowDb, userId: string, now: number = Date.now()): Promise<CookingNowRow[]> {
   const viewer = await recipeViewerFor(userId, { db });
@@ -170,13 +180,20 @@ export async function listCookingNow(db: CookingNowDb, userId: string, now: numb
       recipeId: true,
       activeStepId: true,
       activeStepIndex: true,
-      stepCount: true,
       checkedCount: true,
       totalCount: true,
       allCheckedAt: true,
       touchedAt: true,
       recipe: {
-        select: { id: true, title: true, activeCoverId: true, activeCoverVariant: true, coverMode: true, activeCover: true },
+        select: {
+          id: true,
+          title: true,
+          activeCoverId: true,
+          activeCoverVariant: true,
+          coverMode: true,
+          activeCover: true,
+          steps: { select: { id: true }, orderBy: { stepNum: "asc" } },
+        },
       },
     },
   });
@@ -207,11 +224,12 @@ export async function listCookingNow(db: CookingNowDb, userId: string, now: numb
         touchedAt + COOKING_NOW_IDLE_MS,
         allCheckedAt === null ? Infinity : allCheckedAt + COOKING_NOW_DONE_MS,
       );
+      const { steps, ...recipe } = row.recipe;
+      const indexById = steps.findIndex((step) => step.id === row.activeStepId);
       return {
-        recipe: row.recipe,
+        recipe,
         activeStepId: row.activeStepId,
-        activeStepIndex: row.activeStepIndex,
-        stepCount: row.stepCount,
+        ...stepNow(row.activeStepIndex, indexById === -1 ? null : indexById, steps.length),
         checkedCount: row.checkedCount,
         totalCount: row.totalCount,
         allCheckedAt: allCheckedAt === null ? null : new Date(allCheckedAt),
@@ -228,11 +246,16 @@ export async function listCookingNow(db: CookingNowDb, userId: string, now: numb
  */
 export function cookingNowD1Query(cook: { sql: string; values: readonly unknown[] }, now: number): D1Query {
   return [
-    `SELECT cn."activeStepId", cn."activeStepIndex", cn."stepCount", cn."checkedCount", cn."totalCount",
+    `SELECT cn."activeStepId", cn."activeStepIndex", cn."checkedCount", cn."totalCount",
        cn."allCheckedAt", cn."touchedAt", r."id", r."title", r."activeCoverId", r."activeCoverVariant", r."coverMode",
+       (SELECT COUNT(*) FROM "RecipeStep" st WHERE st."recipeId" = r."id") AS "stepCount",
+       CASE WHEN cs."id" IS NULL THEN NULL
+         ELSE (SELECT COUNT(*) FROM "RecipeStep" st WHERE st."recipeId" = r."id" AND st."stepNum" < cs."stepNum")
+       END AS "stepIndexById",
        ${selectColumns(RECIPE_COVER_COLUMNS, "rc", "cover_")}
      FROM "CookingNow" cn
      JOIN "Recipe" r ON r."id" = cn."recipeId" AND r."deletedAt" IS NULL AND ${readableRecipeSqlForViewerColumn("r", `cn."userId"`)}
+     LEFT JOIN "RecipeStep" cs ON cs."id" = cn."activeStepId" AND cs."recipeId" = cn."recipeId"
      LEFT JOIN "RecipeCover" rc ON rc."id" = r."activeCoverId" AND rc."recipeId" = r."id"
      WHERE ${cook.sql} AND cn."listed" = 1 AND cn."touchedAt" > ?
        AND (cn."allCheckedAt" IS NULL OR cn."allCheckedAt" > ?)
@@ -269,8 +292,11 @@ export function cookingNowRowsFromD1(rows: readonly D1Row[]): CookingNowRow[] {
         activeCover: row.cover_id === null ? null : mapModel(RECIPE_COVER_COLUMNS, row, "cover_"),
       },
       activeStepId: row.activeStepId as string | null,
-      activeStepIndex: d1Integer(row.activeStepIndex, "activeStepIndex"),
-      stepCount: d1Integer(row.stepCount, "stepCount"),
+      ...stepNow(
+        d1Integer(row.activeStepIndex, "activeStepIndex"),
+        row.stepIndexById === null ? null : d1Integer(row.stepIndexById, "stepIndexById"),
+        d1Integer(row.stepCount, "stepCount"),
+      ),
       checkedCount: d1Integer(row.checkedCount, "checkedCount"),
       totalCount: d1Integer(row.totalCount, "totalCount"),
       allCheckedAt: allCheckedAt === null ? null : new Date(allCheckedAt),

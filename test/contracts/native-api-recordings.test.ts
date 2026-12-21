@@ -585,14 +585,14 @@ async function recordNativeSession() {
     endpoint: "GET /api/v1/users/{identifier}/fellow-chefs",
   });
   await api("me-chefs", "GET", "me/chefs", { token: chef, endpoint: "GET /api/v1/me/chefs" });
-  // Cooking now: the Worker records a row after each cook-session write; record one directly.
+  // Cooking now: the Worker records a row after each cook-session write; record one directly, on Toss, the second step.
   await recordCookingNow(d1Binding as D1ReadDatabase, {
     userId: chefUser.id,
     recipeId,
     attemptId: "11111111-1111-4111-8111-111111111111",
     revision: 1,
     activeStepId: stepId,
-    activeStepIndex: 0,
+    activeStepIndex: 1,
     checkedCount: 1,
     touchedAt: Date.now(),
   });
