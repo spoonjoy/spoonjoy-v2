@@ -987,18 +987,22 @@ describe("Kitchen Index Route", () => {
         data: { recipeId: pictured.id, imageUrl: "/photos/bread.jpg", sourceType: "chef-upload" },
       });
       await db.recipe.update({ where: { id: pictured.id }, data: { activeCoverId: cover.id } });
+      for (const stepNum of [1, 3]) {
+        await db.recipeStep.create({ data: { recipeId: pictured.id, stepNum, description: `Step ${stepNum}` } });
+      }
+      const breadStep = await db.recipeStep.create({ data: { recipeId: pictured.id, stepNum: 2, description: "Step 2" } });
       const now = Date.now();
       const row = { userId: cook.id, attemptId: "a", revision: 1, listed: true, activeStepIndex: 1, stepCount: 3, checkedCount: 1, totalCount: 4 };
       await db.cookingNow.create({ data: { ...row, recipeId: plain.id, touchedAt: BigInt(now - 60_000) } });
-      await db.cookingNow.create({ data: { ...row, recipeId: pictured.id, activeStepId: "s2", touchedAt: BigInt(now - 30_000), allCheckedAt: BigInt(now) } });
+      await db.cookingNow.create({ data: { ...row, recipeId: pictured.id, activeStepId: breadStep.id, touchedAt: BigInt(now - 30_000), allCheckedAt: BigInt(now) } });
       // The one touched last goes On the counter instead.
       const stew = await db.recipe.create({ data: { title: "Counter Stew", chefId: cook.id } });
       await db.cookingNow.create({ data: { ...row, recipeId: stew.id, touchedAt: BigInt(now) } });
-      return { cook, plain, pictured, stew };
+      return { cook, plain, pictured, breadStepId: breadStep.id, stew };
     }
 
     it("lists the owner's recipes in progress, newest first, with their covers, less the one on the counter", async () => {
-      const { cook, plain, pictured, stew } = await cookWithRecipes();
+      const { cook, plain, pictured, breadStepId, stew } = await cookWithRecipes();
       const result = await loader({
         request: new UndiciRequest("http://localhost:3000/", { headers: await signedInAs(cook.id) }),
         context: { cloudflare: { env: null } },
@@ -1009,7 +1013,7 @@ describe("Kitchen Index Route", () => {
       expect(result.cookingNow.map((entry) => entry.recipe.id)).toEqual([pictured.id, plain.id]);
       expect(result.cookingNow[0]).toMatchObject({
         recipe: { title: "Pictured Bread", coverImageUrl: expect.stringContaining("bread"), href: `/recipes/${pictured.id}` },
-        activeStepId: "s2",
+        activeStepId: breadStepId,
         activeStepIndex: 1,
         allCheckedAt: expect.any(String),
       });
