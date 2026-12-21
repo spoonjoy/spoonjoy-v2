@@ -103,6 +103,29 @@ test.describe("Search", () => {
     await expectAccessible();
   });
 
+  // Below 640px the scopes are one row that scrolls sideways (Ouro UI's Tabs). The page has to keep that row, and the
+  // scope's description above it, inside the window, so the last scope is reached by scrolling the row.
+  test("on a phone, the scope row scrolls inside the window and keeps Shopping List in view once chosen", async ({ page, expectAccessible }, testInfo) => {
+    test.skip(testInfo.project.name !== "iphone-webkit", "From 640px up the scopes are a column beside the results.");
+    await page.goto("/search?q=lemon");
+    await waitForHydration(page);
+    const main = page.getByRole("main");
+    const scopes = main.getByRole("navigation", { name: "Search scope" });
+    const description = main.getByText("Recipes, cookbooks, chefs, and your private list when signed in.", { exact: true });
+
+    await description.scrollIntoViewIfNeeded();
+    await expect(description, "the scope's description fits the window").toBeInViewport({ ratio: 1 });
+    await scopes.scrollIntoViewIfNeeded();
+    await expect(scopes, "the scope row fits the window").toBeInViewport({ ratio: 1 });
+
+    await scopes.getByRole("link", { name: "Shopping List", exact: true }).click();
+    await expect(page).toHaveURL(/[?&]scope=shopping-list(?:&|$)/);
+    await expect(main.getByRole("heading", { name: "Shopping List", exact: true })).toBeVisible();
+    await scopes.scrollIntoViewIfNeeded();
+    await expect(scopes.getByRole("link", { name: "Shopping List", exact: true }), "the chosen scope shows in its row").toBeInViewport({ ratio: 1 });
+    await expectAccessible();
+  });
+
   test("a comma-separated pantry query finds recipes matching any ingredient", async ({ page, expectAccessible }) => {
     await page.goto("/search");
     await page.getByLabel("Search terms", { exact: true }).fill("tomato, lemon");
