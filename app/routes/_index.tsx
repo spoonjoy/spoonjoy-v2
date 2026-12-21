@@ -261,6 +261,11 @@ export default function Index() {
             <div key={title} className="border-t border-[var(--sj-border)] pt-5">
               <h2 className="font-sj-ui text-sm font-semibold uppercase tracking-[0.14em] text-[var(--sj-ink)]">{title}</h2>
               <p className="mt-2 text-sm/6 text-[var(--sj-ink-soft)]">{copy}</p>
+              {title === "Cook" ? (
+                <p className="mt-2 text-sm/6 text-[var(--sj-ink-soft)]">
+                  Why steps? Read <Link href="https://theonlywaytocook.com">The only way to cook</Link>.
+                </p>
+              ) : null}
             </div>
           ))}
         </section>
