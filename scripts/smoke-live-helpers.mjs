@@ -968,6 +968,16 @@ export function readGitMetadata(runCommand = execFileSync) {
 
 const SOURCE_SHA_PATTERN = /^[0-9a-f]{40}$/;
 
+/**
+ * The commit a running Worker was built from, from its /api/v1/health data. A production deploy tags its Cloudflare
+ * version with the commit it built (scripts/deploy-production-canary.ts), while the baked-in `sourceSha` comes from
+ * GITHUB_SHA, which can be newer main when the deploy chose an earlier tested commit; the tag wins when it is a commit.
+ */
+export function deployedSourceCommit(health) {
+  const tag = health.deployment?.tag;
+  return SOURCE_SHA_PATTERN.test(String(tag)) ? tag : health.sourceSha;
+}
+
 /** The tool names a commit's actions/generated/mcp.json declares, sorted. */
 export function declaredMcpToolNames(inventory) {
   if (!Array.isArray(inventory.tools)) throw new Error("actions/generated/mcp.json has no tools list");
