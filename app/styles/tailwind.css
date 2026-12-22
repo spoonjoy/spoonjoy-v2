@@ -201,7 +201,7 @@
   --font-weight-black: 700;
 }
 
-/* TODO(ouro-hx: toggle): HX's own Toggle test wants 500 whatever the theme says. Delete this once it reads the theme. */
+/* TODO(ouro-hx: toggle, ourostack/ouro-ui#6962): HX's own Toggle test wants 500 whatever the theme says. Delete this once it reads the theme. */
 [data-ouro="toggle"] {
   --font-weight-medium: 500;
 }
