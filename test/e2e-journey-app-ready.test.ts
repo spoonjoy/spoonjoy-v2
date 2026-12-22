@@ -594,14 +594,12 @@ describe("answerDataRequest", () => {
     it.each([502, 504])("sends a GET it answered %s once more, a second later, and says so", async (status) => {
       const request = data("GET", answer(status, { "cf-ray": "8f1e2d3c4b5a6978-IAD" }), answer(200, app));
       const wait = vi.fn(async () => undefined);
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      expectConsoleWarning(`Journeys: sending GET /users/qa_kitchen_pager.data again after Cloudflare answered ${status} (cf-ray 8f1e2d3c4b5a6978-IAD)`);
 
       await answerDataRequest(request as never, wait);
 
       expect(wait).toHaveBeenCalledExactlyOnceWith(DATA_REQUEST_RETRY_DELAY_MS);
       expect(request.fulfill.mock.calls.map(([{ response }]) => response.status())).toEqual([200]);
-      expect(warn.mock.calls).toEqual([[`Journeys: sending GET /users/qa_kitchen_pager.data again after Cloudflare answered ${status} (cf-ray 8f1e2d3c4b5a6978-IAD)`]]);
-      warn.mockRestore();
     });
 
     it.each([
