@@ -16,7 +16,7 @@ const DESCRIPTION =
 
 /**
  * Whether ghcr.io/spoonjoy/spoonjoy can be pulled without signing in. Ari makes the package public;
- * flip this then, and the Self-host Pull workflow (.github/workflows/self-host-pull.yml) proves it.
+ * run the Self-host Pull workflow (.github/workflows/self-host-pull.yml) to prove it, then flip this.
  */
 export const IMAGE_PUBLIC = false;
 
