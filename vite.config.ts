@@ -260,10 +260,14 @@ export default defineConfig(({ command }) => ({
     reactRouter(),
   ],
   optimizeDeps: command === "build" ? { noDiscovery: true, include: [] } : undefined,
-  // React Router's build runs a dev server with no WebSocket. When the Worker's optimizer finds
-  // lucide-react late there, it asks for a reload that @cloudflare/vite-plugin can't send, and the
-  // build fails (spoonjoy-v2#739). Optimizing it up front leaves nothing for the optimizer to find.
-  environments: { ssr: { optimizeDeps: { include: [...SSR_PREBUNDLED] } } },
+  // React Router's build runs a dev server with no WebSocket. When the Worker's optimizer finds a
+  // dependency late there, it asks for a reload that @cloudflare/vite-plugin can't send, and the
+  // build fails (spoonjoy-v2#739). Optimizing lucide-react up front was not enough (it found
+  // lucide-react and arctic in job 157983219306), so a build discovers nothing, as the client's
+  // optimizer above already doesn't.
+  environments: {
+    ssr: { optimizeDeps: { include: [...SSR_PREBUNDLED], ...(command === "build" ? { noDiscovery: true } : {}) } },
+  },
   build: {
     assetsInlineLimit: inlinesAsset,
     rollupOptions: {
