@@ -2324,6 +2324,8 @@ describe("the MCP canary's deployed tool inventory", () => {
     await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: "unknown", checkoutCommit: sha, readCheckoutInventory, fetchText: vi.fn() }))
       .resolves.toEqual({ status: "unverified", sourceSha: "unknown", reason: "the Worker reports no source commit" });
     await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: "b".repeat(40), readCheckoutInventory, fetchText: vi.fn(async () => { throw new Error("503"); }) }))
-      .resolves.toEqual({ status: "unverified", sourceSha: sha, reason: `https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json: 503` });
+      .resolves.toEqual({ status: "unverified", sourceSha: sha, reason: `https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json: Error: 503` });
+    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: sha, readCheckoutInventory: () => { throw new Error("unreadable"); }, fetchText: vi.fn() }))
+      .resolves.toEqual({ status: "unverified", sourceSha: sha, reason: "actions/generated/mcp.json: Error: unreadable" });
   });
 });
