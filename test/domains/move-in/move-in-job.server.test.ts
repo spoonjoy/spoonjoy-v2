@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMoveInJob, moveInJobStore, readMoveInPosition } from "~/domains/move-in/adapters/storage/job-store.server";
+import { createMoveInJob, moveInJobStore, readMoveInEnding, readMoveInPosition } from "~/domains/move-in/adapters/storage/job-store.server";
 import {
   MOVE_IN_JOB,
+  MOVE_IN_MAILS_AN_HOUR,
   MOVE_IN_QUIET_MS,
   MOVE_IN_WATCH,
   MOVE_IN_WATCH_SECONDS,
@@ -15,7 +16,7 @@ import {
 } from "~/domains/move-in/adapters/worker/move-in-job.server";
 import { MOVE_IN_BUSY_MAX_MS, WAITING_ON_SOURCE } from "~/domains/move-in/application/run-move-in";
 import { SourceBusyError } from "~/domains/move-in/application/source";
-import { jobRegistry, type EnqueueOptions, type Jobs } from "~/domains/platform";
+import { jobRegistry, type Email, type EnqueueOptions, type Jobs } from "~/domains/platform";
 import { memoryJobs } from "~/domains/platform/index.server";
 
 // A segment can stand in for the runner, to show what the handler does with a run that moved nothing.
@@ -79,14 +80,14 @@ function backup() {
 }
 
 /** A move-in waiting to run, its bucket, and the jobs port that runs its segments in memory. */
-async function setUp({ jobs: wrap = (jobs: Jobs) => jobs }: { jobs?: (jobs: Jobs) => Jobs } = {}) {
+async function setUp({ jobs: wrap = (jobs: Jobs) => jobs, email, baseUrl }: { jobs?: (jobs: Jobs) => Jobs; email?: Email; baseUrl?: string } = {}) {
   const bucket = memoryBucket({ [archiveKey]: backup() });
-  const env = { DB: database.binding, PHOTOS: bucket } as never;
+  const env = { DB: database.binding, PHOTOS: bucket, SPOONJOY_BASE_URL: baseUrl } as never;
   const jobId = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "a.zip", now });
   const registry = jobRegistry();
   const jobs = memoryJobs(registry);
   // A budget of 0 stops each segment after one chunk of one recipe, so the move-in takes several.
-  registry.on(MOVE_IN_JOB, moveInJobHandler(env, wrap(jobs), { budgetMs: 0, chunkSize: 1, now: () => now, log: () => undefined }));
+  registry.on(MOVE_IN_JOB, moveInJobHandler(env, wrap(jobs), { budgetMs: 0, chunkSize: 1, now: () => now, log: () => undefined, email }));
   const store = moveInJobStore(database.binding, () => now);
   return { bucket, env, jobId, jobs, store };
 }
@@ -297,6 +298,96 @@ describe("the move-in job", () => {
     expect(ran[1]).toMatchObject({ key: `move-in:${jobId}:inspect:-`, outcome: { status: "done" } });
     expect(ran.at(-1)?.outcome.status).toBe("done");
     expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
+  });
+});
+
+describe("the mail when a move-in ends", () => {
+  const mailbox = () => ({ send: vi.fn<Email["send"]>(async () => undefined) });
+  const run = async (jobs: Awaited<ReturnType<typeof setUp>>["jobs"], jobId: string) => {
+    await queueMoveIn(jobs, { id: jobId, phase: "inspect", cursor: null });
+    return jobs.drain();
+  };
+
+  it("goes to the cook once, from the segment that finished, with what came in and a link to its page", async () => {
+    const email = mailbox();
+    const { jobId, jobs } = await setUp({ email, baseUrl: "https://kitchen.example" });
+
+    await run(jobs, jobId);
+    // A stray second delivery finds the move-in over.
+    await jobs.enqueue(MOVE_IN_JOB, { jobId }, { key: "again" });
+    await jobs.drain();
+
+    expect(email.send).toHaveBeenCalledTimes(1);
+    const [mail] = email.send.mock.calls[0];
+    expect(mail).toMatchObject({ to: "cook@example.com", purpose: "move_in_finished", subject: "Your kitchen has moved in to Spoonjoy" });
+    expect(mail.text).toContain("3 recipes moved in");
+    expect(mail.text).toContain(`https://kitchen.example/move-in?job=${jobId}`);
+    expect(mail.html).toContain("<h1");
+  });
+
+  it("goes when the move-in stops for good, linking to spoonjoy.app when no address is set", async () => {
+    const email = mailbox();
+    const { bucket, jobId, jobs } = await setUp({ email });
+    bucket.objects[archiveKey] = new Uint8Array([1, 2, 3]);
+
+    await run(jobs, jobId);
+
+    expect(job(jobId)).toMatchObject({ status: "failed" });
+    expect(email.send.mock.calls.map(([mail]) => mail.subject)).toEqual(["Your move to Spoonjoy stopped before it finished"]);
+    expect(email.send.mock.calls[0][0].text).toContain(`https://spoonjoy.app/move-in?job=${jobId}`);
+  });
+
+  it("stays unsent by a segment that found another run had finished the move-in", async () => {
+    const email = mailbox();
+    const { jobId, jobs, store } = await setUp({ email });
+    segment.instead = async (id) => {
+      database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done'`).run();
+      return { job: await store.loadJob(id), claimed: false };
+    };
+    await run(jobs, jobId);
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it(`stops at ${MOVE_IN_MAILS_AN_HOUR} an hour for one cook`, async () => {
+    const email = mailbox();
+    const { jobId, jobs } = await setUp({ email });
+    const ended = async (at: Date) => {
+      const id = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey: "gone", archiveName: "b.zip", now });
+      database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done', "finishedAt" = ? WHERE "id" = ?`).run(at.toISOString(), id);
+    };
+    await ended(new Date(now.getTime() - 61 * 60_000));
+    for (let i = 0; i < MOVE_IN_MAILS_AN_HOUR; i++) await ended(new Date(now.getTime() - 60_000));
+
+    await run(jobs, jobId);
+    expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
+    expect(email.send).not.toHaveBeenCalled();
+
+    // One of them leaves the hour, so the next move-in's mail goes.
+    database.sqlite.prepare(`UPDATE "ImportJob" SET "finishedAt" = ? WHERE "id" = (SELECT "id" FROM "ImportJob" WHERE "archiveName" = 'b.zip' AND "finishedAt" > ? LIMIT 1)`)
+      .run(new Date(now.getTime() - 61 * 60_000).toISOString(), new Date(now.getTime() - 60 * 60_000).toISOString());
+    database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'running', "phase" = 'recipes', "cursor" = '2', "finishedAt" = NULL WHERE "id" = ?`).run(jobId);
+    segment.instead = async (id) => {
+      database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done', "finishedAt" = ? WHERE "id" = ?`).run(now.toISOString(), id);
+      return { job: { id, ownerId: "chef-1", status: "done" }, claimed: true };
+    };
+    await jobs.enqueue(MOVE_IN_JOB, { jobId }, { key: "last" });
+    await jobs.drain();
+    expect(email.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing about the move-in when it is refused, or when the cook's account is gone", async () => {
+    const email = { send: vi.fn<Email["send"]>(async () => { throw new Error("mail is off"); }) };
+    const { jobId, jobs } = await setUp({ email });
+    expect((await run(jobs, jobId)).at(-1)?.outcome.status).toBe("done");
+    expect(email.send).toHaveBeenCalledTimes(1);
+    expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
+    expect(await readMoveInEnding(database.binding, { jobId, ownerId: "chef-gone", since: now })).toBeNull();
+
+    database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'running'`).run();
+    segment.instead = async (id) => ({ job: { id, ownerId: "chef-gone", status: "done" }, claimed: true });
+    await jobs.enqueue(MOVE_IN_JOB, { jobId }, { key: "gone" });
+    expect((await jobs.drain()).at(-1)?.outcome.status).toBe("done");
+    expect(email.send).toHaveBeenCalledTimes(1);
   });
 });
 

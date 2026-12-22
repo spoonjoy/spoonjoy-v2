@@ -43,6 +43,7 @@ import { keepRunning, reportMoveIn, signedInWithFlag, startQueuedMoveIn } from "
 import { UPLOAD_STOPPED_MESSAGE, formatBytes, uploadBackup } from "~/lib/move-in-upload";
 import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
 import { enforceRateLimit } from "~/lib/rate-limit.server";
+import { canSendAccountEmail } from "~/lib/transactional-email.server";
 import { CookbookPage } from "~/components/cookbook/page";
 
 /** How often the page asks for more while a move-in runs. */
@@ -77,6 +78,8 @@ export interface MoveInView {
   latest: MoveInProgress["latest"];
   /** It runs on the server, so the page can be closed. */
   runsOnServer: boolean;
+  /** Spoonjoy mails the cook when it ends: it runs on the server, and this Spoonjoy can send mail. */
+  mailsAtEnd: boolean;
   /** "About 4 minutes left", from the rate so far; null until there is enough to go on. */
   timeLeft: string | null;
   /** The source server asked the move-in to slow down, and it is waiting before it asks again. */
@@ -85,7 +88,7 @@ export interface MoveInView {
 
 const NO_ORGANIZERS: MoveInOrganizerCounts = { tags: 0, categories: 0, tools: 0 };
 
-function view(progress: MoveInProgress, organizers: MoveInOrganizerCounts, runsOnServer: boolean, now: Date): MoveInView {
+function view(progress: MoveInProgress, organizers: MoveInOrganizerCounts, runsOnServer: boolean, canMail: boolean, now: Date): MoveInView {
   const recipes = progress.counts.recipes ?? { found: 0, created: 0, updated: 0, unchanged: 0, skipped: 0, failed: 0 };
   const photos = progress.counts.photos ?? { found: 0, created: 0, unchanged: 0 };
   const failure = [...progress.events].reverse().find((event) => event.kind === "job-failed")?.message ?? null;
@@ -119,13 +122,14 @@ function view(progress: MoveInProgress, organizers: MoveInOrganizerCounts, runsO
     latest: progress.latest,
     renamed: progress.events.flatMap((event) => (event.kind === "item-renamed" ? [{ seq: event.seq, message: event.message }] : [])),
     runsOnServer,
+    mailsAtEnd: runsOnServer && canMail,
     timeLeft: FINISHED.includes(progress.job.status) || !recipesBegan ? null : timeLeft({ done, found: recipes.found, startedAt: recipesBegan, now }),
     waiting: !FINISHED.includes(progress.job.status) && progress.job.lastError === WAITING_ON_SOURCE,
   };
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {
-  const { userId, env, jobs } = await signedInWithFlag(request, context);
+  const { userId, env, workerEnv, jobs } = await signedInWithFlag(request, context);
   const jobId = new URL(request.url).searchParams.get("job");
   // The page's script sends a backup in parts, up to this; the plain form, without it, takes up to MOVE_IN_UPLOAD_MAX_BYTES.
   const uploadMaxBytes = MOVE_IN_BACKUP_MAX_BYTES;
@@ -138,7 +142,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     FINISHED.includes(job.status) && job.sourceId
       ? await readMoveInOrganizerCounts(await getDb({ DB: env.DB as unknown as D1Database }), { ownerId: userId, sourceId: job.sourceId, jobId: job.id })
       : NO_ORGANIZERS;
-  return { move: view(progress, organizers, jobs !== null, new Date()), uploadMaxBytes };
+  return { move: view(progress, organizers, jobs !== null, canSendAccountEmail(workerEnv), new Date()), uploadMaxBytes };
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -451,7 +455,11 @@ function Progress({ move }: { move: MoveInView }) {
         </ItemGroup>
       ) : null}
       <Text tone="muted">
-        {move.runsOnServer ? "You can close this page; your recipes keep moving in without it." : "You can leave this page; the move carries on when you come back."}
+        {move.mailsAtEnd
+          ? "You can close this page; your recipes keep moving in without it, and we'll email you when they're done."
+          : move.runsOnServer
+            ? "You can close this page; your recipes keep moving in without it."
+            : "You can leave this page; the move carries on when you come back."}
       </Text>
     </section>
   );

@@ -47,6 +47,7 @@ function view(fields: Partial<MoveInView> = {}): MoveInView {
     renamed: [],
     latest: [],
     runsOnServer: false,
+    mailsAtEnd: false,
     timeLeft: null,
     waiting: false,
     ...fields,
@@ -289,6 +290,11 @@ describe("the Move in page", () => {
   it("says the page can be closed when the move-in runs on the server", async () => {
     page(view({ runsOnServer: true }));
     expect(await screen.findByText("You can close this page; your recipes keep moving in without it.")).toBeTruthy();
+  });
+
+  it("says an email will come when it runs on the server of a Spoonjoy that can send mail", async () => {
+    page(view({ runsOnServer: true, mailsAtEnd: true }));
+    expect(await screen.findByText("You can close this page; your recipes keep moving in without it, and we'll email you when they're done.")).toBeTruthy();
   });
 
   it("asks once at a time while a slow answer is on its way", async () => {

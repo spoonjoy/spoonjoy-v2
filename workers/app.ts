@@ -10,7 +10,7 @@ import { qaErrorLogsEnabled } from "../app/lib/qa-error-logs.server";
 import { isolateColoReport, isolateRequestReport } from "../app/lib/slow-call.server";
 import { getDb } from "../app/lib/db.server";
 import { jobRegistry, type Jobs } from "../app/domains/platform";
-import { consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
+import { cloudflarePlatform, consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
 import { handleMcpRouteRequest } from "../app/lib/mcp/http-mcp-route.server";
 import { oauthCorsPreflightResponse } from "../app/lib/oauth-cors.server";
 import { defaultPhotoCache, deliverPhoto, photoKeyFromPath } from "../app/lib/photo-delivery.server";
@@ -365,7 +365,7 @@ function jobHandlers(env: CloudflareEnvironment, jobs: Jobs) {
   const registry = jobRegistry();
   const moveIn = moveInEnv(env);
   if (moveIn) {
-    registry.on(MOVE_IN_JOB, moveInJobHandler(moveIn, jobs));
+    registry.on(MOVE_IN_JOB, moveInJobHandler(moveIn, jobs, { email: cloudflarePlatform(env).email }));
     registry.on(MOVE_IN_WATCH, moveInWatchHandler(moveIn, jobs));
   }
   return registry;

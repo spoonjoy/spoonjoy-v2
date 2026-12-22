@@ -71,6 +71,8 @@ async function cookie(userId: string) {
 
 /** What the Worker hands a request; a test can leave the photo bucket or the waitUntil context out. */
 const platform = { photos: true, ctx: true };
+/** Mail settings, when the test gives the Worker some. */
+let mail: Record<string, string> = {};
 /** The keys the rate limiters were asked about, and whether they say no. */
 const limits = { asked: [] as string[], full: false };
 const limiter = { limit: async ({ key }: { key: string }) => (limits.asked.push(key), { success: !limits.full }) };
@@ -78,7 +80,7 @@ const limiter = { limit: async ({ key }: { key: string }) => (limits.asked.push(
 function context(flags: string | undefined = "move_in") {
   return {
     cloudflare: {
-      env: { DB: d1.binding, PHOTOS: platform.photos ? photos : undefined, SPOONJOY_FLAGS: flags, JOBS: jobsQueue, AUTH_IP_RATE_LIMITER: limiter, API_IP_RATE_LIMITER: limiter },
+      env: { DB: d1.binding, PHOTOS: platform.photos ? photos : undefined, SPOONJOY_FLAGS: flags, JOBS: jobsQueue, AUTH_IP_RATE_LIMITER: limiter, API_IP_RATE_LIMITER: limiter, ...mail },
       ctx: platform.ctx ? { waitUntil: (promise: Promise<unknown>) => void waiting.push(promise), passThroughOnException() {} } : undefined,
     },
   } as never;
@@ -122,6 +124,7 @@ beforeEach(async () => {
   platform.photos = true;
   platform.ctx = true;
   jobsQueue = undefined;
+  mail = {};
   ownerId = (await createUser(db, "cook@example.com", "cook", "testPassword123")).id;
   otherId = (await createUser(db, "pat@example.com", "pat", "testPassword123")).id;
 });
@@ -244,7 +247,9 @@ describe("the Move in page", () => {
         { type: "move-in.watch", key: `move-in:${jobId}:watch:1`, payload: { jobId, look: 1 } },
         { type: "move-in.run", key: `move-in:${jobId}:inspect:-`, payload: { jobId, queuedAt: expect.any(Number) } },
       ]);
-      expect((await load(location)).move).toMatchObject({ status: "queued", finished: false, runsOnServer: true });
+      expect((await load(location)).move).toMatchObject({ status: "queued", finished: false, runsOnServer: true, mailsAtEnd: false });
+      mail = { SPOONJOY_EMAIL_MODE: "capture", SPOONJOY_BASE_URL: "http://localhost" };
+      expect((await load(location)).move).toMatchObject({ mailsAtEnd: true });
     });
 
     it("says how long is left from the rate since recipes began to come in, and nothing before that or once it's finished", async () => {

@@ -16,6 +16,7 @@ import { openMealieBackup } from "../../../app/domains/move-in/adapters/sources/
 import { chooseGroup, recipeDrafts } from "../../../app/domains/move-in/adapters/sources/mealie-backup/database";
 import { planOrganizerAssignment } from "../../../app/domains/kitchen/model/organizer";
 import { UPLOAD_FETCH_TIMEOUT_MS } from "./app-ready";
+import { attachCapturedMail, waitForCapturedMail } from "./captured-mail";
 import { requiredLabel } from "./forms";
 import { chooseMenuItem } from "./menu";
 import { pathUrl, waitForHydration } from "./navigation";
@@ -208,6 +209,15 @@ export async function moveIn(
   await reachable(main.getByRole("link", { name: "See your recipes", exact: true }));
   await snapshot(page, version, "3-see-your-recipes");
   return finished;
+}
+
+/** The cook was mailed that the version's small kitchen finished moving in, with a link to that move-in's page. */
+export async function finishMailArrived(version: string, page: Page, to: string) {
+  const { recipes } = (await fixtures()).kitchens.small.counts;
+  const mail = await waitForCapturedMail(to, "move_in_finished");
+  expect(mail.text).toContain(`${recipes} recipes moved in`);
+  expect(mail.text).toContain(new URL(page.url()).search);
+  await attachCapturedMail(test.info(), page, mail, `move-in-${version}-finished`);
 }
 
 /**

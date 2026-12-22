@@ -21,7 +21,8 @@ export type EmailPurpose =
   | "email_changed_notice"
   | "reset_password"
   | "content_report"
-  | "household_invite";
+  | "household_invite"
+  | "move_in_finished";
 
 /** A mail provider's send call, in the shape of Cloudflare's `send_email` binding. */
 export interface SendEmailBinding {
