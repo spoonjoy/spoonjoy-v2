@@ -19,7 +19,7 @@
  */
 :root,
 .dark {
-  --background: var(--sj-paper);
+  --background: var(--sj-page);
   --foreground: var(--sj-ink);
   /* HX Card (and the install card built on it) paints bg-card. Without these it had no surface at
      all, and page text showed through floating cards. */
@@ -56,6 +56,8 @@
   --ouro-control-corner-shape: superellipse(1.05);
   /* HX Heading's typeface: Spoonjoy's display serif for every heading. */
   --font-heading: var(--font-sj-display);
+  --font-sans: var(--font-sj-ui);
+  --font-serif: var(--font-sj-body);
 }
 
 /* Spoonjoy's phone tab bar stays solid charcoal under photo-white text in both themes. HX TabBar
@@ -192,9 +194,22 @@
   color: var(--sj-on-photo-muted);
 }
 
-/* Keep the action weight through Tailwind's token without changing other controls. */
-[data-ouro="button"]:not([data-ouro-control="sync-status"]) {
+/* Three weights: regular, semibold and bold. The utilities between and beyond them take the nearest. */
+@theme {
   --font-weight-medium: 600;
+  --font-weight-extrabold: 700;
+  --font-weight-black: 700;
+}
+
+/* No line ends on a word alone: headings balance their lines, and all other text avoids a short last one. */
+@layer base {
+  body {
+    text-wrap-style: pretty;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    text-wrap-style: balance;
+  }
 }
 
 /* Ouro UI's dialogs and sheets stack at --ouro-layer (50 by default, from ouro-base above), which ties
@@ -470,18 +485,18 @@ body:has(#cook) .sj-site-footer {
 .sj-page-frame {
   margin-inline: auto;
   width: min(100%, 94rem);
-  padding: 1.25rem 1.25rem 7rem;
+  padding: calc(var(--spacing) * 5) calc(var(--spacing) * 5) calc(var(--spacing) * 28);
 }
 
 @media (min-width: 640px) {
   .sj-page-frame {
-    padding: 2rem 1.5rem 7rem;
+    padding: calc(var(--spacing) * 8) calc(var(--spacing) * 6) calc(var(--spacing) * 28);
   }
 }
 
 @media (min-width: 1024px) {
   .sj-page-frame {
-    padding: 2rem 2.5rem 3rem;
+    padding: calc(var(--spacing) * 8) calc(var(--spacing) * 10) calc(var(--spacing) * 12);
   }
 }
 
@@ -527,7 +542,7 @@ body:has(#cook) .sj-site-footer {
 
 .sj-rule-block {
   border-bottom: 1px solid var(--sj-border-strong);
-  padding-block: 0 1.5rem;
+  padding-block: 0 calc(var(--spacing) * 6);
 }
 
 .sj-list-ruled {
@@ -684,10 +699,10 @@ body:has(#cook) .sj-site-footer {
 .sj-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: calc(var(--spacing) * 2);
   color: var(--sj-ink-soft);
   font-family: var(--font-sj-ui);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.18em;
   line-height: 1;

@@ -283,7 +283,7 @@
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     grid-template-rows: auto minmax(0, 1fr);
     column-gap: var(--sj-spread-gap);
-    padding: 5rem 0 5.5rem;
+    padding: calc(var(--spacing) * 20) 0 calc(var(--spacing) * 22);
     /* The spine between the pages, in the middle of the gap. */
     background-image: linear-gradient(var(--sj-border), var(--sj-border));
     background-size: 1px 100%;
@@ -292,7 +292,7 @@
   }
   /* The first spread sits right under the Steps heading's rule, so it needs less air above it: it then starts within the
      first screen, in the 30rem the recipe header's minimum leaves (RecipeHeader.tsx). */
-  .sj-cookbook-spread > :first-child .sj-step-card { padding-top: 3rem; }
+  .sj-cookbook-spread > :first-child .sj-step-card { padding-top: calc(var(--spacing) * 12); }
   .sj-cookbook-spread .sj-step-card-head { grid-column: 2; grid-row: 1; }
   .sj-cookbook-spread .sj-step-card-head h3 { font-size: 2.375rem; line-height: 1.15; }
   .sj-cookbook-spread .sj-step-card-body { display: contents; }
@@ -301,10 +301,9 @@
     grid-column: 2;
     grid-row: 2;
     max-width: 65ch;
-    margin: 2rem 0 0;
+    margin: calc(var(--spacing) * 8) 0 0;
     font-size: 1.25rem;
     line-height: 1.8;
-    text-wrap: pretty;
   }
 }
 
@@ -312,8 +311,8 @@
    the header ends near its minimum and the first step stays on the first screen (RecipeHeader.tsx). Taller windows, and
    a header whose minimum already holds its title column, are unchanged. */
 @media screen and (min-width: 64rem) and (max-height: 62.5rem) {
-  .sj-recipe-header-body { padding-block: 1.5rem; }
-  .sj-recipe-header-title { margin-top: 1.5rem; }
+  .sj-recipe-header-body { padding-block: calc(var(--spacing) * 6); }
+  .sj-recipe-header-title { margin-top: calc(var(--spacing) * 6); }
 }
 
 /* The ingredients page, on any spread: HX Checklist a size up from the phone. Its strike is one
@@ -334,7 +333,7 @@
   :root[data-fold="vertical"] .sj-cookbook-spread .sj-step-card {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    padding-block: 3.5rem 4rem;
+    padding-block: calc(var(--spacing) * 14) calc(var(--spacing) * 16);
   }
   :root[data-fold="vertical"] .sj-cookbook-spread .sj-step-card-head { grid-column: 2; grid-row: 1; }
   :root[data-fold="vertical"] .sj-cookbook-spread .sj-step-card-body { display: contents; }
@@ -343,9 +342,8 @@
     grid-column: 2;
     grid-row: 2;
     max-width: 65ch;
-    margin: 1.25rem 0 0;
+    margin: calc(var(--spacing) * 5) 0 0;
     font-size: 1.125rem;
     line-height: 1.85;
-    text-wrap: pretty;
   }
 }

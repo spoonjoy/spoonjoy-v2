@@ -91,7 +91,7 @@ const PAIRS = [
 describe("Ouro UI's theme mapping onto Spoonjoy's palette", () => {
   it("maps every shadcn token Ouro UI reads to a Spoonjoy variable", () => {
     expect(MAPPING).toEqual({
-      "--background": "var(--sj-paper)",
+      "--background": "var(--sj-page)",
       "--foreground": "var(--sj-ink)",
       "--card": "var(--sj-panel-solid)",
       "--card-foreground": "var(--sj-ink)",
@@ -123,6 +123,8 @@ describe("Ouro UI's theme mapping onto Spoonjoy's palette", () => {
       "--ouro-control-radius": "9999px",
       "--ouro-control-corner-shape": "superellipse(1.05)",
       "--font-heading": "var(--font-sj-display)",
+      "--font-sans": "var(--font-sj-ui)",
+      "--font-serif": "var(--font-sj-body)",
     });
   });
 
