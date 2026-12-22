@@ -162,7 +162,7 @@ describe("/developers route", () => {
 
     await screen.findByRole("heading", { name: "Spoonjoy Developer Platform" });
     expect(screen.queryAllByRole("button", { name: "Copy code" })).toEqual([]);
-    for (const name of ["Copy the first successful calls sample", "Copy the Spoonjoy Apple native quickstart sample", "Copy the API v1 REST response shape example", "Copy the protocol exceptions example"]) {
+    for (const name of ["Copy First successful calls sample", "Copy the Spoonjoy Apple native quickstart sample", "Copy the API v1 REST response shape example", "Copy the protocol exceptions example"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     for (const { title } of data.authFlows) {

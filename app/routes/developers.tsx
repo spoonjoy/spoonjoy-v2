@@ -24,6 +24,7 @@ import { Badge } from "~/components/ouro/badge/badge";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { CookbookPage } from "~/components/cookbook/page";
+import { Bullets, GuideEntry, OAuthScopeMap } from "~/components/developer/guide";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 
 const DEVELOPER_SCOPES = [
@@ -507,7 +508,7 @@ function MethodBadge({ method }: { method: string }) {
 function SectionShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section id={sectionId(title)} className="scroll-mt-6 border-t border-[var(--sj-border-strong)] py-8">
-      <Heading level={2} size="xl" className="my-5 my-0">
+      <Heading level={2} size="xl">
         <Link href={`#${sectionId(title)}`} tone="secondary">
           {title}
         </Link>
@@ -548,7 +549,7 @@ export default function Developers() {
         size="lg"
         divider
         description="Build clients on Spoonjoy's public-by-default Chef graph, then add scoped auth only when a workflow needs private shopping-list state, recipe-cover management, token management, or delegated access."
-        actions={(
+      >
         <div className="flex flex-wrap gap-2">
           <Button href="/api/playground">
             <Play data-slot="icon" aria-hidden="true" />
@@ -567,8 +568,7 @@ export default function Developers() {
             Connector spec
           </Button>
         </div>
-      )}
-      />
+      </PageHeader>
 
       <section className="grid gap-4 border-b border-[var(--sj-border-strong)] py-6 md:grid-cols-4">
         {[
@@ -578,13 +578,13 @@ export default function Developers() {
           ["Error codes", `${Object.keys(errorStatus).length} codes`],
         ].map(([label, value]) => (
           <div key={label} className="border-l border-[var(--sj-border)] pl-4">
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">{label}</p>
+            <p className="sj-eyebrow">{label}</p>
             <p className="mt-1 break-words font-sj-display text-2xl/8 font-semibold text-[var(--sj-ink)]">{value}</p>
           </div>
         ))}
       </section>
 
-      <nav aria-label="Developer guide sections" className="flex flex-wrap gap-2 border-b border-[var(--sj-border-strong)] py-4">
+      <nav aria-label="Developer guide sections" className="flex flex-wrap gap-2 py-4">
         {guideSections.map((section) => (
           <Button key={section} href={`#${sectionId(section)}`} variant="outline" tone="secondary" size="sm">
             {section}
@@ -593,33 +593,20 @@ export default function Developers() {
       </nav>
 
       <SectionShell title="Terminal Quickstart">
-        <div className="grid gap-4 lg:grid-cols-[minmax(14rem,20rem)_minmax(0,1fr)]">
-          <div>
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-              curl + jq
-            </p>
-            <h3 className="mt-2 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">First successful calls</h3>
-            <Text tone="muted" className="mt-3">
-              Anonymous public reads work immediately. For the first external token, use delegated approval: the client shows an approval URL, the chef signs into Spoonjoy, and polling returns a one-time-display bearer token.
-            </Text>
-          </div>
-          <CodeBlock aria-label="First successful calls sample" copyLabel="Copy the first successful calls sample" code={terminalQuickstart} wrap />
-        </div>
+        <GuideEntry eyebrow="curl + jq" title="First successful calls" sample={terminalQuickstart}>
+          <p>Anonymous public reads work immediately. For the first external token, use delegated approval: the client shows an approval URL, the chef signs into Spoonjoy, and polling returns a one-time-display bearer token.</p>
+        </GuideEntry>
       </SectionShell>
 
       <SectionShell title="Current API Boundary">
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">Available now</p>
-            <ul className="mt-3 grid gap-2 text-sm/6 text-[var(--sj-ink-soft)]">
-              {currentCapabilities.available.map((item) => <li key={item}>- {item}</li>)}
-            </ul>
+            <p className="sj-eyebrow">Available now</p>
+            <Bullets items={currentCapabilities.available} className="mt-3" />
           </div>
           <div>
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">Not in v1 yet</p>
-            <ul className="mt-3 grid gap-2 text-sm/6 text-[var(--sj-ink-soft)]">
-              {currentCapabilities.notYetAvailable.map((item) => <li key={item}>- {item}</li>)}
-            </ul>
+            <p className="sj-eyebrow">Not in v1 yet</p>
+            <Bullets items={currentCapabilities.notYetAvailable} className="mt-3" />
             <Text tone="muted" className="mt-3">
               Corporate tenant/admin APIs, inventory, meal plans, full exports, canonical unit conversion, webhooks, REST Hooks, batch mutations, and recipe export endpoints are not in API v1 yet; they are future API surface, not hidden current endpoints.
             </Text>
@@ -636,9 +623,7 @@ export default function Developers() {
       <SectionShell title="External Client Guide">
         <div className="grid gap-6">
           <div className="border-y border-[var(--sj-border)] py-4">
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-              Client examples
-            </p>
+            <p className="sj-eyebrow">Client examples</p>
             <ul className="mt-3 grid gap-x-8 gap-y-3 md:grid-cols-2 xl:grid-cols-3">
               {clientProfiles.map((profile) => (
                 <li key={profile.title} className="flex gap-3 text-sm/6 text-[var(--sj-ink-soft)]">
@@ -655,21 +640,9 @@ export default function Developers() {
           </div>
           <div className="grid gap-4">
             {externalGuideSteps.map((step) => (
-              <article
-                key={step.title}
-                className="grid gap-4 border-b border-[var(--sj-border)] py-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]"
-              >
-                <div>
-                  <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-                    {step.scope}
-                  </p>
-                  <h3 className="mt-2 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{step.title}</h3>
-                </div>
-                <div className="min-w-0 space-y-3">
-                  <p className="text-sm/6 text-[var(--sj-ink-soft)]">{step.body}</p>
-                  <CodeBlock aria-label={`${step.title} sample`} copyLabel={`Copy ${step.title} sample`} code={step.sample} wrap />
-                </div>
-              </article>
+              <GuideEntry key={step.title} eyebrow={step.scope} title={step.title} sample={step.sample}>
+                <p>{step.body}</p>
+              </GuideEntry>
             ))}
           </div>
         </div>
@@ -678,15 +651,11 @@ export default function Developers() {
       <SectionShell title="Spoonjoy Apple native dogfood quickstart">
         <div className="grid gap-6 lg:grid-cols-[minmax(14rem,20rem)_minmax(0,1fr)]">
           <div>
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-              Native Apple
-            </p>
+            <p className="sj-eyebrow">Native Apple</p>
             <Text tone="muted" className="mt-3">
               Spoonjoy Apple dogfoods the public REST and OAuth contracts with a real HTTPS universal-link redirect, Keychain-backed token storage, and the same offline sync rules as in-app UI, Siri, and Shortcuts.
             </Text>
-            <ul className="mt-4 grid gap-2 text-sm/6 text-[var(--sj-ink-soft)]">
-              {nativeDogfoodChecklist.map((item) => <li key={item}>- {item}</li>)}
-            </ul>
+            <Bullets items={nativeDogfoodChecklist} className="mt-3" />
           </div>
           <CodeBlock aria-label="Spoonjoy Apple native quickstart sample" copyLabel="Copy the Spoonjoy Apple native quickstart sample" code={nativeDogfoodSample} wrap />
         </div>
@@ -695,21 +664,9 @@ export default function Developers() {
       <SectionShell title="Token Acquisition">
         <div className="grid gap-4">
           {tokenAcquisitionPaths.map((path) => (
-            <article
-              key={path.title}
-              className="grid gap-4 border-b border-[var(--sj-border)] py-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]"
-            >
-              <div>
-                <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-                  {path.mode}
-                </p>
-                <h3 className="mt-2 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{path.title}</h3>
-              </div>
-              <div className="min-w-0 space-y-3">
-                <p className="text-sm/6 text-[var(--sj-ink-soft)]">{path.body}</p>
-                <CodeBlock aria-label={`${path.title} sample`} copyLabel={`Copy ${path.title} sample`} code={path.sample} wrap />
-              </div>
-            </article>
+            <GuideEntry key={path.title} eyebrow={path.mode} title={path.title} sample={path.sample}>
+              <p>{path.body}</p>
+            </GuideEntry>
           ))}
         </div>
       </SectionShell>
@@ -717,21 +674,9 @@ export default function Developers() {
       <SectionShell title="Auth Implementation">
         <div className="grid gap-4">
           {authImplementationSteps.map((step) => (
-            <article
-              key={step.title}
-              className="grid gap-4 border-b border-[var(--sj-border)] py-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]"
-            >
-              <div>
-                <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-                  {step.mode}
-                </p>
-                <h3 className="mt-2 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{step.title}</h3>
-              </div>
-              <div className="min-w-0 space-y-3">
-                <p className="text-sm/6 text-[var(--sj-ink-soft)]">{step.body}</p>
-                <CodeBlock aria-label={`${step.title} sample`} copyLabel={`Copy ${step.title} sample`} code={step.sample} wrap />
-              </div>
-            </article>
+            <GuideEntry key={step.title} eyebrow={step.mode} title={step.title} sample={step.sample}>
+              <p>{step.body}</p>
+            </GuideEntry>
           ))}
         </div>
       </SectionShell>
@@ -739,14 +684,14 @@ export default function Developers() {
       <SectionShell title="Response Protocols">
         <div className="grid gap-4 md:grid-cols-2">
           <article className="border-y border-[var(--sj-border)] py-5">
-            <h3 className="font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">API v1 REST response shape</h3>
+            <Heading level={3} size="lg">API v1 REST response shape</Heading>
             <Text tone="muted" className="mt-2">
               /api/v1 REST resources return ok, requestId, and data or error fields. Raw OpenAPI documents are the exception.
             </Text>
             <CodeBlock aria-label="API v1 REST response shape example" copyLabel="Copy the API v1 REST response shape example" code={`{ "ok": true, "requestId": "req_example", "data": {} }\n{ "ok": false, "requestId": "req_example", "error": { "code": "invalid_token", "status": 401 } }`} wrap className="mt-4" />
           </article>
           <article className="border-y border-[var(--sj-border)] py-5">
-            <h3 className="font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">Protocol exceptions</h3>
+            <Heading level={3} size="lg">Protocol exceptions</Heading>
             <Text tone="muted" className="mt-2">
               OAuth endpoints use OAuth token/error JSON except 429 rate limits, delegated /api/tools/* helpers use the legacy helper envelope, and /mcp uses JSON-RPC result/error objects.
             </Text>
@@ -765,37 +710,18 @@ export default function Developers() {
         </Text>
         <div className="grid gap-4">
           {authFlows.map((flow) => (
-            <article
-              key={flow.id}
-              className="grid gap-4 border-b border-[var(--sj-border)] py-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]"
-            >
-              <div>
-                <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-                  {flow.eyebrow}
-                </p>
-                <h3 className="mt-2 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{flow.title}</h3>
-              </div>
-              <div className="min-w-0 space-y-3">
-                <p className="text-sm/6 text-[var(--sj-ink-soft)]">{flow.audience}</p>
-                <p className="break-words font-mono text-xs/5 text-[var(--sj-ink-soft)]">{flow.endpoints.join(" -> ")}</p>
-                <ul className="grid gap-1 text-sm/6 text-[var(--sj-ink-soft)]">
-                  {flow.notes.map((note) => <li key={note}>- {note}</li>)}
-                </ul>
-                <CodeBlock aria-label={`${flow.title} sample`} copyLabel={`Copy ${flow.title} sample`} code={flow.sample} wrap />
-              </div>
-            </article>
+            <GuideEntry key={flow.id} eyebrow={flow.eyebrow} title={flow.title} sample={flow.sample}>
+              <p>{flow.audience}</p>
+              <p className="break-words font-mono text-xs/5">{flow.endpoints.join(" -> ")}</p>
+              <Bullets items={flow.notes} />
+            </GuideEntry>
           ))}
         </div>
       </SectionShell>
 
       <SectionShell title="OAuth Scope Mapping">
         <div className="grid gap-3 md:grid-cols-2">
-          {Object.entries(oauthScopeMap).map(([oauthScope, restScopes]) => (
-            <div key={oauthScope} className="border-b border-[var(--sj-border)] pb-4">
-              <p className="font-mono text-sm font-bold text-[var(--sj-ink)]">{oauthScope}</p>
-              <p className="mt-1 font-mono text-xs/5 text-[var(--sj-ink-soft)]">{restScopes.join(" + ")}</p>
-            </div>
-          ))}
+          <OAuthScopeMap scopes={oauthScopeMap} />
         </div>
         <Text tone="muted" className="mt-4">
           OAuth clients may request the delegated scopes above directly. Token-management scopes remain personal-token or Session-only and are not granted by OAuth.
@@ -808,21 +734,9 @@ export default function Developers() {
       <SectionShell title="Scenario Quickstarts">
         <div className="grid gap-4">
           {scenarioQuickstarts.map((scenario) => (
-            <article
-              key={scenario.title}
-              className="grid gap-4 border-b border-[var(--sj-border)] py-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]"
-            >
-              <div>
-                <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-                  {scenario.mode}
-                </p>
-                <h3 className="mt-2 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{scenario.title}</h3>
-              </div>
-              <div className="min-w-0 space-y-3">
-                <p className="text-sm/6 text-[var(--sj-ink-soft)]">{scenario.body}</p>
-                <CodeBlock aria-label={`${scenario.title} sample`} copyLabel={`Copy ${scenario.title} sample`} code={scenario.sample} wrap />
-              </div>
-            </article>
+            <GuideEntry key={scenario.title} eyebrow={scenario.mode} title={scenario.title} sample={scenario.sample}>
+              <p>{scenario.body}</p>
+            </GuideEntry>
           ))}
         </div>
       </SectionShell>
@@ -856,9 +770,7 @@ export default function Developers() {
                 className="grid gap-4 border-b border-[var(--sj-border)] py-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)_minmax(12rem,18rem)]"
               >
                 <div>
-                  <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-                    {resource.name}
-                  </p>
+                  <p className="sj-eyebrow">{resource.name}</p>
                   <p className="mt-1 break-words font-sj-ui text-sm/6 font-semibold text-[var(--sj-ink)]">{resource.path}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -904,7 +816,7 @@ export default function Developers() {
           {authModels.map(({ title, body, icon: Icon }) => (
             <article key={title} className="border-y border-[var(--sj-border)] py-5">
               <Icon className="size-5 text-[var(--sj-brass)]" aria-hidden="true" />
-              <h3 className="mt-3 font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{title}</h3>
+              <Heading level={3} size="lg" className="mt-3">{title}</Heading>
               <Text tone="muted" className="mt-2">{body}</Text>
             </article>
           ))}
@@ -957,7 +869,7 @@ export default function Developers() {
           ].map(([title, body, Icon]) => (
             <article key={title as string} className="border-t border-[var(--sj-border)] pt-4">
               <Icon className="size-5 text-[var(--sj-brass)]" aria-hidden="true" />
-              <h3 className="mt-3 font-sj-display text-xl/7 font-semibold text-[var(--sj-ink)]">{title as string}</h3>
+              <Heading level={3} size="lg" className="mt-3">{title as string}</Heading>
               <Text tone="muted" className="mt-1">{body as string}</Text>
             </article>
           ))}
