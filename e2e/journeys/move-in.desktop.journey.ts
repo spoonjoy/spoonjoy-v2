@@ -3,6 +3,7 @@
 // The v3.31.0 kitchen moves in twice into the same account: first from a stand-in of its own server,
 // with an address and token, then from its backup. The second time adds nothing, says everything was
 // already here, and still says so after a reload, and the kitchen holds one copy of its recipe, not two.
+// The v1.12.0 cook is also mailed that the move-in finished (captured in QA, support/captured-mail.ts).
 // A backup of over 200 MB whose connection drops partway carries on after a reload, in the index 11
 // account after its kitchen moved in, and one stopped with Stop upload starts over from its first
 // part. The base accounts of the same indices run move-in.mobile.journey.ts. Then scratch index 16's
@@ -10,16 +11,17 @@
 // Worker, read with an API token, and moving in again from it adds nothing. Helpers:
 // support/move-in.ts and support/move-in-spoonjoy.ts.
 import { expect, test } from "./support/journey";
-import { inTheKitchen, moveIn, moveInAfterADrop, moveInAgain, serverTest, stopAndStartAgain } from "./support/move-in";
+import { finishMailArrived, inTheKitchen, moveIn, moveInAfterADrop, moveInAgain, serverTest, stopAndStartAgain } from "./support/move-in";
 import { focacciaInTheKitchen, moveInFromSpoonjoy, moveInFromSpoonjoyAgain, spoonjoyTest } from "./support/move-in-spoonjoy";
 import { timeLargeMoveIn } from "./support/move-in-timing";
-import { scratchDesktopStorageStatePath } from "./support/personas";
+import { scratchDesktopStorageStatePath, scratchForProject } from "./support/personas";
 
 test.describe("Move in, a v1.12.0 kitchen", { tag: "@move-in" }, () => {
   test.use({ storageState: scratchDesktopStorageStatePath(11) });
 
   test("moves in with every recipe and photo @mutates", async ({ page, expectAccessible, verifyAfterReload }) => {
     await verifyAfterReload(await moveIn("v1.12.0", { page, expectAccessible }));
+    await finishMailArrived("v1.12.0", page, scratchForProject(11, test.info().project.name).email);
     await inTheKitchen("v1.12.0", { page, verifyAfterReload });
   });
 });

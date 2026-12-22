@@ -14,7 +14,7 @@ import type { Page, TestInfo } from "@playwright/test";
 
 const execFileAsync = promisify(execFile);
 
-export type CapturedMailPurpose = "reset_password" | "household_invite";
+export type CapturedMailPurpose = "reset_password" | "household_invite" | "move_in_finished";
 
 export interface CapturedMail {
   text: string;

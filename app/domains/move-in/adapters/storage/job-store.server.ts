@@ -164,6 +164,23 @@ export async function readMoveInRecipesFound(db: D1ReadDatabase, jobId: string):
   return row ? Number(row.found) : null;
 }
 
+/**
+ * What a finished job's mail needs: its cook's address, its recipe counts (null when it stopped before it had read the
+ * kitchen) and how many of that cook's move-ins ended since `since`, this one included. Null once the cook is gone.
+ */
+export async function readMoveInEnding(
+  db: D1ReadDatabase,
+  { jobId, ownerId, since }: { jobId: string; ownerId: string; since: Date },
+): Promise<{ email: string; recipes: MoveInCounts | null; endedSince: number } | null> {
+  const [[owner], [recipes], [ended]] = await d1ReadBatch(db, [
+    [`SELECT "email" FROM "User" WHERE "id" = ?`, ownerId],
+    [`SELECT * FROM "ImportEntityCount" WHERE "jobId" = ? AND "entity" = 'recipes'`, jobId],
+    [`SELECT COUNT(*) AS n FROM "ImportJob" WHERE "ownerId" = ? AND "finishedAt" >= ?`, ownerId, d1Timestamp(since)],
+  ]);
+  if (!owner) return null;
+  return { email: String(owner.email), recipes: (recipes as unknown as MoveInCounts | undefined) ?? null, endedSince: Number(ended.n) };
+}
+
 /** A job's state, counts and report, or null when the job isn't this owner's. */
 export async function readMoveInProgress(db: D1ReadDatabase, { ownerId, jobId }: { ownerId: string; jobId: string }): Promise<MoveInProgress | null> {
   const [[job], counts, events, latest] = await d1ReadBatch(db, [
