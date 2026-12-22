@@ -231,8 +231,9 @@ export default function UserProfile() {
 
   return (
     <CookbookPage>
-      <section className="mx-auto max-w-6xl">
-        <header className="sj-rule-block flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      {/* Held like a book (fold.css), the header keeps the left page and the recipes and cookbooks run down the right. */}
+      <section className="mx-auto max-w-6xl" data-fold-book="">
+        <header data-fold-page="left" className="sj-rule-block flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             {/* The Apple app's header (desk target.md, Chef): the avatar beside the eyebrow, name and
                 "Joined", then the kitchen link and the stats row under them. */}
