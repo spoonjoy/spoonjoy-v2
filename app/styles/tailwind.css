@@ -201,19 +201,18 @@
   --font-weight-black: 700;
 }
 
-/* TODO(ouro-hx: toggle, ourostack/ouro-ui#6962): HX's own Toggle test wants 500 whatever the theme says. Delete this once it reads the theme. */
-[data-ouro="toggle"] {
-  --font-weight-medium: 500;
-}
-
-/* No line ends on a word alone: headings balance their lines, and all other text avoids a short last one. */
+/* No line ends on a word alone: headings and list items balance their lines, and all other text avoids a short last one. */
 @layer base {
   body {
     text-wrap-style: pretty;
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  h1, h2, h3, h4, h5, h6, li {
     text-wrap-style: balance;
+  }
+
+  b, strong {
+    font-weight: var(--font-weight-bold);
   }
 }
 
@@ -287,7 +286,7 @@
 
   .sj-recipe-header-body {
     min-height: 0 !important;
-    padding: 0 0 1rem !important;
+    padding: 0 0 calc(var(--spacing) * 4) !important;
   }
 
   .sj-recipe-hero {
@@ -558,61 +557,6 @@ body:has(#cook) .sj-site-footer {
   border-bottom: 1px solid var(--sj-border);
 }
 
-.sj-dark-canvas {
-  background:
-    linear-gradient(180deg, var(--sj-photo-shade-soft), var(--sj-photo-shade)),
-    var(--sj-photo-charcoal);
-  color: var(--sj-on-photo);
-}
-
-.sj-dark-canvas :where(h1, h2, h3, p, span, dt, dd) {
-  color: inherit;
-}
-
-.sj-dark-muted {
-  color: var(--sj-on-photo-muted);
-}
-
-.sj-food-photo {
-  position: relative;
-  overflow: hidden;
-  background: var(--sj-photo-charcoal);
-  box-shadow: 0 24px 90px color-mix(in srgb, var(--sj-photo-charcoal) 26%, transparent);
-}
-
-.sj-food-photo > img {
-  height: 100%;
-  width: 100%;
-  object-fit: cover;
-}
-
-.sj-food-photo::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--sj-photo-charcoal) 8%, transparent), transparent 34%, var(--sj-photo-shade)),
-    linear-gradient(90deg, var(--sj-photo-shade-soft), transparent 56%);
-}
-
-.sj-kicker-dark {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  border: 1px solid var(--sj-photo-line);
-  border-radius: 999px;
-  background: var(--sj-photo-glass);
-  color: var(--sj-on-photo);
-  font-family: var(--font-sj-ui);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  line-height: 1;
-  padding: 0.46rem 0.72rem;
-  text-transform: uppercase;
-}
-
 .sj-photo-tile {
   position: relative;
   overflow: hidden;
@@ -628,14 +572,6 @@ body:has(#cook) .sj-site-footer {
 
 .sj-photo-tile:hover img {
   transform: scale(1.035);
-}
-
-.sj-photo-tile::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, transparent 34%, var(--sj-photo-shade));
 }
 
 .sj-on-photo {

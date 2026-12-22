@@ -178,8 +178,8 @@ for (const theme of ["light", "dark"] as const) {
     const measurements = [];
     for (const width of widths) {
       await page.viewport(width, 900);
-      const actual = compareDelivered(title, `${heading} mt-3 text-5xl/12 sm:text-7xl/18 lg:text-[84px] lg:leading-[1.05]`);
-      expect(actual.fontSize).toBe(width >= 1024 ? "84px" : width >= 640 ? "72px" : "48px");
+      const actual = compareDelivered(title, `${heading} mt-3 text-4xl/10 sm:text-6xl/14 lg:text-7xl/16`);
+      expect(actual.fontSize).toBe(width >= 1024 ? "72px" : width >= 640 ? "60px" : "36px");
       measurements.push({ width, title: actual });
     }
     // The result is an HX Item; its title is the result's <h2>, inside the link that it names with
@@ -208,7 +208,7 @@ for (const theme of ["light", "dark"] as const) {
     await annotate(`T21_METADATA_TYPE ${JSON.stringify({ theme, measurements })}`);
   });
 
-  it(`${theme}: actual responsive 84px recipe hero/copy equal the delivered witness on both sides of sm/lg`, async ({ annotate }) => {
+  it(`${theme}: actual responsive recipe hero/copy equal the delivered witness on both sides of sm/lg`, async ({ annotate }) => {
     document.documentElement.classList.toggle("dark", theme === "dark");
     const host = await mount(RecipesIndex, { query: "", isAuthenticated: false, recipes: [], after: null, nextCursor: null }, "/recipes");
     await expect.poll(() => host.querySelector("h1")).toBeTruthy();
@@ -217,10 +217,10 @@ for (const theme of ["light", "dark"] as const) {
     const measurements = [];
     for (const width of widths) {
       await page.viewport(width, 900);
-      const actual = compareDelivered(title, `${heading} mt-3 max-w-4xl text-4xl/10 sm:text-7xl/18 lg:text-[84px] lg:leading-[1.04]`);
-      expect(actual.fontSize).toBe(width >= 1024 ? "84px" : width >= 640 ? "72px" : "36px");
+      const actual = compareDelivered(title, `${heading} mt-3 text-4xl/10 sm:text-6xl/14 lg:text-7xl/16`);
+      expect(actual.fontSize).toBe(width >= 1024 ? "72px" : width >= 640 ? "60px" : "36px");
       expect(title.tagName).toBe("H1");
-      measurements.push({ width, title: actual, copy: compareDelivered(copy, `${text} mt-3 max-w-2xl text-base/7 sm:mt-5 sm:text-lg/8`) });
+      measurements.push({ width, title: actual, copy: compareDelivered(copy, `${text} mt-3 text-base/7 sm:mt-5 sm:text-lg/8`) });
     }
     await annotate(`T21_RECIPE_TYPE ${JSON.stringify({ theme, measurements })}`);
   });

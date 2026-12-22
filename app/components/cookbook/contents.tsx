@@ -50,6 +50,7 @@ export function CookbookContents({
               )}
               mediaSize="md"
               actions={recipe.coverProvenanceLabel ? <CoverProvenanceBadge label={recipe.coverProvenanceLabel} /> : undefined}
+              stackBelow="sm"
             />
           ))}
         </ItemGroup>

@@ -126,7 +126,7 @@ export function RecipeHeader({
           name={chefName}
           src={resolvedChefPhotoUrl}
           initials={chefName.charAt(0).toUpperCase()}
-          alt={chefName}
+          alt=""
           size="md"
         />
       </span>
@@ -137,7 +137,7 @@ export function RecipeHeader({
   )
 
   const chefLine = resolvedChefHref ? (
-    <Link href={resolvedChefHref} aria-label={chefName} tone="secondary" inline={false} className="mt-5 inline-flex items-center gap-2">
+    <Link href={resolvedChefHref} tone="secondary" inline={false} className="mt-5 inline-flex items-center gap-2">
       {chefIdentity}
     </Link>
   ) : (
@@ -153,7 +153,7 @@ export function RecipeHeader({
           does. The cover fills its cell absolutely, so only the title column can make the row taller than that, and on a
           window no taller than 62.5rem it tightens (app/styles/fold.css) so a two-line title still leaves the room. */}
       <div
-        className="sj-recipe-header-layout grid lg:min-h-[clamp(22rem,100svh_-_30rem,50rem)] lg:grid-cols-[minmax(0,58vw)_minmax(28rem,1fr)] xl:grid-cols-[minmax(0,60vw)_minmax(30rem,1fr)]"
+        className="sj-recipe-header-layout grid grid-cols-1 lg:min-h-[clamp(22rem,100svh_-_30rem,50rem)] lg:grid-cols-[minmax(0,58vw)_minmax(28rem,1fr)] xl:grid-cols-[minmax(0,60vw)_minmax(30rem,1fr)]"
         data-testid="recipe-header-layout"
       >
         {displayImageUrl ? (
@@ -196,7 +196,7 @@ export function RecipeHeader({
 
           <div className="sj-recipe-header-title mt-6 max-w-[43rem] lg:mt-10 print:mt-0 print:max-w-none">
             {/* Core's sj-type-display role (Fraunces 600), as native's displayTitle sets the name; it grows past the role's 3rem at wider breakpoints. */}
-            <h1 className="sj-type-display max-w-4xl break-words text-[var(--sj-ink)] sm:text-6xl/14 xl:text-7xl/16 2xl:text-8xl/18 print:text-4xl/11">
+            <h1 className="sj-type-display max-w-4xl break-words text-[var(--sj-ink)] sm:text-6xl/14 2xl:text-7xl/16 print:text-4xl/11">
               {title}
             </h1>
             {chefLine}

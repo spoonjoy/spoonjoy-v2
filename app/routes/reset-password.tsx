@@ -117,7 +117,7 @@ export default function ResetPassword() {
             description={`At least ${PASSWORD_MIN_LENGTH} characters`}
             required
           />
-          <TextField label="Confirm new password" type="password" name="confirmPassword" autoComplete="new-password" required />
+          <TextField label="Confirm new password" type="password" showPasswordLabel="Show confirmation" name="confirmPassword" autoComplete="new-password" required />
           <Button type="submit" className="w-full">
             Reset password
           </Button>

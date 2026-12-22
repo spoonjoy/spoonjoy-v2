@@ -699,7 +699,7 @@ export default function AccountSettings() {
                   name="newPassword"
                   autoComplete="new-password"
                 />
-                <TextField label="Confirm password" type="password" name="confirmPassword" autoComplete="new-password" />
+                <TextField label="Confirm password" type="password" showPasswordLabel="Show confirmation" name="confirmPassword" autoComplete="new-password" />
                 <input type="hidden" name="connectionsChoice" value="1" />
                 <Checkbox
                   label="Also sign out other devices and disconnect apps, agents and API tokens"
@@ -777,7 +777,7 @@ export default function AccountSettings() {
                   name="newPassword"
                   autoComplete="new-password"
                 />
-                <TextField label="Confirm password" type="password" name="confirmPassword" autoComplete="new-password" />
+                <TextField label="Confirm password" type="password" showPasswordLabel="Show confirmation" name="confirmPassword" autoComplete="new-password" />
                 <div className="flex flex-wrap gap-3">
                   <Button type="submit" disabled={passwordFetcher.state !== "idle"} aria-busy={passwordFetcher.state !== "idle"}>
                     Set password

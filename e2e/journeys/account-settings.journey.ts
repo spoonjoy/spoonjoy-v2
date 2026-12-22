@@ -55,9 +55,9 @@ function avatarImage(scope: Locator, name: string) {
   return scope.getByRole("img", { name, exact: true }).locator("img");
 }
 
-// The chef link in a recipe's header: named by the chef's username, and holding their avatar.
+// The chef link in a recipe's header: named "By" and the chef's username, and holding their avatar.
 function chefLink(page: Page, username: string) {
-  return page.getByRole("link", { name: username, exact: true }).filter({ has: page.getByTestId("chef-avatar") });
+  return page.getByRole("link", { name: `By ${username}`, exact: true }).filter({ has: page.getByTestId("chef-avatar") });
 }
 
 // The image was served and decoded, not just pointed at.

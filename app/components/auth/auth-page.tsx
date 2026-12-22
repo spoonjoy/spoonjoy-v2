@@ -34,7 +34,7 @@ export function AuthPage({
   return (
     <div className="sj-page min-h-dvh">
       <div className="mx-auto grid max-w-6xl lg:min-h-dvh lg:grid-cols-[minmax(0,0.92fr)_minmax(24rem,0.58fr)]" data-fold-halves="">
-        <section className="flex flex-col justify-between px-5 pt-8 sm:px-8 lg:px-12 lg:py-7">
+        <section className="flex flex-col justify-between px-5 pt-8 sm:px-8 lg:bg-[var(--sj-flour)] lg:px-12 lg:py-7">
           <div className="max-w-2xl lg:py-16">
             <p className="sj-eyebrow">{eyebrow}</p>
             <h2 className="font-sj-display mt-3 text-4xl/11 font-semibold text-[var(--sj-ink)] sm:text-6xl/14">
@@ -48,7 +48,7 @@ export function AuthPage({
             Your recipes, cookbooks and shopping list, on your phone and at the table.
           </p>
         </section>
-        <section className="flex px-5 pt-8 pb-10 sm:px-8 lg:items-center lg:border-l lg:border-[var(--sj-border)] lg:px-12 lg:py-8">
+        <section className="flex px-5 pt-8 pb-10 sm:px-8 lg:items-center lg:px-12 lg:py-8">
           <div className="w-full max-w-md" data-auth-form="">
             <Heading level={1} size="lg">
               {formTitle}
