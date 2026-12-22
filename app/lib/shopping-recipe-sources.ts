@@ -11,6 +11,9 @@ export interface RecipeIngredientRef {
 export interface ShoppingRecipeSource {
   id: string;
   title: string;
+  /** The recipe's cover as other lists of recipes show it, and its provenance label; null without one. */
+  coverImageUrl: string | null;
+  coverProvenanceLabel: string | null;
   /** The list's items the recipe calls for. */
   matchedItemIds: string[];
   /** Those still to buy. */
@@ -20,7 +23,7 @@ export interface ShoppingRecipeSource {
 /** Each recipe that calls for an item on the list, most items first, then by title. */
 export function shoppingRecipeSources(
   items: ReadonlyArray<{ id: string; ingredientRefId: string; checked: boolean }>,
-  recipes: ReadonlyArray<{ id: string; title: string }>,
+  recipes: ReadonlyArray<{ id: string; title: string; coverImageUrl?: string | null; coverProvenanceLabel?: string | null }>,
   ingredientRefs: ReadonlyArray<RecipeIngredientRef> = [],
 ): ShoppingRecipeSource[] {
   const refsByRecipe = new Map<string, Set<string>>();
@@ -39,6 +42,8 @@ export function shoppingRecipeSources(
     sources.push({
       id: recipe.id,
       title: recipe.title,
+      coverImageUrl: recipe.coverImageUrl ?? null,
+      coverProvenanceLabel: recipe.coverProvenanceLabel ?? null,
       matchedItemIds: matched.map((item) => item.id),
       remainingItemIds: matched.filter((item) => !item.checked).map((item) => item.id),
     });
