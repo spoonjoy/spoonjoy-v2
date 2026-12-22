@@ -294,7 +294,7 @@ describe("the Move in page", () => {
 
   it("says an email will come when it runs on the server of a Spoonjoy that can send mail", async () => {
     page(view({ runsOnServer: true, mailsAtEnd: true }));
-    expect(await screen.findByText("You can close this page; your recipes keep moving in without it, and we'll email you when they're done.")).toBeTruthy();
+    expect(await screen.findByText("You can close this page. Your recipes keep moving in, and we'll email you when they're in or if the move-in stops.")).toBeTruthy();
   });
 
   it("asks once at a time while a slow answer is on its way", async () => {

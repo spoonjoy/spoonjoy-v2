@@ -5,12 +5,13 @@
 // A watch runs beside the segments every few minutes, queues the move-in again if its segments
 // stopped coming, and ends when the move-in does. A delivery that finds another run holding the
 // move-in leaves it to that run. When the source server asks the move-in to slow down, the next segment waits as long
-// as it asked.
+// as it asked. When the move-in ends, its cook is mailed by a job of its own, queued by the run that ended it and by the
+// watch, which also sees a move-in the archive sweep ended.
 import { defineJob, renderAccountEmail, type Email, type JobHandler, type Jobs } from "~/domains/platform";
 import { FINISHED, MOVE_IN_BUSY_MAX_MS, runMoveInSegment, WAITING_ON_SOURCE, type MoveInJob, type MoveInStatus } from "../../application/run-move-in";
 import { SourceBusyError } from "../../application/source";
 import { moveInFinishedEmail } from "../../application/finished-email";
-import { readMoveInEnding, readMoveInPosition, readMoveInRecipesFound } from "../storage/job-store.server";
+import { moveInsEndedInHour, readMoveInEnding, readMoveInPosition, readMoveInRecipesFound } from "../storage/job-store.server";
 import { moveInPorts, type MoveInEnv } from "./move-in-ports.server";
 import { meterD1, moveInSegmentLine, timeMoveInPorts } from "./move-in-timing.server";
 
@@ -21,7 +22,7 @@ export const MOVE_IN_QUIET_MS = 60_000;
 /** How often a move-in's watch looks at it. */
 export const MOVE_IN_WATCH_SECONDS = 5 * 60;
 
-/** Finish mails one cook gets an hour, so moving in over and over can't flood the address on an account. */
+/** Mails about ended move-ins one cook gets an hour, since the address on an account may be someone else's. */
 export const MOVE_IN_MAILS_AN_HOUR = 5;
 
 export interface MoveInJobPayload {
@@ -42,6 +43,7 @@ type Position = Pick<MoveInJob, "id" | "phase" | "cursor">;
 // rather than the port's default quarter of an hour.
 export const MOVE_IN_JOB = defineJob<MoveInJobPayload>("move-in.run", { leaseSeconds: 300 });
 export const MOVE_IN_WATCH = defineJob<MoveInWatchPayload>("move-in.watch", { leaseSeconds: 60 });
+export const MOVE_IN_MAIL = defineJob<MoveInJobPayload>("move-in.mail", { leaseSeconds: 60 });
 
 /** The key for the segment that starts where the job now stands. */
 export function moveInJobKey(job: Position): string {
@@ -51,6 +53,11 @@ export function moveInJobKey(job: Position): string {
 /** Queues the segment that starts where the job stands: false when that segment is already queued, running or done. */
 export async function queueMoveIn(jobs: Jobs, job: Position, queuedAt = Date.now()): Promise<boolean> {
   return (await jobs.enqueue(MOVE_IN_JOB, { jobId: job.id, queuedAt }, { key: moveInJobKey(job) })).enqueued;
+}
+
+/** Queues the mail that says a move-in ended. Its key is the move-in's, so however many ask, one goes. */
+async function queueMoveInMail(jobs: Jobs, jobId: string): Promise<void> {
+  await jobs.enqueue(MOVE_IN_MAIL, { jobId }, { key: `move-in:${jobId}:mail` });
 }
 
 /**
@@ -97,19 +104,6 @@ class MoveInStalledError extends Error {
   }
 }
 
-/** Mails the cook that their move-in ended. The move-in is over either way, so mail that is off or refused changes nothing. */
-async function mailTheEnd(env: MoveInEnv, email: Email, job: MoveInJob, now: Date): Promise<void> {
-  try {
-    const ending = await readMoveInEnding(env.DB, { jobId: job.id, ownerId: job.ownerId, since: new Date(now.getTime() - 60 * 60_000) });
-    if (!ending || ending.endedSince > MOVE_IN_MAILS_AN_HOUR) return;
-    const baseUrl = env.SPOONJOY_BASE_URL?.trim() || "https://spoonjoy.app";
-    const { subject, content } = moveInFinishedEmail({ status: job.status, recipes: ending.recipes, link: `${baseUrl}/move-in?job=${job.id}` });
-    await email.send({ to: ending.email, purpose: "move_in_finished", subject, ...renderAccountEmail(content, baseUrl) });
-  } catch {
-    // sendTransactionalEmail has recorded a refused send, and the move-in's page still says how it went.
-  }
-}
-
 const isPayload = (payload: unknown): payload is MoveInJobPayload =>
   typeof payload === "object" && payload !== null && typeof (payload as MoveInJobPayload).jobId === "string";
 
@@ -122,8 +116,7 @@ export function moveInJobHandler(
     now = () => new Date(),
     clock = Date.now,
     log = console.log,
-    email,
-  }: { budgetMs?: number; chunkSize?: number; now?: () => Date; clock?: () => number; log?: (line: string) => void; email?: Email } = {},
+  }: { budgetMs?: number; chunkSize?: number; now?: () => Date; clock?: () => number; log?: (line: string) => void } = {},
 ): JobHandler<MoveInJobPayload> {
   return async (payload) => {
     // A message that names no move-in has nothing to run.
@@ -131,7 +124,9 @@ export function moveInJobHandler(
     const metered = meterD1(env.DB);
     const ports = moveInPorts({ ...env, DB: metered.db }, now);
     const before = await ports.store.loadJob(payload.jobId);
-    if (!before || FINISHED.includes(before.status)) return;
+    if (!before) return;
+    // The run that ended it may have died, or lost its answer, before it queued the mail.
+    if (FINISHED.includes(before.status)) return queueMoveInMail(jobs, before.id);
     // Each segment logs where its time went, whether it ran to its budget, finished the move-in or stopped on an error.
     const { ports: timed, times } = timeMoveInPorts(ports, clock, metered.meter);
     const started = clock();
@@ -159,11 +154,7 @@ export function moveInJobHandler(
     await logSegment(segment.claimed);
     const { job: after, claimed } = segment;
     if (!after) return;
-    if (FINISHED.includes(after.status)) {
-      // Only the run that ended the move-in mails: any later one finds it finished above, so the mail goes at most once.
-      if (claimed && email) await mailTheEnd(env, email, after, now());
-      return;
-    }
+    if (FINISHED.includes(after.status)) return queueMoveInMail(jobs, after.id);
     // Another run holds it, and queues what comes after its own segment. If that run's Worker died instead, the move-in
     // goes quiet, and the watch or the page queues it again.
     if (!claimed) return;
@@ -180,9 +171,27 @@ export function moveInWatchHandler(env: MoveInEnv, jobs: Jobs, { now = () => new
   return async (payload) => {
     if (!isWatch(payload)) return;
     const job = await readMoveInPosition(env.DB, payload.jobId);
-    if (!job || FINISHED.includes(job.status)) return;
+    if (!job) return;
+    if (FINISHED.includes(job.status)) return queueMoveInMail(jobs, job.id);
     // The next look goes out first, so a nudge that fails can't end the watch.
     await watchMoveIn(jobs, job.id, payload.look + 1);
     await nudgeMoveIn(jobs, job, now());
+  };
+}
+
+/** Whether a cook starting or running a move-in now can be told a mail will come when it ends. */
+export async function moveInMailsLeft(db: MoveInEnv["DB"], ownerId: string, now: Date): Promise<boolean> {
+  return (await moveInsEndedInHour(db, ownerId, now)) < MOVE_IN_MAILS_AN_HOUR;
+}
+
+/** Mails a move-in's cook that it ended. A refused send throws, so the port tries it again. */
+export function moveInMailHandler(env: MoveInEnv, { email, canMail }: { email: Email; canMail: boolean }): JobHandler<MoveInJobPayload> {
+  return async (payload) => {
+    if (!canMail || !isPayload(payload)) return;
+    const ending = await readMoveInEnding(env.DB, payload.jobId);
+    if (!ending || (await moveInsEndedInHour(env.DB, ending.ownerId, ending.finishedAt)) > MOVE_IN_MAILS_AN_HOUR) return;
+    const baseUrl = env.SPOONJOY_BASE_URL?.trim() || "https://spoonjoy.app";
+    const { subject, content } = moveInFinishedEmail({ ...ending, link: `${baseUrl}/move-in?job=${payload.jobId}` });
+    await email.send({ to: ending.email, purpose: "move_in_finished", subject, ...renderAccountEmail(content, baseUrl) });
   };
 }

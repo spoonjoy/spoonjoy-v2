@@ -84,7 +84,7 @@ export default function Privacy() {
           </Text>
           <ul className="list-disc space-y-2 pl-6">
             <li>Cloudflare: application hosting, database, and photo storage.</li>
-            <li>Microsoft Azure: delivering the emails Spoonjoy sends, such as password resets, household invites, word that your kitchen has moved in, and reports to our moderators, with the address each goes to.</li>
+            <li>Microsoft Azure: delivering the emails Spoonjoy sends, such as password resets, household invites, and reports to our moderators, with the address each goes to.</li>
             <li>PostHog: product analytics and error monitoring, with on-page text masked by default.</li>
             <li>OpenAI: the text of a recipe page you import, the ingredient lines it reads into amounts and units, and the recipe details or photo used to make a recipe cover.</li>
             <li>Google Gemini: the same ingredient lines and cover requests when OpenAI is unavailable, and the photos of your cooks that Spoonjoy restyles into recipe covers.</li>

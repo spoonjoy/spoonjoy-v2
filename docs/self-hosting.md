@@ -105,7 +105,7 @@ If the admin's account is deleted, the oldest remaining account becomes admin.
 
 ## Mail
 
-Spoonjoy sends password resets, email address changes and household invites by email. Point the server at an SMTP server you can send through, such as your mail provider's or a relay on your network:
+Spoonjoy sends password resets, email address changes and household invites by email, and tells a cook when their move-in ends. Point the server at an SMTP server you can send through, such as your mail provider's or a relay on your network:
 
 | Setting | What it does | Default |
 | --- | --- | --- |

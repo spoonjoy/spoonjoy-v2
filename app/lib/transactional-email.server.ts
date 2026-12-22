@@ -2,7 +2,8 @@ import { createHash, createHmac } from "node:crypto";
 import type { PrismaClient as PrismaClientType } from "@prisma/client";
 import { captureEvent, resolvePostHogServerConfig, type PostHogServerEnv } from "~/lib/analytics-server";
 
-// Account mail (verification links, email-change confirmations and notices, password resets) and household invites.
+// Account mail (verification links, email-change confirmations and notices, password resets), household invites
+// and word that a move-in ended.
 //
 // Delivery modes, chosen per environment:
 // - "send": from SPOONJOY_EMAIL_FROM, through the first of these the environment has: a Cloudflare

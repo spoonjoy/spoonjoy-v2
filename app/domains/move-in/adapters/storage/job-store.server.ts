@@ -164,21 +164,36 @@ export async function readMoveInRecipesFound(db: D1ReadDatabase, jobId: string):
   return row ? Number(row.found) : null;
 }
 
-/**
- * What a finished job's mail needs: its cook's address, its recipe counts (null when it stopped before it had read the
- * kitchen) and how many of that cook's move-ins ended since `since`, this one included. Null once the cook is gone.
- */
-export async function readMoveInEnding(
-  db: D1ReadDatabase,
-  { jobId, ownerId, since }: { jobId: string; ownerId: string; since: Date },
-): Promise<{ email: string; recipes: MoveInCounts | null; endedSince: number } | null> {
-  const [[owner], [recipes], [ended]] = await d1ReadBatch(db, [
-    [`SELECT "email" FROM "User" WHERE "id" = ?`, ownerId],
-    [`SELECT * FROM "ImportEntityCount" WHERE "jobId" = ? AND "entity" = 'recipes'`, jobId],
-    [`SELECT COUNT(*) AS n FROM "ImportJob" WHERE "ownerId" = ? AND "finishedAt" >= ?`, ownerId, d1Timestamp(since)],
+/** How far back a cook's ended move-ins count towards their mails (MOVE_IN_MAILS_AN_HOUR). */
+const MAIL_WINDOW_MS = 60 * 60_000;
+
+/** How many of a cook's move-ins ended in the hour up to `until`, one ending right then included. */
+export async function moveInsEndedInHour(db: D1ReadDatabase, ownerId: string, until: Date): Promise<number> {
+  const [[ended]] = await d1ReadBatch(db, [
+    [`SELECT COUNT(*) AS n FROM "ImportJob" WHERE "ownerId" = ? AND "finishedAt" > ? AND "finishedAt" <= ?`, ownerId, d1Timestamp(new Date(until.getTime() - MAIL_WINDOW_MS)), d1Timestamp(until)],
   ]);
-  if (!owner) return null;
-  return { email: String(owner.email), recipes: (recipes as unknown as MoveInCounts | undefined) ?? null, endedSince: Number(ended.n) };
+  return Number(ended.n);
+}
+
+/**
+ * What an ended job's mail needs: its cook and their address, its recipe counts (null when it stopped before it had
+ * read the kitchen) and why it stopped. Null while it runs, or once it or the cook is gone.
+ */
+export async function readMoveInEnding(db: D1ReadDatabase, jobId: string) {
+  const [[job], [recipes], [failure]] = await d1ReadBatch(db, [
+    [`SELECT j."ownerId", j."status", j."finishedAt", u."email" FROM "ImportJob" j JOIN "User" u ON u."id" = j."ownerId" WHERE j."id" = ? AND j."finishedAt" IS NOT NULL`, jobId],
+    [`SELECT * FROM "ImportEntityCount" WHERE "jobId" = ? AND "entity" = 'recipes'`, jobId],
+    [`SELECT "message" FROM "ImportEvent" WHERE "jobId" = ? AND "kind" = 'job-failed' ORDER BY "seq" DESC LIMIT 1`, jobId],
+  ]);
+  if (!job) return null;
+  return {
+    ownerId: String(job.ownerId),
+    email: String(job.email),
+    status: job.status as MoveInJob["status"],
+    finishedAt: new Date(String(job.finishedAt)),
+    recipes: (recipes as unknown as MoveInCounts | undefined) ?? null,
+    failure: failure ? String(failure.message) : null,
+  };
 }
 
 /** A job's state, counts and report, or null when the job isn't this owner's. */
