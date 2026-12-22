@@ -6,10 +6,10 @@ import { captureEvent, resolvePostHogServerConfig, type PostHogServerEnv } from 
 //
 // Delivery modes, chosen per environment:
 // - "send": from SPOONJOY_EMAIL_FROM, through the first of these the environment has: a Cloudflare
-//   `send_email` binding named EMAIL; Azure Communication Services, whose connection string is the
-//   secret SPOONJOY_AZURE_EMAIL_CONNECTION (production's: Cloudflare sends only from a zone in the
-//   Worker's own account, and spoonjoy.app's is in another); a self-hosted server's SMTP settings,
-//   by the server around the Worker (self-host/mail.mjs), over its SELF_HOST binding.
+//   `send_email` binding named EMAIL; a self-hosted server's SMTP settings, by the server around the
+//   Worker (self-host/mail.mjs), over its SELF_HOST binding; Azure Communication Services, whose
+//   connection string is the secret SPOONJOY_AZURE_EMAIL_CONNECTION (production's, until Azure
+//   retires it: docs/deployment.md).
 // - "capture": SPOONJOY_EMAIL_MODE=capture writes each message to the EmailOutbox table instead of
 //   sending it. QA uses this so journeys and proofs can follow links without a mailbox.
 // - "disabled": neither is configured. Features that need mail say so instead of pretending.
@@ -88,6 +88,9 @@ class RefusedError extends Error {
   }
 }
 
+/** How long Azure may take to accept a message, so a stalled send fails (and is recorded) instead of holding a form. */
+const AZURE_TIMEOUT_MS = 10_000;
+
 // Azure accepts a message with 202 and delivers it afterwards, so a later bounce shows only in Azure.
 // Requests are signed: https://learn.microsoft.com/azure/communication-services/tutorials/hmac-header-tutorial
 function azureMailBinding(connection: string | undefined): SendEmailBinding | null {
@@ -109,6 +112,7 @@ function azureMailBinding(connection: string | undefined): SendEmailBinding | nu
           Authorization: `HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=${signature}`,
         },
         body,
+        signal: AbortSignal.timeout(AZURE_TIMEOUT_MS),
       });
       if (!response.ok) throw new RefusedError(`Azure${response.status}`);
     },
@@ -137,7 +141,7 @@ function selfHostMailBinding(env: TransactionalEmailEnv): SendEmailBinding | nul
 
 function mailBinding(env: TransactionalEmailEnv | null | undefined): SendEmailBinding | null {
   if (!env) return null;
-  return hasSendBinding(env.EMAIL) ? env.EMAIL : (azureMailBinding(env.SPOONJOY_AZURE_EMAIL_CONNECTION) ?? selfHostMailBinding(env));
+  return hasSendBinding(env.EMAIL) ? env.EMAIL : (selfHostMailBinding(env) ?? azureMailBinding(env.SPOONJOY_AZURE_EMAIL_CONNECTION));
 }
 
 export function resolveEmailDeliveryMode(env?: TransactionalEmailEnv | null): EmailDeliveryMode {
