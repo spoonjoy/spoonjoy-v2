@@ -29,7 +29,10 @@ async function scrollTo(left: number, top: number) {
 }
 
 // The wrapper loads the implementation these tests exercise.
-beforeAll((): Promise<typeof PageScrollHoldImpl> => preloadPageScrollHold());
+beforeAll(async () => {
+  const module: typeof PageScrollHoldImpl | undefined = await preloadPageScrollHold();
+  expect(module).toBeDefined();
+});
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["performance"] });
@@ -481,7 +484,8 @@ describe("holdPageAtPress", () => {
 describe("page scroll hold loading", () => {
   // A copy of the module that has loaded nothing yet; its code, once loaded, is the one the other tests share.
   let copies = 0;
-  const fresh = (): Promise<typeof import("~/lib/ouro/page-scroll-hold")> =>
+  type Hold = typeof import("~/lib/ouro/page-scroll-hold");
+  const fresh = (): Promise<Hold> =>
     import(/* @vite-ignore */ `./page-scroll-hold.ts?copy=${(copies += 1)}`);
   const scrollBehavior = () => document.documentElement.style.scrollBehavior;
 
@@ -537,5 +541,40 @@ describe("page scroll hold loading", () => {
     await second.preloadPageScrollHold();
     const module = await hold.preloadPageScrollHold();
     expect(await hold.preloadPageScrollHold()).toBe(module);
+  });
+
+  describe("when its code can't load, as when the person leaves the page meanwhile", () => {
+    const unhandled = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+    const cutOff = () => Promise.reject(new TypeError("Importing a module script failed."));
+    // Nothing here may load by itself: the test decides what fails.
+    beforeEach(() => {
+      vi.stubGlobal("requestAnimationFrame", undefined);
+      unhandled.mockClear();
+      window.addEventListener("unhandledrejection", unhandled);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.removeEventListener("unhandledrejection", unhandled);
+    });
+
+    it.each([
+      ["a press", (hold: Hold) => hold.holdPageAtPress.button.onKeyDown({ key: "Enter", currentTarget: document.body, nativeEvent: new KeyboardEvent("keydown") } as never)],
+      ["a popup", (hold: Hold) => void releases.push(hold.holdPageScroll(document.body.appendChild(document.createElement("div"))))],
+    ])("%s reports nothing and holds nothing", async (_what, wait) => {
+      const hold = await fresh();
+      void hold.preloadPageScrollHold(cutOff);
+      wait(hold);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(scrollBehavior()).toBe("");
+    });
+
+    it("loads it at the next call, once", async () => {
+      const hold = await fresh();
+      expect(await hold.preloadPageScrollHold(cutOff)).toBeUndefined();
+      const module = await hold.preloadPageScrollHold();
+      expect(typeof module?.holdPageScroll).toBe("function");
+      expect(await hold.preloadPageScrollHold(cutOff)).toBe(module);
+    });
   });
 });
