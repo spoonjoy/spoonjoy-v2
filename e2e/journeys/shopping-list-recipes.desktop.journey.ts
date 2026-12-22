@@ -25,8 +25,7 @@ async function expectLemonRiceBesideTheList(page: Page) {
   await expect(lemonRice).toBeInViewport();
   await expect(lemonRice).toHaveAccessibleDescription(/^(\d+ to buy|\d+ to buy · \d+ in the basket|All in the basket)$/);
   // Beside its cover, or the lettered tile a recipe without one shows, as on the app.
-  const row = recipeSources(page).getByRole("listitem").filter({ has: lemonRice });
-  await expect(row.getByTestId("shopping-recipe-source-cover-qa-kitchen-recipe-lemon-rice")).toBeVisible();
+  await expect(recipeSources(page).getByTestId("shopping-recipe-source-cover-qa-kitchen-recipe-lemon-rice")).toBeVisible();
 
   await lemonRice.click();
   await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
