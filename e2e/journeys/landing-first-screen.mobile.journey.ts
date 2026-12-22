@@ -27,7 +27,7 @@
 //
 // A phone held sideways is wide but under 480 tall, so the width rules alone gave it the desktop hero:
 // a 60px headline with the actions under the tab bar, past the first screen. It gets the sideways
-// hero instead: the photo fills the screen below the header, and the 32px headline, the
+// hero instead: the hero fills the screen below the header, and the 32px headline, the
 // description's first clause and the actions on one row sit above the tab bar. Playwright's
 // "landscape" iPhones leave out Safari's bars and the notch's side margins; the full-screen
 // entries are the same phones with the whole screen, as when Safari hides its bars. The Duo's outer
@@ -50,7 +50,7 @@ type Scheme = "light" | "dark";
 
 /** Compact: a 32px headline and the description's first clause. Roomy: a 36px headline or larger and
  * the whole description. Sideways: the compact headline and clause, the actions on one row, and the
- * photo down to the foot of the screen; low sideways is the same with a 24px headline. */
+ * hero down to the foot of the screen; low sideways is the same with a 24px headline. */
 type Hero = "compact" | "roomy" | "sideways" | "low sideways";
 
 interface Phone {
@@ -311,7 +311,7 @@ async function everyActionOnFirstScreen(browser: Browser, testInfo: TestInfo, ph
       } else if (device.hero === "sideways" || device.hero === "low sideways") {
         expect.soft(shape.headlinePx, `${hero} has the ${device.hero === "sideways" ? "compact 32px" : "low 24px"} headline`).toBe(device.hero === "sideways" ? 32 : 24);
         expect.soft(shape.description, `${hero} shows only the description's first clause`).not.toContain(REST_OF_DESCRIPTION);
-        expect.soft(shape.heroBottom, `${hero}: the photo reaches the foot of the screen`).toBeGreaterThanOrEqual(shape.viewportHeight - 1);
+        expect.soft(shape.heroBottom, `${hero}: the hero reaches the foot of the screen`).toBeGreaterThanOrEqual(shape.viewportHeight - 1);
         const tops = placements.map(({ box }) => Math.round(box.top));
         expect.soft(new Set(tops).size, `${hero}: the actions share one row (tops ${tops.join(", ")})`).toBe(1);
       } else {
