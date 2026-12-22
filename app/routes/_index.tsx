@@ -22,20 +22,7 @@ import { cookingNowEntry } from "~/lib/cooking-now-entries.server";
 import type { CookingNowEntry } from "~/lib/cooking-now";
 import { CookingNowStrip, LocalCookingNow } from "~/components/cooking-now/CookingNow";
 
-const LANDING_FOOD_PHOTOS = [
-  {
-    src: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=2400&q=90",
-    alt: "Margherita pizza with basil",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=2400&q=90",
-    alt: "Cooked pasta with tomato sauce",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=2400&q=90",
-    alt: "Dinner table with shared dishes",
-  },
-];
+const LANDING_PHOTO = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=2400&q=90";
 
 type KitchenTab = "recipes" | "cookbooks";
 const HOMEPAGE_TITLE = "Spoonjoy Recipe App: Save Recipes, Cook Step by Step";
@@ -207,32 +194,29 @@ export default function Index() {
   if (!kitchenUser) {
     return (
       <div className="sj-page">
-        {/* A phone held sideways: the photo fills the screen below the 3.5rem header, and the bottom padding
-            keeps the text and actions above the tab bar (its 4rem height, the gap below it and a 1rem gap
-            above it, as html's scroll-padding-bottom). */}
-        <section className="relative min-h-[clamp(24rem,56svh,42rem)] tall-phone:min-h-[clamp(24rem,70svh,42rem)] sm:min-h-[clamp(32rem,70svh,56rem)] sideways-phone:min-h-[calc(100svh-3.5rem)] overflow-hidden">
-          <img
-            src={LANDING_FOOD_PHOTOS[2].src}
-            alt={LANDING_FOOD_PHOTOS[2].alt}
-            {...HERO_IMAGE_PROPS}
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-          <div className="sj-landing-hero-shade absolute inset-0" />
-          <div className="relative z-10 flex min-h-[clamp(24rem,56svh,42rem)] tall-phone:min-h-[clamp(24rem,70svh,42rem)] sm:min-h-[clamp(32rem,70svh,56rem)] sideways-phone:min-h-[calc(100svh-3.5rem)] flex-col justify-end px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-8 sm:pt-20 sm:px-8 sm:pb-20 lg:px-12 lg:pb-24 sideways-phone:pt-4 sideways-phone:pb-[calc(max(1rem,env(safe-area-inset-bottom))+5rem)]">
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.2em] text-[var(--sj-on-photo)]">
+        {/* The photo ends on a hard edge and the words sit on solid charcoal: photo over words on a phone or tablet held
+            tall, side by side on a wide window or a phone held sideways. Sideways, the hero fills the screen below the
+            3.75rem header, the photo takes what the words leave, and the bottom padding keeps the actions above the tab
+            bar (its 4rem height, the gap below it and a 1rem gap above it, as html's scroll-padding-bottom). */}
+        <section className="grid min-h-[clamp(24rem,56svh,42rem)] grid-rows-[minmax(5rem,1fr)_auto] bg-[var(--sj-photo-charcoal)] text-[var(--sj-on-photo)] tall-phone:min-h-[clamp(24rem,70svh,42rem)] sm:min-h-[clamp(32rem,70svh,56rem)] lg:grid-cols-2 lg:grid-rows-1 sideways-phone:min-h-[calc(100svh-3.75rem)] sideways-phone:grid-cols-[fit-content(calc(100%-4.5rem))_minmax(0,1fr)] sideways-phone:grid-rows-1">
+          <div className="relative lg:order-last sideways-phone:order-last">
+            <img src={LANDING_PHOTO} alt="Dinner table with shared dishes" {...HERO_IMAGE_PROPS} className="absolute inset-0 h-full w-full object-cover" />
+          </div>
+          <div className="px-5 pt-5 pb-8 sm:p-8 lg:self-center lg:p-12 sideways-phone:self-end sideways-phone:px-5 sideways-phone:pt-4 sideways-phone:pb-[calc(max(1rem,env(safe-area-inset-bottom))+5rem)]">
+            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.2em]">
               For home cooks
             </p>
-            <h1 className="font-sj-display mt-3 max-w-4xl text-[2rem]/[2.375rem] font-semibold tracking-normal text-[var(--sj-on-photo)] tall-phone:mt-5 tall-phone:text-4xl/10 sm:mt-5 sm:text-6xl/14 lg:text-7xl/16 xl:text-8xl/20 sideways-phone:mt-2 sideways-phone:text-[2rem]/[2.375rem] low-sideways-phone:text-[1.5rem]/[1.875rem]">
+            <h1 className="font-sj-display mt-3 text-[2rem]/[2.375rem] font-semibold tall-phone:mt-5 tall-phone:text-4xl/10 sm:mt-5 sm:text-6xl/14 sideways-phone:mt-2 sideways-phone:text-[2rem]/[2.375rem] low-sideways-phone:text-[1.5rem]/[1.875rem]">
               Cook any recipe one step at a time.
             </h1>
             {/* A short, narrow or sideways phone shows the first clause only, so the actions fit on the first
                 screen above the tab bar (e2e/journeys/landing-first-screen.mobile.journey.ts). */}
-            <p className="mt-3 max-w-2xl text-base/6 text-[var(--sj-on-photo)] tall-phone:mt-5 sm:mt-5 sm:text-lg/8 sideways-phone:mt-2 sideways-phone:text-base/6">
+            <p className="mt-3 text-base/6 tall-phone:mt-5 sm:mt-5 sm:text-lg/8 sideways-phone:mt-2 sideways-phone:text-base/6">
               Paste a link and skip the life story above the recipe
               <span className="hidden tall-phone:inline sm:inline sideways-phone:hidden">, then cook it with notes from everyone who made it before you</span>.
             </p>
             {/* Photo-white labels, borders and focus rings for the outline buttons, and a light amber main
-                action, so every button's edge shows on the shaded photo. */}
+                action, so every button's edge shows on the charcoal. */}
             {/* On a phone the main action takes the full width and the other two share a row; held sideways,
                 all three share one row. */}
             <div className="sj-on-charcoal sj-landing-hero-actions mt-6 grid grid-cols-2 gap-3 tall-phone:mt-8 sm:mt-8 sm:flex sm:flex-row sideways-phone:mt-4 sideways-phone:flex sideways-phone:flex-wrap">
@@ -271,7 +255,7 @@ export default function Index() {
         </section>
 
         <section aria-label="What's next" className="mx-auto max-w-6xl px-5 pb-12 sm:px-8 lg:px-12">
-          <p className="max-w-2xl text-sm/6 text-[var(--sj-ink-soft)]">
+          <p className="text-sm/6 text-[var(--sj-ink-soft)]">
             Meal planning, households, moving in from other recipe apps and running Spoonjoy on your own server are on the way.{" "}
             <Link href="/roadmap">See the roadmap</Link>
           </p>

@@ -1,20 +1,17 @@
 // The signed-out landing hero is readable (read-only, signed out, both themes). Its eyebrow,
-// heading, description and three actions sit on a food photo under a dark gradient, so their
-// contrast depends on the photo, not just the theme's tokens. "Log in" and "Search Recipes" used to
-// be outline buttons with the page's dark ink and border on that dark photo. Coverage is checked
-// too; landing-first-screen.mobile.journey.ts checks the actions on a phone's first screen.
+// heading, description and three actions sit on solid charcoal beside a food photo, in both themes.
+// "Log in" and "Search Recipes" used to be outline buttons with the page's dark ink and border on a
+// dark photo. Coverage is checked too; landing-first-screen.mobile.journey.ts checks the actions on a
+// phone's first screen.
 //
-// Each device runs it at its own size, and again at three sideways phone sizes, where the hero's
-// text and actions sit higher on the photo and the bottom shade is thinner
-// (landing-first-screen.mobile.journey.ts). The 13 mini's Safari page (712 x 327) puts the actions
-// highest on the photo; the Duo's outer screen (531 x 382) puts "Search Recipes" furthest right,
-// where the side shade is thinnest; the first iPhone SE (568 x 320) is the shortest. Desktop Chrome
-// runs them too: a short desktop window gets the same layout at one pixel per CSS px, where a
+// Each device runs it at its own size, and again at three sideways phone sizes: the 13 mini's Safari
+// page (712 x 327), the Duo's outer screen (531 x 382) and the first iPhone SE (568 x 320). Desktop
+// Chrome runs them too: a short desktop window gets the same layout at one pixel per CSS px, where a
 // button's edge falls between pixels most easily.
 //
 // For each piece of hero text and each action, this measures the contrast of the text against the
 // pixels actually painted behind it (support/readability.ts), at rest and, for the actions, on
-// hover, pressed and with keyboard focus; measures each action's edge against the photo around it
+// hover, pressed and with keyboard focus; measures each action's edge against what is around it
 // in the same states, so every action looks like a button (in light mode the primary's charcoal
 // fill once merged with the shaded photo); checks the focus outline against what it is drawn over;
 // and checks that nothing covers an action once it is scrolled into view or focused. The theme is
@@ -161,7 +158,7 @@ async function heroIsReadable(page: Page, testInfo: TestInfo, scheme: Scheme): P
 
     const heading = page.getByRole("heading", { level: 1, name: "Cook any recipe one step at a time." });
     const hero = page.locator("section").filter({ has: heading });
-    await test.step("the eyebrow, heading and description read against the photo", async () => {
+    await test.step("the eyebrow, heading and description read against the hero", async () => {
       await checkHeroText(page, measurements, hero.getByText("For home cooks", { exact: true }), "Eyebrow");
       await checkHeroText(page, measurements, heading, "Heading");
       await checkHeroText(page, measurements, hero.getByText(/^Paste a link and skip the life story/), "Description");
