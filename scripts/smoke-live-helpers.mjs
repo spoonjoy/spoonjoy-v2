@@ -969,13 +969,14 @@ export function readGitMetadata(runCommand = execFileSync) {
 const SOURCE_SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 /**
- * The commit a running Worker was built from, from its /api/v1/health data. A production deploy tags its Cloudflare
- * version with the commit it built (scripts/deploy-production-canary.ts), while the baked-in `sourceSha` comes from
- * GITHUB_SHA, which can be newer main when the deploy chose an earlier tested commit; the tag wins when it is a commit.
+ * The commit a running Worker was built from, from its /api/v1/health data, or null. A production deploy tags its
+ * Cloudflare version with the commit it built (scripts/deploy-production-canary.ts). The baked-in `sourceSha` can be the
+ * GITHUB_SHA of a later main than the deploy released, so it is never used: comparing against the wrong commit would
+ * fail the canary over a correct deploy.
  */
 export function deployedSourceCommit(health) {
   const tag = health.deployment?.tag;
-  return SOURCE_SHA_PATTERN.test(String(tag)) ? tag : health.sourceSha;
+  return SOURCE_SHA_PATTERN.test(String(tag)) ? tag : null;
 }
 
 /** The tool names a commit's actions/generated/mcp.json declares, sorted. */
@@ -997,12 +998,12 @@ export function mcpToolInventoryDrift(liveNames, declaredNames) {
 /**
  * The tools the commit a Worker was built from declares: from the checkout when it is that commit (the deploy gate,
  * which tests the candidate it built), else from GitHub (the scheduled canary, whose checkout can be newer than what is
- * live). Unverified, with the reason, when the Worker names no commit or the file can't be read, so an outage elsewhere
- * never fails the canary.
+ * live). Unverified, with the reason, when the Worker's deploy tag doesn't name a commit or the file can't be read, so an
+ * outage elsewhere never fails the canary.
  */
 export async function deployedMcpToolNames({ sourceSha, checkoutCommit, readCheckoutInventory, fetchText }) {
   if (!SOURCE_SHA_PATTERN.test(String(sourceSha))) {
-    return { status: "unverified", sourceSha, reason: "the Worker reports no source commit" };
+    return { status: "unverified", sourceSha, reason: "the Worker's deploy tag doesn't name a commit" };
   }
   const fromCheckout = sourceSha === checkoutCommit;
   const location = fromCheckout
