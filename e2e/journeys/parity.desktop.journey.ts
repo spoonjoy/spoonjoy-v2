@@ -310,6 +310,12 @@ test.describe("Parity capture: the chef profile and Search held like a book", ()
     const name = page.getByTestId("chef-profile-name");
     const lineHeight = await name.evaluate((element) => Number.parseFloat(getComputedStyle(element).lineHeight));
     expect((await name.boundingBox())?.height ?? Infinity, "the chef's name runs over more than one line").toBeLessThan(lineHeight * 1.5);
+    // The three stats share one row, as on a phone, instead of the last wrapping under the first (Journeys run
+    // 51070053211).
+    const statTops = await page.getByRole("navigation", { name: /kitchen relationships$/ }).locator(":scope > *")
+      .evaluateAll((stats) => stats.map((stat) => Math.round(stat.getBoundingClientRect().top)));
+    expect(statTops, "the chef's stats wrap onto a second row").toHaveLength(3);
+    expect(new Set(statTops).size, "the chef's stats wrap onto a second row").toBe(1);
     expect(await rightPageClashes(page, [
       ["Recipes", page.getByRole("region", { name: "Recipes", exact: true })],
       ["Cookbooks", page.getByRole("region", { name: "Cookbooks", exact: true })],
