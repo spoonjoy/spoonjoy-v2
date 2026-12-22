@@ -11,7 +11,7 @@ import { cleanupDatabase } from "../helpers/cleanup";
 
 let db: PrismaClient;
 
-const SCOPES = ["recipes:read", "kitchen:read", "kitchen:write"];
+const SCOPES = ["recipes:read", "cookbooks:read", "kitchen:read", "kitchen:write"];
 
 async function makeChef(name: string) {
   const user = await db.user.create({ data: { email: `${name}@example.com`, username: name } });
@@ -107,6 +107,30 @@ describe("blocked and reported content over MCP", () => {
 
     const theirs = await callSpoonjoyApiOperation("list_spoons_by_chef", { chefIdOrUsername: blocked.user.username }, other.context) as { spoons: unknown[] };
     expect(theirs.spoons).toHaveLength(1);
+  });
+
+  it("get_cookbook, list_cookbooks and a cookbook write leave a blocked chef's recipe, or a reported one, out of the person's cookbook", async () => {
+    const reportedRecipeId = (await db.recipe.create({ data: { title: "Reported Rice", chefId: other.user.id } })).id;
+    const book = await db.cookbook.create({ data: { title: "Saved Suppers", authorId: viewer.user.id } });
+    for (const recipeId of [blockedRecipeId, reportedRecipeId, otherRecipeId]) {
+      await db.recipeInCookbook.create({ data: { recipeId, cookbookId: book.id, addedById: viewer.user.id } });
+    }
+    await report("recipe", reportedRecipeId, other.user.id);
+
+    const got = await callSpoonjoyApiOperation("get_cookbook", { cookbookId: book.id }, viewer.context) as {
+      cookbook: { recipeCount: number; recipes: Array<{ recipe: { id: string } }> };
+    };
+    expect(got.cookbook.recipes.map((entry) => entry.recipe.id)).toEqual([otherRecipeId]);
+    expect(got.cookbook.recipeCount).toBe(1);
+    const listed = await callSpoonjoyApiOperation("list_cookbooks", {}, viewer.context) as {
+      cookbooks: Array<{ recipeCount: number; recipes: Array<{ id: string }> }>;
+    };
+    expect(listed.cookbooks.map((cookbook) => [cookbook.recipeCount, cookbook.recipes.map((recipe) => recipe.id)])).toEqual([[1, [otherRecipeId]]]);
+    const removed = await callSpoonjoyApiOperation("remove_recipe_from_cookbook", { cookbookId: book.id, recipeId: otherRecipeId }, viewer.context) as {
+      cookbook: { recipeCount: number; recipes: unknown[] };
+    };
+    expect(removed.cookbook.recipes).toEqual([]);
+    expect(removed.cookbook.recipeCount).toBe(0);
   });
 
   it("list_recipe_spoon_images leaves out photos from cooks the recipe's owner blocked or reported", async () => {
