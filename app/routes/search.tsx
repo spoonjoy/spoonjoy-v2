@@ -138,8 +138,10 @@ export default function Search() {
 
   return (
     <CookbookPage>
-      <section>
-        <header className="grid gap-8 border-b border-[var(--sj-border-strong)] py-8 lg:grid-cols-[minmax(0,1fr)_20.625rem]">
+      {/* Held like a book (fold.css), the heading, field and quick filters keep the left page and the results run down
+          the right. */}
+      <section data-fold-book="">
+        <header data-fold-page="left" className="grid gap-8 border-b border-[var(--sj-border-strong)] py-8 lg:grid-cols-[minmax(0,1fr)_20.625rem]">
           <div className="max-w-3xl">
             <div className="sj-eyebrow">
               <SearchIcon className="size-3.5" aria-hidden="true" />
