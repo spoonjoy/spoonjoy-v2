@@ -75,91 +75,86 @@ export default function CookbooksIndexRedirect() {
 
   return (
     <CookbookPage>
-      {/* Held like a book (fold.css), the header and search keep the left page and the shelf runs down the right. */}
-      <div data-fold-book="">
-        <div data-fold-page="left">
-          <PageHeader
-            eyebrow="My Kitchen"
-            title="Cookbooks"
-            actions={(
-              <Button href="/cookbooks/new">
-                <Plus data-slot="icon" className="size-4" />
-                New cookbook
-              </Button>
-            )}
-            size="lg"
-            divider
-            description={`${cookbooks.length} ${cookbooks.length === 1 ? "cookbook" : "cookbooks"}`}
-          />
-
-          <DrawerSearch label="Search cookbooks" query={query} placeholder="weeknight, holidays, pasta" />
-        </div>
-
-        {cookbooks.length > 0 ? (
-          // The one-book shelf (desk target.md, Cookbooks): each cookbook as its cover, with its
-          // name and recipe count under it, as the Apple app's grid draws them.
-          <ul aria-label="Cookbooks" className="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
-            {cookbooks.map((cookbook) => (
-              <Card
-                key={cookbook.id}
-                as="li"
-                headingLevel={2}
-                variant="plain"
-                size="sm"
-                href={`/cookbooks/${cookbook.id}`}
-                title={cookbook.title}
-                description={`${cookbook._count.recipes} ${cookbook._count.recipes === 1 ? "recipe" : "recipes"}`}
-                media={(
-                  <CookbookCoverArt
-                    title={cookbook.title}
-                    recipeCount={cookbook._count.recipes}
-                    recipeImages={cookbook.recipes.map((item) => ({
-                      coverImageUrl: item.recipe.coverImageUrl,
-                      title: "",
-                      coverProvenanceLabel: item.recipe.coverProvenanceLabel,
-                    }))}
-                    titleAsHeading={false}
-                    caption={false}
-                    className="w-full rounded-ouro-md border-0"
-                  />
-                )}
-              />
-            ))}
-          </ul>
-        ) : (
-          <Empty headingLevel={2} align="start" description={<>
-            <Text tone="muted">
-              {query
-                ? "Try another cookbook title or recipe title."
-                : "Group recipes into a shelf you can find again."}
-            </Text>
-          </>}
-            title={query ? "No matching cookbooks" : "No cookbooks yet"}
-            action={<Button href="/cookbooks/new">Create cookbook</Button>} />
+      <PageHeader
+        eyebrow="My Kitchen"
+        title="Cookbooks"
+        actions={(
+          <Button href="/cookbooks/new">
+            <Plus data-slot="icon" className="size-4" />
+            New cookbook
+          </Button>
         )}
+        size="lg"
+        divider
+        description={`${cookbooks.length} ${cookbooks.length === 1 ? "cookbook" : "cookbooks"}`}
+      />
 
-        <section aria-labelledby="smart-cookbooks-heading" className="mt-10">
-          <SectionHeader
-            title={<span id="smart-cookbooks-heading">Smart cookbooks</span>}
-            meta={`${smartCookbooks.length} ${smartCookbooks.length === 1 ? "cookbook" : "cookbooks"}`}
-            actions={(
-              <Button href="/cookbooks/smart/new" variant="outline" tone="secondary">
-                <Plus data-slot="icon" className="size-4" />
-                New smart cookbook
-              </Button>
-            )}
-          />
-          {smartCookbooks.length > 0 ? (
-            <ItemGroup aria-label="Smart cookbooks" variant="divided" className="mt-4">
-              {smartCookbooks.map((cookbook) => (
-                <Item key={cookbook.id} href={`/cookbooks/smart/${cookbook.id}`} title={cookbook.title} description={rulesLine(cookbook.rules)} />
-              ))}
-            </ItemGroup>
-          ) : (
-            <Text tone="muted" className="mt-4">A smart cookbook fills itself with your recipes that match the tags, categories and tools you pick.</Text>
+      <DrawerSearch label="Search cookbooks" query={query} placeholder="weeknight, holidays, pasta" />
+
+      {cookbooks.length > 0 ? (
+        // The one-book shelf (desk target.md, Cookbooks): each cookbook as its cover, with its
+        // name and recipe count under it, as the Apple app's grid draws them.
+        <ul aria-label="Cookbooks" className="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
+          {cookbooks.map((cookbook) => (
+            <Card
+              key={cookbook.id}
+              as="li"
+              headingLevel={2}
+              variant="plain"
+              size="sm"
+              href={`/cookbooks/${cookbook.id}`}
+              title={cookbook.title}
+              description={`${cookbook._count.recipes} ${cookbook._count.recipes === 1 ? "recipe" : "recipes"}`}
+              media={(
+                <CookbookCoverArt
+                  title={cookbook.title}
+                  recipeCount={cookbook._count.recipes}
+                  recipeImages={cookbook.recipes.map((item) => ({
+                    coverImageUrl: item.recipe.coverImageUrl,
+                    title: "",
+                    coverProvenanceLabel: item.recipe.coverProvenanceLabel,
+                  }))}
+                  titleAsHeading={false}
+                  caption={false}
+                  className="w-full rounded-ouro-md border-0"
+                />
+              )}
+            />
+          ))}
+        </ul>
+      ) : (
+        <Empty headingLevel={2} align="start" description={<>
+          <Text tone="muted">
+            {query
+              ? "Try another cookbook title or recipe title."
+              : "Group recipes into a shelf you can find again."}
+          </Text>
+        </>}
+          title={query ? "No matching cookbooks" : "No cookbooks yet"}
+          action={<Button href="/cookbooks/new">Create cookbook</Button>} />
+      )}
+
+      <section aria-labelledby="smart-cookbooks-heading" className="mt-10">
+        <SectionHeader
+          title={<span id="smart-cookbooks-heading">Smart cookbooks</span>}
+          meta={`${smartCookbooks.length} ${smartCookbooks.length === 1 ? "cookbook" : "cookbooks"}`}
+          actions={(
+            <Button href="/cookbooks/smart/new" variant="outline" tone="secondary">
+              <Plus data-slot="icon" className="size-4" />
+              New smart cookbook
+            </Button>
           )}
-        </section>
-      </div>
+        />
+        {smartCookbooks.length > 0 ? (
+          <ItemGroup aria-label="Smart cookbooks" variant="divided" className="mt-4">
+            {smartCookbooks.map((cookbook) => (
+              <Item key={cookbook.id} href={`/cookbooks/smart/${cookbook.id}`} title={cookbook.title} description={rulesLine(cookbook.rules)} />
+            ))}
+          </ItemGroup>
+        ) : (
+          <Text tone="muted" className="mt-4">A smart cookbook fills itself with your recipes that match the tags, categories and tools you pick.</Text>
+        )}
+      </section>
     </CookbookPage>
   );
 }
