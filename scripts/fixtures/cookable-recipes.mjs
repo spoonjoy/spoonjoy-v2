@@ -3,9 +3,11 @@
 // (a weeknight curry: 8 steps). The QA kitchen seed (scripts/seed-qa-kitchen.mjs) puts both in qa_kitchen_friend's
 // kitchen, and the unit tests render them, so paper is checked on the recipes a person actually prints.
 
-/** @typedef {{ quantity: number | null, unit: string, name: string }} FixtureIngredient */
-/** @typedef {{ stepNum: number, stepTitle: string, description: string, duration: number | null, ingredients: FixtureIngredient[], usesSteps?: number[] }} FixtureStep */
-/** @typedef {{ id: string, title: string, description: string, servings: string, steps: FixtureStep[] }} FixtureRecipe */
+/**
+ * @typedef {{ quantity: number | null, unit: string, name: string }} FixtureIngredient
+ * @typedef {{ stepNum: number, stepTitle: string, description: string, duration: number | null, ingredients: FixtureIngredient[], usesSteps?: number[] }} FixtureStep
+ * @typedef {{ id: string, title: string, description: string, servings: string, steps: FixtureStep[] }} FixtureRecipe
+ */
 
 /** @type {FixtureRecipe} */
 export const LONG_RECIPE = {
