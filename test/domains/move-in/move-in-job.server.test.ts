@@ -1,14 +1,17 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMoveInJob, moveInJobStore, readMoveInEnding, readMoveInPosition } from "~/domains/move-in/adapters/storage/job-store.server";
+import { createMoveInJob, moveInJobStore, readMoveInPosition } from "~/domains/move-in/adapters/storage/job-store.server";
 import {
   MOVE_IN_JOB,
+  MOVE_IN_MAIL,
   MOVE_IN_MAILS_AN_HOUR,
   MOVE_IN_QUIET_MS,
   MOVE_IN_WATCH,
   MOVE_IN_WATCH_SECONDS,
   moveInJobHandler,
   moveInJobKey,
+  moveInMailHandler,
+  moveInMailsLeft,
   moveInWatchHandler,
   nudgeMoveIn,
   queueMoveIn,
@@ -17,6 +20,7 @@ import {
 import { MOVE_IN_BUSY_MAX_MS, WAITING_ON_SOURCE } from "~/domains/move-in/application/run-move-in";
 import { SourceBusyError } from "~/domains/move-in/application/source";
 import { jobRegistry, type Email, type EnqueueOptions, type Jobs } from "~/domains/platform";
+import { sweepMoveInArchives } from "~/domains/move-in/adapters/worker/sweep-move-in-archives.server";
 import { memoryJobs } from "~/domains/platform/index.server";
 
 // A segment can stand in for the runner, to show what the handler does with a run that moved nothing.
@@ -87,7 +91,8 @@ async function setUp({ jobs: wrap = (jobs: Jobs) => jobs, email, baseUrl }: { jo
   const registry = jobRegistry();
   const jobs = memoryJobs(registry);
   // A budget of 0 stops each segment after one chunk of one recipe, so the move-in takes several.
-  registry.on(MOVE_IN_JOB, moveInJobHandler(env, wrap(jobs), { budgetMs: 0, chunkSize: 1, now: () => now, log: () => undefined, email }));
+  registry.on(MOVE_IN_JOB, moveInJobHandler(env, wrap(jobs), { budgetMs: 0, chunkSize: 1, now: () => now, log: () => undefined }));
+  registry.on(MOVE_IN_MAIL, moveInMailHandler(env, { email: email ?? { send: async () => undefined }, canMail: email !== undefined }));
   const store = moveInJobStore(database.binding, () => now);
   return { bucket, env, jobId, jobs, store };
 }
@@ -122,6 +127,7 @@ describe("the move-in job", () => {
       [`move-in:${jobId}:recipes:0`, "done"],
       [`move-in:${jobId}:recipes:1`, "done"],
       [`move-in:${jobId}:recipes:2`, "done"],
+      [`move-in:${jobId}:mail`, "done"],
     ]);
     expect(job(jobId)).toEqual({ status: "done-with-issues", phase: "done", cursor: null, claimToken: null });
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "Recipe" WHERE "chefId" = 'chef-1'`).get()).toEqual({ n: 3 });
@@ -134,7 +140,7 @@ describe("the move-in job", () => {
     const jobs = memoryJobs(registry);
     registry.on(MOVE_IN_JOB, moveInJobHandler(env, jobs));
     await queueMoveIn(jobs, { id: jobId, phase: "inspect", cursor: null });
-    expect((await jobs.drain()).map(({ outcome }) => outcome.status)).toEqual(["done"]);
+    expect((await jobs.drain()).map(({ key }) => key)).toEqual([`move-in:${jobId}:inspect:-`, `move-in:${jobId}:mail`]);
     expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
   });
 
@@ -216,7 +222,7 @@ describe("the move-in job", () => {
 
     const ran = await jobs.drain();
 
-    expect(ran.map(({ outcome }) => outcome.status)).toEqual(["done", "done", "done", "done"]);
+    expect(ran.map(({ outcome }) => outcome.status)).toEqual(["done", "done", "done", "done", "done"]);
     expect(job(jobId)).toMatchObject({ status: "done", claimToken: null });
   });
 
@@ -307,14 +313,21 @@ describe("the mail when a move-in ends", () => {
     await queueMoveIn(jobs, { id: jobId, phase: "inspect", cursor: null });
     return jobs.drain();
   };
+  const ended = async (at: Date, ownerId = "chef-1") => {
+    const id = await createMoveInJob(database.binding, { ownerId, kind: "mealie-backup", archiveKey: "gone", archiveName: "b.zip", now });
+    database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done', "finishedAt" = ? WHERE "id" = ?`).run(at.toISOString(), id);
+    return id;
+  };
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
 
-  it("goes to the cook once, from the segment that finished, with what came in and a link to its page", async () => {
+  it("goes to the cook once, with what came in and a link to its page", async () => {
     const email = mailbox();
-    const { jobId, jobs } = await setUp({ email, baseUrl: "https://kitchen.example" });
+    const { env, jobId, jobs } = await setUp({ email, baseUrl: "https://kitchen.example" });
 
     await run(jobs, jobId);
-    // A stray second delivery finds the move-in over.
+    // A stray delivery and the watch both find the move-in over.
     await jobs.enqueue(MOVE_IN_JOB, { jobId }, { key: "again" });
+    await moveInWatchHandler(env, jobs)({ jobId, look: 1 }, { key: "k", attempt: 1 });
     await jobs.drain();
 
     expect(email.send).toHaveBeenCalledTimes(1);
@@ -325,7 +338,7 @@ describe("the mail when a move-in ends", () => {
     expect(mail.html).toContain("<h1");
   });
 
-  it("goes when the move-in stops for good, linking to spoonjoy.app when no address is set", async () => {
+  it("says why a move-in stopped, linking to spoonjoy.app when no address is set", async () => {
     const email = mailbox();
     const { bucket, jobId, jobs } = await setUp({ email });
     bucket.objects[archiveKey] = new Uint8Array([1, 2, 3]);
@@ -333,61 +346,79 @@ describe("the mail when a move-in ends", () => {
     await run(jobs, jobId);
 
     expect(job(jobId)).toMatchObject({ status: "failed" });
-    expect(email.send.mock.calls.map(([mail]) => mail.subject)).toEqual(["Your move to Spoonjoy stopped before it finished"]);
-    expect(email.send.mock.calls[0][0].text).toContain(`https://spoonjoy.app/move-in?job=${jobId}`);
+    expect(email.send).toHaveBeenCalledTimes(1);
+    const [mail] = email.send.mock.calls[0];
+    expect(mail.subject).toBe("Your move-in to Spoonjoy stopped before it finished");
+    expect(mail.text).toContain("That file isn't a zip archive we can open");
+    expect(mail.text).toContain(`https://spoonjoy.app/move-in?job=${jobId}`);
   });
 
-  it("stays unsent by a segment that found another run had finished the move-in", async () => {
+  it("goes, by the watch, for a move-in the archive sweep ended", async () => {
     const email = mailbox();
-    const { jobId, jobs, store } = await setUp({ email });
-    segment.instead = async (id) => {
-      database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done'`).run();
-      return { job: await store.loadJob(id), claimed: false };
-    };
-    await run(jobs, jobId);
-    expect(email.send).not.toHaveBeenCalled();
-  });
+    const { env, jobId, jobs } = await setUp({ email });
+    database.sqlite.prepare(`UPDATE "ImportJob" SET "updatedAt" = ?`).run(minutesAgo(25 * 60).toISOString());
+    const bucket = { list: async () => ({ objects: [{ key: archiveKey, uploaded: minutesAgo(25 * 60) }], truncated: false }), delete: async () => undefined };
+    expect(await sweepMoveInArchives({ db: database.binding, bucket, now })).toMatchObject({ expired: 1 });
 
-  it(`stops at ${MOVE_IN_MAILS_AN_HOUR} an hour for one cook`, async () => {
-    const email = mailbox();
-    const { jobId, jobs } = await setUp({ email });
-    const ended = async (at: Date) => {
-      const id = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey: "gone", archiveName: "b.zip", now });
-      database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done', "finishedAt" = ? WHERE "id" = ?`).run(at.toISOString(), id);
-    };
-    await ended(new Date(now.getTime() - 61 * 60_000));
-    for (let i = 0; i < MOVE_IN_MAILS_AN_HOUR; i++) await ended(new Date(now.getTime() - 60_000));
-
-    await run(jobs, jobId);
-    expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
-    expect(email.send).not.toHaveBeenCalled();
-
-    // One of them leaves the hour, so the next move-in's mail goes.
-    database.sqlite.prepare(`UPDATE "ImportJob" SET "finishedAt" = ? WHERE "id" = (SELECT "id" FROM "ImportJob" WHERE "archiveName" = 'b.zip' AND "finishedAt" > ? LIMIT 1)`)
-      .run(new Date(now.getTime() - 61 * 60_000).toISOString(), new Date(now.getTime() - 60 * 60_000).toISOString());
-    database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'running', "phase" = 'recipes', "cursor" = '2', "finishedAt" = NULL WHERE "id" = ?`).run(jobId);
-    segment.instead = async (id) => {
-      database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done', "finishedAt" = ? WHERE "id" = ?`).run(now.toISOString(), id);
-      return { job: { id, ownerId: "chef-1", status: "done" }, claimed: true };
-    };
-    await jobs.enqueue(MOVE_IN_JOB, { jobId }, { key: "last" });
+    await moveInWatchHandler(env, jobs, { now: () => now })({ jobId, look: 300 }, { key: "k", attempt: 1 });
     await jobs.drain();
-    expect(email.send).toHaveBeenCalledTimes(1);
+
+    expect(email.send.mock.calls.map(([mail]) => mail.text)).toEqual([expect.stringContaining("This move-in went a day without moving forward")]);
   });
 
-  it("changes nothing about the move-in when it is refused, or when the cook's account is gone", async () => {
-    const email = { send: vi.fn<Email["send"]>(async () => { throw new Error("mail is off"); }) };
+  it("is tried again when it is refused, and leaves the move-in as it ended", async () => {
+    const email = mailbox();
+    email.send.mockRejectedValueOnce(new Error("refused"));
     const { jobId, jobs } = await setUp({ email });
-    expect((await run(jobs, jobId)).at(-1)?.outcome.status).toBe("done");
-    expect(email.send).toHaveBeenCalledTimes(1);
-    expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
-    expect(await readMoveInEnding(database.binding, { jobId, ownerId: "chef-gone", since: now })).toBeNull();
 
-    database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'running'`).run();
-    segment.instead = async (id) => ({ job: { id, ownerId: "chef-gone", status: "done" }, claimed: true });
-    await jobs.enqueue(MOVE_IN_JOB, { jobId }, { key: "gone" });
-    expect((await jobs.drain()).at(-1)?.outcome.status).toBe("done");
-    expect(email.send).toHaveBeenCalledTimes(1);
+    const mails = (await run(jobs, jobId)).filter(({ key }) => key === `move-in:${jobId}:mail`);
+
+    expect(mails.map(({ outcome }) => outcome.status)).toEqual(["retry", "done"]);
+    expect(email.send).toHaveBeenCalledTimes(2);
+    expect(job(jobId)).toMatchObject({ status: "done-with-issues" });
+  });
+
+  it(`stops at ${MOVE_IN_MAILS_AN_HOUR} an hour for one cook, and the page is told so`, async () => {
+    const email = mailbox();
+    const { env } = await setUp();
+    database.sqlite.prepare(`INSERT INTO "User" ("id", "email", "username") VALUES ('chef-2', 'pat@example.com', 'pat')`).run();
+    const handler = moveInMailHandler(env, { email, canMail: true });
+    const mail = async (jobId: string) => {
+      email.send.mockClear();
+      await handler({ jobId }, { key: "k", attempt: 1 });
+      return email.send.mock.calls.length;
+    };
+    await ended(minutesAgo(61));
+    await ended(minutesAgo(1), "chef-2");
+    const mine: string[] = [];
+    for (let i = MOVE_IN_MAILS_AN_HOUR; i > 0; i--) {
+      expect(await moveInMailsLeft(database.binding, "chef-1", now)).toBe(true);
+      mine.push(await ended(minutesAgo(i)));
+    }
+    expect(await moveInMailsLeft(database.binding, "chef-1", now)).toBe(false);
+
+    const sixth = await ended(now);
+    expect(await mail(sixth)).toBe(0);
+    // One the page promised still goes when its mail is late.
+    expect(await mail(mine.at(-1) as string)).toBe(1);
+  });
+
+  it("isn't sent where mail is off, or for a move-in that is running, gone or not named", async () => {
+    const email = mailbox();
+    const { env, jobId } = await setUp();
+    const context = { key: "k", attempt: 1 };
+    await moveInMailHandler(env, { email, canMail: false })({ jobId: await ended(now) }, context);
+    const handler = moveInMailHandler(env, { email, canMail: true });
+    await handler({ jobId }, context);
+    await handler({ jobId: "movein_gone" }, context);
+    await handler(null as never, context);
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it("isn't queued for a move-in whose account went while a segment ran", async () => {
+    const { jobId, jobs } = await setUp();
+    segment.instead = async () => ({ job: null, claimed: true });
+    expect((await run(jobs, jobId)).map(({ key }) => key)).toEqual([`move-in:${jobId}:inspect:-`]);
   });
 });
 
@@ -499,7 +530,8 @@ describe("the move-in watch", () => {
     await watch({ jobId: "movein_gone", look: 1 }, context);
     await watch({ jobId } as never, context);
     await watch(null as never, context);
-    expect(queued).toHaveLength(1);
+    // The one that finished gets its mail queued.
+    expect(queued.slice(1)).toEqual([{ type: "move-in.mail", payload: { jobId }, options: { key: `move-in:${jobId}:mail` } }]);
   });
 });
 

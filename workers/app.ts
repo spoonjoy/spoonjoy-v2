@@ -13,9 +13,10 @@ import { jobRegistry, type Jobs } from "../app/domains/platform";
 import { cloudflarePlatform, consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
 import { handleMcpRouteRequest } from "../app/lib/mcp/http-mcp-route.server";
 import { oauthCorsPreflightResponse } from "../app/lib/oauth-cors.server";
+import { canSendAccountEmail } from "../app/lib/transactional-email.server";
 import { defaultPhotoCache, deliverPhoto, photoKeyFromPath } from "../app/lib/photo-delivery.server";
 import { isServablePhotoKey, runScheduledPhotoSweep } from "../app/lib/photo-lifecycle.server";
-import { MOVE_IN_JOB, MOVE_IN_WATCH, moveInEnv, moveInJobHandler, moveInWatchHandler, runScheduledMoveInSweep } from "../app/domains/move-in";
+import { MOVE_IN_JOB, MOVE_IN_MAIL, MOVE_IN_WATCH, moveInEnv, moveInJobHandler, moveInMailHandler, moveInWatchHandler, runScheduledMoveInSweep } from "../app/domains/move-in";
 import { serveReleaseAssetFallback } from "../app/lib/release-assets.server";
 import { generateNonce, withSecurityHeaders } from "../app/lib/security-headers.server";
 import {
@@ -365,8 +366,9 @@ function jobHandlers(env: CloudflareEnvironment, jobs: Jobs) {
   const registry = jobRegistry();
   const moveIn = moveInEnv(env);
   if (moveIn) {
-    registry.on(MOVE_IN_JOB, moveInJobHandler(moveIn, jobs, { email: cloudflarePlatform(env).email }));
+    registry.on(MOVE_IN_JOB, moveInJobHandler(moveIn, jobs));
     registry.on(MOVE_IN_WATCH, moveInWatchHandler(moveIn, jobs));
+    registry.on(MOVE_IN_MAIL, moveInMailHandler(moveIn, { email: cloudflarePlatform(env).email, canMail: canSendAccountEmail(env) }));
   }
   return registry;
 }

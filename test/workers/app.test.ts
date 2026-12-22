@@ -239,10 +239,12 @@ describe("Cloudflare worker app", () => {
     const withPhotos = await handlersWith({ PHOTOS: {} as never });
     expect(withPhotos.handlerFor("move-in.run")).toBeDefined();
     expect(withPhotos.handlerFor("move-in.watch")).toBeDefined();
-    // Without photo storage neither kind is registered, so their messages go back on the queue to be retried.
+    expect(withPhotos.handlerFor("move-in.mail")).toBeDefined();
+    // Without photo storage no kind is registered, so their messages go back on the queue to be retried.
     const withoutPhotos = await handlersWith({});
     expect(withoutPhotos.handlerFor("move-in.run")).toBeUndefined();
     expect(withoutPhotos.handlerFor("move-in.watch")).toBeUndefined();
+    expect(withoutPhotos.handlerFor("move-in.mail")).toBeUndefined();
   });
 
   it("configures React Router with the statically imported server build, evaluated at Worker startup", () => {

@@ -25,6 +25,7 @@ import {
   MOVE_IN_BACKUP_MAX_BYTES,
   MOVE_IN_ERROR_MESSAGES,
   MOVE_IN_UPLOAD_MAX_BYTES,
+  moveInMailsLeft,
   nudgeMoveIn,
   readMoveInOrganizerCounts,
   readMoveInProgress,
@@ -122,7 +123,7 @@ function view(progress: MoveInProgress, organizers: MoveInOrganizerCounts, runsO
     latest: progress.latest,
     renamed: progress.events.flatMap((event) => (event.kind === "item-renamed" ? [{ seq: event.seq, message: event.message }] : [])),
     runsOnServer,
-    mailsAtEnd: runsOnServer && canMail,
+    mailsAtEnd: canMail,
     timeLeft: FINISHED.includes(progress.job.status) || !recipesBegan ? null : timeLeft({ done, found: recipes.found, startedAt: recipesBegan, now }),
     waiting: !FINISHED.includes(progress.job.status) && progress.job.lastError === WAITING_ON_SOURCE,
   };
@@ -142,7 +143,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     FINISHED.includes(job.status) && job.sourceId
       ? await readMoveInOrganizerCounts(await getDb({ DB: env.DB as unknown as D1Database }), { ownerId: userId, sourceId: job.sourceId, jobId: job.id })
       : NO_ORGANIZERS;
-  return { move: view(progress, organizers, jobs !== null, canSendAccountEmail(workerEnv), new Date()), uploadMaxBytes };
+  const now = new Date();
+  const canMail = jobs !== null && canSendAccountEmail(workerEnv) && (await moveInMailsLeft(env.DB, userId, now));
+  return { move: view(progress, organizers, jobs !== null, canMail, now), uploadMaxBytes };
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -456,7 +459,7 @@ function Progress({ move }: { move: MoveInView }) {
       ) : null}
       <Text tone="muted">
         {move.mailsAtEnd
-          ? "You can close this page; your recipes keep moving in without it, and we'll email you when they're done."
+          ? "You can close this page. Your recipes keep moving in, and we'll email you when they're in or if the move-in stops."
           : move.runsOnServer
             ? "You can close this page; your recipes keep moving in without it."
             : "You can leave this page; the move carries on when you come back."}
