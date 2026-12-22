@@ -83,6 +83,9 @@ export default defineConfig({
         // squircleCorners() is a PostCSS plugin that runs in the build, not a browser; HX covers it in its own Node
         // tests (scripts/squircle-corners.test.mjs), and Spoonjoy's unit tests run it on the app's stylesheet.
         "app/lib/ouro/squircle-corners.ts",
+        // Core's A2UI and Fluid runtime, joined into one file by the HX CLI: core covers it in its own tests, and HX
+        // leaves its vendored copy out of its browser coverage the same way.
+        "app/lib/ouro/a2ui-core.ts",
       ],
       thresholds: { lines: 100, branches: 100, functions: 100, statements: 100 },
     },
