@@ -180,10 +180,11 @@
     margin-top: 0;
   }
 
-  /* The chef profile's header on the left page: its buttons go under the name instead of beside it, and the name
-     takes its phone size, so a username keeps the page's width rather than breaking into a column of letters. */
+  /* The chef profile's header on the left page: its buttons go under the name instead of beside it, its parts take
+     the page's width so the stats keep one row, and the name takes its phone size so a username stays whole. */
   :root[data-fold="vertical"] [data-fold-book] > header:has([data-testid="chef-profile-name"]) {
     flex-direction: column;
+    align-items: stretch;
   }
 
   :root[data-fold="vertical"] [data-fold-book] [data-testid="chef-profile-name"] {
