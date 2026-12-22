@@ -705,7 +705,7 @@ body:has(#cook) .sj-site-footer {
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.18em;
-  line-height: 1;
+  line-height: 1.35;
   text-transform: uppercase;
 }
 
