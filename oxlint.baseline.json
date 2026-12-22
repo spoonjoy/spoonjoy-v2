@@ -464,9 +464,6 @@
   "test/routes/api-v1-cooking-now.test.ts": {
     "typescript(no-explicit-any)": 8
   },
-  "test/routes/api-v1-moderation.test.ts": {
-    "typescript(no-explicit-any)": 7
-  },
   "test/routes/api-v1-native-chefs.test.ts": {
     "typescript(no-explicit-any)": 5
   },
