@@ -111,12 +111,11 @@ declare global {
 
   interface Env {
     DB?: D1Database;
-    /**
-     * Cloudflare Email Service `send_email` binding for account mail (verification, email change,
-     * password reset). Absent until the sending domain is set up; see transactional-email.server.ts.
-     */
+    /** A mail provider for account mail, in the shape of Cloudflare's `send_email` binding; see transactional-email.server.ts. */
     EMAIL?: { send(message: { to: string; from: string; subject: string; text: string; html?: string }): Promise<unknown> };
-    /** The From address for account mail, on the domain the EMAIL binding is allowed to send from. */
+    /** Secret: the Azure Communication Services connection string that production's account mail goes through. */
+    SPOONJOY_AZURE_EMAIL_CONNECTION?: string;
+    /** The From address for account mail, which the provider must allow. */
     SPOONJOY_EMAIL_FROM?: string;
     /** "capture" (QA) writes account mail to the EmailOutbox table instead of sending it. */
     SPOONJOY_EMAIL_MODE?: string;

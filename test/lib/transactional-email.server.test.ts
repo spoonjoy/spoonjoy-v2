@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "~/lib/db.server";
 import {
@@ -135,6 +136,47 @@ describe("transactional-email.server", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("through Azure Communication Services", () => {
+    const azureEnv = {
+      SPOONJOY_AZURE_EMAIL_CONNECTION: "endpoint=https://mail.example.communication.azure.com/;accesskey=c2VjcmV0LWtleQ==",
+      SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app",
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("sends only with a whole connection string and a From address", () => {
+      expect(resolveEmailDeliveryMode(azureEnv)).toBe("send");
+      expect(resolveEmailDeliveryMode({ ...azureEnv, SPOONJOY_EMAIL_FROM: undefined })).toBe("disabled");
+      expect(resolveEmailDeliveryMode({ ...azureEnv, SPOONJOY_AZURE_EMAIL_CONNECTION: "endpoint=https://mail.example" })).toBe("disabled");
+    });
+
+    it("posts the message, signed with the access key over exactly what it sends", async () => {
+      const fetch = vi.fn().mockResolvedValue(Response.json({ status: "Running" }, { status: 202 }));
+      vi.stubGlobal("fetch", fetch);
+
+      await sendTransactionalEmail(db, azureEnv, message);
+
+      const [url, init] = fetch.mock.calls[0]!;
+      expect(url).toBe("https://mail.example.communication.azure.com/emails:send?api-version=2023-03-31");
+      expect(JSON.parse(init.body)).toEqual({
+        senderAddress: "hello@spoonjoy.app",
+        recipients: { to: [{ address: message.to }] },
+        content: { subject: message.subject, plainText: message.text, html: textToHtml(message.text) },
+      });
+      const contentHash = createHash("sha256").update(init.body).digest("base64");
+      expect(init.headers["x-ms-content-sha256"]).toBe(contentHash);
+      const signature = createHmac("sha256", "secret-key")
+        .update(`POST\n/emails:send?api-version=2023-03-31\n${init.headers["x-ms-date"]};mail.example.communication.azure.com;${contentHash}`)
+        .digest("base64");
+      expect(init.headers.Authorization).toBe(`HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=${signature}`);
+    });
+
+    it("reports Azure's refusal by its status, never its message", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: { message: message.to } }, { status: 401 })));
+
+      await expect(sendTransactionalEmail(db, azureEnv, message)).rejects.toThrow("Email provider refused the verify_email message (Azure401)");
+    });
   });
 
   describe("on a self-hosted server with SMTP settings", () => {

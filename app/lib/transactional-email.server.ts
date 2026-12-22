@@ -1,12 +1,15 @@
+import { createHash, createHmac } from "node:crypto";
 import type { PrismaClient as PrismaClientType } from "@prisma/client";
 import { captureEvent, resolvePostHogServerConfig, type PostHogServerEnv } from "~/lib/analytics-server";
 
 // Account mail (verification links, email-change confirmations and notices, password resets) and household invites.
 //
 // Delivery modes, chosen per environment:
-// - "send": Cloudflare Email Service through the Worker's `send_email` binding named EMAIL, from
-//   SPOONJOY_EMAIL_FROM. Used when both are configured. A self-hosted server with SMTP settings sends
-//   through the server around the Worker instead (self-host/mail.mjs), over its SELF_HOST binding.
+// - "send": from SPOONJOY_EMAIL_FROM, through the first of these the environment has: a Cloudflare
+//   `send_email` binding named EMAIL; Azure Communication Services, whose connection string is the
+//   secret SPOONJOY_AZURE_EMAIL_CONNECTION (production's: Cloudflare sends only from a zone in the
+//   Worker's own account, and spoonjoy.app's is in another); a self-hosted server's SMTP settings,
+//   by the server around the Worker (self-host/mail.mjs), over its SELF_HOST binding.
 // - "capture": SPOONJOY_EMAIL_MODE=capture writes each message to the EmailOutbox table instead of
 //   sending it. QA uses this so journeys and proofs can follow links without a mailbox.
 // - "disabled": neither is configured. Features that need mail say so instead of pretending.
@@ -20,7 +23,7 @@ export type EmailPurpose =
   | "content_report"
   | "household_invite";
 
-/** The Cloudflare Email Service binding's send call (the subset Spoonjoy uses). */
+/** A mail provider's send call, in the shape of Cloudflare's `send_email` binding. */
 export interface SendEmailBinding {
   send(message: {
     to: string;
@@ -33,6 +36,7 @@ export interface SendEmailBinding {
 
 export type TransactionalEmailEnv = PostHogServerEnv & {
   EMAIL?: SendEmailBinding | unknown;
+  SPOONJOY_AZURE_EMAIL_CONNECTION?: string;
   SPOONJOY_EMAIL_FROM?: string;
   SPOONJOY_EMAIL_MODE?: string;
   SPOONJOY_BASE_URL?: string;
@@ -76,12 +80,39 @@ function hasSendBinding(value: unknown): value is SendEmailBinding {
   return Boolean(value) && typeof (value as { send?: unknown }).send === "function";
 }
 
-/** Thrown when a self-hosted server's SMTP server refuses a message; its name is the SMTP error's code. */
-class SmtpRefusedError extends Error {
+/** Thrown when a mail provider refuses a message; its name is the provider's code. */
+class RefusedError extends Error {
   constructor(code: string) {
-    super(`The SMTP server refused the message (${code})`);
+    super(`The mail provider refused the message (${code})`);
     this.name = code;
   }
+}
+
+// Azure accepts a message with 202 and delivers it afterwards, so a later bounce shows only in Azure.
+// Requests are signed: https://learn.microsoft.com/azure/communication-services/tutorials/hmac-header-tutorial
+function azureMailBinding(connection: string | undefined): SendEmailBinding | null {
+  const [, host, accessKey] = connection?.trim().match(/^endpoint=https:\/\/([^/;]+)\/?;accesskey=(.+)$/i) ?? [];
+  if (!host || !accessKey) return null;
+  return {
+    async send({ to, from, subject, text, html }) {
+      const path = "/emails:send?api-version=2023-03-31";
+      const body = JSON.stringify({ senderAddress: from, recipients: { to: [{ address: to }] }, content: { subject, plainText: text, html } });
+      const date = new Date().toUTCString();
+      const contentHash = createHash("sha256").update(body).digest("base64");
+      const signature = createHmac("sha256", Buffer.from(accessKey, "base64")).update(`POST\n${path}\n${date};${host};${contentHash}`).digest("base64");
+      const response = await fetch(`https://${host}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-ms-date": date,
+          "x-ms-content-sha256": contentHash,
+          Authorization: `HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=${signature}`,
+        },
+        body,
+      });
+      if (!response.ok) throw new RefusedError(`Azure${response.status}`);
+    },
+  };
 }
 
 /** The part of the SELF_HOST service binding this file uses. */
@@ -99,14 +130,14 @@ function selfHostMailBinding(env: TransactionalEmailEnv): SendEmailBinding | nul
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(message),
       });
-      if (!response.ok) throw new SmtpRefusedError(((await response.json()) as { error: string }).error);
+      if (!response.ok) throw new RefusedError(((await response.json()) as { error: string }).error);
     },
   };
 }
 
 function mailBinding(env: TransactionalEmailEnv | null | undefined): SendEmailBinding | null {
   if (!env) return null;
-  return hasSendBinding(env.EMAIL) ? env.EMAIL : selfHostMailBinding(env);
+  return hasSendBinding(env.EMAIL) ? env.EMAIL : (azureMailBinding(env.SPOONJOY_AZURE_EMAIL_CONNECTION) ?? selfHostMailBinding(env));
 }
 
 export function resolveEmailDeliveryMode(env?: TransactionalEmailEnv | null): EmailDeliveryMode {
