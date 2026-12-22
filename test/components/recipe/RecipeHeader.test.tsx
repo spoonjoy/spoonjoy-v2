@@ -141,7 +141,8 @@ describe('RecipeHeader', () => {
 
       expect(layout).toHaveClass('lg:grid-cols-[minmax(0,58vw)_minmax(28rem,1fr)]')
       expect(layout.className).not.toContain('max-w-[94rem]')
-      expect(image).toHaveClass('h-[36svh]', 'max-h-[20rem]', 'lg:h-[clamp(34rem,72svh,50rem)]', 'lg:min-h-0')
+      expect(layout).toHaveClass('lg:min-h-[clamp(22rem,100svh_-_30rem,50rem)]')
+      expect(image).toHaveClass('h-[36svh]', 'max-h-[20rem]', 'lg:h-auto', 'lg:min-h-0')
       expect(controls).toHaveClass('mt-8')
       expect(controls.className).not.toContain('mt-auto')
     })
