@@ -289,6 +289,19 @@ export function isFetchTransportFailure(error: unknown): boolean {
 
 export const DATA_REQUEST_RETRY_DELAY_MS = 1_000;
 
+// Cloudflare's edge, in front of the Worker, sometimes answers a data request with its own 502, 503 or 504: in Journeys
+// run 51043173238 the chef profile's next page got a 502 while the Worker's complete log had only 200s for it. The
+// Worker puts a Content-Security-Policy on every answer (withSecurityHeaders in workers/app.ts), so one without it isn't
+// the app's.
+const EDGE_FAULT_STATUSES = new Set([502, 503, 504]);
+
+/** True for a 502, 503 or 504 that Cloudflare's edge answered itself, and false for anything the app answered. */
+export function isEdgeFault(response: Pick<APIResponse, "status" | "headers">): boolean {
+  if (!EDGE_FAULT_STATUSES.has(response.status())) return false;
+  const headers = response.headers();
+  return !("content-security-policy" in headers) && !("content-security-policy-report-only" in headers);
+}
+
 type DataRoute = Pick<Route, "fetch" | "fulfill" | "abort" | "request">;
 
 /**
@@ -318,7 +331,8 @@ export function isFileUpload(request: { method(): string; headers(): Record<stri
  * Worker, and a journey checks what the page shows next, so a submission applied twice still
  * fails it. A form with a file (isFileUpload) waits UPLOAD_FETCH_TIMEOUT_MS instead and is never sent again, since a
  * second copy would make a second recipe, photo or move-in.
- * Every answer reaches the page unchanged, redirects included, though whole rather than
+ * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well.
+ * Every other answer, and the second one, reaches the page unchanged, redirects included, though whole rather than
  * streamed: the app has no deferred loader data, and one that streams would need this revisited.
  * When both tries fail, or the request fails any other way, the page's fetch fails as a lost request ("Failed to
  * fetch" in Chromium, "Load failed" in WebKit, both app/lib/network-failure.ts's), so the app's own
@@ -330,13 +344,21 @@ export async function answerDataRequest(
   route: DataRoute,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   onRetry: (method: string, path: string, error: Error) => void = reportDataRequestAgain,
+  onEdgeFault: (method: string, path: string, status: number, ray: string) => void = reportEdgeFault,
 ): Promise<void> {
   const request = route.request();
+  const pathname = new URL(request.url()).pathname;
   const upload = isFileUpload(request);
   const options = { maxRedirects: 0, timeout: upload ? UPLOAD_FETCH_TIMEOUT_MS : ROUTED_FETCH_TIMEOUT_MS };
   let response: APIResponse;
   try {
     response = await route.fetch(options);
+    if (SAFE_METHODS.has(request.method()) && isEdgeFault(response)) {
+      onEdgeFault(request.method(), pathname, response.status(), cfRay(response));
+      await wait(DATA_REQUEST_RETRY_DELAY_MS);
+      // A second send that gets no answer leaves the page the first one's.
+      response = await route.fetch(options).catch(() => response);
+    }
   } catch (error) {
     const unanswered = isFetchTimeout(error) && SAFE_METHODS.has(request.method());
     // An upload is never sent again: a second copy would make a second recipe, photo or move-in.
@@ -344,7 +366,7 @@ export async function answerDataRequest(
       await route.abort("connectionreset").catch(() => undefined);
       return;
     }
-    onRetry(request.method(), new URL(request.url()).pathname, error as Error);
+    onRetry(request.method(), pathname, error as Error);
     await wait(DATA_REQUEST_RETRY_DELAY_MS);
     try {
       response = await route.fetch(options);
@@ -359,6 +381,15 @@ export async function answerDataRequest(
 export function dataRequestRetryNote(method: string, path: string, error: Error): string {
   const why = isFetchTimeout(error) ? "it had no answer" : "its connection was reset";
   return `Journeys: sending ${method} ${path} again after ${why} (${error.message.split("\n")[0]})`;
+}
+
+// scripts/warning-gate.ts lets these notes through (JOURNEYS_RETRY_NOTE_PATTERN).
+export function edgeFaultRetryNote(method: string, path: string, status: number, ray = "none"): string {
+  return `Journeys: sending ${method} ${path} again after Cloudflare answered ${status} (cf-ray ${ray})`;
+}
+
+function reportEdgeFault(method: string, path: string, status: number, ray: string): void {
+  console.warn(edgeFaultRetryNote(method, path, status, ray));
 }
 
 function reportDataRequestAgain(method: string, path: string, error: Error): void {

@@ -572,6 +572,62 @@ describe("answerDataRequest", () => {
     expect(data.fulfill.mock.calls[0][0].response.status()).toBe(status);
   });
 
+  describe("when Cloudflare's edge answers a 502, 503 or 504 of its own", () => {
+    const pager = "https://spoonjoy-v2-qa-run-51043173238-1.mendelow-studio.workers.dev/users/qa_kitchen_pager.data?after=qa-kitchen-pager-recipe-37";
+    const answer = (status: number, headers: Record<string, string> = {}) => ({ status: () => status, headers: () => headers });
+    const app = { "content-security-policy": "default-src 'self'" };
+
+    function data(method: string, ...answers: Array<ReturnType<typeof answer> | Error>) {
+      let tries = 0;
+      return {
+        fetch: vi.fn(async () => {
+          const next = answers[tries++];
+          if (next instanceof Error) throw next;
+          return next;
+        }),
+        fulfill: vi.fn(async (_options: { response: ReturnType<typeof answer> }) => undefined),
+        abort: vi.fn(async () => undefined),
+        request: () => ({ url: () => pager, method: () => method, headers: () => ({}), postDataBuffer: () => null }),
+      };
+    }
+
+    it.each([502, 503, 504])("sends a GET it answered %s once more, a second later, and says so", async (status) => {
+      const request = data("GET", answer(status, { "cf-ray": "8f1e2d3c4b5a6978-IAD" }), answer(200, app));
+      const wait = vi.fn(async () => undefined);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      await answerDataRequest(request as never, wait);
+
+      expect(wait).toHaveBeenCalledExactlyOnceWith(DATA_REQUEST_RETRY_DELAY_MS);
+      expect(request.fulfill.mock.calls.map(([{ response }]) => response.status())).toEqual([200]);
+      expect(warn.mock.calls).toEqual([[`Journeys: sending GET /users/qa_kitchen_pager.data again after Cloudflare answered ${status} (cf-ray 8f1e2d3c4b5a6978-IAD)`]]);
+      warn.mockRestore();
+    });
+
+    it.each([
+      ["a second fault", answer(502)],
+      ["a dropped connection", new Error("read ECONNRESET")],
+    ])("shows the page the fault when the second send gets %s, without a third", async (_label, second) => {
+      const request = data("GET", answer(502), second, answer(200, app));
+      await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
+      expect(request.fetch).toHaveBeenCalledTimes(2);
+      expect(request.fulfill.mock.calls.map(([{ response }]) => response.status())).toEqual([502]);
+      expect(request.abort).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the app's own 502", "GET", answer(502, app)],
+      ["the app's own 503 where its policy only reports", "GET", answer(503, { "content-security-policy-report-only": "default-src 'self'" })],
+      ["a 500", "GET", answer(500)],
+      ["a submission's 502, which the app may have applied", "POST", answer(502)],
+    ])("hands the page %s at once", async (_label, method, first) => {
+      const request = data(method, first, answer(200, app));
+      await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
+      expect(request.fetch).toHaveBeenCalledTimes(1);
+      expect(request.fulfill.mock.calls[0][0].response).toBe(first);
+    });
+  });
+
   it("sends it once more, a second later, after its connection dropped", async () => {
     const data = route(new Error("read ECONNRESET"), 200);
     const wait = vi.fn(async () => undefined);
