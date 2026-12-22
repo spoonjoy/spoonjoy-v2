@@ -132,7 +132,11 @@ describe("shopping list UX updates", () => {
             { id: "lemon", quantity: 1, checked: true, unit: null, ingredientRefId: "ref-lemon", ingredientRef: { name: "lemon" }, categoryKey: "produce", iconKey: null },
           ],
         },
-        recipes: [{ id: "lemon-rice", title: "Lemon Herb Rice" }, { id: "lemonade", title: "Lemonade" }, { id: "soup", title: "Tomato Soup" }],
+        recipes: [
+          { id: "lemon-rice", title: "Lemon Herb Rice", coverImageUrl: "/photos/rice.jpg", coverProvenanceLabel: "AI generated" },
+          { id: "lemonade", title: "Lemonade", coverImageUrl: null, coverProvenanceLabel: null },
+          { id: "soup", title: "Tomato Soup", coverImageUrl: null, coverProvenanceLabel: null },
+        ],
         recipeIngredientRefs: [
           { recipeId: "lemon-rice", ingredientRefId: "ref-rice" },
           { recipeId: "lemon-rice", ingredientRefId: "ref-lemon" },
@@ -150,6 +154,14 @@ describe("shopping list UX updates", () => {
     expect(within(sources).getByRole("link", { name: "Lemonade" })).toHaveAccessibleDescription("All in the basket");
     expect(within(sources).getAllByRole("link").map((link) => link.textContent)).toEqual(["Lemon Herb Rice", "Lemonade"]);
     expect(within(sources).queryByRole("link", { name: "Tomato Soup" })).not.toBeInTheDocument();
+
+    // Each recipe shows its cover, labelled as the web labels covers everywhere, or a lettered tile without one.
+    const riceRow = recipe.closest("li")!;
+    expect(riceRow.querySelector("img")).toHaveAttribute("src", "/photos/rice.jpg");
+    expect(within(riceRow).getByText("AI generated")).toBeInTheDocument();
+    const lemonadeCover = within(sources).getByTestId("shopping-recipe-source-cover-lemonade");
+    expect(lemonadeCover.querySelector("img")).toBeNull();
+    expect(lemonadeCover).toHaveTextContent("L");
   });
 
   it("says how a recipe gets beside the list when none of its items came from one", async () => {
