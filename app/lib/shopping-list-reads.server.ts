@@ -9,6 +9,7 @@ import {
 } from "~/lib/d1-models.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
+import type { RecipeIngredientRef } from "~/lib/shopping-recipe-sources";
 
 // Reads behind the shopping list page (`/shopping-list`). The Prisma reader is the original
 // sequence of queries; the D1 reader returns the same data in one batch, plus one write the
@@ -19,6 +20,8 @@ export type ShoppingListPageItem = ShoppingListItem & { unit: Unit | null; ingre
 export interface ShoppingListPageReads {
   shoppingList: ShoppingList & { items: ShoppingListPageItem[] };
   recipes: Array<{ id: string; title: string }>;
+  /** Which of those recipes call for which ingredients on the list (shopping-recipe-sources.ts). */
+  recipeIngredientRefs: RecipeIngredientRef[];
 }
 
 const SHOPPING_LIST_COLUMNS: ColumnSpec<ShoppingList> = {
@@ -68,7 +71,17 @@ export async function readShoppingListWithPrisma(db: PrismaClient, userId: strin
     orderBy: { title: "asc" },
   });
 
-  return { shoppingList, recipes };
+  const recipeIngredientRefs = await db.ingredient.findMany({
+    where: {
+      ingredientRefId: { in: [...new Set(shoppingList.items.map((item) => item.ingredientRefId))] },
+      recipeStep: { recipe: { chefId: userId, deletedAt: null } },
+    },
+    select: { recipeId: true, ingredientRefId: true },
+    distinct: ["recipeId", "ingredientRefId"],
+    orderBy: [{ recipeId: "asc" }, { ingredientRefId: "asc" }],
+  });
+
+  return { shoppingList, recipes, recipeIngredientRefs };
 }
 
 const LIST_SQL = `SELECT ${selectColumns(SHOPPING_LIST_COLUMNS, "sl")} FROM "ShoppingList" sl WHERE sl."authorId" = ?`;
@@ -85,6 +98,19 @@ const ITEMS_SQL = `SELECT ${selectColumns(SHOPPING_LIST_ITEM_COLUMNS, "sli")},
 
 const RECIPES_SQL = `SELECT "id", "title" FROM "Recipe" WHERE "chefId" = ? AND "deletedAt" IS NULL ORDER BY "title" ASC`;
 
+// The chef's recipes that call for an ingredient on the list, once per ingredient.
+const RECIPE_INGREDIENT_REFS_SQL = `SELECT DISTINCT i."recipeId", i."ingredientRefId"
+  FROM "Ingredient" i
+  JOIN "Recipe" rc ON rc."id" = i."recipeId"
+  WHERE rc."chefId" = ? AND rc."deletedAt" IS NULL
+    AND i."ingredientRefId" IN (
+      SELECT sli."ingredientRefId"
+      FROM "ShoppingListItem" sli
+      JOIN "ShoppingList" sl ON sl."id" = sli."shoppingListId"
+      WHERE sl."authorId" = ? AND sli."deletedAt" IS NULL
+    )
+  ORDER BY i."recipeId" ASC, i."ingredientRefId" ASC`;
+
 function mapItem(row: D1Row): ShoppingListPageItem {
   return {
     ...mapModel(SHOPPING_LIST_ITEM_COLUMNS, row),
@@ -100,6 +126,13 @@ function mapRecipe(row: D1Row): { id: string; title: string } {
   return { id: row.id, title: row.title };
 }
 
+function mapRecipeIngredientRef(row: D1Row): RecipeIngredientRef {
+  if (typeof row.recipeId !== "string" || typeof row.ingredientRefId !== "string") {
+    throw new Error("D1 recipe ingredient row is missing its recipe or ingredient");
+  }
+  return { recipeId: row.recipeId, ingredientRefId: row.ingredientRefId };
+}
+
 /**
  * The shopping list page's reads in one D1 batch. A chef with no list yet gets one created,
  * as the Prisma reader does; the insert ignores a list a concurrent request created first.
@@ -109,10 +142,11 @@ export async function readShoppingListFromD1(
   userId: string,
   now: () => Date = () => new Date(),
 ): Promise<ShoppingListPageReads> {
-  let [lists, items, recipes] = await d1ReadBatch(db, [
+  let [lists, items, recipes, recipeIngredientRefs] = await d1ReadBatch(db, [
     [LIST_SQL, userId],
     [ITEMS_SQL, userId],
     [RECIPES_SQL, userId],
+    [RECIPE_INGREDIENT_REFS_SQL, userId, userId],
   ]);
 
   if (lists.length === 0) {
@@ -140,5 +174,6 @@ export async function readShoppingListFromD1(
   return {
     shoppingList: { ...mapModel(SHOPPING_LIST_COLUMNS, list), items: items.map(mapItem) },
     recipes: recipes.map(mapRecipe),
+    recipeIngredientRefs: recipeIngredientRefs.map(mapRecipeIngredientRef),
   };
 }

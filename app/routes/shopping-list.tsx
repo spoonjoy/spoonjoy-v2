@@ -36,6 +36,8 @@ import { TextField } from "~/components/ouro/text-field/text-field";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
 import { CookbookPage } from "~/components/cookbook/page";
+import { ShoppingRecipeSources } from "~/components/pantry/ShoppingRecipeSources";
+import { shoppingRecipeSources } from "~/lib/shopping-recipe-sources";
 import { ChecklistItem, ChecklistRoot } from "~/components/ouro/checklist/checklist-parts";
 import { SegmentedControl } from "~/components/ouro/segmented-control/segmented-control";
 import { useWriteToken } from "~/hooks/use-write-token";
@@ -167,7 +169,7 @@ export function amountLabel(
 export default function ShoppingList() {
   const actionData = useActionData<ShoppingListActionData>();
   const resendingLostSubmission = useResendLostSubmission(actionData);
-  const { shoppingList, recipes, unitSystem } = useLoaderData<typeof loader>();
+  const { shoppingList, recipes, recipeIngredientRefs, unitSystem } = useLoaderData<typeof loader>();
   const [units, setUnits] = useState<UnitSystem>(unitSystem);
   const [showClearDialog, setShowClearDialog] = useState(false);
   const [viewMode, setViewMode] = useState<ShoppingListViewMode>("all");
@@ -246,6 +248,12 @@ export default function ShoppingList() {
 
     return orderShoppingItemsForMarket(withOptimistic);
   }, [shoppingList.items, optimisticCheckedById, optimisticRemovedById]);
+
+  // The recipes the list's items came from, counted from the rows as they show, so a check moves the count at once.
+  const recipeSources = useMemo(
+    () => shoppingRecipeSources(displayItems, recipes, recipeIngredientRefs),
+    [displayItems, recipes, recipeIngredientRefs]
+  );
 
   const checkedCount = displayItems.filter((item) => item.checked).length;
   const uncheckedCount = displayItems.length - checkedCount;
@@ -536,6 +544,9 @@ export default function ShoppingList() {
       )}
 
       </div>
+
+      {/* Beside the list on a wide, unfolded page (app/styles/tailwind.css), as on the Apple app's iPad. */}
+      {displayItems.length > 0 ? <ShoppingRecipeSources sources={recipeSources} /> : null}
     </CookbookPage>
   );
 }
