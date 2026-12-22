@@ -478,6 +478,46 @@ body:has(#cook) .sj-site-footer {
   }
 }
 
+/* The shopping list's recipes (components/pantry/ShoppingRecipeSources.tsx) sit beside the list on a wide page, as
+   spoonjoy-apple's ShoppingWithRecipeSources does on an iPad. A narrow page, and a page folded in two (fold.css),
+   show the list alone. The header and the list keep their 40rem column; the recipes run down the second from the top. */
+.sj-shopping-sources {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  :root:not([data-fold="vertical"]) .sj-page-frame:has(> .sj-shopping-sources) {
+    display: grid;
+    grid-template-columns: minmax(0, 40rem) minmax(0, 20rem);
+    /* A pane taller than the header and the list grows the list's row, never the header's. */
+    grid-template-rows: auto 1fr;
+    justify-content: center;
+    column-gap: 3rem;
+    align-items: start;
+  }
+
+  /* Auto margins would shrink a grid item to its content and centre it (as fold.css notes). */
+  :root:not([data-fold="vertical"]) .sj-page-frame:has(> .sj-shopping-sources) > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+    margin-inline: 0;
+  }
+
+  :root:not([data-fold="vertical"]) .sj-page-frame:has(> .sj-shopping-sources) > [data-testid="shopping-list-checklist-board"] {
+    grid-column: 1;
+    grid-row: 2;
+    margin-inline: 0;
+  }
+
+  :root:not([data-fold="vertical"]) .sj-page-frame > .sj-shopping-sources {
+    display: block;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    border-left: 1px solid var(--sj-border);
+    padding-left: 1.5rem;
+  }
+}
+
 .sj-rule-block {
   border-bottom: 1px solid var(--sj-border-strong);
   padding-block: 0 1.5rem;
