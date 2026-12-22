@@ -1,6 +1,6 @@
 // Two full-length recipes, written for Spoonjoy, that the print and cook-view tests use instead of one-line
 // samples: a long one (a weekend lasagne: 14 steps, many ingredients, several sentences a step) and a medium one
-// (a weeknight curry: 8 steps). The QA kitchen seed (scripts/seed-qa-kitchen.mjs) puts both in qa_kitchen_chef's
+// (a weeknight curry: 8 steps). The QA kitchen seed (scripts/seed-qa-kitchen.mjs) puts both in qa_kitchen_friend's
 // kitchen, and the unit tests render them, so paper is checked on the recipes a person actually prints.
 
 /** @typedef {{ quantity: number | null, unit: string, name: string }} FixtureIngredient */
@@ -78,7 +78,7 @@ export const LONG_RECIPE = {
         { quantity: 800, unit: "g", name: "chopped tomatoes" },
         { quantity: 300, unit: "ml", name: "beef stock" },
         { quantity: 150, unit: "ml", name: "whole milk" },
-        { quantity: 2, unit: "", name: "bay leaves" },
+        { quantity: 2, unit: "whole", name: "bay leaves" },
         { quantity: 0.25, unit: "tsp", name: "grated nutmeg" },
         { quantity: 0.5, unit: "tsp", name: "black pepper" },
       ],
@@ -201,7 +201,7 @@ export const MEDIUM_RECIPE = {
       ingredients: [
         { quantity: 3, unit: "cloves", name: "garlic" },
         { quantity: 1, unit: "tbsp", name: "grated ginger" },
-        { quantity: 1, unit: "", name: "green chilli" },
+        { quantity: 1, unit: "whole", name: "green chilli" },
       ],
       usesSteps: [2],
     },
@@ -242,7 +242,7 @@ export const MEDIUM_RECIPE = {
       description: "Squeeze in the lime juice and season with salt. Taste, and add more lime or chilli if it needs it.",
       duration: null,
       ingredients: [
-        { quantity: 1, unit: "", name: "lime" },
+        { quantity: 1, unit: "whole", name: "lime" },
         { quantity: 1, unit: "tsp", name: "salt" },
       ],
     },
