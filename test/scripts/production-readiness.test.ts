@@ -41,7 +41,7 @@ describe("production readiness helpers", () => {
 
     expect(result.requiredMissing).toEqual([]);
     expect(result.configuredFeatureGroups).toEqual(["Google OAuth", "GitHub OAuth"]);
-    expect(result.missingFeatureGroups).toEqual(["Apple OAuth", "OpenAI AI features"]);
+    expect(result.missingFeatureGroups).toEqual(["Apple OAuth", "OpenAI AI features", "Account mail"]);
     expect(result.intentionallyDisabledFeatureGroups).toEqual([]);
   });
 
@@ -58,6 +58,7 @@ describe("production readiness helpers", () => {
         "APPLE_KEY_ID",
         "APPLE_PRIVATE_KEY",
         "OPENAI_API_KEY",
+        "SPOONJOY_AZURE_EMAIL_CONNECTION",
       ]);
 
       expect(result.requiredMissing).toEqual([]);
@@ -65,6 +66,7 @@ describe("production readiness helpers", () => {
         "GitHub OAuth",
         "Apple OAuth",
         "OpenAI AI features",
+        "Account mail",
       ]);
       expect(result.missingFeatureGroups).toEqual([]);
       expect(result.intentionallyDisabledFeatureGroups).toEqual(["Google OAuth"]);
@@ -80,6 +82,7 @@ describe("production readiness helpers", () => {
           "APPLE_KEY_ID",
           "APPLE_PRIVATE_KEY",
           "OPENAI_API_KEY",
+          "SPOONJOY_AZURE_EMAIL_CONNECTION",
         ],
         getRemoteUserColumns: () => [{ name: "photoUrl" }],
         exists: () => true,
@@ -88,7 +91,7 @@ describe("production readiness helpers", () => {
       expect(checks).toContainEqual(expect.objectContaining({
         name: "optional feature secrets",
         status: "PASS",
-        message: "configured GitHub OAuth, Apple OAuth, OpenAI AI features; intentionally disabled Google OAuth",
+        message: "configured GitHub OAuth, Apple OAuth, OpenAI AI features, Account mail; intentionally disabled Google OAuth",
       }));
     } finally {
       (INTENTIONALLY_DISABLED_FEATURE_GROUPS as unknown as string[]).pop();
@@ -544,6 +547,7 @@ describe("production readiness helpers", () => {
         "APPLE_KEY_ID",
         "APPLE_PRIVATE_KEY",
         "OPENAI_API_KEY",
+        "SPOONJOY_AZURE_EMAIL_CONNECTION",
       ],
       getRemoteUserColumns: () => [{ name: "photoUrl" }],
       exists: () => true,
