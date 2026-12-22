@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1305",
-  "tagCommit": "fb05e6fc2082feb969b10c02561d74fb1f549f0f",
+  "tag": "v1.3.1315",
+  "tagCommit": "eb60d183ed51c34598f348a80e758aa2c3f17379",
   "files": {
     "app/components/ouro/alert/alert.stories.tsx": "ae487ed6a3febdafb1f95002120837ec1be5cdd3e5600b0cfaf27770be8fe36e",
     "app/components/ouro/alert/alert.test-d.ts": "f60fa946e10cc89dd3a53fc812f3cb458e8e903d034bd7a3e8d1965c62cd0ad4",
@@ -461,7 +461,7 @@
     "app/components/ouro/toggle/toggle.reason.test.tsx": "41bceda66f1c9a1a4c6cbbd783911114838a03fae6f837bafec9cbdefd2253dd",
     "app/components/ouro/toggle/toggle.stories.tsx": "6345baf1df9dada95546f04b7d4c7c77c17e2a795bedaa890e6b7b2f4832b384",
     "app/components/ouro/toggle/toggle.test-d.ts": "1a181a5ddd2d884e08ad1d637b15a5bba4df94f636f95c17d0211f3c9f484108",
-    "app/components/ouro/toggle/toggle.test.tsx": "6e2f0fa24fe1ae29f4e240a17041b8661d58d204f60abc848f1218db0084b858",
+    "app/components/ouro/toggle/toggle.test.tsx": "28f4170833b709593df9bef011209384a64de84ac7ab9f3696c8cdaad2006752",
     "app/components/ouro/toggle/toggle.touch.test.tsx": "9ce43657cef22ca4243a643439b85e061de920b4ce81a59a195a4db50fd614af",
     "app/components/ouro/toggle/toggle.tsx": "8d541ef84107745b972bf8201d706a4eea4574300ab2b01e28d1d4ce517f4f3f",
     "app/components/ouro/toolbar/toolbar-styles.ts": "9327e872f762b57d8199870d1728ffa064cb066b4e0d091f4724d692f56a2b8f",
@@ -529,8 +529,8 @@
     "app/lib/ouro/css-panel.tsx": "e3559aa9f399ac183dfeb8cf83f61a1f24c0789313d605985d5760f12850d8c4",
     "app/lib/ouro/current-path.test.ts": "673a243110ddadee1ea715573546ea96c7ea09d213f1266e738673ec23b0316c",
     "app/lib/ouro/current-path.ts": "bbb63ed157c7458ddec1d11ccf615da1f0978a5f224eeffb7c8fe0ab7a2cc3f6",
-    "app/lib/ouro/dev.test.ts": "9fd64f0677d517be454ea82bde5bbb0c903445f7679f564bf978c40ff59c91db",
-    "app/lib/ouro/dev.ts": "8ab9f1bc683b8504d4098bfe1dcf64cb93cbffff56e27a125b81b6da7e9cba5f",
+    "app/lib/ouro/dev.test.ts": "5460984d7f4f6eb92cf7883f8818ffaca71c1f762554abf455070600f27a46c2",
+    "app/lib/ouro/dev.ts": "ed5fdb53492da49a953b9ef2f09cd513a1e02e1cb45a5e6354f40793d7855a6e",
     "app/lib/ouro/disabled-reason.tsx": "72737119caf8070444f18b17baacbc7b604368c692046e15e3ebd0236b31a3e0",
     "app/lib/ouro/env.d.ts": "b9b1f9fbff01e0acecd2452110007846804d4d30e159a302f56312d2771fe90c",
     "app/lib/ouro/exit-handoff.test.tsx": "f685a79767196a106cb956a2e1610a33c4c57595cec8fbfebb583669343f9c19",
@@ -569,8 +569,8 @@
     "app/lib/ouro/page-direction.test.tsx": "750e1b530937dca1f79e0c0e46269b557921d4860ea5d5e5894286a81bdc86a4",
     "app/lib/ouro/page-direction.tsx": "231c9da1ce866fe18334c7ce346c2ff3a312026a44b84c7f7af102dfe91d8280",
     "app/lib/ouro/page-scroll-hold-impl.ts": "15abe90018786829441e6041db764469a6863cf53caed6baa651dc36e1345223",
-    "app/lib/ouro/page-scroll-hold.test.ts": "7d8f1149470a0756ff5be73c6a5569d47a5f595a2d90d50c617aa683441831f1",
-    "app/lib/ouro/page-scroll-hold.ts": "dd66c63838749f5eaf2c802d6b1a540c01c1a2d1196340170fec35f9e98545ad",
+    "app/lib/ouro/page-scroll-hold.test.ts": "ce593f34c3bc1e4cc6d39fcf0170dce9bb0c7db8ce2728d14f1be5457893d438",
+    "app/lib/ouro/page-scroll-hold.ts": "e7b34328414e52cae47dacb582709cf872c1c2d49cc88dad323427c12ee7d956",
     "app/lib/ouro/platform.test.ts": "247c51ca762b0517c6d81a7f9ebbf0d669a8a580845fd2639239a34f4d97e935",
     "app/lib/ouro/platform.ts": "72db9fb10bdc9ac9fdd5cd59208c1fefefd7c470c494bb1b29e5ba9722183be8",
     "app/lib/ouro/portal-container.test.tsx": "b9ff5b53345c1444ef37ebe204242a2dcdb9cef13d49046be57102a082f28b93",
@@ -776,7 +776,7 @@
     "e2e/ouro/toggle.spec.ts": "1d395f5ead542e15881e67e073995e4bfdfa3ded65eeb7dd6ab7104d3871135e",
     "e2e/ouro/toolbar.spec.ts": "f8af49b0300497e1df43ceb268c9a0e234af2e85e0938eeba40bf09ccb609375",
     "e2e/ouro/tooltip.spec.ts": "0281a6131d5e145c3b421001270af27fd2b39c3c57e4b17a5d6061f211a79c5e",
-    "scripts/ouro-source-rules.mjs": "7575b49a8d8c1faf2e4e06d4d8e7308064cf38d0b797c9a23ef616dff722e9bb",
+    "scripts/ouro-source-rules.mjs": "cf05628518985bba0136398ae9b215a29fedcc747d8d370c1ac5ed8bae374497",
     "scripts/ouro/ax/xray.kit.mts": "4e995c60e9fb529aa65cb0b58f7f09bcee02723d3b4304267c68cb20c152ac05",
     "scripts/ouro/ax/xray.ts": "873ad4d59c7cacba28f2e8cefe83389d0a15d567752b009fc33edd2692308df7"
   }
