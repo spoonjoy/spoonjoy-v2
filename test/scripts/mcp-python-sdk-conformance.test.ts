@@ -111,7 +111,8 @@ if [ "$1" = "--version" ]; then
   echo "Python 3.13.14"
   exit 0
 fi
-echo $$ > "$SPOONJOY_FAKE_PYTHON_PID_FILE"
+echo $$ > "$SPOONJOY_FAKE_PYTHON_PID_FILE.partial"
+mv "$SPOONJOY_FAKE_PYTHON_PID_FILE.partial" "$SPOONJOY_FAKE_PYTHON_PID_FILE"
 trap 'exit 143' TERM
 while :; do sleep 1; done
 `);
@@ -127,6 +128,7 @@ while :; do sleep 1; done
     stdio: "ignore",
   });
   try {
+    // The fake Python renames its pid file into place whole, so once it exists it holds the pid.
     await waitForFile(pidFile);
     const workerPid = Number(readFileSync(pidFile, "utf8").trim());
     // Pid 0 would name the test's own process group, which process.kill(0, 0) always finds alive.
