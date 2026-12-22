@@ -97,7 +97,8 @@ describe("primary button contrast", () => {
       expect(theme.getPropertyValue(disabled ? "--ouro-action-disabled-foreground" : "--ouro-action-foreground").trim())
         .toBe(color(LIGHT, disabled ? "--sj-on-action-disabled" : "--sj-on-action"));
       expect(theme.getPropertyValue("--ouro-action-disabled-opacity").trim()).toBe("1");
-      expect(getComputedStyle(button).getPropertyValue("--font-weight-medium").trim()).toBe("600");
+      expect(button.className).toContain("font-medium");
+      expect(CSS).toMatch(/@theme \{\s*--font-weight-medium: 600;/);
     } finally {
       style.remove();
     }
