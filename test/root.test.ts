@@ -75,7 +75,7 @@ describe("root.tsx links()", () => {
     );
   });
 
-  it("preloads the fonts every page draws first, so text doesn't move when they arrive", () => {
+  it("preloads the fonts pages draw first, so text doesn't move when they arrive", () => {
     const fonts = links().filter((link) => link.rel === "preload");
     expect(fonts).toHaveLength(5);
     for (const font of fonts) {
