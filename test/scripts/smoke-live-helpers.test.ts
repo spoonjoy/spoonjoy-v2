@@ -2319,6 +2319,14 @@ describe("the MCP canary's deployed tool inventory", () => {
     expect(fetchText).toHaveBeenCalledWith(`https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json`);
   });
 
+  it("takes the commit a Worker was built from from its Cloudflare deploy tag, else from its baked-in sourceSha", () => {
+    // A production deploy tags the version with the commit it built, which can be newer than the GITHUB_SHA baked into
+    // sourceSha when the deploy waited while main moved.
+    expect(smokeHelpers.deployedSourceCommit({ sourceSha: "b".repeat(40), deployment: { id: "v1", tag: sha, timestamp: "" } })).toBe(sha);
+    expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: { id: "v1", tag: "", timestamp: "" } })).toBe(sha);
+    expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: null })).toBe(sha);
+  });
+
   it("leaves the inventory unverified, with the reason, when the Worker names no commit or its file can't be read", async () => {
     const readCheckoutInventory = vi.fn(() => declared);
     await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: "unknown", checkoutCommit: sha, readCheckoutInventory, fetchText: vi.fn() }))
