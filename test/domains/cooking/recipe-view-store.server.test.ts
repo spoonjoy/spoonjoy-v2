@@ -5,6 +5,7 @@ import { getLocalDb } from "~/lib/db.server";
 import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
 import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
+import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
 import { createTestUser } from "../../utils";
 
 let db: PrismaClient;
@@ -59,5 +60,40 @@ describe("a person's saved recipe view", () => {
     await expect(readRecipeView(broken as never, "u1")).rejects.toThrow("network");
     const odd = { recipeView: { findUnique: vi.fn().mockRejectedValue("not an error") } };
     await expect(readRecipeView(odd as never, "u1")).rejects.toBe("not an error");
+  });
+});
+
+describe("a person's saved recipe view on D1", () => {
+  let database: MigratedSqlite;
+
+  beforeEach(() => {
+    database = migratedSqliteD1();
+    database.sqlite.prepare(`INSERT INTO "User" ("id", "email", "username") VALUES (?, ?, ?)`).run("cook", "cook@example.com", "cook");
+  });
+
+  afterEach(() => {
+    database.close();
+  });
+
+  it("reads the defaults before anything is saved, then what was saved, in one row", async () => {
+    const binding = database.binding as never;
+    expect(await readRecipeView(binding, "cook")).toEqual(DEFAULT_RECIPE_VIEW);
+    const larger = { ...DEFAULT_RECIPE_VIEW, largeText: true };
+    expect(await saveRecipeView(binding, "cook", larger)).toEqual(larger);
+    const plain = { ...DEFAULT_RECIPE_VIEW, stepAmounts: false };
+    await saveRecipeView(binding, "cook", plain);
+    expect(await readRecipeView(binding, "cook")).toEqual(plain);
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 1 });
+  });
+
+  it("goes with the account, as the migration says", async () => {
+    await saveRecipeView(database.binding as never, "cook", DEFAULT_RECIPE_VIEW);
+    database.sqlite.prepare(`DELETE FROM "User" WHERE "id" = ?`).run("cook");
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 0 });
+  });
+
+  it("reads the defaults while the migration hasn't run", async () => {
+    database.sqlite.exec(`DROP TABLE "RecipeView"`);
+    expect(await readRecipeView(database.binding as never, "cook")).toEqual(DEFAULT_RECIPE_VIEW);
   });
 });
