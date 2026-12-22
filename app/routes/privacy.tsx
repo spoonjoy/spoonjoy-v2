@@ -6,7 +6,7 @@ import { Heading } from "~/components/ouro/text/heading";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 
-const LAST_UPDATED = "October 9, 2026";
+const LAST_UPDATED = "December 22, 2026";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
 export function meta({}: Route.MetaArgs) {
@@ -84,6 +84,7 @@ export default function Privacy() {
           </Text>
           <ul className="list-disc space-y-2 pl-6">
             <li>Cloudflare: application hosting, database, and photo storage.</li>
+            <li>Microsoft Azure: delivering the emails Spoonjoy sends, such as password resets, household invites, and reports to our moderators, with the address each goes to.</li>
             <li>PostHog: product analytics and error monitoring, with on-page text masked by default.</li>
             <li>OpenAI: the text of a recipe page you import, the ingredient lines it reads into amounts and units, and the recipe details or photo used to make a recipe cover.</li>
             <li>Google Gemini: the same ingredient lines and cover requests when OpenAI is unavailable, and the photos of your cooks that Spoonjoy restyles into recipe covers.</li>
