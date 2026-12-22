@@ -14,7 +14,7 @@ describe("the recipes a shopping list's items came from", () => {
       items,
       [
         { id: "soup", title: "Tomato Soup" },
-        { id: "rice-dish", title: "Lemon Herb Rice" },
+        { id: "rice-dish", title: "Lemon Herb Rice", coverImageUrl: "/photos/rice.jpg", coverProvenanceLabel: "AI generated" },
         { id: "pasta", title: "Lemon Pasta" },
         { id: "bread", title: "Bread" },
       ],
@@ -28,10 +28,12 @@ describe("the recipes a shopping list's items came from", () => {
       ],
     );
 
+    // Each keeps its recipe's cover, and a recipe without one has none.
+    const noCover = { coverImageUrl: null, coverProvenanceLabel: null };
     expect(sources).toEqual([
-      { id: "rice-dish", title: "Lemon Herb Rice", matchedItemIds: ["rice", "lemon", "parsley"], remainingItemIds: ["rice", "parsley"] },
-      { id: "pasta", title: "Lemon Pasta", matchedItemIds: ["lemon"], remainingItemIds: [] },
-      { id: "soup", title: "Tomato Soup", matchedItemIds: ["salt"], remainingItemIds: ["salt"] },
+      { id: "rice-dish", title: "Lemon Herb Rice", coverImageUrl: "/photos/rice.jpg", coverProvenanceLabel: "AI generated", matchedItemIds: ["rice", "lemon", "parsley"], remainingItemIds: ["rice", "parsley"] },
+      { id: "pasta", title: "Lemon Pasta", ...noCover, matchedItemIds: ["lemon"], remainingItemIds: [] },
+      { id: "soup", title: "Tomato Soup", ...noCover, matchedItemIds: ["salt"], remainingItemIds: ["salt"] },
     ]);
   });
 
@@ -42,7 +44,7 @@ describe("the recipes a shopping list's items came from", () => {
   });
 
   it("says how much of each recipe is still to buy, as the Apple app does", () => {
-    const source = { id: "r", title: "R" };
+    const source = { id: "r", title: "R", coverImageUrl: null, coverProvenanceLabel: null };
     expect(shoppingRecipeSourceSummary({ ...source, matchedItemIds: ["a", "b"], remainingItemIds: ["a", "b"] })).toBe("2 to buy");
     expect(shoppingRecipeSourceSummary({ ...source, matchedItemIds: ["a", "b", "c"], remainingItemIds: ["a"] })).toBe("1 to buy · 2 in the basket");
     expect(shoppingRecipeSourceSummary({ ...source, matchedItemIds: ["a"], remainingItemIds: [] })).toBe("All in the basket");

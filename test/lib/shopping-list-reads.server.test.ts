@@ -48,6 +48,9 @@ async function seedList() {
     });
     await db.ingredient.create({ data: { recipeId: recipe.id, stepNum, quantity: 1, unitId: cups.id, ingredientRefId: ref.id } });
   }
+  // The pie has a cover the shopping list shows beside it; the bread has none.
+  const cover = await db.recipeCover.create({ data: { recipeId: pie.id, imageUrl: "/photos/recipes/pie.jpg", sourceType: "upload" } });
+  await db.recipe.update({ where: { id: pie.id }, data: { activeCoverId: cover.id } });
   return { user, other, pie, zucchini, refs: { apple, basil, carrot } };
 }
 
@@ -78,6 +81,9 @@ describe("shopping list page reads", () => {
     expect(reads.shoppingList.items[0]).toMatchObject({ checked: true, checkedAt: new Date("2026-10-01T10:00:00Z"), unit: null });
     expect(reads.shoppingList.items[2]).toMatchObject({ quantity: 2.5, categoryKey: "produce", unit: { name: `cups ${user.id}` } });
     expect(reads.recipes.map((recipe) => recipe.title)).toEqual(["Apple pie", "Zucchini bread"]);
+    // Each recipe's cover, as a list of recipes shows it elsewhere, read the same on D1 as through Prisma above.
+    expect(reads.recipes[0]).toMatchObject({ coverImageUrl: expect.any(String), coverProvenanceLabel: expect.any(String) });
+    expect(reads.recipes[1]).toMatchObject({ coverImageUrl: null, coverProvenanceLabel: null });
   });
 
   it("names each of the chef's recipes that calls for an item on the list, once per ingredient", async () => {
