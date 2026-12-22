@@ -505,7 +505,7 @@ async function expectMcpReady(request, { baseUrl, accessToken, workerVersionId }
 }
 
 // Every tool the Worker lists, against what the commit it was built from declares (deployedMcpToolNames), so a deploy
-// that drops a tool, or serves one no commit declares, fails here. /api/v1/health names the Worker's commit. Unpinned
+// that drops a tool, or serves one no commit declares, fails here. /api/v1/health's deploy tag names the Worker's commit. Unpinned
 // (the scheduled run), the list and the commit must come from the same Worker version: a promotion between the two
 // requests leaves the inventory unverified rather than comparing one version's tools with another's commit.
 async function expectDeclaredToolInventory(request, { baseUrl, accessToken, workerVersionId, checkoutCommit }) {
