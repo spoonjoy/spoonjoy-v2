@@ -2288,3 +2288,42 @@ describe("requestFromCandidateWorker", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 });
+
+// The live canary compares production's MCP tools/list with what the commit the Worker was built from declares, so a
+// deploy that drops a tool (or serves one no commit declares) fails the canary instead of passing on two named tools.
+describe("the MCP canary's deployed tool inventory", () => {
+  const sha = "a".repeat(40);
+  const declared = JSON.stringify({ generator: "ouro-actions", tools: [{ name: "search_spoonjoy" }, { name: "get_cooking_now" }, { name: "health" }] });
+
+  it("reads the tool names a commit's actions/generated/mcp.json declares, and this checkout's file", () => {
+    expect(smokeHelpers.declaredMcpToolNames(JSON.parse(declared))).toEqual(["get_cooking_now", "health", "search_spoonjoy"]);
+    expect(() => smokeHelpers.declaredMcpToolNames({ tools: "none" })).toThrow("actions/generated/mcp.json has no tools list");
+    expect(smokeHelpers.declaredMcpToolNames(JSON.parse(readFileSync("actions/generated/mcp.json", "utf8")))).toContain("search_spoonjoy");
+  });
+
+  it("finds a tools/list missing a declared tool or listing one the commit doesn't declare", () => {
+    const names = ["get_cooking_now", "health", "search_spoonjoy"];
+    expect(smokeHelpers.mcpToolInventoryDrift(["health", "search_spoonjoy", "get_cooking_now"], names)).toEqual({ missing: [], unexpected: [] });
+    expect(smokeHelpers.mcpToolInventoryDrift(["old_tool", "health", "search_spoonjoy"], names)).toEqual({ missing: ["get_cooking_now"], unexpected: ["old_tool"] });
+  });
+
+  it("reads the checkout when it is the Worker's commit, and GitHub otherwise", async () => {
+    const fetchText = vi.fn(async () => declared);
+    const readCheckoutInventory = vi.fn(() => declared);
+    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: sha, readCheckoutInventory, fetchText }))
+      .resolves.toEqual({ status: "verified", sourceSha: sha, source: "checkout", names: ["get_cooking_now", "health", "search_spoonjoy"] });
+    expect(fetchText).not.toHaveBeenCalled();
+
+    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: "b".repeat(40), readCheckoutInventory, fetchText }))
+      .resolves.toMatchObject({ status: "verified", source: "github" });
+    expect(fetchText).toHaveBeenCalledWith(`https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json`);
+  });
+
+  it("leaves the inventory unverified, with the reason, when the Worker names no commit or its file can't be read", async () => {
+    const readCheckoutInventory = vi.fn(() => declared);
+    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: "unknown", checkoutCommit: sha, readCheckoutInventory, fetchText: vi.fn() }))
+      .resolves.toEqual({ status: "unverified", sourceSha: "unknown", reason: "the Worker reports no source commit" });
+    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: "b".repeat(40), readCheckoutInventory, fetchText: vi.fn(async () => { throw new Error("503"); }) }))
+      .resolves.toEqual({ status: "unverified", sourceSha: sha, reason: `https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json: 503` });
+  });
+});
