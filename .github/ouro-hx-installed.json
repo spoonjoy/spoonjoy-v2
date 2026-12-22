@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1303",
-  "tagCommit": "abb00c564e25674373cd1eb485884179789d4810",
+  "tag": "v1.3.1305",
+  "tagCommit": "fb05e6fc2082feb969b10c02561d74fb1f549f0f",
   "files": {
     "app/components/ouro/alert/alert.stories.tsx": "ae487ed6a3febdafb1f95002120837ec1be5cdd3e5600b0cfaf27770be8fe36e",
     "app/components/ouro/alert/alert.test-d.ts": "f60fa946e10cc89dd3a53fc812f3cb458e8e903d034bd7a3e8d1965c62cd0ad4",
@@ -504,7 +504,7 @@
     "app/lib/ouro/ax/outcome.ts": "88531d9ffa98b42ec426222d50a1a17b695ea1d5a46e3199629c2d4bc87b5c53",
     "app/lib/ouro/ax/output.ts": "fcee98161b3537d82043898d4139af0fa2b84f4a6fa52bc1bb9c0ed6615356a2",
     "app/lib/ouro/ax/precise-copy.ts": "3cf4ae137f2f81a207d9bfcf71cdcef3b19912f9596ed435d0d9e33017a3c593",
-    "app/lib/ouro/ax/problem.ts": "5b1c4a89300b04878fb4576dc76a6e70e2f75ce20df3c1614d45f0b74f5b7a05",
+    "app/lib/ouro/ax/problem.ts": "9111ff46141639413bb5532262d567f88361c95690ddee7391c0efa4e2d1eee4",
     "app/lib/ouro/ax/terminal.ts": "41b6a375fe92d67e6190dccabfa80c94a9e275c641e83c46114d8d209c652ca5",
     "app/lib/ouro/ax/voice.ts": "cd56f3b4694fb7df2622747c703ab94c6c747ed09fce5867c9778630a1066a88",
     "app/lib/ouro/ax/wait.ts": "fed4890771d0ce5d1a43d93e73c7d621818bbcb44b30e88c88be274972a133c7",
@@ -529,8 +529,8 @@
     "app/lib/ouro/css-panel.tsx": "e3559aa9f399ac183dfeb8cf83f61a1f24c0789313d605985d5760f12850d8c4",
     "app/lib/ouro/current-path.test.ts": "673a243110ddadee1ea715573546ea96c7ea09d213f1266e738673ec23b0316c",
     "app/lib/ouro/current-path.ts": "bbb63ed157c7458ddec1d11ccf615da1f0978a5f224eeffb7c8fe0ab7a2cc3f6",
-    "app/lib/ouro/dev.test.ts": "bb31ec2d41ebfaab5ce8474d2be3852a9da811319a965e8f2f43d7109e469f17",
-    "app/lib/ouro/dev.ts": "0df1caaa7e31af742e9327054e796e387c6ceb9d0f8d5b2986b76a0b94b71571",
+    "app/lib/ouro/dev.test.ts": "9fd64f0677d517be454ea82bde5bbb0c903445f7679f564bf978c40ff59c91db",
+    "app/lib/ouro/dev.ts": "8ab9f1bc683b8504d4098bfe1dcf64cb93cbffff56e27a125b81b6da7e9cba5f",
     "app/lib/ouro/disabled-reason.tsx": "72737119caf8070444f18b17baacbc7b604368c692046e15e3ebd0236b31a3e0",
     "app/lib/ouro/env.d.ts": "b9b1f9fbff01e0acecd2452110007846804d4d30e159a302f56312d2771fe90c",
     "app/lib/ouro/exit-handoff.test.tsx": "f685a79767196a106cb956a2e1610a33c4c57595cec8fbfebb583669343f9c19",
