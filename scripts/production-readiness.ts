@@ -27,6 +27,10 @@ export const OPTIONAL_FEATURE_SECRET_GROUPS = [
     name: "OpenAI AI features",
     secrets: ["OPENAI_API_KEY"],
   },
+  {
+    name: "Account mail",
+    secrets: ["SPOONJOY_AZURE_EMAIL_CONNECTION"],
+  },
 ] as const;
 
 export const INTENTIONALLY_DISABLED_FEATURE_GROUPS = [] as const;

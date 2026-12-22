@@ -114,7 +114,7 @@ describe("production readiness helpers", () => {
       "Apple OAuth",
       "OpenAI AI features",
     ]);
-    expect(result.missingFeatureGroups).toEqual(["Google OAuth"]);
+    expect(result.missingFeatureGroups).toEqual(["Google OAuth", "Account mail"]);
     expect(result.intentionallyDisabledFeatureGroups).toEqual([]);
   });
 
@@ -145,6 +145,10 @@ describe("production readiness helpers", () => {
       {
         name: "OpenAI AI features",
         secrets: ["OPENAI_API_KEY"],
+      },
+      {
+        name: "Account mail",
+        secrets: ["SPOONJOY_AZURE_EMAIL_CONNECTION"],
       },
     ]);
     expect(INTENTIONALLY_DISABLED_FEATURE_GROUPS).toEqual([]);
