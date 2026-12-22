@@ -29,6 +29,7 @@ const coverageInclude = [
   "scripts/deploy-production-canary.ts",
   "scripts/production-image-key.ts",
   "scripts/production-push-relay-key.ts",
+  "scripts/production-email-connection.ts",
   "scripts/native-kill-switches.ts",
   "scripts/run-with-warning-policy.mjs",
   "scripts/cancel-stale-queue-runs.mjs",
