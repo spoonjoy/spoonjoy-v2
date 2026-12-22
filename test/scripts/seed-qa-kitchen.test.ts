@@ -714,7 +714,8 @@ describe("seed-qa-kitchen", () => {
     );
   });
 
-  describe("main", () => {
+  // main() hashes every password with real bcrypt, which takes over 5 s on a busy CI runner.
+  describe("main", { timeout: 30_000 }, () => {
     it("writes the reset SQL to a temp file, runs wrangler, removes the temp dir, and writes+restricts credentials", () => {
       const execFile = vi.fn();
       const writeFile = vi.fn();
