@@ -61,7 +61,7 @@ test.describe("Print and layout", () => {
     const printed = page.getByTestId("recipe-print-page");
     await expect(printed.getByRole("heading", { level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
     const miseEnPlace = printed.getByRole("heading", { level: 2, name: "Mise en place", exact: true });
-    const firstStep = printed.getByRole("heading", { level: 3, name: "Step 1, Prepare the soffritto", exact: true });
+    const firstStep = printed.getByRole("heading", { level: 3, name: /^1\. Prepare the soffritto/ });
     await expect(miseEnPlace).toBeVisible();
     await expect(firstStep).toBeVisible();
     expect((await miseEnPlace.boundingBox())!.y).toBeLessThan((await firstStep.boundingBox())!.y);

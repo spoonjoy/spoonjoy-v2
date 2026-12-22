@@ -95,8 +95,8 @@ describe("the printed recipe page", () => {
     expect(within(printed).getByRole("heading", { level: 1, name: "Garlic Rice" })).toBeInTheDocument();
     expect(within(printed).getByRole("heading", { level: 2, name: "Mise en place" })).toBeInTheDocument();
     expect(within(printed).getAllByText("1 cup jasmine rice")).toHaveLength(2);
-    expect(within(printed).getByRole("heading", { level: 3, name: "Step 1, Cook the rice" })).toBeInTheDocument();
-    expect(within(printed).getByRole("heading", { level: 3, name: "Step 2" })).toBeInTheDocument();
+    expect(within(printed).getByRole("heading", { level: 3, name: "1. Cook the rice" })).toBeInTheDocument();
+    expect(within(printed).getByRole("heading", { level: 3, name: "2. Step 2 · 10 min" })).toBeInTheDocument();
     expect(within(printed).getByText("From Step 1, Cook the rice")).toBeInTheDocument();
     expect(within(printed).getByText("Less salt.")).toBeInTheDocument();
     expect(within(printed).getByText("Forked from Plain Rice by firstchef")).toBeInTheDocument();
