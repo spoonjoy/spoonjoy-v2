@@ -129,6 +129,8 @@ while :; do sleep 1; done
   try {
     await waitForFile(pidFile);
     const workerPid = Number(readFileSync(pidFile, "utf8").trim());
+    // Pid 0 would name the test's own process group, which process.kill(0, 0) always finds alive.
+    expect(workerPid, "the fake Python's pid file held no pid").toBeGreaterThan(0);
     const descendants = descendantPids(child.pid!);
     child.kill(signal);
     await new Promise<void>((resolve, reject) => {
