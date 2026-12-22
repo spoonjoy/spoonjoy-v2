@@ -425,6 +425,7 @@ describe("warning gate", () => {
       ["a request that is not a data request", dataRequestRetryNote("POST", "/login", new Error("read ECONNRESET"))],
       ["a submission resent after no answer", dataRequestRetryNote("POST", "/login.data", Object.assign(new Error("route.fetch: Timeout 6000ms exceeded."), { name: "TimeoutError" }))],
       ["a data request the app answered 500", edgeFaultRetryNote("GET", "/recipes.data", 500)],
+      ["a data request resent after a 503", edgeFaultRetryNote("GET", "/recipes.data", 503)],
       ["a submission resent after an edge fault", edgeFaultRetryNote("POST", "/login.data", 502)],
       ["a placeholder note with more after it", `${placeholderRetryNote("https://example.test/login")} and a page error`],
       ["a placeholder note for another status", "Journeys: loading the page again after Cloudflare answered with its workers.dev placeholder (500 /login)"],

@@ -289,13 +289,14 @@ export function isFetchTransportFailure(error: unknown): boolean {
 
 export const DATA_REQUEST_RETRY_DELAY_MS = 1_000;
 
-// Cloudflare's edge, in front of the Worker, sometimes answers a data request with its own 502, 503 or 504: in Journeys
+// Cloudflare's edge, in front of the Worker, sometimes answers a data request with its own 502 or 504: in Journeys
 // run 51043173238 the chef profile's next page got a 502 while the Worker's complete log had only 200s for it. The
-// Worker puts a Content-Security-Policy on every answer (withSecurityHeaders in workers/app.ts), so one without it isn't
-// the app's.
-const EDGE_FAULT_STATUSES = new Set([502, 503, 504]);
+// Worker puts a Content-Security-Policy on every answer (withSecurityHeaders in workers/app.ts), so one without it didn't
+// come from the app. A 503 without it is left alone, since Cloudflare also answers for a Worker that ran out of CPU or
+// memory (error 1102), which is the app's fault.
+const EDGE_FAULT_STATUSES = new Set([502, 504]);
 
-/** True for a 502, 503 or 504 that Cloudflare's edge answered itself, and false for anything the app answered. */
+/** True for a 502 or 504 that Cloudflare's edge answered itself, and false for anything the app answered. */
 export function isEdgeFault(response: Pick<APIResponse, "status" | "headers">): boolean {
   if (!EDGE_FAULT_STATUSES.has(response.status())) return false;
   const headers = response.headers();

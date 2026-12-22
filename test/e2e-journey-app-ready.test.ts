@@ -572,7 +572,7 @@ describe("answerDataRequest", () => {
     expect(data.fulfill.mock.calls[0][0].response.status()).toBe(status);
   });
 
-  describe("when Cloudflare's edge answers a 502, 503 or 504 of its own", () => {
+  describe("when Cloudflare's edge answers a 502 or 504 of its own", () => {
     const pager = "https://spoonjoy-v2-qa-run-51043173238-1.mendelow-studio.workers.dev/users/qa_kitchen_pager.data?after=qa-kitchen-pager-recipe-37";
     const answer = (status: number, headers: Record<string, string> = {}) => ({ status: () => status, headers: () => headers });
     const app = { "content-security-policy": "default-src 'self'" };
@@ -591,7 +591,7 @@ describe("answerDataRequest", () => {
       };
     }
 
-    it.each([502, 503, 504])("sends a GET it answered %s once more, a second later, and says so", async (status) => {
+    it.each([502, 504])("sends a GET it answered %s once more, a second later, and says so", async (status) => {
       const request = data("GET", answer(status, { "cf-ray": "8f1e2d3c4b5a6978-IAD" }), answer(200, app));
       const wait = vi.fn(async () => undefined);
       const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -617,8 +617,9 @@ describe("answerDataRequest", () => {
 
     it.each([
       ["the app's own 502", "GET", answer(502, app)],
-      ["the app's own 503 where its policy only reports", "GET", answer(503, { "content-security-policy-report-only": "default-src 'self'" })],
+      ["the app's own 504 where its policy only reports", "GET", answer(504, { "content-security-policy-report-only": "default-src 'self'" })],
       ["a 500", "GET", answer(500)],
+      ["a 503, which can be a Worker out of CPU or memory", "GET", answer(503)],
       ["a submission's 502, which the app may have applied", "POST", answer(502)],
     ])("hands the page %s at once", async (_label, method, first) => {
       const request = data(method, first, answer(200, app));
