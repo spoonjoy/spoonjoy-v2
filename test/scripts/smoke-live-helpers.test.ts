@@ -2319,18 +2319,18 @@ describe("the MCP canary's deployed tool inventory", () => {
     expect(fetchText).toHaveBeenCalledWith(`https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json`);
   });
 
-  it("takes the commit a Worker was built from from its Cloudflare deploy tag, else from its baked-in sourceSha", () => {
-    // A production deploy tags the version with the commit it built, which can be newer than the GITHUB_SHA baked into
-    // sourceSha when the deploy waited while main moved.
+  it("takes the commit a Worker was built from only from its Cloudflare deploy tag", () => {
+    // A production deploy tags the version with the commit it built. The baked-in sourceSha can be the GITHUB_SHA of a
+    // later main than the deploy released, so it is never a fallback: an untagged Worker leaves the inventory unverified.
     expect(smokeHelpers.deployedSourceCommit({ sourceSha: "b".repeat(40), deployment: { id: "v1", tag: sha, timestamp: "" } })).toBe(sha);
-    expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: { id: "v1", tag: "", timestamp: "" } })).toBe(sha);
-    expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: null })).toBe(sha);
+    expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: { id: "v1", tag: "", timestamp: "" } })).toBeNull();
+    expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: null })).toBeNull();
   });
 
   it("leaves the inventory unverified, with the reason, when the Worker names no commit or its file can't be read", async () => {
     const readCheckoutInventory = vi.fn(() => declared);
-    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: "unknown", checkoutCommit: sha, readCheckoutInventory, fetchText: vi.fn() }))
-      .resolves.toEqual({ status: "unverified", sourceSha: "unknown", reason: "the Worker reports no source commit" });
+    await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: null, checkoutCommit: sha, readCheckoutInventory, fetchText: vi.fn() }))
+      .resolves.toEqual({ status: "unverified", sourceSha: null, reason: "the Worker's deploy tag doesn't name a commit" });
     await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: "b".repeat(40), readCheckoutInventory, fetchText: vi.fn(async () => { throw new Error("503"); }) }))
       .resolves.toEqual({ status: "unverified", sourceSha: sha, reason: `https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sha}/actions/generated/mcp.json: Error: 503` });
     await expect(smokeHelpers.deployedMcpToolNames({ sourceSha: sha, checkoutCommit: sha, readCheckoutInventory: () => { throw new Error("unreadable"); }, fetchText: vi.fn() }))
