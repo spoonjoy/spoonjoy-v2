@@ -68,7 +68,7 @@ export function meta() {
   return [{ title: "Spoonjoy" }];
 }
 
-/** The faces every page draws first. Preloaded, they arrive with the page's first paint, so its text doesn't move when they load. */
+/** The fonts pages draw first, preloaded so text doesn't move when they arrive. */
 const FIRST_FONTS = [frauncesLatin, sourceSerifLatin, plexRegular, plexSemibold, plexBold];
 
 export function links() {
