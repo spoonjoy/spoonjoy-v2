@@ -169,7 +169,25 @@ describe("transactional-email.server", () => {
       const signature = createHmac("sha256", "secret-key")
         .update(`POST\n/emails:send?api-version=2023-03-31\n${init.headers["x-ms-date"]};mail.example.communication.azure.com;${contentHash}`)
         .digest("base64");
+      expect(init.signal).toBeInstanceOf(AbortSignal);
       expect(init.headers.Authorization).toBe(`HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=${signature}`);
+    });
+
+    it("leaves a self-hosted server's mail to the SMTP settings its owner chose", async () => {
+      const azure = vi.fn();
+      vi.stubGlobal("fetch", azure);
+      const host = { fetch: vi.fn().mockResolvedValue(Response.json({ ok: true })) };
+
+      await sendTransactionalEmail(db, { ...azureEnv, SPOONJOY_SELF_HOSTED: "true", SPOONJOY_SELF_HOST_MAIL: "smtp", SELF_HOST: host }, message);
+
+      expect(host.fetch).toHaveBeenCalledTimes(1);
+      expect(azure).not.toHaveBeenCalled();
+    });
+
+    it("reports a send that timed out", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("The operation timed out", "TimeoutError")));
+
+      await expect(sendTransactionalEmail(db, azureEnv, message)).rejects.toThrow("Email provider refused the verify_email message (TimeoutError)");
     });
 
     it("reports Azure's refusal by its status, never its message", async () => {
