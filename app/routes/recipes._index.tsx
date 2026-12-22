@@ -128,10 +128,10 @@ export default function RecipesIndex() {
           <div className="grid gap-5 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)] lg:items-end">
             <div>
               <p className="sj-eyebrow">Public recipe box</p>
-              <h1 className="font-sj-display text-2xl/8 font-semibold tracking-normal text-[var(--sj-ink)] mt-3 max-w-4xl text-4xl/10 sm:text-7xl/18 lg:text-[84px] lg:leading-[1.04]">
+              <h1 className="mt-3 font-sj-display text-4xl/10 font-semibold text-[var(--sj-ink)] sm:text-6xl/14 lg:text-7xl/16">
                 Recipes worth opening.
               </h1>
-              <p className="text-base/6 text-[var(--sj-ink-soft)] mt-3 max-w-2xl text-base/7 sm:mt-5 sm:text-lg/8">
+              <p className="mt-3 text-base/7 text-[var(--sj-ink-soft)] sm:mt-5 sm:text-lg/8">
                 {isAuthenticated
                   ? "Every public Spoonjoy recipe, to cook, fork, save or shop from."
                   : "Every public Spoonjoy recipe, free to read. Sign up to cook, save and shop from them."}

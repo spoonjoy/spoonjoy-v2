@@ -2139,6 +2139,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2152,10 +2156,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -2477,6 +2477,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2490,10 +2494,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         },
         {
@@ -2691,6 +2691,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2704,10 +2708,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -2967,6 +2967,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2988,10 +2992,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ]
@@ -3829,8 +3829,12 @@
     "sign-up": {
       "default": [
         {
+          "identity": "button \"Show confirmation\" [text-field/show-password] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Show password\" [text-field/show-password] in main",
-          "count": 2
+          "count": 1
         },
         {
           "identity": "button \"Sign up\" [button/root] in main",
@@ -6683,6 +6687,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -6696,10 +6704,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -7017,6 +7021,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -7030,10 +7038,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         },
         {
@@ -7223,6 +7227,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -7236,10 +7244,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -7479,6 +7483,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -7500,10 +7508,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ]
@@ -8321,8 +8325,12 @@
     "sign-up": {
       "default": [
         {
+          "identity": "button \"Show confirmation\" [text-field/show-password] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Show password\" [text-field/show-password] in main",
-          "count": 2
+          "count": 1
         },
         {
           "identity": "button \"Sign up\" [button/root] in main",
