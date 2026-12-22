@@ -464,7 +464,7 @@ export default function ShoppingList() {
           </>} title={viewMode === "basket" ? "Nothing in the basket yet" : "Nothing left in this view"} />
         ) : (
           /* One checklist per aisle; each row swipes (or opens its actions menu) to delete. */
-          <div ref={boardRef} className="mt-6 grid gap-6">
+          <div ref={boardRef} className="sj-shopping-aisles mt-6 grid gap-6">
             {shoppingSections(filteredItems).map((section) => (
               <div key={section.label}>
                 {/* The aisle's name in Fraunces with its count beside it, as on the Apple app. */}

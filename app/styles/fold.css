@@ -151,8 +151,9 @@
     margin-top: 0;
   }
 
-  /* Shopping list: the header, filters and add-item forms on the left page, the checklist down the
-     right. The board unwraps (display: contents) so its controls and its list land in the page grid. */
+  /* Shopping list: the header, filters and add-item forms on the left page, the aisles (one checklist each,
+     .sj-shopping-aisles) down the right. The board unwraps (display: contents) so its controls and its aisles land
+     in the page grid. */
   :root[data-fold="vertical"] .sj-page-frame:has(> [data-testid="shopping-list-checklist-board"]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -173,7 +174,7 @@
     display: contents;
   }
 
-  :root[data-fold="vertical"] [data-testid="shopping-list-checklist-board"] > .sj-list-ruled {
+  :root[data-fold="vertical"] [data-testid="shopping-list-checklist-board"] > .sj-shopping-aisles {
     grid-column: 2;
     grid-row: 1 / -1;
     margin-top: 0;
