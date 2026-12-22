@@ -281,6 +281,59 @@ test.describe("Parity capture: the shopping list held like a book", () => {
   });
 });
 
+/** The parts of a book-held page that run across the fold, where fold.css keeps nothing. */
+async function foldStraddlers(page: Page, parts: Array<[string, Locator]>): Promise<string[]> {
+  const half = (page.viewportSize()?.width ?? 0) / 2;
+  const boxes = await Promise.all(parts.map(([, part]) => part.boundingBox()));
+  return parts.flatMap(([name], index) => {
+    const box = boxes[index];
+    if (!box) return [`${name} is not on the page`];
+    return box.x < half && box.x + box.width > half ? [`${name} runs across the fold`] : [];
+  });
+}
+
+// Held like a book, these pages set their header (and its search field) on the left page and their contents down the
+// right, as the Kitchen and the shopping list do. They ran one column straight across the fold (Journeys run
+// 51048976037, parity-chef-duo-open, parity-cookbooks-duo-open and parity-search-duo-open).
+test.describe("Parity capture: the chef profile, Cookbooks and Search held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("the chef profile keeps its header on the left page and its recipes and cookbooks down the right", async ({ page }) => {
+    await open(page, CHEF_PROFILE, "qa_kitchen_chef");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await foldStraddlers(page, [
+      ["The chef's header", page.locator("header", { has: page.getByTestId("chef-profile-name") })],
+    ])).toEqual([]);
+    expect(await rightPageClashes(page, [
+      ["Recipes", page.getByRole("region", { name: "Recipes", exact: true })],
+      ["Cookbooks", page.getByRole("region", { name: "Cookbooks", exact: true })],
+    ])).toEqual([]);
+  });
+
+  test("Cookbooks keeps its header and search on the left page and the shelf down the right", async ({ page }) => {
+    await open(page, "/cookbooks", "Cookbooks");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await foldStraddlers(page, [
+      ["Search cookbooks", page.getByRole("searchbox", { name: "Search cookbooks", exact: true })],
+    ])).toEqual([]);
+    expect(await rightPageClashes(page, [
+      ["The shelf", page.getByRole("list", { name: "Cookbooks", exact: true })],
+    ])).toEqual([]);
+  });
+
+  test("Search keeps its heading and field on the left page and its results down the right", async ({ page }) => {
+    await open(page, SEARCH_LEMON, "Find the thing you meant to cook.");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await foldStraddlers(page, [
+      ["The heading", page.getByRole("heading", { level: 1, name: "Find the thing you meant to cook.", exact: true })],
+      ["Search terms", page.getByRole("searchbox", { name: "Search terms", exact: true })],
+    ])).toEqual([]);
+    expect(await rightPageClashes(page, [
+      ["Search results", page.getByRole("region", { name: "Search results", exact: true })],
+    ])).toEqual([]);
+  });
+});
+
 // The cook journey both apps walk on matched screens (spoonjoy-apple's ParityCapture.cookJourney walks it in the app):
 // open Lemon Herb Rice in cook mode, check both of step 1's ingredients, which starts the step's timer after a moment,
 // turn to step 2, and turn back to step 1, where both are still checked and the timer still runs. Shot as
