@@ -661,6 +661,10 @@
           "count": 1
         },
         {
+          "identity": "button \"Copy First successful calls sample\" [code-block/copy] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Copy First-party native token: Spoonjoy Apple app sign-in sample\" [code-block/copy] in main",
           "count": 1
         },
@@ -750,10 +754,6 @@
         },
         {
           "identity": "button \"Copy the Spoonjoy Apple native quickstart sample\" [code-block/copy] in main",
-          "count": 1
-        },
-        {
-          "identity": "button \"Copy First successful calls sample\" [code-block/copy] in main",
           "count": 1
         },
         {
@@ -5177,6 +5177,10 @@
           "count": 1
         },
         {
+          "identity": "button \"Copy First successful calls sample\" [code-block/copy] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Copy First-party native token: Spoonjoy Apple app sign-in sample\" [code-block/copy] in main",
           "count": 1
         },
@@ -5266,10 +5270,6 @@
         },
         {
           "identity": "button \"Copy the Spoonjoy Apple native quickstart sample\" [code-block/copy] in main",
-          "count": 1
-        },
-        {
-          "identity": "button \"Copy First successful calls sample\" [code-block/copy] in main",
           "count": 1
         },
         {
