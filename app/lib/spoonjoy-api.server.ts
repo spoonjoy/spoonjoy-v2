@@ -37,7 +37,7 @@ import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
-import { hidesChef, hidesContent, loadViewerHides, withoutHidden } from "~/lib/moderation.server";
+import { hidesChef, hidesContent, loadViewerHides, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
 import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
 import { d1Timestamp, d1WriteBatch, retryOnD1GuardFailure } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
@@ -1056,13 +1056,15 @@ function formatApiCredential(credential: ApiCredentialRecord) {
   };
 }
 
-// These tools read only the caller's own cookbooks, so the cookbook's author is the reader.
-function activeCookbookRecipes(cookbook: CookbookWithRecipes, author: RecipeViewer) {
-  return cookbook.recipes.filter((item) => !item.recipe.deletedAt && canRead(author, item.recipe));
+// These tools read only the caller's own cookbooks, so the cookbook's author is the reader. A recipe they blocked or
+// reported, or one by a chef they blocked or reported, leaves their cookbook as it does on the cookbook page.
+function activeCookbookRecipes(cookbook: CookbookWithRecipes, author: RecipeViewer, hides: ViewerHides) {
+  const readable = cookbook.recipes.filter((item) => !item.recipe.deletedAt && canRead(author, item.recipe));
+  return withoutHidden(hides, readable, (item) => ({ type: "recipe", id: item.recipe.id, chefId: item.recipe.chefId }));
 }
 
-function formatCookbookSummary(cookbook: CookbookWithRecipes, author: RecipeViewer) {
-  const recipes = activeCookbookRecipes(cookbook, author);
+function formatCookbookSummary(cookbook: CookbookWithRecipes, author: RecipeViewer, hides: ViewerHides) {
+  const recipes = activeCookbookRecipes(cookbook, author, hides);
 
   return {
     id: cookbook.id,
@@ -1119,16 +1121,21 @@ function formatDeletedRecipe(recipe: { id: string; title: string; deletedAt: Dat
   };
 }
 
-function formatCookbook(cookbook: CookbookWithRecipes, author: RecipeViewer) {
+function formatCookbook(cookbook: CookbookWithRecipes, author: RecipeViewer, hides: ViewerHides) {
   return {
-    ...formatCookbookSummary(cookbook, author),
-    recipes: activeCookbookRecipes(cookbook, author).map((item) => ({
+    ...formatCookbookSummary(cookbook, author, hides),
+    recipes: activeCookbookRecipes(cookbook, author, hides).map((item) => ({
       relationId: item.id,
       addedById: item.addedById,
       addedAt: item.createdAt.toISOString(),
       recipe: formatRecipeSummary(item.recipe),
     })),
   };
+}
+
+/** The caller's own cookbook as they read it on its page. */
+async function formatOwnCookbook(context: SpoonjoyApiContext, cookbook: CookbookWithRecipes) {
+  return formatCookbook(cookbook, await readerFor(context, cookbook.authorId), await loadViewerHides(context.db, cookbook.authorId));
 }
 
 function parseIngredient(value: unknown, index: number) {
@@ -2936,8 +2943,9 @@ const listCookbooksTool: SpoonjoyApiOperation = {
           include: cookbookSummaryRecipeInclude,
         })
       : [];
+    const hides = await loadViewerHides(context.db, owner.id);
     const byCookbook = new Map<string, typeof allRecipes>();
-    for (const row of allRecipes) {
+    for (const row of withoutHidden(hides, allRecipes, (item) => ({ type: "recipe", id: item.recipe.id, chefId: item.recipe.chefId }))) {
       const list = byCookbook.get(row.cookbookId);
       if (list) {
         list.push(row);
@@ -2962,7 +2970,7 @@ const getCookbookTool: SpoonjoyApiOperation = {
     const owner = await getOrCreateOwner(context, email);
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
 
-    return json({ cookbook: cookbook ? formatCookbook(cookbook, await readerFor(context, cookbook.authorId)) : null });
+    return json({ cookbook: cookbook ? await formatOwnCookbook(context, cookbook) : null });
   },
 };
 
@@ -3012,7 +3020,7 @@ const createCookbookTool: SpoonjoyApiOperation = {
 
     return json({
       created: result.created,
-      cookbook: formatCookbook(result.cookbook, await readerFor(context, result.cookbook.authorId)),
+      cookbook: await formatOwnCookbook(context, result.cookbook),
       ...(idempotencyKey ? { mutation: { idempotencyKey, replayed: replayed !== null } } : {}),
     });
   },
@@ -3075,7 +3083,7 @@ const addRecipeToCookbookTool: SpoonjoyApiOperation = {
       }
     }
 
-    return json({ added: result.added, cookbook: formatCookbook(result.cookbook, await readerFor(context, result.cookbook.authorId)) });
+    return json({ added: result.added, cookbook: await formatOwnCookbook(context, result.cookbook) });
   },
 };
 
@@ -3103,7 +3111,7 @@ const removeRecipeFromCookbookTool: SpoonjoyApiOperation = {
       cookbook: await reloadOwnerCookbook(context.db, owner.id, cookbook.id),
     };
 
-    return json({ removed: result.removed, cookbook: formatCookbook(result.cookbook, await readerFor(context, result.cookbook.authorId)) });
+    return json({ removed: result.removed, cookbook: await formatOwnCookbook(context, result.cookbook) });
   },
 };
 
