@@ -31,11 +31,24 @@ async function seedList() {
   const otherList = await db.shoppingList.create({ data: { authorId: other.id } });
   await db.shoppingListItem.create({ data: { shoppingListId: otherList.id, ingredientRefId: dill.id } });
 
-  await db.recipe.create({ data: { ...createTestRecipe(user.id), title: "Zucchini bread" } });
-  await db.recipe.create({ data: { ...createTestRecipe(user.id), title: "Apple pie" } });
-  await db.recipe.create({ data: { ...createTestRecipe(user.id), title: "Gone soup", deletedAt: new Date() } });
-  await db.recipe.create({ data: { ...createTestRecipe(other.id), title: "Not mine" } });
-  return { user, other };
+  const zucchini = await db.recipe.create({ data: { ...createTestRecipe(user.id), title: "Zucchini bread" } });
+  const pie = await db.recipe.create({ data: { ...createTestRecipe(user.id), title: "Apple pie" } });
+  const gone = await db.recipe.create({ data: { ...createTestRecipe(user.id), title: "Gone soup", deletedAt: new Date() } });
+  const notMine = await db.recipe.create({ data: { ...createTestRecipe(other.id), title: "Not mine" } });
+  // What each recipe calls for: the pie twice over for apple, the bread a carrot and the removed dill, and two recipes
+  // that are not the chef's to list (deleted, another chef's) the list's apple.
+  const ingredients = [
+    [pie, 1, apple], [pie, 2, apple], [pie, 2, basil], [zucchini, 1, carrot], [zucchini, 1, dill], [gone, 1, apple], [notMine, 1, apple],
+  ] as const;
+  for (const [recipe, stepNum, ref] of ingredients) {
+    await db.recipeStep.upsert({
+      where: { recipeId_stepNum: { recipeId: recipe.id, stepNum } },
+      update: {},
+      create: { recipeId: recipe.id, stepNum, description: `Step ${stepNum}` },
+    });
+    await db.ingredient.create({ data: { recipeId: recipe.id, stepNum, quantity: 1, unitId: cups.id, ingredientRefId: ref.id } });
+  }
+  return { user, other, pie, zucchini, refs: { apple, basil, carrot } };
 }
 
 describe("shopping list page reads", () => {
@@ -67,6 +80,21 @@ describe("shopping list page reads", () => {
     expect(reads.recipes.map((recipe) => recipe.title)).toEqual(["Apple pie", "Zucchini bread"]);
   });
 
+  it("names each of the chef's recipes that calls for an item on the list, once per ingredient", async () => {
+    const { user, other, pie, zucchini, refs } = await seedList();
+
+    const reads = await readShoppingListFromD1(d1.binding, user.id);
+    const pairs = (refsOf: typeof reads) => refsOf.recipeIngredientRefs.map(({ recipeId, ingredientRefId }) => `${recipeId} ${ingredientRefId}`).sort();
+    expect(pairs(reads)).toEqual([
+      `${pie.id} ${refs.apple.id}`,
+      `${pie.id} ${refs.basil.id}`,
+      `${zucchini.id} ${refs.carrot.id}`,
+    ].sort());
+    expect(pairs(await readShoppingListWithPrisma(db, user.id))).toEqual(pairs(reads));
+    // The other chef's list has only the dill, which no recipe of theirs calls for.
+    expect((await readShoppingListFromD1(d1.binding, other.id)).recipeIngredientRefs).toEqual([]);
+  });
+
   it("creates the list on a chef's first visit, once, and matches the Prisma reader's new list", async () => {
     const user = await db.user.create({ data: createTestUser() });
 
@@ -78,6 +106,7 @@ describe("shopping list page reads", () => {
       updatedAt: new Date("2026-10-10T08:00:00Z"),
     });
     expect(first.recipes).toEqual([]);
+    expect(first.recipeIngredientRefs).toEqual([]);
 
     const writesBefore = d1.statements.filter(({ sql }) => sql.startsWith("INSERT")).length;
     const again = await readShoppingListFromD1(d1.binding, user.id);
@@ -129,6 +158,22 @@ describe("shopping list page reads", () => {
       };
 
       await expect(readShoppingListFromD1(corrupt, user.id)).rejects.toThrow("D1 recipe row is missing its id or title");
+    }
+  });
+
+  it("fails closed on a recipe ingredient row without its recipe or ingredient", async () => {
+    const user = await db.user.create({ data: createTestUser() });
+    await db.shoppingList.create({ data: { authorId: user.id } });
+    for (const bad of [{ recipeId: null, ingredientRefId: "ref-1" }, { recipeId: "recipe-1", ingredientRefId: 7 }]) {
+      const corrupt: D1ReadDatabase = {
+        prepare: (sql) => d1.binding.prepare(sql),
+        async batch(statements) {
+          const results = await d1.binding.batch(statements as never);
+          return results.map((result, index) => (index === 3 ? { ...result, results: [bad] } : result));
+        },
+      };
+
+      await expect(readShoppingListFromD1(corrupt, user.id)).rejects.toThrow("D1 recipe ingredient row is missing its recipe or ingredient");
     }
   });
 });

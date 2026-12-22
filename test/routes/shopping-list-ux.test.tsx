@@ -122,6 +122,45 @@ describe("shopping list UX updates", () => {
     await waitFor(() => expect(writes).toEqual(["item-1", "item-1"]));
   });
 
+  it("lists beside the list the chef's recipes that call for its items, with what is left to buy", async () => {
+    const Stub = createTestRoutesStub([{ path: "/shopping-list", Component: ShoppingList,
+      loader: () => ({
+        shoppingList: {
+          id: "list-1",
+          items: [
+            { id: "rice", quantity: 1, checked: false, unit: { name: "cup" }, ingredientRefId: "ref-rice", ingredientRef: { name: "jasmine rice" }, categoryKey: "pantry", iconKey: null },
+            { id: "lemon", quantity: 1, checked: true, unit: null, ingredientRefId: "ref-lemon", ingredientRef: { name: "lemon" }, categoryKey: "produce", iconKey: null },
+          ],
+        },
+        recipes: [{ id: "lemon-rice", title: "Lemon Herb Rice" }, { id: "lemonade", title: "Lemonade" }, { id: "soup", title: "Tomato Soup" }],
+        recipeIngredientRefs: [
+          { recipeId: "lemon-rice", ingredientRefId: "ref-rice" },
+          { recipeId: "lemon-rice", ingredientRefId: "ref-lemon" },
+          { recipeId: "lemonade", ingredientRefId: "ref-lemon" },
+        ],
+      }),
+      action: () => ({ success: true }),
+    }]);
+    render(<Stub initialEntries={["/shopping-list"]} />);
+
+    const sources = await screen.findByRole("complementary", { name: "For these recipes" });
+    const recipe = within(sources).getByRole("link", { name: "Lemon Herb Rice" });
+    expect(recipe).toHaveAttribute("href", "/recipes/lemon-rice");
+    expect(recipe).toHaveAccessibleDescription("1 to buy · 1 in the basket");
+    expect(within(sources).getByRole("link", { name: "Lemonade" })).toHaveAccessibleDescription("All in the basket");
+    expect(within(sources).getAllByRole("link").map((link) => link.textContent)).toEqual(["Lemon Herb Rice", "Lemonade"]);
+    expect(within(sources).queryByRole("link", { name: "Tomato Soup" })).not.toBeInTheDocument();
+  });
+
+  it("says how a recipe gets beside the list when none of its items came from one", async () => {
+    const Stub = createTestRoutesStub([{ path: "/shopping-list", Component: ShoppingList, loader: () => singleItemData }]);
+    render(<Stub initialEntries={["/shopping-list"]} />);
+
+    const sources = await screen.findByRole("complementary", { name: "For these recipes" });
+    expect(within(sources).getByText("Add a recipe's ingredients to the list and the recipe shows up here.")).toBeInTheDocument();
+    expect(within(sources).queryAllByRole("link")).toHaveLength(0);
+  });
+
   it("orders the market list by aisle without jumping checked items out of their category", () => {
     const ordered = orderShoppingItemsForMarket([
       { id: "checked-produce", checked: true, categoryLabel: "Produce" },
