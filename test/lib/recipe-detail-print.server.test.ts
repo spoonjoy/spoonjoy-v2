@@ -1,0 +1,135 @@
+// @vitest-environment node
+// The recipe page's one-page recipe (cook_print): the loader reads the view a person keeps and their own next-time
+// notes, and the saveRecipeView action keeps a new view, on D1 and on Prisma.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
+import { faker } from "@faker-js/faker";
+import { db } from "~/lib/db.server";
+import { sessionStorage } from "~/lib/session.server";
+import { handleRecipeDetailAction, loadRecipeDetail } from "~/lib/recipe-detail.server";
+import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
+import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
+import { cleanupDatabase } from "../helpers/cleanup";
+import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
+
+const LARGER = { ...DEFAULT_RECIPE_VIEW, largeText: true };
+
+async function cookie(userId: string) {
+  const session = await sessionStorage.getSession();
+  session.set("userId", userId);
+  return (await sessionStorage.commitSession(session)).split(";")[0]!;
+}
+
+async function makeUser() {
+  return db.user.create({
+    data: { email: faker.internet.email(), username: `cook_${faker.string.alphanumeric(10).toLowerCase()}` },
+  });
+}
+
+function context(env: Record<string, unknown> | null) {
+  return { cloudflare: { env } } as never;
+}
+
+describe("the recipe page's view and notes", () => {
+  let d1: SqliteD1;
+  let cookId: string;
+  let otherId: string;
+  let recipeId: string;
+
+  beforeEach(async () => {
+    await cleanupDatabase();
+    d1 = sqliteD1();
+    const chef = await makeUser();
+    cookId = (await makeUser()).id;
+    otherId = (await makeUser()).id;
+    recipeId = (await db.recipe.create({ data: { title: "Dal", chefId: chef.id } })).id;
+    await db.recipeSpoon.create({ data: { chefId: cookId, recipeId, nextTime: "  More cumin.  ", cookedAt: new Date("2026-01-02") } });
+    await db.recipeSpoon.create({ data: { chefId: cookId, recipeId, nextTime: null, cookedAt: new Date("2026-01-03") } });
+    await db.recipeSpoon.create({ data: { chefId: otherId, recipeId, nextTime: "Less salt.", cookedAt: new Date("2026-01-04") } });
+    await saveRecipeView(db, cookId, LARGER);
+  });
+
+  afterEach(async () => {
+    d1.close();
+    await cleanupDatabase();
+  });
+
+  async function load(userId: string | null, env: Record<string, unknown> | null) {
+    const headers = new Headers();
+    if (userId) headers.set("Cookie", await cookie(userId));
+    return loadRecipeDetail({
+      request: new UndiciRequest(`http://localhost/recipes/${recipeId}`, { headers }) as unknown as Request,
+      params: { id: recipeId },
+      context: context(env),
+    });
+  }
+
+  it("reads the kept view while cook_print is on for the person, on D1 and on Prisma", async () => {
+    expect((await load(cookId, { SPOONJOY_FLAGS: "cook_print", DB: d1.binding })).recipeView).toEqual(LARGER);
+    expect((await load(cookId, { SPOONJOY_FLAGS: "cook_print" })).recipeView).toEqual(LARGER);
+  });
+
+  it("is the defaults while cook_print is off, and signed out", async () => {
+    expect((await load(cookId, null)).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
+    expect((await load(null, { SPOONJOY_FLAGS: "cook_print" })).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
+  });
+
+  it("carries only the reader's own next-time notes, trimmed, and none signed out", async () => {
+    expect((await load(cookId, null)).nextTimeNotes).toEqual(["More cumin."]);
+    expect((await load(otherId, null)).nextTimeNotes).toEqual(["Less salt."]);
+    expect((await load(null, null)).nextTimeNotes).toEqual([]);
+  });
+});
+
+describe("saving the view from the recipe page", () => {
+  let d1: SqliteD1;
+  let cookId: string;
+  let recipeId: string;
+
+  beforeEach(async () => {
+    await cleanupDatabase();
+    d1 = sqliteD1();
+    cookId = (await makeUser()).id;
+    recipeId = (await db.recipe.create({ data: { title: "Dal", chefId: cookId } })).id;
+  });
+
+  afterEach(async () => {
+    d1.close();
+    await cleanupDatabase();
+  });
+
+  async function save(fields: Record<string, string>, env: Record<string, unknown> | null) {
+    const body = new UndiciFormData();
+    body.append("intent", "saveRecipeView");
+    for (const [key, value] of Object.entries(fields)) body.append(key, value);
+    return handleRecipeDetailAction({
+      request: new UndiciRequest(`http://localhost/recipes/${recipeId}`, {
+        method: "POST",
+        headers: { cookie: await cookie(cookId) },
+        body,
+      }) as unknown as Request,
+      params: { id: recipeId },
+      context: context(env),
+    });
+  }
+
+  it("keeps the posted choices for every recipe and answers with them, on D1", async () => {
+    const answer = await save({ miseEnPlace: "true", stepAmounts: "false", notes: "true", largeText: "true" }, { DB: d1.binding });
+    const kept = { miseEnPlace: true, stepAmounts: false, notes: true, largeText: true };
+    expect(answer).toEqual({ success: true, intent: "saveRecipeView", recipeView: kept });
+    expect(await readRecipeView(db, cookId)).toEqual(kept);
+  });
+
+  it("reads a missing choice as off, on Prisma", async () => {
+    const answer = await save({ miseEnPlace: "true" }, null);
+    expect(answer).toMatchObject({ recipeView: { miseEnPlace: true, stepAmounts: false, notes: false, largeText: false } });
+  });
+
+  it("answers 503 and keeps nothing when the save fails", async () => {
+    const broken = { prepare: () => { throw new Error("boom"); }, batch: async () => [] };
+    const answer = (await save({ largeText: "true" }, { DB: broken })) as { init?: { status?: number }; data?: unknown };
+    expect(answer.init?.status).toBe(503);
+    expect(answer.data).toEqual({ success: false, intent: "saveRecipeView", error: "Couldn't save your layout." });
+    expect(await readRecipeView(db, cookId)).toEqual(DEFAULT_RECIPE_VIEW);
+  });
+});
