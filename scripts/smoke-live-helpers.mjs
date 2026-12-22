@@ -966,6 +966,46 @@ export function readGitMetadata(runCommand = execFileSync) {
   };
 }
 
+const SOURCE_SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+/** The tool names a commit's actions/generated/mcp.json declares, sorted. */
+export function declaredMcpToolNames(inventory) {
+  if (!Array.isArray(inventory.tools)) throw new Error("actions/generated/mcp.json has no tools list");
+  return inventory.tools.map((tool) => tool.name).sort();
+}
+
+/** The declared tools a live tools/list lacks, and the tools it lists that the commit doesn't declare. */
+export function mcpToolInventoryDrift(liveNames, declaredNames) {
+  const live = new Set(liveNames);
+  const declared = new Set(declaredNames);
+  return {
+    missing: [...declared].filter((name) => !live.has(name)).sort(),
+    unexpected: [...live].filter((name) => !declared.has(name)).sort(),
+  };
+}
+
+/**
+ * The tools the commit a Worker was built from declares: from the checkout when it is that commit (the deploy gate,
+ * which tests the candidate it built), else from GitHub (the scheduled canary, whose checkout can be newer than what is
+ * live). Unverified, with the reason, when the Worker names no commit or the file can't be read, so an outage elsewhere
+ * never fails the canary.
+ */
+export async function deployedMcpToolNames({ sourceSha, checkoutCommit, readCheckoutInventory, fetchText }) {
+  if (!SOURCE_SHA_PATTERN.test(String(sourceSha))) {
+    return { status: "unverified", sourceSha, reason: "the Worker reports no source commit" };
+  }
+  const fromCheckout = sourceSha === checkoutCommit;
+  const location = fromCheckout
+    ? "actions/generated/mcp.json"
+    : `https://raw.githubusercontent.com/spoonjoy/spoonjoy-v2/${sourceSha}/actions/generated/mcp.json`;
+  try {
+    const text = fromCheckout ? readCheckoutInventory() : await fetchText(location);
+    return { status: "verified", sourceSha, source: fromCheckout ? "checkout" : "github", names: declaredMcpToolNames(JSON.parse(text)) };
+  } catch (error) {
+    return { status: "unverified", sourceSha, reason: `${location}: ${error}` };
+  }
+}
+
 export const MCP_CANARY_ISSUE_TITLE = "MCP OAuth canary failing";
 export const MCP_CANARY_ISSUE_LABEL = "mcp-oauth-canary";
 const MCP_CANARY_PRODUCTION_BASE_URL = "https://spoonjoy.app";
