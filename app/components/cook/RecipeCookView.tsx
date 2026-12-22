@@ -42,6 +42,8 @@ export interface RecipeCookViewProps {
   emptyStepsAction?: ReactNode;
   /** The page's own content at the end of the steps section. */
   children?: ReactNode;
+  /** A control at the end of cook mode's header, such as the recipe page's Print and layout. */
+  cookModeAction?: ReactNode;
 }
 
 /**
@@ -49,7 +51,7 @@ export interface RecipeCookViewProps {
  * routes, storage or accounts, so the recipe page and a page with a local controller show the
  * same thing. With cook mode open it is the whole page.
  */
-export function RecipeCookView({ controller, emptyStepsAction, children }: RecipeCookViewProps) {
+export function RecipeCookView({ controller, emptyStepsAction, children, cookModeAction }: RecipeCookViewProps) {
   const { recipe, checkedIngredientIds, checkedStepOutputIds, activeStepIndex, scaleFactor } = controller;
   const progressTotal = recipe.steps.reduce(
     (count, step) => count + stepIngredients(recipe, step.id).length + stepOutputUses(recipe, step.id).length,
@@ -84,6 +86,7 @@ export function RecipeCookView({ controller, emptyStepsAction, children }: Recip
           // The tray only lists this recipe's steps, so the step is always found.
           controller.goToStep(Math.max(0, recipe.steps.findIndex((candidate) => candidate.stepNum === stepNum)));
         }}
+        headerAction={cookModeAction}
       />
     );
   }
@@ -146,6 +149,7 @@ function CookModePanel({
   onExit,
   timers,
   onGoToStepNum,
+  headerAction,
 }: {
   recipeTitle: string;
   step: CookModeStep;
@@ -165,6 +169,7 @@ function CookModePanel({
   onExit: () => void;
   timers: readonly CookTimer[];
   onGoToStepNum: (stepNum: number) => void;
+  headerAction: ReactNode;
 }) {
   const stepTitle = step.stepTitle ?? `Step ${step.stepNum}`;
   const recipeProgressLabel = progressTotal > 0
@@ -218,6 +223,7 @@ function CookModePanel({
               {recipeProgressLabel}
             </p>
           </div>
+          {headerAction ? <div className="ml-auto shrink-0">{headerAction}</div> : null}
         </header>
 
         <CookTimerTray timers={timers} currentStepNum={step.stepNum} onGoToStep={onGoToStepNum} />
