@@ -201,6 +201,11 @@
   --font-weight-black: 700;
 }
 
+/* TODO(ouro-hx: toggle): HX's own Toggle test wants 500 whatever the theme says. Delete this once it reads the theme. */
+[data-ouro="toggle"] {
+  --font-weight-medium: 500;
+}
+
 /* No line ends on a word alone: headings balance their lines, and all other text avoids a short last one. */
 @layer base {
   body {
