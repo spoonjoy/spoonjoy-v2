@@ -46,6 +46,11 @@ import { smartAppBannerContent } from "~/lib/app-store";
 import { XrayProvider } from "~/components/xray/xray-provider";
 import { UNKNOWN_SOURCE_SHA, buildSourceSha } from "~/lib/build-info.server";
 // The web fonts come from the app's own assets (app/styles/fonts.css), never from Google Fonts.
+import frauncesLatin from "./fonts/fraunces-400-900-latin.woff2?url";
+import plexRegular from "./fonts/ibm-plex-sans-condensed-400-latin.woff2?url";
+import plexSemibold from "./fonts/ibm-plex-sans-condensed-600-latin.woff2?url";
+import plexBold from "./fonts/ibm-plex-sans-condensed-700-latin.woff2?url";
+import sourceSerifLatin from "./fonts/source-serif-4-400-800-latin.woff2?url";
 import "./styles/fonts.css";
 import "./styles/tailwind.css";
 import "./styles/fold.css";
@@ -63,8 +68,12 @@ export function meta() {
   return [{ title: "Spoonjoy" }];
 }
 
+/** The faces every page draws first. Preloaded, they arrive with the page's first paint, so its text doesn't move when they load. */
+const FIRST_FONTS = [frauncesLatin, sourceSerifLatin, plexRegular, plexSemibold, plexBold];
+
 export function links() {
   return [
+    ...FIRST_FONTS.map((href) => ({ rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous" as const, href })),
     // Square, so Google's favicon service (which Claude's connector rows use) doesn't squash the 5:3 mark.
     { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
     { rel: "icon", href: "/icons/sj-192.png", type: "image/png", sizes: "192x192" },
@@ -155,7 +164,7 @@ export default function App() {
             bar and the phone tab bar, which a stacking context around them would stop. */}
         <div className="sj-app-shell relative flex min-h-svh w-full flex-col">
           {userId ? null : <PhoneBrandBar />}
-          <div className="sj-desktop-topbar sticky top-0 z-30 hidden lg:block">
+          <div className="sj-desktop-topbar sticky top-0 z-30 hidden bg-[var(--sj-page)] lg:block">
             <AppNavbar userId={userId} oauthProviders={oauthProviders} oidcLabel={oidcLabel} cookingNowCount={cookingNowCount} />
           </div>
           {/* The bottom padding clears the phone tab bar (MobileNav): its bottom margin,

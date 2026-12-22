@@ -75,6 +75,14 @@ describe("root.tsx links()", () => {
     );
   });
 
+  it("preloads the fonts every page draws first, so text doesn't move when they arrive", () => {
+    const fonts = links().filter((link) => link.rel === "preload");
+    expect(fonts).toHaveLength(5);
+    for (const font of fonts) {
+      expect(font).toMatchObject({ as: "font", type: "font/woff2", crossOrigin: "anonymous", href: expect.stringMatching(/-latin.*\.woff2/) });
+    }
+  });
+
   it("loads every Fraunces weight the type roles set, down to sj-type-instruction's 400", () => {
     // Fraunces is one variable face per unicode range, each covering the same weight range.
     const range = /font-family: 'Fraunces';\s*font-style: normal;\s*font-weight: (\d+) (\d+);/.exec(
