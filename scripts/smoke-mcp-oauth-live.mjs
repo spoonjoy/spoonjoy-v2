@@ -20,6 +20,7 @@ import {
   createWorkerVersionResponseTracker,
   completeConsentSubmission,
   deployedMcpToolNames,
+  deployedSourceCommit,
   installWorkerVersionBrowserRouting,
   isRouteActionResponse,
   mcpToolInventoryDrift,
@@ -503,7 +504,7 @@ async function expectMcpReady(request, { baseUrl, accessToken, workerVersionId }
 }
 
 // Every tool the Worker lists, against what the commit it was built from declares (deployedMcpToolNames), so a deploy
-// that drops a tool, or serves one no commit declares, fails here. Production names its commit on /api/v1/health.
+// that drops a tool, or serves one no commit declares, fails here. /api/v1/health names the Worker's commit.
 async function expectDeclaredToolInventory(request, { baseUrl, workerVersionId, liveNames, checkoutCommit }) {
   const response = await spoonjoyRequest(request, {
     baseUrl,
@@ -515,7 +516,7 @@ async function expectDeclaredToolInventory(request, { baseUrl, workerVersionId, 
   assert.equal(response.status(), 200, `API health failed with ${response.status()}`);
   const health = await responseJson(response, "API health");
   const inventory = await deployedMcpToolNames({
-    sourceSha: health.data?.sourceSha,
+    sourceSha: deployedSourceCommit(health.data ?? {}),
     checkoutCommit,
     readCheckoutInventory: () => readFileSync("actions/generated/mcp.json", "utf8"),
     fetchText: async (url) => {
