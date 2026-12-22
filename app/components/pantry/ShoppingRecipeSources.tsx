@@ -1,7 +1,9 @@
 import { useId } from "react";
+import { Cover } from "~/components/ouro/cover/cover";
 import { Heading } from "~/components/ouro/text/heading";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
+import { CoverProvenanceBadge } from "~/components/recipe/CoverProvenanceBadge";
 import { shoppingRecipeSourceSummary, type ShoppingRecipeSource } from "~/lib/shopping-recipe-sources";
 
 /**
@@ -20,13 +22,18 @@ export function ShoppingRecipeSources({ sources }: { sources: ShoppingRecipeSour
       ) : (
         <ul className="sj-list-ruled mt-4">
           {sources.map((source) => (
-            <li key={source.id} className="py-3">
-              <Link href={`/recipes/${source.id}`} tone="secondary" aria-describedby={`${id}-${source.id}`}>
-                {source.title}
-              </Link>
-              <Text id={`${id}-${source.id}`} size="sm" tone={source.remainingItemIds.length === 0 ? "success" : "muted"}>
-                {shoppingRecipeSourceSummary(source)}
-              </Text>
+            <li key={source.id} className="flex items-center gap-3 py-3">
+              {/* Its cover, or its initial without one; decoration, since the title is beside it. */}
+              <Cover data-testid={`shopping-recipe-source-cover-${source.id}`} title={source.title} src={source.coverImageUrl ?? undefined} />
+              <div className="min-w-0 flex-1">
+                <Link href={`/recipes/${source.id}`} tone="secondary" aria-describedby={`${id}-${source.id}`}>
+                  {source.title}
+                </Link>
+                <Text id={`${id}-${source.id}`} size="sm" tone={source.remainingItemIds.length === 0 ? "success" : "muted"}>
+                  {shoppingRecipeSourceSummary(source)}
+                </Text>
+              </div>
+              <CoverProvenanceBadge label={source.coverProvenanceLabel} />
             </li>
           ))}
         </ul>

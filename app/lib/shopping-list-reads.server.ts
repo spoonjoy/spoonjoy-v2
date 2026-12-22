@@ -1,14 +1,16 @@
-import type { IngredientRef, PrismaClient, ShoppingList, ShoppingListItem, Unit } from "@prisma/client";
+import type { IngredientRef, PrismaClient, RecipeCover, ShoppingList, ShoppingListItem, Unit } from "@prisma/client";
 import { d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
 import {
   INGREDIENT_REF_COLUMNS,
   mapModel,
+  RECIPE_COVER_COLUMNS,
   selectColumns,
   UNIT_COLUMNS,
   type ColumnSpec,
 } from "~/lib/d1-models.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { getRecipeCoverDisplay, type RecipeIdentity } from "~/lib/recipe-cover.server";
 import type { RecipeIngredientRef } from "~/lib/shopping-recipe-sources";
 
 // Reads behind the shopping list page (`/shopping-list`). The Prisma reader is the original
@@ -17,9 +19,17 @@ import type { RecipeIngredientRef } from "~/lib/shopping-recipe-sources";
 
 export type ShoppingListPageItem = ShoppingListItem & { unit: Unit | null; ingredientRef: IngredientRef };
 
+/** One of the chef's recipes, with its cover as other lists of recipes show it (null without one). */
+export interface ShoppingListPageRecipe {
+  id: string;
+  title: string;
+  coverImageUrl: string | null;
+  coverProvenanceLabel: string | null;
+}
+
 export interface ShoppingListPageReads {
   shoppingList: ShoppingList & { items: ShoppingListPageItem[] };
-  recipes: Array<{ id: string; title: string }>;
+  recipes: ShoppingListPageRecipe[];
   /** Which of those recipes call for which ingredients on the list (shopping-recipe-sources.ts). */
   recipeIngredientRefs: RecipeIngredientRef[];
 }
@@ -65,11 +75,11 @@ export async function readShoppingListWithPrisma(db: PrismaClient, userId: strin
     });
   }
 
-  const recipes = await db.recipe.findMany({
+  const recipes = (await db.recipe.findMany({
     where: { chefId: userId, deletedAt: null },
-    select: { id: true, title: true },
+    select: { id: true, title: true, activeCoverId: true, activeCoverVariant: true, coverMode: true, activeCover: true },
     orderBy: { title: "asc" },
-  });
+  })).map(({ activeCover, ...recipe }) => withCover(recipe, activeCover));
 
   const recipeIngredientRefs = await db.ingredient.findMany({
     where: {
@@ -96,7 +106,18 @@ const ITEMS_SQL = `SELECT ${selectColumns(SHOPPING_LIST_ITEM_COLUMNS, "sli")},
   WHERE sl."authorId" = ? AND sli."deletedAt" IS NULL
   ORDER BY sli."sortIndex" ASC, r."name" ASC`;
 
-const RECIPES_SQL = `SELECT "id", "title" FROM "Recipe" WHERE "chefId" = ? AND "deletedAt" IS NULL ORDER BY "title" ASC`;
+const RECIPE_COVER_CHOICE_COLUMNS: ColumnSpec<Required<Omit<RecipeIdentity, "id" | "title">>> = {
+  activeCoverId: "string?",
+  activeCoverVariant: "string?",
+  coverMode: "string",
+};
+
+// The chef's recipes, each with its own active cover.
+const RECIPES_SQL = `SELECT r."id", r."title", ${selectColumns(RECIPE_COVER_CHOICE_COLUMNS, "r")}, ${selectColumns(RECIPE_COVER_COLUMNS, "rc", "cover_")}
+  FROM "Recipe" r
+  LEFT JOIN "RecipeCover" rc ON rc."id" = r."activeCoverId" AND rc."recipeId" = r."id"
+  WHERE r."chefId" = ? AND r."deletedAt" IS NULL
+  ORDER BY r."title" ASC`;
 
 // The chef's recipes that call for an ingredient on the list, once per ingredient.
 const RECIPE_INGREDIENT_REFS_SQL = `SELECT DISTINCT i."recipeId", i."ingredientRefId"
@@ -119,11 +140,24 @@ function mapItem(row: D1Row): ShoppingListPageItem {
   };
 }
 
-function mapRecipe(row: D1Row): { id: string; title: string } {
+function withCover(recipe: RecipeIdentity, cover: RecipeCover | null): ShoppingListPageRecipe {
+  const display = getRecipeCoverDisplay(recipe, cover ? [cover] : []);
+  return {
+    id: recipe.id,
+    title: recipe.title,
+    coverImageUrl: display?.displayUrl ?? null,
+    coverProvenanceLabel: display?.provenanceLabel ?? null,
+  };
+}
+
+function mapRecipe(row: D1Row): ShoppingListPageRecipe {
   if (typeof row.id !== "string" || typeof row.title !== "string") {
     throw new Error("D1 recipe row is missing its id or title");
   }
-  return { id: row.id, title: row.title };
+  return withCover(
+    { id: row.id, title: row.title, ...mapModel(RECIPE_COVER_CHOICE_COLUMNS, row) },
+    row.cover_id === null ? null : mapModel(RECIPE_COVER_COLUMNS, row, "cover_"),
+  );
 }
 
 function mapRecipeIngredientRef(row: D1Row): RecipeIngredientRef {
