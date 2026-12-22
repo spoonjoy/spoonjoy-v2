@@ -10,7 +10,7 @@ export function PhoneBrandBar() {
   return (
     <header
       data-testid="phone-brand-bar"
-      className="sj-phone-brandbar flex min-h-14 items-center justify-between gap-3 border-b border-[var(--sj-border)] bg-[var(--sj-page)] px-4 pt-[env(safe-area-inset-top)] lg:hidden print:hidden"
+      className="sj-phone-brandbar flex min-h-15 items-center justify-between gap-3 border-b border-[var(--sj-border)] bg-[var(--sj-page)] px-4 pt-[env(safe-area-inset-top)] lg:hidden print:hidden"
     >
       <Link href="/" tone="secondary" inline={false} className="inline-flex min-h-11 items-center gap-2">
         <SpoonjoyLogo width={32} height={20} aria-hidden="true" />
