@@ -997,7 +997,7 @@ export default function DeveloperPlayground() {
       )}
       />
 
-      <section className="grid gap-4 border-y border-[var(--sj-border-strong)] py-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]">
+      <section className="grid gap-4 border-b border-[var(--sj-border-strong)] py-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]">
         <div className="grid gap-3">
           <SegmentedControl
             label="API surface"
