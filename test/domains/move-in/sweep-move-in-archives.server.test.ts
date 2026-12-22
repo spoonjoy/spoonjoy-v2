@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMoveInJob, moveInJobStore, readMoveInProgress } from "~/domains/move-in/adapters/storage/job-store.server";
 import {
   MOVE_IN_ABANDONED_MS,
@@ -10,6 +10,7 @@ import {
   sweepMoveInUploads,
 } from "~/domains/move-in/adapters/worker/sweep-move-in-archives.server";
 import { MOVE_IN_UPLOAD_KEPT_MS } from "~/domains/move-in/adapters/worker/backup-upload.server";
+import type { Jobs } from "~/domains/platform";
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
 
 let database: MigratedSqlite;
@@ -157,11 +158,36 @@ describe("sweepMoveInUploads", () => {
 });
 
 describe("runScheduledMoveInSweep", () => {
+  const enqueue = vi.fn<Jobs["enqueue"]>(async () => ({ enqueued: true }));
+  const jobs: Jobs = { enqueue: enqueue as Jobs["enqueue"] };
+  beforeEach(() => void enqueue.mockClear());
+
+  it("queues the mail for each move-in it ended, only where the Worker has a jobs queue, and sweeps on if it can't", async () => {
+    const lines: string[] = [];
+    const sweep = async (name: string, env: object) => {
+      const key = `pending-uploads/move-in/chef-1/${name}.zip`;
+      const id = await job(key);
+      const bucket = memoryBucket({ [key]: start });
+      expect(await runScheduledMoveInSweep({ DB: database.binding, PHOTOS: bucket, ...env }, at(MOVE_IN_ABANDONED_MS), jobs, (line) => lines.push(line))).toMatchObject({ deleted: 1, expired: 1 });
+      return id;
+    };
+
+    await sweep("no-queue", {});
+    expect(enqueue).not.toHaveBeenCalled();
+
+    const id = await sweep("queue", { JOBS: {} });
+    expect(enqueue.mock.calls).toEqual([[expect.objectContaining({ type: "move-in.mail" }), { jobId: id }, { key: `move-in:${id}:mail` }]]);
+
+    enqueue.mockRejectedValueOnce(new Error("the queue is down"));
+    await sweep("queue-down", { JOBS: {} });
+    expect(lines.filter((line) => line.includes("mail"))).toEqual([JSON.stringify({ event: "move_in_mail_not_queued", message: "the queue is down" })]);
+  });
+
   it("sweeps on the cron and logs what it did", async () => {
     upload("upload_old", start);
     const bucket = memoryBucket({ "pending-uploads/move-in/gone/a.zip": start });
     const lines: string[] = [];
-    const report = await runScheduledMoveInSweep({ DB: database.binding, PHOTOS: bucket }, at(MOVE_IN_UPLOAD_KEPT_MS), (line) => lines.push(line));
+    const report = await runScheduledMoveInSweep({ DB: database.binding, PHOTOS: bucket }, at(MOVE_IN_UPLOAD_KEPT_MS), jobs, (line) => lines.push(line));
     expect(report).toEqual({ deleted: 1, expired: 0, aborted: 1 });
     expect(lines).toEqual([JSON.stringify({ event: "move_in_archive_sweep", deleted: 1, expired: 0, aborted: 1 })]);
   });
@@ -170,7 +196,7 @@ describe("runScheduledMoveInSweep", () => {
     database.sqlite.exec(`DROP TABLE "ImportUploadPart"; DROP TABLE "ImportUpload";`);
     const bucket = memoryBucket({ "pending-uploads/move-in/gone/a.zip": start });
     const lines: string[] = [];
-    const report = await runScheduledMoveInSweep({ DB: database.binding, PHOTOS: bucket }, at(MOVE_IN_UPLOAD_KEPT_MS), (line) => lines.push(line));
+    const report = await runScheduledMoveInSweep({ DB: database.binding, PHOTOS: bucket }, at(MOVE_IN_UPLOAD_KEPT_MS), jobs, (line) => lines.push(line));
     expect(report).toEqual({ deleted: 1, expired: 0, aborted: 0 });
     expect(JSON.parse(lines[0])).toEqual({ event: "move_in_upload_sweep_failed", message: expect.stringContaining("ImportUpload") });
     expect(lines[1]).toBe(JSON.stringify({ event: "move_in_archive_sweep", deleted: 1, expired: 0, aborted: 0 }));
@@ -180,11 +206,11 @@ describe("runScheduledMoveInSweep", () => {
     const lines: string[] = [];
     const db = { prepare: () => { throw "D1 said no"; }, batch: () => Promise.reject("D1 said no") } as never;
     // With no backups in storage the backups' sweep never reads the database.
-    expect(await runScheduledMoveInSweep({ DB: db, PHOTOS: memoryBucket({}) }, start, (line) => lines.push(line))).toEqual({ deleted: 0, expired: 0, aborted: 0 });
+    expect(await runScheduledMoveInSweep({ DB: db, PHOTOS: memoryBucket({}) }, start, jobs, (line) => lines.push(line))).toEqual({ deleted: 0, expired: 0, aborted: 0 });
     expect(lines[0]).toBe(JSON.stringify({ event: "move_in_upload_sweep_failed", message: "D1 said no" }));
   });
 
   it("does nothing where the Worker has no database or bucket", async () => {
-    expect(await runScheduledMoveInSweep({}, start)).toBeNull();
+    expect(await runScheduledMoveInSweep({}, start, jobs)).toBeNull();
   });
 });

@@ -26,8 +26,8 @@ export function moveInFinishedEmail({ status, recipes, failure, link }: MoveInEn
         heading: "Your move-in stopped",
         body: [
           ...(created ? [`${recipesIn(created)} moved in before it stopped.`] : []),
-          failure ? "The move-in's page says why, and what to do next:" : "The move-in's page says what to do next.",
-          ...(failure ? [failure] : []),
+          // The page's own words, quoted, since they tell the cook what to do on that page.
+          failure ? `The move-in's page says: “${failure}”` : "The move-in's page says what to do next.",
         ],
         action: { label: "Open your move-in", url: link },
       },
@@ -40,11 +40,11 @@ export function moveInFinishedEmail({ status, recipes, failure, link }: MoveInEn
       ? `${recipesIn(failed)} didn't move in`
       : updated
         ? `${recipesIn(updated)} updated`
-        : already
+        : already && !skipped
           ? "Everything was already here"
-          : "Nothing new to move in";
+          : "Nothing new moved in";
   const subject = failed
-    ? `${created ? "Some of your" : "Your"} recipes didn't move in to Spoonjoy`
+    ? `${recipesIn(failed)} didn't move in to Spoonjoy`
     : created
       ? "Your kitchen has moved in to Spoonjoy"
       : "Your move-in to Spoonjoy is finished";

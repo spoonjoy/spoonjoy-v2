@@ -391,8 +391,9 @@ describe("the mail when a move-in ends", () => {
     await ended(minutesAgo(61));
     await ended(minutesAgo(1), "chef-2");
     const mine: string[] = [];
+    // setUp's own move-in is running, so it needs one of the five itself.
     for (let i = MOVE_IN_MAILS_AN_HOUR; i > 0; i--) {
-      expect(await moveInMailsLeft(database.binding, "chef-1", now)).toBe(true);
+      expect(await moveInMailsLeft(database.binding, "chef-1", now), `with ${i} left`).toBe(true);
       mine.push(await ended(minutesAgo(i)));
     }
     expect(await moveInMailsLeft(database.binding, "chef-1", now)).toBe(false);

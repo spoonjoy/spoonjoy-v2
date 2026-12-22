@@ -2,6 +2,7 @@
 // failed), one whose account is gone, and one whose job stopped moving forward, which it ends.
 // The photo sweep skips this prefix, so this is the only thing that clears it. It also aborts uploads
 // in parts that never finished. Runs from the cron.
+import type { Jobs } from "~/domains/platform";
 import { d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { d1Timestamp } from "~/lib/d1-write.server";
 import { MOVE_IN_ARCHIVE_PREFIX } from "~/lib/photo-variants";
@@ -9,6 +10,7 @@ import { FINISHED, type MoveInJob } from "../../application/run-move-in";
 import { MOVE_IN_ERROR_MESSAGES } from "../../model/move-in-error";
 import { moveInJobStore } from "../storage/job-store.server";
 import { abandonedUploads, deleteFinishedUploads, deleteUpload } from "../storage/upload-store.server";
+import { queueMoveInMail } from "./move-in-job.server";
 import { MOVE_IN_UPLOAD_KEPT_MS } from "./backup-upload.server";
 
 /** How long an upload may wait for its job row: the upload writes the backup first, then the job. */
@@ -36,7 +38,18 @@ async function listArchives(bucket: MoveInArchiveBucket) {
   }
 }
 
-export async function sweepMoveInArchives({ db, bucket, now }: { db: D1ReadDatabase; bucket: MoveInArchiveBucket; now: Date }) {
+export async function sweepMoveInArchives({
+  db,
+  bucket,
+  now,
+  onExpired = async () => undefined,
+}: {
+  db: D1ReadDatabase;
+  bucket: MoveInArchiveBucket;
+  now: Date;
+  /** Hears each job it ended. */
+  onExpired?: (jobId: string) => Promise<void>;
+}) {
   const store = moveInJobStore(db, () => now);
   let deleted = 0;
   let expired = 0;
@@ -54,6 +67,7 @@ export async function sweepMoveInArchives({ db, bucket, now }: { db: D1ReadDatab
       });
       if (!changed) continue;
       expired += 1;
+      await onExpired(String(row.id));
     }
     await bucket.delete(object.key);
     deleted += 1;
@@ -95,20 +109,31 @@ export async function sweepMoveInUploads({ db, bucket, now }: { db: D1ReadDataba
   return { aborted };
 }
 
-/** The cron's entry: sweeps when the Worker has its database and bucket, and logs the counts. */
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * The cron's entry: sweeps when the Worker has its database and bucket, and logs the counts. With a jobs queue, where
+ * the page promised it, the cook of a move-in it ended is mailed.
+ */
 export async function runScheduledMoveInSweep(
-  env: { DB?: unknown; PHOTOS?: unknown },
+  env: { DB?: unknown; PHOTOS?: unknown; JOBS?: unknown },
   now: Date,
+  jobs: Jobs,
   log: (line: string) => void = console.log,
 ): Promise<{ deleted: number; expired: number; aborted: number } | null> {
   if (!env.DB || !env.PHOTOS) return null;
   const db = env.DB as D1ReadDatabase;
   // A failed upload sweep is logged and tried on the next cron, without holding back the backups' sweep.
   const uploads = await sweepMoveInUploads({ db, bucket: env.PHOTOS as MoveInUploadBucket, now }).catch((error: unknown) => {
-    log(JSON.stringify({ event: "move_in_upload_sweep_failed", message: error instanceof Error ? error.message : String(error) }));
+    log(JSON.stringify({ event: "move_in_upload_sweep_failed", message: messageOf(error) }));
     return { aborted: 0 };
   });
-  const report = { ...(await sweepMoveInArchives({ db, bucket: env.PHOTOS as MoveInArchiveBucket, now })), ...uploads };
+  // A mail that can't be queued doesn't hold back the sweep; the move-in's watch queues it again.
+  const onExpired = env.JOBS
+    ? (jobId: string) =>
+        queueMoveInMail(jobs, jobId).catch((error: unknown) => log(JSON.stringify({ event: "move_in_mail_not_queued", message: messageOf(error) })))
+    : undefined;
+  const report = { ...(await sweepMoveInArchives({ db, bucket: env.PHOTOS as MoveInArchiveBucket, now, onExpired })), ...uploads };
   log(JSON.stringify({ event: "move_in_archive_sweep", ...report }));
   return report;
 }

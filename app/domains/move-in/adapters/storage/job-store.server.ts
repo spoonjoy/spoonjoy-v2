@@ -175,6 +175,12 @@ export async function moveInsEndedInHour(db: D1ReadDatabase, ownerId: string, un
   return Number(ended.n);
 }
 
+/** How many of a cook's move-ins haven't ended. */
+export async function moveInsUnfinished(db: D1ReadDatabase, ownerId: string): Promise<number> {
+  const [[unfinished]] = await d1ReadBatch(db, [[`SELECT COUNT(*) AS n FROM "ImportJob" WHERE "ownerId" = ? AND "finishedAt" IS NULL`, ownerId]]);
+  return Number(unfinished.n);
+}
+
 /**
  * What an ended job's mail needs: its cook and their address, its recipe counts (null when it stopped before it had
  * read the kitchen) and why it stopped. Null while it runs, or once it or the cook is gone.

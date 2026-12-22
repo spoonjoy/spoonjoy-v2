@@ -25,20 +25,23 @@ describe("moveInFinishedEmail", () => {
   });
 
   it("leads with the recipes that didn't move in", () => {
-    expect(words("done-with-issues", { created: 3, failed: 497 })).toEqual(["Some of your recipes didn't move in to Spoonjoy", "3 recipes moved in, 497 didn't", ready, lookOver]);
-    expect(words("done-with-issues", { failed: 40 })).toEqual(["Your recipes didn't move in to Spoonjoy", "40 recipes didn't move in", lookOver]);
+    expect(words("done-with-issues", { created: 3, failed: 497 })).toEqual(["497 recipes didn't move in to Spoonjoy", "3 recipes moved in, 497 didn't", ready, lookOver]);
+    expect(words("done-with-issues", { failed: 40 })).toEqual(["40 recipes didn't move in to Spoonjoy", "40 recipes didn't move in", lookOver]);
+    // Moved in again after one recipe failed the first time, and it failed again.
+    expect(words("done-with-issues", { unchanged: 499, failed: 1 })).toEqual(["1 recipe didn't move in to Spoonjoy", "1 recipe didn't move in", "499 recipes were already here.", lookOver]);
   });
 
   it("says what a move-in that brought nothing new did", () => {
     const finished = "Your move-in to Spoonjoy is finished";
     expect(words("done", { updated: 1, unchanged: 1 })).toEqual([finished, "1 recipe updated", "2 recipes were already here, and 1 of them was updated."]);
     expect(words("done", { unchanged: 4 })).toEqual([finished, "Everything was already here", "4 recipes were already here."]);
-    expect(words("done", null)).toEqual([finished, "Nothing new to move in"]);
+    expect(words("done", null)).toEqual([finished, "Nothing new moved in"]);
+    expect(words("done-with-issues", { unchanged: 1, skipped: 2 })).toEqual([finished, "Nothing new moved in", "1 recipe was already here.", "2 recipes were left out.", lookOver]);
   });
 
   it("says why a move-in stopped, and what moved in before it did", () => {
-    const [subject, heading, says] = ["Your move-in to Spoonjoy stopped before it finished", "Your move-in stopped", "The move-in's page says why, and what to do next:"];
-    expect(words("failed", null, "Your recipe server didn't answer.")).toEqual([subject, heading, says, "Your recipe server didn't answer."]);
+    const [subject, heading] = ["Your move-in to Spoonjoy stopped before it finished", "Your move-in stopped"];
+    expect(words("failed", null, "Your recipe server didn't answer.")).toEqual([subject, heading, "The move-in's page says: “Your recipe server didn't answer.”"]);
     expect(words("failed", { created: 7 })).toEqual([subject, heading, "7 recipes moved in before it stopped.", "The move-in's page says what to do next."]);
   });
 });
