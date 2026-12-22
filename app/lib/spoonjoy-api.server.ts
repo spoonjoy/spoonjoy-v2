@@ -37,6 +37,7 @@ import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { hidesChef, hidesContent, loadViewerHides, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
 import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
 import { d1Timestamp, d1WriteBatch, retryOnD1GuardFailure } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
@@ -1055,13 +1056,15 @@ function formatApiCredential(credential: ApiCredentialRecord) {
   };
 }
 
-// These tools read only the caller's own cookbooks, so the cookbook's author is the reader.
-function activeCookbookRecipes(cookbook: CookbookWithRecipes, author: RecipeViewer) {
-  return cookbook.recipes.filter((item) => !item.recipe.deletedAt && canRead(author, item.recipe));
+// These tools read only the caller's own cookbooks, so the cookbook's author is the reader. A recipe they blocked or
+// reported, or one by a chef they blocked or reported, leaves their cookbook as it does on the cookbook page.
+function activeCookbookRecipes(cookbook: CookbookWithRecipes, author: RecipeViewer, hides: ViewerHides) {
+  const readable = cookbook.recipes.filter((item) => !item.recipe.deletedAt && canRead(author, item.recipe));
+  return withoutHidden(hides, readable, (item) => ({ type: "recipe", id: item.recipe.id, chefId: item.recipe.chefId }));
 }
 
-function formatCookbookSummary(cookbook: CookbookWithRecipes, author: RecipeViewer) {
-  const recipes = activeCookbookRecipes(cookbook, author);
+function formatCookbookSummary(cookbook: CookbookWithRecipes, author: RecipeViewer, hides: ViewerHides) {
+  const recipes = activeCookbookRecipes(cookbook, author, hides);
 
   return {
     id: cookbook.id,
@@ -1118,16 +1121,21 @@ function formatDeletedRecipe(recipe: { id: string; title: string; deletedAt: Dat
   };
 }
 
-function formatCookbook(cookbook: CookbookWithRecipes, author: RecipeViewer) {
+function formatCookbook(cookbook: CookbookWithRecipes, author: RecipeViewer, hides: ViewerHides) {
   return {
-    ...formatCookbookSummary(cookbook, author),
-    recipes: activeCookbookRecipes(cookbook, author).map((item) => ({
+    ...formatCookbookSummary(cookbook, author, hides),
+    recipes: activeCookbookRecipes(cookbook, author, hides).map((item) => ({
       relationId: item.id,
       addedById: item.addedById,
       addedAt: item.createdAt.toISOString(),
       recipe: formatRecipeSummary(item.recipe),
     })),
   };
+}
+
+/** The caller's own cookbook as they read it on its page. */
+async function formatOwnCookbook(context: SpoonjoyApiContext, cookbook: CookbookWithRecipes) {
+  return formatCookbook(cookbook, await readerFor(context, cookbook.authorId), await loadViewerHides(context.db, cookbook.authorId));
 }
 
 function parseIngredient(value: unknown, index: number) {
@@ -1690,8 +1698,11 @@ const getRecipeTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_recipe"),
   requiredScopes: ["recipes:read"],
   async handle(args, context) {
-    const recipe = await findRecipeByIdOrTitle(context.db, args, await apiViewer(context));
-    return json({ recipe: recipe ? formatRecipe(recipe) : null });
+    const viewer = await apiViewer(context);
+    const recipe = await findRecipeByIdOrTitle(context.db, args, viewer);
+    // What the person blocked or reported reads as no recipe for them, as it does on the web and in the app.
+    const hidden = recipe ? hidesContent(await loadViewerHides(context.db, viewer?.id), "recipe", recipe.id, recipe.chefId) : false;
+    return json({ recipe: recipe && !hidden ? formatRecipe(recipe) : null });
   },
 };
 
@@ -1714,7 +1725,8 @@ const listRecipeCoversTool: SpoonjoyApiOperation = {
         coverMode: true,
       },
     });
-    if (!recipe) throw new ApiAuthError("Recipe not found", 404);
+    const hides = await loadViewerHides(context.db, principal.id);
+    if (!recipe || hidesContent(hides, "recipe", recipe.id, recipe.chefId)) throw new ApiAuthError("Recipe not found", 404);
 
     const canReadFullHistory = recipe.chefId === principal.id && principal.scopes.includes("kitchen:write");
     // Settled first, so the history read below already sees it failed.
@@ -1793,7 +1805,9 @@ const listRecipeSpoonImagesTool: SpoonjoyApiOperation = {
       take: limit + 1,
       skip: offset,
     });
-    const page = spoons
+    // Leaves out the cooks of chefs the owner blocked or reported, and cooks they reported, as the recipe page does.
+    const hides = await loadViewerHides(context.db, principal.id);
+    const page = withoutHidden(hides, spoons, (spoon) => ({ type: "spoon", id: spoon.id, chefId: spoon.chefId }))
       .filter((spoon): spoon is typeof spoon & { photoUrl: string } => nonEmptyString(spoon.photoUrl))
       .slice(0, limit);
     return json({
@@ -2929,8 +2943,9 @@ const listCookbooksTool: SpoonjoyApiOperation = {
           include: cookbookSummaryRecipeInclude,
         })
       : [];
+    const hides = await loadViewerHides(context.db, owner.id);
     const byCookbook = new Map<string, typeof allRecipes>();
-    for (const row of allRecipes) {
+    for (const row of withoutHidden(hides, allRecipes, (item) => ({ type: "recipe", id: item.recipe.id, chefId: item.recipe.chefId }))) {
       const list = byCookbook.get(row.cookbookId);
       if (list) {
         list.push(row);
@@ -2955,7 +2970,7 @@ const getCookbookTool: SpoonjoyApiOperation = {
     const owner = await getOrCreateOwner(context, email);
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
 
-    return json({ cookbook: cookbook ? formatCookbook(cookbook, await readerFor(context, cookbook.authorId)) : null });
+    return json({ cookbook: cookbook ? await formatOwnCookbook(context, cookbook) : null });
   },
 };
 
@@ -3005,7 +3020,7 @@ const createCookbookTool: SpoonjoyApiOperation = {
 
     return json({
       created: result.created,
-      cookbook: formatCookbook(result.cookbook, await readerFor(context, result.cookbook.authorId)),
+      cookbook: await formatOwnCookbook(context, result.cookbook),
       ...(idempotencyKey ? { mutation: { idempotencyKey, replayed: replayed !== null } } : {}),
     });
   },
@@ -3068,7 +3083,7 @@ const addRecipeToCookbookTool: SpoonjoyApiOperation = {
       }
     }
 
-    return json({ added: result.added, cookbook: formatCookbook(result.cookbook, await readerFor(context, result.cookbook.authorId)) });
+    return json({ added: result.added, cookbook: await formatOwnCookbook(context, result.cookbook) });
   },
 };
 
@@ -3096,7 +3111,7 @@ const removeRecipeFromCookbookTool: SpoonjoyApiOperation = {
       cookbook: await reloadOwnerCookbook(context.db, owner.id, cookbook.id),
     };
 
-    return json({ removed: result.removed, cookbook: formatCookbook(result.cookbook, await readerFor(context, result.cookbook.authorId)) });
+    return json({ removed: result.removed, cookbook: await formatOwnCookbook(context, result.cookbook) });
   },
 };
 
@@ -3613,13 +3628,16 @@ const listSpoonsForRecipeTool: SpoonjoyApiOperation = {
     const recipeId = requiredString(args, "recipeId");
     const limit = typeof args.limit === "number" ? args.limit : undefined;
     const offset = typeof args.offset === "number" ? args.offset : undefined;
-    // A recipe the caller may not read answers as one that does not exist.
+    // A recipe the caller may not read, or blocked or reported, answers as one that does not exist.
     const access = await context.db.recipe.findUnique({ where: { id: recipeId }, select: { chefId: true, visibility: true } });
-    if (access && !canRead(await readerFor(context, principal.id), access)) throw new SpoonNotFoundError(`Recipe ${recipeId} not found`);
-    const spoons = await listSpoonsForRecipe(context.db, recipeId, {
+    const hides = await loadViewerHides(context.db, principal.id);
+    if (access && (!canRead(await readerFor(context, principal.id), access) || hidesContent(hides, "recipe", recipeId, access.chefId))) {
+      throw new SpoonNotFoundError(`Recipe ${recipeId} not found`);
+    }
+    const spoons = withoutHidden(hides, await listSpoonsForRecipe(context.db, recipeId, {
       limit,
       offset,
-    });
+    }), (spoon) => ({ type: "spoon", id: spoon.id, chefId: spoon.chefId }));
     const recipe = await context.db.recipe.findUnique({
       where: { id: recipeId },
       include: {
@@ -3650,11 +3668,18 @@ const listSpoonsByChefTool: SpoonjoyApiOperation = {
     const chefIdOrUsername = requiredString(args, "chefIdOrUsername");
     const limit = typeof args.limit === "number" ? args.limit : undefined;
     const offset = typeof args.offset === "number" ? args.offset : undefined;
-    const spoons = await listSpoonsByChef(context.db, chefIdOrUsername, {
+    // A chef the caller blocked or reported answers as no such chef, as their profile does on the web.
+    const hides = await loadViewerHides(context.db, principal.id);
+    const chef = await context.db.user.findFirst({
+      where: { OR: [{ id: chefIdOrUsername }, { username: chefIdOrUsername }] },
+      select: { id: true },
+    });
+    if (hidesChef(hides, chef?.id)) throw new SpoonNotFoundError(`Chef ${chefIdOrUsername} not found`);
+    const spoons = withoutHidden(hides, await listSpoonsByChef(context.db, chefIdOrUsername, {
       limit,
       offset,
       viewer: await readerFor(context, principal.id),
-    });
+    }), (spoon) => ({ type: "spoon", id: spoon.id, chefId: spoon.chefId }));
     return json({
       spoons: spoons.map((spoon) => {
         const coverFields = activeCoverDisplayFields(spoon.recipe, spoon.recipe.covers);
