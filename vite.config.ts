@@ -248,6 +248,22 @@ export function inlinesAsset(filePath: string): false | undefined {
 /** Dependencies the Worker's optimizer bundles before it starts, so it finds none of them mid-build. */
 export const SSR_PREBUNDLED = ["lucide-react"] as const;
 
+/**
+ * Turns the Worker optimizer's discovery off in the dev server React Router's build runs to read its routes. That server
+ * has no WebSocket, so a dependency found late there asks for a reload @cloudflare/vite-plugin can't send, and the build
+ * fails (spoonjoy-v2#739; lucide-react and arctic in job 157983219306). React Router loads this config again with
+ * command "build" for that server, and Cloudflare's config hook turns the Worker's discovery on; this hook runs after
+ * every config hook, so it has the last word. A dev server started for development keeps discovering.
+ */
+export function workerDiscoveryOffInBuild(command: "build" | "serve"): Plugin {
+  return {
+    name: "spoonjoy:worker-discovery-off-in-build",
+    configEnvironment(name) {
+      return name === "ssr" && command === "build" ? { optimizeDeps: { noDiscovery: true } } : undefined;
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
   esbuild: { keepNames: keepsFunctionNames(process.env.NODE_ENV) },
   define: {
@@ -255,19 +271,17 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     cloudflare({ viteEnvironment: { name: "ssr" } }),
+    workerDiscoveryOffInBuild(command),
     serverPostHogReactShimPlugin(),
     mcpPostDevMiddleware(),
     reactRouter(),
   ],
   optimizeDeps: command === "build" ? { noDiscovery: true, include: [] } : undefined,
-  // React Router's build runs a dev server with no WebSocket. When the Worker's optimizer finds a
-  // dependency late there, it asks for a reload that @cloudflare/vite-plugin can't send, and the
-  // build fails (spoonjoy-v2#739). Optimizing lucide-react up front was not enough (it found
-  // lucide-react and arctic in job 157983219306), so a build discovers nothing, as the client's
-  // optimizer above already doesn't.
-  environments: {
-    ssr: { optimizeDeps: { include: [...SSR_PREBUNDLED], ...(command === "build" ? { noDiscovery: true } : {}) } },
-  },
+  // React Router's build runs a dev server with no WebSocket. When the Worker's optimizer finds
+  // lucide-react late there, it asks for a reload that @cloudflare/vite-plugin can't send, and the
+  // build fails (spoonjoy-v2#739). Optimizing it up front leaves it nothing to find, and
+  // workerDiscoveryOffInBuild stops it looking for anything else.
+  environments: { ssr: { optimizeDeps: { include: [...SSR_PREBUNDLED] } } },
   build: {
     assetsInlineLimit: inlinesAsset,
     rollupOptions: {
