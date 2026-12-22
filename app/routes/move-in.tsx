@@ -79,7 +79,7 @@ export interface MoveInView {
   latest: MoveInProgress["latest"];
   /** It runs on the server, so the page can be closed. */
   runsOnServer: boolean;
-  /** Spoonjoy mails the cook when it ends: it runs on the server, and this Spoonjoy can send mail. */
+  /** Spoonjoy mails the cook when it ends: it runs on the server, this Spoonjoy can send mail, and the cook has some left this hour. */
   mailsAtEnd: boolean;
   /** "About 4 minutes left", from the rate so far; null until there is enough to go on. */
   timeLeft: string | null;
@@ -144,7 +144,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       ? await readMoveInOrganizerCounts(await getDb({ DB: env.DB as unknown as D1Database }), { ownerId: userId, sourceId: job.sourceId, jobId: job.id })
       : NO_ORGANIZERS;
   const now = new Date();
-  const canMail = jobs !== null && canSendAccountEmail(workerEnv) && (await moveInMailsLeft(env.DB, userId, now));
+  const canMail = jobs !== null && !FINISHED.includes(job.status) && canSendAccountEmail(workerEnv) && (await moveInMailsLeft(env.DB, userId, now));
   return { move: view(progress, organizers, jobs !== null, canMail, now), uploadMaxBytes };
 }
 

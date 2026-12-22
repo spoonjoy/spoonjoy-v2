@@ -406,7 +406,8 @@ export default {
     // Each sweep wraps D1 for retries on its own, so one sweep's stalled reads never use up another's re-sends.
     const scheduled = { route: "scheduled" };
     ctx.waitUntil(runScheduledPhotoSweep(withTransientD1Retry(aiEnv, scheduled)));
-    ctx.waitUntil(runScheduledMoveInSweep(withTransientD1Retry(aiEnv, scheduled), new Date()));
+    const moveInEnvironment = withTransientD1Retry(aiEnv, scheduled);
+    ctx.waitUntil(runScheduledMoveInSweep(moveInEnvironment, new Date(), cloudflarePlatform(moveInEnvironment).jobs));
     const env = withTransientD1Retry(aiEnv, scheduled);
     // Done job keys older than JOB_KEY_KEPT_DAYS are forgotten, so the table doesn't grow without end;
     // a sweep that fails is reported, and the next one catches up.

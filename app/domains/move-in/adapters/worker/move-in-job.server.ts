@@ -5,13 +5,13 @@
 // A watch runs beside the segments every few minutes, queues the move-in again if its segments
 // stopped coming, and ends when the move-in does. A delivery that finds another run holding the
 // move-in leaves it to that run. When the source server asks the move-in to slow down, the next segment waits as long
-// as it asked. When the move-in ends, its cook is mailed by a job of its own, queued by the run that ended it and by the
-// watch, which also sees a move-in the archive sweep ended.
+// as it asked. When the move-in ends, its cook is mailed by a job of its own, queued by whatever ended it (a run, or the
+// archive sweep) and by the watch, in case that couldn't.
 import { defineJob, renderAccountEmail, type Email, type JobHandler, type Jobs } from "~/domains/platform";
 import { FINISHED, MOVE_IN_BUSY_MAX_MS, runMoveInSegment, WAITING_ON_SOURCE, type MoveInJob, type MoveInStatus } from "../../application/run-move-in";
 import { SourceBusyError } from "../../application/source";
 import { moveInFinishedEmail } from "../../application/finished-email";
-import { moveInsEndedInHour, readMoveInEnding, readMoveInPosition, readMoveInRecipesFound } from "../storage/job-store.server";
+import { moveInsEndedInHour, moveInsUnfinished, readMoveInEnding, readMoveInPosition, readMoveInRecipesFound } from "../storage/job-store.server";
 import { moveInPorts, type MoveInEnv } from "./move-in-ports.server";
 import { meterD1, moveInSegmentLine, timeMoveInPorts } from "./move-in-timing.server";
 
@@ -43,7 +43,8 @@ type Position = Pick<MoveInJob, "id" | "phase" | "cursor">;
 // rather than the port's default quarter of an hour.
 export const MOVE_IN_JOB = defineJob<MoveInJobPayload>("move-in.run", { leaseSeconds: 300 });
 export const MOVE_IN_WATCH = defineJob<MoveInWatchPayload>("move-in.watch", { leaseSeconds: 60 });
-export const MOVE_IN_MAIL = defineJob<MoveInJobPayload>("move-in.mail", { leaseSeconds: 60 });
+// Twelve tries, their waits doubling up to a quarter of an hour, take over an hour, so mail outlasts a sender's hourly limit.
+export const MOVE_IN_MAIL = defineJob<MoveInJobPayload>("move-in.mail", { leaseSeconds: 60, maxAttempts: 12 });
 
 /** The key for the segment that starts where the job now stands. */
 export function moveInJobKey(job: Position): string {
@@ -55,8 +56,11 @@ export async function queueMoveIn(jobs: Jobs, job: Position, queuedAt = Date.now
   return (await jobs.enqueue(MOVE_IN_JOB, { jobId: job.id, queuedAt }, { key: moveInJobKey(job) })).enqueued;
 }
 
-/** Queues the mail that says a move-in ended. Its key is the move-in's, so however many ask, one goes. */
-async function queueMoveInMail(jobs: Jobs, jobId: string): Promise<void> {
+/**
+ * Queues the mail that says a move-in ended. Its key is the move-in's, so however many ask, one job runs. A send whose
+ * answer was lost is tried again, so a cook can, rarely, get the mail twice.
+ */
+export async function queueMoveInMail(jobs: Jobs, jobId: string): Promise<void> {
   await jobs.enqueue(MOVE_IN_MAIL, { jobId }, { key: `move-in:${jobId}:mail` });
 }
 
@@ -179,9 +183,10 @@ export function moveInWatchHandler(env: MoveInEnv, jobs: Jobs, { now = () => new
   };
 }
 
-/** Whether a cook starting or running a move-in now can be told a mail will come when it ends. */
+/** Whether a cook whose move-in is running can be told a mail will come when it ends, even if all they have running end first. */
 export async function moveInMailsLeft(db: MoveInEnv["DB"], ownerId: string, now: Date): Promise<boolean> {
-  return (await moveInsEndedInHour(db, ownerId, now)) < MOVE_IN_MAILS_AN_HOUR;
+  const [ended, unfinished] = await Promise.all([moveInsEndedInHour(db, ownerId, now), moveInsUnfinished(db, ownerId)]);
+  return ended + unfinished <= MOVE_IN_MAILS_AN_HOUR;
 }
 
 /** Mails a move-in's cook that it ended. A refused send throws, so the port tries it again. */
