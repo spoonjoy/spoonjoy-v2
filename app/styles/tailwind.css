@@ -447,6 +447,13 @@ body:has(#cook) .sj-site-footer {
   background: var(--sj-page);
 }
 
+/* The developer pages' unnamed grid columns shrink to the screen; a long path or sample wraps instead of widening them. */
+@layer components {
+  .sj-developer-page .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .sj-panel {
   border: 1px solid var(--sj-border);
   background: var(--sj-panel);

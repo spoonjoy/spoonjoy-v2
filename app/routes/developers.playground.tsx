@@ -26,6 +26,7 @@ import { Button } from "~/components/ouro/button/button";
 import { CookbookPage } from "~/components/cookbook/page";
 import { ChoiceCard } from "~/components/ouro/choice-card/choice-card";
 import { CopyButton } from "~/components/ouro/copy-button/copy-button";
+import { Bullets, OAuthScopeMap } from "~/components/developer/guide";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 
 type PlaygroundAuthMode = "session" | "bearer" | "anonymous";
@@ -562,9 +563,9 @@ export async function pkceS256Challenge(verifier: string) {
 /** The latest response, on a charcoal panel whose HX controls take photo-white tokens (`sj-on-charcoal`). */
 export function ResponsePanel({ response, onClear }: { response: PlaygroundResponse | null; onClear: () => void }) {
   return (
-    <section aria-label="Response" className="sj-on-charcoal border border-[var(--sj-border-strong)] bg-[var(--sj-photo-charcoal)] p-5 text-[var(--sj-on-photo)]">
+    <section aria-label="Response" className="sj-on-charcoal bg-[var(--sj-photo-charcoal)] p-5 text-[var(--sj-on-photo)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Heading style={{ "--foreground": "var(--sj-on-photo)" } as CSSProperties} level={2} size="xl" className="my-5 my-0">Response</Heading>
+        <Heading style={{ "--foreground": "var(--sj-on-photo)" } as CSSProperties} level={2} size="xl">Response</Heading>
         {response ? (
           <div className="flex flex-wrap items-center gap-3">
             <CopyButton variant="plain" value={response.body} label="Copy response" />
@@ -981,7 +982,7 @@ export default function DeveloperPlayground() {
   }
 
   return (
-    <CookbookPage className="sj-developer-playground">
+    <CookbookPage className="sj-developer-page">
       <PageHeader
         eyebrow={`API ${manifest.version}`}
         title="Spoonjoy API Playground"
@@ -1023,7 +1024,7 @@ export default function DeveloperPlayground() {
         </div>
       </section>
 
-      <form onSubmit={sendRequest} className="grid min-w-0 gap-6 border-t border-[var(--sj-border-strong)] py-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <form onSubmit={sendRequest} className="grid min-w-0 gap-6 py-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="grid min-w-0 gap-5">
           <div className="min-w-0 border border-[var(--sj-border-strong)] bg-[var(--sj-panel-solid)] p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1385,7 +1386,7 @@ export default function DeveloperPlayground() {
           <ResponsePanel response={response} onClear={() => setResponse(null)} />
         </section>
 
-        <section aria-label="Operations" className="grid content-start gap-5 pr-1 xl:max-h-[46rem] xl:overflow-y-auto">
+        <section aria-label="Operations" className="grid content-start gap-5 bg-muted p-4 xl:max-h-[46rem] xl:overflow-y-auto">
           <TextField
             label="Search operations"
             type="search"
@@ -1427,14 +1428,10 @@ export default function DeveloperPlayground() {
       <section className="grid gap-4 border-t border-[var(--sj-border-strong)] py-6 lg:grid-cols-3">
         {manifest.clientScenarios.map((scenario) => (
           <article key={scenario.id} className="grid content-start gap-3 border-y border-[var(--sj-border)] py-5">
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-              {scenario.eyebrow}
-            </p>
-            <h2 className="font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{scenario.title}</h2>
+            <p className="sj-eyebrow">{scenario.eyebrow}</p>
+            <Heading level={2} size="xl">{scenario.title}</Heading>
             <p className="text-sm/6 text-[var(--sj-ink-soft)]">{scenario.audience}</p>
-            <ul className="grid gap-1 text-sm/6 text-[var(--sj-ink-soft)]">
-              {scenario.notes.map((note) => <li key={note}>- {note}</li>)}
-            </ul>
+            <Bullets items={scenario.notes} />
             <CodeBlock aria-label={`${scenario.title} sample`} code={scenario.sample} wrap copy={false} />
             <div>
 	              <CopyButton variant="plain" value={scenario.sample} label={`Copy ${scenario.title} sample`} />
@@ -1446,14 +1443,10 @@ export default function DeveloperPlayground() {
       <section className="grid gap-4 border-t border-[var(--sj-border-strong)] py-6 lg:grid-cols-3">
         {manifest.authFlows.map((flow) => (
           <article key={flow.title} className="grid content-start gap-3 border-y border-[var(--sj-border)] py-5">
-            <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-              {flow.eyebrow}
-            </p>
-            <h2 className="font-sj-display text-2xl/7 font-semibold text-[var(--sj-ink)]">{flow.title}</h2>
+            <p className="sj-eyebrow">{flow.eyebrow}</p>
+            <Heading level={2} size="xl">{flow.title}</Heading>
             <p className="text-sm/6 text-[var(--sj-ink-soft)]">{flow.audience}</p>
-            <ul className="grid gap-1 text-sm/6 text-[var(--sj-ink-soft)]">
-              {flow.notes.map((note) => <li key={note}>- {note}</li>)}
-            </ul>
+            <Bullets items={flow.notes} />
             <CodeBlock aria-label={`${flow.title} sample`} code={flow.sample} wrap copy={false} />
             <div>
 	              <CopyButton variant="plain" value={flow.sample} label={`Copy ${flow.title} sample`} />
@@ -1464,30 +1457,21 @@ export default function DeveloperPlayground() {
 
       <section className="grid gap-6 border-t border-[var(--sj-border-strong)] py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div>
-          <Heading level={2} size="xl" className="my-5 my-0">OAuth Scope Mapping</Heading>
+          <Heading level={2} size="xl">OAuth Scope Mapping</Heading>
           <div className="mt-4 grid gap-3">
-            {Object.entries(manifest.oauthScopeMap).map(([oauthScope, restScopes]) => (
-              <div key={oauthScope} className="border-b border-[var(--sj-border)] pb-3">
-                <p className="font-mono text-sm font-bold text-[var(--sj-ink)]">{oauthScope}</p>
-                <p className="mt-1 font-mono text-xs/5 text-[var(--sj-ink-soft)]">{restScopes.join(" + ")}</p>
-              </div>
-            ))}
+            <OAuthScopeMap scopes={manifest.oauthScopeMap} />
           </div>
         </div>
         <div>
-          <Heading level={2} size="xl" className="my-5 my-0">Current API Boundary</Heading>
+          <Heading level={2} size="xl">Current API Boundary</Heading>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div>
-              <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">Available now</p>
-              <ul className="mt-2 grid gap-1 text-sm/6 text-[var(--sj-ink-soft)]">
-                {manifest.currentCapabilities.available.map((item) => <li key={item}>- {item}</li>)}
-              </ul>
+              <p className="sj-eyebrow">Available now</p>
+              <Bullets items={manifest.currentCapabilities.available} className="mt-2" />
             </div>
             <div>
-              <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">Not in v1 yet</p>
-              <ul className="mt-2 grid gap-1 text-sm/6 text-[var(--sj-ink-soft)]">
-                {manifest.currentCapabilities.notYetAvailable.map((item) => <li key={item}>- {item}</li>)}
-              </ul>
+              <p className="sj-eyebrow">Not in v1 yet</p>
+              <Bullets items={manifest.currentCapabilities.notYetAvailable} className="mt-2" />
             </div>
           </div>
         </div>
