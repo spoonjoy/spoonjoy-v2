@@ -58,7 +58,7 @@ export async function queueMoveIn(jobs: Jobs, job: Position, queuedAt = Date.now
 
 /**
  * Queues the mail that says a move-in ended. Its key is the move-in's, so however many ask, one job runs. A send whose
- * answer was lost is tried again, so a cook can, rarely, get the mail twice.
+ * answer was lost is tried again, so a cook can, rarely, get the mail more than once.
  */
 export async function queueMoveInMail(jobs: Jobs, jobId: string): Promise<void> {
   await jobs.enqueue(MOVE_IN_MAIL, { jobId }, { key: `move-in:${jobId}:mail` });

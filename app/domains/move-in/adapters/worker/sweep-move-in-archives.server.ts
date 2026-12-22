@@ -42,13 +42,13 @@ export async function sweepMoveInArchives({
   db,
   bucket,
   now,
-  onExpired = async () => undefined,
+  onEnded = async () => undefined,
 }: {
   db: D1ReadDatabase;
   bucket: MoveInArchiveBucket;
   now: Date;
-  /** Hears each job it ended. */
-  onExpired?: (jobId: string) => Promise<void>;
+  /** Hears each ended job whose backup it is about to delete, so one a stopped sweep had just ended is heard of next time. */
+  onEnded?: (jobId: string) => Promise<void>;
 }) {
   const store = moveInJobStore(db, () => now);
   let deleted = 0;
@@ -67,8 +67,8 @@ export async function sweepMoveInArchives({
       });
       if (!changed) continue;
       expired += 1;
-      await onExpired(String(row.id));
     }
+    if (row) await onEnded(String(row.id));
     await bucket.delete(object.key);
     deleted += 1;
   }
@@ -113,7 +113,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * The cron's entry: sweeps when the Worker has its database and bucket, and logs the counts. With a jobs queue, where
- * the page promised it, the cook of a move-in it ended is mailed.
+ * the page promised it, the cook of an ended move-in is mailed; the mail's key keeps that to one job.
  */
 export async function runScheduledMoveInSweep(
   env: { DB?: unknown; PHOTOS?: unknown; JOBS?: unknown },
@@ -128,12 +128,12 @@ export async function runScheduledMoveInSweep(
     log(JSON.stringify({ event: "move_in_upload_sweep_failed", message: messageOf(error) }));
     return { aborted: 0 };
   });
-  // A mail that can't be queued doesn't hold back the sweep; the move-in's watch queues it again.
-  const onExpired = env.JOBS
+  // A mail that can't be queued doesn't hold back the sweep; the move-in's watch, if it still runs, queues it again.
+  const onEnded = env.JOBS
     ? (jobId: string) =>
         queueMoveInMail(jobs, jobId).catch((error: unknown) => log(JSON.stringify({ event: "move_in_mail_not_queued", message: messageOf(error) })))
     : undefined;
-  const report = { ...(await sweepMoveInArchives({ db, bucket: env.PHOTOS as MoveInArchiveBucket, now, onExpired })), ...uploads };
+  const report = { ...(await sweepMoveInArchives({ db, bucket: env.PHOTOS as MoveInArchiveBucket, now, onEnded })), ...uploads };
   log(JSON.stringify({ event: "move_in_archive_sweep", ...report }));
   return report;
 }

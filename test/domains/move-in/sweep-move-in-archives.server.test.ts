@@ -162,7 +162,7 @@ describe("runScheduledMoveInSweep", () => {
   const jobs: Jobs = { enqueue: enqueue as Jobs["enqueue"] };
   beforeEach(() => void enqueue.mockClear());
 
-  it("queues the mail for each move-in it ended, only where the Worker has a jobs queue, and sweeps on if it can't", async () => {
+  it("queues the mail for each ended move-in whose backup it deletes, only where the Worker has a jobs queue, and sweeps on if it can't", async () => {
     const lines: string[] = [];
     const sweep = async (name: string, env: object) => {
       const key = `pending-uploads/move-in/chef-1/${name}.zip`;
@@ -177,6 +177,15 @@ describe("runScheduledMoveInSweep", () => {
 
     const id = await sweep("queue", { JOBS: {} });
     expect(enqueue.mock.calls).toEqual([[expect.objectContaining({ type: "move-in.mail" }), { jobId: id }, { key: `move-in:${id}:mail` }]]);
+
+    // A move-in an earlier sweep ended, before it stopped short of queueing the mail.
+    enqueue.mockClear();
+    const key = "pending-uploads/move-in/chef-1/half-swept.zip";
+    const halfSwept = await job(key);
+    await moveInJobStore(database.binding, () => start).updateJob(halfSwept, { status: "failed", lastError: "expired" });
+    const half = { DB: database.binding, PHOTOS: memoryBucket({ [key]: start }), JOBS: {} };
+    expect(await runScheduledMoveInSweep(half, at(60_000), jobs, (line) => lines.push(line))).toMatchObject({ deleted: 1, expired: 0 });
+    expect(enqueue.mock.calls.map(([, payload]) => payload)).toEqual([{ jobId: halfSwept }]);
 
     enqueue.mockRejectedValueOnce(new Error("the queue is down"));
     await sweep("queue-down", { JOBS: {} });
