@@ -1167,6 +1167,9 @@ WHERE recipientId IN (SELECT id FROM disposable_users);
 DELETE FROM NotificationPreference
 WHERE userId IN (SELECT id FROM disposable_users);
 
+DELETE FROM RecipeView
+WHERE userId IN (SELECT id FROM disposable_users);
+
 DELETE FROM ImageGenLedger
 WHERE userId IN (SELECT id FROM disposable_users);
 

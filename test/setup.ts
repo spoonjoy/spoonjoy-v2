@@ -300,6 +300,7 @@ beforeAll(async () => {
   // Tables must exist before tests run — ensured by `prisma db push` in CI
   // and by running `pnpm prisma:push` locally (see README / DEPLOY.md).
   await db.notificationPreference.deleteMany({});
+  await db.recipeView.deleteMany({});
   await db.notificationEvent.deleteMany({});
   await db.nativePushDevice.deleteMany({});
   await db.pushSubscription.deleteMany({});
