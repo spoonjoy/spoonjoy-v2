@@ -16,10 +16,10 @@ import {
 } from "react-router";
 import { RecipeNotFound } from "~/components/recipe/RecipeNotFound";
 import { RouteErrorContent } from "~/components/errors/route-error";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { MouseEvent } from "react";
 import { usePostHog } from "~/lib/use-posthog";
-import { ArrowLeft, Bookmark, Ellipsis, Play, ShoppingCart } from "lucide-react";
+import { ArrowLeft, Bookmark, Ellipsis, Play, Printer, ShoppingCart } from "lucide-react";
 import {
   handleRecipeDetailAction,
   loadRecipeDetail,
@@ -47,6 +47,9 @@ import { RecipePhotoStudio } from "~/components/recipe/RecipePhotoStudio";
 import { SpoonDialog } from "~/components/recipe/SpoonDialog";
 import { SpoonsStrip } from "~/components/recipe/SpoonsStrip";
 import { RecipeCookView, useCookModeReturnFocus } from "~/components/cook/RecipeCookView";
+import { RecipePrintPage, recipePageInput } from "~/components/recipe/RecipePrintPage";
+import { RecipeLayoutDialog, SAVE_RECIPE_VIEW_INTENT, useRecipeView } from "~/components/recipe/RecipeLayoutDialog";
+import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
 import { UnitSystemProvider } from "~/components/recipe/UnitSystemProvider";
 import { useDockSuppressed } from "~/components/navigation";
 import { ShareButton } from "~/components/ouro/share-button/share-button";
@@ -102,6 +105,8 @@ export function meta({ data, error }: Route.MetaArgs) {
 // Entering and leaving cook mode (`#cook`) changes only the hash: keep the loaded recipe, so
 // closing cook mode never waits on (or, offline, fails on) a data fetch.
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
+  // Saving the print layout changes nothing else the page shows.
+  if (args.formData?.get("intent") === SAVE_RECIPE_VIEW_INTENT) return false;
   return revalidateUnlessHashOnly(args);
 }
 
@@ -148,6 +153,7 @@ type SpoonListItem = {
   chef: { id: string; username: string; photoUrl: string | null };
 };
 const EMPTY_SPOONS: SpoonListItem[] = [];
+const EMPTY_NOTES: readonly string[] = [];
 
 type RecipeDetailActionData = {
   success?: boolean;
@@ -245,6 +251,32 @@ function RecipeDetail() {
   // Leaving cook mode returns the page to the step the cook was on, so focus goes back to Cook mode
   // without scrolling away from it.
   const cookActionRef = useCookModeReturnFocus<HTMLAnchorElement>(isCookMode, { preventScroll: true });
+
+  // The one-page recipe (cook_print): what it shows follows the view this person keeps, chosen in Print and layout.
+  const printOn = useFlag("cook_print");
+  const recipeView = useRecipeView(loaderData.recipeView ?? DEFAULT_RECIPE_VIEW, { canSave: isAuthenticated });
+  const [isLayoutOpen, setIsLayoutOpen] = useState(false);
+  const nextTimeNotes = loaderData.nextTimeNotes ?? EMPTY_NOTES;
+  const pageInput = useMemo(() => recipePageInput(cookController.recipe, {
+    servings: recipe.servings ?? null,
+    chefUsername: recipe.chef.username,
+    forkedFrom: recipe.sourceRecipe ? { title: recipe.sourceRecipe.title, chefUsername: recipe.sourceRecipe.chef.username } : null,
+    nextTimeNotes,
+    source: (loaderData.canonicalUrl ?? "").replace(/^https?:\/\//, ""),
+  }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, nextTimeNotes, loaderData.canonicalUrl]);
+  const printPage = printOn ? <RecipePrintPage input={pageInput} view={recipeView.view} scale={scaleFactor} /> : null;
+  const layoutDialog = printOn ? (
+    <RecipeLayoutDialog
+      open={isLayoutOpen}
+      onOpenChange={setIsLayoutOpen}
+      view={recipeView.view}
+      onViewChange={recipeView.change}
+      status={recipeView.status}
+      onRetry={recipeView.retry}
+      signInHref={isAuthenticated ? null : `/login?redirectTo=${encodeURIComponent(`/recipes/${recipe.id}`)}`}
+      page={{ input: pageInput, scale: scaleFactor }}
+    />
+  ) : null;
 
   const [availableCookbooks, setAvailableCookbooks] = useState(() => cookbooks);
 
@@ -494,6 +526,7 @@ function RecipeDetail() {
           {isAuthenticated ? (
             <MenuItem href={`/plan?recipe=${encodeURIComponent(recipe.id)}`}>Plan this meal</MenuItem>
           ) : null}
+          {printOn ? <MenuItem onClick={() => setIsLayoutOpen(true)}>Print and layout</MenuItem> : null}
           {isOwner ? <MenuItem tone="destructive" onClick={() => setIsDeleteDialogOpen(true)}>Delete</MenuItem> : null}
         </Menu>
       </div>
@@ -636,11 +669,25 @@ function RecipeDetail() {
 
   // Cook mode replaces the whole page.
   if (isCookMode) {
-    return <RecipeCookView controller={cookController} />;
+    return (
+      <>
+        {printPage}
+        <RecipeCookView
+          controller={cookController}
+          cookModeAction={printOn ? (
+            <Button variant="outline" tone="secondary" aria-label="Print and layout" onClick={() => setIsLayoutOpen(true)}>
+              <Printer />
+            </Button>
+          ) : null}
+        />
+        {layoutDialog}
+      </>
+    );
   }
 
   return (
     <>
+    {printPage}
     {/* Running timers stay in view while the cook scrolls the steps: at the top, and on a wide screen just under the
         desktop top bar (root.tsx's sticky .sj-desktop-topbar, an Ouro Navbar 3.5rem tall), not beneath it. Outside
         .sj-page, whose overflow: hidden makes it a scroll container that a sticky child would stick to instead. */}
@@ -706,6 +753,8 @@ function RecipeDetail() {
         coverPromptMode={coverPromptMode}
         errors={spoonErrors}
       />
+
+      {layoutDialog}
 
       {/* Save to Cookbook: Ouro UI's Dialog, a bottom sheet on phones and centred from 640px up. It
           brings its own title, Close button, focus handling and scrolling body; tapping a cookbook
