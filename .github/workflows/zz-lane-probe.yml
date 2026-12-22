@@ -1,0 +1,29 @@
+name: Lane probe
+# Temporary: runs .github/probe/run.sh on a GitHub runner for a branch this host can't build
+# (it can't reach the npm registry) and uploads what it wrote. Never merged.
+on:
+  push:
+    branches: ["probe/**"]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: bash .github/probe/run.sh 2>&1 | tee probe.log
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: probe-out
+          path: |
+            probe.log
+            probe-out/
+          if-no-files-found: warn
