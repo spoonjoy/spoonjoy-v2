@@ -125,6 +125,38 @@ describe("API v1 moderation", () => {
     expect((await json(await call(token, "GET", "blocks"))).body.data.blocks).toEqual([]);
   });
 
+  it("leaves a blocked chef's recipe and a reported recipe out of the person's own cookbook, in reads, writes and sync", async () => {
+    // The cookbook page drops them (cookbooks.$id.tsx), but the app's cookbook list, detail, writes and account sync
+    // still counted them and drew their covers.
+    const { token, user: viewer } = await chefWithToken();
+    const blocked = await db.user.create({ data: createTestUser() });
+    const author = await db.user.create({ data: createTestUser() });
+    const blockedRecipe = await db.recipe.create({ data: { ...createTestRecipe(blocked.id), title: "Blocked Stew" } });
+    const cover = await db.recipeCover.create({
+      data: { recipeId: blockedRecipe.id, imageUrl: "https://example.com/blocked-stew.jpg", sourceType: "chef-upload" },
+    });
+    await db.recipe.update({ where: { id: blockedRecipe.id }, data: { activeCoverId: cover.id, activeCoverVariant: "image" } });
+    const badRecipe = await db.recipe.create({ data: { ...createTestRecipe(author.id), title: "Reported Pie" } });
+    const goodRecipe = await db.recipe.create({ data: { ...createTestRecipe(author.id), title: "Fine Bread" } });
+    const book = await db.cookbook.create({ data: { title: "Saved", authorId: viewer.id } });
+    for (const recipe of [blockedRecipe, badRecipe, goodRecipe]) {
+      await db.recipeInCookbook.create({ data: { cookbookId: book.id, recipeId: recipe.id, addedById: viewer.id } });
+    }
+    await call(token, "POST", "blocks", { chefId: blocked.id });
+    expect((await call(token, "POST", "reports", { targetType: "recipe", targetId: badRecipe.id, reason: "offensive" })).status).toBe(201);
+
+    const listed = await json(await call(token, "GET", "cookbooks?limit=50"));
+    expect(listed.body.data.cookbooks.find((cookbook: any) => cookbook.id === book.id)).toMatchObject({ recipeCount: 1, coverImageUrls: [] });
+    const detail = await json(await call(token, "GET", `cookbooks/${book.id}`));
+    expect(detail.body.data.cookbook.recipes.map((recipe: any) => recipe.title)).toEqual(["Fine Bread"]);
+    const renamed = await json(await call(token, "PATCH", `cookbooks/${book.id}`, { clientMutationId: "rename-saved", title: "Saved Suppers" }));
+    expect(renamed.body.data.cookbook).toMatchObject({ recipeCount: 1, coverImageUrls: [] });
+    expect(renamed.body.data.cookbook.recipes.map((recipe: any) => recipe.title)).toEqual(["Fine Bread"]);
+    const sync = await json(await call(token, "GET", "me/sync?limit=50"));
+    const synced = sync.body.data.entries.find((entry: any) => entry.kind === "cookbook" && entry.resourceId === book.id);
+    expect(synced.payload).toMatchObject({ recipeCount: 1, coverImageUrls: [] });
+  });
+
   it("hides blocked chefs and reported content from every read", async () => {
     const { token, user: viewer } = await chefWithToken();
     const blocked = await db.user.create({ data: createTestUser() });
