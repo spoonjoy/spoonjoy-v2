@@ -264,6 +264,23 @@ test.describe("Parity capture: the empty Kitchen held like a book", () => {
   });
 });
 
+// Held like a book, the shopping list sets its header, view filter and add-item forms on the left page and its aisles
+// down the right (app/styles/fold.css). The aisles stayed on the left under the forms, with the right page blank, since
+// the checklist became one HX checklist per aisle and lost the ruled list fold.css moved (Journeys run 51005339479,
+// parity-shopping-duo-open).
+test.describe("Parity capture: the shopping list held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("runs its aisles down the right page, one under another", async ({ page }) => {
+    await open(page, "/shopping-list", "Shopping list");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await rightPageClashes(page, [
+      ["Produce", page.getByRole("group", { name: "Produce", exact: true })],
+      ["Pantry", page.getByRole("group", { name: "Pantry", exact: true })],
+    ])).toEqual([]);
+  });
+});
+
 // The cook journey both apps walk on matched screens (spoonjoy-apple's ParityCapture.cookJourney walks it in the app):
 // open Lemon Herb Rice in cook mode, check both of step 1's ingredients, which starts the step's timer after a moment,
 // turn to step 2, and turn back to step 1, where both are still checked and the timer still runs. Shot as
