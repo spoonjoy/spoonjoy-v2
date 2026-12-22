@@ -381,6 +381,8 @@ async function mcpRpc(request, {
   params,
   workerVersionId,
   modern = false,
+  // Also return the Worker version that answered (workers/app.ts's X-Spoonjoy-Worker-Version header).
+  withVersion = false,
 }) {
   const requestParams = modern
     ? {
@@ -421,7 +423,7 @@ async function mcpRpc(request, {
   assert.equal(response.status(), 200, `MCP ${method} failed with ${response.status()}`);
   const body = await responseJson(response, `MCP ${method}`);
   assert.equal(body.error, undefined);
-  return body.result;
+  return withVersion ? { result: body.result, version: response.headers()["x-spoonjoy-worker-version"] ?? null } : body.result;
 }
 
 async function expectMcpReady(request, { baseUrl, accessToken, workerVersionId }) {
@@ -500,12 +502,22 @@ async function expectMcpReady(request, { baseUrl, accessToken, workerVersionId }
     version: "1.0.0",
   });
   assert.deepEqual([...modernNames].sort(), [...names].sort(), "Modern and legacy MCP tools/list name different tools");
-  return names;
 }
 
 // Every tool the Worker lists, against what the commit it was built from declares (deployedMcpToolNames), so a deploy
-// that drops a tool, or serves one no commit declares, fails here. /api/v1/health names the Worker's commit.
-async function expectDeclaredToolInventory(request, { baseUrl, workerVersionId, liveNames, checkoutCommit }) {
+// that drops a tool, or serves one no commit declares, fails here. /api/v1/health names the Worker's commit. Unpinned
+// (the scheduled run), the list and the commit must come from the same Worker version: a promotion between the two
+// requests leaves the inventory unverified rather than comparing one version's tools with another's commit.
+async function expectDeclaredToolInventory(request, { baseUrl, accessToken, workerVersionId, checkoutCommit }) {
+  const listed = await mcpRpc(request, {
+    baseUrl,
+    accessToken,
+    id: "inventory-tools-list",
+    method: "tools/list",
+    workerVersionId,
+    withVersion: true,
+  });
+  const liveNames = listed.result.tools.map((tool) => tool.name);
   const response = await spoonjoyRequest(request, {
     baseUrl,
     workerVersionId,
@@ -514,24 +526,27 @@ async function expectDeclaredToolInventory(request, { baseUrl, workerVersionId, 
     label: "API health response",
   });
   assert.equal(response.status(), 200, `API health failed with ${response.status()}`);
-  const health = await responseJson(response, "API health");
-  const inventory = await deployedMcpToolNames({
-    sourceSha: deployedSourceCommit(health.data ?? {}),
-    checkoutCommit,
-    readCheckoutInventory: () => readFileSync("actions/generated/mcp.json", "utf8"),
-    fetchText: async (url) => {
-      const answer = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-      return answer.text();
-    },
-  });
+  const health = (await responseJson(response, "API health")).data ?? {};
+  const healthVersion = health.deployment?.id ?? null;
+  const inventory = listed.version !== null && listed.version === healthVersion
+    ? await deployedMcpToolNames({
+      sourceSha: deployedSourceCommit(health),
+      checkoutCommit,
+      readCheckoutInventory: () => readFileSync("actions/generated/mcp.json", "utf8"),
+      fetchText: async (url) => {
+        const answer = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+        if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+        return answer.text();
+      },
+    })
+    : { status: "unverified", reason: `tools/list came from Worker version ${listed.version} and /api/v1/health from ${healthVersion}` };
   if (inventory.status === "verified") {
     const drift = mcpToolInventoryDrift(liveNames, inventory.names);
     assert.deepEqual(drift, { missing: [], unexpected: [] }, `MCP tools/list differs from what ${inventory.sourceSha} declares in actions/generated/mcp.json: ${JSON.stringify(drift)}`);
   } else {
     console.warn(`MCP tool inventory unverified: ${inventory.reason}`);
   }
-  return { status: inventory.status, sourceSha: inventory.sourceSha, source: inventory.source, reason: inventory.reason, tools: liveNames.length };
+  return { status: inventory.status, sourceSha: inventory.sourceSha, source: inventory.source, reason: inventory.reason, workerVersion: listed.version, tools: liveNames.length };
 }
 
 async function lookupCanaryUserId(email, { targetEnv }) {
@@ -732,8 +747,13 @@ async function main() {
     });
 
     await check("mcp initialize and tools/list with issued access token", async () => {
-      const liveNames = await expectMcpReady(page.request, { baseUrl, accessToken: firstTokens.accessToken, workerVersionId });
-      report.mcpToolInventory = await expectDeclaredToolInventory(page.request, { baseUrl, workerVersionId, liveNames, checkoutCommit: git.commit });
+      await expectMcpReady(page.request, { baseUrl, accessToken: firstTokens.accessToken, workerVersionId });
+      report.mcpToolInventory = await expectDeclaredToolInventory(page.request, {
+        baseUrl,
+        accessToken: firstTokens.accessToken,
+        workerVersionId,
+        checkoutCommit: git.commit,
+      });
     });
 
     let rotatedTokens;
