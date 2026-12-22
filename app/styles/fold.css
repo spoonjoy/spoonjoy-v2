@@ -277,6 +277,9 @@
     background-repeat: no-repeat;
     background-position: calc((100% - var(--sj-spread-gap)) * 5 / 12 + var(--sj-spread-gap) / 2) 0;
   }
+  /* The first spread sits right under the Steps heading's rule, so it needs less air above it: it then starts within the
+     first screen, in the 30rem the recipe header's minimum leaves (RecipeHeader.tsx). */
+  .sj-cookbook-spread > :first-child .sj-step-card { padding-top: 3rem; }
   .sj-cookbook-spread .sj-step-card-head { grid-column: 2; grid-row: 1; }
   .sj-cookbook-spread .sj-step-card-head h3 { font-size: 2.375rem; line-height: 1.15; }
   .sj-cookbook-spread .sj-step-card-body { display: contents; }
@@ -290,6 +293,14 @@
     line-height: 1.8;
     text-wrap: pretty;
   }
+}
+
+/* A wide window too short for the recipe header's full air and the first step together: the title column tightens, so
+   the header ends near its minimum and the first step stays on the first screen (RecipeHeader.tsx). Taller windows, and
+   a header whose minimum already holds its title column, are unchanged. */
+@media screen and (min-width: 64rem) and (max-height: 62.5rem) {
+  .sj-recipe-header-body { padding-block: 1.5rem; }
+  .sj-recipe-header-title { margin-top: 1.5rem; }
 }
 
 /* The ingredients page, on any spread: HX Checklist a size up from the phone. Its strike is one
