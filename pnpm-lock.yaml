@@ -63,7 +63,7 @@ importers:
   .:
     dependencies:
       '@base-ui/react':
-        specifier: ^1.8.0
+        specifier: ^1.9.0
         version: 1.9.0(@types/react@19.2.10)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@block65/webcrypto-web-push':
         specifier: ^1.0.2
