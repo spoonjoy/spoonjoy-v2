@@ -72,6 +72,7 @@ model User {
   nativePushDevices      NativePushDevice[]
   notificationEvents     NotificationEvent[]
   notificationPreference NotificationPreference?
+  recipeView             RecipeView?
 
   importSources ImportSource[]
   importJobs    ImportJob[]
@@ -1031,6 +1032,15 @@ model NotificationPreference {
   notifyCookbookSaveOfMine   Boolean  @default(true)
   notifyFellowChefOriginCook Boolean  @default(true)
   updatedAt                  DateTime @default(now()) @updatedAt
+}
+
+// A person's saved recipe view: the recipe-page program's run as JSON (app/domains/cooking/adapters/recipe-view-store.server.ts).
+// Its own table, so no existing query selects it.
+model RecipeView {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  run       String
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 // One stored photo (an R2 key) that no live row references any more. The photo sweep
