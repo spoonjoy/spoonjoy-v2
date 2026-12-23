@@ -12,6 +12,7 @@ import {
   handleMcpHttpRequest,
   isCookbookMembershipCutoverToolError,
   jsonRpcErrorCode,
+  MCP_SIGNED_OUT_TOOLS,
   mcpJsonRpcTelemetry,
 } from "~/lib/mcp/http-mcp.server";
 import { captureEvent, captureException } from "~/lib/analytics-server";
@@ -314,6 +315,36 @@ describe("handleMcpHttpRequest", () => {
       const status = toolResult(await (await call("auth_status")).json());
       expect(status).toMatchObject({ authenticated: false, writable: false });
       expect(status.guidance).toContain("To save anything, connect Spoonjoy");
+    });
+
+    it("tells an agent whose search finds nothing to write a recipe, with tools it can call signed out, and saves nothing until it connects", async () => {
+      const found = toolResult(await (await call("search_recipes", { query: "Smoked Durian Pavlova" })).json());
+      expect(found.recipes).toEqual([]);
+
+      const listed = await handleMcpHttpRequest({ request: rpcRequest(init(2, "tools/list")), db });
+      const tools = ((await listed.json()) as { result: { tools: { name: string; description: string }[] } }).result.tools;
+      const about = (name: string) => tools.find((tool) => tool.name === name)!.description;
+      const named = (text: string) => [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map(([name]) => name);
+      const status = toolResult(await (await call("auth_status")).json());
+
+      // Where it searches, and where it would save: write from their past cooks and notes, say why, save with create_recipe.
+      expect(about("search_recipes")).toMatch(/When nothing found fits .* write them a new recipe from their own past cooks and notes, tell them why .* save it with create_recipe/);
+      expect(about("create_recipe")).toMatch(/search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes/);
+      // Every tool the advice names is one Spoonjoy serves.
+      const served = new Set(tools.map((tool) => tool.name));
+      for (const name of named(about("search_recipes") + about("create_recipe") + status.guidance)) expect(served, name).toContain(name);
+
+      // Signed out, it reads only tools that answer signed out, gives the recipe in its reply, and says it isn't saved.
+      const signedOut = about("search_recipes").slice(about("search_recipes").indexOf("Signed out"));
+      expect(signedOut).toMatch(/give it to them in your reply, say it isn't saved/);
+      for (const name of named(signedOut).filter((name) => name !== "create_recipe")) expect(MCP_SIGNED_OUT_TOOLS, name).toContain(name);
+      expect(status.guidance).toMatch(/When none fits, write the person a recipe in your reply .* say it isn't saved/);
+
+      const recipes = await db.recipe.count();
+      const save = await call("create_recipe", { title: "Smoked Durian Pavlova", steps: [{ description: "Whip." }] });
+      expect(save.status).toBe(401);
+      await expect(save.json()).resolves.toMatchObject({ message: "Connect Spoonjoy to use create_recipe: it needs your account. Nothing was saved." });
+      expect(await db.recipe.count()).toBe(recipes);
     });
 
     it("challenges any other tool, saying nothing was saved, and creates nothing", async () => {

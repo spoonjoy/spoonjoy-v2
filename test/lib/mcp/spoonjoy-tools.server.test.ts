@@ -1442,7 +1442,7 @@ describe("spoonjoy MCP tools", () => {
         "Custom Spoonjoy delegated approval link",
         "MCP OAuth authorization",
       ],
-      guidance: expect.stringContaining("Without an account you can search_recipes, get_recipe and print_recipe for public recipes. To save anything, connect Spoonjoy"),
+      guidance: expect.stringMatching(/^Without an account you can search_recipes, get_recipe and print_recipe for public recipes\. .* To save anything, connect Spoonjoy/),
     });
 
     const uncreatedOwner = parseJson(await callSpoonjoyMcpTool("auth_status", {}, context));

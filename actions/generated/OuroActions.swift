@@ -829,7 +829,7 @@ public enum SearchRecipesAction {
 
 public struct SearchRecipesIntent: AppIntent {
     public static let title: LocalizedStringResource = "Search recipes"
-    public static let description = IntentDescription("Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.")
+    public static let description = IntentDescription("Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.")
 
     @Parameter(title: "Search", description: "The words to search for. Every word must match; commas separate alternatives, any of which may match.")
     public var query: String?
@@ -1123,7 +1123,7 @@ public enum CreateRecipeAction {
 
 public struct CreateRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Create recipe"
-    public static let description = IntentDescription("Create a Spoonjoy recipe for the configured owner, including steps and ingredients.")
+    public static let description = IntentDescription("Create a Spoonjoy recipe for the configured owner, including steps and ingredients. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.")
 
     @Parameter(title: "Title", description: "The recipe's title.")
     public var title: String
