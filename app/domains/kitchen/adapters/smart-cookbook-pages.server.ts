@@ -77,7 +77,15 @@ function ruleViews(cookbook: SmartCookbook, organizers: Organizer[]): SmartCookb
 
 /** The cook's smart cookbooks for the Cookbooks page, each with its rules. */
 export async function smartCookbookListFor(context: AppLoadContext, userId: string) {
-  const { store, organizers: reader } = await storesFor(context);
+  return smartCookbookList(await storesFor(context), userId);
+}
+
+/** The same list on Prisma, for callers without a request, such as the MCP tools. */
+export async function smartCookbookListWithPrisma(db: PrismaClient, userId: string) {
+  return smartCookbookList({ store: prismaSmartCookbookStore(db), organizers: prismaOrganizerStore(db) }, userId);
+}
+
+async function smartCookbookList({ store, organizers: reader }: Pick<Stores, "store" | "organizers">, userId: string) {
   const organizers = await ownedOrganizers(reader, userId);
   const cookbooks = await listSmartCookbooks(store, userId);
   return cookbooks.map((cookbook) => ({ id: cookbook.id, title: cookbook.title, rules: ruleViews(cookbook, organizers) }));
