@@ -1,5 +1,5 @@
-// Printing a recipe on both devices (read-only, signed out): with print media the page is the one-page recipe
-// (cook_print, on in QA): the title, mise en place, each step with its own amounts, and where the recipe lives,
+// Printing a recipe on both devices (read-only, signed out): with print media the page is the one-page recipe:
+// the title, mise en place, each step with its own amounts, and where the recipe lives,
 // without the tab bar, the page actions, the scale control, the cook's tick boxes or the cooks log (product audit
 // 2026-10-09, finding 14). It prints the seeded Lemon Herb Rice and changes nothing.
 import { test, expect } from "./support/journey";
