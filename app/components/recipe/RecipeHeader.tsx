@@ -130,7 +130,7 @@ export function RecipeHeader({
           size="md"
         />
       </span>
-      <span className="font-sj-ui text-sm font-semibold text-[var(--sj-ink-soft)]">
+      <span className="min-w-0 font-sj-ui text-sm font-semibold wrap-anywhere text-[var(--sj-ink-soft)]">
         By <strong className="text-[var(--sj-ink)]">{chefName}</strong>
       </span>
     </>
