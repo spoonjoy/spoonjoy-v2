@@ -7,6 +7,7 @@ import {
   RECIPE_PAGE_CATALOG,
   RECIPE_PAGE_PROGRAM,
   recipePageData,
+  recipePageText,
   recipePageTree,
   recipeViewFromStored,
   recipeViewRun,
@@ -122,6 +123,34 @@ describe("the recipe page", () => {
   it("keeps the newest next-time notes, at most three", () => {
     const data = recipePageData(pageInput(MEDIUM_RECIPE, { nextTimeNotes: ["d", "c", "b", "a"] }), ORIGINAL);
     expect(data.recipe.notes).toEqual([{ line: "d" }, { line: "c" }, { line: "b" }]);
+  });
+});
+
+describe("the recipe page as text", () => {
+  it("reads in page order, headings marked by level and list items one to a line", () => {
+    const input = pageInput(MEDIUM_RECIPE, { nextTimeNotes: ["Less salt."] });
+    const text = recipePageText(recipePageTree(recipePageData(input, ORIGINAL), DEFAULT_RECIPE_VIEW));
+    const blocks = text.split("\n\n");
+    expect(blocks[0]).toBe(`# ${MEDIUM_RECIPE.title}`);
+    expect(blocks.indexOf("## Mise en place")).toBeLessThan(blocks.indexOf("## Steps"));
+    const first = MEDIUM_RECIPE.steps[0]!;
+    const heading = blocks.findIndex((block) => block.startsWith(`### 1. ${first.stepTitle}`));
+    expect(blocks[heading + 1]!.split("\n").every((line) => line.startsWith("- "))).toBe(true);
+    expect(blocks[heading + 2]).toBe(first.description);
+    expect(blocks.slice(-3)).toEqual(["## Next time", "- Less salt.", `spoonjoy.app/recipes/${MEDIUM_RECIPE.id}`]);
+  });
+
+  it("leaves out what has no words, and reads a heading with no level as level 1", () => {
+    const node = (component: string, props: Record<string, unknown>, children: ComposedNode[] = []): ComposedNode => ({ id: component, component, props: props as ComposedNode["props"], children });
+    const tree = node("Column", {}, [
+      node("Heading", { text: "Soup" }),
+      node("Text", { text: "" }),
+      node("Text", { text: 3 }),
+      node("List", { items: [] }),
+      node("List", { items: "not a list" }),
+      node("List", { items: ["salt", 2] }),
+    ]);
+    expect(recipePageText(tree)).toBe("# Soup\n\n- salt\n- ");
   });
 });
 
