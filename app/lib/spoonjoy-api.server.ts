@@ -1643,8 +1643,14 @@ const searchRecipesTool: SpoonjoyApiOperation = {
       : [];
 
     recipes.sort((a, b) => (resultOrder.get(a.id) as number) - (resultOrder.get(b.id) as number));
+    const counts = await cookAndForkCounts(
+      context.db,
+      recipes.map((recipe) => recipe.id),
+      viewer,
+      await loadViewerHides(context.db, viewer?.id),
+    );
 
-    return json({ recipes: recipes.map(formatRecipeSummary) });
+    return json({ recipes: recipes.map((recipe) => ({ ...formatRecipeSummary(recipe), ...counts.get(recipe.id) })) });
   },
 };
 
@@ -1694,15 +1700,100 @@ const searchShoppingListTool: SpoonjoyApiOperation = {
   },
 };
 
+/** Who can read a cook's note on a recipe: whoever can read the recipe. */
+function notesReadableBy(visibility: string | null | undefined): "anyone" | "the chef's household" | "only the chef" {
+  if (visibility === "public") return "anyone";
+  if (visibility === "household") return "the chef's household";
+  return "only the chef";
+}
+
+const RECIPE_NOTES_SHOWN = 5;
+
+/**
+ * What is recorded about a recipe, for an agent asked "is this any good?": its cooks and their latest notes, and its
+ * forks. Deleted cooks and what the reader blocked or reported are left out before anything is counted.
+ */
+async function recipeRecord(
+  db: PrismaClientType,
+  recipe: { id: string; sourceRecipeId: string | null },
+  viewer: RecipeViewer,
+  hides: ViewerHides,
+) {
+  const spoons = await db.recipeSpoon.findMany({
+    where: { recipeId: recipe.id, deletedAt: null },
+    orderBy: [{ cookedAt: "desc" }, { id: "desc" }],
+    select: { id: true, chefId: true, note: true, nextTime: true, cookedAt: true, chef: { select: { username: true } } },
+  });
+  const forks = await db.recipe.findMany({
+    where: { sourceRecipeId: recipe.id, deletedAt: null, ...readableRecipeWhere(viewer) },
+    select: { id: true, chefId: true },
+  });
+  const original = recipe.sourceRecipeId
+    ? await db.recipe.findFirst({
+        where: { id: recipe.sourceRecipeId, deletedAt: null, ...readableRecipeWhere(viewer) },
+        select: { id: true, title: true, chefId: true, chef: { select: { username: true } } },
+      })
+    : null;
+  const cooks = withoutHidden(hides, spoons, (spoon) => ({ type: "spoon", id: spoon.id, chefId: spoon.chefId }));
+  const [latest] = cooks;
+  const shownOriginal = original && !hidesContent(hides, "recipe", original.id, original.chefId) ? original : null;
+  return {
+    cooks: {
+      count: cooks.length,
+      lastCookedAt: latest ? latest.cookedAt.toISOString() : null,
+      notes: cooks
+        .filter((spoon) => spoon.note || spoon.nextTime)
+        .slice(0, RECIPE_NOTES_SHOWN)
+        .map((spoon) => ({ chef: spoon.chef.username, note: spoon.note, nextTime: spoon.nextTime, cookedAt: spoon.cookedAt.toISOString() })),
+    },
+    forks: {
+      count: withoutHidden(hides, forks, (fork) => ({ type: "recipe", id: fork.id, chefId: fork.chefId })).length,
+      forkedFrom: shownOriginal ? { id: shownOriginal.id, title: shownOriginal.title, chef: shownOriginal.chef.username } : null,
+    },
+  };
+}
+
+/** Each recipe's logged cooks and readable forks, counted as recipeRecord counts them, for suggesting what to cook. */
+async function cookAndForkCounts(db: PrismaClientType, recipeIds: string[], viewer: RecipeViewer, hides: ViewerHides) {
+  const counts = new Map(recipeIds.map((id) => [id, { cookCount: 0, forkCount: 0 }]));
+  if (recipeIds.length === 0) return counts;
+  const spoons = await db.recipeSpoon.findMany({
+    where: { recipeId: { in: recipeIds }, deletedAt: null },
+    select: { id: true, chefId: true, recipeId: true },
+  });
+  const forks = await db.recipe.findMany({
+    where: { sourceRecipeId: { in: recipeIds }, deletedAt: null, ...readableRecipeWhere(viewer) },
+    select: { id: true, chefId: true, sourceRecipeId: true },
+  });
+  for (const spoon of withoutHidden(hides, spoons, (row) => ({ type: "spoon", id: row.id, chefId: row.chefId }))) {
+    counts.get(spoon.recipeId)!.cookCount += 1;
+  }
+  for (const fork of withoutHidden(hides, forks, (row) => ({ type: "recipe", id: row.id, chefId: row.chefId }))) {
+    counts.get(fork.sourceRecipeId!)!.forkCount += 1;
+  }
+  return counts;
+}
+
 const getRecipeTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_recipe"),
   requiredScopes: ["recipes:read"],
   async handle(args, context) {
     const viewer = await apiViewer(context);
     const recipe = await findRecipeByIdOrTitle(context.db, args, viewer);
+    if (!recipe) return json({ recipe: null });
     // What the person blocked or reported reads as no recipe for them, as it does on the web and in the app.
-    const hidden = recipe ? hidesContent(await loadViewerHides(context.db, viewer?.id), "recipe", recipe.id, recipe.chefId) : false;
-    return json({ recipe: recipe && !hidden ? formatRecipe(recipe) : null });
+    const hides = await loadViewerHides(context.db, viewer?.id);
+    if (hidesContent(hides, "recipe", recipe.id, recipe.chefId)) return json({ recipe: null });
+    const record = await recipeRecord(context.db, recipe, viewer, hides);
+    return json({
+      recipe: {
+        ...formatRecipe(recipe),
+        // The original's id only where its forkedFrom is shown: a private original's id stays with those who can read it.
+        sourceRecipeId: record.forks.forkedFrom?.id ?? null,
+        ...record,
+        notesReadableBy: notesReadableBy(recipe.visibility),
+      },
+    });
   },
 };
 
@@ -3509,8 +3600,11 @@ const createSpoonTool: SpoonjoyApiOperation = {
       }
     }
 
+    // Read now, after the write: who can read the note is whoever can read the recipe at this moment.
+    const { visibility } = await context.db.recipe.findUniqueOrThrow({ where: { id: recipeId }, select: { visibility: true } });
     return json({
       spoon: formatSpoon(result.spoon),
+      readableBy: notesReadableBy(visibility),
       isOriginCook: result.isOriginCook,
       cover: coverPayload,
       ...(idempotencyKey ? { mutation: { idempotencyKey, replayed: replayedSpoon !== null } } : {}),
