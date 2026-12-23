@@ -98,7 +98,7 @@ export default function SelfHost() {
         size="lg"
         divider
         // The intro runs the page's full width, as the sections under it do.
-        className="[&_[data-slot=description]]:max-w-none"
+        className="[&_[data-slot$=description]]:max-w-none"
         description="The same Spoonjoy as spoonjoy.app, in one container on your own box, for amd64 and arm64. Your recipes, photos and accounts stay in one data volume you keep."
       />
 
