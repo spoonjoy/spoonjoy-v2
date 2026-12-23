@@ -827,7 +827,7 @@ public enum SearchRecipesAction {
 
 public struct SearchRecipesIntent: AppIntent {
     public static let title: LocalizedStringResource = "Search recipes"
-    public static let description = IntentDescription("Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.")
+    public static let description = IntentDescription("Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.")
 
     @Parameter(title: "Search", description: "The words to search for. Every word must match; commas separate alternatives, any of which may match.")
     public var query: String?
@@ -918,7 +918,7 @@ public enum GetRecipeAction {
 
 public struct GetRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Get recipe"
-    public static let description = IntentDescription("Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients.")
+    public static let description = IntentDescription("Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.")
 
     @Parameter(title: "Recipe", description: "The recipe's id. Give this or its title.")
     public var id: String?
@@ -2513,7 +2513,7 @@ public enum CreateSpoonAction {
 
 public struct CreateSpoonIntent: AppIntent {
     public static let title: LocalizedStringResource = "Log a cook"
-    public static let description = IntentDescription("Create a RecipeSpoon (cook event) authored by the authenticated principal.")
+    public static let description = IntentDescription("Log a cook of a recipe (a RecipeSpoon) as the signed-in chef. From ordinary talk such as \"made it last night, too salty, less salt next time\": how it went goes in note, what to change in nextTime, and when it was cooked in cookedAt. Call get_recipe first and tell the person who will be able to read the note (its notesReadableBy) before saving. The answer's readableBy says who can read it now: confirm what was saved and who can read it, and say so if that differs from what you told them.")
 
     @Parameter(title: "Recipe", description: "The recipe that was cooked, by id.")
     public var recipeId: String
