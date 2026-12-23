@@ -22,9 +22,9 @@ jobs:
           echo "== tools/list names"; rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | sort -u | tr '\n' ' '; echo
           echo "== auth_status"; rpc '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"auth_status","arguments":{}}}' | head -c 800; echo
           echo "== search_recipes rice"; S=$(rpc '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"rice"}}}'); echo "$S" | head -c 1200; echo
-          ID=$(echo "$S" | grep -o '\\"id\\":\\"[a-z0-9]*\\"' | head -n1 | sed 's/.*:\\"\([a-z0-9]*\)\\"/\1/')
+          ID=$(echo "$S" | grep -o '\\"id\\": *\\"[a-z0-9]*\\"' | head -n1 | sed 's/.*: *\\"\([a-z0-9]*\)\\"/\1/')
           echo "first id: $ID"
-          echo "== get_recipe"; rpc "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"get_recipe\",\"arguments\":{\"id\":\"$ID\"}}}" | grep -o '\\"\(title\|cooks\|forks\|notesReadableBy\|sourceUrl\)\\":[^,]*' | head -n 12
+          echo "== get_recipe"; rpc "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"get_recipe\",\"arguments\":{\"id\":\"$ID\"}}}" | grep -o '\\"\(title\|count\|lastCookedAt\|forkedFrom\|notesReadableBy\|sourceUrl\)\\": *[^,]*' | head -n 12
           echo "== print_recipe"; rpc "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"print_recipe\",\"arguments\":{\"recipeId\":\"$ID\"}}}" | head -c 1500; echo
           echo "== a write, signed out"; rpc '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_cookbook","arguments":{"title":"x"}}}' | head -c 400; echo
           echo "== recipe page"; P=$(curl -sS "$B/recipes/$ID"); echo "$P" | grep -o 'data-testid="recipe-print-page"' | head -n1; echo "$P" | grep -o 'sj-recipe-page[^"]*' | head -n2; echo "$P" | grep -o '<h2[^>]*>[^<]*</h2>' | head -n 6
