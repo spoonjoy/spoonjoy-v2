@@ -181,6 +181,26 @@ describe("Item", () => {
     expect(pageCss()).not.toMatch(/:not\(\*?:is\([^{}]*group\\\/item[^{}]*:(?:hover|focus-within)\s+\*\)\)/);
   });
 
+  it("balances a title that wraps, so it doesn't end on a word alone, except in a message list", async () => {
+    const { item } = await render(<div style={{ width: 200 }}><Item title="Link your server to the community" /></div>);
+    const title = item.querySelector<HTMLElement>('[data-slot="item-title"]')!;
+    expect(getComputedStyle(title).textWrapStyle).toBe("balance");
+    const text = title.firstChild!;
+    const tops = [..."Link your server to the community".matchAll(/\S+/g)].map(({ index, 0: word }) => {
+      const range = document.createRange();
+      range.setStart(text, index);
+      range.setEnd(text, index + word.length);
+      return Math.round(range.getBoundingClientRect().top);
+    });
+    expect(tops.at(-1), "the title wraps").toBeGreaterThan(tops[0]!);
+    expect(tops.at(-2), "the last line holds more than one word").toBe(tops.at(-1));
+    const list = document.createElement("div");
+    list.setAttribute("data-ouro", "message-list");
+    item.parentElement!.append(list);
+    list.append(item.cloneNode(true));
+    expect(getComputedStyle(list.querySelector('[data-slot="item-title"]')!).textWrapStyle).toBe("auto");
+  });
+
   it("shows its actions from the start without revealActions", async () => {
     const { item } = await render(<Item title="Lentil soup" actions={<Button variant="plain" size="sm">Edit</Button>} />);
     expect(getComputedStyle(item.querySelector("[data-item-actions]")!).opacity).toBe("1");

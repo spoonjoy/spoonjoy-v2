@@ -373,16 +373,16 @@
     --corner-shape: var(--ouro-corner-shape);
     corner-shape: var(--ouro-corner-shape);
   }
-  /* Body copy in an Ouro component avoids a last line of one word, and its headings balance their lines. In the base layer, so a text-wrap utility on the element, or the app's own rule, wins. */
+  /* Body copy in an Ouro component avoids a last line of one word, and its headings and row titles balance their lines. In the base layer, so a text-wrap utility on the element, or the app's own rule, wins. */
   [data-ouro] {
     text-wrap-style: pretty;
     --default-transition-timing-function: var(--ouro-ease-out);
   }
-  [data-ouro] :is(h1, h2, h3, h4, h5, h6, [role="heading"]), :is(h1, h2, h3, h4, h5, h6, [role="heading"])[data-ouro] {
+  [data-ouro] :is(h1, h2, h3, h4, h5, h6, [role="heading"], [data-slot="item-title"]), :is(h1, h2, h3, h4, h5, h6, [role="heading"])[data-ouro] {
     text-wrap-style: balance;
   }
   /* A message list measures and scrolls to row heights, and WebKit's pretty wrapping shifts them by a pixel or two, so its rows keep the browser's own wrapping. */
-  [data-ouro="message-list"] :is([data-ouro], [role="heading"]) {
+  [data-ouro="message-list"] :is([data-ouro], [role="heading"], [data-slot="item-title"]) {
     text-wrap-style: auto;
   }
   /* A very wide screen at 1x (a 4K display at 100%, 3840px across) reads at a laptop's size: the root grows one step
