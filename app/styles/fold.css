@@ -97,6 +97,16 @@
     justify-content: center;
   }
 
+  /* Cook mode's pager turns pages as the app's spread does: Previous step at the foot of the left page, the steps and
+     Next step at the foot of the right. Previous step's column runs on past the fold, so what follows it ends at the
+     right page's outer edge instead of straddling the fold. */
+  :root[data-fold="vertical"] [data-testid="cook-mode-panel"] footer [data-ouro="pagination"] > ul {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: auto;
+  }
+
   /* A page laid out as a book (data-fold-book): the left page stays put while the right one
      scrolls. overflow: clip instead of hidden keeps the page surfaces from becoming scroll containers,
      which would stop the left page sticking. */
