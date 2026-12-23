@@ -195,7 +195,8 @@ async function writeForkOnD1(
             servings: source.servings,
             chefId: input.viewerId,
             sourceRecipeId: source.id,
-            // sourceUrl intentionally NOT propagated
+            // A fork keeps the web page the recipe first came from, so it still names it if the original goes private.
+            sourceUrl: source.sourceUrl,
             coverMode: source.coverMode === "none" ? "none" : "auto",
             visibility: forkVisibility(source, input.viewerId, cookDefault),
             now,
@@ -259,7 +260,7 @@ async function writeForkWithPrisma(
       servings: source.servings,
       chefId: input.viewerId,
       sourceRecipeId: source.id,
-      // sourceUrl intentionally NOT propagated
+      sourceUrl: source.sourceUrl,
       visibility: forkVisibility(source, input.viewerId, cookDefault),
     },
     select: { id: true },
