@@ -1,5 +1,6 @@
 // Loaders and the action behind the organizer pages: a cook's list of one kind, one organizer's recipes, and a recipe's
 // Organize page, which sets its tags, categories and tools in one save. Every one is the cook's own (organizersRequest).
+import type { PrismaClient } from "@prisma/client";
 import type { AppLoadContext } from "react-router";
 import { data, redirect } from "react-router";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
@@ -17,6 +18,7 @@ import { ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, normalizeOrganizerName, typ
 import { organizerNamesFromForm, organizersRequest } from "./organizers-route.server";
 import { repointSmartCookbooks } from "../application/smart-cookbooks";
 import { prismaSmartCookbookStore } from "./prisma-smart-cookbook-store";
+import { prismaOrganizerStore } from "./prisma-organizer-store";
 
 type Args = { request: Request; context: AppLoadContext };
 
@@ -54,6 +56,14 @@ export async function organizerPageLoader(kind: OrganizerKind, { request, contex
 }
 
 const SEGMENT: Record<OrganizerKind, string> = { tag: "tags", category: "categories", tool: "tools" };
+
+/** A recipe's tags, categories and tools as its Organize page shows them, each with the page that lists its recipes. */
+export async function recipeOrganizersWithPrisma(db: PrismaClient, recipeId: string) {
+  const store = prismaOrganizerStore(db);
+  const [tags, categories, tools] = await Promise.all(ORGANIZER_KINDS.map((kind) => organizersOnRecipe(store, recipeId, kind)));
+  const linked = (organizers: Organizer[]) => organizers.map(({ kind, name, slug }) => ({ name, href: `/${SEGMENT[kind]}/${slug}` }));
+  return { tags: linked(tags), categories: linked(categories), tools: linked(tools) };
+}
 
 /** An organizer page's own form: rename it, merge it into another of its kind, or delete it. */
 export async function organizerPageAction(kind: OrganizerKind, { request, context, slug }: Args & { slug: string }) {

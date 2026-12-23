@@ -70,4 +70,13 @@ describe("get_recipe and a recipe's tags, categories and tools", () => {
     expect(friendAnswer.recipe?.id).toBe(soup.id);
     expect(friendAnswer.recipe?.organizers).toBeNull();
   });
+
+  it("gives none to a signed-out reader of a public recipe", async () => {
+    const cook = await db.user.create({ data: createTestUser() });
+    const soup = await db.recipe.create({ data: { title: "Tomato Soup", chefId: cook.id } });
+    const context = { db, principal: null, env: {} } as unknown as SpoonjoyMcpContext;
+    const answer = JSON.parse(await callSpoonjoyMcpTool("get_recipe", { id: soup.id }, context)) as RecipeAnswer;
+    expect(answer.recipe?.id).toBe(soup.id);
+    expect(answer.recipe?.organizers).toBeNull();
+  });
 });
