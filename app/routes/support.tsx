@@ -1,6 +1,7 @@
 import type { Route } from "./+types/support";
 import type { ReactNode } from "react";
 import { CookbookPage } from "~/components/cookbook/page";
+import { ReadingSection } from "~/components/cookbook/reading-section";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { Heading } from "~/components/ouro/text/heading";
 import { Link } from "~/components/ouro/link/link";
@@ -17,9 +18,9 @@ export function meta({}: Route.MetaArgs) {
 
 function Question({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-8">
+    <section className="mt-8 first:mt-0">
       <Heading level={3} size="lg">{title}</Heading>
-      <div className="mt-2 space-y-3 text-base/7 text-[var(--sj-ink-soft)]">{children}</div>
+      <div className="mt-2 space-y-3">{children}</div>
     </section>
   );
 }
@@ -35,18 +36,15 @@ export default function Support() {
         description="Help with your kitchen, your account and your data."
       />
 
-      <div className="mt-6 max-w-2xl">
-        <section>
-          <Heading level={2} size="xl">Contact us</Heading>
-          <Text tone="muted" className="mt-3">
-            Email <Link href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</Link> with anything: a bug, a
-            question, a recipe that won't import or an idea. A person reads every message, usually within
-            a day.
-          </Text>
-        </section>
+      <ReadingSection title="Contact us">
+        <Text tone="muted">
+          Email <Link href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</Link> with anything: a bug, a
+          question, a recipe that won't import or an idea. A person reads every message, usually within
+          a day.
+        </Text>
+      </ReadingSection>
 
-        <Heading level={2} size="xl" className="mt-10">Questions</Heading>
-
+      <ReadingSection title="Questions">
         <Question title="How do I delete my account?">
           <Text tone="muted">
             Open <Link href="/account/settings#delete-account">Settings, Your data</Link> and choose
@@ -77,15 +75,14 @@ export default function Support() {
             shopping list.
           </Text>
         </Question>
+      </ReadingSection>
 
-        <section className="mt-10">
-          <Heading level={2} size="xl">Policies</Heading>
-          <Text tone="muted" className="mt-3">
-            Read the <Link href="/privacy">Privacy Policy</Link> and the{" "}
-            <Link href="/terms">Terms of Service</Link>.
-          </Text>
-        </section>
-      </div>
+      <ReadingSection title="Policies">
+        <Text tone="muted">
+          Read the <Link href="/privacy">Privacy Policy</Link> and the{" "}
+          <Link href="/terms">Terms of Service</Link>.
+        </Text>
+      </ReadingSection>
     </CookbookPage>
   );
 }
