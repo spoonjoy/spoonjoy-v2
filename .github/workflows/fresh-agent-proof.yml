@@ -23,7 +23,8 @@ jobs:
             echo "== $M"
             curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/ai/v1/chat/completions" -H "Authorization: Bearer $CF_TOKEN" -H 'Content-Type: application/json' \
               -d "{\"model\":\"$M\",\"messages\":[{\"role\":\"user\",\"content\":\"Find me a risotto recipe.\"}],\"tools\":$T}" | head -c 900; echo
-          done      - name: Write the harness
+          done
+      - name: Write the harness
         run: |
           mkdir -p out
           cat > agent.mjs <<'EOF'
