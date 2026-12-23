@@ -21,4 +21,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm prisma:generate
       - run: DATABASE_URL="file:./test.db" pnpm exec prisma db push --skip-generate
-      - run: DATABASE_URL="file:./test.db" pnpm exec vitest run test/routes/recipes-id-print.test.tsx test/lib/recipe-detail-print.server.test.ts --reporter=verbose 2>&1 | tail -n 400
+      - run: DATABASE_URL="file:./test.db" pnpm exec vitest run test/routes/recipes-id-print.test.tsx test/lib/recipe-detail-print.server.test.ts test/scripts/seed-qa-kitchen.test.ts test/scripts/self-host-smoke-seed.test.ts test/components/ui/design-system-hygiene.test.ts --reporter=verbose 2>&1 | tail -n 400
