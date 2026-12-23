@@ -63,7 +63,7 @@ export function RecipeLayoutDialog({ open, onOpenChange, view, onViewChange, sta
         </Button>
       }
     >
-      <div className="space-y-5" data-testid="recipe-layout">
+      <div className="flex flex-col gap-5" data-testid="recipe-layout">
         <Fieldset legend="Show">
           {RECIPE_VIEW_CHOICES.map((choice) => (
             <Checkbox
