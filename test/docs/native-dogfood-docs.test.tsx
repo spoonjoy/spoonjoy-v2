@@ -86,7 +86,7 @@ const OFFLINE_PRODUCT_CONTRACT_MARKERS = [
   "6 hours",
   "24 hours",
       "Profile display-field updates, profile photo upload/remove after local media staging, notification preference updates, and APNs device registration/revocation after a system device token exists are queueable",
-  "API token create/revoke, OAuth connection disconnect, logout/session revoke, passkey/password/provider-link actions are online-only",
+  "Creating or revoking API tokens, disconnecting OAuth connections, logging out, revoking sessions, and changing passkeys, passwords or provider links are online-only actions",
   "queued work",
   "sync failure",
   "conflict",
