@@ -126,6 +126,7 @@ import { getVapidConfig, type VapidEnv } from "~/lib/env.server";
 import { retryD1Write as retryApiTokenRevoke } from "~/lib/d1-write-retry.server";
 import { assertAcceptableText } from "~/lib/objectionable-terms";
 import { declaredMcpTool } from "~/lib/mcp/declared-actions.server";
+import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
 
 import {
   addRecipeToCookbook,
@@ -3471,8 +3472,19 @@ const getShoppingListTool: SpoonjoyApiOperation = {
     const owner = await getOrCreateOwner(context, email);
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
     const reloaded = await reloadShoppingList(context.db, shoppingList.id);
+    const formatted = formatShoppingList(reloaded);
 
-    return json({ shoppingList: formatShoppingList(reloaded) });
+    // The aisle the person's list files each item under (shopping-list.tsx): its stored category, or else the aisle its
+    // name falls in, which is how an item an agent added by name, stored without one, reaches the right aisle.
+    return json({
+      shoppingList: {
+        ...formatted,
+        items: formatted.items.map((item) => {
+          const { categoryKey, categoryLabel } = resolveIngredientAffordance(item.name, item.categoryKey, null);
+          return { ...item, aisle: { key: categoryKey, label: categoryLabel } };
+        }),
+      },
+    });
   },
 };
 
