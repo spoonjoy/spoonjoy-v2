@@ -4393,7 +4393,7 @@ describe("Recipes $id Route", () => {
       await userEvent.click(screen.getByRole("button", { name: "Recipe actions" }));
       const items = await screen.findAllByRole("menuitem");
       expect(items.map((item) => item.textContent)).toEqual(["Edit", "Organize", "Manage covers", "Make a variation", "Log cook", "Plan this meal", "Print and layout", "Delete"]);
-      expect(items[6]).toHaveAttribute("data-tone", "destructive");
+      expect(items[7]).toHaveAttribute("data-tone", "destructive");
       // Make a variation opens the same confirmation the page's old button did.
       await userEvent.click(items[3]!);
       expect(await screen.findByRole("dialog", { name: 'Make a variation of "My Recipe"?' })).toBeInTheDocument();
