@@ -97,7 +97,7 @@ jobs:
           const B = process.env.BASE ?? "https://spoonjoy.app";
           const OUT = process.env.OUT ?? "out";
           const id = process.env.RECIPE_ID;
-          const tag = process.env.TAG ?? "before";
+          const tag = process.env.TAG ?? "x";
           mkdirSync(OUT, { recursive: true });
           
           async function ingredientsShot(page, file) {
@@ -110,8 +110,8 @@ jobs:
           const dctx = await desktop.newContext({ viewport: { width: 1280, height: 900 } });
           const dpage = await dctx.newPage();
           await dpage.goto(`${B}/recipes/${id}`, { waitUntil: "networkidle" });
-          await dpage.screenshot({ path: `${OUT}/${tag}-web-desktop-full.png`, fullPage: true });
-          await ingredientsShot(dpage, `${OUT}/${tag}-web-desktop.png`);
+          
+          await dpage.locator('[data-testid="step-ingredients-block"]').first().screenshot({ path: `${OUT}/${tag}-web-desktop-step1.png` });
           console.log("web text lines with taste:", (await dpage.locator("body").innerText()).split("\n").filter((l) => /taste/i.test(l)));
           await dpage.goto(`${B}/recipes/${id}?print=1`, { waitUntil: "networkidle" });
           await dpage.emulateMedia({ media: "print" });
@@ -124,11 +124,12 @@ jobs:
           const pctx = await phone.newContext({ ...devices["iPhone 13"] });
           const ppage = await pctx.newPage();
           await ppage.goto(`${B}/recipes/${id}`, { waitUntil: "networkidle" });
-          await ppage.screenshot({ path: `${OUT}/${tag}-web-iphone-full.png`, fullPage: true });
+          await ppage.locator('[data-testid="step-ingredients-block"]').first().screenshot({ path: `${OUT}/${tag}-web-iphone-step1.png` });
           await phone.close();
           
           EOF
       - name: GitHub Models reachable
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -137,6 +138,7 @@ jobs:
       - name: print_recipe for Mushroom Risotto
         run: node .github/live-probe/probe.mjs print
       - name: Units across public recipes
+        if: false
         run: node .github/live-probe/probe.mjs units | tee out/units.txt
       - name: Screenshots
         run: |
