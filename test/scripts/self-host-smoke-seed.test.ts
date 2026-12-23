@@ -61,7 +61,7 @@ describe("self-host-smoke-seed", () => {
     expect(bcrypt.compareSync(credentials.chef.password, chef.hashedPassword)).toBe(true);
     const scratch = db.prepare('SELECT hashedPassword FROM "User" WHERE username = ?').get(credentials.scratchDesktop[2].username) as { hashedPassword: string };
     expect(bcrypt.compareSync(credentials.scratchDesktop[2].password, scratch.hashedPassword)).toBe(true);
-    expect(db.prepare("SELECT COUNT(*) n FROM Recipe WHERE chefId = ?").get(KITCHEN.friend.id)).toEqual({ n: 2 });
+    expect(db.prepare("SELECT COUNT(*) n FROM Recipe WHERE chefId = ?").get(KITCHEN.friend.id)).toEqual({ n: 4 });
   });
 
   it("hashes with bcrypt's cost of 10 by default, like the QA seed", () => {

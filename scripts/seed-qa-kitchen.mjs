@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import bcrypt from "bcryptjs";
+import { LONG_RECIPE, MEDIUM_RECIPE } from "./fixtures/cookable-recipes.mjs";
 
 export const KITCHEN = Object.freeze({
   chef: { id: "qa-kitchen-chef", username: "qa_kitchen_chef", email: "qa-kitchen-chef@example.com" },
@@ -28,6 +29,10 @@ export const KITCHEN = Object.freeze({
     tomatoSoup: { id: "qa-kitchen-recipe-tomato-soup", chef: "chef", title: "Roasted Tomato Soup", servings: "4", cover: "squash-soup.jpg" },
     risotto: { id: "qa-kitchen-recipe-risotto", chef: "friend", title: "Saffron Risotto", cover: "penne-ragu.jpg" },
     salmon: { id: "qa-kitchen-recipe-salmon", chef: "friend", title: "Miso Glazed Salmon" },
+    // Two real-length public recipes (scripts/fixtures/cookable-recipes.mjs), so printing and the cook view are
+    // checked on what people actually cook, not on three-line samples.
+    lasagne: { id: LONG_RECIPE.id, chef: "friend", title: LONG_RECIPE.title, servings: LONG_RECIPE.servings },
+    curry: { id: MEDIUM_RECIPE.id, chef: "friend", title: MEDIUM_RECIPE.title, servings: MEDIUM_RECIPE.servings },
   },
   cookbooks: {
     weeknight: { id: "qa-kitchen-cookbook-weeknight", title: "Weeknight Dinners" },
@@ -138,9 +143,23 @@ const RECIPE_CONTENT = {
     ],
     stepOutputUses: [],
   },
+  lasagne: fixtureContent(LONG_RECIPE),
+  curry: fixtureContent(MEDIUM_RECIPE),
 };
 
-const UNITS = ["cup", "whole", "clove", "teaspoon", "tablespoon", "fillet"];
+/** A fixture recipe as the seed inserts it: its steps, and each ingredient under its step. */
+function fixtureContent(recipe) {
+  return {
+    steps: recipe.steps.map(({ stepNum, stepTitle, description, duration }) => ({ stepNum, stepTitle, description, duration })),
+    ingredients: recipe.steps.flatMap((step) =>
+      step.ingredients.map((ingredient) => ({ stepNum: step.stepNum, quantity: ingredient.quantity, unit: ingredient.unit, ref: ingredient.name })),
+    ),
+    stepOutputUses: [],
+  };
+}
+
+const FIXTURE_INGREDIENTS = [RECIPE_CONTENT.lasagne, RECIPE_CONTENT.curry].flatMap((content) => content.ingredients);
+const UNITS = [...new Set(["cup", "whole", "clove", "teaspoon", "tablespoon", "fillet", ...FIXTURE_INGREDIENTS.map((ingredient) => ingredient.unit)])];
 
 const INGREDIENT_REFS = [
   "jasmine rice",
@@ -156,6 +175,7 @@ const INGREDIENT_REFS = [
   "white miso",
   "mirin",
   "salmon",
+  ...new Set(FIXTURE_INGREDIENTS.map((ingredient) => ingredient.ref)),
 ];
 
 // Chef owns both cookbooks; the Weeknight Dinners cookbook includes friend's Saffron

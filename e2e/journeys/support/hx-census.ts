@@ -148,6 +148,14 @@ export const census: Journey[] = [
           await expect(page.getByRole("region", { name: "Make the dressing", exact: true })).toBeVisible();
         },
       },
+      // Opening Print and layout saves nothing; only changing a choice does.
+      {
+        id: "print-layout-dialog",
+        action: async (page) => {
+          await chooseRecipeAction(page, "Print and layout");
+          await expect(page.getByRole("dialog", { name: "Print and layout" })).toBeVisible();
+        },
+      },
     ],
   },
   {
@@ -196,6 +204,13 @@ export const census: Journey[] = [
         action: async (page) => {
           await chooseMenuItem(page, page.getByTestId("recipe-header-more-action"), "Log cook");
           await expect(page.getByRole("dialog", { name: "Log a cook" })).toBeVisible();
+        },
+      },
+      {
+        id: "print-layout-dialog",
+        action: async (page) => {
+          await chooseRecipeAction(page, "Print and layout");
+          await expect(page.getByRole("dialog", { name: "Print and layout" })).toBeVisible();
         },
       },
     ],

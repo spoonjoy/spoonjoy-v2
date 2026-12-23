@@ -1,7 +1,7 @@
-// Printing a recipe on both devices (read-only, signed out): with print media the page keeps the title,
-// yield, steps, ingredients and where the recipe lives, and drops the tab bar, the page actions, the
-// scale control, the cook's tick boxes and the cooks log (product audit 2026-10-09, finding 14). It
-// prints the seeded Lemon Herb Rice and changes nothing.
+// Printing a recipe on both devices (read-only, signed out): with print media the page is the one-page recipe
+// (cook_print, on in QA): the title, mise en place, each step with its own amounts, and where the recipe lives,
+// without the tab bar, the page actions, the scale control, the cook's tick boxes or the cooks log (product audit
+// 2026-10-09, finding 14). It prints the seeded Lemon Herb Rice and changes nothing.
 import { test, expect } from "./support/journey";
 import { expectNoHydrationErrors } from "./support/hydration";
 import { waitForHydration } from "./support/navigation";
@@ -15,12 +15,15 @@ test.describe("Printing a recipe", () => {
     await expectNoHydrationErrors(page);
     await page.emulateMedia({ media: "print" });
 
+    const printed = page.getByTestId("recipe-print-page");
     await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Steps", exact: true })).toBeVisible();
-    await expect(page.getByText("Simmer rice in stock until tender.", { exact: true })).toBeVisible();
-    // On paper each ingredient is a plain line with its amount, not the cook's checklist.
-    await expect(page.getByTestId("step-print-ingredients").first()).toContainText("jasmine rice");
-    await expect(page.getByTestId("recipe-print-source")).toContainText(LEMON_RICE);
+    await expect(printed.getByRole("heading", { level: 2, name: "Mise en place", exact: true })).toBeVisible();
+    await expect(printed.getByRole("heading", { level: 2, name: "Steps", exact: true })).toBeVisible();
+    await expect(printed.getByText("Simmer rice in stock until tender.", { exact: true })).toBeVisible();
+    // On paper each ingredient is a plain line with its amount, not the cook's checklist: once in mise en place and
+    // again under the step that uses it.
+    await expect(printed.getByText("1 cup jasmine rice", { exact: true })).toHaveCount(2);
+    await expect(printed.getByText(new RegExp(`${LEMON_RICE}$`))).toBeVisible();
 
     await expect(page.getByRole("navigation", { name: "Spoonjoy navigation" })).toBeHidden();
     await expect(page.getByTestId("recipe-masthead")).toBeHidden();
