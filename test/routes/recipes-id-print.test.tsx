@@ -55,7 +55,7 @@ function recipeData(overrides: Record<string, unknown> = {}) {
 }
 
 function renderRecipe({
-  flags = ["cook_print"],
+  flags = [],
   overrides = {},
   path = "/recipes/recipe-1",
   action = () => ({ success: true, intent: "saveRecipeView" }),
@@ -107,15 +107,6 @@ describe("the printed recipe page", () => {
     expect(printed.firstElementChild).toHaveClass("sj-recipe-page--large");
   });
 
-  it("isn't on the page, and the menu has no Print and layout, while cook_print is off", async () => {
-    renderRecipe({ flags: [] });
-    await screen.findByRole("heading", { level: 1, name: "Garlic Rice" });
-    expect(screen.queryByTestId("recipe-print-page")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Recipe actions" }));
-    await screen.findByRole("menuitem", { name: "Log cook" });
-    expect(screen.queryByRole("menuitem", { name: "Print and layout" })).not.toBeInTheDocument();
-  });
-
   it("reads the defaults where the loader has no view, notes or address", async () => {
     renderRecipe({ overrides: { recipeView: undefined, nextTimeNotes: undefined, canonicalUrl: undefined, sourceRecipe: null } });
     const printed = await screen.findByTestId("recipe-print-page");
@@ -133,13 +124,10 @@ describe("a print link", () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("doesn't print on its own without ?print=1, or while cook_print is off", async () => {
+  it("doesn't print on its own without ?print=1", async () => {
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
     renderRecipe();
     await screen.findByTestId("recipe-print-page");
-    cleanup();
-    renderRecipe({ flags: [], path: "/recipes/recipe-1?print=1" });
-    await screen.findByRole("heading", { level: 1, name: "Garlic Rice" });
     expect(printSpy).not.toHaveBeenCalled();
   });
 });
@@ -226,14 +214,6 @@ describe("Print and layout", () => {
     await userEvent.click(within(cookMode).getByRole("button", { name: "Print and layout" }));
     const sheet = await screen.findByRole("dialog", { name: "Print and layout" });
     expect(within(sheet).getByRole("checkbox", { name: "Larger text" })).toBeChecked();
-    window.history.replaceState(null, "", "/");
-  });
-
-  it("has no button in cook mode while cook_print is off", async () => {
-    window.history.replaceState(null, "", "/recipes/recipe-1#cook");
-    renderRecipe({ flags: [], path: "/recipes/recipe-1#cook" });
-    const cookMode = await screen.findByTestId("cook-mode-panel");
-    expect(within(cookMode).queryByRole("button", { name: "Print and layout" })).not.toBeInTheDocument();
     window.history.replaceState(null, "", "/");
   });
 });
