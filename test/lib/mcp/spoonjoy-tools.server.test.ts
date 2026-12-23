@@ -144,6 +144,7 @@ describe("spoonjoy MCP tools", () => {
       "search_recipes",
       "search_shopping_list",
       "get_recipe",
+      "print_recipe",
       "list_recipe_covers",
       "list_recipe_spoon_images",
       "create_recipe_cover_from_upload",
@@ -240,6 +241,7 @@ describe("spoonjoy MCP tools", () => {
     const byName = new Map(listSpoonjoyMcpTools().map((tool) => [tool.name, tool.annotations]));
 
     expect(byName.get("get_recipe")).toMatchObject({ readOnlyHint: true });
+    expect(byName.get("print_recipe")).toMatchObject({ readOnlyHint: true });
     expect(byName.get("list_recipe_covers")).toMatchObject({ readOnlyHint: true });
     expect(byName.get("list_recipe_spoon_images")).toMatchObject({ readOnlyHint: true });
     expect(byName.get("create_recipe_cover_from_upload")).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });
