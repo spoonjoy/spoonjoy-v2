@@ -1739,7 +1739,7 @@ const printRecipeTool: SpoonjoyApiOperation = {
       where: { id: recipeId, deletedAt: null, ...readableRecipeWhere(viewer) },
       include: {
         chef: { select: { username: true } },
-        sourceRecipe: { select: { title: true, deletedAt: true, chefId: true, visibility: true, chef: { select: { username: true } } } },
+        sourceRecipe: { select: { title: true, chefId: true, visibility: true, chef: { select: { username: true } } } },
         steps: {
           orderBy: { stepNum: "asc" },
           include: {
