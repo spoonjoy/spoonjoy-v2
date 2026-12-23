@@ -385,14 +385,15 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
     opacity: index === -1 ? 0 : undefined,
   } as CSSProperties;
   return (
-    <div data-ouro="segmented-control" className={cn(rootClass, fullWidth && "justify-items-stretch", revealOnHover && revealClass, className)}>
-      <span id={labelId} className={cn(labelClass, hideLabel && "sr-only")}>
+    <div data-slot="segmented-control" data-ouro="segmented-control" className={cn(rootClass, fullWidth && "justify-items-stretch", revealOnHover && revealClass, className)}>
+      <span id={labelId} data-slot="segmented-control-group-label" className={cn(labelClass, hideLabel && "sr-only")}>
         {label}
       </span>
       <div
         ref={ref}
         role="radiogroup"
         aria-labelledby={labelId}
+        data-slot="segmented-control-group"
         data-orientation="horizontal"
         data-disabled={disabled ? "" : undefined}
         onKeyDown={move}
@@ -416,7 +417,7 @@ export function SegmentedControl(props: SegmentedControlProps): JSX.Element {
         // Stryker disable next-line ConditionalExpression,LogicalOperator: fullWidth is tested on the plain group; the glass class sets its own look
         className={cn(groupClass, glass && glassGroupClass, fullWidth && "grid w-full")}
       >
-        <span ref={thumbRef} aria-hidden="true" data-ouro-segment-thumb="" className={thumbClass} style={thumbStyle} />
+        <span ref={thumbRef} aria-hidden="true" data-slot="segmented-control-thumb" data-ouro-segment-thumb="" className={thumbClass} style={thumbStyle} />
         {items.map((item) => (
           <Segment
             key={item.value}

@@ -134,6 +134,7 @@ describe("SyncStatus", () => {
           <SyncStatus status="saved" onRetry={() => {}} />
         </div>,
       );
+      expect(view.status.querySelectorAll('[data-slot="sync-status-retry-reserve"]')).toHaveLength(2);
       const saved = view.status.getBoundingClientRect().height;
       await view.rerender(
         <div style={{ width: 160, fontFamily: "serif" }}>
@@ -153,7 +154,8 @@ describe("SyncStatus", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const announced = watchAnnouncements();
     try {
-      const { rerender } = await render(<SyncStatus status="saved" />);
+      const { status, rerender } = await render(<SyncStatus status="saved" />);
+      expect(status.querySelectorAll('[data-slot="sync-status-retry-reserve"]')).toHaveLength(0);
       await rerender(<SyncStatus status="saving" />);
       await rerender(<SyncStatus status="saved" />);
       await act(() => vi.advanceTimersByTimeAsync(1500));

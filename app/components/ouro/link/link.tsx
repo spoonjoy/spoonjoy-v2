@@ -264,6 +264,7 @@ export function Link(props: LinkProps): JSX.Element {
   const externalIcon = (
     <svg
       aria-hidden="true"
+      data-slot="link-external-icon"
       data-ouro-external=""
       viewBox="0 0 16 16"
       fill="none"
@@ -306,7 +307,7 @@ export function Link(props: LinkProps): JSX.Element {
       ) : (
         children
       )}
-      {external ? <span className="sr-only"> (opens in a new tab)</span> : null}
+      {external ? <span data-slot="link-external-note" className="sr-only"> (opens in a new tab)</span> : null}
     </RouterLink>
   );
 }

@@ -282,12 +282,13 @@ const sizes = {
 
 // Liquid Glass: the theme's glass tint over what is behind, blurred, with its rim as the border and a soft shadow, in a
 // capsule 40px tall (the capsule radius stops at half the height, so Ouro's squircle capsule, a circle for an icon). It stays pressed
-// while the popup it opened is open. Solid, with a defined edge, under reduced transparency or more contrast.
+// while the popup it opened is open, and takes --ouro-glass-button-active-bg while pressed, falling back to its resting fill.
+// Solid, with a defined edge, under reduced transparency or more contrast.
 const glass =
   "[--ouro-glass-h:calc(var(--spacing)*10)] [--ouro-bd:var(--ouro-glass-rim)] [--ouro-bg:color-mix(in_oklab,var(--ouro-glass)_var(--ouro-glass-tint),transparent)] " +
   "[--ouro-control-radius:9999px] [--ouro-control-corner-shape:superellipse(1.05)] " +
   "[--ouro-button-h:var(--ouro-glass-h)] " +
-  "shadow-(--shadow-sm) backdrop-blur-xl aria-expanded:[--ouro-state:var(--ouro-state-pressed,14%)] aria-expanded:state-wash " +
+  "shadow-(--shadow-sm) backdrop-blur-xl not-data-disabled:active:bg-(--ouro-glass-button-active-bg,var(--ouro-bg)) aria-expanded:[--ouro-state:var(--ouro-state-pressed,14%)] aria-expanded:state-wash " +
   // Stryker disable next-line StringLiteral: a test cannot emulate reduced transparency (Playwright has no option for it)
   "[@media(prefers-reduced-transparency:reduce)]:[--ouro-bg:var(--ouro-glass-solid)] [@media(prefers-reduced-transparency:reduce)]:[--ouro-bd:var(--ouro-glass-edge)] [@media(prefers-reduced-transparency:reduce)]:backdrop-blur-none " +
   "contrast-more:[--ouro-bg:var(--ouro-glass-solid)] contrast-more:[--ouro-bd:currentColor] contrast-more:backdrop-blur-none";

@@ -24,6 +24,7 @@ import type { JSX } from "react";
 export function TouchTarget({ fine = false }: { fine?: boolean }): JSX.Element {
   return (
     <span
+      data-slot="touch-target"
       aria-hidden="true"
       data-ouro-touch-target=""
       className={

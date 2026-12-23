@@ -91,4 +91,23 @@ describe("Button glass", () => {
       await commands.emulateMedia({ contrast: "no-preference" });
     }
   });
+
+  it("fills while pressed with --ouro-glass-button-active-bg, and keeps its resting fill where the theme sets none", async () => {
+    const button = await mount(<Button variant="glass">Filters</Button>);
+    button.setAttribute("data-press-probe", "");
+    const fill = () => getComputedStyle(button).backgroundColor;
+    const rest = fill();
+    const pressed = async (expected: string) => {
+      await commands.pointerPress({ selector: "[data-press-probe]", action: "down" });
+      try {
+        await expect.poll(() => button.matches(":active")).toBe(true);
+        await expect.poll(fill).toBe(expected);
+      } finally {
+        await commands.pointerPress({ action: "up" });
+      }
+    };
+    await pressed(rest);
+    host!.style.setProperty("--ouro-glass-button-active-bg", "rgb(12, 34, 56)");
+    await pressed("rgb(12, 34, 56)");
+  });
 });

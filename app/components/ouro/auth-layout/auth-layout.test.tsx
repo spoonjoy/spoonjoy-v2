@@ -66,6 +66,8 @@ describe("AuthLayout", () => {
     );
     expect(root.tagName).toBe("DIV");
     expect(document.querySelector("main")).toBeNull();
+    expect(root.querySelector('[data-slot="auth-layout-brand"]')).toBeNull();
+    expect(root.querySelector('[data-slot="auth-layout-description"]')).toBeNull();
     await expect.element(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   });
 

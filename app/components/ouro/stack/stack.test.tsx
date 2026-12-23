@@ -42,6 +42,7 @@ describe("Stack", () => {
   it("renders a vertical flex <div> with data-ouro and a 16px gap by default", async () => {
     const { el } = await render(<Stack>{boxes}</Stack>);
     expect(el.tagName).toBe("DIV");
+    expect(el.getAttribute("data-slot")).toBe("stack");
     expect(el.getAttribute("data-ouro")).toBe("stack");
     const style = getComputedStyle(el);
     expect(style.display).toBe("flex");

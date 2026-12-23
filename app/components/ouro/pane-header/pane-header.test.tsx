@@ -46,7 +46,7 @@ describe("PaneHeader", () => {
   it("renders only the slots it is given, with children after the controls", async () => {
     const { header } = await render(<PaneHeader title="Plain">{" more"}</PaneHeader>);
     expect(header.textContent).toBe("Plain more");
-    expect(header.querySelector('[data-slot="actions"]')).toBeNull();
+    expect(header.querySelector('[data-slot="pane-header-actions"]')).toBeNull();
   });
 
   it("forwards a ref, passes attributes through, and its margin is the app's", async () => {
@@ -126,13 +126,13 @@ describe("PaneHeader floating", () => {
   it("draws a pill for the title, the controls or the children alone, and the actions pill only when there are actions", async () => {
     const only = async (node: ReactNode) => (await render(node)).header.querySelectorAll<HTMLElement>(":scope > div");
     const title = await only(<PaneHeader floating title={<b>Calendar</b>} />);
-    expect([...title].map((p) => p.dataset.slot)).toEqual(["pill"]);
+    expect([...title].map((p) => p.dataset.slot)).toEqual(["pane-header-pill"]);
     const controls = await only(<PaneHeader floating controls={<button type="button">Today</button>} />);
-    expect([...controls].map((p) => p.dataset.slot)).toEqual(["pill"]);
+    expect([...controls].map((p) => p.dataset.slot)).toEqual(["pane-header-pill"]);
     const children = await only(<PaneHeader floating>Hello</PaneHeader>);
-    expect([...children].map((p) => p.dataset.slot)).toEqual(["pill"]);
+    expect([...children].map((p) => p.dataset.slot)).toEqual(["pane-header-pill"]);
     const actions = await only(<PaneHeader floating actions={<button type="button">New</button>} />);
-    expect([...actions].map((p) => p.dataset.slot)).toEqual(["actions"]);
+    expect([...actions].map((p) => p.dataset.slot)).toEqual(["pane-header-actions"]);
     const none = await only(<PaneHeader floating />);
     expect(none).toHaveLength(0);
   });
@@ -144,7 +144,7 @@ describe("PaneHeader floating", () => {
     );
     for (const width of [900, 360, 610]) {
       host.style.width = `${width}px`;
-      const actions = header.querySelector<HTMLElement>("[data-slot=actions]")!;
+      const actions = header.querySelector<HTMLElement>("[data-slot=pane-header-actions]")!;
       await vi.waitFor(() => {
         const edge = header.getBoundingClientRect().right;
         expect(actions.getBoundingClientRect().right).toBeLessThanOrEqual(edge + 0.5);
@@ -181,12 +181,12 @@ describe("PaneHeader flush", () => {
     expect(header.hasAttribute("data-scrolled")).toBe(false);
     expect(header.hasAttribute("data-floating")).toBe(false);
     expect(header.getBoundingClientRect().height).toBe(52);
-    expect(header.querySelector('[data-slot="pill"]')).toBeNull();
+    expect(header.querySelector('[data-slot="pane-header-pill"]')).toBeNull();
     expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
     expect(style.backdropFilter).toBe("none");
     expect(style.borderBottomColor).toBe("rgba(0, 0, 0, 0)");
     expect(parseFloat(style.borderTopWidth) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)).toBe(0);
-    const actions = header.querySelector<HTMLElement>('[data-slot="actions"]')!.getBoundingClientRect();
+    const actions = header.querySelector<HTMLElement>('[data-slot="pane-header-actions"]')!.getBoundingClientRect();
     expect(Math.round(header.getBoundingClientRect().right - actions.right)).toBe(parseFloat(style.paddingInlineEnd));
   });
 
@@ -199,7 +199,7 @@ describe("PaneHeader flush", () => {
   it("renders only the slots it is given when flush", async () => {
     const { header } = await render(<PaneHeader flush title="Plain">{" more"}</PaneHeader>);
     expect(header.textContent).toBe("Plain more");
-    expect(header.querySelector('[data-slot="actions"]')).toBeNull();
+    expect(header.querySelector('[data-slot="pane-header-actions"]')).toBeNull();
   });
 
   it("turns to glass with a hairline under it when scrolled, over the fast duration", async () => {

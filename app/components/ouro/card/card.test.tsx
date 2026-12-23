@@ -13,7 +13,7 @@ import { Text } from "~/components/ouro/text/text";
 import { OuroProvider, type OuroLinkComponent } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
 import { measureTextContrast } from "~/lib/ouro/testing/axe";
-import { pageCss } from "~/lib/ouro/testing/page-css";
+import { hidingConditions, pageCss } from "~/lib/ouro/testing/page-css";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 const roots: Root[] = [];
@@ -48,21 +48,6 @@ const RouterLink: OuroLinkComponent = (props) => <a data-router="" {...props} />
 function center(element: Element) {
   const rect = element.getBoundingClientRect();
   return [rect.left + rect.width / 2, rect.top + rect.height / 2] as const;
-}
-
-/** The @media conditions around each of the page's rules that make an element under this group transparent. */
-function hidingConditions(group: string): string[][] {
-  const found: string[][] = [];
-  const walk = (rules: CSSRuleList, chain: string[]) => {
-    for (const rule of rules) {
-      // Tailwind 4.1 leaves the rule nested in the class's own rule and writes `opacity: 0%`; 4.3 flattens it.
-      if (rule instanceof CSSStyleRule && rule.selectorText.includes(`.${group}`) && Number.parseFloat(rule.style.opacity) === 0) found.push(chain);
-      if (rule instanceof CSSMediaRule) walk(rule.cssRules, [...chain, rule.conditionText]);
-      else if (rule instanceof CSSGroupingRule || rule instanceof CSSStyleRule) walk(rule.cssRules, chain);
-    }
-  };
-  for (const sheet of document.styleSheets) walk(sheet.cssRules, []);
-  return found;
 }
 
 describe("Card", () => {
@@ -862,10 +847,13 @@ describe("Card with href, zoomMedia and revealDescription", () => {
     expect(durations(faded.card.querySelector('[data-card-reveal=""]')!)).toEqual([seconds]);
   });
 
-  it("hides a revealDescription card's description only where the pointer can hover, so a stylus that cannot still sees it", () => {
-    const conditions = hidingConditions(CSS.escape("group/card"));
+  it("hides a revealDescription card's description only where the pointer can hover, so a stylus that cannot still sees it, without negated group :hover descendant selectors", async () => {
+    const { card } = await render(tile({ revealDescription: true }));
+    const reveal = card.querySelector<HTMLElement>("[data-card-reveal]")!;
+    const conditions = hidingConditions(reveal);
     expect(conditions).not.toEqual([]);
     for (const chain of conditions) expect(chain).toContain("(hover: hover)");
+    expect(pageCss()).not.toMatch(/:not\(\*?:is\([^{}]*group\\\/card[^{}]*:hover\s+\*\)\)/);
   });
 
   it('rises the description over the media with revealDescription="rise", taking no room before, and the card\'s box never changes', async () => {

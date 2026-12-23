@@ -119,14 +119,14 @@ export function PaneHeader(props: PaneHeaderProps): JSX.Element {
     return (
       <header data-slot="pane-header" {...rest} data-ouro="pane-header" data-floating="" className={cn("flex min-w-0 items-center gap-3 p-3 ouro-arrive", className)}>
         {title != null || controls != null || children != null ? (
-          <div data-slot="pill" className={cn(pillClass, "min-w-0 shrink-[20] overflow-hidden")}>
+          <div data-slot="pane-header-pill" className={cn(pillClass, "min-w-0 shrink-[20] overflow-hidden")}>
             {title}
             {controls}
             {children}
           </div>
         ) : null}
         {actions != null ? (
-          <div data-slot="actions" className={cn(pillClass, "ms-auto min-w-0 shrink")}>
+          <div data-slot="pane-header-actions" className={cn(pillClass, "ms-auto min-w-0 shrink")}>
             {actions}
           </div>
         ) : null}
@@ -140,7 +140,7 @@ export function PaneHeader(props: PaneHeaderProps): JSX.Element {
         {controls}
         {children}
         {actions != null ? (
-          <span data-slot="actions" className="ms-auto flex shrink-0 items-center gap-1">
+          <span data-slot="pane-header-actions" className="ms-auto flex shrink-0 items-center gap-1">
             {actions}
           </span>
         ) : null}
@@ -153,7 +153,7 @@ export function PaneHeader(props: PaneHeaderProps): JSX.Element {
       {controls}
       {children}
       {actions != null ? (
-        <span data-slot="actions" className="ms-auto flex shrink-0 items-center gap-1">
+        <span data-slot="pane-header-actions" className="ms-auto flex shrink-0 items-center gap-1">
           {actions}
         </span>
       ) : null}

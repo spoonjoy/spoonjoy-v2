@@ -99,6 +99,7 @@ export function Spinner(props: SpinnerProps): JSX.Element {
   );
   return (
     <span
+      data-slot="spinner"
       {...rest}
       role="status"
       data-ouro="spinner"
@@ -106,6 +107,7 @@ export function Spinner(props: SpinnerProps): JSX.Element {
     >
       <svg
         ref={visibleAnimation}
+        data-slot="spinner-svg"
         data-ouro-spinner=""
         aria-hidden="true"
         viewBox="0 0 24 24"
@@ -115,7 +117,7 @@ export function Spinner(props: SpinnerProps): JSX.Element {
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" opacity="0.25" />
         <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
       </svg>
-      <span className="sr-only">{label}</span>
+      <span data-slot="spinner-label" className="sr-only">{label}</span>
     </span>
   );
 }

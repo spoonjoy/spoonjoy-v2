@@ -76,6 +76,8 @@ describe("Navbar current-page marks", () => {
 
   it("keeps its underline in the system palette", async () => {
     await render(<Navbar label="Main" items={[{ label: "Recipes", href: "/recipes" }]} currentPath="/recipes" />);
+    expect(document.querySelector('[data-slot="navbar-brand"]')).toBeNull();
+    expect(document.querySelector('[data-slot="navbar-actions"]')).toBeNull();
     await commands.emulateMedia({ forcedColors: "active" });
     expect(matchMedia("(forced-colors: active)").matches).toBe(true);
     const mark = getComputedStyle(page.getByRole("link", { name: "Recipes", exact: true }).element());

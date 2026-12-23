@@ -22,7 +22,7 @@ async function render(node: ReactNode) {
       return host.querySelector<HTMLElement>('[data-ouro="section-header"]')!;
     },
     part(name: string) {
-      return host.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+      return host.querySelector<HTMLElement>(`[data-slot="section-header-${name}"]`);
     },
   };
 }
@@ -118,7 +118,7 @@ describe("SectionHeader", () => {
 
   it("renders only the title when it has nothing else", async () => {
     const { header } = await render(<SectionHeader title="Plain" />);
-    expect(header.querySelectorAll("[data-slot]")).toHaveLength(0);
+    expect(header.querySelector('[data-slot="section-header-meta"], [data-slot="section-header-actions"]')).toBeNull();
     expect(header.textContent).toBe("Plain");
   });
 

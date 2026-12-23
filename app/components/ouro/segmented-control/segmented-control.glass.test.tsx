@@ -127,4 +127,14 @@ describe("SegmentedControl glass", () => {
       await commands.emulateMedia({ contrast: "no-preference" });
     }
   });
+
+  it("fills the capsule with --ouro-glass-segmented-bg, and with the theme's glass where none is set", async () => {
+    const { group } = await mount();
+    const themed = getComputedStyle(group).backgroundColor;
+    expect(themed).not.toBe("rgb(12, 34, 56)");
+    host!.style.setProperty("--ouro-glass-segmented-bg", "rgb(12, 34, 56)");
+    expect(getComputedStyle(group).backgroundColor).toBe("rgb(12, 34, 56)");
+    host!.style.removeProperty("--ouro-glass-segmented-bg");
+    expect(getComputedStyle(group).backgroundColor).toBe(themed);
+  });
 });

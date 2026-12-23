@@ -23,7 +23,7 @@ async function render(node: ReactNode) {
       return host.querySelector<HTMLElement>('[data-ouro="page-header"]')!;
     },
     part(name: string) {
-      return host.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+      return host.querySelector<HTMLElement>(`[data-slot="page-header-${name}"]`);
     },
   };
 }
@@ -98,6 +98,7 @@ describe("PageHeader", () => {
   it("heads a section as an h2 with level={2}", async () => {
     await render(<PageHeader level={2} title="Members" />);
     await expect.element(page.getByRole("heading", { level: 2, name: "Members" })).toBeVisible();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("sets a larger title with size lg", async () => {
@@ -115,7 +116,10 @@ describe("PageHeader", () => {
 
   it("renders only the title when it has nothing else", async () => {
     const { header } = await render(<PageHeader title="Plain" />);
-    expect(header.querySelectorAll("[data-slot]")).toHaveLength(0);
+    expect(header.querySelector('[data-slot="page-header-breadcrumb"], [data-slot="page-header-media"], [data-slot="page-header-eyebrow"], [data-slot="page-header-description"], [data-slot="page-header-actions"], [data-slot="page-header-extra"]')).toBeNull();
+    const titleStyle = getComputedStyle(header.querySelector<HTMLElement>('[data-slot="page-header-title"]')!);
+    expect(titleStyle.minWidth).toBe("0px");
+    expect(titleStyle.overflowWrap).toBe("break-word");
     expect(header.textContent).toBe("Plain");
   });
 

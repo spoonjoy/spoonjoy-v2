@@ -224,10 +224,10 @@ export function ItemGroup(props: ItemGroupProps): JSX.Element {
   const { "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, ...wrapper } = rest;
   const List = ordered ? "ol" : "ul";
   return (
-    <div {...wrapper} data-ouro="item-group" className={cn("group/item-group flex min-w-0 flex-col gap-2", className)}>
+    <div data-slot="item-group" {...wrapper} data-ouro="item-group" className={cn("group/item-group flex min-w-0 flex-col gap-2", className)}>
       {label && (
         // Lined up with the rows' text when they keep padding to show a selected row.
-        <div id={labelId} className={cn("text-sm font-medium text-muted-foreground", variant !== "outline" && hasChoosable && "px-3")}>
+        <div data-slot="item-group-label" id={labelId} className={cn("text-sm font-medium text-muted-foreground", variant !== "outline" && hasChoosable && "px-3")}>
           {label}
         </div>
       )}
@@ -261,6 +261,7 @@ export function ItemGroup(props: ItemGroupProps): JSX.Element {
         >
           {rows.map((row, index) => (
             <li
+              data-slot="item-group-item"
               key={isValidElement(row) ? row.key : index}
               className={gridHairlines ? "m-0 min-w-0 border-t border-border p-0" : "m-0 min-w-0 p-0"}
               style={gridHairlines ? { borderTopWidth: `clamp(0px,calc((${index + 1} - var(--ouro-ig-c,var(--ouro-ig-b))) * 1px),1px)` } : undefined}
@@ -270,7 +271,7 @@ export function ItemGroup(props: ItemGroupProps): JSX.Element {
           ))}
         </List>
       ) : (
-        empty && <div className="text-sm text-muted-foreground">{empty}</div>
+        empty && <div data-slot="item-group-empty" className="text-sm text-muted-foreground">{empty}</div>
       )}
     </div>
   );

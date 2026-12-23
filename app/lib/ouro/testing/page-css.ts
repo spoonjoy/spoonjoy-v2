@@ -1,4 +1,4 @@
-export { pageCss };
+export { hidingConditions, pageCss };
 
 // The export list comes first because the shadcn CLI drops comments before a file's
 // first statement, which would take the JSDoc below with it.
@@ -16,4 +16,29 @@ export { pageCss };
  */
 function pageCss(): string {
   return [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
+}
+
+/**
+ * The @media conditions around the page's rules that hide `target` with opacity.
+ *
+ * It reads flat rules, as Tailwind 4.3 writes them, and nested ones, as 4.1 does. In a nested rule `&` means the
+ * parent's selector: on its own, `matches("&:not(:hover)")` is true of an element the rule isn't about.
+ *
+ * @claim "It reads flat rules" registry/ouro/lib/ouro/testing/page-css.test.ts verify:testExists(registry/ouro/lib/ouro/testing/page-css.test.ts::hidingConditions > finds a rule that hides the element: %s)
+ * @claim "In a nested rule" registry/ouro/lib/ouro/testing/page-css.test.ts verify:testExists(registry/ouro/lib/ouro/testing/page-css.test.ts::hidingConditions > leaves out %s)
+ */
+function hidingConditions(target: Element): string[][] {
+  const found: string[][] = [];
+  const walk = (rules: CSSRuleList, parent: string, chain: string[]) => {
+    for (const rule of rules) {
+      const selector = rule instanceof CSSStyleRule ? rule.selectorText.replace(/(?<!\\)&/g, `:is(${parent})`) : parent;
+      const { opacity = "" } = ("style" in rule ? rule.style : {}) as Partial<CSSStyleDeclaration>;
+      const value = opacity.replace(/^var\((--[\w-]+)\)$/, (_, name: string) => getComputedStyle(target).getPropertyValue(name));
+      if (Number.parseFloat(value) === 0 && target.matches(selector)) found.push(chain);
+      if (rule instanceof CSSMediaRule) walk(rule.cssRules, selector, [...chain, rule.conditionText]);
+      else if (rule instanceof CSSGroupingRule || rule instanceof CSSStyleRule) walk(rule.cssRules, selector, chain);
+    }
+  };
+  for (const sheet of document.styleSheets) walk(sheet.cssRules, ":root", []);
+  return found;
 }
