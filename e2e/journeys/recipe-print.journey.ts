@@ -16,7 +16,7 @@ test.describe("Printing a recipe", () => {
     await page.emulateMedia({ media: "print" });
 
     const printed = page.getByTestId("recipe-print-page");
-    await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
+    await expect(printed.getByRole("heading", { includeHidden: true, level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
     await expect(printed.getByRole("heading", { includeHidden: true, level: 2, name: "Mise en place", exact: true })).toBeVisible();
     await expect(printed.getByRole("heading", { includeHidden: true, level: 2, name: "Steps", exact: true })).toBeVisible();
     await expect(printed.getByText("Simmer rice in stock until tender.", { exact: true })).toBeVisible();
