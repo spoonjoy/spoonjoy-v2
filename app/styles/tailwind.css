@@ -201,6 +201,61 @@
   --ouro-layer: 60;
 }
 
+/* The one-page recipe (app/components/recipe/RecipePrintPage.tsx): larger text scales the whole page, on paper and in
+ * the Print and layout preview. The printed copy is hidden on screen; print media shows only it (below). */
+.sj-recipe-page--large {
+  zoom: 1.25;
+}
+
+/* It reads as one sheet: tight spacing, the whole-recipe lists (mise en place, notes) in three columns, and each
+ * step's amounts on a line of their own above its method. */
+.sj-recipe-page div {
+  gap: 0.3rem;
+}
+
+.sj-recipe-page div:has(> h2) {
+  margin-top: 0.75rem;
+}
+
+/* On screen (the preview), HX's List grid takes three tracks; paper balances them as columns instead (below). */
+.sj-recipe-page div:has(> h2) > ul {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 1.5rem;
+}
+
+.sj-recipe-page div:has(> h3) {
+  margin-top: 0.4rem;
+}
+
+.sj-recipe-page div:has(> h3) > ul {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  padding-left: 0;
+  list-style: none;
+}
+
+.sj-recipe-page li {
+  break-inside: avoid;
+}
+
+.sj-recipe-print-page {
+  display: none;
+}
+
+/* The Print and layout preview is a picture of the sheet: dark ink on white paper in either theme, so in dark mode
+ * its text takes the print palette's ink rather than the screen's light text. */
+.sj-recipe-paper {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #1f1b17;
+  --card-foreground: #1f1b17;
+  --muted-foreground: #4f4943;
+  --border: color-mix(in srgb, #1f1b17 22%, transparent);
+  background: #ffffff;
+  color: #1f1b17;
+}
+
 /* Print: a recipe on paper is the title, the ingredients and the method in dark ink on white, whatever
  * theme the screen uses. Dark mode's tokens are put back to the light palette, on white paper, so a
  * phone in dark mode never prints pale text on a charcoal page (product audit 2026-10-09, finding 14). */
@@ -235,6 +290,42 @@
     --sj-border-strong: color-mix(in srgb, var(--sj-charcoal) 40%, transparent);
     --sj-shadow: none;
     --sj-shadow-soft: none;
+  }
+
+  /* When the page carries the one-page recipe, it is all that prints, from the recipe page and from cook mode: every
+   * element that neither holds it nor sits inside it is hidden, dialogs and the shell included. */
+  .sj-recipe-print-page {
+    display: block !important;
+  }
+
+  /* HX's List is a grid, which multi-column layout skips, so on paper the whole-recipe lists are made blocks to take
+   * balanced columns. */
+  .sj-recipe-page div:has(> h2) > ul {
+    display: block;
+    columns: 3;
+  }
+
+  /* Smaller on paper than on screen, so a weeknight recipe fits one sheet; larger text prints at screen size. */
+  .sj-recipe-page {
+    zoom: 0.7;
+  }
+
+  .sj-recipe-page.sj-recipe-page--large {
+    zoom: 1;
+  }
+
+  body:has(.sj-recipe-print-page) *:not(:has(.sj-recipe-print-page), .sj-recipe-print-page, .sj-recipe-print-page *) {
+    display: none !important;
+  }
+
+  /* A step stays with its own amounts: its heading, amounts and method on one sheet where they fit, and a heading never
+   * ends a sheet. */
+  .sj-recipe-page div:has(> h3) {
+    break-inside: avoid;
+  }
+
+  .sj-recipe-page :is(h1, h2, h3) {
+    break-after: avoid;
   }
 
   /* Navigation is screen chrome with nothing to say on paper. */

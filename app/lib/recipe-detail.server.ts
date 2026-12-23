@@ -1,4 +1,7 @@
 import { unitSystemFromCookie } from "~/domains/food-knowledge";
+import { DEFAULT_RECIPE_VIEW, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
+import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
+import { isFlagOn, type FlagEnv } from "~/domains/platform";
 import type { AppLoadContext } from "react-router";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { data, redirect } from "react-router";
@@ -384,6 +387,15 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
   }));
   const spoonImages = withoutHidden(hides, reads.spoonImages, (spoon) => ({ type: "spoon", id: spoon.id, chefId: spoon.chef.id }));
   const { activeCover: _activeCover, ...recipeForClient } = recipe;
+  // The one-page recipe (cook_print): the view this person keeps for every recipe, and their own next-time notes, newest
+  // first, which the page prints under the steps.
+  const recipeView: RecipeViewChoices = userId && isFlagOn("cook_print", context.cloudflare?.env as FlagEnv, userId)
+    ? await readRecipeView(d1 ?? await getRequestDb(context), userId)
+    : { ...DEFAULT_RECIPE_VIEW };
+  const nextTimeNotes = spoons.flatMap((spoon) => {
+    const nextTime = spoon.chef.id === userId ? spoon.nextTime?.trim() : undefined;
+    return nextTime ? [nextTime] : [];
+  });
 
   return {
     recipe: recipeForClient,
@@ -422,7 +434,22 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
     cookSessionUserId: userId && context.cloudflare?.env?.COOK_SESSION_PROTOCOL === "v1" ? userId : null,
     // The cook's unit system from their cookie, so the page first renders in it.
     unitSystem: unitSystemFromCookie(request.headers.get("Cookie")),
+    recipeView,
+    nextTimeNotes,
   };
+}
+
+/** Saves the view this person keeps for every recipe, and answers with it; a failure answers 503 and saves nothing. */
+async function handleSaveRecipeView(context: AppLoadContext, userId: string, formData: FormData) {
+  const view = Object.fromEntries(RECIPE_VIEW_CHOICES.map((choice) => [choice, formData.get(choice) === "true"])) as unknown as RecipeViewChoices;
+  try {
+    const d1 = requestD1(context);
+    const recipeView = await saveRecipeView(d1 ?? await getRequestDb(context), userId, view);
+    return { success: true, intent: "saveRecipeView", recipeView };
+  } catch (error) {
+    const answer = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+    return data({ success: false, intent: "saveRecipeView", error: `Your layout wasn't saved: the database answered "${answer}".` }, { status: 503 });
+  }
 }
 
 function spoonFormFields(formData: FormData) {
@@ -1537,6 +1564,7 @@ async function handleRecipeDetailIntent(
   context: AppLoadContext,
 ) {
   const intent = formData.get("intent");
+  if (intent === "saveRecipeView") return handleSaveRecipeView(context, userId, formData);
 
   // With a D1 binding, the everyday actions run as one D1 batch each and never build a Prisma
   // client (a request's Prisma client can hang in a poisoned isolate).
