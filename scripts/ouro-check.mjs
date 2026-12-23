@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // The daily Ouro check of a local production build (.github/workflows/ouro-check.yml), instead of a crawl of
 // https://spoonjoy.app. It finds the pages, reads the waivers and keeps the issue with Ouro UI's own code for its live
 // sites, checked out in .ouro-ui at the release this repository installs.
