@@ -127,8 +127,8 @@ describe("/mcp route", () => {
     });
   });
 
-  it("challenges an unauthenticated request via the action", async () => {
-    const response = await action(routeArgs(rpc({ jsonrpc: "2.0", id: 1, method: "initialize" })));
+  it("challenges an unauthenticated call to a tool that needs an account via the action", async () => {
+    const response = await action(routeArgs(rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_shopping_list", arguments: {} } })));
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toContain("resource_metadata=");
   });

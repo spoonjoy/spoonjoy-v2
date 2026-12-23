@@ -73,21 +73,37 @@ describe("modern MCP HTTP requests", () => {
     return (await createApiCredential(db, user.id, "modern MCP test")).token;
   }
 
-  it("preserves the canonical OAuth challenge for a valid discover request", async () => {
-    const response = await handleMcpHttpRequest({
+  it("answers discovery and the public read tools with no account, and challenges any other tool", async () => {
+    const discovered = await handleMcpHttpRequest({
       request: modernRequest(modernMessage("discover-1", "server/discover")),
       db,
       transport: modernTransport,
     });
+    expect(discovered.status).toBe(200);
+    expect(discovered.headers.get("Cache-Control")).toBe("private, no-store");
 
-    expect(response.status).toBe(401);
-    expect(response.headers.get("WWW-Authenticate")).toBe(
+    const searched = await handleMcpHttpRequest({
+      request: modernRequest(modernMessage("search-1", "tools/call", { name: "search_recipes", arguments: { query: "soup" } }), { name: "search_recipes" }),
+      db,
+      transport: modernTransport,
+    });
+    expect(searched.status).toBe(200);
+    await expect(searched.json()).resolves.toMatchObject({ result: { content: [{ type: "text" }] } });
+
+    const write = await handleMcpHttpRequest({
+      request: modernRequest(modernMessage("write-1", "tools/call", { name: "create_cookbook", arguments: { title: "Soups" } }), { name: "create_cookbook" }),
+      db,
+      transport: modernTransport,
+    });
+    expect(write.status).toBe(401);
+    expect(write.headers.get("WWW-Authenticate")).toBe(
       'Bearer resource_metadata="https://spoonjoy.app/.well-known/oauth-protected-resource/mcp"',
     );
-    await expect(response.json()).resolves.toEqual({
+    await expect(write.json()).resolves.toEqual({
       error: "unauthorized",
-      message: "Authentication required.",
+      message: "Connect Spoonjoy to use create_cookbook: it needs your account. Nothing was saved.",
     });
+    expect(await db.cookbook.count()).toBe(0);
   });
 
   it("rejects malformed modern metadata before authentication", async () => {
