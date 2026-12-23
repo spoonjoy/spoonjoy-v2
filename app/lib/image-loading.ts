@@ -32,17 +32,9 @@ export const LAZY_IMAGE_PROPS: ImageLoadingProps = Object.freeze({
   decoding: "async",
 });
 
-/**
- * Loading hints for the image of the card at `index` in a list.
- *
- * `prioritizeFirst` should be false when the page already has a hero image
- * above the list, so the list does not compete with it for bandwidth.
- */
-export function listImageProps(
-  index: number,
-  { eagerCount = LIST_EAGER_COUNT, prioritizeFirst = true }: { eagerCount?: number; prioritizeFirst?: boolean } = {},
-): ImageLoadingProps {
-  if (index >= eagerCount) return LAZY_IMAGE_PROPS;
-  if (index === 0 && prioritizeFirst) return HERO_IMAGE_PROPS;
+/** Loading hints for the image of the card at `index` in a list that opens the page. */
+export function listImageProps(index: number): ImageLoadingProps {
+  if (index >= LIST_EAGER_COUNT) return LAZY_IMAGE_PROPS;
+  if (index === 0) return HERO_IMAGE_PROPS;
   return { loading: "eager", decoding: "async" };
 }

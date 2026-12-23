@@ -194,6 +194,21 @@ describe("invites by email", () => {
     expect((await getHousehold(store, id, "ann"))!.members.find((member) => member.userId === "cal")?.role).toBe("viewer");
   });
 
+  it("adds a way to hear about the Android app, made from the address the invite went to, and leaves the join link bare", async () => {
+    const id = await homeOf("ann");
+    const box = mailbox();
+    const androidUrl = (email: string) => `https://spoonjoy.app/android#for-${email}`;
+    await emailInvite(store, box.email, { householdId: id, userId: "ann", input: { email: " Cal@Example.com " }, now, joinUrl, androidUrl });
+    const { text, html } = box.sent[0]!;
+    expect(text).toContain("Tell me when the Android app is out: https://spoonjoy.app/android#for-cal@example.com");
+    expect(html).toContain('href="https://spoonjoy.app/android#for-cal@example.com"');
+    expect(/https:\/\/spoonjoy\.app\/join\/\S+/.exec(text)![0]).not.toContain("#");
+
+    // Without a place to ask, the mail says nothing about Android.
+    await emailInvite(store, box.email, { householdId: id, userId: "ann", input: { email: "dee@example.com" }, now, joinUrl });
+    expect(box.sent[1]!.text).not.toContain("Android");
+  });
+
   it("tells a member they're invited to share the shopping lists, the one thing a household shares everywhere yet", async () => {
     const id = await homeOf("ann");
     const box = mailbox();

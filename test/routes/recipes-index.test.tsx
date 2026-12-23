@@ -461,6 +461,13 @@ describe("Recipes Index Route", () => {
     expect(result).not.toContainEqual({ name: "robots", content: "noindex" });
   });
 
+  it("names the recipes on the page in its structured data, except on a search", () => {
+    const data = { recipes: [{ id: "soup", title: "Soup", coverImageUrl: null }] };
+    const listed = (search: string) => meta({ location: { search }, data } as unknown as Parameters<typeof meta>[0]).filter((tag) => "script:ld+json" in tag);
+    expect(listed("")).toHaveLength(1);
+    expect(listed("?q=soup")).toEqual([]);
+  });
+
   it("lets an older page index as itself, without claiming the first page's canonical", () => {
     const result = meta({ location: { search: "?after=abc" } } as any);
     expect(result.some((tag: any) => tag.rel === "canonical")).toBe(false);

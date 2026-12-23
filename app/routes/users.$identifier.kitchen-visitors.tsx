@@ -119,7 +119,7 @@ export default function KitchenVisitorsPage() {
 
   const emptyStateText = viewerIsOwner
     ? "No one has cooked, forked, or saved your recipes yet."
-    : `No one has cooked, forked, or saved @${profileUsername}'s recipes yet.`;
+    : `No one has cooked, forked, or saved @${profileUsername}'s recipes\u00a0yet.`;
 
   const basePath = `/users/${profileUsername}/kitchen-visitors`;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));

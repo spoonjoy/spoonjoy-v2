@@ -2,7 +2,8 @@
 // verification and email-change mails when they ship) is laid out here, so they all look alike and
 // a self-hosted server's SMTP mail looks the same as spoonjoy.app's.
 //
-// A mail is a heading, a few short paragraphs, at most one button and some small print. It renders
+// A mail is a heading, a few short paragraphs, at most one button, at most one small line with a
+// second link, and some small print. It renders
 // twice: a plain-text part, which keeps the whole link for clients that show no HTML, and an HTML
 // part in Spoonjoy's look (the brass mark and wordmark, Fraunces/Source Serif with Georgia behind
 // them, bone paper and charcoal ink, sj-tokens.css's colours). The two serifs load from the sending
@@ -26,6 +27,8 @@ export interface AccountEmailContent {
   /** The paragraphs above the button. */
   body: string[];
   action?: AccountEmailAction;
+  /** One small line under the button with a second link, for the few readers it concerns. */
+  aside?: { text: string; action: AccountEmailAction };
   /** Small print below the button: how long a link lasts, what to do if it wasn't you. */
   footer?: string[];
 }
@@ -74,6 +77,7 @@ function siteOrigin(baseUrl: string): string {
 export function renderAccountEmailText(content: AccountEmailContent): string {
   const parts = [content.heading, ...content.body];
   if (content.action) parts.push(`${content.action.label}: ${content.action.url}`);
+  if (content.aside) parts.push(`${content.aside.text} ${content.aside.action.label}: ${content.aside.action.url}`);
   parts.push(...(content.footer ?? []), "Spoonjoy");
   return parts.join("\n\n");
 }
@@ -111,7 +115,10 @@ export function renderAccountEmailHtml(content: AccountEmailContent, baseUrl: st
 </table>
 <p class="sj-soft" style="margin:0 0 24px;font-family:${UI};font-size:13px;line-height:1.5;color:${LIGHT.soft};">Or open <a href="${escapeHtml(content.action.url)}" style="color:${LIGHT.soft};">${escapeHtml(shortLink(content.action.url))}</a></p>`
     : "";
-  const footer = (content.footer ?? []).map(smallPrint).join("\n");
+  const aside = content.aside
+    ? `<p class="sj-soft" style="margin:0 0 10px;font-family:${BODY};font-size:14px;line-height:1.5;color:${LIGHT.soft};">${escapeHtml(content.aside.text)} <a href="${escapeHtml(content.aside.action.url)}" style="color:${LIGHT.soft};">${escapeHtml(content.aside.action.label)}</a></p>\n`
+    : "";
+  const footer = aside + (content.footer ?? []).map(smallPrint).join("\n");
 
   return `<!doctype html>
 <html lang="en">

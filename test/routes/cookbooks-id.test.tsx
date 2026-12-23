@@ -1233,7 +1233,7 @@ describe("Cookbooks $id Route", () => {
             cookbook: {
               title: "Weeknight Book",
               author: { username: "ari" },
-              recipes: [{ id: "join-1" }],
+              recipes: [{ id: "join-1", recipe: { id: "soup", title: "Soup", coverImageUrl: "/photos/soup.jpg" } }],
             },
             canonicalUrl: "https://spoonjoy.app/cookbooks/cb-1",
             ogImageUrl: "https://spoonjoy.app/photos/covered-editorial.jpg",
@@ -1253,6 +1253,12 @@ describe("Cookbooks $id Route", () => {
         { name: "twitter:title", content: "Weeknight Book" },
         { name: "twitter:description", content: "Weeknight Book: 1 recipe gathered by ari on Spoonjoy." },
         { tagName: "link", rel: "canonical", href: "https://spoonjoy.app/cookbooks/cb-1" },
+        {
+          "script:ld+json": expect.objectContaining({
+            "@type": "ItemList",
+            itemListElement: [{ "@type": "ListItem", position: 1, name: "Soup", url: "https://spoonjoy.app/recipes/soup", image: "https://spoonjoy.app/photos/soup.jpg" }],
+          }),
+        },
       ]);
     });
 
@@ -1263,7 +1269,7 @@ describe("Cookbooks $id Route", () => {
             cookbook: {
               title: "Dinner Book",
               author: { username: "ari" },
-              recipes: [{ id: "join-1" }, { id: "join-2" }],
+              recipes: ["soup", "beans"].map((id) => ({ id, recipe: { id, title: id, coverImageUrl: null } })),
             },
             canonicalUrl: "https://spoonjoy.app/cookbooks/cb-2",
             ogImageUrl: "https://spoonjoy.app/og/cookbooks/cb-2.png",

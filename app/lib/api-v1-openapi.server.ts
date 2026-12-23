@@ -4549,7 +4549,7 @@ export function buildApiV1OpenApiDocument(options: BuildOpenApiOptions = {}) {
         notes: [
           "Use /api/v1/recipes/import with kitchen:write for full recipe clipping, or keep shopping_list:read shopping_list:write when the extension only syncs ingredient rows.",
           "Run OAuth/PKCE in the extension background or service worker, store state and code_verifier until callback, and keep bearer tokens out of content scripts.",
-          "Register the HTTPS callback produced by chrome.identity.getRedirectURL/launchWebAuthFlow exactly; custom extension schemes do not work.",
+          "Register exactly the HTTPS callback that chrome.identity.getRedirectURL returns for launchWebAuthFlow. Custom extension schemes are refused.",
           "Use shopping_list:read shopping_list:write for ingredient sync, then post one row at a time with deterministic clientMutationId values.",
           "Call /oauth/revoke on disconnect and clear extension storage after the refresh token is revoked.",
         ],

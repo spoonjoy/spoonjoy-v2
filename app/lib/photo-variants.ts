@@ -103,8 +103,10 @@ export const ROW_PHOTO_SIZES = "6rem";
 /** `sizes` for a photo that fills a phone's width and is a card's picture on a wide window. */
 export const CARD_PHOTO_SIZES = "(min-width: 64rem) 24rem, 100vw";
 
-/** `sizes` for a cookbook cover's tiles, which crop a tall strip out of a photo and so need it wider than they are. */
-export const COVER_TILE_PHOTO_SIZES = "(min-width: 40rem) 40rem, 100vw";
+/** `sizes` for a list row's picture that fills a phone's width and is a thumbnail beside the words from 40rem. */
+export const LIST_PHOTO_SIZES = "(min-width: 40rem) 10rem, 100vw";
+/** `sizes` for a recipe's cover: across a phone, and at most 32rem beside the title from 40rem. */
+export const HERO_PHOTO_SIZES = "(min-width: 40rem) 32rem, 100vw";
 
 /**
  * An `<img>`'s address props: a stored photo offers its variants, so a thumbnail does not download the original.

@@ -9,6 +9,7 @@ import { Avatar } from '../ouro/avatar/avatar'
 import { NumberField } from '~/components/ouro/number-field/number-field'
 import { SCALE_RANGE } from '~/components/cook/cook-controller'
 import { formatServingsLabel, scaleServingsText } from "~/domains/food-knowledge"
+import { HERO_PHOTO_SIZES, photoSources } from "~/lib/photo-variants"
 import { resolveChefAvatarUrl } from '~/lib/chef-avatar'
 import { CoverProvenanceBadge } from './CoverProvenanceBadge'
 import { Cover } from '~/components/ouro/cover/cover'
@@ -163,7 +164,7 @@ export function RecipeHeader({
             className="sj-recipe-hero relative h-[36svh] min-h-[16rem] max-h-[20rem] bg-[var(--sj-photo-charcoal)] sm:h-auto sm:max-h-[32rem] sm:min-h-0 print:h-[3in] print:min-h-0 print:max-h-[3in] print:bg-transparent"
           >
             <img
-              src={displayImageUrl}
+              {...photoSources(displayImageUrl, HERO_PHOTO_SIZES)}
               alt={`Photo of ${title}`}
               {...HERO_IMAGE_PROPS}
               className="h-full min-h-[16rem] w-full object-cover sm:absolute sm:inset-0 sm:min-h-0 print:min-h-0"
@@ -197,7 +198,7 @@ export function RecipeHeader({
 
           <div className="sj-recipe-header-title mt-6 max-w-[43rem] lg:mt-10 print:mt-0 print:max-w-none">
             {/* Core's sj-type-display role (Fraunces 600), as native's displayTitle sets the name; it grows past the role's 3rem at wider breakpoints. */}
-            <h1 className="sj-type-display max-w-4xl break-words text-[var(--sj-ink)] lg:text-6xl/14 2xl:text-7xl/16 print:text-4xl/11">
+            <h1 className="sj-type-display max-sm:text-4xl/10 max-w-4xl break-words text-[var(--sj-ink)] lg:text-6xl/14 2xl:text-7xl/16 print:text-4xl/11">
               {title}
             </h1>
             {chefLine}
