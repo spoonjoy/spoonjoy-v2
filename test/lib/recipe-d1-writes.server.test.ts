@@ -192,6 +192,12 @@ describe("D1 recipe write batches", () => {
         .resolves.toEqual([{ rows: [{ a: 1 }], changes: 0 }]);
     });
 
+    it("counts the rows the search triggers write as well, as D1 does, so only RETURNING counts the statement's own", async () => {
+      const [{ rows, changes }] = await d1WriteBatch(d1.binding, [[`UPDATE "User" SET "updatedAt" = "updatedAt" WHERE "id" IN (?, ?) RETURNING "id"`, chefId, friendId]]);
+      expect(rows).toHaveLength(2);
+      expect(changes).toBeGreaterThan(2);
+    });
+
     it("rejects a result count that does not match the statements", async () => {
       await expect(d1WriteBatch(stub([]), [["SELECT 1"]])).rejects.toThrow("D1 batch returned 0 results for 1 statements");
     });

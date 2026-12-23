@@ -6,7 +6,7 @@
 // up with a retryable error (or, for a write that only records something, is skipped).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { getLocalDb } from "~/lib/db.server";
+import { getDb, getLocalDb } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
 import {
   createOAuthUser,
@@ -118,6 +118,15 @@ describe("marking an email verified by a provider", () => {
     await expect(markEmailVerifiedByProvider(flaky.db, user.id, "COOK@example.com", true)).resolves.toBe(true);
     expect(flaky.failures()).toBe(1);
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).emailVerifiedAt).not.toBeNull();
+  });
+
+  it("answers true from D1's own count, which includes the search triggers' rows, without reading again", async () => {
+    const user = await newUser({ email: "cook@example.com" });
+    const onD1 = await getDb({ DB: d1.binding as never });
+
+    await expect(markEmailVerifiedByProvider(onD1, user.id, "cook@example.com", true)).resolves.toBe(true);
+    expect(d1.statements.filter(({ sql }) => /^SELECT/.test(sql))).toHaveLength(1);
+    await onD1.$disconnect();
   });
 
   it("answers false when another write verified the account first", async () => {
