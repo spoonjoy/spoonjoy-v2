@@ -7,8 +7,8 @@ export interface TestKitchenRecipe {
   servings: string;
   /** One line about the dish. */
   description: string;
-  /** The cover photo under `public/`, and what it shows. */
-  cover: { src: string; alt: string; width: number; height: number };
+  /** The cover photo under `public/`, its evening version for the dark theme, and what it shows. */
+  cover: { src: string; nightSrc: string; alt: string; width: number; height: number };
 }
 
 const RECIPE_ID = "test-kitchen-crispy-chickpeas";
@@ -25,6 +25,7 @@ export const TEST_KITCHEN: TestKitchenRecipe = {
   description: "Roasted chickpeas, a bright yogurt and a squeeze of lemon: a quick weeknight bowl.",
   cover: {
     src: "/test-kitchen/crispy-chickpeas.webp",
+    nightSrc: "/test-kitchen/crispy-chickpeas-night.webp",
     alt: "A shallow bowl of golden roasted chickpeas on herby yogurt, with lemon wedges and dill",
     width: 1200,
     height: 800,
