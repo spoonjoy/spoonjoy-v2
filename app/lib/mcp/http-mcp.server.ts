@@ -7,12 +7,16 @@
  * same operation layer the REST API and stdio bridge use. Responses are
  * `application/json` (no SSE); notifications get a 202 with no body.
  *
- * The endpoint is an OAuth-protected resource: EVERY request (including
- * `initialize`) must carry a valid bearer token, and an unauthenticated request
- * gets a 401 + `WWW-Authenticate` pointing at the protected-resource metadata —
- * the cue an OAuth-capable client (claude.ai) uses to run login + consent before
- * connecting. Claude Code authenticates the same way via its bearer header.
- * Requests are rate-limited before any auth work.
+ * The endpoint is an OAuth-protected resource with a signed-out door. A request
+ * that sends no `Authorization` header at all is a signed-out reader: it may
+ * discover, initialize, list every tool and call the read tools in
+ * MCP_SIGNED_OUT_TOOLS, which see only public recipes. Any other tool, signed
+ * out, gets a 401 + `WWW-Authenticate` pointing at the protected-resource
+ * metadata — the cue an OAuth-capable client (claude.ai) uses to run login +
+ * consent — and saves nothing. A bearer that is present but malformed, expired
+ * or revoked always gets that 401, never a signed-out answer. Claude Code
+ * authenticates via its bearer header. Requests are rate-limited before any auth
+ * work.
  */
 
 import {
@@ -99,6 +103,15 @@ const MCP_SAFE_JSONRPC_METHODS = new Set([
   "tools/call",
   "tools/list",
 ]);
+/**
+ * The tools a caller with no account may call: their answers depend only on what is public (a signed-out reader sees
+ * public recipes, as on the web), and they write nothing.
+ */
+export const MCP_SIGNED_OUT_TOOLS: ReadonlySet<string> = new Set(["search_recipes", "get_recipe", "print_recipe", "health", "auth_status"]);
+/** What a signed-out call to any other tool is told, with the 401 that starts the client's connect. */
+export function signedOutRefusal(toolName: string | undefined): string {
+  return `Connect Spoonjoy to use ${toolName ?? "this tool"}: it needs your account. Nothing was saved.`;
+}
 const MCP_TOOLS = listSpoonjoyMcpTools();
 const MCP_TOOL_NAMES = new Set(MCP_TOOLS.map((tool) => tool.name));
 const MCP_TOOL_SCOPES = new Map(MCP_TOOLS.map((tool) => [tool.name, tool.requiredScopes ?? []]));
@@ -141,6 +154,12 @@ type McpTelemetryInput = {
   rateLimitScope?: RateLimitScope;
 };
 
+/** Marks an answer as never to be cached: a signed-out answer is per request, like a signed-in one. */
+function noStore(response: Response): Response {
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
 function jsonResponse(payload: unknown, status: number): Response {
   return new Response(JSON.stringify(payload), {
     status,
@@ -157,10 +176,11 @@ function jsonResponse(payload: unknown, status: number): Response {
 function authChallengeResponse(
   request: Request,
   cloudflareEnv: CloudflareEnvLike | null | undefined,
+  message = "Authentication required.",
 ): Response {
   const resourceMetadataUrl = authChallengeMetadataUrl(request, cloudflareEnv);
   return new Response(
-    JSON.stringify({ error: "unauthorized", message: "Authentication required." }),
+    JSON.stringify({ error: "unauthorized", message }),
     {
       status: 401,
       headers: {
@@ -390,46 +410,55 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     parsedMessage = validated.message;
   }
 
-  let principal: ApiPrincipal;
-  try {
-    const bearerToken = extractBearerToken(request);
-    if (!bearerToken) {
+  // No Authorization header at all is a signed-out reader. A header that is there but isn't a working bearer is a
+  // broken credential, and gets the challenge below.
+  const signedOut = request.headers.get("Authorization") === null;
+  let principal: ApiPrincipal | null = null;
+  let legacyOAuthResourceAllowed: boolean | undefined;
+  if (!signedOut) {
+    let authenticated: ApiPrincipal;
+    try {
+      const bearerToken = extractBearerToken(request);
+      if (!bearerToken) {
+        const response = authChallengeResponse(request, cloudflareEnv);
+        return observeMcpResponse(params, {
+          response,
+          startedAt,
+          errorCode: "authentication_required",
+          resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
+        });
+      }
+      authenticated = await authenticateApiToken(
+        db,
+        bearerToken,
+        resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL),
+        { waitUntil },
+      );
+    } catch (error) {
       const response = authChallengeResponse(request, cloudflareEnv);
       return observeMcpResponse(params, {
         response,
         startedAt,
-        errorCode: "authentication_required",
+        errorCode: error instanceof ApiAuthError && error.status === 400 ? "malformed_authorization" : "invalid_token",
         resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
       });
     }
-    principal = await authenticateApiToken(
-      db,
-      bearerToken,
-      resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL),
-      { waitUntil },
-    );
-  } catch (error) {
-    const response = authChallengeResponse(request, cloudflareEnv);
-    return observeMcpResponse(params, {
-      response,
-      startedAt,
-      errorCode: error instanceof ApiAuthError && error.status === 400 ? "malformed_authorization" : "invalid_token",
-      resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
-    });
-  }
-  const expectedOrigin = resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL);
-  const resourceAllowed = await mcpOAuthResourceAllowed(db, principal, expectedOrigin);
-  if (!resourceAllowed.allowed) {
-    const response = jsonResponse(
-      { error: "invalid_token", message: "OAuth access token is not audience-bound to this MCP resource." },
-      403,
-    );
-    return observeMcpResponse(params, {
-      response,
-      startedAt,
-      principal,
-      errorCode: "invalid_token",
-    });
+    const expectedOrigin = resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL);
+    const resourceAllowed = await mcpOAuthResourceAllowed(db, authenticated, expectedOrigin);
+    if (!resourceAllowed.allowed) {
+      const response = jsonResponse(
+        { error: "invalid_token", message: "OAuth access token is not audience-bound to this MCP resource." },
+        403,
+      );
+      return observeMcpResponse(params, {
+        response,
+        startedAt,
+        principal: authenticated,
+        errorCode: "invalid_token",
+      });
+    }
+    principal = authenticated;
+    legacyOAuthResourceAllowed = resourceAllowed.legacyAllowed;
   }
 
   let retryAfterSeconds: number | null = null;
@@ -487,7 +516,7 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     waitUntil(
       captureException(phConfig, {
         error,
-        distinctId: principal.id,
+        distinctId: principal?.id ?? "anon",
         route: new URL(request.url).pathname,
         method: request.method,
       }),
@@ -495,7 +524,7 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
   };
 
   if (body === undefined) {
-    const bodyResult = await readBody(principal);
+    const bodyResult = await readBody(principal ?? undefined);
     if ("response" in bodyResult) return bodyResult.response;
     body = bodyResult.body;
     const parsed = parseJsonRpcLine(body);
@@ -503,7 +532,19 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     else parsedError = parsed.error;
   }
   const jsonRpcTelemetry = mcpJsonRpcTelemetry(parsedMessage);
-  if (jsonRpcTelemetry.toolName) {
+  if (!principal && isRecord(parsedMessage) && parsedMessage.method === "tools/call") {
+    const name = isRecord(parsedMessage.params) ? parsedMessage.params.name : undefined;
+    if (typeof name !== "string" || !MCP_SIGNED_OUT_TOOLS.has(name)) {
+      return observeMcpResponse(params, {
+        response: noStore(authChallengeResponse(request, cloudflareEnv, signedOutRefusal(jsonRpcTelemetry.toolName))),
+        startedAt,
+        ...jsonRpcTelemetry,
+        errorCode: "authentication_required",
+        resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
+      });
+    }
+  }
+  if (jsonRpcTelemetry.toolName && principal) {
     const grantedScopes = new Set(principal.scopes);
     const missingScopes = MCP_TOOL_SCOPES.get(jsonRpcTelemetry.toolName)!
       .filter((scope) => !grantedScopes.has(scope));
@@ -512,7 +553,7 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
         response: insufficientScopeResponse(request, cloudflareEnv, missingScopes),
         startedAt,
         principal,
-        legacyOAuthResourceAllowed: resourceAllowed.legacyAllowed,
+        legacyOAuthResourceAllowed,
         ...jsonRpcTelemetry,
         errorCode: "insufficient_scope",
       });
@@ -531,10 +572,10 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
   // Notifications (no id) produce no JSON-RPC response — ack with 202.
   if (response === null) {
     return observeMcpResponse(params, {
-      response: new Response(null, { status: 202 }),
+      response: principal ? new Response(null, { status: 202 }) : noStore(new Response(null, { status: 202 })),
       startedAt,
       principal,
-      legacyOAuthResourceAllowed: resourceAllowed.legacyAllowed,
+      legacyOAuthResourceAllowed,
       ...jsonRpcTelemetry,
       notification: true,
     });
@@ -546,12 +587,13 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     httpResponse.headers.set("Retry-After", String(retryAfterSeconds));
     httpResponse.headers.set("Cache-Control", "private, no-store");
   }
+  if (!principal) noStore(httpResponse);
   if (!isJsonRpcSuccessResponse(response)) {
     return observeMcpResponse(params, {
       response: httpResponse,
       startedAt,
       principal,
-      legacyOAuthResourceAllowed: resourceAllowed.legacyAllowed,
+      legacyOAuthResourceAllowed,
       ...jsonRpcTelemetry,
       errorCode: "jsonrpc_error",
       jsonRpcErrorCode: jsonRpcErrorCode(response),
@@ -561,7 +603,7 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     response: httpResponse,
     startedAt,
     principal,
-    legacyOAuthResourceAllowed: resourceAllowed.legacyAllowed,
+    legacyOAuthResourceAllowed,
     ...jsonRpcTelemetry,
   });
 }

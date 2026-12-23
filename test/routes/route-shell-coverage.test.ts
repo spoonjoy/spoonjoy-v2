@@ -349,7 +349,7 @@ describe("route shell coverage", () => {
           Accept: "application/json, text/event-stream",
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_shopping_list", arguments: {} } }),
       }),
       { context: { cloudflare: { env: { POSTHOG_KEY: "ph_test" }, ctx: { waitUntil } } } },
     ));
