@@ -372,7 +372,7 @@ const offlineProductContractRows = [
   ["Metadata", "Every cached record carries accountId, environment, schemaVersion, fetchedAt, lastValidatedAt, sourceEndpoint, and a server revision marker such as cursor, etag, updatedAt, or a tombstone token."],
   ["Freshness", "Account/settings/shopping bootstrap data is fresh for 15 minutes; detail/profile/spoon/cook-mode backing data is fresh for 6 hours; catalog/search result pages are fresh for 24 hours."],
   ["Queueable account writes", "Profile display-field updates, profile photo upload/remove after local media staging, notification preference updates, and APNs device registration/revocation after a system device token exists are queueable."],
-  ["Online-only account actions", "API token create/revoke, OAuth connection disconnect, logout/session revoke, passkey/password/provider-link actions are online-only."],
+  ["Online-only account actions", "Creating or revoking API tokens, disconnecting OAuth connections, logging out, revoking sessions, and changing passkeys, passwords or provider links are online-only actions."],
   ["Visible severe states", "queued work, sync failure, conflict, blocker, and destructive confirmation states remain visible until resolved."],
 ] as const;
 

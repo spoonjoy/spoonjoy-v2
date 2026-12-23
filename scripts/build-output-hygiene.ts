@@ -25,6 +25,7 @@ const SERVER_ONLY_ROUTE_CHUNKS = new Set([
   "calendar._feed",
   "cooking-now.json",
   "csp-report",
+  "get",
   "health",
   "health.ready",
   "llms_._txt",

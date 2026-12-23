@@ -1780,7 +1780,7 @@ const queryParameters = {
   searchQuery: { name: "query", in: "query", required: false, description: "Search text. Without commas, every word must match. Commas separate alternatives: a result matching any of them is returned, ordered by how many alternatives it matches and then by relevance. At most 12 alternatives are used. When both query and q are sent, query wins.", schema: { type: "string" } },
   searchQ: { name: "q", in: "query", required: false, description: "Search-text alias for clients that conventionally use q, with the same comma-separated alternatives as query. Ignored when query is also present.", schema: { type: "string" } },
   scope: { name: "scope", in: "query", required: false, description: "Global search scope. The legacy value shopping is accepted as shopping-list.", schema: { type: "string", enum: ["all", "recipes", "cookbooks", "chefs", "shopping-list"], default: "all" } },
-  cursor: { name: "cursor", in: "query", required: false, description: "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only as bootstrap compatibility.", schema: { type: "string" }, examples: { catalog: { value: "v1.cursor_from_nextCursor" }, sync: { value: "v1.cursor_or_iso_bootstrap" } } },
+  cursor: { name: "cursor", in: "query", required: false, description: "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.", schema: { type: "string" }, examples: { catalog: { value: "v1.cursor_from_nextCursor" }, sync: { value: "v1.cursor_or_iso_bootstrap" } } },
   limit: { name: "limit", in: "query", required: false, description: "Page size from 1 to 50. Defaults to 20.", schema: { type: "integer", minimum: 1, maximum: 50, default: 20 } },
   offset: { name: "offset", in: "query", required: false, description: "Zero-based offset for owner cover-history pagination.", schema: { type: "integer", minimum: 0, default: 0 } },
   profileRecipesAfter: { name: "after", in: "query", required: false, description: "recipesNextCursor from the previous profile page; returns the chef's next 24 recipes.", schema: { type: "string" } },
@@ -4549,7 +4549,7 @@ export function buildApiV1OpenApiDocument(options: BuildOpenApiOptions = {}) {
         notes: [
           "Use /api/v1/recipes/import with kitchen:write for full recipe clipping, or keep shopping_list:read shopping_list:write when the extension only syncs ingredient rows.",
           "Run OAuth/PKCE in the extension background or service worker, store state and code_verifier until callback, and keep bearer tokens out of content scripts.",
-          "Register the HTTPS callback produced by chrome.identity.getRedirectURL/launchWebAuthFlow exactly; custom extension schemes are rejected.",
+          "Register the HTTPS callback produced by chrome.identity.getRedirectURL/launchWebAuthFlow exactly; custom extension schemes do not work.",
           "Use shopping_list:read shopping_list:write for ingredient sync, then post one row at a time with deterministic clientMutationId values.",
           "Call /oauth/revoke on disconnect and clear extension storage after the refresh token is revoked.",
         ],
