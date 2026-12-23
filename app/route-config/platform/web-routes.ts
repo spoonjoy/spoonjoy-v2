@@ -5,4 +5,5 @@ import { webRoute, type WebRouteClassification } from "../web-route";
 export default [
   // A public web page with no counterpart in the apps, like the roadmap.
   webRoute("routes/self-host.tsx", "/self-host", "platform-asset"),
+  webRoute("routes/android.tsx", "/android", "platform-asset"),
 ] as const satisfies readonly WebRouteClassification[];

@@ -1324,3 +1324,17 @@ model PlatformJobKey {
   // The scheduled sweep finds old done keys by these (migrations/0050_platform_job_key_expiry.sql).
   @@index([status, updatedAt])
 }
+
+// People who asked to hear when the Android app is out (migrations/0059_android_waitlist.sql). The
+// get-the-app package reads and writes it with its own SQL, so the table and columns keep its names.
+model Waitlist {
+  // An email address, in the one spelling get-the-app's readContact keeps.
+  contact    String  @id
+  inviteCode String? @map("invite_code")
+  // ISO 8601 text, written by get-the-app.
+  createdAt  String  @map("created_at")
+  // Set just before the launch message goes out, so nobody is told twice.
+  toldAt     String? @map("told_at")
+
+  @@map("waitlist")
+}
