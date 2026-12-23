@@ -97,7 +97,7 @@ jobs:
           const B = process.env.BASE ?? "https://spoonjoy.app";
           const OUT = process.env.OUT ?? "out";
           const id = process.env.RECIPE_ID;
-          const tag = process.env.TAG ?? "x";
+          const tag = process.env.TAG ?? "after";
           mkdirSync(OUT, { recursive: true });
           
           async function ingredientsShot(page, file) {
