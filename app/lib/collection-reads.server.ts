@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { d1Count, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
 import {
   COOKBOOK_COLUMNS,
@@ -9,10 +9,11 @@ import {
 } from "~/lib/d1-models.server";
 import {
   COOKBOOK_PREVIEW_RECIPES,
-  cookbookPreviewQuery,
+  cookbookPreviewQueryHidingFor,
   cookbookPreviewsById,
   type CookbookPreviewEntry,
 } from "~/lib/cookbook-previews.server";
+import { recipeNotHiddenSql, recipeNotHiddenWhere } from "~/lib/viewer-hidden-recipes.server";
 import { getRecipeCoverDisplay } from "~/lib/recipe-cover.server";
 import { searchSpoonjoy, searchSpoonjoyFromD1 } from "~/lib/search.server";
 import { readableRecipeSql, readableRecipeSqlForViewerId, readableRecipeWhere } from "~/domains/kitchen";
@@ -351,7 +352,13 @@ function toCookbookListItem(
 }
 
 export async function readCookbookListWithPrisma(database: PrismaClient, userId: string): Promise<CookbookListItem[]> {
-  const listed = { deletedAt: null, ...readableRecipeWhere(await recipeViewerFor(userId, { db: database })) };
+  // A card leaves out what the user hid, as the cookbook's page does.
+  const listed: Prisma.RecipeWhereInput = {
+    AND: [
+      { deletedAt: null, ...readableRecipeWhere(await recipeViewerFor(userId, { db: database })) },
+      await recipeNotHiddenWhere(database, userId),
+    ],
+  };
   const cookbooks = await database.cookbook.findMany({
     where: { authorId: userId },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -423,27 +430,31 @@ const RECIPE_TITLE_COLUMNS: ColumnSpec<{ cookbookId: string; title: string }> = 
 export async function readCookbookListFromD1(db: D1ReadDatabase, userId: string): Promise<CookbookListItem[]> {
   const userCookbookIds = `SELECT "id" FROM "Cookbook" WHERE "authorId" = ?`;
   const live = readableRecipeSqlForViewerId("live", userId);
+  const liveShown = recipeNotHiddenSql("live", userId);
   const listed = readableRecipeSqlForViewerId("r", userId);
+  const listedShown = recipeNotHiddenSql("r", userId);
   const [cookbookRows, previewRows, titleRows] = await d1ReadBatch(db, [
     [
       `SELECT ${selectColumns(COOKBOOK_COLUMNS, "c")},
          (SELECT COUNT(*) FROM "RecipeInCookbook" ric
-          JOIN "Recipe" live ON live."id" = ric."recipeId" AND live."deletedAt" IS NULL AND ${live.sql}
+          JOIN "Recipe" live ON live."id" = ric."recipeId" AND live."deletedAt" IS NULL AND ${live.sql} AND ${liveShown.sql}
           WHERE ric."cookbookId" = c."id") AS "recipeCount"
        FROM "Cookbook" c
        WHERE c."authorId" = ?
        ORDER BY c."updatedAt" DESC, c."id" DESC`,
       ...live.params,
+      ...liveShown.params,
       userId,
     ],
-    cookbookPreviewQuery(userId, userCookbookIds, userId),
+    cookbookPreviewQueryHidingFor(userId, userCookbookIds, userId),
     [
       `SELECT ric."cookbookId", r."title"
        FROM "RecipeInCookbook" ric
-       JOIN "Recipe" r ON r."id" = ric."recipeId" AND r."deletedAt" IS NULL AND ${listed.sql}
+       JOIN "Recipe" r ON r."id" = ric."recipeId" AND r."deletedAt" IS NULL AND ${listed.sql} AND ${listedShown.sql}
        WHERE ric."cookbookId" IN (${userCookbookIds})
        ORDER BY ric."createdAt" ASC, ric."id" ASC`,
       ...listed.params,
+      ...listedShown.params,
       userId,
     ],
   ]);

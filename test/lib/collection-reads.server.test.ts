@@ -269,6 +269,52 @@ describe("collection reads", () => {
     expect(own.map((recipe) => recipe.id)).toContain(risotto.id);
   });
 
+  it("leaves out recipes by a chef the user blocked, and recipes they reported, from cookbook cards, on D1 as on Prisma", async () => {
+    const { chef, friend, stranger, risotto } = await seedCollections();
+    // The cookbook page already hides them (moderation.server.ts); its card on the shelf counted and showed them.
+    await db.contentReport.create({
+      data: { reporterId: chef.id, targetType: "recipe", targetId: risotto.id, targetChefId: friend.id, reason: "spam" },
+    });
+    let cookbooks = await readCookbookListFromD1(d1.binding, chef.id);
+    expect(cookbooks).toEqual(await readCookbookListWithPrisma(db, chef.id));
+    const favourites = cookbooks.find((cookbook) => cookbook.title === "Favourites")!;
+    expect(favourites._count.recipes).toBe(1);
+    expect(favourites.recipes.map((entry) => entry.recipe.id)).not.toContain(risotto.id);
+    expect(favourites.searchableRecipeTitles).toEqual(["Tomato Soup"]);
+    expect(cookbooks.find((cookbook) => cookbook.title === "Weeknight")!._count.recipes).toBe(4);
+
+    await db.chefBlock.create({ data: { blockerId: chef.id, blockedId: friend.id } });
+    const before = d1.roundTrips();
+    cookbooks = await readCookbookListFromD1(d1.binding, chef.id);
+    expect(d1.roundTrips() - before).toBe(1);
+    expect(cookbooks).toEqual(await readCookbookListWithPrisma(db, chef.id));
+    const weeknight = cookbooks.find((cookbook) => cookbook.title === "Weeknight")!;
+    expect(weeknight._count.recipes).toBe(1);
+    expect(weeknight.recipes.map((entry) => entry.recipe.title)).toEqual(["Lemon Rice"]);
+    expect(weeknight.searchableRecipeTitles).toEqual(["Lemon Rice"]);
+
+    // Reporting a chef hides their recipes too.
+    const tart = await db.recipe.create({ data: { title: "Plum Tart", chefId: stranger.id, servings: "2" } });
+    const favouritesId = cookbooks.find((cookbook) => cookbook.title === "Favourites")!.id;
+    await db.recipeInCookbook.create({ data: { cookbookId: favouritesId, recipeId: tart.id, addedById: chef.id } });
+    await db.contentReport.create({
+      data: { reporterId: chef.id, targetType: "chef", targetId: stranger.id, targetChefId: stranger.id, reason: "harassment" },
+    });
+    cookbooks = await readCookbookListFromD1(d1.binding, chef.id);
+    expect(cookbooks).toEqual(await readCookbookListWithPrisma(db, chef.id));
+    expect(cookbooks.find((cookbook) => cookbook.title === "Favourites")).toMatchObject({
+      _count: { recipes: 1 },
+      searchableRecipeTitles: ["Tomato Soup"],
+    });
+
+    // Someone who hid nothing still counts and sees them.
+    const strangersBook = await db.cookbook.create({ data: { title: "Stranger's", authorId: stranger.id } });
+    await db.recipeInCookbook.create({ data: { cookbookId: strangersBook.id, recipeId: risotto.id, addedById: stranger.id } });
+    const theirs = await readCookbookListFromD1(d1.binding, stranger.id);
+    expect(theirs).toEqual(await readCookbookListWithPrisma(db, stranger.id));
+    expect(theirs[0]).toMatchObject({ _count: { recipes: 1 }, searchableRecipeTitles: ["Saffron Risotto"] });
+  });
+
   it("reads my recipes as the Prisma search does, in one batch", async () => {
     const { chef, friend } = await seedCollections();
     const cases = [

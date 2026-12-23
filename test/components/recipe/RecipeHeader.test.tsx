@@ -132,7 +132,7 @@ describe('RecipeHeader', () => {
   })
 
   describe('recipe image', () => {
-    it('runs the cover to the window's edge beside the title, no wider than a 1024px cover stays sharp', () => {
+    it('runs the cover to the edge of the window beside the title, no wider than a 1024px cover stays sharp', () => {
       renderWithRouter(<RecipeHeader {...defaultProps} coverImageUrl="https://example.com/recipe.jpg" />)
 
       const layout = screen.getByTestId('recipe-header-layout')
