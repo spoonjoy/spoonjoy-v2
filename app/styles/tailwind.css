@@ -217,10 +217,10 @@
   margin-top: 0.75rem;
 }
 
-/* HX's List is a grid, which multi-column layout skips, so the whole-recipe lists are made blocks to take columns. */
+/* On screen (the preview), HX's List grid takes three tracks. Paper balances them as columns instead (below), which
+ * WebKit can't place line boxes in on screen, so its readability checks would measure the wrong pixels. */
 .sj-recipe-page div:has(> h2) > ul {
-  display: block;
-  columns: 3;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 1.5rem;
 }
 
@@ -297,6 +297,13 @@
    * element that neither holds it nor sits inside it is hidden, dialogs and the shell included. */
   .sj-recipe-print-page {
     display: block !important;
+  }
+
+  /* HX's List is a grid, which multi-column layout skips, so on paper the whole-recipe lists are made blocks to take
+   * balanced columns. */
+  .sj-recipe-page div:has(> h2) > ul {
+    display: block;
+    columns: 3;
   }
 
   /* Smaller on paper than on screen, so a weeknight recipe fits one sheet; larger text prints at screen size. */
