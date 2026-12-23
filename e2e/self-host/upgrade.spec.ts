@@ -74,7 +74,8 @@ test.describe("Updating a self-hosted server", () => {
     await page.reload();
     const heading = page.getByRole("heading", { level: 1, name: state.title });
     await expect(heading).toBeVisible();
-    await expect(page.getByText("Simmer the stock until it smells like home")).toBeVisible();
+    // In the steps: the printed copy of the recipe is in the page too, hidden until it prints.
+    await expect(page.locator("#steps").getByText("Simmer the stock until it smells like home")).toBeVisible();
     await expect(page.locator("#steps").getByRole("checkbox", { name: /chicken stock/ })).toBeVisible();
     // The whole page from the top: a shot of main alone scrolls it under the sticky top bar.
     await page.evaluate(() => window.scrollTo(0, 0));

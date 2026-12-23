@@ -255,8 +255,7 @@ function RecipeDetail() {
   // without scrolling away from it.
   const cookActionRef = useCookModeReturnFocus<HTMLAnchorElement>(isCookMode, { preventScroll: true });
 
-  // The one-page recipe (cook_print): what it shows follows the view this person keeps, chosen in Print and layout.
-  const printOn = useFlag("cook_print");
+  // The one-page recipe: what it shows follows the view this person keeps, chosen in Print and layout.
   const recipeView = useRecipeView(loaderData.recipeView ?? DEFAULT_RECIPE_VIEW, { canSave: isAuthenticated });
   const [isLayoutOpen, setIsLayoutOpen] = useState(false);
   const nextTimeNotes = loaderData.nextTimeNotes ?? EMPTY_NOTES;
@@ -268,8 +267,8 @@ function RecipeDetail() {
     nextTimeNotes,
     source: (loaderData.canonicalUrl ?? "").replace(/^https?:\/\//, ""),
   }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, recipe.sourceUrl, nextTimeNotes, loaderData.canonicalUrl]);
-  const printPage = printOn ? <RecipePrintPage input={pageInput} view={recipeView.view} scale={scaleFactor} /> : null;
-  const layoutDialog = printOn ? (
+  const printPage = <RecipePrintPage input={pageInput} view={recipeView.view} scale={scaleFactor} />;
+  const layoutDialog = (
     <RecipeLayoutDialog
       open={isLayoutOpen}
       onOpenChange={setIsLayoutOpen}
@@ -281,11 +280,11 @@ function RecipeDetail() {
       signInHref={isAuthenticated ? null : `/login?redirectTo=${encodeURIComponent(`/recipes/${recipe.id}`)}`}
       page={{ input: pageInput, scale: scaleFactor }}
     />
-  ) : null;
+  );
 
   // A print link (print_recipe's printUrl) opens the page ready to print, once it has loaded.
   const location = useLocation();
-  const printRequested = printOn && new URLSearchParams(location.search).get("print") === "1";
+  const printRequested = new URLSearchParams(location.search).get("print") === "1";
   useEffect(() => {
     if (printRequested) window.print();
   }, [printRequested]);
@@ -538,7 +537,7 @@ function RecipeDetail() {
           {isAuthenticated ? (
             <MenuItem href={`/plan?recipe=${encodeURIComponent(recipe.id)}`}>Plan this meal</MenuItem>
           ) : null}
-          {printOn ? <MenuItem onClick={() => setIsLayoutOpen(true)}>Print and layout</MenuItem> : null}
+          <MenuItem onClick={() => setIsLayoutOpen(true)}>Print and layout</MenuItem>
           {isOwner ? <MenuItem tone="destructive" onClick={() => setIsDeleteDialogOpen(true)}>Delete</MenuItem> : null}
         </Menu>
       </div>
@@ -686,11 +685,11 @@ function RecipeDetail() {
         {printPage}
         <RecipeCookView
           controller={cookController}
-          cookModeAction={printOn ? (
+          cookModeAction={
             <Button variant="outline" tone="secondary" aria-label="Print and layout" onClick={() => setIsLayoutOpen(true)}>
               <Printer />
             </Button>
-          ) : null}
+          }
         />
         {layoutDialog}
       </>

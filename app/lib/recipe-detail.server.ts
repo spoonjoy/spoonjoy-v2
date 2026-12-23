@@ -1,7 +1,6 @@
 import { parseUnitSystem, unitSystemFromCookie } from "~/domains/food-knowledge";
 import { DEFAULT_RECIPE_VIEW, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
 import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
-import { isFlagOn, type FlagEnv } from "~/domains/platform";
 import type { AppLoadContext } from "react-router";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { data, redirect } from "react-router";
@@ -388,9 +387,9 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
   }));
   const spoonImages = withoutHidden(hides, reads.spoonImages, (spoon) => ({ type: "spoon", id: spoon.id, chefId: spoon.chef.id }));
   const { activeCover: _activeCover, ...recipeForClient } = recipe;
-  // The one-page recipe (cook_print): the view this person keeps for every recipe, and their own next-time notes, newest
-  // first, which the page prints under the steps.
-  const recipeView: RecipeViewChoices = userId && isFlagOn("cook_print", context.cloudflare?.env as FlagEnv, userId)
+  // The one-page recipe: the view this person keeps for every recipe, and their own next-time notes, newest first, which
+  // the page prints under the steps.
+  const recipeView: RecipeViewChoices = userId
     ? await readRecipeView(d1 ?? await getRequestDb(context), userId)
     : { ...DEFAULT_RECIPE_VIEW };
   const nextTimeNotes = spoons.flatMap((spoon) => {
