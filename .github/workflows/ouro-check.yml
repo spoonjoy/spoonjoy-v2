@@ -40,18 +40,16 @@ jobs:
 
       - name: Read the installed Ouro UI release
         id: ouro
-        run: echo "tag=$(node -p 'require("./.github/ouro-hx-installed.json").tag')" >> "$GITHUB_OUTPUT"
+        run: echo "commit=$(node -p 'require("./.github/ouro-hx-installed.json").tagCommit')" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           repository: ourostack/ouro-ui
-          ref: ${{ steps.ouro.outputs.tag }}
+          ref: ${{ steps.ouro.outputs.commit }}
           path: .ouro-ui
           sparse-checkout: |
-            .github/actions/check
             scripts
-            site/public/check.sh
-          sparse-checkout-cone-mode: false
+            site/public
           persist-credentials: false
 
       - name: Activate pnpm
@@ -87,20 +85,28 @@ jobs:
           tr ' ' '\n' <<<"$pages"
           echo "pages=$pages" >> "$GITHUB_OUTPUT"
 
+      # check.sh exits 3 when it finds something, which the issue reports. Any other failure means it could not check.
       - name: Check them
-        uses: ./.ouro-ui/.github/actions/check
-        continue-on-error: true
+        env:
+          PAGES: ${{ steps.pages.outputs.pages }}
+        run: |
+          read -ra pages <<<"$PAGES"
+          bash .ouro-ui/site/public/check.sh "${pages[@]}" --sizes 320x640,390x844,844x390,768x1024,1440x900 --config "$RUNNER_TEMP/ouro-check.json" --out "$RUNNER_TEMP/ouro-check" || [ $? = 3 ]
+
+      - name: Upload the pictures and the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          targets: ${{ steps.pages.outputs.pages }}
-          sizes: 320x640,390x844,844x390,768x1024,1440x900
-          config: ${{ runner.temp }}/ouro-check.json
+          name: ouro-check
+          path: ${{ runner.temp }}/ouro-check
+          if-no-files-found: ignore
 
       - name: Show the server's log
         if: ${{ !cancelled() }}
         run: tail -40 "$RUNNER_TEMP/wrangler.log"
 
-      # With no report.json the check could not run: this step fails and the issue stays as it is.
       - name: Update the issue
+        shell: bash # with pipefail, so tee does not hide a failed report
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
