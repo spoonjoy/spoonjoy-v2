@@ -37,8 +37,9 @@ function summarizeInteractions(counts: {
 }
 
 export function FellowChefList({ label, rows, emptyStateText }: FellowChefListProps) {
+  // TODO(ouro-hx: item, ourostack/ouro-ui#6993): drop wrap-anywhere once Item breaks a long title itself.
   return (
-    <ItemGroup aria-label={label} variant="divided" empty={<Text tone="muted">{emptyStateText}</Text>}>
+    <ItemGroup aria-label={label} variant="divided" className="wrap-anywhere" empty={<Text tone="muted">{emptyStateText}</Text>}>
       {rows.map((row) => (
         <Item
           key={row.chefId}
