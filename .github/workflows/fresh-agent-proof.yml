@@ -51,7 +51,9 @@ jobs:
                 await new Promise((r) => setTimeout(r, Math.min(wait, 90) * 1000));
                 continue;
               }
-              const json = await res.json();
+              const raw = await res.text();
+          let json;
+          try { json = JSON.parse(raw); } catch { throw new Error(`model ${res.status}, not JSON: ${raw.slice(0, 500)}`); }
               if (!res.ok) throw new Error(`model ${res.status}: ${JSON.stringify(json).slice(0, 500)}`);
               return json.choices[0].message;
             }
