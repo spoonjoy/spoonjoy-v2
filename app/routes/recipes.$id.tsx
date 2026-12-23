@@ -264,9 +264,10 @@ function RecipeDetail() {
     servings: recipe.servings ?? null,
     chefUsername: recipe.chef.username,
     forkedFrom: recipe.sourceRecipe ? { title: recipe.sourceRecipe.title, chefUsername: recipe.sourceRecipe.chef.username } : null,
+    webSource: recipe.sourceUrl ?? null,
     nextTimeNotes,
     source: (loaderData.canonicalUrl ?? "").replace(/^https?:\/\//, ""),
-  }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, nextTimeNotes, loaderData.canonicalUrl]);
+  }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, recipe.sourceUrl, nextTimeNotes, loaderData.canonicalUrl]);
   const printPage = printOn ? <RecipePrintPage input={pageInput} view={recipeView.view} scale={scaleFactor} /> : null;
   const layoutDialog = printOn ? (
     <RecipeLayoutDialog

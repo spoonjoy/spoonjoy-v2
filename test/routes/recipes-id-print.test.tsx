@@ -18,6 +18,7 @@ function recipeData(overrides: Record<string, unknown> = {}) {
       coverImageUrl: null,
       chef: { id: "chef-2", username: "testchef" },
       sourceRecipe: { id: "recipe-0", title: "Plain Rice", chef: { username: "firstchef" } },
+      sourceUrl: "https://www.seriouseats.com/garlic-rice",
       steps: [
         {
           id: "step-1",
@@ -100,6 +101,7 @@ describe("the printed recipe page", () => {
     expect(within(printed).getByText("From Step 1, Cook the rice")).toBeInTheDocument();
     expect(within(printed).getByText("Less salt.")).toBeInTheDocument();
     expect(within(printed).getByText("Forked from Plain Rice by firstchef")).toBeInTheDocument();
+    expect(within(printed).getByText("Originally from seriouseats.com")).toBeInTheDocument();
     expect(within(printed).getByText("spoonjoy.app/recipes/recipe-1")).toBeInTheDocument();
     expect(printed.firstElementChild).toHaveClass("sj-recipe-page--large");
   });
