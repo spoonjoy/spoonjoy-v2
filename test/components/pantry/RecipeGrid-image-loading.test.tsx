@@ -48,10 +48,9 @@ describe('list image loading', () => {
     expect(imgTags(hero).every((tag) => /fetchPriority="high"|fetchpriority="high"/.test(tag))).toBe(true)
   })
 
-  it('keeps the first card eager and only prioritizes it when no hero sits above the list', () => {
+  it('prioritizes the first card, loads the next ones eagerly and the rest lazily', () => {
     expect(listImageProps(0)).toMatchObject({ loading: 'eager', fetchPriority: 'high' })
-    expect(listImageProps(0, { prioritizeFirst: false })).toEqual({ loading: 'eager', decoding: 'async' })
-    expect(listImageProps(LIST_EAGER_COUNT - 1).loading).toBe('eager')
+    expect(listImageProps(LIST_EAGER_COUNT - 1)).toEqual({ loading: 'eager', decoding: 'async' })
     expect(listImageProps(LIST_EAGER_COUNT)).toEqual({ loading: 'lazy', decoding: 'async' })
   })
 })

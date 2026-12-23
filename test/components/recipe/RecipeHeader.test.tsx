@@ -30,7 +30,7 @@ describe('RecipeHeader', () => {
     renderWithRouter(<RecipeHeader {...defaultProps} />)
 
     const title = screen.getByRole('heading', { level: 1, name: 'Test Recipe' })
-    expect(title).toHaveClass('sj-type-display', 'lg:text-6xl/14', '2xl:text-7xl/16')
+    expect(title).toHaveClass('sj-type-display', 'max-sm:text-4xl/10', 'lg:text-6xl/14', '2xl:text-7xl/16')
     expect(title.className).not.toMatch(/font-(extrabold|black|bold)\b/)
   })
 

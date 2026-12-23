@@ -29,7 +29,7 @@ import { ShowMore } from "~/components/ouro/collapsible/show-more";
 import { useAppendingList } from "~/hooks/use-appending-list";
 import { listImageProps, type ImageLoadingProps } from "~/lib/image-loading";
 import { RECIPE_VIEWS, parseRecipeView, recipeViewCookie, recipeViewFromCookie, type RecipeView } from "~/domains/kitchen";
-import { CARD_PHOTO_SIZES, ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { LIST_PHOTO_SIZES, ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 import { countLabel } from "~/lib/count-label";
 
 const PUBLIC_RECIPE_LIMIT = 48;
@@ -280,7 +280,7 @@ function RecipeRow({
           <Text size="sm">{byline}</Text>
         </>
       }
-      media={recipe.coverImageUrl ? <img {...photoSources(recipe.coverImageUrl, CARD_PHOTO_SIZES)} alt="" {...imageProps} /> : <ChefHat />}
+      media={recipe.coverImageUrl ? <img {...photoSources(recipe.coverImageUrl, LIST_PHOTO_SIZES)} alt="" {...imageProps} /> : <ChefHat />}
       mediaSize={recipe.coverImageUrl ? "lg" : "icon"}
       mediaAbove={recipe.coverImageUrl ? "sm" : undefined}
       actions={recipe.coverProvenanceLabel ? <CoverProvenanceBadge label={recipe.coverProvenanceLabel} /> : undefined}

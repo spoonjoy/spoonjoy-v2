@@ -5,7 +5,7 @@ import { Item } from "~/components/ouro/item/item";
 import { ItemGroup } from "~/components/ouro/item/item-group";
 import { SectionHeader } from "~/components/ouro/section-header/section-header";
 import { Text } from "~/components/ouro/text/text";
-import { listImageProps } from "~/lib/image-loading";
+import { LAZY_IMAGE_PROPS } from "~/lib/image-loading";
 import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 import { countLabel } from "~/lib/count-label";
 
@@ -40,13 +40,13 @@ export function CookbookContents({
 
       <div className="[counter-reset:contents] [&_ol>li]:grid [&_ol>li]:grid-cols-[2.25rem_minmax(0,1fr)] [&_ol>li]:items-center [&_ol>li]:[counter-increment:contents] [&_ol>li]:before:font-sj-ui [&_ol>li]:before:text-sm [&_ol>li]:before:font-semibold [&_ol>li]:before:tracking-[0.12em] [&_ol>li]:before:text-[var(--sj-brass)] [&_ol>li]:before:tabular-nums [&_ol>li]:before:content-[counter(contents,decimal-leading-zero)]">
         <ItemGroup aria-label={listLabel} ordered variant="divided" className="@container mt-2 [overflow-wrap:anywhere]">
-          {recipes.map((recipe, index) => (
+          {recipes.map((recipe) => (
             <Item
               key={recipe.key}
               href={`/recipes/${recipe.id}`}
               title={recipe.title}
               description={formatServingsLabel(recipe.servings) ? <Text size="sm">{formatServingsLabel(recipe.servings)}</Text> : undefined}
-              media={recipe.coverImageUrl ? <img {...photoSources(recipe.coverImageUrl, ROW_PHOTO_SIZES)} alt="" {...listImageProps(index, { prioritizeFirst: false })} /> : (
+              media={recipe.coverImageUrl ? <img {...photoSources(recipe.coverImageUrl, ROW_PHOTO_SIZES)} alt="" {...LAZY_IMAGE_PROPS} /> : (
                 // Ouro UI's Cover, square so the media slot's own corner rounds it as it does a photo.
                 <Cover data-testid={`cookbook-recipe-cover-placeholder-${recipe.id}`} title={recipe.title} size="fill" shape="square" />
               )}
