@@ -27,7 +27,7 @@ describe("get_shopping_list aisles", () => {
   });
 
   it("files each item under the aisle the person's list shows it in", async () => {
-    const owner = await createTestUser(db);
+    const owner = await db.user.create({ data: createTestUser() });
     const list = await db.shoppingList.create({ data: { authorId: owner.id } });
     const item = async (name: string, sortIndex: number, categoryKey: string | null) => {
       const ref = await db.ingredientRef.create({ data: { name } });
