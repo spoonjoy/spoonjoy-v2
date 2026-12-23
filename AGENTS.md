@@ -2,7 +2,7 @@
 
 Spoonjoy is Ari's recipe app, built with React Router 7 on Cloudflare.[^stack]
 
-**Start here:** run unit tests with `pnpm test -- --run`, validate app behaviour through the `Journeys` workflow in CI ([Validation](#validation)), and publish with `gh ouro-pr` ([Merging pull requests](#merging-pull-requests)).
+**Start here:** run unit tests with `pnpm test --run`, validate app behaviour through the `Journeys` workflow in CI ([Validation](#validation)), and publish with `gh ouro-pr` ([Merging pull requests](#merging-pull-requests)).
 
 ## Merging pull requests
 
@@ -101,7 +101,7 @@ The API is documented in [`docs/api.md`](docs/api.md), and the MCP server and it
 ## Development Commands
 
 ```bash
-pnpm test -- --run    # Run unit tests once (plain `pnpm test` watches and never exits)
+pnpm test --run    # Run unit tests once (plain `pnpm test` watches and never exits)
 pnpm run test:ui      # Vitest UI mode
 pnpm run test:coverage # Unit test coverage report
 pnpm run typecheck    # Type-check the code
@@ -185,7 +185,7 @@ getOrCreateIngredientRef(db, name) // Idempotent ingredient
 
 ### Running Tests
 ```bash
-pnpm test -- --run    # Run once and exit
+pnpm test --run    # Run once and exit
 pnpm test             # Watch mode, for a person at a terminal
 pnpm run test:coverage # With coverage
 ```
