@@ -33,7 +33,7 @@ import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, 
 import { readRecipeView } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
-import { smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
+import { recipeOrganizersWithPrisma, smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
 import { listCookingNow } from "~/lib/cooking-now.server";
@@ -1839,6 +1839,8 @@ const getRecipeTool: SpoonjoyApiOperation = {
         sourceRecipeId: record.forks.forkedFrom?.id ?? null,
         ...record,
         notesReadableBy: notesReadableBy(recipe.visibility),
+        // Only the recipe's cook files it (recipes.$id.organize.tsx), so only they read how.
+        organizers: viewer?.id === recipe.chefId ? await recipeOrganizersWithPrisma(context.db, recipe.id) : null,
       },
     });
   },
