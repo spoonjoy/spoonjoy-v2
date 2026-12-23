@@ -292,7 +292,8 @@ describe("accountDeletionStatements", () => {
   it("names the reassignment and recipe deletion statements the result counts", () => {
     const statements = accountDeletionStatements("ada", NOW);
     expect(statements[REASSIGN_STATEMENT][0]).toContain(`UPDATE "Recipe" AS "r" SET "chefId"`);
-    expect(statements[DELETE_RECIPES_STATEMENT][0]).toBe(`DELETE FROM "Recipe" WHERE "chefId" = ?`);
+    expect(statements[REASSIGN_STATEMENT][0]).toMatch(/RETURNING "id"$/);
+    expect(statements[DELETE_RECIPES_STATEMENT][0]).toBe(`DELETE FROM "Recipe" WHERE "chefId" = ? RETURNING "id"`);
   });
 
   it("binds few enough values for D1 in every statement", () => {

@@ -83,7 +83,9 @@ const ACCOUNT_AUTH_CODES = `SELECT "id" FROM "OAuthAuthCode" WHERE "userId" = ?`
 /**
  * The statements that delete account `userId` at `now`, in
  * order. The statements at REASSIGN_STATEMENT and DELETE_RECIPES_STATEMENT reassign the engaged
- * recipes and delete the rest; their change counts are the result's counts.
+ * recipes and delete the rest; the ids they return are the result's counts. Not their change
+ * counts: D1 reports `sqlite3_total_changes()`, which adds every row the search triggers and the
+ * cascades to steps, ingredients, covers and spoons wrote.
  */
 export function accountDeletionStatements(userId: string, now: Date): D1Query[] {
   const at = d1Timestamp(now);
@@ -105,7 +107,8 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
     ],
     // Engaged recipes move to the deleted-chef account.
     [
-      `UPDATE "Recipe" AS "r" SET "chefId" = ?, "updatedAt" = ? WHERE "r"."chefId" = ? AND ${ENGAGED_BY_ANOTHER_COOK}`,
+      `UPDATE "Recipe" AS "r" SET "chefId" = ?, "updatedAt" = ? WHERE "r"."chefId" = ? AND ${ENGAGED_BY_ANOTHER_COOK}
+       RETURNING "id"`,
       DELETED_CHEF_ID,
       at,
       id,
@@ -161,7 +164,7 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
       at,
     ],
     // The account's other recipes (steps, ingredients, covers and spoons cascade).
-    [`DELETE FROM "Recipe" WHERE "chefId" = ?`, id],
+    [`DELETE FROM "Recipe" WHERE "chefId" = ? RETURNING "id"`, id],
     // OAuth issuance history first: it references grants, tokens and codes with NO ACTION keys.
     [
       `DELETE FROM "OAuthRefreshLineage"
@@ -237,8 +240,8 @@ export async function deleteAccount(
     return await retryD1Write({ scope: "account.delete", applied: deletedEarlier }, async () => {
       const results = await d1WriteBatch(d1, accountDeletionStatements(userId, now));
       return {
-        reassignedRecipes: results[REASSIGN_STATEMENT].changes,
-        deletedRecipes: results[DELETE_RECIPES_STATEMENT].changes,
+        reassignedRecipes: results[REASSIGN_STATEMENT].rows.length,
+        deletedRecipes: results[DELETE_RECIPES_STATEMENT].rows.length,
       };
     });
   } catch (error) {
