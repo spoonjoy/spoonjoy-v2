@@ -63,7 +63,7 @@ importers:
   .:
     dependencies:
       '@base-ui/react':
-        specifier: ^1.8.0
+        specifier: ^1.9.0
         version: 1.9.0(@types/react@19.2.10)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@block65/webcrypto-web-push':
         specifier: ^1.0.2
@@ -114,8 +114,8 @@ importers:
         specifier: ^5.3.4
         version: 5.3.4
       get-the-app:
-        specifier: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz
-        version: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz
+        specifier: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.3.0.tar.gz
+        version: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.3.0.tar.gz
       isbot:
         specifier: ^5.1.33
         version: 5.1.34
@@ -2536,9 +2536,9 @@ packages:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
     engines: {node: '>=6.9.0'}
 
-  get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz:
-    resolution: {integrity: sha512-WiN3Fz8qooJ1PVpiP0AR7BzBazTwK64UiuIx3dr2LbgFM7KoPKlFRBsZFHfRh061RGdIbipSaX9Va64Ks4jZmA==, tarball: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz}
-    version: 0.2.0
+  get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.3.0.tar.gz:
+    resolution: {integrity: sha512-Ziaa2bKg58xW4o0ajvNOfckIX+OB+7sXLLHaTiDVl3jMJhQe510uk0BhrLdUeRLOrVVzRhPTL22WzdWIxFB8hg==, tarball: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.3.0.tar.gz}
+    version: 0.3.0
     engines: {node: '>=22.13'}
 
   get-tsconfig@4.13.1:
@@ -5573,7 +5573,7 @@ snapshots:
 
   gensync@1.0.0-beta.2: {}
 
-  get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz: {}
+  get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.3.0.tar.gz: {}
 
   get-tsconfig@4.13.1:
     dependencies:

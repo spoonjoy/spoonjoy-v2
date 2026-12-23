@@ -9,6 +9,7 @@
 // Each area's actions live in their own file beside this one; this file gathers them into the set.
 import { defineAction, defineActions, field } from "../tools/ouro-actions/ouro-actions.mts";
 import { access } from "./access.mts";
+import { chefs } from "./chefs.mts";
 import { cookbooks } from "./cookbooks.mts";
 import { cooking } from "./cooking.mts";
 import { covers } from "./covers.mts";
@@ -39,4 +40,4 @@ export const approveAgentConnection = defineAction({
   cli: "connection approve",
 });
 
-export default defineActions("spoonjoy", [...access, ...recipes, ...shopping, ...cookbooks, ...spoons, ...covers, ...planning, ...cooking, approveAgentConnection], { tool: "spoonjoy" });
+export default defineActions("spoonjoy", [...access, ...recipes, ...shopping, ...cookbooks, ...spoons, ...covers, ...planning, ...cooking, ...chefs, approveAgentConnection], { tool: "spoonjoy" });

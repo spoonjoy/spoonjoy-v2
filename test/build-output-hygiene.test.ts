@@ -94,6 +94,10 @@ describe("build output hygiene", () => {
     })).toBe(false);
     expect(shouldLogRollupBuildMessage("warn", {
       code: "EMPTY_BUNDLE",
+      message: 'Generated an empty chunk: "get".',
+    })).toBe(false);
+    expect(shouldLogRollupBuildMessage("warn", {
+      code: "EMPTY_BUNDLE",
       message: 'Generated an empty chunk: "account.export".',
     })).toBe(false);
     expect(shouldLogRollupBuildMessage("warn", {
