@@ -202,7 +202,7 @@ export default function Index() {
         <section className="grid min-h-[clamp(24rem,56svh,42rem)] grid-rows-[minmax(5rem,1fr)_auto] bg-[var(--sj-photo-charcoal)] text-[var(--sj-on-photo)] tall-phone:min-h-[clamp(24rem,70svh,42rem)] sm:min-h-[clamp(32rem,70svh,56rem)] lg:grid-cols-2 lg:grid-rows-1 sideways-phone:min-h-[calc(100svh-3.75rem)] sideways-phone:grid-cols-[fit-content(calc(100%-4.5rem))_minmax(0,1fr)] sideways-phone:grid-rows-1">
           <div className="relative lg:order-last sideways-phone:order-last">
             {/* Beside the words the photo fills up to 56rem of height, which its 3:2 shape needs 84rem of width for. */}
-            <img src={landingPhoto(1280)} srcSet={LANDING_PHOTO_SRCSET} sizes="(min-width: 64rem) max(50vw, 84rem), 100vw" alt="Dinner table with shared dishes" {...HERO_IMAGE_PROPS} className="absolute inset-0 h-full w-full object-cover" />
+            <img src={landingPhoto(1280)} srcSet={LANDING_PHOTO_SRCSET} sizes="(min-width: 64rem) max(50vw, 84rem), (orientation: landscape) and (max-height: 30rem) 32rem, 100vw" alt="Dinner table with shared dishes" {...HERO_IMAGE_PROPS} className="absolute inset-0 h-full w-full object-cover" />
           </div>
           <div className="px-5 pt-5 pb-8 sm:p-8 lg:self-center lg:p-12 sideways-phone:self-end sideways-phone:px-5 sideways-phone:pt-4 sideways-phone:pb-[calc(max(1rem,env(safe-area-inset-bottom))+5rem)]">
             <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.2em]">
