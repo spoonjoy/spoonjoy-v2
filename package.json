@@ -180,7 +180,7 @@
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "fraction.js": "^5.3.4",
-    "get-the-app": "https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz",
+    "get-the-app": "https://github.com/ourostack/get-the-app/archive/refs/tags/v0.3.0.tar.gz",
     "isbot": "^5.1.33",
     "lucide-react": "^0.563.0",
     "motion": "^12.29.2",
