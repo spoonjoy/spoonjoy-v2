@@ -4,6 +4,7 @@ import { useUnitSystem } from "~/components/recipe/use-unit-system";
 import {
   RECIPE_PAGE_CATALOG,
   RECIPE_PAGE_PROGRAM,
+  RECIPE_VIEW_CHOICES,
   recipePageData,
   recipeViewRun,
   type RecipePageInput,
@@ -32,7 +33,9 @@ export function RecipePageSurface({ input, view, scale, className }: RecipePageS
   const run = useMemo(() => recipeViewRun(view), [view]);
   return (
     <div className={cn("sj-recipe-page", view.largeText && "sj-recipe-page--large", className)}>
+      {/* FluidSurface reads `run` only where it starts, so a changed view starts it afresh. */}
       <FluidSurface
+        key={RECIPE_VIEW_CHOICES.map((choice) => `${choice}:${view[choice]}`).join(",")}
         catalog={RECIPE_PAGE_CATALOG}
         program={RECIPE_PAGE_PROGRAM}
         data={data as unknown as Obj}
