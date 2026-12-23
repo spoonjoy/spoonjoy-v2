@@ -96,7 +96,7 @@ function TestKitchenRecipe({ xray, onXrayChange, onReset }: {
         divider
       />
 
-      <section aria-labelledby="test-kitchen-try" className="mt-8 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+      <section aria-labelledby="test-kitchen-try" className="mt-8 grid gap-4 md:grid-cols-2 md:items-start">
         <div>
           <Heading level={2} size="lg" id="test-kitchen-try">What to try</Heading>
           <ul className="mt-3 grid list-disc gap-2 ps-6 text-base/7 text-[var(--sj-ink)]">
