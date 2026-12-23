@@ -1789,9 +1789,22 @@ const getRecipeTool: SpoonjoyApiOperation = {
     const hides = await loadViewerHides(context.db, viewer?.id);
     if (hidesContent(hides, "recipe", recipe.id, recipe.chefId)) return json({ recipe: null });
     const record = await recipeRecord(context.db, recipe, viewer, hides);
+    // The earlier steps a step folds in, as the recipe page lists them with that step's ingredients.
+    const uses = await context.db.stepOutputUse.findMany({
+      where: { recipeId: recipe.id },
+      orderBy: { outputStepNum: "asc" },
+      include: { outputOfStep: { select: { stepNum: true, stepTitle: true } } },
+    });
+    const formatted = formatRecipe(recipe);
     return json({
       recipe: {
-        ...formatRecipe(recipe),
+        ...formatted,
+        steps: formatted.steps.map((step) => ({
+          ...step,
+          usesSteps: uses
+            .filter((use) => use.inputStepNum === step.stepNum)
+            .map((use) => ({ stepNum: use.outputOfStep.stepNum, title: use.outputOfStep.stepTitle })),
+        })),
         // The original's id only where its forkedFrom is shown: a private original's id stays with those who can read it.
         sourceRecipeId: record.forks.forkedFrom?.id ?? null,
         ...record,
