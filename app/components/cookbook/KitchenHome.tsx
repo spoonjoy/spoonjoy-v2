@@ -18,6 +18,7 @@ import { cn } from "~/lib/ouro/cn";
 import { resolveChefAvatarUrl } from "~/lib/chef-avatar";
 import { formatServingsLabel } from "~/domains/food-knowledge";
 import { share } from "~/lib/ouro/share";
+import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 export function absoluteKitchenUrl(path: string) {
   if (typeof window === "undefined") {
@@ -320,7 +321,7 @@ function RecipeIndexRow({
         </>
       ) : undefined}
       media={recipe.coverImageUrl ? (
-        <img src={recipe.coverImageUrl} alt="" {...listImageProps(index)} />
+        <img {...photoSources(recipe.coverImageUrl, ROW_PHOTO_SIZES)} alt="" {...listImageProps(index)} />
       ) : (
         // Ouro UI's Cover, square so the media slot's own corner rounds it as it does a photo.
         <Cover data-testid={`kitchen-recipe-cover-placeholder-${recipe.id}`} title={recipe.title} size="fill" shape="square" />
@@ -377,7 +378,7 @@ function CookbookShelf({
               title={cookbook.title}
               description={`${cookbook._count.recipes} ${cookbook._count.recipes === 1 ? "recipe" : "recipes"}`}
               media={photo ? (
-                <img src={photo} alt="" {...listImageProps(1)} />
+                <img {...photoSources(photo, ROW_PHOTO_SIZES)} alt="" {...listImageProps(1)} />
               ) : (
                 <Cover title={cookbook.title} size="fill" shape="square" />
               )}

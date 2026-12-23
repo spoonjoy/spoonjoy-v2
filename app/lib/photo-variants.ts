@@ -97,3 +97,21 @@ export function photoVariantUrl(url: string, width: PhotoVariantWidth): string {
   parsed.searchParams.set(PHOTO_VARIANT_QUERY_PARAMETER, String(width));
   return relative ? `${parsed.pathname}${parsed.search}` : parsed.toString();
 }
+
+/** `sizes` for a list row's small square photo: the square, and half as much again so a wide photo cropped to it stays sharp. */
+export const ROW_PHOTO_SIZES = "6rem";
+/** `sizes` for a photo that fills a phone's width and is a card's picture on a wide window. */
+export const CARD_PHOTO_SIZES = "(min-width: 64rem) 24rem, 100vw";
+
+/** `sizes` for a cookbook cover's tiles, which crop a tall strip out of a photo and so need it wider than they are. */
+export const COVER_TILE_PHOTO_SIZES = "(min-width: 40rem) 40rem, 100vw";
+
+/**
+ * An `<img>`'s address props: a stored photo offers its variants, so a thumbnail does not download the original.
+ * A photo without variants comes back as it is.
+ * `src` is last, so a browser that fetches as each prop is set has the choices first.
+ */
+export function photoSources(url: string, sizes: string): { src: string; srcSet?: string; sizes?: string } {
+  const srcSet = PHOTO_VARIANT_WIDTHS.map((width) => `${photoVariantUrl(url, width)} ${width}w`).join(", ");
+  return photoVariantUrl(url, LARGEST_VARIANT_WIDTH) === url ? { src: url } : { sizes, srcSet, src: url };
+}

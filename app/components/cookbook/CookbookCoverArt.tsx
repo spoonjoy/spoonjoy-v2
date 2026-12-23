@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { CoverProvenanceBadge } from "~/components/recipe/CoverProvenanceBadge";
 import { HERO_IMAGE_PROPS, LAZY_IMAGE_PROPS } from "~/lib/image-loading";
+import { COVER_TILE_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 export interface CookbookCoverImage {
   coverImageUrl: string | null;
@@ -103,7 +104,7 @@ function CookbookImageCover({
           className="relative min-h-0 min-w-0 overflow-hidden"
         >
           <img
-            src={image.coverImageUrl}
+            {...photoSources(image.coverImageUrl, COVER_TILE_PHOTO_SIZES)}
             alt={image.title}
             {...(priority ? HERO_IMAGE_PROPS : LAZY_IMAGE_PROPS)}
             className="h-full w-full object-cover text-[0px] text-transparent"

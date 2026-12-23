@@ -6,6 +6,7 @@ import { ItemGroup } from "~/components/ouro/item/item-group";
 import { SectionHeader } from "~/components/ouro/section-header/section-header";
 import { Text } from "~/components/ouro/text/text";
 import { listImageProps } from "~/lib/image-loading";
+import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 export type CookbookContentsRecipe = {
   /** The row's key: a cookbook entry's id, or the recipe's own. */
@@ -44,7 +45,7 @@ export function CookbookContents({
               href={`/recipes/${recipe.id}`}
               title={recipe.title}
               description={formatServingsLabel(recipe.servings) ? <Text size="sm">{formatServingsLabel(recipe.servings)}</Text> : undefined}
-              media={recipe.coverImageUrl ? <img src={recipe.coverImageUrl} alt="" {...listImageProps(index, { prioritizeFirst: false })} /> : (
+              media={recipe.coverImageUrl ? <img {...photoSources(recipe.coverImageUrl, ROW_PHOTO_SIZES)} alt="" {...listImageProps(index, { prioritizeFirst: false })} /> : (
                 // Ouro UI's Cover, square so the media slot's own corner rounds it as it does a photo.
                 <Cover data-testid={`cookbook-recipe-cover-placeholder-${recipe.id}`} title={recipe.title} size="fill" shape="square" />
               )}

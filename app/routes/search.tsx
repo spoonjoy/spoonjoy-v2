@@ -25,6 +25,7 @@ import {
   type SearchScope,
 } from "~/lib/search.server";
 import { listImageProps, type ImageLoadingProps } from "~/lib/image-loading";
+import { CARD_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 const SCOPE_LABELS: Record<SearchScope, string> = {
   all: "Everything",
@@ -115,7 +116,7 @@ function ResultCard({ result, imageProps }: { result: SearchResult; imageProps: 
         <CoverProvenanceBadge label={coverProvenanceLabel} />
         <Text size="sm" lines={2}>{result.snippet}</Text>
       </>}
-      media={result.imageUrl ? <img src={result.imageUrl} alt="" {...imageProps} /> : <Icon />}
+      media={result.imageUrl ? <img {...photoSources(result.imageUrl, CARD_PHOTO_SIZES)} alt="" {...imageProps} /> : <Icon />}
       mediaSize={result.imageUrl ? "lg" : "icon"}
       mediaAbove={result.imageUrl ? "sm" : undefined}
       stackBelow="sm"
