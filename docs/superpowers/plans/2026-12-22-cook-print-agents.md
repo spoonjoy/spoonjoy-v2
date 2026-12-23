@@ -145,5 +145,5 @@ The tasks below are the plan as written; the code landed in these pull requests,
 
 ### Task 7: Ship
 
-- [ ] A fresh agent with no account does the agent jobs of the design's Proof section on spoonjoy.app, from a GitHub runner; findings fixed.
+- [x] A fresh agent with no account does the agent jobs of the design's Proof section on spoonjoy.app, its requests sent from a GitHub runner; nothing to fix. The record of what each was asked, called and gave back: https://github.com/spoonjoy/spoonjoy-v2/pull/1194#issuecomment-8005417242
 - [x] Delete `app/domains/platform/flags/flags/cook_print.ts` and its checks; journeys green on QA; production deploy and smoke green (#1256).
