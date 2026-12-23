@@ -19,6 +19,7 @@ const coverageInclude = [
   "scripts/seed-qa-kitchen.mjs",
   "scripts/retry-cloudflare.mjs",
   "scripts/generate-photo-variants.mjs",
+  "scripts/backfill-fork-sources.mjs",
   "scripts/smoke-live-helpers.mjs",
   "scripts/smoke-live-oauth.mjs",
   "scripts/smoke-live-runtime.mjs",
