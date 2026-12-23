@@ -32,21 +32,13 @@ const PREVIEW_RECIPE_COLUMNS: ColumnSpec<Omit<PreviewRecipe, "covers">> = {
 
 /**
  * The newest four entries (newest `createdAt` first, then highest id) of each cookbook
- * whose id `cookbookIdsSql` selects, skipping deleted recipes and those the viewer may not read, with each entry's
- * recipe and its active cover. `values` are bound to `cookbookIdsSql`.
+ * whose id `cookbookIdsSql` selects, skipping deleted recipes, those the viewer may not read and those they hid
+ * (viewer-hidden-recipes.server.ts), with each entry's recipe and its active cover. `values` are bound to
+ * `cookbookIdsSql`.
  */
 export function cookbookPreviewQuery(viewerId: string | null, cookbookIdsSql: string, ...values: unknown[]): D1Query {
-  return previewQuery(viewerId, null, cookbookIdsSql, values);
-}
-
-/** `cookbookPreviewQuery` for the viewer's own cards, also skipping recipes they hid (viewer-hidden-recipes.server.ts). */
-export function cookbookPreviewQueryHidingFor(viewerId: string, cookbookIdsSql: string, ...values: unknown[]): D1Query {
-  return previewQuery(viewerId, viewerId, cookbookIdsSql, values);
-}
-
-function previewQuery(viewerId: string | null, hiddenFor: string | null, cookbookIdsSql: string, values: unknown[]): D1Query {
   const readable = readableRecipeSqlForViewerId("live", viewerId);
-  const shown = hiddenFor ? recipeNotHiddenSql("live", hiddenFor) : { sql: "1 = 1", params: [] };
+  const shown = recipeNotHiddenSql("live", viewerId);
   return [
     `SELECT ${selectColumns(RECIPE_IN_COOKBOOK_COLUMNS, "e")},
        ${selectColumns(PREVIEW_RECIPE_COLUMNS, "r", "recipe_")},
