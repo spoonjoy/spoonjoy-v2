@@ -19,6 +19,7 @@ import { requireUserId } from "~/lib/session.server";
 import { loadRequestViewerHides, withoutHidden } from "~/lib/moderation.server";
 import { DrawerSearch } from "./my-recipes";
 import { RecipesSectionNav } from "~/components/navigation";
+import { formatServingsLabel } from "~/domains/food-knowledge";
 
 function normalizedQuery(request: Request) {
   return (new URL(request.url).searchParams.get("q") ?? "").trim();
@@ -86,7 +87,7 @@ export default function SavedRecipes() {
               href={`/recipes/${recipe.id}`}
               title={recipe.title}
               description={`By ${chefDisplayName(recipe.chef.username)} - ${recipe.savedCookbookTitles.join(", ")}`}
-              actions={recipe.servings ? <Text size="sm" tone="muted">{recipe.servings}</Text> : undefined}
+              actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
             />
           ))}
         </ItemGroup>

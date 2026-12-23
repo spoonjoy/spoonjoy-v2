@@ -25,6 +25,7 @@ import { organizerFiltersFor } from "~/domains/kitchen/index.server";
 import { OrganizerBrowseLinks } from "~/components/organizers/organizer-browse-links";
 import { OrganizerFilterForm } from "~/components/organizers/organizer-filter-form";
 import { organizerFilterSearch } from "~/components/organizers/organizer-filter-search";
+import { formatServingsLabel } from "~/domains/food-knowledge";
 
 type IngredientLookupDb = {
   ingredient: {
@@ -134,7 +135,7 @@ export default function MyRecipes() {
               href={`/recipes/${recipe.id}`}
               title={recipe.title}
               description={recipe.description ?? `By ${recipe.chef.username}`}
-              actions={recipe.servings ? <Text size="sm" tone="muted">{recipe.servings}</Text> : undefined}
+              actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
             />
           ))}
         </ItemGroup>
