@@ -154,6 +154,36 @@ describe("chef profile reads", () => {
     }
   });
 
+  it("leaves what a visitor hid out of the chef's cookbook cards, on Prisma as on D1", async () => {
+    const { chef, fan, other, extras } = await seedChef();
+    // Another chef's recipe in the chef's cookbook: the fan blocks that chef, and reports one of the chef's own recipes.
+    const book = await db.cookbook.findFirstOrThrow({ where: { authorId: chef.id, title: "Book" } });
+    const notTheChefs = await db.recipe.findFirstOrThrow({ where: { chefId: other.id, title: "Not the chef's" } });
+    await db.recipeInCookbook.create({ data: { cookbookId: book.id, recipeId: notTheChefs.id, addedById: chef.id, createdAt: at(40) } });
+    await db.chefBlock.create({ data: { blockerId: fan.id, blockedId: other.id } });
+    await db.contentReport.create({
+      data: { reporterId: fan.id, targetType: "recipe", targetId: extras[2]!.id, targetChefId: chef.id, reason: "spam" },
+    });
+
+    for (const viewerId of [fan.id, null, chef.id]) {
+      const input = { identifier: chef.username, recipeLimit: null, viewerId };
+      const before = d1.roundTrips();
+      const rows = await readChefProfileFromD1(d1.binding, input);
+      expect(d1.roundTrips() - before).toBe(1);
+      expect(displayed(rows)).toEqual(displayed(await readChefProfileWithPrisma(db, input)));
+      const card = rows.cookbooks.find((cookbook) => cookbook.title === "Book")!;
+      const previewed = card.recipes.map((entry) => entry.recipe.title);
+      if (viewerId === fan.id) {
+        expect(card._count.recipes).toBe(3);
+        expect(previewed).not.toContain("Not the chef's");
+        expect(previewed).not.toContain("Extra 7");
+      } else {
+        expect(card._count.recipes, String(viewerId)).toBe(5);
+        expect(previewed[0]).toBe("Not the chef's");
+      }
+    }
+  });
+
   it("keeps private recipes out of later pages for a signed-in visitor, on Prisma as on D1", async () => {
     const { chef, fan } = await seedChef();
     const [newest] = await db.recipe.findMany({ where: { chefId: chef.id, deletedAt: null }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 1 });
