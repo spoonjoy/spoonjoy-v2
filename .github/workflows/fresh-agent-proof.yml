@@ -1,0 +1,123 @@
+name: Fresh agent proof
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  models: read
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the harness
+        run: |
+          mkdir -p out
+          cat > agent.mjs <<'EOF'
+          // A fresh agent with no account, doing a real job on spoonjoy.app. The model picks every call itself:
+          // it is given the person's request and the tools Spoonjoy's /mcp lists, nothing else.
+          import { writeFileSync, appendFileSync } from "node:fs";
+          
+          const MCP = process.env.MCP_URL ?? "https://spoonjoy.app/mcp";
+          const MODEL = process.env.MODEL ?? "openai/gpt-4.1";
+          const TOKEN = process.env.GH_TOKEN;
+          const MAX_TURNS = 16;
+          
+          let rpcId = 0;
+          async function mcp(method, params) {
+            const res = await fetch(MCP, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
+            });
+            const text = await res.text();
+            const line = text.split("\n").map((l) => l.replace(/^data: /, "")).find((l) => l.startsWith("{"));
+            return { status: res.status, body: line ? JSON.parse(line) : text };
+          }
+          
+          async function chat(messages, tools) {
+            for (let attempt = 0; attempt < 6; attempt++) {
+              const res = await fetch("https://models.github.ai/inference/chat/completions", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ model: MODEL, messages, tools, temperature: 0.2 }),
+              });
+              if (res.status === 429) {
+                const wait = Number(res.headers.get("retry-after") ?? 30);
+                console.log(`(model rate limit; waiting ${wait}s)`);
+                await new Promise((r) => setTimeout(r, Math.min(wait, 90) * 1000));
+                continue;
+              }
+              const json = await res.json();
+              if (!res.ok) throw new Error(`model ${res.status}: ${JSON.stringify(json).slice(0, 500)}`);
+              return json.choices[0].message;
+            }
+            throw new Error("model kept rate-limiting");
+          }
+          
+          const init = await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fresh-agent-proof", version: "1" } });
+          console.log(`initialize: HTTP ${init.status}`);
+          const listed = await mcp("tools/list", {});
+          console.log(`tools/list: HTTP ${listed.status}, ${listed.body.result.tools.length} tools`);
+          const tools = listed.body.result.tools.map((t) => ({
+            type: "function",
+            function: { name: t.name, description: (t.description ?? "").slice(0, 1024), parameters: t.inputSchema ?? { type: "object", properties: {} } },
+          }));
+          
+          const SYSTEM = "You are a helpful assistant. You are connected to Spoonjoy, a recipe app, through its MCP tools. You have not connected an account.";
+          
+          const jobs = JSON.parse(process.env.JOBS);
+          const record = [];
+          let summary = `# Fresh agent with no account, on ${MCP}\n\nModel: \`${MODEL}\`. It was given only the request below, a one-line system prompt (\`${SYSTEM}\`) and the ${tools.length} tools that \`tools/list\` returned without an account. It chose every call itself.\n\n`;
+          
+          for (const job of jobs) {
+            console.log(`\n===== JOB: ${job}`);
+            const messages = [{ role: "system", content: SYSTEM }, { role: "user", content: job }];
+            const calls = [];
+            let answer = null;
+            for (let turn = 0; turn < MAX_TURNS; turn++) {
+              const reply = await chat(messages, tools);
+              messages.push(reply);
+              if (!reply.tool_calls?.length) {
+                answer = reply.content;
+                break;
+              }
+              for (const call of reply.tool_calls) {
+                let args = {};
+                try { args = JSON.parse(call.function.arguments || "{}"); } catch { /* the model's own malformed arguments */ }
+                const result = await mcp("tools/call", { name: call.function.name, arguments: args });
+                const content = result.body?.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(result.body);
+                const isError = Boolean(result.body?.result?.isError) || result.status >= 400 || Boolean(result.body?.error);
+                calls.push({ tool: call.function.name, arguments: args, http: result.status, isError, result: content });
+                console.log(`-> ${call.function.name} ${JSON.stringify(args)} : HTTP ${result.status}${isError ? " (error)" : ""}\n   ${content.replace(/\s+/g, " ").slice(0, 400)}`);
+                messages.push({ role: "tool", tool_call_id: call.id, content: `HTTP ${result.status}\n${content}`.slice(0, 30000) });
+              }
+            }
+            console.log(`\n<- ANSWER:\n${answer}`);
+            record.push({ job, calls, answer });
+            summary += `## Asked\n\n> ${job}\n\n### Calls it made\n\n| # | Tool | Arguments | HTTP | What came back (start) |\n|---|---|---|---|---|\n`;
+            calls.forEach((c, i) => {
+              const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\s+/g, " ");
+              summary += `| ${i + 1} | \`${c.tool}\` | \`${cell(JSON.stringify(c.arguments))}\` | ${c.http}${c.isError ? " (error)" : ""} | ${cell(c.result.slice(0, 220))} |\n`;
+            });
+            summary += `\n### What it gave back\n\n${(answer ?? "(no answer within the turn limit)").split("\n").map((l) => `> ${l}`).join("\n")}\n\n`;
+          }
+          
+          writeFileSync("out/fresh-agent.json", JSON.stringify({ mcp: MCP, model: MODEL, system: SYSTEM, at: new Date().toISOString(), record }, null, 2));
+          writeFileSync("out/fresh-agent.md", summary);
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          
+          EOF
+      - name: A fresh agent with no account does real jobs on spoonjoy.app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: '["I want to make mushroom risotto tonight and I won''t have a screen in the kitchen. Can you find a good one on Spoonjoy, tell me if it''s any good, and give me a page I can print?","Find me a recipe on Spoonjoy for a smoked durian pavlova for Saturday."]'
+        run: node agent.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-agent
+          path: out
