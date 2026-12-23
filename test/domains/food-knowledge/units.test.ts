@@ -67,6 +67,10 @@ describe('formatAmountIn', () => {
       expect(formatAmountIn('original', 1, 'cup')).toBe('1 cup')
     })
 
+    it('writes it as the recipe does when no system was read', () => {
+      expect(formatAmountIn(undefined as never, 1, 'cup')).toBe('1 cup')
+    })
+
     it('passes the shopping list rounding through', () => {
       expect(formatAmountIn('original', 1.25, 'whole', { roundCountsUp: true })).toBe('2')
     })
