@@ -123,9 +123,13 @@ describe("marking an email verified by a provider", () => {
   it("answers true from D1's own count, which includes the search triggers' rows, without reading again", async () => {
     const user = await newUser({ email: "cook@example.com" });
     const onD1 = await getDb({ DB: d1.binding as never });
+    // Prisma's adapter warns, once, that it ignores D1 transactions.
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
 
     await expect(markEmailVerifiedByProvider(onD1, user.id, "cook@example.com", true)).resolves.toBe(true);
     expect(d1.statements.filter(({ sql }) => /^SELECT/.test(sql))).toHaveLength(1);
+    expect(info).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Cloudflare D1 does not support transactions yet"));
+    info.mockRestore();
     await onD1.$disconnect();
   });
 
