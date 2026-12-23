@@ -23,6 +23,6 @@ export function llmsText(origin: string) {
 
 - [Developers](${origin}/developers): the API, OAuth and MCP in one place
 - [API docs](${origin}/api/docs): the REST API reference
-- [MCP](${origin}/mcp): connect an agent to a Spoonjoy account
+- [MCP](${origin}/mcp): search, read and print public recipes with no account, and connect a Spoonjoy account to save
 `;
 }
