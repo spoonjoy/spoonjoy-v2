@@ -104,6 +104,7 @@ import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib
 import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { countLabel } from "~/lib/count-label";
+import { recipeListMeta } from "~/lib/recipe-list-structured-data";
 
 export function meta({ data }: Route.MetaArgs) {
   if (!data) {
@@ -129,6 +130,7 @@ export function meta({ data }: Route.MetaArgs) {
     { name: "twitter:title", content: data.cookbook.title },
     { name: "twitter:description", content: description },
     { tagName: "link", rel: "canonical", href: data.canonicalUrl },
+    ...recipeListMeta(data.canonicalUrl, data.cookbook.recipes.map((item) => item.recipe)),
   ];
 }
 

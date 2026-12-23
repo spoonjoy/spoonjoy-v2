@@ -46,7 +46,7 @@ async function expectWholeCodeLines(page: Page): Promise<void> {
  */
 async function expectFullWidth(page: Page): Promise<void> {
   const header = await page.locator("main [data-ouro=page-header]").boundingBox();
-  const intro = await page.locator("main [data-ouro=page-header] [data-slot=description]").boundingBox();
+  const intro = await page.locator("main [data-ouro=page-header] [data-slot$=description]").boundingBox();
   const start = await page.getByRole("region", { name: "Start it", exact: true }).boundingBox();
   expect(header && intro && start).toBeTruthy();
   expect(intro!.width).toBeGreaterThanOrEqual(header!.width - 24);

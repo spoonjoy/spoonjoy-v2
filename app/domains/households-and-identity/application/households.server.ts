@@ -100,13 +100,17 @@ export async function createInvite(
   return { ok: true, value: { invite, token } };
 }
 
-/** The invite mail's words around its join link. */
-export function householdInviteEmail({ inviter, household, viewer, link, days }: {
+/**
+ * The invite mail's words around its join link. `android` is where someone on an Android phone asks to hear about the
+ * app; the mail leaves Android out without it.
+ */
+export function householdInviteEmail({ inviter, household, viewer, link, days, android }: {
   inviter: string;
   household: string;
   viewer: boolean;
   link: string;
   days: number;
+  android?: string;
 }): AccountEmailContent {
   const what = viewer ? `to see what ${household} shares` : `to share shopping lists in ${household}`;
   return {
@@ -114,6 +118,14 @@ export function householdInviteEmail({ inviter, household, viewer, link, days }:
     heading: `Join ${household}`,
     body: [`${inviter} invited you ${what}, on Spoonjoy.`],
     action: { label: `Join ${household}`, url: link },
+    ...(android
+      ? {
+          aside: {
+            text: "On Android? Spoonjoy has no app there yet, so this invite opens in your phone's browser.",
+            action: { label: "Tell me when the Android app is out", url: android },
+          },
+        }
+      : {}),
     footer: [
       `The invite works once, for ${days} days, and only for the Spoonjoy account with this email address.`,
       "Weren't expecting it? You can ignore this email.",
@@ -124,17 +136,19 @@ export function householdInviteEmail({ inviter, household, viewer, link, days }:
 /**
  * Sends an invite to one address: an invite only that address's account can use, mailed with its link, which
  * `joinUrl` makes from the token. When the mail can't be sent the invite is turned off again, so no one holds a link
- * that was never delivered.
+ * that was never delivered. `androidUrl` makes the mail's link for hearing about the Android app from the invited
+ * address: this mail goes to that one address, so it is the only place the address may ride along.
  */
 export async function emailInvite(
   store: HouseholdStore,
   email: Email,
-  { householdId, userId, input, now, joinUrl }: {
+  { householdId, userId, input, now, joinUrl, androidUrl }: {
     householdId: string;
     userId: string;
     input: Record<string, unknown>;
     now: Date;
     joinUrl: (token: string) => string;
+    androidUrl?: (email: string) => string;
   },
 ): Promise<Validated<{ to: string }>> {
   if (typeof input.email !== "string" || !input.email.trim()) return fail("Enter the email address to send the invite to.");
@@ -152,7 +166,7 @@ export async function emailInvite(
       to,
       purpose: "household_invite",
       subject: `${inviter} invited you to ${name} on Spoonjoy`,
-      ...renderAccountEmail(householdInviteEmail({ inviter, household: name, viewer: invite.role === "viewer", link, days }), link),
+      ...renderAccountEmail(householdInviteEmail({ inviter, household: name, viewer: invite.role === "viewer", link, days, android: androidUrl?.(to) }), link),
     });
   } catch {
     await store.revokeInvite(householdId, invite.id, now);

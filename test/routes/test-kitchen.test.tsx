@@ -72,7 +72,8 @@ describe("Test Kitchen", () => {
     expect(screen.getByRole("heading", { level: 2, name: TEST_KITCHEN.recipe.title })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "What to try" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Make it yours: sign up" })).toHaveAttribute("href", "/signup");
-    expect(screen.getByRole("img", { name: TEST_KITCHEN.cover.alt })).toHaveAttribute("src", TEST_KITCHEN.cover.src);
+    // The dark theme shows the same dish by evening light; CSS picks one of the two.
+    expect(screen.getAllByRole("img", { name: TEST_KITCHEN.cover.alt }).map((img) => img.getAttribute("src"))).toEqual([TEST_KITCHEN.cover.src, TEST_KITCHEN.cover.nightSrc]);
     for (const ingredient of firstStepIngredients) {
       expect(screen.getByRole("checkbox", { name: ingredient.name })).toHaveAttribute("data-ouro-control", "checklist");
     }

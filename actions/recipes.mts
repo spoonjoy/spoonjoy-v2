@@ -87,7 +87,7 @@ export const searchRecipes = defineAction({
   consent: "read",
   label: "Search recipes",
   description: "Find recipes.",
-  agent: "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.",
+  agent: "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.",
   input: {
     query,
     chefUsername: field.string({ label: "Chef", description: "Only recipes by the chef with this username.", optional: true }),
@@ -102,7 +102,7 @@ export const getRecipe = defineAction({
   consent: "read",
   label: "Get recipe",
   description: "Open a recipe.",
-  agent: "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients.",
+  agent: "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
   input: {
     id: field.string({ label: "Recipe", description: "The recipe's id. Give this or its title.", optional: true }),
     title: field.string({ label: "Title", description: "The recipe's exact title, when you don't have its id.", optional: true }),

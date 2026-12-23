@@ -264,6 +264,51 @@ test.describe("Parity capture: the empty Kitchen held like a book", () => {
   });
 });
 
+// Held like a book, the tab bar sits on the right-hand page, so the fold never runs through its tabs (fold.css). It
+// ran across the fold once the phone dock became HX's TabBar, whose bar fold.css no longer named (Journeys run
+// 51236614501, parity-kitchen-duo-open and parity-recipe-duo-open).
+test.describe("Parity capture: the tab bar held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("sits on the right page instead of across the fold", async ({ page }) => {
+    await open(page, "/", "My Kitchen");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await rightPageClashes(page, [
+      ["The tab bar", page.getByRole("navigation", { name: "Spoonjoy navigation", exact: true })],
+    ])).toEqual([]);
+  });
+});
+
+// Held like a book, cook mode turns its pages the way the app's spread does: Previous step on the left page, the steps
+// and Next step on the right. Its pager sat centred across the fold, with step 2 on the fold (Journeys run
+// 51236614501, parity-cook-step-duo-open).
+test.describe("Parity capture: cook mode's pager held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("keeps Previous step on the left page and the steps and Next step on the right", async ({ page }) => {
+    await open(page, LEMON_RICE, "Lemon Herb Rice");
+    await page.getByRole("link", { name: "Cook mode", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    const pager = page.getByRole("navigation", { name: "Cook steps", exact: true });
+    await expect(pager.getByRole("button", { name: "Next step", exact: true })).toBeVisible();
+    const half = (page.viewportSize()?.width ?? 0) / 2;
+    const names = ["Previous step", "Step 1", "Step 2", "Step 3", "Next step"];
+    const sides = await Promise.all(names.map(async (name) => {
+      const box = await pager.getByRole("button", { name, exact: true }).boundingBox();
+      if (!box) return `${name} is not on the page`;
+      if (box.x + box.width <= half) return `${name} on the left page`;
+      return box.x >= half ? `${name} on the right page` : `${name} runs across the fold`;
+    }));
+    expect(sides).toEqual([
+      "Previous step on the left page",
+      "Step 1 on the right page",
+      "Step 2 on the right page",
+      "Step 3 on the right page",
+      "Next step on the right page",
+    ]);
+  });
+});
+
 // Held like a book, the shopping list sets its header, view filter and add-item forms on the left page and its aisles
 // down the right (app/styles/fold.css). The aisles stayed on the left under the forms, with the right page blank, since
 // the checklist became one HX checklist per aisle and lost the ruled list fold.css moved (Journeys run 51005339479,

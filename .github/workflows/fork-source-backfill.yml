@@ -1,0 +1,102 @@
+name: Fork Source Backfill
+
+# A fork keeps the web page its recipe first came from. Forks made before that have no sourceUrl; this fills each one
+# from the nearest recipe up its sourceRecipeId chain that has one (scripts/backfill-fork-sources.mjs). It writes only
+# a fork whose sourceUrl is still empty, so a second run changes nothing.
+#
+# - pull requests that change the backfill: QA, report only, which proves it against real data.
+# - workflow_dispatch on main: QA, then production; reports, and writes when apply is true.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Write the fills (otherwise report only)
+        required: true
+        default: false
+        type: boolean
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/backfill-fork-sources.mjs
+      - .github/workflows/fork-source-backfill.yml
+
+concurrency:
+  group: fork-source-backfill-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+  PRISMA_HIDE_UPDATE_MESSAGE: "1"
+  APPLY_ARGS: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && '--apply' || '' }}
+
+jobs:
+  qa:
+    name: qa
+    # Fork pull requests get no secrets; the backfill only runs where it can reach QA.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Activate pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Backfill QA forks' web sources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/backfill-fork-sources.mjs --target-env qa $APPLY_ARGS
+
+  production:
+    name: production
+    needs: qa
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Activate pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Backfill production forks' web sources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/backfill-fork-sources.mjs --target-env production $APPLY_ARGS

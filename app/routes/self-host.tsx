@@ -97,8 +97,9 @@ export default function SelfHost() {
         title="Run Spoonjoy on your own server"
         size="lg"
         divider
-        // The intro runs the page's full width, as the sections under it do.
-        className="[&_[data-slot=description]]:max-w-none"
+        // The intro runs the page's full width, as the sections under it do. Ouro UI renamed the
+        // slot from `description` to `page-header-description` after v1.3.1334; this matches both.
+        className="[&_[data-slot$=description]]:max-w-none"
         description="The same Spoonjoy as spoonjoy.app, in one container on your own box, for amd64 and arm64. Your recipes, photos and accounts stay in one data volume you keep."
       />
 

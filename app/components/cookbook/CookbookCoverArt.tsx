@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { CoverProvenanceBadge } from "~/components/recipe/CoverProvenanceBadge";
 import { HERO_IMAGE_PROPS, LAZY_IMAGE_PROPS } from "~/lib/image-loading";
-import { COVER_TILE_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { photoSources } from "~/lib/photo-variants";
 import { countLabel } from "~/lib/count-label";
 
 export interface CookbookCoverImage {
@@ -105,7 +105,8 @@ function CookbookImageCover({
           className="relative min-h-0 min-w-0 overflow-hidden"
         >
           <img
-            {...photoSources(image.coverImageUrl, COVER_TILE_PHOTO_SIZES)}
+            // One or two photos are as tall as the cover and more are half of it, and a photo is cropped to its tile's height.
+            {...photoSources(image.coverImageUrl, images.length <= 2 ? "24rem" : "12rem")}
             alt={image.title}
             {...(priority ? HERO_IMAGE_PROPS : LAZY_IMAGE_PROPS)}
             className="h-full w-full object-cover text-[0px] text-transparent"
