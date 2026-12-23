@@ -111,3 +111,24 @@ it("does not throw where CSS has no supports method, as in a simulated DOM", () 
     Object.defineProperty(CSS, "supports", supports);
   }
 });
+
+it("leaves no unhandled rejection when the watcher's code fails to load, as when WebKit cuts the import off on the way to another page", async () => {
+  const supports = vi.spyOn(CSS, "supports").mockReturnValue(false);
+  // Vitest sends every dynamic import through this function, and the watcher's module is already loaded by the tests above.
+  const runner = (window as unknown as { __vitest_browser_runner__: { wrapDynamicImport: (load: () => Promise<unknown>) => Promise<unknown> } }).__vitest_browser_runner__;
+  const load = vi.spyOn(runner, "wrapDynamicImport").mockImplementation(() => Promise.reject(new TypeError("Importing a module script failed.")));
+  const unhandled = vi.fn((event: PromiseRejectionEvent) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  });
+  window.addEventListener("unhandledrejection", unhandled, true);
+  onTestFinished(() => {
+    supports.mockRestore();
+    load.mockRestore();
+    window.removeEventListener("unhandledrejection", unhandled, true);
+  });
+  bootSquircle();
+  await expect.poll(() => load.mock.calls.length).toBeGreaterThan(0);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(unhandled).not.toHaveBeenCalled();
+});
