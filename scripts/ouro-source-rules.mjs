@@ -503,7 +503,7 @@ const STATE_SELECTOR = new RegExp(
 // only the app's own (`.app-`, `[data-app-`) with a `hookPrefix`.
 const ANY_HOOK = /\.[\w-]|\[data-/;
 /** The classes ouro-plain defines for markup that is not an Ouro component; a stylesheet rule on them is Ouro's. Any other `.ouro-` name is the app's own. */
-export const OURO_PLAIN_CLASSES = ["ouro-site", "ouro-lede", "ouro-site-head", "ouro-site-foot", "ouro-button", "ouro-page", "ouro-focus-ring", "ouro-focus-ring-inset", "ouro-focus-ring-within", "ouro-focus-target", "ouro-skip-link", "ouro-row", "ouro-reveal", "ouro-reveal-host", "ouro-nav-link", "ouro-toggle", "ouro-segmented", "ouro-segment", "ouro-option", "ouro-disclosure", "ouro-disclosure-summary", "ouro-disclosure-panel"];
+export const OURO_PLAIN_CLASSES = ["ouro-site", "ouro-lede", "ouro-site-head", "ouro-site-foot", "ouro-button", "ouro-page", "ouro-focus-ring", "ouro-focus-ring-inset", "ouro-focus-ring-within", "ouro-focus-target", "ouro-skip-link", "ouro-row", "ouro-reveal", "ouro-reveal-host", "ouro-nav-link", "ouro-toggle", "ouro-segmented", "ouro-segment", "ouro-option", "ouro-disclosure", "ouro-disclosure-summary", "ouro-disclosure-panel", "ouro-button-secondary", "ouro-button-row", "ouro-field", "ouro-full-view", "ouro-full-view-head", "ouro-messages", "ouro-messages-log", "ouro-message", "ouro-message-note", "ouro-composer", "ouro-sr-only"];
 const OURO_CLASS = new RegExp(`\\.(?:${OURO_PLAIN_CLASSES.join("|")})(?![\\w-])`, "g");
 // An ancestor that lays itself out by whether an Ouro disclosure inside it is open (`tr:has(.ouro-disclosure[open])`):
 // the open state is Ouro's, and the layout around it is the app's.
