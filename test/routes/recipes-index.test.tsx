@@ -463,7 +463,7 @@ describe("Recipes Index Route", () => {
 
   it("names the recipes on the page in its structured data, except on a search", () => {
     const data = { recipes: [{ id: "soup", title: "Soup", coverImageUrl: null }] };
-    const listed = (search: string) => meta({ location: { search }, data } as any).filter((tag: any) => tag["script:ld+json"]);
+    const listed = (search: string) => meta({ location: { search }, data } as unknown as Parameters<typeof meta>[0]).filter((tag) => "script:ld+json" in tag);
     expect(listed("")).toHaveLength(1);
     expect(listed("?q=soup")).toEqual([]);
   });
