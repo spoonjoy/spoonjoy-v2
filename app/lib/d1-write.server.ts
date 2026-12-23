@@ -6,7 +6,10 @@ import type { D1Query, D1ReadDatabase, D1Row } from "~/lib/d1-read.server";
 // does. Multi-statement writes that must be atomic therefore go to the request's D1 binding
 // as one batch; Prisma remains the path where there is no binding (unit tests, scripts).
 
-/** One statement's outcome in a write batch: the rows it returned and the rows it changed. */
+/**
+ * One statement's outcome in a write batch: the rows it returned, and D1's change count. D1 also counts the rows
+ * triggers and cascades wrote, so `changes` says only whether anything changed; to count, use RETURNING and `rows`.
+ */
 export interface D1WriteResult {
   rows: D1Row[];
   changes: number;

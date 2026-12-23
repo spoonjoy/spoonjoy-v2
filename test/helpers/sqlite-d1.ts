@@ -45,7 +45,8 @@ function bound(sql: string, params: unknown[]): unknown[] {
 
 export function sqliteD1(source: string | Database.Database = workerDbPath()): SqliteD1 {
   const sqlite = typeof source === "string" ? new Database(source) : source;
-  // Production D1 has the search triggers, whose writes its change counts include.
+  // Production D1 has the search triggers, whose writes its change counts include. (Those the migrations make are
+  // only in migratedSqliteD1.)
   if (sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'Recipe'`).get()) {
     sqlite.transaction(() => searchTriggerInstallStatements().forEach((sql) => sqlite.exec(sql)))();
   }
