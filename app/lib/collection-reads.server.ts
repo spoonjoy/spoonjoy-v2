@@ -9,7 +9,7 @@ import {
 } from "~/lib/d1-models.server";
 import {
   COOKBOOK_PREVIEW_RECIPES,
-  cookbookPreviewQueryHidingFor,
+  cookbookPreviewQuery,
   cookbookPreviewsById,
   type CookbookPreviewEntry,
 } from "~/lib/cookbook-previews.server";
@@ -446,7 +446,7 @@ export async function readCookbookListFromD1(db: D1ReadDatabase, userId: string)
       ...liveShown.params,
       userId,
     ],
-    cookbookPreviewQueryHidingFor(userId, userCookbookIds, userId),
+    cookbookPreviewQuery(userId, userCookbookIds, userId),
     [
       `SELECT ric."cookbookId", r."title"
        FROM "RecipeInCookbook" ric

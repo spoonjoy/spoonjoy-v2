@@ -1,4 +1,4 @@
-import type { Cookbook, PrismaClient, Recipe, RecipeCover, RecipeInCookbook } from "@prisma/client";
+import type { Cookbook, Prisma, PrismaClient, Recipe, RecipeCover, RecipeInCookbook } from "@prisma/client";
 import { d1Count, d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
 import { NO_HIDES, hidesFromRows, loadViewerHides, viewerHidesQuery, type ViewerHides } from "~/lib/moderation.server";
 import { COOKBOOK_COLUMNS, mapModel, RECIPE_COVER_COLUMNS, selectColumns } from "~/lib/d1-models.server";
@@ -8,6 +8,7 @@ import {
   cookbookPreviewsById,
 } from "~/lib/cookbook-previews.server";
 import { readableRecipeSqlForViewerId, readableRecipeWhere } from "~/domains/kitchen";
+import { recipeNotHiddenSql, recipeNotHiddenWhere } from "~/lib/viewer-hidden-recipes.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookingNowD1Query, cookingNowRowsFromD1, listCookingNow, type CookingNowRow } from "~/lib/cooking-now.server";
 
@@ -70,6 +71,8 @@ export async function readKitchenHomeWithPrisma(
 
   // A visitor sees only the recipes they may read; the cook sees all of theirs.
   const listed = { deletedAt: null, ...readableRecipeWhere(await recipeViewerFor(viewerId, { db: database })) };
+  // A cookbook card also leaves out what the viewer hid, as the cookbook's page does.
+  const carded: Prisma.RecipeWhereInput = { AND: [listed, await recipeNotHiddenWhere(database, viewerId)] };
   const [recipes, cookbooks, cookingNow] = await Promise.all([
     database.recipe.findMany({
       where: { chefId: kitchenUser.id, ...listed },
@@ -90,9 +93,9 @@ export async function readKitchenHomeWithPrisma(
       orderBy: { updatedAt: "desc" },
       include: {
         // A deleted recipe stays in its cookbooks, but the card neither counts nor shows it.
-        _count: { select: { recipes: { where: { recipe: listed } } } },
+        _count: { select: { recipes: { where: { recipe: carded } } } },
         recipes: {
-          where: { recipe: listed },
+          where: { recipe: carded },
           take: COOKBOOK_PREVIEW_RECIPES,
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: {
@@ -164,6 +167,7 @@ export async function readKitchenHomeFromD1(
   const coverSelect = selectColumns(RECIPE_COVER_COLUMNS, "rc", "cover_");
   const listed = readableRecipeSqlForViewerId("r", viewerId);
   const live = readableRecipeSqlForViewerId("live", viewerId);
+  const liveShown = recipeNotHiddenSql("live", viewerId);
   const [viewerRows, kitchenUserRows, recipeRows, cookbookRows, previewRows, cookingNowRows, hideRows] = await d1ReadBatch(db, [
     viewerId
       ? [`SELECT "id", "username", "email", "photoUrl" FROM "User" WHERE "id" = ? LIMIT 1`, viewerId]
@@ -180,12 +184,13 @@ export async function readKitchenHomeFromD1(
     [
       `SELECT ${selectColumns(COOKBOOK_COLUMNS, "c")},
          (SELECT COUNT(*) FROM "RecipeInCookbook" ric
-          JOIN "Recipe" live ON live."id" = ric."recipeId" AND live."deletedAt" IS NULL AND ${live.sql}
+          JOIN "Recipe" live ON live."id" = ric."recipeId" AND live."deletedAt" IS NULL AND ${live.sql} AND ${liveShown.sql}
           WHERE ric."cookbookId" = c."id") AS "recipeCount"
        FROM "Cookbook" c
        WHERE c."authorId" = ${ownerId}
        ORDER BY c."updatedAt" DESC`,
       ...live.params,
+      ...liveShown.params,
       owner.value,
     ],
     cookbookPreviewQuery(viewerId ?? null, `SELECT "id" FROM "Cookbook" WHERE "authorId" = ${ownerId}`, owner.value),
