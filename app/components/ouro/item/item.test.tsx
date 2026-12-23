@@ -10,6 +10,7 @@ import { Link } from "~/components/ouro/link/link";
 import { Menu, MenuItem } from "~/components/ouro/menu/menu";
 import { OuroProvider, type OuroLinkComponent } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
+import { hidingConditions, pageCss } from "~/lib/ouro/testing/page-css";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 const roots: Root[] = [];
@@ -40,21 +41,6 @@ afterEach(async () => {
 
 const pixel = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const RouterLink: OuroLinkComponent = (props) => <a data-router="" {...props} />;
-
-/** The @media conditions around each of the page's rules that make an element under this group transparent. */
-function hidingConditions(group: string): string[][] {
-  const found: string[][] = [];
-  const walk = (rules: CSSRuleList, chain: string[]) => {
-    for (const rule of rules) {
-      // Tailwind 4.1 leaves the rule nested in the class's own rule and writes `opacity: 0%`; 4.3 flattens it.
-      if (rule instanceof CSSStyleRule && rule.selectorText.includes(`.${group}`) && (Number.parseFloat(rule.style.opacity) === 0 || rule.style.opacity === "var(--ouro-item-exp)")) found.push(chain);
-      if (rule instanceof CSSMediaRule) walk(rule.cssRules, [...chain, rule.conditionText]);
-      else if (rule instanceof CSSGroupingRule || rule instanceof CSSStyleRule) walk(rule.cssRules, chain);
-    }
-  };
-  for (const sheet of document.styleSheets) walk(sheet.cssRules, []);
-  return found;
-}
 
 function center(element: Element) {
   const rect = element.getBoundingClientRect();
@@ -184,22 +170,15 @@ describe("Item", () => {
     await settled("1");
   });
 
-  it("hides revealActions' actions only where the pointer can hover, so a stylus that cannot still sees them", () => {
-    const conditions = hidingConditions(CSS.escape("group/item"));
+  it("hides revealActions' actions only where the pointer can hover, so a stylus that cannot still sees them, without negated group :hover/:focus-within descendant selectors", async () => {
+    const { item } = await render(<Item title="Lentil soup" actions={<Button variant="plain" size="sm">Edit</Button>} revealActions />);
+    const actions = item.querySelector<HTMLElement>("[data-item-actions]")!;
+    const conditions = hidingConditions(actions);
     expect(conditions).not.toEqual([]);
     for (const chain of conditions) expect(chain).toContain("(hover: hover)");
-  });
-
-  it("finds the hiding rule where the app's Tailwind leaves it nested, as 4.1 does, so the check above holds there too", () => {
-    const style = document.createElement("style");
-    style.textContent =
-      ".probe-nested { @media (pointer: fine) { @media (hover: hover) { &:not(*:is(:where(.group\\/probe):hover *)) { opacity: 0%; } } } }";
-    document.head.append(style);
-    try {
-      expect(hidingConditions(CSS.escape("group/probe"))).toEqual([["(pointer: fine)", "(hover: hover)"]]);
-    } finally {
-      style.remove();
-    }
+    // Negated `:not(:is(:where(.group/item):focus-within *))` / `:hover *` rules force WebKit to walk every
+    // ancestor's descendants on every focus or pointer change anywhere in the document.
+    expect(pageCss()).not.toMatch(/:not\(\*?:is\([^{}]*group\\\/item[^{}]*:(?:hover|focus-within)\s+\*\)\)/);
   });
 
   it("shows its actions from the start without revealActions", async () => {

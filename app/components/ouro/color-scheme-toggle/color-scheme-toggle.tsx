@@ -58,7 +58,7 @@ export interface ColorSchemeToggleProps {
 /** The sun of a light page and the moon of a dark one, as lucide-react draws them. */
 function SchemeIcon({ dark }: { dark: boolean }): JSX.Element {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-ouro-5">
+    <svg data-slot="color-scheme-toggle-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-ouro-5">
       {dark ? (
         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
       ) : (
@@ -144,7 +144,7 @@ export function ColorSchemeToggle(props: ColorSchemeToggleProps): JSX.Element {
   };
 
   return (
-    <div data-ouro="color-scheme-toggle" data-variant={variant} className={cn("inline-flex", className)}>
+    <div data-slot="color-scheme-toggle" data-ouro="color-scheme-toggle" data-variant={variant} className={cn("inline-flex", className)}>
       {variant === "segmented" ? (
         <SegmentedControl ref={ref as Ref<HTMLDivElement>} label={label} hideLabel items={options} value={scheme} onValueChange={choose} />
       ) : (

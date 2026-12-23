@@ -107,18 +107,18 @@ export function AuthLayout(props: AuthLayoutProps): JSX.Element {
       )}
     >
       <Card className="w-full max-w-sm">
-        <div className="grid gap-6">
-          <div className="grid gap-2">
-            {brand !== undefined && <div className="mb-2 flex items-center">{brand}</div>}
-            <Heading level={1} size="lg">
+        <div data-slot="auth-layout-body" className="grid gap-6">
+          <div data-slot="auth-layout-header" className="grid gap-2">
+            {brand !== undefined && <div data-slot="auth-layout-brand" className="mb-2 flex items-center">{brand}</div>}
+            <Heading data-slot="auth-layout-title" level={1} size="lg">
               {title}
             </Heading>
-            {description !== undefined && <Text tone="muted">{description}</Text>}
+            {description !== undefined && <Text data-slot="auth-layout-description" tone="muted">{description}</Text>}
           </div>
           {children}
         </div>
       </Card>
-      {footer !== undefined && <div data-ouro-text="" className="w-full max-w-sm text-center text-base pointer-fine:text-sm text-muted-foreground">{footer}</div>}
+      {footer !== undefined && <div data-slot="auth-layout-footer" data-ouro-text="" className="w-full max-w-sm text-center text-base pointer-fine:text-sm text-muted-foreground">{footer}</div>}
     </Root>
   );
 }

@@ -69,6 +69,7 @@ describe("Empty", () => {
 
   it("centers its content and draws a dashed outline by default", async () => {
     const { el } = await render(<Empty title="Nothing here" />);
+    expect(el.querySelector('[data-slot="empty-actions"]')).toBeNull();
     const style = getComputedStyle(el);
     expect(style.alignItems).toBe("center");
     expect(style.textAlign).toBe("center");

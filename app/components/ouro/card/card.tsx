@@ -203,10 +203,12 @@ const zoomMediaClass =
   "motion-safe:pointer-fine:group-hover/card:[&_:is(img,video)]:scale-[1.03] motion-safe:group-has-[:focus-visible]/card:[&_:is(img,video)]:scale-[1.03]";
 // The rising description: no room until the card is hovered with a mouse or focus is in it, then it
 // opens from nothing, and the body it is in, anchored to the media's bottom, grows up over the media.
+const hiddenClass =
+  "duration-(--ouro-duration-fast) ease-(--ouro-ease-out) pointer-fine:[@media(hover:hover)]:opacity-0 pointer-fine:group-hover/card:opacity-100 group-has-[:focus-visible]/card:opacity-100 ";
 const riseClass =
-  "grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-(--ouro-duration-fast) ease-(--ouro-ease-out) motion-reduce:transition-opacity " +
-  "pointer-fine:[@media(hover:hover)]:not-group-hover/card:not-group-has-[:focus-visible]/card:grid-rows-[0fr] " +
-  "pointer-fine:[@media(hover:hover)]:not-group-hover/card:not-group-has-[:focus-visible]/card:opacity-0";
+  hiddenClass +
+  "grid grid-rows-[1fr] transition-[grid-template-rows,opacity] motion-reduce:transition-opacity " +
+  "pointer-fine:[@media(hover:hover)]:grid-rows-[0fr] pointer-fine:group-hover/card:grid-rows-[1fr] group-has-[:focus-visible]/card:grid-rows-[1fr]";
 // The band a rising title lies on: the card's surface as glass over the media, so the picture reads through it, and
 // solid where the browser cannot blur behind it, the person asks for less transparency or more contrast, or forced
 // colours paint it. A theme with no card color gets the page's background, as the card itself shows. The glass is a
@@ -222,9 +224,7 @@ const riseGlassClass =
   "[@media(prefers-reduced-transparency:reduce)]:bg-(--card,var(--background)) [@media(prefers-reduced-transparency:reduce)]:backdrop-filter-none " +
   "contrast-more:bg-(--card,var(--background)) contrast-more:backdrop-filter-none contrast-more:border-t contrast-more:border-solid contrast-more:border-foreground " +
   "forced-colors:bg-[Canvas] forced-colors:backdrop-filter-none forced-colors:border-t forced-colors:border-solid";
-const revealClass =
-  "transition-opacity duration-(--ouro-duration-fast) ease-(--ouro-ease-out) " +
-  "pointer-fine:[@media(hover:hover)]:not-group-hover/card:not-group-has-[:focus-visible]/card:opacity-0";
+const revealClass = hiddenClass + "transition-opacity";
 
 // Below the breakpoint the header's action drops under the title, at the start.
 const headerStacked = { sm: "max-sm:flex-col max-sm:gap-3", md: "max-md:flex-col max-md:gap-3" } as const;

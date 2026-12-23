@@ -484,6 +484,24 @@ describe("ImageField dropping a file", () => {
     await act(async () => void field().dispatchEvent(new DragEvent("dragenter", { dataTransfer: data, bubbles: true, cancelable: true })));
     await expect.element(page.getByText("Suelta la foto aquí")).toBeVisible();
   });
+
+  it("marks required headers with an empty data-ouro-required attribute and hides empty message and status regions visually", async () => {
+    const { root, field } = await render(<ImageField label="Cover" required />);
+    const header = field().querySelector<HTMLElement>("[data-slot='image-field-header']")!;
+    const messages = field().querySelector<HTMLElement>("[data-slot='image-field-messages']")!;
+    const statusEl = field().querySelector<HTMLElement>("[data-slot='image-field-status']")!;
+    expect(header.getAttribute("data-ouro-required")).toBe("");
+    expect(messages.classList.contains("sr-only")).toBe(true);
+    expect(statusEl.classList.contains("sr-only")).toBe(true);
+
+    await act(async () => root.render(<ImageField label="Cover" error="Pick a cover photo" />));
+    expect(messages.classList.contains("sr-only")).toBe(false);
+    expect(statusEl.classList.contains("sr-only")).toBe(true);
+
+    await dropOn(field(), new File(["notes"], "notes.txt", { type: "text/plain" }));
+    await expect.poll(() => statusEl.classList.contains("sr-only")).toBe(false);
+    expect(messages.classList.contains("sr-only")).toBe(false);
+  });
 });
 
 describe("ImageField development messages", () => {

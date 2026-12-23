@@ -236,7 +236,7 @@ export function Toggle(props: ToggleProps): JSX.Element {
     >
       {TouchTarget({})}
       {Icon && <Icon aria-hidden="true" className={cn(iconClass, "relative", !hideLabel && "-ms-0.5")} />}
-      {!iconOnly && <span className={cn("relative", hideLabel && "sr-only")}>{label}</span>}
+      {!iconOnly && <span data-slot="toggle-label" className={cn("relative", hideLabel && "sr-only")}>{label}</span>}
       {reason.note}
     </NativeToggle>
   );

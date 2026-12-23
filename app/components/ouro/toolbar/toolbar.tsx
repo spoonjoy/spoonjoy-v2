@@ -377,6 +377,7 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
       role="toolbar"
       aria-label={label}
       aria-orientation="horizontal"
+      data-slot="toolbar"
       data-ouro="toolbar"
       data-size={size}
       data-disabled={disabled ? "" : undefined}
@@ -427,10 +428,10 @@ const VisibleEntries = memo(function VisibleEntries({
   return (
     <>
       {visible.map((entry, index) => {
-        if (entry.type === "separator") return <div key={index} role="separator" aria-orientation="vertical" data-ouro-toolbar-entry={index} className={separatorClass} />;
+        if (entry.type === "separator") return <div key={index} role="separator" aria-orientation="vertical" data-slot="toolbar-separator" data-ouro-toolbar-entry={index} className={separatorClass} />;
         if (entry.type === "group") {
           return (
-            <div key={index} role="group" aria-label={entry.label} data-ouro-toolbar-entry={index} className="flex items-center gap-[calc(4px_+_var(--spacing))]">
+            <div key={index} role="group" aria-label={entry.label} data-slot="toolbar-group" data-ouro-toolbar-entry={index} className="flex items-center gap-[calc(4px_+_var(--spacing))]">
               {entry.items.map((item, place) => control(item, context, place))}
             </div>
           );
@@ -1148,7 +1149,23 @@ function plainControl(entry: ToolbarButtonEntry | ToolbarToggleEntry, context: C
   const why = reason?.reason;
   if (!iconOnly && !shortcut && !reason?.wrapped) return <Fragment key={key}>{element}</Fragment>;
   return (
-    <Tooltip key={key} content={why ? (iconOnly || shortcut ? <>{tip(entry.label, shortcut)}<span className="block">{why}</span></> : why) : iconOnly || shortcut ? tip(entry.label, shortcut) : undefined}>
+    <Tooltip
+      key={key}
+      content={
+        why ? (
+          iconOnly || shortcut ? (
+            <>
+              {tip(entry.label, shortcut)}
+              <span data-slot="toolbar-reason" className="block">{why}</span>
+            </>
+          ) : (
+            why
+          )
+        ) : (
+          tip(entry.label, shortcut)
+        )
+      }
+    >
       {element}
     </Tooltip>
   );
@@ -1228,7 +1245,7 @@ const separatorClass = "mx-1 h-ouro-5 w-px shrink-0 self-center bg-border forced
 /** A control's tooltip: its label, then its shortcut. */
 function tip(label: string, shortcut: readonly string[] | undefined): JSX.Element {
   return (
-    <span className="inline-flex items-center gap-2">
+    <span data-slot="toolbar-tip" className="inline-flex items-center gap-2">
       {label}
       {shortcut && <Kbd keys={shortcut} />}
     </span>

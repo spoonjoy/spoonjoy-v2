@@ -236,7 +236,9 @@ const mediaWithDescription = {
 // It fades over the fast duration, as a row people hover again and again should.
 const revealActionsClass =
   "transition-opacity duration-(--ouro-duration-fast) ease-(--ouro-ease-out) " +
-  "pointer-fine:[@media(hover:hover)]:not-group-hover/item:not-group-focus-within/item:opacity-(--ouro-item-exp)";
+  "pointer-fine:[@media(hover:hover)]:opacity-(--ouro-item-exp) " +
+  "pointer-fine:group-hover/item:opacity-100 " +
+  "group-focus-within/item:opacity-100";
 
 // Columns for each layout, and the stacked layout below a breakpoint, where the actions
 // move under the text into the title's column. Literal strings so the app's Tailwind finds them.

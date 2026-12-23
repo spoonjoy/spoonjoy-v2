@@ -95,6 +95,7 @@ export function CssPanel({ open, onFound, children, contentClassName, before, ..
   return [
     before?.(shown),
     <div
+      data-slot="css-panel"
       key={1}
       {...rest}
       ref={panelRef}
@@ -109,8 +110,8 @@ export function CssPanel({ open, onFound, children, contentClassName, before, ..
         "data-moved:starting:grid-rows-[0fr] [&[hidden]:not([hidden=until-found])]:hidden"
       }
     >
-      <div className="min-h-0 overflow-hidden">
-        <div className={contentClassName}>{children}</div>
+      <div data-slot="css-panel-inner" className="min-h-0 overflow-hidden">
+        <div data-slot="css-panel-content" className={contentClassName}>{children}</div>
       </div>
     </div>,
   ];
