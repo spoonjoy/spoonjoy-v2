@@ -292,6 +292,30 @@
         }
       ]
     },
+    "android": {
+      "default": [
+        {
+          "identity": "button \"Tell me when it's out\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Open Spoonjoy\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Privacy Policy\" [link/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Skip to main content\" [skip-link/root] in -",
+          "count": 1
+        },
+        {
+          "identity": "textbox \"Email\" [text-field/input] in main",
+          "count": 1
+        }
+      ]
+    },
     "categories": {
       "default": [
         {
@@ -4808,6 +4832,30 @@
       "default": [
         {
           "identity": "link \"Skip to main content\" [skip-link/root] in -",
+          "count": 1
+        }
+      ]
+    },
+    "android": {
+      "default": [
+        {
+          "identity": "button \"Tell me when it's out\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Open Spoonjoy\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Privacy Policy\" [link/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Skip to main content\" [skip-link/root] in -",
+          "count": 1
+        },
+        {
+          "identity": "textbox \"Email\" [text-field/input] in main",
           "count": 1
         }
       ]
