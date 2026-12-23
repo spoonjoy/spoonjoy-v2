@@ -12,6 +12,7 @@ import {
 } from "~/lib/cooking-now";
 import { cookTimerScope, soonestRunningCookTimerSeconds } from "~/lib/cook-timers";
 import { formatDuration } from "~/lib/ouro/use-timer";
+import { CARD_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 /** The id the strip is reached by, from the nav's "Cooking" pill. */
 export const COOKING_NOW_ANCHOR = "cooking-now";
@@ -66,7 +67,7 @@ function CookingNowCover({ entry, index, className }: { entry: CookingNowEntry; 
   if (entry.recipe.coverImageUrl) {
     return (
       <div className={`sj-photo-tile overflow-hidden bg-[var(--sj-flour)] ${className}`}>
-        <img src={entry.recipe.coverImageUrl} alt="" {...listImageProps(index)} className="h-full w-full object-cover" />
+        <img {...photoSources(entry.recipe.coverImageUrl, CARD_PHOTO_SIZES)} alt="" {...listImageProps(index)} className="h-full w-full object-cover" />
       </div>
     );
   }

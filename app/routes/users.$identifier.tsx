@@ -28,6 +28,7 @@ import { LocalDate } from "~/components/ouro/local-date/local-date";
 import { resolveChefAvatarUrl } from "~/lib/chef-avatar";
 import { clearCookProgressCache } from "~/lib/cook-session-sync";
 import { CookbookPage } from "~/components/cookbook/page";
+import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 type RecentSpoonItem = {
   id: string;
@@ -353,7 +354,7 @@ export default function UserProfile() {
                       href={`/cookbooks/${cookbook.id}`}
                       title={cookbook.title}
                       description={<Text size="sm">{cookbook._count.recipes} {cookbook._count.recipes === 1 ? "recipe" : "recipes"}</Text>}
-                      media={photo ? <img src={photo} alt="" /> : <Cover title={cookbook.title} size="fill" shape="square" />}
+                      media={photo ? <img {...photoSources(photo, ROW_PHOTO_SIZES)} alt="" /> : <Cover title={cookbook.title} size="fill" shape="square" />}
                       mediaSize="md"
                     />
                   );

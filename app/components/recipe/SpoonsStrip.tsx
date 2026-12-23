@@ -8,6 +8,7 @@ import { Link } from "~/components/ouro/link/link";
 import { RelativeTime } from "~/components/ouro/relative-time/relative-time";
 import { Text } from "~/components/ouro/text/text";
 import { LAZY_IMAGE_PROPS } from "~/lib/image-loading";
+import { CARD_PHOTO_SIZES, ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 export interface SpoonsStripRecipe {
   id: string;
@@ -57,7 +58,7 @@ function CompactSpoonList({ spoons }: { spoons: SpoonsStripItem[] }) {
         );
         const shared = {
           description,
-          media: imageUrl ? <img src={imageUrl} alt={alt} {...LAZY_IMAGE_PROPS} /> : <ChefHat />,
+          media: imageUrl ? <img {...photoSources(imageUrl, ROW_PHOTO_SIZES)} alt={alt} {...LAZY_IMAGE_PROPS} /> : <ChefHat />,
           mediaSize: imageUrl ? ("md" as const) : ("icon" as const),
           actions: <Text size="sm" tone="muted"><CookedAt iso={spoon.cookedAt} /></Text>,
         };
@@ -95,7 +96,7 @@ export function SpoonsStrip({ spoons, showRecipe = false, emptyAction }: SpoonsS
             ) : undefined
           }
           {...(spoon.photoUrl ? {
-            media: <img src={spoon.photoUrl} alt={`Cook by ${spoon.chef.username}`} {...LAZY_IMAGE_PROPS} />,
+            media: <img {...photoSources(spoon.photoUrl, CARD_PHOTO_SIZES)} alt={`Cook by ${spoon.chef.username}`} {...LAZY_IMAGE_PROPS} />,
             mediaSize: "lg" as const,
             mediaAbove: "always" as const,
           } : {})}
