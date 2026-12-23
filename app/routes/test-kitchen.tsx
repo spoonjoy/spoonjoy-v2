@@ -11,6 +11,7 @@ import { NumberField } from "~/components/ouro/number-field/number-field";
 import { Switch } from "~/components/ouro/switch/switch";
 import { Heading } from "~/components/ouro/text/heading";
 import { Text } from "~/components/ouro/text/text";
+import { DayNightImage } from "~/components/media/DayNightImage";
 import { claim } from "~/lib/ouro/claims";
 import { useLocalCookController } from "~/lib/cook/local-cook-controller";
 import { useXray } from "~/components/xray/xray-provider";
@@ -116,7 +117,7 @@ function TestKitchenRecipe({ xray, onXrayChange, onReset }: {
 
       <section aria-labelledby="test-kitchen-recipe" className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,37.5rem)_minmax(24rem,1fr)] lg:items-center">
         <AspectRatio ratio={cover.width / cover.height} className="max-w-[37.5rem]">
-          <img src={cover.src} alt={cover.alt} width={cover.width} height={cover.height} />
+          <DayNightImage day={{ src: cover.src }} night={{ src: cover.nightSrc }} alt={cover.alt} width={cover.width} height={cover.height} />
         </AspectRatio>
         <div className="grid gap-5">
           <Heading level={2} size="display" id="test-kitchen-recipe">{recipe.title}</Heading>
