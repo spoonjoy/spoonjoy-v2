@@ -77,6 +77,7 @@ public enum OuroActions {
         "plan_meal": .write,
         "remove_meal_plan_entry": .write,
         "get_cooking_now": .read,
+        "get_chef": .read,
         "approve_agent_connection": .personOnly,
     ]
 
@@ -4418,6 +4419,94 @@ public struct GetCookingNowButton<Label: View>: View {
 extension GetCookingNowButton where Label == Text {
     public init(_ input: GetCookingNowInput) {
         self.init(input) { Text(verbatim: "Cooking now") }
+    }
+}
+
+// MARK: get_chef (read)
+
+public struct GetChefInput: Codable, Sendable, Hashable {
+    public var chefIdOrUsername: String
+    public var limit: Double?
+    public init(chefIdOrUsername: String, limit: Double? = nil) {
+        self.chefIdOrUsername = chefIdOrUsername
+        self.limit = limit
+    }
+}
+
+public struct GetChefOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Chef: See a chef's kitchen.
+@MainActor
+public enum GetChefAction {
+    public static let id = "get_chef"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (GetChefInput) async throws -> GetChefOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (GetChefInput, Result<GetChefOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: GetChefInput) async throws -> GetChefOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct GetChefIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Chef"
+    public static let description = IntentDescription("Look up a chef by username or id and see what their page shows the person: who they are and when they joined, how many recipes they have shared, their newest recipes (up to limit, 10 by default), their cookbooks with how many recipes each holds, and how many fellow chefs and kitchen visitors they have. Leaves out recipes and cookbooks the person reported or that are by a chef they blocked or reported, and answers chef: null for a chef they blocked or reported or one that does not exist. Find a chef with search_spoonjoy; open a recipe with get_recipe, see their cooks with list_spoons_by_chef, and search more of their recipes with search_recipes and chefUsername.")
+
+    @Parameter(title: "Chef", description: "The chef's username or id.")
+    public var chefIdOrUsername: String
+    @Parameter(title: "Limit", description: "The most results to return, 1 to 25.")
+    public var limit: Double?
+
+    public init() {}
+
+    public init(_ input: GetChefInput) {
+        self.init()
+        self.chefIdOrUsername = input.chefIdOrUsername
+        self.limit = input.limit
+    }
+
+    public var input: GetChefInput {
+        GetChefInput(chefIdOrUsername: chefIdOrUsername, limit: limit)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<GetChefOutput, any Error>
+        do { result = .success(try await GetChefAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = GetChefAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for get_chef: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct GetChefButton<Label: View>: View {
+    public let input: GetChefInput
+    let label: Label
+
+    public init(_ input: GetChefInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: GetChefIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See a chef's kitchen."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension GetChefButton where Label == Text {
+    public init(_ input: GetChefInput) {
+        self.init(input) { Text(verbatim: "Chef") }
     }
 }
 

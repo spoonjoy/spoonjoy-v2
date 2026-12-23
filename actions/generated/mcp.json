@@ -1794,6 +1794,35 @@
         "destructiveHint": false,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "get_chef",
+      "title": "Chef",
+      "description": "Look up a chef by username or id and see what their page shows the person: who they are and when they joined, how many recipes they have shared, their newest recipes (up to limit, 10 by default), their cookbooks with how many recipes each holds, and how many fellow chefs and kitchen visitors they have. Leaves out recipes and cookbooks the person reported or that are by a chef they blocked or reported, and answers chef: null for a chef they blocked or reported or one that does not exist. Find a chef with search_spoonjoy; open a recipe with get_recipe, see their cooks with list_spoons_by_chef, and search more of their recipes with search_recipes and chefUsername.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "chefIdOrUsername": {
+            "type": "string",
+            "description": "The chef's username or id."
+          },
+          "limit": {
+            "type": "number",
+            "description": "The most results to return, 1 to 25.",
+            "minimum": 1,
+            "maximum": 25
+          }
+        },
+        "required": [
+          "chefIdOrUsername"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
     }
   ],
   "refusals": {
