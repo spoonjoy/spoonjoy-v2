@@ -264,6 +264,21 @@ test.describe("Parity capture: the empty Kitchen held like a book", () => {
   });
 });
 
+// Held like a book, the tab bar sits on the right-hand page, so the fold never runs through its tabs (fold.css). It
+// ran across the fold once the phone dock became HX's TabBar, whose bar fold.css no longer named (Journeys run
+// 51236614501, parity-kitchen-duo-open and parity-recipe-duo-open).
+test.describe("Parity capture: the tab bar held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("sits on the right page instead of across the fold", async ({ page }) => {
+    await open(page, "/", "My Kitchen");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await rightPageClashes(page, [
+      ["The tab bar", page.getByRole("navigation", { name: "Spoonjoy navigation", exact: true })],
+    ])).toEqual([]);
+  });
+});
+
 // Held like a book, the shopping list sets its header, view filter and add-item forms on the left page and its aisles
 // down the right (app/styles/fold.css). The aisles stayed on the left under the forms, with the right page blank, since
 // the checklist became one HX checklist per aisle and lost the ruled list fold.css moved (Journeys run 51005339479,
