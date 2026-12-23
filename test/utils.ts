@@ -143,12 +143,6 @@ export async function getOrCreateIngredientRef(db: any, name: string) {
 }
 
 /**
- * Text queries' `ignore` for the page as it shows on screen: the recipe page also holds its printed copy, hidden on
- * screen by print CSS that jsdom doesn't apply.
- */
-export const IGNORE_PRINTED_COPY = "[data-testid='recipe-print-page'] *, script, style";
-
-/**
  * Required markers are CSS decoration in Ouro v0.8, not part of the label text.
  */
 export function requiredLabel(label: string) {

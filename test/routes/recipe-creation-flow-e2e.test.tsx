@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, act, render, screen } from "@testing-library/react";
-import { createTestRoutesStub, IGNORE_PRINTED_COPY } from "../utils";
+import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { action as newRecipeAction } from "~/routes/recipes.new";
 import { action as newStepAction } from "~/routes/recipes.$id.steps.new";
@@ -429,8 +429,8 @@ describe("E2E: Complete Recipe Creation Flow", () => {
         render(<Stub initialEntries={[`/recipes/${recipeId}`]} />);
       });
 
-      await screen.findByText(new RegExp(recipeTitle), { ignore: IGNORE_PRINTED_COPY });
-      expect(screen.getByText(/Test Step/, { ignore: IGNORE_PRINTED_COPY })).toBeInTheDocument();
+      await screen.findByText(new RegExp(recipeTitle));
+      expect(screen.getByText(/Test Step/)).toBeInTheDocument();
     });
 
     it("should validate manual ingredient input", async () => {
@@ -736,7 +736,7 @@ describe("E2E: Complete Recipe Creation Flow", () => {
         render(<Stub initialEntries={[`/recipes/${recipeId}`]} />);
       });
 
-      await screen.findByText(new RegExp(newTitle), { ignore: IGNORE_PRINTED_COPY });
+      await screen.findByText(new RegExp(newTitle));
     });
   });
 

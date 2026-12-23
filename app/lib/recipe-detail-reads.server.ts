@@ -72,6 +72,8 @@ export interface RecipeDetailReads {
   spoonImages: RecipeSpoonImage[];
   // What the viewer blocked or reported (app/lib/moderation.server.ts).
   hides: ViewerHides;
+  // The recipe view the viewer keeps for every recipe, as stored (RecipeView.run): null signed out or never saved.
+  recipeViewRun: string | null;
 }
 
 export interface RecipeDetailReadInput {
@@ -89,6 +91,7 @@ const NO_READS: Omit<RecipeDetailReads, "recipe"> = {
   coverHistoryCovers: [],
   spoonImages: [],
   hides: NO_HIDES,
+  recipeViewRun: null,
 };
 
 export async function readRecipeDetailWithPrisma(
@@ -160,6 +163,7 @@ export async function readRecipeDetailWithPrisma(
     coverHistoryCovers,
     spoonImages,
     hides: await loadViewerHides(database, userId),
+    recipeViewRun: userId ? (await database.recipeView.findUnique({ where: { userId }, select: { run: true } }))?.run ?? null : null,
   };
 }
 
@@ -245,6 +249,7 @@ export async function readRecipeDetailFromD1(
     spoonImageRows,
     hideRows,
     householdRows,
+    recipeViewRows,
   ] = await d1ReadBatch(db, [
     [
       `SELECT ${selectColumns(RECIPE_COLUMNS, "r")},
@@ -353,6 +358,7 @@ export async function readRecipeDetailFromD1(
       : NO_ROWS,
     userId ? viewerHidesQuery(userId) : NO_ROWS,
     recipeViewerD1Query(userId),
+    userId ? ['SELECT "run" FROM "RecipeView" WHERE "userId" = ? LIMIT 1', userId] : NO_ROWS,
   ]);
 
   const viewer = recipeViewerFromD1Rows(userId, householdRows!);
@@ -421,5 +427,6 @@ export async function readRecipeDetailFromD1(
         }))
       : [],
     hides: userId ? hidesFromRows(hideRows) : NO_HIDES,
+    recipeViewRun: typeof recipeViewRows![0]?.run === "string" ? recipeViewRows![0].run : null,
   };
 }

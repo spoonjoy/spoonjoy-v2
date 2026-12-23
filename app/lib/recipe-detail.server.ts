@@ -1,6 +1,6 @@
 import { parseUnitSystem, unitSystemFromCookie } from "~/domains/food-knowledge";
-import { DEFAULT_RECIPE_VIEW, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
-import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
+import { RECIPE_VIEW_CHOICES, recipeViewFromStored, type RecipeViewChoices } from "~/domains/cooking";
+import { saveRecipeView } from "~/domains/cooking/index.server";
 import type { AppLoadContext } from "react-router";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { data, redirect } from "react-router";
@@ -389,9 +389,7 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
   const { activeCover: _activeCover, ...recipeForClient } = recipe;
   // The one-page recipe: the view this person keeps for every recipe, and their own next-time notes, newest first, which
   // the page prints under the steps.
-  const recipeView: RecipeViewChoices = userId
-    ? await readRecipeView(d1 ?? await getRequestDb(context), userId)
-    : { ...DEFAULT_RECIPE_VIEW };
+  const recipeView: RecipeViewChoices = recipeViewFromStored(reads.recipeViewRun);
   const nextTimeNotes = spoons.flatMap((spoon) => {
     const nextTime = spoon.chef.id === userId ? spoon.nextTime?.trim() : undefined;
     return nextTime ? [nextTime] : [];

@@ -78,6 +78,10 @@ function renderRecipe({
   render(<Stub initialEntries={[path]} />);
 }
 
+// The printed copy is hidden on screen, so text queries skip it (test/setup.ts) and role queries find it only when
+// asked for hidden elements. These read it on purpose.
+const READ_PRINTED_COPY = { ignore: "script, style" };
+
 /** jsdom's window.print, replaced for one test: a spy restored by vi.restoreAllMocks leaves none behind to spy on. */
 function stubPrint() {
   const print = vi.fn();
@@ -102,16 +106,16 @@ describe("the printed recipe page", () => {
   it("is the one-page recipe in the person's kept layout, with their notes, the original and where it lives", async () => {
     renderRecipe();
     const printed = await screen.findByTestId("recipe-print-page");
-    expect(within(printed).getByRole("heading", { level: 1, name: "Garlic Rice" })).toBeInTheDocument();
-    expect(within(printed).getByRole("heading", { level: 2, name: "Mise en place" })).toBeInTheDocument();
-    expect(within(printed).getAllByText("1 cup jasmine rice")).toHaveLength(2);
-    expect(within(printed).getByRole("heading", { level: 3, name: "1. Cook the rice" })).toBeInTheDocument();
-    expect(within(printed).getByRole("heading", { level: 3, name: "2. Step 2 · 10 min" })).toBeInTheDocument();
-    expect(within(printed).getByText("From Step 1, Cook the rice")).toBeInTheDocument();
-    expect(within(printed).getByText("Less salt.")).toBeInTheDocument();
-    expect(within(printed).getByText("Forked from Plain Rice by firstchef")).toBeInTheDocument();
-    expect(within(printed).getByText("Originally from seriouseats.com")).toBeInTheDocument();
-    expect(within(printed).getByText("spoonjoy.app/recipes/recipe-1")).toBeInTheDocument();
+    expect(within(printed).getByRole("heading", { hidden: true, level: 1, name: "Garlic Rice" })).toBeInTheDocument();
+    expect(within(printed).getByRole("heading", { hidden: true, level: 2, name: "Mise en place" })).toBeInTheDocument();
+    expect(within(printed).getAllByText("1 cup jasmine rice", READ_PRINTED_COPY)).toHaveLength(2);
+    expect(within(printed).getByRole("heading", { hidden: true, level: 3, name: "1. Cook the rice" })).toBeInTheDocument();
+    expect(within(printed).getByRole("heading", { hidden: true, level: 3, name: "2. Step 2 · 10 min" })).toBeInTheDocument();
+    expect(within(printed).getByText("From Step 1, Cook the rice", READ_PRINTED_COPY)).toBeInTheDocument();
+    expect(within(printed).getByText("Less salt.", READ_PRINTED_COPY)).toBeInTheDocument();
+    expect(within(printed).getByText("Forked from Plain Rice by firstchef", READ_PRINTED_COPY)).toBeInTheDocument();
+    expect(within(printed).getByText("Originally from seriouseats.com", READ_PRINTED_COPY)).toBeInTheDocument();
+    expect(within(printed).getByText("spoonjoy.app/recipes/recipe-1", READ_PRINTED_COPY)).toBeInTheDocument();
     expect(printed.firstElementChild).toHaveClass("sj-recipe-page--large");
   });
 
@@ -119,8 +123,8 @@ describe("the printed recipe page", () => {
     renderRecipe({ overrides: { recipeView: undefined, nextTimeNotes: undefined, canonicalUrl: undefined, recipe: { ...recipeData().recipe, sourceRecipe: null } } });
     const printed = await screen.findByTestId("recipe-print-page");
     expect(printed.firstElementChild).not.toHaveClass("sj-recipe-page--large");
-    expect(within(printed).queryByText("Less salt.")).not.toBeInTheDocument();
-    expect(within(printed).queryByText(/Forked from/)).not.toBeInTheDocument();
+    expect(within(printed).queryByText("Less salt.", READ_PRINTED_COPY)).not.toBeInTheDocument();
+    expect(within(printed).queryByText(/Forked from/, READ_PRINTED_COPY)).not.toBeInTheDocument();
   });
 });
 
@@ -163,7 +167,7 @@ describe("Print and layout", () => {
     answer();
     expect(await within(sheet).findByText("Saved for every recipe")).toBeInTheDocument();
     expect(saved).toEqual([{ intent: "saveRecipeView", miseEnPlace: "true", stepAmounts: "true", notes: "false", largeText: "true" }]);
-    expect(within(screen.getByTestId("recipe-print-page")).queryByText("Less salt.")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("recipe-print-page")).queryByText("Less salt.", READ_PRINTED_COPY)).not.toBeInTheDocument();
   });
 
   it("says when a save failed, keeps the choice here, and Retry saves it again", async () => {
@@ -202,7 +206,7 @@ describe("Print and layout", () => {
     );
     await userEvent.click(within(sheet).getByRole("checkbox", { name: "Mise en place at the top" }));
     expect(within(sheet).getByRole("checkbox", { name: "Mise en place at the top" })).not.toBeChecked();
-    expect(within(screen.getByTestId("recipe-print-page")).queryByRole("heading", { name: "Mise en place" })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("recipe-print-page")).queryByRole("heading", { hidden: true, name: "Mise en place" })).not.toBeInTheDocument();
     expect(action).not.toHaveBeenCalled();
   });
 
