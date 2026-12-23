@@ -19,6 +19,7 @@ import { resolveChefAvatarUrl } from "~/lib/chef-avatar";
 import { formatServingsLabel } from "~/domains/food-knowledge";
 import { share } from "~/lib/ouro/share";
 import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { countLabel } from "~/lib/count-label";
 
 export function absoluteKitchenUrl(path: string) {
   if (typeof window === "undefined") {
@@ -56,8 +57,8 @@ export function KitchenHome({
   cookingNow?: ReactNode;
 }) {
   const heading = isOwner ? "My Kitchen" : `${chefDisplayName(kitchenUser.username)}'s Kitchen`;
-  const recipeCount = `${recipes.length} ${recipes.length === 1 ? "recipe" : "recipes"}`;
-  const cookbookCount = `${cookbooks.length} ${cookbooks.length === 1 ? "cookbook" : "cookbooks"}`;
+  const recipeCount = countLabel(recipes.length, "recipe");
+  const cookbookCount = countLabel(cookbooks.length, "cookbook");
   // Only the kitchen's owner gets a counter card, so a visitor learns nothing of what the owner is cooking.
   const counter = isOwner ? recipes.find((recipe) => recipe.id === counterRecipeId) : undefined;
   // The index lists the kitchen's other recipes, so the page never names the counter's recipe twice.
@@ -376,7 +377,7 @@ function CookbookShelf({
               as="article"
               href={`/cookbooks/${cookbook.id}`}
               title={cookbook.title}
-              description={`${cookbook._count.recipes} ${cookbook._count.recipes === 1 ? "recipe" : "recipes"}`}
+              description={countLabel(cookbook._count.recipes, "recipe")}
               media={photo ? (
                 <img {...photoSources(photo, ROW_PHOTO_SIZES)} alt="" {...listImageProps(1)} />
               ) : (

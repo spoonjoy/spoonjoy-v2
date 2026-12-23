@@ -30,6 +30,7 @@ import { useAppendingList } from "~/hooks/use-appending-list";
 import { listImageProps, type ImageLoadingProps } from "~/lib/image-loading";
 import { RECIPE_VIEWS, parseRecipeView, recipeViewCookie, recipeViewFromCookie, type RecipeView } from "~/domains/kitchen";
 import { CARD_PHOTO_SIZES, ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { countLabel } from "~/lib/count-label";
 
 const PUBLIC_RECIPE_LIMIT = 48;
 
@@ -187,7 +188,7 @@ export default function RecipesIndex() {
               </Heading>
             </div>
             <p className="text-base/6 text-[var(--sj-ink-soft)] font-sj-ui text-xs font-semibold uppercase tracking-[0.16em]">
-              {list.nextCursor ? `${recipes.length} shown` : `${recipes.length} ${recipes.length === 1 ? "recipe" : "recipes"}`}
+              {list.nextCursor ? `${recipes.length} shown` : countLabel(recipes.length, "recipe")}
             </p>
           </div>
 
@@ -234,8 +235,9 @@ export default function RecipesIndex() {
   );
 }
 
+/** Its last two words share a line, so it never ends on "servings" alone. */
 function recipeByline(recipe: PublicRecipe): string {
-  return [`By ${chefDisplayName(recipe.chef.username)}`, formatServingsLabel(recipe.servings)].filter(Boolean).join(" • ");
+  return [`By ${chefDisplayName(recipe.chef.username)}`, formatServingsLabel(recipe.servings)].filter(Boolean).join(" • ").replace(/ (\S+)$/, "\u00a0$1");
 }
 
 /** One compact line in the list view: a small thumbnail, the title and the byline. */

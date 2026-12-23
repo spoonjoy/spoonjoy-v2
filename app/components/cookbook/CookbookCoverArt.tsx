@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { CoverProvenanceBadge } from "~/components/recipe/CoverProvenanceBadge";
 import { HERO_IMAGE_PROPS, LAZY_IMAGE_PROPS } from "~/lib/image-loading";
 import { COVER_TILE_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { countLabel } from "~/lib/count-label";
 
 export interface CookbookCoverImage {
   coverImageUrl: string | null;
@@ -52,7 +53,7 @@ export function CookbookCoverArt({
   caption?: boolean;
 }) {
   const images = cookbookCoverImages(recipeImages);
-  const recipeLabel = `${recipeCount} ${recipeCount === 1 ? "recipe" : "recipes"}`;
+  const recipeLabel = countLabel(recipeCount, "recipe");
   const TitleTag = titleAsHeading ? "h3" : "p";
 
   return (

@@ -13,6 +13,7 @@ import {
 import { cookTimerScope, soonestRunningCookTimerSeconds } from "~/lib/cook-timers";
 import { formatDuration } from "~/lib/ouro/use-timer";
 import { CARD_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { countLabel } from "~/lib/count-label";
 
 /** The id the strip is reached by, from the nav's "Cooking" pill. */
 export const COOKING_NOW_ANCHOR = "cooking-now";
@@ -44,7 +45,7 @@ export function CookingNowStrip({ entries, now, userId = null }: { entries: read
           </h2>
         </div>
         <p className="font-sj-ui text-xs font-semibold uppercase tracking-[0.16em] text-[var(--sj-ink-soft)]">
-          {entries.length} {entries.length === 1 ? "recipe" : "recipes"}
+          {countLabel(entries.length, "recipe")}
         </p>
       </div>
       {hero ? <CookingNowHero entry={hero} userId={userId} /> : null}
