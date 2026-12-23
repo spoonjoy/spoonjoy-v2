@@ -488,9 +488,10 @@ describe("Kitchen Index Route", () => {
       const heroContent = heading.closest("div");
       expect(heroContent?.className).not.toMatch(/(?:^|\s)min-h-\[(?:9[0-9]|100)(?:s|d|l)?vh\](?:\s|$)/);
 
-      const heroImage = container.querySelector<HTMLImageElement>('img[src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=2400&q=90"]');
+      const heroImage = container.querySelector<HTMLImageElement>('img[alt="Dinner table with shared dishes"]');
       expect(heroImage).not.toBeNull();
-      expect(heroImage).toHaveAttribute("alt", "Dinner table with shared dishes");
+      // A phone takes a small file and a large window a sharp one.
+      expect(heroImage!.srcset).toMatch(/w=640&q=80 640w, .*w=2400&q=80 2400w$/);
       expect(screen.getByText("For home cooks")).toBeInTheDocument();
       expect(screen.getByText(/Paste a link and skip the life story above the recipe/i)).toBeInTheDocument();
       expect(screen.getByText("Save")).toBeInTheDocument();
