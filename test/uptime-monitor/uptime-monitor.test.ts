@@ -28,7 +28,9 @@ function memoryKv() {
 function fakeFetch(outage: () => Outage) {
   const github: Array<{ method: string; url: string; body: unknown }> = [];
   let issueCounter = 400;
-  const impl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const impl = vi.fn(async function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    // Workers' own fetch refuses to run as another object's method; Node's doesn't mind.
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation: function called with incorrect `this` reference");
     const url = String(input);
     if (url.startsWith("https://api.github.com/")) {
       github.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
