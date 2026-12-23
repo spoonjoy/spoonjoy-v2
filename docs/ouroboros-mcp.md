@@ -19,9 +19,9 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `list_api_tokens` | List API token metadata for the owner; token secrets are never returned. |
 | `revoke_api_token` | Revoke one owner-scoped API token. |
 | `search_spoonjoy` | Full-text search recipes, cookbooks, chefs, and the configured owner's private shopping list. |
-| `search_recipes` | Full-text search recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own email. |
+| `search_recipes` | Full-text search recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own email. Each result carries `cookCount` and `forkCount`. |
 | `search_shopping_list` | Full-text search the configured owner's private shopping list by ingredient, unit, category, icon, and checked state. |
-| `get_recipe` | Fetch a recipe by id or title with ordered steps and ingredients. |
+| `get_recipe` | Fetch a recipe by id or title with ordered steps and ingredients, its `cooks` (count, the latest, up to five recent notes), its `forks` (count, and `forkedFrom` when you can read the original) and `notesReadableBy`. |
 | `print_recipe` | Get a recipe as the one page a person prints: `text` (mise en place, each step with its own amounts, the reader's own next-time notes), the `layout` it follows, and a `printUrl` that opens it ready to print at the asked `scale` and `unitSystem`. |
 | `create_recipe` | Create a recipe for the configured owner, including steps and ingredients. |
 | `update_recipe` | Update an owner-scoped recipe's title, optional metadata, and optionally replace its steps and ingredients (`steps`) or change single steps' title, text or duration (`stepPatches`, by `stepId` or `stepNum`), leaving the other steps as they are. |
@@ -46,7 +46,7 @@ Cookbook tools are deliberately owner-scoped: agents can only list, fetch, creat
 
 Recipe cleanup is owner-scoped too. `delete_recipe` sets `deletedAt` on the target recipe, hides it from normal `get_recipe`/search/cookbook payloads, and returns `deleted: false` if the same owner repeats cleanup for an already-deleted recipe.
 
-Logging a cook is replay-safe with an `idempotencyKey`. Pass a key of 8 to 100 letters, digits, `_` or `-` to `create_spoon`, and send the same key again if an answer is lost or the server answers `temporarily_unavailable`: the repeat returns the cook the first call logged, with its cover, and `mutation.replayed: true`, instead of logging the cook twice. The same key on a different recipe is refused with `409`.
+Logging a cook is replay-safe with an `idempotencyKey`. Pass a key of 8 to 100 letters, digits, `_` or `-` to `create_spoon`, and send the same key again if an answer is lost or the server answers `temporarily_unavailable`: the repeat returns the cook the first call logged, with its cover, and `mutation.replayed: true`, instead of logging the cook twice. The same key on a different recipe is refused with `409`. Its answer's `readableBy` says who can read the note: `anyone`, `the chef's household` or `only the chef`, from the recipe's visibility when it was saved.
 
 ## Image Uploads
 

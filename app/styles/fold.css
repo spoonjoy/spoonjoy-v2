@@ -17,8 +17,9 @@
 /* ---- Book posture: a two-page spread ------------------------------------------------------- */
 
 @media screen {
-  /* The floating dock sits on the right-hand page instead of across the fold. */
-  :root[data-fold="vertical"] [data-testid="mobile-tab-bar"] {
+  /* The floating dock sits on the right-hand page instead of across the fold: the fixed bar inside HX's TabBar,
+     which MobileNav marks with sj-tab-bar. */
+  :root[data-fold="vertical"] .sj-tab-bar > [data-ouro-part="bar"] {
     left: calc(var(--sj-fold-end) + var(--sj-fold-gutter));
     right: max(var(--sj-fold-gutter), env(safe-area-inset-right));
     max-width: none;
@@ -94,6 +95,16 @@
 
   :root[data-fold="vertical"] [data-testid="cook-mode-pager"] > article {
     justify-content: center;
+  }
+
+  /* Cook mode's pager turns pages as the app's spread does: Previous step at the foot of the left page, the steps and
+     Next step at the foot of the right. Previous step's column runs on past the fold, so what follows it ends at the
+     right page's outer edge instead of straddling the fold. */
+  :root[data-fold="vertical"] [data-testid="cook-mode-panel"] footer [data-ouro="pagination"] > ul {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: auto;
   }
 
   /* A page laid out as a book (data-fold-book): the left page stays put while the right one

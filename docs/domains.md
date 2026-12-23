@@ -34,7 +34,7 @@ A context may have an `index.server.ts` beside its `index.ts` for server-only ex
 
 ## Account email
 
-Every account email is written as an `AccountEmailContent` (a heading, short paragraphs, at most one button, small print) and rendered by `renderAccountEmail` in `platform/model/account-email.ts`, which gives the mail's plain-text and HTML parts. Send both through the `Email` port.
+Every account email is written as an `AccountEmailContent` (a heading, short paragraphs, at most one button, at most one small line with a second link, small print) and rendered by `renderAccountEmail` in `platform/model/account-email.ts`, which gives the mail's plain-text and HTML parts. Send both through the `Email` port.
 
 ## Platform jobs
 

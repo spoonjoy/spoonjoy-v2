@@ -613,17 +613,30 @@ describe.each<ForkPath>(["prisma", "d1"])("recipe-fork.server (%s)", (path) => {
     expect(result.titleWasSuffixed).toBe(true);
   });
 
-  it("does not propagate sourceUrl from the source recipe", async () => {
+  it("keeps the imported recipe's web source down a fork chain, after the original goes private", async () => {
     const chefA = await makeUser();
     const chefB = await makeUser();
-    const source = await seedSourceRecipe(chefA.id, {
+    const chefC = await makeUser();
+    const imported = await seedSourceRecipe(chefA.id, {
       title: "FromUrl",
       sourceUrl: "https://example.com/recipe",
     });
 
-    const result = await fork({ sourceRecipeId: source.id, viewerId: chefB.id });
+    const first = await fork({ sourceRecipeId: imported.id, viewerId: chefB.id });
+    const second = await fork({ sourceRecipeId: first.recipe.id, viewerId: chefC.id });
+    await db.recipe.update({ where: { id: imported.id }, data: { visibility: "private" } });
 
-    expect(result.recipe.sourceUrl).toBeNull();
+    expect(first.recipe.sourceUrl).toBe("https://example.com/recipe");
+    expect(second.recipe.sourceUrl).toBe("https://example.com/recipe");
+    expect(await db.recipe.findUniqueOrThrow({ where: { id: second.recipe.id }, select: { sourceUrl: true } })).toEqual({ sourceUrl: "https://example.com/recipe" });
+  });
+
+  it("leaves sourceUrl empty when the original has none", async () => {
+    const chefA = await makeUser();
+    const chefB = await makeUser();
+    const source = await seedSourceRecipe(chefA.id, { title: "Homemade" });
+
+    expect((await fork({ sourceRecipeId: source.id, viewerId: chefB.id })).recipe.sourceUrl).toBeNull();
   });
 
   it("handles a source recipe with zero steps", async () => {

@@ -3,5 +3,6 @@
 // are in "~/domains/platform/index.server".
 export * from "./flags";
 export * from "./model";
+export * from "./adapters/link-contact";
 export * from "./ports/ports";
 export * from "./ports/jobs";

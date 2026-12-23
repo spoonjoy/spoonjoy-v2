@@ -13,7 +13,7 @@ export const createSpoon = defineAction({
   consent: "write",
   label: "Log a cook",
   description: "Log that you cooked a recipe, with a note and a photo.",
-  agent: "Create a RecipeSpoon (cook event) authored by the authenticated principal.",
+  agent: "Log a cook of a recipe (a RecipeSpoon) as the signed-in chef. From ordinary talk such as \"made it last night, too salty, less salt next time\": how it went goes in note, what to change in nextTime, and when it was cooked in cookedAt. Call get_recipe first and tell the person who will be able to read the note (its notesReadableBy) before saving. The answer's readableBy says who can read it now: confirm what was saved and who can read it, and say so if that differs from what you told them.",
   input: {
     recipeId: field.string({ label: "Recipe", description: "The recipe that was cooked, by id." }),
     photoUrl: field.string({ label: "Photo", description: "A Spoonjoy image URL from upload_spoon_photo.", optional: true }),
