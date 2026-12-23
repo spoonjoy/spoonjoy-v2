@@ -446,8 +446,9 @@ async function handleSaveRecipeView(context: AppLoadContext, userId: string, for
     const d1 = requestD1(context);
     const recipeView = await saveRecipeView(d1 ?? await getRequestDb(context), userId, view);
     return { success: true, intent: "saveRecipeView", recipeView };
-  } catch {
-    return data({ success: false, intent: "saveRecipeView", error: "Couldn't save your layout." }, { status: 503 });
+  } catch (error) {
+    const answer = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+    return data({ success: false, intent: "saveRecipeView", error: `Your layout wasn't saved: the database answered "${answer}".` }, { status: 503 });
   }
 }
 
