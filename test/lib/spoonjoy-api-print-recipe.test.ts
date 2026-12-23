@@ -83,6 +83,12 @@ describe("print_recipe", () => {
     ]);
   });
 
+  it("names the earlier step a step uses, above that step's own amounts", async () => {
+    await db.stepOutputUse.create({ data: { recipeId, outputStepNum: 1, inputStepNum: 2 } });
+    const printed = await print({ recipeId }, anonymous());
+    expect(printed.text).toContain("### 2. Step 2\n\n- From Step 1, Toast\n- 5 g salt\n\nSimmer until tender.");
+  });
+
   it("follows the reader's saved layout and adds their own next-time notes, never another cook's", async () => {
     await saveRecipeView(db, reader.user.id, { miseEnPlace: true, stepAmounts: false, notes: true, largeText: true });
     await db.recipeSpoon.create({ data: { recipeId, chefId: reader.user.id, cookedAt: new Date("2026-12-01"), nextTime: "Less salt." } });
