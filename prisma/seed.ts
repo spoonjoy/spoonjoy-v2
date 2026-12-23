@@ -18,14 +18,16 @@ import { faker } from "@faker-js/faker";
 import bcrypt from "bcryptjs";
 import { getPlatformProxy } from "wrangler";
 import { randomUUID } from "node:crypto";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { provisionSeedShoppingListItem } from "../app/lib/shopping-list-seed-compat.server";
+import { PHOTO_VARIANT_CONTENT_TYPE, PHOTO_VARIANT_WIDTHS, photoVariantKey } from "../app/lib/photo-variants";
 
 let prisma: PrismaClient;
+let photos: R2Bucket;
 let platformDispose: (() => Promise<void>) | undefined;
 
 async function initPrismaForLocalD1() {
-  const platform = await getPlatformProxy<{ DB: D1Database }>({ configPath: "wrangler.seed.json" });
+  const platform = await getPlatformProxy<{ DB: D1Database; PHOTOS: R2Bucket }>({ configPath: "wrangler.seed.json" });
 
   if (!platform.env?.DB) {
     throw new Error("Cloudflare D1 binding `DB` not found. Check wrangler.json d1_databases configuration.");
@@ -33,6 +35,7 @@ async function initPrismaForLocalD1() {
 
   const adapter = new PrismaD1(platform.env.DB);
   prisma = new PrismaClient({ adapter });
+  photos = platform.env.PHOTOS;
 
   platformDispose = async () => {
     await prisma.$disconnect();
@@ -1281,7 +1284,36 @@ const RECIPES: RecipeData[] = [
   },
 ];
 
-async function upsertSeedRecipeCover(recipeId: string, imageUrl: string) {
+const SEED_COVER_PIXELS = 1024;
+
+/**
+ * Stores an Unsplash photo and its variants in the local bucket, as the app stores a cover, and answers its address.
+ * Offline, the recipe keeps the photo's own address.
+ */
+async function storeSeedPhoto(sourceUrl: string): Promise<string> {
+  const source = new URL(sourceUrl);
+  const key = `covers/seed${source.pathname}.jpg`;
+  const put = async (storedAs: string, width: number, format: "jpg" | "webp", contentType: string) => {
+    const pixels = String(Math.min(width, SEED_COVER_PIXELS));
+    source.search = new URLSearchParams({ w: pixels, h: pixels, fit: "crop", q: "80", fm: format }).toString();
+    const response = await fetch(source, { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`${source} answered ${response.status}`);
+    await photos.put(storedAs, await response.arrayBuffer(), { httpMetadata: { contentType } });
+  };
+  try {
+    await Promise.all([
+      put(key, SEED_COVER_PIXELS, "jpg", "image/jpeg"),
+      ...PHOTO_VARIANT_WIDTHS.map((width) => put(photoVariantKey(key, width), width, "webp", PHOTO_VARIANT_CONTENT_TYPE)),
+    ]);
+    return `/photos/${key}`;
+  } catch (error) {
+    log("🖼️", `Kept ${sourceUrl} (${error instanceof Error ? error.message : String(error)})`);
+    return sourceUrl;
+  }
+}
+
+async function upsertSeedRecipeCover(recipeId: string, sourceUrl: string) {
+  const imageUrl = await storeSeedPhoto(sourceUrl);
   const existingCover = await prisma.recipeCover.findFirst({
     where: {
       recipeId,
