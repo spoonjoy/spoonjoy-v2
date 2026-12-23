@@ -1,0 +1,149 @@
+name: Live probe
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  models: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RECIPE_ID: cmq35k4c10001zn0npvsmw05z
+      OUT: out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write probe scripts
+        run: |
+          mkdir -p .github/live-probe out
+          cat > .github/live-probe/probe.mjs <<'EOF'
+          // Temporary: reads the live site from a GitHub runner. Not for merging.
+          import { writeFileSync, mkdirSync } from "node:fs";
+          const B = process.env.BASE ?? "https://spoonjoy.app";
+          const OUT = process.env.OUT ?? "out";
+          mkdirSync(OUT, { recursive: true });
+          const mode = process.argv[2];
+          
+          async function rpc(method, params, id = 1) {
+            const res = await fetch(`${B}/mcp`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
+              body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+            });
+            const text = await res.text();
+            const json = text.split("\n").map((l) => l.replace(/^data: /, "")).find((l) => l.startsWith("{")) ?? text;
+            return { status: res.status, body: JSON.parse(json) };
+          }
+          
+          if (mode === "units") {
+            const ids = [];
+            let cursor = "";
+            for (let i = 0; i < 40; i++) {
+              const r = await fetch(`${B}/api/v1/recipes?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+              const j = await r.json();
+              for (const rec of j.data.recipes) ids.push(rec.id);
+              if (!j.data.hasMore) break;
+              cursor = j.data.nextCursor;
+            }
+            console.log(`public recipes: ${ids.length}`);
+            const units = new Map();
+            const examples = [];
+            for (const id of ids) {
+              const r = await fetch(`${B}/api/v1/recipes/${id}`);
+              if (!r.ok) continue;
+              const j = await r.json();
+              const walk = (o) => {
+                if (Array.isArray(o)) return o.forEach(walk);
+                if (o && typeof o === "object") {
+                  if ("quantity" in o && ("unit" in o || "unitName" in o) && ("name" in o || "ingredientRef" in o || "ingredientName" in o)) {
+                    const unit = typeof o.unit === "string" ? o.unit : o.unit?.name ?? o.unitName ?? "";
+                    const name = o.name ?? o.ingredientName ?? o.ingredientRef?.name ?? "";
+                    const key = String(unit).toLowerCase();
+                    const e = units.get(key) ?? { count: 0, quantities: new Set(), names: new Set() };
+                    e.count++;
+                    e.quantities.add(o.quantity);
+                    if (e.names.size < 4) e.names.add(name);
+                    units.set(key, e);
+                    if (/taste|need|serv|garnish|optional|desired|required|frying|greas|dust|finish/i.test(`${unit} ${name}`)) examples.push({ id, quantity: o.quantity, unit, name });
+                  }
+                  Object.values(o).forEach(walk);
+                }
+              };
+              walk(j.data);
+            }
+            const rows = [...units.entries()].sort((a, b) => b[1].count - a[1].count);
+            for (const [u, e] of rows) console.log(`${JSON.stringify(u)}\t${e.count}\tq=${[...e.quantities].slice(0, 6).join(",")}\t${[...e.names].join(" | ")}`);
+            console.log("\n== judgement-looking lines");
+            for (const x of examples) console.log(JSON.stringify(x));
+          }
+          
+          if (mode === "print") {
+            const id = process.env.RECIPE_ID;
+            const r = await rpc("tools/call", { name: "print_recipe", arguments: { recipeId: id } });
+            const text = r.body.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(r.body);
+            writeFileSync(`${OUT}/print_recipe.txt`, text);
+            console.log(text.slice(0, 4000));
+          }
+          
+          EOF
+          cat > .github/live-probe/shots.mjs <<'EOF'
+          // Temporary: screenshots of the live site from a GitHub runner. Not for merging.
+          import { chromium, webkit, devices } from "playwright";
+          import { mkdirSync } from "node:fs";
+          const B = process.env.BASE ?? "https://spoonjoy.app";
+          const OUT = process.env.OUT ?? "out";
+          const id = process.env.RECIPE_ID;
+          const tag = process.env.TAG ?? "before";
+          mkdirSync(OUT, { recursive: true });
+          
+          async function ingredientsShot(page, file) {
+            const heading = page.getByRole("heading", { name: /ingredients|mise en place/i }).first();
+            if (await heading.count()) await heading.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: file, fullPage: false });
+          }
+          
+          const desktop = await chromium.launch();
+          const dctx = await desktop.newContext({ viewport: { width: 1280, height: 900 } });
+          const dpage = await dctx.newPage();
+          await dpage.goto(`${B}/recipes/${id}`, { waitUntil: "networkidle" });
+          await dpage.screenshot({ path: `${OUT}/${tag}-web-desktop-full.png`, fullPage: true });
+          await ingredientsShot(dpage, `${OUT}/${tag}-web-desktop.png`);
+          console.log("web text lines with taste:", (await dpage.locator("body").innerText()).split("\n").filter((l) => /taste/i.test(l)));
+          await dpage.goto(`${B}/recipes/${id}?print=1`, { waitUntil: "networkidle" });
+          await dpage.emulateMedia({ media: "print" });
+          await dpage.screenshot({ path: `${OUT}/${tag}-print.png`, fullPage: true });
+          await dpage.pdf({ path: `${OUT}/${tag}-print.pdf`, format: "Letter" }).catch(() => {});
+          console.log("print text lines with taste:", (await dpage.locator("body").innerText()).split("\n").filter((l) => /taste/i.test(l)));
+          await desktop.close();
+          
+          const phone = await webkit.launch();
+          const pctx = await phone.newContext({ ...devices["iPhone 13"] });
+          const ppage = await pctx.newPage();
+          await ppage.goto(`${B}/recipes/${id}`, { waitUntil: "networkidle" });
+          await ppage.screenshot({ path: `${OUT}/${tag}-web-iphone-full.png`, fullPage: true });
+          await phone.close();
+          
+          EOF
+      - name: GitHub Models reachable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -sS https://models.github.ai/inference/chat/completions -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/json' \
+            -d '{"model":"openai/gpt-4.1","messages":[{"role":"user","content":"Say ok."}]}' | head -c 600; echo
+      - name: print_recipe for Mushroom Risotto
+        run: node .github/live-probe/probe.mjs print
+      - name: Units across public recipes
+        run: node .github/live-probe/probe.mjs units | tee out/units.txt
+      - name: Screenshots
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i -s playwright@1 >/dev/null && npx playwright install --with-deps chromium webkit >/dev/null
+          cp $GITHUB_WORKSPACE/.github/live-probe/shots.mjs /tmp/pw/ && cd /tmp/pw && OUT=$GITHUB_WORKSPACE/out node shots.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-probe
+          path: out
