@@ -33,7 +33,7 @@ import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, 
 import { readRecipeView } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
-import { smartCookbookListWithPrisma } from "~/domains/kitchen/index.server";
+import { smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
 import { listCookingNow } from "~/lib/cooking-now.server";
@@ -3193,8 +3193,26 @@ const getCookbookTool: SpoonjoyApiOperation = {
     const email = requireOwnerEmail(args, context);
     const owner = await getOrCreateOwner(context, email);
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
+    if (cookbook) return json({ cookbook: await formatOwnCookbook(context, cookbook) });
 
-    return json({ cookbook: cookbook ? await formatOwnCookbook(context, cookbook) : null });
+    // The id or title may name one of the person's smart cookbooks (list_cookbooks lists them): open it as its page does.
+    const smart = await smartCookbookPageWithPrisma(context.db, owner.id, {
+      id: optionalString(args.cookbookId),
+      title: optionalString(args.title) ?? optionalString(args.cookbookTitle),
+    });
+    if (!smart) return json({ cookbook: null });
+    return json({
+      cookbook: null,
+      smartCookbook: {
+        id: smart.id,
+        title: smart.title,
+        href: `/cookbooks/smart/${smart.id}`,
+        rules: smart.rules,
+        recipeCount: smart.total,
+        hasMoreRecipes: smart.hasNextPage,
+        recipes: smart.recipes.map((recipe) => ({ ...recipe, href: `/recipes/${recipe.id}` })),
+      },
+    });
   },
 };
 

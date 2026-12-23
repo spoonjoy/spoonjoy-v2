@@ -64,7 +64,24 @@ describe("get_cookbook and smart cookbooks", () => {
     };
     expect(await open({ cookbookId: weeknight.id })).toEqual(expected);
     expect(await open({ title: "Weeknight wins" })).toEqual(expected);
+    expect(await open({ cookbookTitle: "Weeknight wins" })).toEqual(expected);
     // A name that is neither still reads as no cookbook.
     expect(await open({ title: "Nothing by this name" })).toEqual({ cookbook: null });
+
+    // A rule whose tag is gone leaves nothing to match, and the page shows the cookbook empty.
+    const orphaned = await db.smartCookbook.create({ data: { ownerId: owner.id, title: "Gone tag" } });
+    await db.smartCookbookRule.create({ data: { cookbookId: orphaned.id, side: "with", organizerId: "gone-organizer", position: 0 } });
+    expect(await open({ cookbookId: orphaned.id })).toEqual({
+      cookbook: null,
+      smartCookbook: {
+        id: orphaned.id,
+        title: "Gone tag",
+        href: `/cookbooks/smart/${orphaned.id}`,
+        rules: [{ side: "with", gone: true }],
+        recipeCount: 0,
+        hasMoreRecipes: false,
+        recipes: [],
+      },
+    });
   });
 });
