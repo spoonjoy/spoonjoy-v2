@@ -70,10 +70,18 @@ function renderRecipe({
       path: "/",
       loader: () => ({ flags }),
       Component: () => <Outlet />,
-      children: [{ path: "recipes/:id", Component: RecipeDetail, loader: () => recipeData(overrides), action }],
+      // With the route's own shouldRevalidate, as the app runs it: a saved layout doesn't reload the page.
+      children: [{ path: "recipes/:id", Component: RecipeDetail, loader: () => recipeData(overrides), action, shouldRevalidate }],
     },
   ]);
   render(<Stub initialEntries={[path]} />);
+}
+
+/** jsdom's window.print, replaced for one test: a spy restored by vi.restoreAllMocks leaves none behind to spy on. */
+function stubPrint() {
+  const print = vi.fn();
+  window.print = print;
+  return print;
 }
 
 async function openPrintAndLayout() {
@@ -115,7 +123,7 @@ describe("the printed recipe page", () => {
   });
 
   it("reads the defaults where the loader has no view, notes or address", async () => {
-    renderRecipe({ overrides: { recipeView: undefined, nextTimeNotes: undefined, canonicalUrl: undefined, sourceRecipe: null } });
+    renderRecipe({ overrides: { recipeView: undefined, nextTimeNotes: undefined, canonicalUrl: undefined, recipe: { ...recipeData().recipe, sourceRecipe: null } } });
     const printed = await screen.findByTestId("recipe-print-page");
     expect(printed.firstElementChild).not.toHaveClass("sj-recipe-page--large");
     expect(within(printed).queryByText("Less salt.")).not.toBeInTheDocument();
@@ -190,7 +198,7 @@ describe("Print and layout", () => {
   });
 
   it("prints from its Print button", async () => {
-    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    const print = stubPrint();
     renderRecipe();
     const sheet = await openPrintAndLayout();
     await userEvent.click(within(sheet).getByRole("button", { name: "Print" }));
