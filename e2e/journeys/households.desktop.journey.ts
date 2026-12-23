@@ -384,12 +384,19 @@ test.describe("Households", () => {
     });
     try {
       const invited = await phone.newPage();
+      // Nothing the page sends may carry the address or the link's #: not to Spoonjoy, not to analytics.
+      const sent: string[] = [];
+      invited.on("request", (request) => { sent.push(`${request.url()}\n${request.postData() ?? ""}`); });
       await invited.goto(androidLink);
       await waitForHydration(invited);
       await expect(invited.getByRole("heading", { level: 1, name: "No Android app yet", exact: true })).toBeVisible();
       await expect(invited.getByRole("textbox", { name: "Email" })).toHaveValue(address);
       await expect(invited).toHaveURL(/\/android$/);
       await attachScreenshot(testInfo, invited, "invited-android-phone-address-filled-412");
+      const requests = sent.join("\n");
+      expect(requests).not.toContain(androidLink.split("#")[1]!);
+      expect(requests).not.toContain(address);
+      expect(requests).not.toContain(encodeURIComponent(address));
     } finally {
       await phone.close();
     }
