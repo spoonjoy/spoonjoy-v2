@@ -1768,6 +1768,7 @@ const printRecipeTool: SpoonjoyApiOperation = {
       servings: recipe.servings,
       chefUsername: recipe.chef.username,
       forkedFrom,
+      webSource: recipe.sourceUrl,
       nextTimeNotes,
       source: `${origin.replace(/^https?:\/\//, "")}/recipes/${recipe.id}`,
       steps: recipe.steps.map((step) => ({

@@ -25,7 +25,7 @@ async function makeChef(name: string) {
   return { user, context: { db, principal, env: null } satisfies SpoonjoyApiContext };
 }
 
-async function makeRecipe(chefId: string, data: { title: string; visibility?: string; sourceRecipeId?: string }) {
+async function makeRecipe(chefId: string, data: { title: string; visibility?: string; sourceRecipeId?: string; sourceUrl?: string }) {
   const recipe = await db.recipe.create({ data: { ...data, chefId, servings: "2" } });
   await db.recipeStep.create({ data: { recipeId: recipe.id, stepNum: 1, stepTitle: "Toast", description: "Toast the rice.", duration: 3 } });
   await db.recipeStep.create({ data: { recipeId: recipe.id, stepNum: 2, description: "Simmer until tender." } });
@@ -106,13 +106,16 @@ describe("print_recipe", () => {
     expect(printed.text.endsWith(`qa.example.test/recipes/${recipeId}`)).toBe(true);
   });
 
-  it("names the original of a fork only when the reader can read it", async () => {
-    const original = await makeRecipe(cook.user.id, { title: "Grandma's Rice", visibility: "public" });
-    const fork = await makeRecipe(reader.user.id, { title: "My Rice", visibility: "public", sourceRecipeId: original.id });
-    expect((await print({ recipeId: fork.id }, anonymous())).text).toContain("Forked from Grandma's Rice by print_cook");
+  it("names the original of a fork only when the reader can read it, and the site it first came from either way", async () => {
+    const web = "https://www.seriouseats.com/rice";
+    const original = await makeRecipe(cook.user.id, { title: "Grandma's Rice", visibility: "public", sourceUrl: web });
+    const fork = await makeRecipe(reader.user.id, { title: "My Rice", visibility: "public", sourceRecipeId: original.id, sourceUrl: web });
+    expect((await print({ recipeId: fork.id }, anonymous())).text).toContain("Forked from Grandma's Rice by print_cook\n\nOriginally from seriouseats.com");
 
     await db.recipe.update({ where: { id: original.id }, data: { visibility: "private" } });
-    expect((await print({ recipeId: fork.id }, anonymous())).text).not.toContain("Forked from");
+    const printed = (await print({ recipeId: fork.id }, anonymous())).text;
+    expect(printed).not.toContain("Forked from");
+    expect(printed).toContain("Originally from seriouseats.com");
   });
 
   it("answers not found for a recipe the reader can't read or has hidden", async () => {
