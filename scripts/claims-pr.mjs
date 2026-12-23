@@ -20,6 +20,10 @@ import { pathToFileURL } from "node:url";
 export const CHECKER = "app/lib/ouro/claims-check.mjs";
 export const STEPS = [["ratchet"], ["lint", "--pr"], ["check", "--network=changed"]];
 
+/** What to do about a title or body the lint refuses: a rerun replays the event, with the text it had then. */
+export const TEXT_FIX =
+  "Edit the pull request's title or body, then push a commit: a rerun reads the old text. `pnpm run claims:lint --pr --title <title> --body-file <file>` checks new text first, as `gh ouro-pr` does before it opens a pull request.";
+
 /** The pull request's title and body from a pull_request event; throws for any other event. */
 export function pullRequestText(event) {
   const pullRequest = event?.pull_request;
@@ -51,7 +55,9 @@ export function main(deps) {
   let failed = 0;
   for (const step of STEPS) {
     const result = run(process.execPath, [CHECKER, ...step], { env: childEnv });
-    if (result.status !== 0) failed += 1;
+    if (result.status === 0) continue;
+    failed += 1;
+    if (step[0] === "lint") io.error(TEXT_FIX);
   }
   return failed === 0 ? 0 : 1;
 }

@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expectConsoleError } from "../warning-policy";
-import { defaultDeps, isCliEntry, main, pullRequestText, runCliIfEntry } from "../../scripts/claims-pr.mjs";
+import packageJson from "../../package.json";
+import { CHECKER, TEXT_FIX, defaultDeps, isCliEntry, main, pullRequestText, runCliIfEntry } from "../../scripts/claims-pr.mjs";
 
 const event = { pull_request: { title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]" } };
 
@@ -54,6 +55,12 @@ describe("main", () => {
     const deps = setup({ run });
     expect(main(deps)).toBe(1);
     expect(run).toHaveBeenCalledTimes(3);
+    expect(deps.io.error.mock.calls).toEqual(failedPhase === "lint" ? [[TEXT_FIX]] : []);
+  });
+
+  it("names a command package.json has, which gh ouro-pr also looks for", () => {
+    expect(TEXT_FIX).toContain("pnpm run claims:lint ");
+    expect(packageJson.scripts["claims:lint"]).toBe(`node ${CHECKER} lint`);
   });
 
   it("needs the event file", () => {
