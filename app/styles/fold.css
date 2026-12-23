@@ -17,8 +17,9 @@
 /* ---- Book posture: a two-page spread ------------------------------------------------------- */
 
 @media screen {
-  /* The floating dock sits on the right-hand page instead of across the fold. */
-  :root[data-fold="vertical"] [data-testid="mobile-tab-bar"] {
+  /* The floating dock sits on the right-hand page instead of across the fold: the fixed bar inside HX's TabBar,
+     which MobileNav marks with sj-tab-bar. */
+  :root[data-fold="vertical"] .sj-tab-bar > [data-ouro-part="bar"] {
     left: calc(var(--sj-fold-end) + var(--sj-fold-gutter));
     right: max(var(--sj-fold-gutter), env(safe-area-inset-right));
     max-width: none;
