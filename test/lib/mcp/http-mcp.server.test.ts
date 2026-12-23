@@ -331,11 +331,27 @@ describe("handleMcpHttpRequest", () => {
       expect(await db.user.count()).toBe(users);
 
       // A call that names no known tool is challenged too, without echoing what it named.
-      for (const params of [{ name: "no_such_tool" }, {}]) {
+      for (const params of [{ name: "no_such_tool" }, {}, undefined]) {
         const unknown = await handleMcpHttpRequest({ request: rpcRequest(init(21, "tools/call", params)), db });
         expect(unknown.status).toBe(401);
         await expect(unknown.json()).resolves.toMatchObject({ message: "Connect Spoonjoy to use this tool: it needs your account. Nothing was saved." });
       }
+    });
+
+    it("reports a public read that fails to PostHog as an anonymous caller's", async () => {
+      vi.spyOn(spoonjoyTools, "callSpoonjoyMcpTool").mockRejectedValueOnce(new Error("search broke"));
+      const waitUntil = vi.fn();
+      const response = await handleMcpHttpRequest({
+        request: rpcRequest(init(23, "tools/call", { name: "search_recipes", arguments: { query: "soup" } })),
+        db,
+        cloudflareEnv: { POSTHOG_KEY: "phc_test" },
+        waitUntil,
+      });
+      expect(response.status).toBe(200);
+      expect(captureException).toHaveBeenCalledWith(
+        expect.objectContaining({ enabled: true, key: "phc_test" }),
+        expect.objectContaining({ distinctId: "anon", error: expect.objectContaining({ message: "search broke" }) }),
+      );
     });
 
     it("never treats a broken credential as signed out", async () => {
