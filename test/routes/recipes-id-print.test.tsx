@@ -48,6 +48,7 @@ function recipeData(overrides: Record<string, unknown> = {}) {
     canonicalUrl: "https://spoonjoy.app/recipes/recipe-1",
     recipeView: LARGER,
     nextTimeNotes: ["Less salt."],
+    unitSystem: "original",
     ...overrides,
   };
 }
