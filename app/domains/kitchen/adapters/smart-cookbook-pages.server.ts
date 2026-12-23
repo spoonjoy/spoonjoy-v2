@@ -91,6 +91,23 @@ async function smartCookbookList({ store, organizers: reader }: Pick<Stores, "st
   return cookbooks.map((cookbook) => ({ id: cookbook.id, title: cookbook.title, rules: ruleViews(cookbook, organizers) }));
 }
 
+/**
+ * One of the cook's smart cookbooks, found by id or exact title, as its page shows it (smartCookbookPageLoader): its
+ * rules and the first page of the recipes they keep. On Prisma, for callers without a request, such as the MCP tools.
+ */
+export async function smartCookbookPageWithPrisma(db: PrismaClient, userId: string, { id, title }: { id?: string; title?: string }) {
+  const store = prismaSmartCookbookStore(db);
+  const organizers = prismaOrganizerStore(db);
+  const found = id ? await store.find(id) : (await store.listOf(userId)).find((cookbook) => cookbook.title === title);
+  const fill = found ? await smartCookbookFill(store, organizers, userId, found.id) : null;
+  if (!fill) return null;
+  const rules = ruleViews(fill.cookbook, await ownedOrganizers(organizers, userId));
+  const filled = fill.filters
+    ? await readSmartCookbookRecipes({ d1: null, db }, { ownerId: userId, filters: fill.filters, page: 1 })
+    : { total: 0, hasNextPage: false, recipes: [] };
+  return { id: fill.cookbook.id, title: fill.cookbook.title, rules, total: filled.total, hasNextPage: filled.hasNextPage, recipes: filled.recipes };
+}
+
 function choicesFrom(owned: Organizer[]): SmartCookbookChoice[] {
   return owned.map((organizer) => ({ value: organizer.id, label: organizer.name, description: KIND_NAME[organizer.kind] }));
 }
