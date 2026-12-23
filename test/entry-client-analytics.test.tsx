@@ -1,4 +1,5 @@
 import React from "react";
+import { contactFragment } from "get-the-app";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type PostHogInitOptions = {
@@ -16,7 +17,9 @@ async function importEntryClientWithEnv(env: Record<string, string>) {
   vi.resetModules();
   vi.unstubAllEnvs();
 
-  const posthog = { init: vi.fn() };
+  // The page's address as analytics first sees it.
+  const addressAtInit: string[] = [];
+  const posthog = { init: vi.fn((_key: string, _options: PostHogInitOptions) => { addressAtInit.push(window.location.href); }) };
   const hydrateRoot = vi.fn();
 
   vi.doMock("posthog-js", () => ({
@@ -40,7 +43,7 @@ async function importEntryClientWithEnv(env: Record<string, string>) {
 
   await import("~/entry.client");
 
-  return { hydrateRoot, posthog };
+  return { hydrateRoot, posthog, addressAtInit };
 }
 
 afterEach(() => {
@@ -50,6 +53,7 @@ afterEach(() => {
   vi.doUnmock("react-router/dom");
   vi.resetModules();
   vi.unstubAllEnvs();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("client PostHog bootstrap", () => {
@@ -100,5 +104,14 @@ describe("client PostHog bootstrap", () => {
       },
     });
     expect(result.hydrateRoot).toHaveBeenCalledWith(document, expect.anything());
+  });
+
+  it("takes an invited person's address out of the link before PostHog starts, and keeps it for the page", async () => {
+    window.history.replaceState(null, "", `/android#${contactFragment("friend@example.com")}`);
+    const result = await importEntryClientWithEnv({ VITE_POSTHOG_KEY: "ph_test_key", VITE_POSTHOG_DISABLED: "" });
+
+    expect(result.addressAtInit).toEqual([`${window.location.origin}/android`]);
+    const { takeLinkContact } = await import("~/domains/platform");
+    expect(takeLinkContact()).toBe("friend@example.com");
   });
 });

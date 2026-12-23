@@ -1,7 +1,8 @@
 import type { Route } from "./+types/android";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Form as RouterForm, data, useActionData, useLoaderData } from "react-router";
-import { join, listed, readContact, takeContact, type ListDatabase } from "get-the-app";
+import { join, listed, readContact, type ListDatabase } from "get-the-app";
+import { takeLinkContact } from "~/domains/platform";
 import { getCloudflareEnv } from "~/lib/route-platform.server";
 import { d1Binding } from "~/lib/d1-read.server";
 import { enforceAuthRateLimit } from "~/lib/rate-limit.server";
@@ -21,8 +22,8 @@ import { useFormErrors } from "~/hooks/use-form-errors";
 // and its rules are get-the-app's (https://github.com/ourostack/get-the-app).
 //
 // A link sent to one picked person can end in their email address after the #. A browser never
-// sends that part to a server, so the address stays on their phone until they press the button,
-// and the page takes it out of the address bar when it opens.
+// sends that part to a server, so the address stays on their phone until they press the button.
+// It leaves the address bar as the page loads, before analytics starts (entry.client.tsx).
 
 /** Where the list is kept. A self-hosted server keeps none: the app would come from spoonjoy.app. */
 const SPOONJOY_LIST = "https://spoonjoy.app/android";
@@ -104,7 +105,7 @@ function linkAddress() {
       return () => { listeners.delete(listener); };
     },
     take() {
-      const contact = takeContact();
+      const contact = takeLinkContact();
       // This list takes email addresses only: nothing here can send a text.
       if (!contact?.includes("@")) return;
       email = contact;

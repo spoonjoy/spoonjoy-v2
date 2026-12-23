@@ -4,6 +4,11 @@ import { HydratedRouter } from "react-router/dom";
 import posthog from "posthog-js";
 import { PostHogProvider } from "@posthog/react";
 import { resolvePostHogConfig } from "~/lib/analytics";
+import { holdLinkContact } from "~/domains/platform";
+
+// An invite's link can end in the invited person's email address after the #. Take it out of the address before
+// analytics starts, so nothing recorded about this visit holds it.
+holdLinkContact();
 
 // Initialize PostHog on the client
 const posthogConfig = resolvePostHogConfig(import.meta.env);
