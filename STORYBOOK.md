@@ -1,3 +1,3 @@
 # Storybook
 
-Deployed at: https://spoonjoy-storybook.pages.dev
+Deployed at: https://spoonjoy-storybook-cp6.pages.dev
