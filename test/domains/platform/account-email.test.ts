@@ -22,6 +22,17 @@ const EMAILS: Record<string, { content: AccountEmailContent; baseUrl: string }> 
     content: householdInviteEmail({ inviter: "ann_cooks", household: "The Lee kitchen", viewer: true, link: `${BASE}/join/inv_example_0123456789`, days: 14 }),
     baseUrl: `${BASE}/join/inv_example_0123456789`,
   },
+  "household-invite-android": {
+    content: householdInviteEmail({
+      inviter: "ann_cooks",
+      household: "The Lee kitchen",
+      viewer: false,
+      link: `${BASE}/join/inv_example_0123456789`,
+      days: 14,
+      android: `${BASE}/android#Y2FsQGV4YW1wbGUuY29t`,
+    }),
+    baseUrl: `${BASE}/join/inv_example_0123456789`,
+  },
   "content-report": {
     content: contentReportEmail({ reporter: "cal_bakes", target: "the recipe “Lemon Herb Rice”", reason: "Spam", details: "Links to a shop <b>everywhere</b>.", baseUrl: BASE }),
     baseUrl: BASE,
@@ -77,6 +88,16 @@ describe("account email", () => {
     const { html } = renderAccountEmail(EMAILS["reset-password"].content, BASE);
     expect(html).toContain('<meta name="color-scheme" content="light dark">');
     expect(html).toMatch(/@media \(prefers-color-scheme: dark\) \{[^}]*\.sj-page \{ background-color: #1e1c19 !important; \}/);
+  });
+
+  it("puts a second, smaller link under the button when the mail has an aside, whole in both parts", () => {
+    const url = `${BASE}/android#Y2FsQGV4YW1wbGUuY29t`;
+    const { html, text } = renderAccountEmail(EMAILS["household-invite-android"].content, BASE);
+    expect(text).toContain(`On Android? Spoonjoy has no app there yet, so this invite opens in your phone's browser. Tell me when the Android app is out: ${url}`);
+    expect(html).toContain(`<a href="${url}" style="color:#635d54;">Tell me when the Android app is out</a>`);
+    // The join link is still the button, and carries no address.
+    expect(html).toContain(`href="${BASE}/join/inv_example_0123456789"`);
+    expect(renderAccountEmail(EMAILS["household-invite"].content, BASE).html).not.toContain("Android");
   });
 
   it("escapes what a person typed", () => {

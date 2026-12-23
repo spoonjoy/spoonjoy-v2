@@ -1,5 +1,6 @@
 import type { Route } from "./+types/households.$id";
 import { useEffect, useState } from "react";
+import { contactFragment } from "get-the-app";
 import { CalendarDays, Ellipsis, ListChecks } from "lucide-react";
 import { Form as RouterForm, data, redirect, useActionData, useLoaderData, useNavigation, useSubmit } from "react-router";
 import { Alert } from "~/components/ouro/alert/alert";
@@ -110,6 +111,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       input: { email: form.get("email"), role: form.get("role") },
       now: new Date(),
       joinUrl: (token) => new URL(`/join/${token}`, request.url).href,
+      // The invited address rides after the #, which no server sees, and /android takes it out of the address bar.
+      // A self-hosted server keeps no Android list, so its mail leaves this out.
+      androidUrl: env.SPOONJOY_SELF_HOSTED === "true" ? undefined : (email) => new URL(`/android#${contactFragment(email)}`, request.url).href,
     });
     if (!sent.ok) return data({ error: sent.error }, { status: sent.forbidden ? 403 : sent.unavailable ? 503 : 400 });
     return { invitedEmail: sent.value.to };

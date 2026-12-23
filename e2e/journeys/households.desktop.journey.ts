@@ -338,6 +338,7 @@ test.describe("Households", () => {
 
   test("an owner emails an invite from the one invite form, sees it wait after a reload, and cancels it @mutates", async ({
     page,
+    browser,
     verifyAfterReload,
     expectAccessible,
   }, testInfo) => {
@@ -369,6 +370,29 @@ test.describe("Households", () => {
     const mail = await waitForCapturedMail(address, "household_invite");
     expect(mail.text).toContain(`Join ${name}`);
     await attachCapturedMail(testInfo, page, mail, "household-invite");
+
+    // The mail's Android link, opened signed out on an Android-size phone: "No Android app yet" has the invited
+    // address in its field, taken from after the link's #, and the address bar no longer shows it. The join link
+    // carries no address.
+    const androidLink = /\S+\/android#\S+/.exec(mail.text)![0];
+    expect(/\S+\/join\/\S+/.exec(mail.text)![0]).not.toContain("#");
+    expect(mail.text).not.toContain(`?${address}`);
+    const phone = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+      userAgent: "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+      viewport: { width: 412, height: 915 },
+    });
+    try {
+      const invited = await phone.newPage();
+      await invited.goto(androidLink);
+      await waitForHydration(invited);
+      await expect(invited.getByRole("heading", { level: 1, name: "No Android app yet", exact: true })).toBeVisible();
+      await expect(invited.getByRole("textbox", { name: "Email" })).toHaveValue(address);
+      await expect(invited).toHaveURL(/\/android$/);
+      await attachScreenshot(testInfo, invited, "invited-android-phone-address-filled-412");
+    } finally {
+      await phone.close();
+    }
 
     const waiting = page.getByRole("list", { name: "Waiting to join" });
     await verifyAfterReload(async () => {
