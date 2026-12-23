@@ -217,8 +217,7 @@
   margin-top: 0.75rem;
 }
 
-/* On screen (the preview), HX's List grid takes three tracks. Paper balances them as columns instead (below), which
- * WebKit can't place line boxes in on screen, so its readability checks would measure the wrong pixels. */
+/* On screen (the preview), HX's List grid takes three tracks; paper balances them as columns instead (below). */
 .sj-recipe-page div:has(> h2) > ul {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 1.5rem;
