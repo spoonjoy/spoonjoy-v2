@@ -32,6 +32,27 @@ const CHEF_PROFILE = "/users/qa_kitchen_chef";
 // The native capture opens spoonjoy://search?q=lemon, the same search.
 const SEARCH_LEMON = "/search?q=lemon";
 
+interface TabScreen {
+  screen: string;
+  path: string;
+  heading?: string;
+  ready?: (page: Page) => Promise<void>;
+}
+
+// The page behind each link in the signed-in tab bar, and the screen that shoots it. A tab with no screen here is one
+// the sheet never pairs, so "the tab bar's pages" below fails on it.
+const TAB_SCREENS: TabScreen[] = [
+  { screen: "kitchen", path: "/", heading: "My Kitchen" },
+  { screen: "shopping", path: "/shopping-list", heading: "Shopping list" },
+  { screen: "cookbooks", path: "/cookbooks", heading: "Cookbooks" },
+  {
+    screen: "search",
+    path: SEARCH_LEMON,
+    heading: "Find the thing you meant to cook.",
+    ready: (page) => expect(seededRecipeLink(page.getByRole("region", { name: "Search results" }), "Lemon Herb Rice", LEMON_RICE)).toBeVisible(),
+  },
+];
+
 type Scheme = "light" | "dark";
 
 interface Device {
@@ -125,8 +146,11 @@ async function withContext(
 }
 
 async function chefScreens(page: Page, testInfo: TestInfo, device: Device, scheme: Scheme) {
-  await open(page, "/", "My Kitchen");
-  await shoot(page, testInfo, "kitchen", device, scheme);
+  for (const { screen, path, heading, ready } of TAB_SCREENS) {
+    await open(page, path, heading);
+    await ready?.(page);
+    await shoot(page, testInfo, screen, device, scheme);
+  }
 
   await open(page, LEMON_RICE, "Lemon Herb Rice");
   await shoot(page, testInfo, "recipe", device, scheme);
@@ -136,21 +160,11 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
   await expect(page.getByRole("button", { name: "Exit cook mode", exact: true })).toBeVisible();
   await shoot(page, testInfo, "cook-step", device, scheme);
 
-  await open(page, "/shopping-list", "Shopping list");
-  await shoot(page, testInfo, "shopping", device, scheme);
-
-  await open(page, "/cookbooks", "Cookbooks");
-  await shoot(page, testInfo, "cookbooks", device, scheme);
-
   await open(page, WEEKNIGHT, "Weeknight Dinners");
   await shoot(page, testInfo, "cookbook", device, scheme);
 
   await open(page, CHEF_PROFILE, "qa_kitchen_chef");
   await shoot(page, testInfo, "chef", device, scheme);
-
-  await open(page, SEARCH_LEMON, "Find the thing you meant to cook.");
-  await expect(seededRecipeLink(page.getByRole("region", { name: "Search results" }), "Lemon Herb Rice", LEMON_RICE)).toBeVisible();
-  await shoot(page, testInfo, "search", device, scheme);
 }
 
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
@@ -194,6 +208,22 @@ test.describe("Parity capture", () => {
   test("desktop, light and dark", async ({ browser }, testInfo) => {
     await captureAll(browser, testInfo, DESKTOP, "light");
     await captureAll(browser, testInfo, DESKTOP, "dark");
+  });
+});
+
+// Every link in the signed-in tab bar opens a page the capture shoots, so each tab is paired from the capture that
+// first has it. Recipes and Plan went unshot, and the sheet never showed the app's missing Plan tab
+// (spoonjoy/spoonjoy-apple#534).
+test.describe("Parity capture: the tab bar's pages", () => {
+  test.use({ ...IPHONE.context, storageState: personaStorageStatePath("chef") });
+
+  test("shoots the page behind each tab", async ({ page }) => {
+    await open(page, "/", "My Kitchen");
+    const links = page.getByRole("navigation", { name: "Spoonjoy navigation", exact: true }).getByRole("link");
+    await expect(links.first()).toBeVisible();
+    const tabs = await links.evaluateAll((anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname));
+    const shot = new Set(TAB_SCREENS.map(({ path }) => new URL(path, "https://spoonjoy.test").pathname));
+    expect(tabs.filter((tab) => !shot.has(tab)), "tabs whose page the capture never shoots").toEqual([]);
   });
 });
 
