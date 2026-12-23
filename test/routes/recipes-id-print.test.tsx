@@ -135,14 +135,14 @@ describe("the printed recipe page", () => {
 
 describe("a print link", () => {
   it("opens the page ready to print, once", async () => {
-    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    const printSpy = stubPrint();
     renderRecipe({ path: "/recipes/recipe-1?print=1&scale=2" });
     await screen.findByTestId("recipe-print-page");
     expect(printSpy).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't print on its own without ?print=1, or while cook_print is off", async () => {
-    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    const printSpy = stubPrint();
     renderRecipe();
     await screen.findByTestId("recipe-print-page");
     cleanup();
