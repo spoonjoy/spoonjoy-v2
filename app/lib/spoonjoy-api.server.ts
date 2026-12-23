@@ -1007,13 +1007,13 @@ function formatRecipe(recipe: RecipeWithDetails) {
 }
 
 function formatRecipeSummary(recipe: RecipeWithDetails) {
-  const ingredientNames = new Set<string>();
-  for (const step of recipe.steps) {
-    for (const ingredient of step.ingredients) {
-      ingredientNames.add(ingredient.ingredientRef.name);
-    }
-  }
+  const ingredientNames = recipe.steps.flatMap((step) => step.ingredients.map((ingredient) => ingredient.ingredientRef.name));
+  return recipeSummary(recipe, recipe.steps.length, ingredientNames);
+}
 
+type RecipeSummaryBase = Omit<RecipeWithDetails, "steps">;
+
+function recipeSummary(recipe: RecipeSummaryBase, stepCount: number, ingredientNames: Iterable<string>) {
   const coverFields = activeCoverDisplayFields(recipe, recipe.covers);
   return {
     id: recipe.id,
@@ -1022,9 +1022,32 @@ function formatRecipeSummary(recipe: RecipeWithDetails) {
     servings: recipe.servings,
     ...coverFields,
     chef: recipe.chef,
-    stepCount: recipe.steps.length,
-    ingredientNames: [...ingredientNames].sort(),
+    stepCount,
+    ingredientNames: [...new Set(ingredientNames)].sort(),
   };
+}
+
+/**
+ * Each recipe's step count and ingredient names, read by recipe id. Loading them as nested includes binds two values per
+ * step, which a page of long recipes takes past D1's limit of 100 bound values a query; this binds one per recipe.
+ */
+async function recipeSummaryParts(db: PrismaClientType, recipeIds: string[]) {
+  const parts = new Map(recipeIds.map((id) => [id, { stepCount: 0, ingredientNames: [] as string[] }]));
+  if (recipeIds.length === 0) return parts;
+  const marks = recipeIds.map(() => "?").join(", ");
+  const [steps, ingredients] = await Promise.all([
+    db.$queryRawUnsafe<{ recipeId: string; steps: number | bigint }[]>(
+      `SELECT "recipeId", COUNT(*) AS "steps" FROM "RecipeStep" WHERE "recipeId" IN (${marks}) GROUP BY "recipeId"`,
+      ...recipeIds,
+    ),
+    db.$queryRawUnsafe<{ recipeId: string; name: string }[]>(
+      `SELECT i."recipeId" AS "recipeId", ir."name" AS "name" FROM "Ingredient" i JOIN "IngredientRef" ir ON ir."id" = i."ingredientRefId" WHERE i."recipeId" IN (${marks})`,
+      ...recipeIds,
+    ),
+  ]);
+  for (const row of steps) parts.get(row.recipeId)!.stepCount = Number(row.steps);
+  for (const row of ingredients) parts.get(row.recipeId)!.ingredientNames.push(row.name);
+  return parts;
 }
 
 function formatShoppingList(list: ShoppingListWithItems) {
@@ -1641,12 +1664,12 @@ const searchRecipesTool: SpoonjoyApiOperation = {
           include: {
             chef: { select: { id: true, username: true } },
             covers: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
-            steps: { include: { ingredients: { include: { unit: true, ingredientRef: true } } } },
           },
         })
       : [];
 
     recipes.sort((a, b) => (resultOrder.get(a.id) as number) - (resultOrder.get(b.id) as number));
+    const parts = await recipeSummaryParts(context.db, recipes.map((recipe) => recipe.id));
     const counts = await cookAndForkCounts(
       context.db,
       recipes.map((recipe) => recipe.id),
@@ -1654,7 +1677,12 @@ const searchRecipesTool: SpoonjoyApiOperation = {
       await loadViewerHides(context.db, viewer?.id),
     );
 
-    return json({ recipes: recipes.map((recipe) => ({ ...formatRecipeSummary(recipe), ...counts.get(recipe.id) })) });
+    return json({
+      recipes: recipes.map((recipe) => {
+        const { stepCount, ingredientNames } = parts.get(recipe.id)!;
+        return { ...recipeSummary(recipe, stepCount, ingredientNames), ...counts.get(recipe.id) };
+      }),
+    });
   },
 };
 
