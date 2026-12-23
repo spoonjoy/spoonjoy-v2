@@ -53,6 +53,7 @@ export const componentAx = {
     { id: "plan-meal", summary: "Put a recipe or a note on your meal plan.", effect: "private", agent: true },
     { id: "remove-meal-plan-entry", summary: "Take a meal off your meal plan.", effect: "private", agent: true },
     { id: "get-cooking-now", summary: "See the recipes you're in the middle of cooking.", effect: "private", agent: true },
+    { id: "get-chef", summary: "See a chef's kitchen.", effect: "private", agent: true },
     { id: "approve-agent-connection", summary: "Let this agent, app or device use your Spoonjoy account.", effect: "private", personOnly: "You can't approve access to the person's Spoonjoy account; only they can." },
   ],
 } as const;
@@ -106,6 +107,7 @@ export const twins = {
     "plan-meal": "spoonjoy plan-meal",
     "remove-meal-plan-entry": "spoonjoy remove-meal-plan-entry",
     "get-cooking-now": "spoonjoy get-cooking-now",
+    "get-chef": "spoonjoy get-chef",
   },
   refuseAs: {
     "approve-agent-connection": "spoonjoy connection approve",
@@ -160,6 +162,7 @@ export const controls = {
   "plan-meal": { label: "Plan a meal", description: "Put a recipe or a note on your meal plan.", consent: "write", props: { "data-ax-action": "plan-meal" } },
   "remove-meal-plan-entry": { label: "Remove planned meal", description: "Take a meal off your meal plan.", consent: "write", props: { "data-ax-action": "remove-meal-plan-entry" } },
   "get-cooking-now": { label: "Cooking now", description: "See the recipes you're in the middle of cooking.", consent: "read", props: { "data-ax-action": "get-cooking-now" } },
+  "get-chef": { label: "Chef", description: "See a chef's kitchen.", consent: "read", props: { "data-ax-action": "get-chef" } },
   "approve-agent-connection": { label: "Approve access", description: "Let this agent, app or device use your Spoonjoy account.", consent: "person-only", props: { "data-ax-action": "approve-agent-connection" } },
 } as const;
 
@@ -210,6 +213,7 @@ export const cliInput: Readonly<Record<string, Readonly<Record<string, string>>>
   "plan-meal": { "owner-email": "ownerEmail", "meal-type": "mealType", "recipe-id": "recipeId", "scale-factor": "scaleFactor", "idempotency-key": "idempotencyKey" },
   "remove-meal-plan-entry": { "owner-email": "ownerEmail", "entry-id": "entryId" },
   "get-cooking-now": { "owner-email": "ownerEmail" },
+  "get-chef": { "chef-id-or-username": "chefIdOrUsername" },
 };
 
 // A list, group or one-of field comes in on the CLI as one JSON string; fromCli parses it.

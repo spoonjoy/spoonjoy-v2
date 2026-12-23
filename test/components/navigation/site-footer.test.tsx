@@ -68,11 +68,11 @@ describe("SiteFooter", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("points every visitor to the iPhone and iPad app on the App Store", () => {
+  it("points every visitor to /get, which knows the App Store from an Android phone", () => {
     renderSite();
     const footer = screen.getByRole("contentinfo");
     const app = within(footer).getByRole("link", { name: "Spoonjoy for iPhone and iPad" });
-    expect(app).toHaveAttribute("href", "https://apps.apple.com/app/id6787505444");
+    expect(app).toHaveAttribute("href", "/get");
   });
 
   it("links every visitor to the public roadmap", () => {

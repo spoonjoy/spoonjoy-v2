@@ -192,6 +192,10 @@ extension GetCookingNowInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
 
+extension GetChefInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["chefIdOrUsername": .string, "limit": .number], required: ["chefIdOrUsername"]) }
+}
+
 extension ApproveAgentConnectionInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["requestId": .string], required: ["requestId"]) }
 }
@@ -430,6 +434,11 @@ extension ReinsAction {
     /// Cooking now: See the recipes you're in the middle of cooking.
     public static func getCookingNow() -> ReinsAction {
         ReinsAction("getCookingNow", "Cooking now", input: GetCookingNowInput.self) { input in _ = try await GetCookingNowAction.run(input) }
+    }
+
+    /// Chef: See a chef's kitchen.
+    public static func getChef() -> ReinsAction {
+        ReinsAction("getChef", "Chef", input: GetChefInput.self) { input in _ = try await GetChefAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.

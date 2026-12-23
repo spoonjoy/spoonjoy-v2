@@ -2547,6 +2547,10 @@
         {
           "identity": "menuitem \"Plan this meal\" [menu/item] in main",
           "count": 1
+        },
+        {
+          "identity": "menuitem \"Print and layout\" [menu/item] in main",
+          "count": 1
         }
       ],
       "cook-mode": [
@@ -2568,6 +2572,10 @@
         },
         {
           "identity": "button \"Previous step\" [pagination/previous] in navigation \"Cook steps\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print and layout\" [button/root] in region \"Cook the rice\"",
           "count": 1
         },
         {
@@ -2775,6 +2783,36 @@
           "count": 1
         }
       ],
+      "print-layout-dialog": [
+        {
+          "identity": "button \"Close\" [dialog/close] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print\" [button/root] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Amounts in each step\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Larger text\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Mise en place at the top\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Your next-time notes\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "generic \"Show Your layout is kept for every recipe you cook or print. Preview\" [dialog/content] in dialog \"Print and layout\"",
+          "count": 1
+        }
+      ],
       "save-dialog": [
         {
           "identity": "button \"Close\" [dialog/close] in dialog \"Save to cookbook\"",
@@ -2832,6 +2870,10 @@
         },
         {
           "identity": "button \"Previous step\" [pagination/previous] in navigation \"Cook steps\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print and layout\" [button/root] in region \"Cook the rice\"",
           "count": 1
         },
         {
@@ -2902,6 +2944,10 @@
         },
         {
           "identity": "button \"Previous step\" [pagination/previous] in navigation \"Cook steps\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print and layout\" [button/root] in region \"Make the dressing\"",
           "count": 1
         },
         {
@@ -3016,6 +3062,40 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
+          "count": 1
+        }
+      ],
+      "print-layout-dialog": [
+        {
+          "identity": "button \"Close\" [dialog/close] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print\" [button/root] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Amounts in each step\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Larger text\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Mise en place at the top\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Your next-time notes\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "generic \"Show These choices apply to this visit. Sign in to keep this layout Preview\" [dialog/content] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Sign in to keep this layout\" [link/root] in dialog \"Print and layout\"",
           "count": 1
         }
       ]
@@ -3195,11 +3275,11 @@
           "count": 1
         },
         {
-          "identity": "link \"Sunday Chili Crisp Eggs\" [item/link] in main",
+          "identity": "link \"Sunday Beef and Pork Lasagne\" [item/link] in main",
           "count": 1
         },
         {
-          "identity": "link \"Sunday Garlic Roast Chicken\" [item/link] in main",
+          "identity": "link \"Sunday Chili Crisp Eggs\" [item/link] in main",
           "count": 1
         },
         {
@@ -3215,15 +3295,15 @@
           "count": 1
         },
         {
-          "identity": "link \"Sunday Sesame Greens\" [item/link] in main",
-          "count": 1
-        },
-        {
           "identity": "link \"Sunday Tamarind Lentils\" [item/link] in main",
           "count": 1
         },
         {
           "identity": "link \"Sunday Za'atar Flatbread\" [item/link] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Weeknight Chickpea Curry\" [item/link] in main",
           "count": 1
         },
         {
@@ -7119,6 +7199,10 @@
         {
           "identity": "menuitem \"Plan this meal\" [menu/item] in main",
           "count": 1
+        },
+        {
+          "identity": "menuitem \"Print and layout\" [menu/item] in main",
+          "count": 1
         }
       ],
       "cook-mode": [
@@ -7140,6 +7224,10 @@
         },
         {
           "identity": "button \"Previous step\" [pagination/previous] in navigation \"Cook steps\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print and layout\" [button/root] in region \"Cook the rice\"",
           "count": 1
         },
         {
@@ -7339,6 +7427,36 @@
           "count": 1
         }
       ],
+      "print-layout-dialog": [
+        {
+          "identity": "button \"Close\" [sheet/close] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print\" [button/root] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Amounts in each step\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Larger text\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Mise en place at the top\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Your next-time notes\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "generic \"Show Your layout is kept for every recipe you cook or print. Preview\" [sheet/content] in dialog \"Print and layout\"",
+          "count": 1
+        }
+      ],
       "save-dialog": [
         {
           "identity": "button \"Close\" [sheet/close] in dialog \"Save to cookbook\"",
@@ -7399,6 +7517,10 @@
           "count": 1
         },
         {
+          "identity": "button \"Print and layout\" [button/root] in region \"Cook the rice\"",
+          "count": 1
+        },
+        {
           "identity": "button \"Start\" [timer/primary] in group \"Step 1 · Cook the rice\"",
           "count": 1
         },
@@ -7454,6 +7576,10 @@
         },
         {
           "identity": "button \"Previous step\" [pagination/previous] in navigation \"Cook steps\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print and layout\" [button/root] in region \"Make the dressing\"",
           "count": 1
         },
         {
@@ -7556,6 +7682,40 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
+          "count": 1
+        }
+      ],
+      "print-layout-dialog": [
+        {
+          "identity": "button \"Close\" [sheet/close] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "button \"Print\" [button/root] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Amounts in each step\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Larger text\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Mise en place at the top\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "checkbox \"Your next-time notes\" [checkbox/box] in group \"Show\"",
+          "count": 1
+        },
+        {
+          "identity": "generic \"Show These choices apply to this visit. Sign in to keep this layout Preview\" [sheet/content] in dialog \"Print and layout\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Sign in to keep this layout\" [link/root] in dialog \"Print and layout\"",
           "count": 1
         }
       ]
@@ -7735,11 +7895,11 @@
           "count": 1
         },
         {
-          "identity": "link \"Sunday Chili Crisp Eggs\" [item/link] in main",
+          "identity": "link \"Sunday Beef and Pork Lasagne\" [item/link] in main",
           "count": 1
         },
         {
-          "identity": "link \"Sunday Garlic Roast Chicken\" [item/link] in main",
+          "identity": "link \"Sunday Chili Crisp Eggs\" [item/link] in main",
           "count": 1
         },
         {
@@ -7755,15 +7915,15 @@
           "count": 1
         },
         {
-          "identity": "link \"Sunday Sesame Greens\" [item/link] in main",
-          "count": 1
-        },
-        {
           "identity": "link \"Sunday Tamarind Lentils\" [item/link] in main",
           "count": 1
         },
         {
           "identity": "link \"Sunday Za'atar Flatbread\" [item/link] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Weeknight Chickpea Curry\" [item/link] in main",
           "count": 1
         },
         {

@@ -41,6 +41,7 @@ import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { hidesChef, hidesContent, loadViewerHides, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
+import { readChefProfileWithPrisma } from "~/lib/chef-profile-reads.server";
 import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
 import { d1Timestamp, d1WriteBatch, retryOnD1GuardFailure } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
@@ -3411,6 +3412,50 @@ const getCookingNowTool: SpoonjoyApiOperation = {
   },
 };
 
+/** A chef's page as the person sees it (users.$identifier.tsx): the page's own reads, less what they blocked or reported. */
+const getChefTool: SpoonjoyApiOperation = {
+  ...declaredOperation("get_chef"),
+  requiredScopes: ["recipes:read"],
+  async handle(args, context) {
+    const identifier = requiredString(args, "chefIdOrUsername");
+    const viewerId = (await apiViewer(context))?.id ?? null;
+    const rows = await readChefProfileWithPrisma(context.db, { identifier, recipeLimit: normalizeLimit(args.limit), viewerId });
+    const hides = await loadViewerHides(context.db, viewerId);
+    const chef = rows.profileUser;
+    if (!chef || hidesChef(hides, chef.id)) return json({ chef: null });
+    const recipes = withoutHidden(hides, rows.recipes, (recipe) => ({ type: "recipe", id: recipe.id, chefId: chef.id }));
+    const cookbooks = withoutHidden(hides, rows.cookbooks, (cookbook) => ({ type: "cookbook", id: cookbook.id, chefId: chef.id }));
+    return json({
+      chef: {
+        id: chef.id,
+        username: chef.username,
+        photoUrl: chef.photoUrl,
+        joinedAt: chef.createdAt.toISOString(),
+        href: `/users/${chef.username}`,
+        recipeCount: rows.recipeCount,
+        fellowChefsCount: rows.fellowChefsCount,
+        kitchenVisitorsCount: rows.kitchenVisitorsCount,
+        recipes: recipes.map((recipe) => {
+          const cover = activeCoverDisplayFields(recipe, recipe.covers);
+          return {
+            id: recipe.id,
+            title: recipe.title,
+            href: `/recipes/${recipe.id}`,
+            coverImageUrl: cover.coverImageUrl,
+            coverProvenanceLabel: cover.coverProvenanceLabel,
+          };
+        }),
+        cookbooks: cookbooks.map((cookbook) => ({
+          id: cookbook.id,
+          title: cookbook.title,
+          recipeCount: cookbook._count.recipes,
+          href: `/cookbooks/${cookbook.id}`,
+        })),
+      },
+    });
+  },
+};
+
 const planMealTool: SpoonjoyApiOperation = {
   ...declaredOperation("plan_meal"),
   requiredScopes: ["kitchen:write"],
@@ -4019,6 +4064,7 @@ const tools: SpoonjoyApiOperation[] = [
   planMealTool,
   removeMealPlanEntryTool,
   getCookingNowTool,
+  getChefTool,
 ];
 
 /**
@@ -4077,6 +4123,7 @@ const TOOL_ANNOTATIONS = {
   plan_meal: declaredAnnotations("plan_meal"),
   remove_meal_plan_entry: declaredAnnotations("remove_meal_plan_entry"),
   get_cooking_now: declaredAnnotations("get_cooking_now"),
+  get_chef: declaredAnnotations("get_chef"),
 } satisfies Record<string, McpToolAnnotations>;
 
 /**

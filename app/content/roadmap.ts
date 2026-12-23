@@ -251,7 +251,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
   {
     id: "apple-app-everything",
     title: "Everything in the iPhone and iPad app",
-    benefit: "The planner, households, pantry and conversion in the native app, and a pick of server at sign-in.",
+    benefit: "The planner, households, pantry and conversion in the native app, and you pick the server when you sign in.",
     status: "next",
     area: "Apps",
   },
