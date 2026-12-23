@@ -3,8 +3,12 @@
 // Prisma, so both readers leave out the same recipes.
 import type { Prisma, PrismaClient } from "@prisma/client";
 
-/** SQL that holds when `viewerId` has not hidden the recipe aliased `alias`. Bind `params` where `sql` appears. */
-export function recipeNotHiddenSql(alias: string, viewerId: string): { sql: string; params: string[] } {
+/**
+ * SQL that holds when `viewerId` has not hidden the recipe aliased `alias`. Bind `params` where `sql` appears. Someone
+ * signed out has hidden nothing.
+ */
+export function recipeNotHiddenSql(alias: string, viewerId: string | null): { sql: string; params: string[] } {
+  if (!viewerId) return { sql: "1 = 1", params: [] };
   return {
     sql: `NOT EXISTS (SELECT 1 FROM "ChefBlock" hidden_block
          WHERE hidden_block."blockerId" = ? AND hidden_block."blockedId" = ${alias}."chefId")
@@ -17,7 +21,8 @@ export function recipeNotHiddenSql(alias: string, viewerId: string): { sql: stri
 }
 
 /** A Prisma recipe filter that leaves out what `viewerId` has hidden, as `recipeNotHiddenSql` does. */
-export async function recipeNotHiddenWhere(database: PrismaClient, viewerId: string): Promise<Prisma.RecipeWhereInput> {
+export async function recipeNotHiddenWhere(database: PrismaClient, viewerId: string | null): Promise<Prisma.RecipeWhereInput> {
+  if (!viewerId) return {};
   const [blocks, reports] = await Promise.all([
     database.chefBlock.findMany({ where: { blockerId: viewerId }, select: { blockedId: true } }),
     database.contentReport.findMany({
