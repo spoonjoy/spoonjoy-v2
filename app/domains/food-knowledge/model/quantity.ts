@@ -262,6 +262,48 @@ export interface FormatAmountOptions {
   roundCountsUp?: boolean
 }
 
+// Where an amount goes, words for one the cook judges rather than measures. A recipe parser stores
+// "salt, to taste" as 1 "to taste" of salt, so the number is a placeholder a cook should never read.
+const JUDGED_AMOUNTS = new Set([
+  'to taste', 'as needed', 'as desired', 'as required', 'if needed', 'if desired', 'optional',
+  'for garnish', 'to garnish', 'for serving', 'to serve', 'for dusting', 'for frying', 'for greasing', 'to finish',
+])
+
+// A name may carry the amount itself ("salt, to taste") when nothing measured goes with it.
+const JUDGED_IN_NAME = /(?:^|[\s,(])(to taste|as needed|as desired|as required|if needed|if desired)[\s.)]*$/i
+
+const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+function isJudgedUnit(unit: string | null | undefined): boolean {
+  return unit != null && JUDGED_AMOUNTS.has(words(unit))
+}
+
+/**
+ * What a cook reads for an amount they judge rather than measure, never a number, at any scale:
+ * "to taste" for salt stored as 1 "to taste", "" when the name already says it ("salt, to taste"
+ * with no unit), and null for a measured amount.
+ *
+ * @example
+ * judgedAmount({ unit: 'to taste', name: 'salt' }) // "to taste"
+ * judgedAmount({ unit: '', name: 'salt, to taste' }) // ""
+ * judgedAmount({ unit: 'tsp', name: 'salt' }) // null
+ */
+export function judgedAmount({ unit, name }: { unit?: string | null; name?: string | null }): string | null {
+  if (isJudgedUnit(unit)) return unit!.trim()
+  const unmeasured = !unit?.trim() || unit.trim().toLowerCase() === 'whole'
+  return unmeasured && JUDGED_IN_NAME.test(name ?? '') ? '' : null
+}
+
+/**
+ * An ingredient as one line of a list: "2 cups flour", "flour" with no amount, and an amount the
+ * cook judges after the name, once: "salt, to taste".
+ */
+export function ingredientLine(amount: string, ingredient: { unit?: string | null; name: string }): string {
+  const judged = judgedAmount(ingredient)
+  if (judged !== null) return judged ? `${ingredient.name}, ${judged}` : ingredient.name
+  return amount ? `${amount} ${ingredient.name}` : ingredient.name
+}
+
 /**
  * The one way Spoonjoy writes an amount: a rounded, Unicode-fraction quantity followed by its
  * unit, with the unit in the plural past one.
@@ -280,6 +322,9 @@ export function formatAmount(
   const numeric = typeof quantity === 'string' ? Number.parseFloat(quantity) : quantity
   const hasQuantity = numeric != null && Number.isFinite(numeric)
   const trimmedUnit = unit?.trim() ?? ''
+  if (isJudgedUnit(trimmedUnit)) {
+    return trimmedUnit
+  }
   const value = hasQuantity && roundCountsUp && isCountUnit(trimmedUnit) && numeric > 0
     ? Math.ceil(numeric - 1e-9)
     : numeric

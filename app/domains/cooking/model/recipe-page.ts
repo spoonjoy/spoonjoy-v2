@@ -1,7 +1,7 @@
 // The one-page recipe, as an Ouro Fluid program (docs/superpowers/specs/2026-12-22-cook-print-agents-design.md):
 // what the printed page and the cook view show, and in what order. A person's saved view is this program's run, whose
 // values are the four choices below. Pure: the host compiles and draws it (adapters/recipe-page-surface.ts).
-import { combineAmounts, formatAmountIn, formatServingsLabel, scaleQuantity, scaleServingsText, type UnitSystem } from "~/domains/food-knowledge";
+import { combineAmounts, formatAmountIn, formatServingsLabel, ingredientLine, judgedAmount, scaleQuantity, scaleServingsText, type UnitSystem } from "~/domains/food-knowledge";
 
 /** The four choices a person makes about the page, each a flag in the program's state. */
 export interface RecipeViewChoices {
@@ -135,8 +135,14 @@ export const RECIPE_PAGE_MAX_NOTES = 3;
 
 function amountLine(ingredient: RecipePageIngredient, { scale, unitSystem }: RecipePageOptions): string {
   const quantity = ingredient.quantity == null ? null : scaleQuantity(ingredient.quantity, scale);
-  const amount = formatAmountIn(unitSystem, quantity, ingredient.unit);
-  return amount ? `${amount} ${ingredient.name}` : ingredient.name;
+  return ingredientLine(formatAmountIn(unitSystem, quantity, ingredient.unit), ingredient);
+}
+
+/** Two of one food that make one line: amounts that add up, or the same amount a cook judges ("to taste"). */
+function addsUp(group: readonly RecipePageIngredient[], ingredient: RecipePageIngredient): boolean {
+  const judged = judgedAmount(ingredient);
+  if (judged !== null) return judgedAmount(group[0]!)?.toLowerCase() === judged.toLowerCase();
+  return combineAmounts([...group, ingredient]) !== null;
 }
 
 function stepLabel(step: { stepNum: number; title: string | null }): string {
@@ -153,14 +159,14 @@ export function miseEnPlaceLines(steps: readonly RecipePageStep[], options: Reci
     for (const ingredient of step.ingredients) {
       const key = ingredient.name.trim().toLowerCase();
       const parts = groups.get(key) ?? [];
-      const joined = parts.find((group) => combineAmounts([...group, ingredient]) !== null);
+      const joined = parts.find((group) => addsUp(group, ingredient));
       if (joined) joined.push(ingredient);
       else parts.push([ingredient]);
       groups.set(key, parts);
     }
   }
   return [...groups.values()].flat().map((group) => {
-    if (group.length === 1) return amountLine(group[0]!, options);
+    if (group.length === 1 || judgedAmount(group[0]!) !== null) return amountLine(group[0]!, options);
     // combineAmounts adds up in the first amount's unit.
     const total = combineAmounts(group)!;
     return amountLine({ quantity: total.quantity, unit: group[0]!.unit, name: group[0]!.name }, options);

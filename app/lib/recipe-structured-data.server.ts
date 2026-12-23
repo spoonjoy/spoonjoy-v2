@@ -1,4 +1,4 @@
-import { formatQuantity } from "~/domains/food-knowledge";
+import { formatQuantity, ingredientLine, judgedAmount } from "~/domains/food-knowledge";
 
 export type RecipeJsonLdIngredient = {
   quantity: number;
@@ -23,12 +23,15 @@ export type RecipeJsonLdInput = {
   steps: RecipeJsonLdStep[];
 };
 
-/** Render a single ingredient as a plain `"<qty> <unit> <name>"` line. */
+/** Render a single ingredient as a plain `"<qty> <unit> <name>"` line, or `"<name>, to taste"` for an amount the cook judges. */
 export function formatIngredientLine(ingredient: RecipeJsonLdIngredient): string {
+  const name = ingredient.ingredientRef?.name.trim() ?? "";
+  const unit = ingredient.unit?.name;
+  if (judgedAmount({ unit, name }) !== null) return ingredientLine("", { unit, name });
   return [
     formatQuantity(ingredient.quantity),
-    ingredient.unit?.name ?? "",
-    ingredient.ingredientRef?.name ?? "",
+    unit ?? "",
+    name,
   ]
     .map((part) => part.trim())
     .filter(Boolean)

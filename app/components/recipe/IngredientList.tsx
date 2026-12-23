@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Checklist, type ChecklistItemData } from '~/components/ouro/checklist/checklist'
 import type { IngredientIconKey } from '~/lib/ingredient-affordances'
-import { formatAmountIn, scaleQuantity, swapsFor, type UnitSystem } from "~/domains/food-knowledge"
+import { formatAmountIn, judgedAmount, scaleQuantity, swapsFor, type UnitSystem } from "~/domains/food-knowledge"
 import { useUnitSystem } from "./use-unit-system"
 
 export interface Ingredient {
@@ -182,8 +182,10 @@ function withSwaps(ingredient: Ingredient) {
   return [ingredient.categoryLabel, swapText].filter(Boolean).join(' · ') || undefined
 }
 
-/** An ingredient's amount at the recipe's scale, in the cook's units: "1 ½ cups", or "" with neither a quantity nor a unit. */
+/** An ingredient's amount at the recipe's scale, in the cook's units: "1 ½ cups", "to taste" with no number, or "" with neither a quantity nor a unit, or when the name already says it ("salt, to taste"). */
 export function formatScaledAmount(ingredient: Ingredient, scaleFactor: number, system: UnitSystem = 'original') {
+  const judged = judgedAmount(ingredient)
+  if (judged !== null) return judged
   const hasQuantity = ingredient.quantity != null && !Number.isNaN(ingredient.quantity)
   const scaledQuantity = hasQuantity ? scaleQuantity(ingredient.quantity as number, scaleFactor) : null
 

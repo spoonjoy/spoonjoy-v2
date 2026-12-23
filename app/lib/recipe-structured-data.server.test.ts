@@ -45,6 +45,11 @@ describe("formatIngredientLine", () => {
       formatIngredientLine({ quantity: 1, unit: null, ingredientRef: null }),
     ).toBe("1");
   });
+
+  it("writes an amount the cook judges after the name, with no number", () => {
+    expect(formatIngredientLine({ quantity: 1, unit: { name: "to taste" }, ingredientRef: { name: "salt" } })).toBe("salt, to taste");
+    expect(formatIngredientLine({ quantity: 1, unit: { name: "" }, ingredientRef: { name: "salt, to taste" } })).toBe("salt, to taste");
+  });
 });
 
 describe("minutesToIsoDuration", () => {
