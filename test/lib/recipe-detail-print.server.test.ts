@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The recipe page's one-page recipe (cook_print): the loader reads the view a person keeps and their own next-time
+// The recipe page's one-page recipe: the loader reads the view a person keeps and their own next-time
 // notes, and the saveRecipeView action keeps a new view, on D1 and on Prisma.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
@@ -65,14 +65,11 @@ describe("the recipe page's view and notes", () => {
     });
   }
 
-  it("reads the kept view while cook_print is on for the person, on D1 and on Prisma", async () => {
-    expect((await load(cookId, { SPOONJOY_FLAGS: "cook_print", DB: d1.binding })).recipeView).toEqual(LARGER);
-    expect((await load(cookId, { SPOONJOY_FLAGS: "cook_print" })).recipeView).toEqual(LARGER);
-  });
-
-  it("is the defaults while cook_print is off, and signed out", async () => {
-    expect((await load(cookId, null)).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
-    expect((await load(null, { SPOONJOY_FLAGS: "cook_print" })).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
+  it("reads the view a signed-in person keeps, on D1 and on Prisma, and the defaults signed out", async () => {
+    expect((await load(cookId, { DB: d1.binding })).recipeView).toEqual(LARGER);
+    expect((await load(cookId, null)).recipeView).toEqual(LARGER);
+    expect((await load(otherId, null)).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
+    expect((await load(null, null)).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
   });
 
   it("writes amounts in the units a print link names, over the cook's own", async () => {
