@@ -1,6 +1,7 @@
 import { Timer } from 'lucide-react'
 import { Badge } from '~/components/ouro/badge/badge'
 import { cookTimeLabel } from '~/lib/recipe-cook-time'
+import { ingredientLine } from '~/domains/food-knowledge'
 import { formatScaledAmount, formatStepReferenceName, IngredientList, type Ingredient, type StepReference } from './IngredientList'
 import { useUnitSystem } from './use-unit-system'
 
@@ -113,7 +114,7 @@ export function StepCard({
               ))}
               {ingredients.map((ingredient) => (
                 <li key={ingredient.id}>
-                  {[formatScaledAmount(ingredient, scaleFactor, system), ingredient.name].filter(Boolean).join(' ')}
+                  {ingredientLine(formatScaledAmount(ingredient, scaleFactor, system), ingredient)}
                 </li>
               ))}
             </ul>

@@ -95,6 +95,27 @@ describe('StepCard', () => {
     expect(Array.from(printed.children, (line) => line.textContent)).toEqual(['Step 1', '2 cups water', 'salt'])
   })
 
+  it('shows and prints an amount the cook judges without a number: salt, to taste', () => {
+    render(
+      <StepCard
+        {...progress}
+        scaleFactor={2}
+        stepNumber={1}
+        description="Season"
+        ingredients={[
+          { id: 'i1', quantity: 1, unit: 'to taste', name: 'salt' },
+          { id: 'i2', quantity: 1, unit: '', name: 'pepper, to taste' },
+        ]}
+        stepOutputUses={[]}
+      />
+    )
+
+    expect(screen.getByRole('checkbox', { name: 'salt' })).toHaveAccessibleDescription('to taste')
+    expect(screen.getByRole('checkbox', { name: 'pepper, to taste' })).toHaveAccessibleDescription('')
+    const printed = screen.getByTestId('step-print-ingredients')
+    expect(Array.from(printed.children, (line) => line.textContent)).toEqual(['salt, to taste', 'pepper, to taste'])
+  })
+
   it('marks the step the cook is on', () => {
     const { rerender } = render(
       <StepCard {...progress} stepNumber={2} description="Simmer" ingredients={[]} stepOutputUses={[]} current />

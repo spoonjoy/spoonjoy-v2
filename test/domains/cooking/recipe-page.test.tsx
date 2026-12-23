@@ -172,6 +172,28 @@ describe("mise en place", () => {
       step([{ quantity: 100, unit: "g", name: "flour" }, { quantity: 1, unit: "cup", name: "flour" }]),
     ], ORIGINAL)).toEqual(["2 cups Flour", "100 g flour", "salt"]);
   });
+
+  // Mushroom Risotto as stored on spoonjoy.app: the parser kept "to taste" as a unit with a quantity of 1.
+  const risotto = [
+    step([{ quantity: 1, unit: "to taste", name: "salt" }, { quantity: 1, unit: "to taste", name: "pepper" }]),
+    step([{ quantity: 1, unit: "to taste", name: "parmesan cheese" }, { quantity: 50, unit: "g", name: "parmesan cheese" }]),
+    step([{ quantity: null, unit: "to taste", name: "Parmesan cheese" }, { quantity: 1, unit: "", name: "olive oil, as needed" }]),
+  ];
+
+  it("writes an amount the cook judges after the name, once, with no number at any scale", () => {
+    const expected = ["salt, to taste", "pepper, to taste", "parmesan cheese, to taste", "50 g parmesan cheese", "olive oil, as needed"];
+    expect(miseEnPlaceLines(risotto, ORIGINAL)).toEqual(expected);
+    expect(miseEnPlaceLines(risotto, { scale: 2, unitSystem: "us" })).toEqual([...expected.slice(0, 3), "3 ½ oz parmesan cheese", expected[4]]);
+    expect(miseEnPlaceLines([step([{ quantity: 1, unit: "tsp", name: "salt" }, { quantity: 1, unit: "to taste", name: "salt" }])], ORIGINAL)).toEqual(["1 tsp salt", "salt, to taste"]);
+  });
+
+  it("writes it the same way in each step and in the printed text", () => {
+    const data = recipePageData(pageInput(MEDIUM_RECIPE, { steps: risotto }), { scale: 3, unitSystem: "metric" });
+    expect(data.recipe.steps[0]!.ingredients).toEqual([{ line: "salt, to taste" }, { line: "pepper, to taste" }]);
+    const text = recipePageText(recipePageTree(data, DEFAULT_RECIPE_VIEW));
+    expect(text).toContain("- salt, to taste\n");
+    expect(text).not.toMatch(/\d+ to taste|\d+ olive oil/);
+  });
 });
 
 describe("the saved view", () => {

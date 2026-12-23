@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   formatAmount,
   formatServingsLabel,
+  ingredientLine,
   isCountUnit,
+  judgedAmount,
   formatQuantity,
   scaleQuantity,
   scaleServingsText,
@@ -491,6 +493,43 @@ describe('formatAmount', () => {
 
   it('treats a missing options argument as no rounding', () => {
     expect(formatAmount(1.5, 'whole')).toBe('1 ½')
+  })
+
+  it('writes an amount the cook judges as its words alone, with no number at any quantity', () => {
+    expect(formatAmount(1, 'to taste')).toBe('to taste')
+    expect(formatAmount(2.5, ' As needed ', { roundCountsUp: true })).toBe('As needed')
+    expect(formatAmount(null, 'for garnish')).toBe('for garnish')
+  })
+})
+
+describe('judgedAmount', () => {
+  it.each([
+    [{ unit: 'to taste', name: 'salt' }, 'to taste'],
+    [{ unit: 'To Taste', name: 'salt' }, 'To Taste'],
+    [{ unit: 'as needed', name: 'water' }, 'as needed'],
+    [{ unit: 'optional', name: 'chili flakes' }, 'optional'],
+    [{ unit: 'for serving', name: 'lemon wedges' }, 'for serving'],
+    // The name already says it, and the 1 was only the parser's placeholder.
+    [{ unit: '', name: 'salt, to taste' }, ''],
+    [{ unit: 'whole', name: 'salt to taste' }, ''],
+    [{ unit: null, name: 'Water, as needed.' }, ''],
+    // A measured amount stays measured, whatever its name says.
+    [{ unit: 'tsp', name: 'salt, to taste' }, null],
+    [{ unit: 'cup', name: 'shredded cheese (optional)' }, null],
+    [{ unit: '', name: 'salt' }, null],
+    [{ unit: 'pinch', name: 'salt' }, null],
+    [{ unit: undefined, name: undefined }, null],
+  ] as const)('judgedAmount(%o) is %o', (ingredient, expected) => {
+    expect(judgedAmount(ingredient)).toBe(expected)
+  })
+})
+
+describe('ingredientLine', () => {
+  it('puts a measured amount before the name, and a judged one after it, once', () => {
+    expect(ingredientLine('2 cups', { unit: 'cup', name: 'flour' })).toBe('2 cups flour')
+    expect(ingredientLine('', { unit: '', name: 'salt' })).toBe('salt')
+    expect(ingredientLine('to taste', { unit: 'to taste', name: 'salt' })).toBe('salt, to taste')
+    expect(ingredientLine('1', { unit: '', name: 'salt, to taste' })).toBe('salt, to taste')
   })
 })
 

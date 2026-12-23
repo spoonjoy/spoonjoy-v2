@@ -75,6 +75,17 @@ describe("a planned recipe on a household shopping list", () => {
     expect(items().map((item) => (item as { text: string }).text)).toEqual(["Milk", "3 ½ cup rice", "1 whole onion", "salt"]);
   });
 
+  it("adds an amount the cook judges as the food and its words, with no number", async () => {
+    run(`INSERT OR IGNORE INTO "Unit" ("id", "name") VALUES ('u-to-taste', 'to taste')`);
+    run(`INSERT OR IGNORE INTO "IngredientRef" ("id", "name") VALUES ('i-pepper', 'pepper')`);
+    run(`INSERT INTO "Ingredient" ("id", "recipeId", "stepNum", "quantity", "unitId", "ingredientRefId")
+      VALUES ('g6', 'r-stew', 2, 1, (SELECT "id" FROM "Unit" WHERE "name" = 'to taste'), (SELECT "id" FROM "IngredientRef" WHERE "name" = 'pepper'))`);
+    const list = adder();
+    expect(await list.addRecipe("r-stew", 2)).toBe(true);
+    await list.addGathered("week-1");
+    expect(items().map((item) => (item as { text: string }).text)).toContain("pepper, to taste");
+  });
+
   it("adds them once per write key, however many times it is sent", async () => {
     const send = async (writeKey: string) => {
       const list = adder();
