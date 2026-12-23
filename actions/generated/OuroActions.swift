@@ -41,6 +41,7 @@ public enum OuroActions {
         "search_spoonjoy": .read,
         "search_recipes": .read,
         "get_recipe": .read,
+        "print_recipe": .read,
         "create_recipe": .write,
         "update_recipe": .write,
         "delete_recipe": .consequential,
@@ -969,6 +970,113 @@ public struct GetRecipeButton<Label: View>: View {
 extension GetRecipeButton where Label == Text {
     public init(_ input: GetRecipeInput) {
         self.init(input) { Text(verbatim: "Get recipe") }
+    }
+}
+
+// MARK: print_recipe (read)
+
+public enum PrintRecipeUnitSystemValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case original = "original"
+    case metric = "metric"
+    case us = "us"
+    case imperial = "imperial"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Units"
+    public static let caseDisplayRepresentations: [PrintRecipeUnitSystemValue: DisplayRepresentation] = [
+        .original: "original",
+        .metric: "metric",
+        .us: "us",
+        .imperial: "imperial",
+    ]
+}
+
+public struct PrintRecipeInput: Codable, Sendable, Hashable {
+    public var recipeId: String
+    public var scale: Double?
+    public var unitSystem: PrintRecipeUnitSystemValue?
+    public init(recipeId: String, scale: Double? = nil, unitSystem: PrintRecipeUnitSystemValue? = nil) {
+        self.recipeId = recipeId
+        self.scale = scale
+        self.unitSystem = unitSystem
+    }
+}
+
+public struct PrintRecipeOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Print recipe: Get a recipe as one page to print.
+@MainActor
+public enum PrintRecipeAction {
+    public static let id = "print_recipe"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (PrintRecipeInput) async throws -> PrintRecipeOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (PrintRecipeInput, Result<PrintRecipeOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: PrintRecipeInput) async throws -> PrintRecipeOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct PrintRecipeIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Print recipe"
+    public static let description = IntentDescription("Get a Spoonjoy recipe as the one page a person prints: text is the page in reading order (title, mise en place with every ingredient scaled and combined, each step with its own amounts and method, the reader's own next-time notes when they are signed in, and where it lives); layout is the Print and layout choices it follows, the reader's own or the defaults; printUrl opens the same recipe ready to print at this scale and unit system, and carries no notes or credentials. Use it when someone wants to print, cook away from a screen or keep a recipe on paper.")
+
+    @Parameter(title: "Recipe", description: "The recipe's id.")
+    public var recipeId: String
+    @Parameter(title: "Scale", description: "How many times the recipe to make, 0.25 to 50. 1 when left out.")
+    public var scale: Double?
+    @Parameter(title: "Units", description: "original keeps the recipe's own units; metric, us or imperial converts them. original when left out.")
+    public var unitSystem: PrintRecipeUnitSystemValue?
+
+    public init() {}
+
+    public init(_ input: PrintRecipeInput) {
+        self.init()
+        self.recipeId = input.recipeId
+        self.scale = input.scale
+        self.unitSystem = input.unitSystem
+    }
+
+    public var input: PrintRecipeInput {
+        PrintRecipeInput(recipeId: recipeId, scale: scale, unitSystem: unitSystem)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<PrintRecipeOutput, any Error>
+        do { result = .success(try await PrintRecipeAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = PrintRecipeAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for print_recipe: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct PrintRecipeButton<Label: View>: View {
+    public let input: PrintRecipeInput
+    let label: Label
+
+    public init(_ input: PrintRecipeInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: PrintRecipeIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Get a recipe as one page to print."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension PrintRecipeButton where Label == Text {
+    public init(_ input: PrintRecipeInput) {
+        self.init(input) { Text(verbatim: "Print recipe") }
     }
 }
 

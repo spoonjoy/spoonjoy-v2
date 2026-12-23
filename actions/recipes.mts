@@ -110,6 +110,25 @@ export const getRecipe = defineAction({
   output: {},
 });
 
+export const printRecipe = defineAction({
+  id: "print_recipe",
+  consent: "read",
+  label: "Print recipe",
+  description: "Get a recipe as one page to print.",
+  agent: "Get a Spoonjoy recipe as the one page a person prints: text is the page in reading order (title, mise en place with every ingredient scaled and combined, each step with its own amounts and method, the reader's own next-time notes when they are signed in, and where it lives); layout is the Print and layout choices it follows, the reader's own or the defaults; printUrl opens the same recipe ready to print at this scale and unit system, and carries no notes or credentials. Use it when someone wants to print, cook away from a screen or keep a recipe on paper.",
+  input: {
+    recipeId,
+    scale: field.number({ label: "Scale", description: "How many times the recipe to make, 0.25 to 50. 1 when left out.", optional: true, min: 0.25, max: 50 }),
+    unitSystem: field.enum({
+      label: "Units",
+      description: "original keeps the recipe's own units; metric, us or imperial converts them. original when left out.",
+      values: ["original", "metric", "us", "imperial"],
+      optional: true,
+    }),
+  },
+  output: {},
+});
+
 export const createRecipe = defineAction({
   id: "create_recipe",
   consent: "write",
@@ -191,4 +210,4 @@ export const forkRecipe = defineAction({
   output: {},
 });
 
-export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe];
+export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe];

@@ -182,6 +182,35 @@
       }
     },
     {
+      "name": "print-recipe",
+      "summary": "Get a Spoonjoy recipe as the one page a person prints: text is the page in reading order (title, mise en place with every ingredient scaled and combined, each step with its own amounts and method, the reader's own next-time notes when they are signed in, and where it lives); layout is the Print and layout choices it follows, the reader's own or the defaults; printUrl opens the same recipe ready to print at this scale and unit system, and carries no notes or credentials. Use it when someone wants to print, cook away from a screen or keep a recipe on paper.",
+      "effect": "private",
+      "readOnly": true,
+      "flags": {
+        "recipe-id": {
+          "type": "string",
+          "description": "The recipe's id.",
+          "required": true
+        },
+        "scale": {
+          "type": "number",
+          "description": "How many times the recipe to make, 0.25 to 50. 1 when left out.",
+          "min": 0.25,
+          "max": 50
+        },
+        "unit-system": {
+          "type": "enum",
+          "description": "original keeps the recipe's own units; metric, us or imperial converts them. original when left out.",
+          "values": [
+            "original",
+            "metric",
+            "us",
+            "imperial"
+          ]
+        }
+      }
+    },
+    {
       "name": "create-recipe",
       "summary": "Create a Spoonjoy recipe for the configured owner, including steps and ingredients.",
       "effect": "private",
