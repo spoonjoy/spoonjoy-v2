@@ -101,7 +101,8 @@ describe("a recipe's cooks, notes and forks over MCP", () => {
     await fork(friend.user.id, "Gone Stew", { deletedAt: daysAgo(1) });
 
     expect((await record(original.id, reader.context)).forks.count).toBe(1);
-    expect((await record(original.id, friend.context)).forks.count).toBe(2);
+    // The friend reads their own private fork, and hasn't blocked anyone.
+    expect((await record(original.id, friend.context)).forks.count).toBe(3);
     expect((await record(original.id, anon)).forks.count).toBe(2);
 
     const forkedFrom = { id: original.id, title: "Mother Stew", chef: "record_cook" };
