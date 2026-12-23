@@ -18,6 +18,7 @@ function recipeData(overrides: Record<string, unknown> = {}) {
       coverImageUrl: null,
       chef: { id: "chef-2", username: "testchef" },
       sourceRecipe: { id: "recipe-0", title: "Plain Rice", chef: { username: "firstchef" } },
+      sourceUrl: "https://www.seriouseats.com/garlic-rice",
       steps: [
         {
           id: "step-1",
@@ -109,6 +110,7 @@ describe("the printed recipe page", () => {
     expect(within(printed).getByText("From Step 1, Cook the rice")).toBeInTheDocument();
     expect(within(printed).getByText("Less salt.")).toBeInTheDocument();
     expect(within(printed).getByText("Forked from Plain Rice by firstchef")).toBeInTheDocument();
+    expect(within(printed).getByText("Originally from seriouseats.com")).toBeInTheDocument();
     expect(within(printed).getByText("spoonjoy.app/recipes/recipe-1")).toBeInTheDocument();
     expect(printed.firstElementChild).toHaveClass("sj-recipe-page--large");
   });
@@ -128,6 +130,25 @@ describe("the printed recipe page", () => {
     expect(printed.firstElementChild).not.toHaveClass("sj-recipe-page--large");
     expect(within(printed).queryByText("Less salt.")).not.toBeInTheDocument();
     expect(within(printed).queryByText(/Forked from/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a print link", () => {
+  it("opens the page ready to print, once", async () => {
+    const printSpy = stubPrint();
+    renderRecipe({ path: "/recipes/recipe-1?print=1&scale=2" });
+    await screen.findByTestId("recipe-print-page");
+    expect(printSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't print on its own without ?print=1, or while cook_print is off", async () => {
+    const printSpy = stubPrint();
+    renderRecipe();
+    await screen.findByTestId("recipe-print-page");
+    cleanup();
+    renderRecipe({ flags: [], path: "/recipes/recipe-1?print=1" });
+    await screen.findByRole("heading", { level: 1, name: "Garlic Rice" });
+    expect(printSpy).not.toHaveBeenCalled();
   });
 });
 

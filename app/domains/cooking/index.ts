@@ -14,4 +14,4 @@ export {
   type RecipePageStep,
   type RecipeViewChoices,
 } from "./model/recipe-page";
-export { RECIPE_PAGE_CATALOG, recipePageTree, recipeViewFromStored, recipeViewRun } from "./adapters/recipe-page-surface";
+export { RECIPE_PAGE_CATALOG, recipePageText, recipePageTree, recipeViewFromStored, recipeViewRun } from "./adapters/recipe-page-surface";

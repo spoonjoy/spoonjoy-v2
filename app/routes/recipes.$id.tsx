@@ -9,6 +9,7 @@ import {
   useActionData,
   useFetcher,
   useLoaderData,
+  useLocation,
   useRevalidator,
   useRouteError,
   useSubmit,
@@ -263,9 +264,10 @@ function RecipeDetail() {
     servings: recipe.servings ?? null,
     chefUsername: recipe.chef.username,
     forkedFrom: recipe.sourceRecipe ? { title: recipe.sourceRecipe.title, chefUsername: recipe.sourceRecipe.chef.username } : null,
+    webSource: recipe.sourceUrl ?? null,
     nextTimeNotes,
     source: (loaderData.canonicalUrl ?? "").replace(/^https?:\/\//, ""),
-  }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, nextTimeNotes, loaderData.canonicalUrl]);
+  }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, recipe.sourceUrl, nextTimeNotes, loaderData.canonicalUrl]);
   const printPage = printOn ? <RecipePrintPage input={pageInput} view={recipeView.view} scale={scaleFactor} /> : null;
   const layoutDialog = printOn ? (
     <RecipeLayoutDialog
@@ -280,6 +282,13 @@ function RecipeDetail() {
       page={{ input: pageInput, scale: scaleFactor }}
     />
   ) : null;
+
+  // A print link (print_recipe's printUrl) opens the page ready to print, once it has loaded.
+  const location = useLocation();
+  const printRequested = printOn && new URLSearchParams(location.search).get("print") === "1";
+  useEffect(() => {
+    if (printRequested) window.print();
+  }, [printRequested]);
 
   const [availableCookbooks, setAvailableCookbooks] = useState(() => cookbooks);
 

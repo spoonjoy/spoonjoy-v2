@@ -29,6 +29,9 @@ import {
   type AgentConnectionRequester,
 } from "~/lib/agent-connection.server";
 import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.server";
+import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
+import { readRecipeView } from "~/domains/cooking/index.server";
+import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
@@ -1798,6 +1801,89 @@ const getRecipeTool: SpoonjoyApiOperation = {
   },
 };
 
+const PRINT_UNIT_SYSTEMS: readonly UnitSystem[] = ["original", "metric", "us", "imperial"];
+
+function printScale(value: unknown): number {
+  if (value === undefined || value === null) return 1;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0.25 || value > 50) {
+    throw new ApiAuthError("scale must be a number from 0.25 to 50", 400);
+  }
+  return value;
+}
+
+function printUnitSystem(value: unknown): UnitSystem {
+  if (value === undefined || value === null) return "original";
+  if (!PRINT_UNIT_SYSTEMS.includes(value as UnitSystem)) throw new ApiAuthError("unitSystem must be original, metric, us or imperial", 400);
+  return value as UnitSystem;
+}
+
+// The one page a person prints, as the recipe page prints it (app/components/recipe/RecipePrintPage.tsx): the same
+// program, the reader's own layout and next-time notes, and a link that opens it ready to print.
+const printRecipeTool: SpoonjoyApiOperation = {
+  ...declaredOperation("print_recipe"),
+  requiredScopes: ["recipes:read"],
+  async handle(args, context) {
+    const recipeId = requiredString(args, "recipeId");
+    const scale = printScale(args.scale);
+    const unitSystem = printUnitSystem(args.unitSystem);
+    const viewer = await apiViewer(context);
+    const recipe = await context.db.recipe.findFirst({
+      where: { id: recipeId, deletedAt: null, ...readableRecipeWhere(viewer) },
+      include: {
+        chef: { select: { username: true } },
+        sourceRecipe: { select: { title: true, chefId: true, visibility: true, chef: { select: { username: true } } } },
+        steps: {
+          orderBy: { stepNum: "asc" },
+          include: {
+            ingredients: { include: { unit: true, ingredientRef: true } },
+            usingSteps: { include: { outputOfStep: { select: { stepNum: true, stepTitle: true } } }, orderBy: { outputStepNum: "asc" } },
+          },
+        },
+      },
+    });
+    const hides = await loadViewerHides(context.db, viewer?.id);
+    if (!recipe || hidesContent(hides, "recipe", recipe.id, recipe.chefId)) throw new ApiAuthError("Recipe not found", 404);
+
+    const spoons = viewer
+      ? await context.db.recipeSpoon.findMany({
+        where: { recipeId: recipe.id, chefId: viewer.id, deletedAt: null, nextTime: { not: null } },
+        orderBy: [{ cookedAt: "desc" }, { id: "desc" }],
+        select: { nextTime: true },
+      })
+      : [];
+    const nextTimeNotes = spoons.flatMap((spoon) => spoon.nextTime?.trim() || []).slice(0, RECIPE_PAGE_MAX_NOTES);
+    const source = recipe.sourceRecipe;
+    const forkedFrom = source && canRead(viewer, source) ? { title: source.title, chefUsername: source.chef.username } : null;
+    const origin = (context.env?.SPOONJOY_BASE_URL ?? "https://spoonjoy.app").replace(/\/+$/, "");
+    const input: RecipePageInput = {
+      title: recipe.title,
+      servings: recipe.servings,
+      chefUsername: recipe.chef.username,
+      forkedFrom,
+      webSource: recipe.sourceUrl,
+      nextTimeNotes,
+      source: `${origin.replace(/^https?:\/\//, "")}/recipes/${recipe.id}`,
+      steps: recipe.steps.map((step) => ({
+        stepNum: step.stepNum,
+        title: step.stepTitle,
+        description: step.description,
+        duration: step.duration,
+        ingredients: step.ingredients.map((ingredient) => ({ quantity: ingredient.quantity, unit: ingredient.unit.name, name: ingredient.ingredientRef.name })),
+        usesSteps: step.usingSteps.map((use) => ({ stepNum: use.outputOfStep.stepNum, title: use.outputOfStep.stepTitle })),
+      })),
+    };
+    const layout = await readRecipeView(context.db, viewer?.id);
+    const query = new URLSearchParams({ print: "1" });
+    if (scale !== 1) query.set("scale", String(scale));
+    if (unitSystem !== "original") query.set("units", unitSystem);
+    return json({
+      title: recipe.title,
+      printUrl: `${origin}/recipes/${recipe.id}?${query}`,
+      layout,
+      text: recipePageText(recipePageTree(recipePageData(input, { scale, unitSystem }), layout)),
+    });
+  },
+};
 const listRecipeCoversTool: SpoonjoyApiOperation = {
   ...declaredOperation("list_recipe_covers"),
   requiredScopes: ["recipes:read"],
@@ -4034,6 +4120,7 @@ const tools: SpoonjoyApiOperation[] = [
   searchRecipesTool,
   searchShoppingListTool,
   getRecipeTool,
+  printRecipeTool,
   listRecipeCoversTool,
   listRecipeSpoonImagesTool,
   createRecipeCoverFromUploadTool,
@@ -4092,6 +4179,7 @@ const TOOL_ANNOTATIONS = {
   search_recipes: declaredAnnotations("search_recipes"),
   search_shopping_list: declaredAnnotations("search_shopping_list"),
   get_recipe: declaredAnnotations("get_recipe"),
+  print_recipe: declaredAnnotations("print_recipe"),
   list_recipe_covers: declaredAnnotations("list_recipe_covers"),
   list_recipe_spoon_images: declaredAnnotations("list_recipe_spoon_images"),
   create_recipe_cover_from_upload: declaredAnnotations("create_recipe_cover_from_upload"),

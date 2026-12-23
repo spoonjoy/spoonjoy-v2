@@ -44,6 +44,10 @@ extension GetRecipeInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["id": .string, "title": .string], required: []) }
 }
 
+extension PrintRecipeInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "scale": .number, "unitSystem": .oneOf(["original", "metric", "us", "imperial"])], required: ["recipeId"]) }
+}
+
 extension CreateRecipeInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["title": .string, "description": .string, "servings": .string, "sourceUrl": .string, "imageUrl": .string], required: ["title"]) }
 }
@@ -245,6 +249,11 @@ extension ReinsAction {
     /// Get recipe: Open a recipe.
     public static func getRecipe() -> ReinsAction {
         ReinsAction("getRecipe", "Get recipe", input: GetRecipeInput.self) { input in _ = try await GetRecipeAction.run(input) }
+    }
+
+    /// Print recipe: Get a recipe as one page to print.
+    public static func printRecipe() -> ReinsAction {
+        ReinsAction("printRecipe", "Print recipe", input: PrintRecipeInput.self) { input in _ = try await PrintRecipeAction.run(input) }
     }
 
     /// Create recipe: Add a new recipe to your kitchen.
