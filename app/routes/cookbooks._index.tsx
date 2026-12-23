@@ -17,6 +17,7 @@ import { Item } from "~/components/ouro/item/item";
 import { ItemGroup } from "~/components/ouro/item/item-group";
 import { SectionHeader } from "~/components/ouro/section-header/section-header";
 import { smartCookbookListFor, type SmartCookbookRuleView } from "~/domains/kitchen/index.server";
+import { countLabel } from "~/lib/count-label";
 
 /** A smart cookbook's rules in a line: "With Quick, Dinner · Without Dutch oven". */
 function rulesLine(rules: SmartCookbookRuleView[]): string {
@@ -86,7 +87,7 @@ export default function CookbooksIndexRedirect() {
         )}
         size="lg"
         divider
-        description={`${cookbooks.length} ${cookbooks.length === 1 ? "cookbook" : "cookbooks"}`}
+        description={countLabel(cookbooks.length, "cookbook")}
       />
 
       <DrawerSearch label="Search cookbooks" query={query} placeholder="weeknight, holidays, pasta" />
@@ -104,7 +105,7 @@ export default function CookbooksIndexRedirect() {
               size="sm"
               href={`/cookbooks/${cookbook.id}`}
               title={cookbook.title}
-              description={`${cookbook._count.recipes} ${cookbook._count.recipes === 1 ? "recipe" : "recipes"}`}
+              description={countLabel(cookbook._count.recipes, "recipe")}
               media={(
                 <CookbookCoverArt
                   title={cookbook.title}
@@ -137,7 +138,7 @@ export default function CookbooksIndexRedirect() {
       <section aria-labelledby="smart-cookbooks-heading" className="mt-10">
         <SectionHeader
           title={<span id="smart-cookbooks-heading">Smart cookbooks</span>}
-          meta={`${smartCookbooks.length} ${smartCookbooks.length === 1 ? "cookbook" : "cookbooks"}`}
+          meta={countLabel(smartCookbooks.length, "cookbook")}
           actions={(
             <Button href="/cookbooks/smart/new" variant="outline" tone="secondary">
               <Plus data-slot="icon" className="size-4" />

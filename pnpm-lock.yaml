@@ -113,6 +113,9 @@ importers:
       fraction.js:
         specifier: ^5.3.4
         version: 5.3.4
+      get-the-app:
+        specifier: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz
+        version: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz
       isbot:
         specifier: ^5.1.33
         version: 5.1.34
@@ -2532,6 +2535,11 @@ packages:
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
     engines: {node: '>=6.9.0'}
+
+  get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz:
+    resolution: {integrity: sha512-WiN3Fz8qooJ1PVpiP0AR7BzBazTwK64UiuIx3dr2LbgFM7KoPKlFRBsZFHfRh061RGdIbipSaX9Va64Ks4jZmA==, tarball: https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz}
+    version: 0.2.0
+    engines: {node: '>=22.13'}
 
   get-tsconfig@4.13.1:
     resolution: {integrity: sha512-EoY1N2xCn44xU6750Sx7OjOIT59FkmstNc3X6y5xpz7D5cBtZRe/3pSlTkDJgqsOk3WwZPkWfonhhUJfttQo3w==}
@@ -5564,6 +5572,8 @@ snapshots:
   function-bind@1.1.2: {}
 
   gensync@1.0.0-beta.2: {}
+
+  get-the-app@https://github.com/ourostack/get-the-app/archive/refs/tags/v0.2.0.tar.gz: {}
 
   get-tsconfig@4.13.1:
     dependencies:

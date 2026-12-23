@@ -10,6 +10,7 @@ import { formatServingsLabel } from "~/domains/food-knowledge"
 import { CoverProvenanceBadge } from '~/components/recipe/CoverProvenanceBadge'
 import { listImageProps } from '~/lib/image-loading'
 import { ShowMore, type ShowMoreLoadProps } from '~/components/ouro/collapsible/show-more'
+import { ROW_PHOTO_SIZES, photoSources } from '~/lib/photo-variants'
 
 export interface PantryRecipeCard {
   id: string
@@ -67,7 +68,7 @@ export function RecipeGrid({
         title={recipe.title}
         description={servings ? <Text size="sm">{servings}</Text> : undefined}
         media={recipe.coverImageUrl ? (
-          <img src={recipe.coverImageUrl} alt="" {...listImageProps(index)} />
+          <img {...photoSources(recipe.coverImageUrl, ROW_PHOTO_SIZES)} alt="" {...listImageProps(index)} />
         ) : (
           <Cover title={recipe.title} size="fill" shape="square" />
         )}

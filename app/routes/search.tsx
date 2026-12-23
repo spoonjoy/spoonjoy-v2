@@ -25,6 +25,7 @@ import {
   type SearchScope,
 } from "~/lib/search.server";
 import { listImageProps, type ImageLoadingProps } from "~/lib/image-loading";
+import { CARD_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 
 const SCOPE_LABELS: Record<SearchScope, string> = {
   all: "Everything",
@@ -107,7 +108,7 @@ function ResultCard({ result, imageProps }: { result: SearchResult; imageProps: 
         <>
           <Badge variant="outline">{RESULT_LABELS[result.type]}</Badge>
           {isPrivate ? <> <Badge variant="outline">Private</Badge></> : null}{" "}
-          <Heading level={2} size="md" className="inline">{result.title}</Heading>{" "}
+          <Heading level={2} size="md" className="inline wrap-anywhere">{result.title}</Heading>{" "}
           <Text size="sm" className="block">{result.subtitle}</Text>
         </>
       }
@@ -115,7 +116,7 @@ function ResultCard({ result, imageProps }: { result: SearchResult; imageProps: 
         <CoverProvenanceBadge label={coverProvenanceLabel} />
         <Text size="sm" lines={2}>{result.snippet}</Text>
       </>}
-      media={result.imageUrl ? <img src={result.imageUrl} alt="" {...imageProps} /> : <Icon />}
+      media={result.imageUrl ? <img {...photoSources(result.imageUrl, CARD_PHOTO_SIZES)} alt="" {...imageProps} /> : <Icon />}
       mediaSize={result.imageUrl ? "lg" : "icon"}
       mediaAbove={result.imageUrl ? "sm" : undefined}
       stackBelow="sm"
@@ -147,7 +148,7 @@ export default function Search() {
               <SearchIcon className="size-3.5" aria-hidden="true" />
               Kitchen index
             </div>
-            <h1 className="font-sj-display text-2xl/8 font-semibold tracking-normal text-[var(--sj-ink)] mt-3 text-5xl/12 sm:text-7xl/18 lg:text-[84px] lg:leading-[1.05]">
+            <h1 className="mt-3 font-sj-display text-4xl/10 font-semibold text-[var(--sj-ink)] sm:text-6xl/14 lg:text-7xl/16">
               Find the thing you meant to cook.
             </h1>
             <Form method="get" role="search" className="mt-8 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
@@ -197,7 +198,7 @@ export default function Search() {
         <div className="grid grid-cols-1 gap-8 py-8 lg:grid-cols-[13.75rem_minmax(0,1fr)]">
           <div className="border-t border-[var(--sj-border)] pt-4 lg:border-r lg:border-t-0 lg:pr-6 lg:pt-0">
             <Heading level={2} size="lg">{SCOPE_LABELS[scope]}</Heading>
-            <p className="text-base/6 text-[var(--sj-ink-soft)] mt-2 font-sj-body text-sm/6 normal-case tracking-normal">{SCOPE_DESCRIPTIONS[scope]}</p>
+            <p className="mt-2 text-sm/6 text-[var(--sj-ink-soft)]">{SCOPE_DESCRIPTIONS[scope]}</p>
             <Tabs
               label="Search scope"
               orientation="vertical"

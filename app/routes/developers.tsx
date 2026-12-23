@@ -863,7 +863,7 @@ export default function Developers() {
         <div className="grid gap-4 md:grid-cols-3">
           {[
             ["Public catalog", "GET /api/v1/recipes and GET /api/v1/cookbooks need no token.", BookOpen],
-            ["Recipe import", "POST /api/v1/recipes/import uses kitchen:write plus a stable clientMutationId.", Braces],
+            ["Recipe import", "POST /api/v1/recipes/import needs a stable clientMutationId and the kitchen:write scope.", Braces],
             ["Private list", "Use shopping-list read and write scopes for pantry-style clients.", RefreshCw],
             ["Error envelope", "Every v1 error returns ok false, requestId, code, message, and status.", Braces],
           ].map(([title, body, Icon]) => (

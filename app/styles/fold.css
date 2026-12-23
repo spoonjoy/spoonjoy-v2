@@ -294,7 +294,7 @@
      first screen, in the 30rem the recipe header's minimum leaves (RecipeHeader.tsx). */
   .sj-cookbook-spread > :first-child .sj-step-card { padding-top: calc(var(--spacing) * 12); }
   .sj-cookbook-spread .sj-step-card-head { grid-column: 2; grid-row: 1; }
-  .sj-cookbook-spread .sj-step-card-head h3 { font-size: 2.375rem; line-height: 1.15; }
+  .sj-cookbook-spread .sj-step-card-head h3 { font-size: 2.25rem; line-height: 1.15; }
   .sj-cookbook-spread .sj-step-card-body { display: contents; }
   .sj-cookbook-spread .sj-step-ingredients { grid-column: 1; grid-row: 1 / span 2; max-width: none; margin: 0; }
   .sj-cookbook-spread .sj-step-method {

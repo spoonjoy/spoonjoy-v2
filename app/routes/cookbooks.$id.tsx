@@ -103,6 +103,7 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
 import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
+import { countLabel } from "~/lib/count-label";
 
 export function meta({ data }: Route.MetaArgs) {
   if (!data) {
@@ -455,7 +456,7 @@ export default function CookbookDetail() {
               <Text as="div" tone="muted" className="[overflow-wrap:anywhere]">
                 By <strong className="font-medium text-[var(--sj-ink)]">{cookbook.author.username}</strong> ·{" "}
                 <span>
-                  {cookbook.recipes.length} {cookbook.recipes.length === 1 ? "recipe" : "recipes"}
+                  {countLabel(cookbook.recipes.length, "recipe")}
                 </span>
               </Text>
             )}

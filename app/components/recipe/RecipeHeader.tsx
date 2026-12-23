@@ -126,18 +126,18 @@ export function RecipeHeader({
           name={chefName}
           src={resolvedChefPhotoUrl}
           initials={chefName.charAt(0).toUpperCase()}
-          alt={chefName}
+          alt=""
           size="md"
         />
       </span>
-      <span className="font-sj-ui text-sm font-semibold text-[var(--sj-ink-soft)]">
+      <span className="min-w-0 font-sj-ui text-sm font-semibold wrap-anywhere text-[var(--sj-ink-soft)]">
         By <strong className="text-[var(--sj-ink)]">{chefName}</strong>
       </span>
     </>
   )
 
   const chefLine = resolvedChefHref ? (
-    <Link href={resolvedChefHref} aria-label={chefName} tone="secondary" inline={false} className="mt-5 inline-flex items-center gap-2">
+    <Link href={resolvedChefHref} tone="secondary" inline={false} className="mt-5 inline-flex items-center gap-2">
       {chefIdentity}
     </Link>
   ) : (
@@ -148,24 +148,25 @@ export function RecipeHeader({
 
   return (
     <header className="sj-recipe-header w-full overflow-hidden border-b border-[var(--sj-border-strong)]">
-      {/* On a wide window the header's minimum leaves 30rem of the window for the top bar and step 1's spread (its
+      {/* From 40rem the cover sits beside the title, at most 32rem either way: covers are 1024px, so they stay sharp at 2x.
+          On a wide window the header's minimum leaves 30rem of the window for the top bar and step 1's spread (its
           ingredients and the start of its method), so the first screen lets the cook start, as the Apple app's iPad spread
           does. The cover fills its cell absolutely, so only the title column can make the row taller than that, and on a
           window no taller than 62.5rem it tightens (app/styles/fold.css) so a two-line title still leaves the room. */}
       <div
-        className="sj-recipe-header-layout grid lg:min-h-[clamp(22rem,100svh_-_30rem,50rem)] lg:grid-cols-[minmax(0,58vw)_minmax(28rem,1fr)] xl:grid-cols-[minmax(0,60vw)_minmax(30rem,1fr)]"
+        className="sj-recipe-header-layout grid grid-cols-1 lg:min-h-[clamp(22rem,100svh_-_30rem,50rem)] sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-cols-[32rem_minmax(0,1fr)]"
         data-testid="recipe-header-layout"
       >
         {displayImageUrl ? (
           <div
             data-testid="recipe-image"
-            className="sj-recipe-hero relative h-[36svh] min-h-[16rem] max-h-[20rem] bg-[var(--sj-photo-charcoal)] lg:h-auto lg:max-h-none lg:min-h-0 print:h-[3in] print:min-h-0 print:max-h-[3in] print:bg-transparent"
+            className="sj-recipe-hero relative h-[36svh] min-h-[16rem] max-h-[20rem] bg-[var(--sj-photo-charcoal)] sm:h-auto sm:max-h-[32rem] sm:min-h-0 print:h-[3in] print:min-h-0 print:max-h-[3in] print:bg-transparent"
           >
             <img
               src={displayImageUrl}
               alt={`Photo of ${title}`}
               {...HERO_IMAGE_PROPS}
-              className="h-full min-h-[16rem] w-full object-cover lg:absolute lg:inset-0 lg:min-h-0 print:min-h-0"
+              className="h-full min-h-[16rem] w-full object-cover sm:absolute sm:inset-0 sm:min-h-0 print:min-h-0"
             />
             <CoverProvenanceBadge
               label={coverProvenanceLabel}
@@ -181,9 +182,9 @@ export function RecipeHeader({
         ) : (
           <div
             data-testid="recipe-image-placeholder"
-            className="h-[36svh] min-h-[16rem] max-h-[20rem] lg:relative lg:h-auto lg:max-h-none lg:min-h-0 print:hidden"
+            className="h-[36svh] min-h-[16rem] max-h-[20rem] sm:relative sm:h-auto sm:max-h-none sm:min-h-0 print:hidden"
           >
-            <Cover title={title} alt={displayCoverPlaceholderLabel} size="fill" shape="square" className="h-full aspect-auto lg:absolute lg:inset-0" />
+            <Cover title={title} alt={displayCoverPlaceholderLabel} size="fill" shape="square" className="h-full aspect-auto sm:absolute sm:inset-0" />
           </div>
         )}
 
@@ -196,7 +197,7 @@ export function RecipeHeader({
 
           <div className="sj-recipe-header-title mt-6 max-w-[43rem] lg:mt-10 print:mt-0 print:max-w-none">
             {/* Core's sj-type-display role (Fraunces 600), as native's displayTitle sets the name; it grows past the role's 3rem at wider breakpoints. */}
-            <h1 className="sj-type-display max-w-4xl break-words text-[var(--sj-ink)] sm:text-6xl/14 xl:text-7xl/16 2xl:text-8xl/18 print:text-4xl/11">
+            <h1 className="sj-type-display max-w-4xl break-words text-[var(--sj-ink)] lg:text-6xl/14 2xl:text-7xl/16 print:text-4xl/11">
               {title}
             </h1>
             {chefLine}

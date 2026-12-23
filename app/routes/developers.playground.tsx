@@ -1432,10 +1432,7 @@ export default function DeveloperPlayground() {
             <Heading level={2} size="xl">{scenario.title}</Heading>
             <p className="text-sm/6 text-[var(--sj-ink-soft)]">{scenario.audience}</p>
             <Bullets items={scenario.notes} />
-            <CodeBlock aria-label={`${scenario.title} sample`} code={scenario.sample} wrap copy={false} />
-            <div>
-	              <CopyButton variant="plain" value={scenario.sample} label={`Copy ${scenario.title} sample`} />
-            </div>
+            <CodeBlock aria-label={`${scenario.title} sample`} copyLabel={`Copy ${scenario.title} sample`} code={scenario.sample} wrap />
           </article>
         ))}
       </section>
@@ -1447,10 +1444,7 @@ export default function DeveloperPlayground() {
             <Heading level={2} size="xl">{flow.title}</Heading>
             <p className="text-sm/6 text-[var(--sj-ink-soft)]">{flow.audience}</p>
             <Bullets items={flow.notes} />
-            <CodeBlock aria-label={`${flow.title} sample`} code={flow.sample} wrap copy={false} />
-            <div>
-	              <CopyButton variant="plain" value={flow.sample} label={`Copy ${flow.title} sample`} />
-            </div>
+            <CodeBlock aria-label={`${flow.title} sample`} copyLabel={`Copy ${flow.title} sample`} code={flow.sample} wrap />
           </article>
         ))}
       </section>

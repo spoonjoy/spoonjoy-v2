@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isPhotoVariantKey,
   isServablePhotoKey,
+  photoSources,
   photoVariantKey,
   photoVariantKeys,
   photoVariantUrl,
@@ -56,6 +57,15 @@ describe("photo variants", () => {
     ]) {
       expect(photoVariantUrl(url, 512)).toBe(url);
     }
+  });
+
+  it("offers a stored photo's variants to an <img>, and any other photo as it is", () => {
+    expect(photoSources("/photos/covers/1-a.jpg", "6rem")).toEqual({
+      src: "/photos/covers/1-a.jpg",
+      srcSet: [256, 512, 1024, 1536].map((width) => `/photos/covers/1-a.jpg?w=${width} ${width}w`).join(", "),
+      sizes: "6rem",
+    });
+    expect(photoSources("https://images.example.com/a.jpg", "6rem")).toEqual({ src: "https://images.example.com/a.jpg" });
   });
 
   it("never serves quarantined photos or variants made from them", () => {

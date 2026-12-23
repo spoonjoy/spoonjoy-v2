@@ -49,7 +49,7 @@ describe("local development seed policy", () => {
     expect(seedSource).not.toContain("withoutKnownSeedWarnings");
   });
 
-  it("uses a D1-only Wrangler proxy config so seeding does not instantiate app Durable Objects", () => {
+  it("uses a Wrangler proxy config with only the database and the photo bucket, so seeding does not instantiate app Durable Objects", () => {
     const seedSource = readFileSync("prisma/seed.ts", "utf8");
     const appConfig = JSON.parse(
       readFileSync("wrangler.json", "utf8"),
@@ -59,12 +59,12 @@ describe("local development seed policy", () => {
     ) as Record<string, unknown>;
 
     expect(seedSource).toContain(
-      'getPlatformProxy<{ DB: D1Database }>({ configPath: "wrangler.seed.json" })',
+      'getPlatformProxy<{ DB: D1Database; PHOTOS: R2Bucket }>({ configPath: "wrangler.seed.json" })',
     );
     expect(seedConfig.d1_databases).toEqual(appConfig.d1_databases);
+    expect(seedConfig.r2_buckets).toEqual(appConfig.r2_buckets);
     expect(seedConfig).not.toHaveProperty("durable_objects");
     expect(seedConfig).not.toHaveProperty("migrations");
-    expect(seedConfig).not.toHaveProperty("r2_buckets");
     expect(seedConfig).not.toHaveProperty("ratelimits");
   });
 

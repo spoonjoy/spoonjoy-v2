@@ -28,6 +28,8 @@ import { LocalDate } from "~/components/ouro/local-date/local-date";
 import { resolveChefAvatarUrl } from "~/lib/chef-avatar";
 import { clearCookProgressCache } from "~/lib/cook-session-sync";
 import { CookbookPage } from "~/components/cookbook/page";
+import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { countLabel } from "~/lib/count-label";
 
 type RecentSpoonItem = {
   id: string;
@@ -336,7 +338,7 @@ export default function UserProfile() {
               naming as its own region for screen-reader navigation, so it keeps a labelled
               region instead of dropping to a plain <div>. */}
           <section aria-label="Cookbooks">
-            <SectionHeader title="Cookbooks" meta={`${cookbooks.length} ${cookbooks.length === 1 ? "cookbook" : "cookbooks"}`} className="mb-2" />
+            <SectionHeader title="Cookbooks" meta={countLabel(cookbooks.length, "cookbook")} className="mb-2" />
 
             {cookbooks.length === 0 ? (
               <Text tone="muted" className="py-5">
@@ -352,8 +354,8 @@ export default function UserProfile() {
                       as="article"
                       href={`/cookbooks/${cookbook.id}`}
                       title={cookbook.title}
-                      description={<Text size="sm">{cookbook._count.recipes} {cookbook._count.recipes === 1 ? "recipe" : "recipes"}</Text>}
-                      media={photo ? <img src={photo} alt="" /> : <Cover title={cookbook.title} size="fill" shape="square" />}
+                      description={<Text size="sm">{countLabel(cookbook._count.recipes, "recipe")}</Text>}
+                      media={photo ? <img {...photoSources(photo, ROW_PHOTO_SIZES)} alt="" /> : <Cover title={cookbook.title} size="fill" shape="square" />}
                       mediaSize="md"
                     />
                   );

@@ -3265,12 +3265,15 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
   });
 }
 
-function activeCookbookRecipeEntries(cookbook: CookbookRow) {
-  return cookbook.recipes.filter((entry) => !entry.recipe.deletedAt);
+// A recipe the person reported, or one by a chef they blocked or reported, leaves their view of a cookbook, as it leaves
+// the cookbook's page (cookbooks.$id.tsx).
+function activeCookbookRecipeEntries(cookbook: CookbookRow, hides: ViewerHides) {
+  const live = cookbook.recipes.filter((entry) => !entry.recipe.deletedAt);
+  return withoutHidden(hides, live, (entry) => ({ type: "recipe", id: entry.recipe.id, chefId: entry.recipe.chef.id }));
 }
 
-function cookbookSummary(cookbook: CookbookRow, origin: string) {
-  const activeEntries = activeCookbookRecipeEntries(cookbook);
+function cookbookSummary(cookbook: CookbookRow, origin: string, hides: ViewerHides) {
+  const activeEntries = activeCookbookRecipeEntries(cookbook, hides);
   const href = `/cookbooks/${cookbook.id}`;
   return {
     id: cookbook.id,
@@ -3292,18 +3295,18 @@ function cookbookSummary(cookbook: CookbookRow, origin: string) {
   };
 }
 
-function cookbookDetail(cookbook: CookbookRow, origin: string) {
+function cookbookDetail(cookbook: CookbookRow, origin: string, hides: ViewerHides) {
   return {
-    ...cookbookSummary(cookbook, origin),
-    recipes: activeCookbookRecipeEntries(cookbook).map((entry) =>
+    ...cookbookSummary(cookbook, origin, hides),
+    recipes: activeCookbookRecipeEntries(cookbook, hides).map((entry) =>
       recipeSummary({ ...entry.recipe, ...recipeCoverApiFields(entry.recipe, origin) }, origin)
     ),
   };
 }
 
-function nativeAccountSyncCookbookPayload(cookbook: CookbookRow, origin: string) {
+function nativeAccountSyncCookbookPayload(cookbook: CookbookRow, origin: string, hides: ViewerHides) {
   return {
-    ...cookbookSummary(cookbook, origin),
+    ...cookbookSummary(cookbook, origin, hides),
     recipes: [],
   };
 }
@@ -3436,7 +3439,7 @@ async function handleCookbookList(args: ApiV1RouteArgs, requestId: string, princ
     cursor: cursor?.raw ?? null,
     nextCursor,
     hasMore,
-    cookbooks: withoutHidden(hides, page, (cookbook) => ({ type: "cookbook", id: cookbook.id, chefId: cookbook.author.id })).map((cookbook) => cookbookSummary(withReadableSources(cookbook, reader), origin)),
+    cookbooks: withoutHidden(hides, page, (cookbook) => ({ type: "cookbook", id: cookbook.id, chefId: cookbook.author.id })).map((cookbook) => cookbookSummary(withReadableSources(cookbook, reader), origin, hides)),
   }, 200, principal ? authenticatedPublicCacheHeaders() : publicCacheHeaders());
 }
 
@@ -3444,11 +3447,12 @@ async function handleCookbookDetail(args: ApiV1RouteArgs, requestId: string, pri
   const db = await getRequestDb(args.context);
   const origin = publicContentOrigin(args);
   const cookbook = await loadCookbookById(db, id, await apiReader(principal, { db }));
-  if (!cookbook || hidesContent(await apiViewerHides(args, principal), "cookbook", cookbook.id, cookbook.author.id)) {
+  const hides = await apiViewerHides(args, principal);
+  if (!cookbook || hidesContent(hides, "cookbook", cookbook.id, cookbook.author.id)) {
     throw new ApiV1Error("not_found", "Cookbook not found");
   }
 
-  return apiV1Success(requestId, { cookbook: cookbookDetail(cookbook, origin) }, 200, principal ? authenticatedPublicCacheHeaders() : publicCacheHeaders());
+  return apiV1Success(requestId, { cookbook: cookbookDetail(cookbook, origin, hides) }, 200, principal ? authenticatedPublicCacheHeaders() : publicCacheHeaders());
 }
 
 function isPrismaErrorCode(error: unknown, code: string): boolean {
@@ -3496,12 +3500,14 @@ async function handleCookbookCreate(args: ApiV1RouteArgs, requestId: string, pri
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
   const title = acceptableText(nonblankString(body.title, "title"), "title");
   const origin = publicContentOrigin(args);
+  // Read before the mutation, outside its transaction.
+  const hides = await apiViewerHides(args, principal);
 
   const createdResult = async (db: ApiV1WriteDb, cookbookId: string): Promise<ApiV1IdempotentMutationResult> => ({
     status: 201,
     data: {
       created: true,
-      cookbook: cookbookDetail(await loadExistingCookbookById(db, cookbookId, await apiReader(principal, { db })), origin),
+      cookbook: cookbookDetail(await loadExistingCookbookById(db, cookbookId, await apiReader(principal, { db })), origin, hides),
       mutation: { clientMutationId, replayed: false },
     },
   });
@@ -3542,6 +3548,8 @@ async function handleCookbookUpdate(args: ApiV1RouteArgs, requestId: string, pri
   const title = acceptableText(nonblankString(body.title, "title"), "title");
   const origin = publicContentOrigin(args);
 
+  // Read before the mutation, outside its transaction.
+  const hides = await apiViewerHides(args, principal);
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "cookbooks.update", async (db) => {
     await loadOwnedCookbookById(db, principal, id);
     try {
@@ -3562,7 +3570,7 @@ async function handleCookbookUpdate(args: ApiV1RouteArgs, requestId: string, pri
       status: 200,
       data: {
         updated: true,
-        cookbook: cookbookDetail(cookbook, origin),
+        cookbook: cookbookDetail(cookbook, origin, hides),
         mutation: { clientMutationId, replayed: false },
       },
     };
@@ -3580,6 +3588,8 @@ async function handleCookbookDelete(args: ApiV1RouteArgs, requestId: string, pri
   const idempotencyBody = { clientMutationId };
   const origin = publicContentOrigin(args);
 
+  // Read before the mutation, outside its transaction.
+  const hides = await apiViewerHides(args, principal);
   return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "cookbooks.delete", async (db) => {
     const cookbook = await loadOwnedCookbookById(db, principal, id);
     try {
@@ -3597,7 +3607,7 @@ async function handleCookbookDelete(args: ApiV1RouteArgs, requestId: string, pri
       status: 200,
       data: {
         deleted: true,
-        cookbook: cookbookDetail(cookbook, origin),
+        cookbook: cookbookDetail(cookbook, origin, hides),
         mutation: { clientMutationId, replayed: false },
       },
     };
@@ -3616,6 +3626,8 @@ async function handleCookbookRecipeAdd(
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
   const origin = publicContentOrigin(args);
 
+  // Read before the mutation, outside its transaction.
+  const hides = await apiViewerHides(args, principal);
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "cookbooks.recipes.add", async (db) => {
     await loadOwnedCookbookById(db, principal, cookbookId);
     const recipe = await db.recipe.findFirst({
@@ -3647,7 +3659,7 @@ async function handleCookbookRecipeAdd(
       data: {
         added,
         recipeId,
-        cookbook: cookbookDetail(cookbook, origin),
+        cookbook: cookbookDetail(cookbook, origin, hides),
         mutation: { clientMutationId, replayed: false },
       },
     };
@@ -3671,6 +3683,8 @@ async function handleCookbookRecipeRemove(
   const idempotencyBody = { clientMutationId };
   const origin = publicContentOrigin(args);
 
+  // Read before the mutation, outside its transaction.
+  const hides = await apiViewerHides(args, principal);
   return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "cookbooks.recipes.remove", async (db) => {
     await loadOwnedCookbookById(db, principal, cookbookId);
     let removed: boolean;
@@ -3690,7 +3704,7 @@ async function handleCookbookRecipeRemove(
       data: {
         removed,
         recipeId,
-        cookbook: cookbookDetail(cookbook, origin),
+        cookbook: cookbookDetail(cookbook, origin, hides),
         mutation: { clientMutationId, replayed: false },
       },
     };
@@ -4153,6 +4167,7 @@ async function handleNativeAccountSync(args: ApiV1RouteArgs, requestId: string, 
   const pageRefs = matchingEntries.slice(0, limit);
   const hasMore = matchingEntries.length > limit;
   const reader = await apiReader(principal, { db });
+  const hides = await apiViewerHides(args, principal);
   const pageEntries = await Promise.all(pageRefs.map(async (entry): Promise<NativeSyncEntry | null> => {
     if (entry.action === "upsert" && entry.kind === "recipe") {
       const recipe = await loadRecipeById(db, entry.resourceId);
@@ -4160,7 +4175,7 @@ async function handleNativeAccountSync(args: ApiV1RouteArgs, requestId: string, 
     }
     if (entry.action === "upsert" && entry.kind === "cookbook") {
       const cookbook = await loadCookbookById(db, entry.resourceId, reader);
-      return cookbook ? { ...entry, payload: nativeAccountSyncCookbookPayload(cookbook, origin) } : null;
+      return cookbook ? { ...entry, payload: nativeAccountSyncCookbookPayload(cookbook, origin, hides) } : null;
     }
     return entry;
   }));

@@ -483,23 +483,24 @@ describe("Kitchen Index Route", () => {
       const heading = await screen.findByRole("heading", { name: /cook any recipe one step at a time/i });
       const hero = heading.closest("section");
       expect(hero).not.toBeNull();
-      expect(hero).toHaveClass("overflow-hidden");
       expect(hero?.className).not.toMatch(/(?:^|\s)min-h-\[(?:9[0-9]|100)(?:s|d|l)?vh\](?:\s|$)/);
 
       const heroContent = heading.closest("div");
       expect(heroContent?.className).not.toMatch(/(?:^|\s)min-h-\[(?:9[0-9]|100)(?:s|d|l)?vh\](?:\s|$)/);
 
-      const heroImage = container.querySelector<HTMLImageElement>('img[src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=2400&q=90"]');
+      const heroImage = container.querySelector<HTMLImageElement>('img[alt="Dinner table with shared dishes"]');
       expect(heroImage).not.toBeNull();
-      expect(heroImage).toHaveAttribute("alt", "Dinner table with shared dishes");
+      // A phone takes a small file and a large window a sharp one.
+      expect(heroImage!.srcset).toMatch(/w=640&q=80 640w, .*w=2400&q=80 2400w$/);
       expect(screen.getByText("For home cooks")).toBeInTheDocument();
       expect(screen.getByText(/Paste a link and skip the life story above the recipe/i)).toBeInTheDocument();
       expect(screen.getByText("Save")).toBeInTheDocument();
-      // The photo is shaded for photo-white text, and the outline buttons take photo-white tokens.
-      expect(hero!.querySelector(".sj-landing-hero-shade")).not.toBeNull();
+      // The words sit on solid charcoal beside the photo, never over it, and the outline buttons take photo-white tokens.
+      expect(hero).toHaveClass("bg-[var(--sj-photo-charcoal)]");
+      expect(heroImage!.parentElement).not.toContainElement(heading);
       expect(screen.getByRole("link", { name: "Log in" }).closest(".sj-on-charcoal")).not.toBeNull();
       expect(screen.getByRole("link", { name: "Search Recipes" }).closest(".sj-on-charcoal")).not.toBeNull();
-      // Every action's edge shows on the photo: a light amber main action and a stronger photo line.
+      // Every action's edge shows on the charcoal: a light amber main action and a stronger photo line.
       for (const name of ["Start Your Kitchen", "Log in", "Search Recipes"]) {
         expect(screen.getByRole("link", { name }).closest(".sj-landing-hero-actions")).not.toBeNull();
       }

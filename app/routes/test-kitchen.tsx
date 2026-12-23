@@ -96,7 +96,7 @@ function TestKitchenRecipe({ xray, onXrayChange, onReset }: {
         divider
       />
 
-      <section aria-labelledby="test-kitchen-try" className="mt-8 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+      <section aria-labelledby="test-kitchen-try" className="mt-8 grid gap-4 md:grid-cols-2 md:items-start">
         <div>
           <Heading level={2} size="lg" id="test-kitchen-try">What to try</Heading>
           <ul className="mt-3 grid list-disc gap-2 ps-6 text-base/7 text-[var(--sj-ink)]">
@@ -114,8 +114,8 @@ function TestKitchenRecipe({ xray, onXrayChange, onReset }: {
         </div>
       </section>
 
-      <section aria-labelledby="test-kitchen-recipe" className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-center">
-        <AspectRatio ratio={cover.width / cover.height}>
+      <section aria-labelledby="test-kitchen-recipe" className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,37.5rem)_minmax(24rem,1fr)] lg:items-center">
+        <AspectRatio ratio={cover.width / cover.height} className="max-w-[37.5rem]">
           <img src={cover.src} alt={cover.alt} width={cover.width} height={cover.height} />
         </AspectRatio>
         <div className="grid gap-5">

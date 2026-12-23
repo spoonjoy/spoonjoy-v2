@@ -352,6 +352,8 @@ const openFix =
   "Pass trigger={<Button>…</Button>} for a dropdown, contextTrigger={<div>…</div>} for a right-click or long-press area, label inside <MenuBar>, or anchor={element} with open for a menu the app opens";
 const controlFix = "<Menu open={open} onOpenChange={setOpen} trigger={…}>";
 const itemsFix = '<Menu trigger={…} items={[{ label: "Edit", onClick: edit }]} />';
+// Stryker disable next-line StringLiteral: production only, where devThrow leaves the fix out; the tests run in development.
+const noFix = "";
 
 /** Throws in development, with the JSX the item belongs in, unless it sits inside a Menu. */
 function useMenuPart(part: string, inner: string): { sheet: boolean } {
@@ -670,28 +672,27 @@ export function Menu(props: MenuProps): JSX.Element {
       returnFocus?: HTMLElement | null | undefined;
     };
   const inBar = useContext(MenuBarContext);
-  const fix = (code: string) => (process.env.NODE_ENV !== "production" ? code : /* istanbul ignore next @preserve -- production only */ "");
 
   const modes = [trigger, contextTrigger, label, anchor].filter((mode) => mode !== undefined).length;
-  if (modes === 0) devThrow("Menu", "needs trigger, contextTrigger, label or anchor", fix(openFix));
-  if (modes > 1) devThrow("Menu", "takes one of trigger, contextTrigger, label and anchor", fix(openFix));
-  if (anchor !== undefined && open === undefined) devThrow("Menu", "anchor needs open: the app opens a menu it anchors", fix('<Menu anchor={row} open={open} onOpenChange={setOpen} aria-label="Actions for Ana\'s message">'));
-  if (anchor !== undefined && !ariaLabel) devThrow("Menu", "anchor needs aria-label: no button names the menu", fix('<Menu anchor={row} open={open} onOpenChange={setOpen} aria-label="Actions for Ana\'s message">'));
+  if (modes === 0) devThrow("Menu", "needs trigger, contextTrigger, label or anchor", process.env.NODE_ENV !== "production" ? openFix : /* istanbul ignore next @preserve -- production only */ noFix);
+  if (modes > 1) devThrow("Menu", "takes one of trigger, contextTrigger, label and anchor", process.env.NODE_ENV !== "production" ? openFix : /* istanbul ignore next @preserve -- production only */ noFix);
+  if (anchor !== undefined && open === undefined) devThrow("Menu", "anchor needs open: the app opens a menu it anchors", process.env.NODE_ENV !== "production" ? '<Menu anchor={row} open={open} onOpenChange={setOpen} aria-label="Actions for Ana\'s message">' : /* istanbul ignore next @preserve -- production only */ noFix);
+  if (anchor !== undefined && !ariaLabel) devThrow("Menu", "anchor needs aria-label: no button names the menu", process.env.NODE_ENV !== "production" ? '<Menu anchor={row} open={open} onOpenChange={setOpen} aria-label="Actions for Ana\'s message">' : /* istanbul ignore next @preserve -- production only */ noFix);
   if (inBar && label === undefined) {
-    devThrow("Menu", "a Menu inside <MenuBar> takes label, not trigger or contextTrigger", fix('<MenuBar><Menu label="File">…</Menu></MenuBar>'));
+    devThrow("Menu", "a Menu inside <MenuBar> takes label, not trigger or contextTrigger", process.env.NODE_ENV !== "production" ? '<MenuBar><Menu label="File">…</Menu></MenuBar>' : /* istanbul ignore next @preserve -- production only */ noFix);
   }
   if (!inBar && label !== undefined) {
     devThrow(
       "Menu",
       "label is for a Menu inside <MenuBar>",
-      fix(`<MenuBar><Menu label="${label}">…</Menu></MenuBar>, or trigger={<Button>${label}</Button>} for a dropdown`),
+      process.env.NODE_ENV !== "production" ? `<MenuBar><Menu label="${label}">…</Menu></MenuBar>, or trigger={<Button>${label}</Button>} for a dropdown` : /* istanbul ignore next @preserve -- production only */ noFix,
     );
   }
-  if (items === undefined && children === undefined) devThrow("Menu", "needs items or children", fix(itemsFix));
+  if (items === undefined && children === undefined) devThrow("Menu", "needs items or children", process.env.NODE_ENV !== "production" ? itemsFix : /* istanbul ignore next @preserve -- production only */ noFix);
   if (items !== undefined && children !== undefined) {
-    devThrow("Menu", "takes items or children, not both", fix("move the children into items, or the items into <MenuItem> children"));
+    devThrow("Menu", "takes items or children, not both", process.env.NODE_ENV !== "production" ? "move the children into items, or the items into <MenuItem> children" : /* istanbul ignore next @preserve -- production only */ noFix);
   }
-  if (open !== undefined && typeof onOpenChange !== "function") devThrow("Menu", "open needs onOpenChange", fix(controlFix));
+  if (open !== undefined && typeof onOpenChange !== "function") devThrow("Menu", "open needs onOpenChange", process.env.NODE_ENV !== "production" ? controlFix : /* istanbul ignore next @preserve -- production only */ noFix);
 
   const context = contextTrigger !== undefined;
   // At a point, a menu at every width, as a context menu is; beside an element, a sheet on a phone, as a dropdown is.

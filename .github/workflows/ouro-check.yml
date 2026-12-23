@@ -1,0 +1,114 @@
+name: Ouro Check
+
+# Once a day, runs Ouro check over the app's pages at a phone's, a phone on its side, a tablet's and a laptop's size,
+# light and dark, on a production build served here with seeded data. It never opens https://spoonjoy.app: a crawl of the
+# live site spends the site's own request limits. One issue labelled ouro-check is opened or reopened when the check finds
+# something, kept up to date, and closed when it finds nothing (scripts/ouro-check.mjs). A run with findings ends green,
+# because the issue is the report; a run that could not check ends red.
+on:
+  schedule:
+    - cron: "37 8 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ouro-check
+  cancel-in-progress: false
+
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Read the installed Ouro UI release
+        id: ouro
+        run: echo "commit=$(node -p 'require("./.github/ouro-hx-installed.json").tagCommit')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          repository: ourostack/ouro-ui
+          ref: ${{ steps.ouro.outputs.commit }}
+          path: .ouro-ui
+          sparse-checkout: |
+            scripts
+            site/public
+          persist-credentials: false
+
+      - name: Activate pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the Prisma client
+        run: pnpm prisma:generate
+
+      - name: Create and seed the local database
+        run: |
+          pnpm run verify:clean:migrations
+          pnpm db:seed
+
+      - name: Build for production
+        run: pnpm run build
+
+      - name: Serve the build
+        run: |
+          pnpm exec wrangler dev --local --port 8787 --persist-to .wrangler/state --var NODE_ENV:development --var SPOONJOY_BASE_URL:http://localhost:8787 --var "SESSION_SECRET:$(openssl rand -hex 32)" > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://localhost:8787/recipes && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/wrangler.log"
+          exit 1
+
+      - name: Find the pages
+        id: pages
+        run: |
+          pages=$(node scripts/ouro-check.mjs pages "$RUNNER_TEMP/ouro-check.json")
+          tr ' ' '\n' <<<"$pages"
+          echo "pages=$pages" >> "$GITHUB_OUTPUT"
+
+      # check.sh exits 3 when it finds something, which the issue reports. Any other failure means it could not check.
+      - name: Check them
+        env:
+          PAGES: ${{ steps.pages.outputs.pages }}
+        run: |
+          read -ra pages <<<"$PAGES"
+          bash .ouro-ui/site/public/check.sh "${pages[@]}" --sizes 320x640,390x844,844x390,768x1024,1440x900 --config "$RUNNER_TEMP/ouro-check.json" --out "$RUNNER_TEMP/ouro-check" || [ $? = 3 ]
+
+      - name: Upload the pictures and the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ouro-check
+          path: ${{ runner.temp }}/ouro-check
+          if-no-files-found: ignore
+
+      - name: Show the server's log
+        if: ${{ !cancelled() }}
+        run: tail -40 "$RUNNER_TEMP/wrangler.log"
+
+      - name: Update the issue
+        shell: bash # with pipefail, so tee does not hide a failed report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ouro-check.mjs report "$RUNNER_TEMP/ouro-check/report.json" "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

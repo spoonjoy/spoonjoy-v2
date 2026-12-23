@@ -11,6 +11,29 @@ import { createTestRecipe, createTestUser } from "../utils";
 
 type Db = Awaited<ReturnType<typeof getLocalDb>>;
 
+interface ChefRow {
+  chefId: string;
+}
+
+/** What these tests read from API v1's answers. */
+interface ApiBody {
+  data: {
+    report: { id: string; status: string };
+    block: { chef: { id: string } };
+    blocks: Array<{ chef: { id: string } }>;
+    recipes: Array<{ title: string }>;
+    spoons: unknown[];
+    cookbooks: Array<{ id: string; title: string; recipeCount: number; coverImageUrls: string[] }>;
+    cookbook: { recipeCount: number; coverImageUrls: string[]; recipes: Array<{ title: string }> };
+    entries: Array<{ kind: string; resourceId: string; payload: unknown }>;
+    rows: ChefRow[];
+    fellowChefs: { rows: ChefRow[] };
+    chefsUsingMyRecipes: { rows: ChefRow[] };
+    activity: Array<{ otherChef: { id: string } }>;
+  };
+  error: { code: string };
+}
+
 describe("API v1 moderation", () => {
   let db: Db;
 
@@ -43,7 +66,7 @@ describe("API v1 moderation", () => {
   }
 
   async function json(response: Response) {
-    return { status: response.status, body: (await response.json()) as any };
+    return { status: response.status, body: (await response.json()) as ApiBody };
   }
 
   async function chefWithToken() {
@@ -116,13 +139,45 @@ describe("API v1 moderation", () => {
     expect(blocked.body.data.block.chef).toEqual({ id: other.id, username: other.username, photoUrl: "https://spoonjoy.app/photos/profiles/o/a.jpg" });
 
     const list = await json(await call(token, "GET", "blocks"));
-    expect(list.body.data.blocks.map((block: any) => block.chef.id)).toEqual([other.id]);
+    expect(list.body.data.blocks.map((block) => block.chef.id)).toEqual([other.id]);
 
     expect((await json(await call(token, "POST", "blocks", { chefId: user.id }))).status).toBe(400);
     expect((await json(await call(token, "POST", "blocks", { chefId: "missing" }))).status).toBe(404);
 
     expect((await json(await call(token, "DELETE", `blocks/${other.id}`))).body.data).toEqual({ unblocked: true });
     expect((await json(await call(token, "GET", "blocks"))).body.data.blocks).toEqual([]);
+  });
+
+  it("leaves a blocked chef's recipe and a reported recipe out of the person's own cookbook, in reads, writes and sync", async () => {
+    // The cookbook page drops them (cookbooks.$id.tsx), but the app's cookbook list, detail, writes and account sync
+    // still counted them and drew their covers.
+    const { token, user: viewer } = await chefWithToken();
+    const blocked = await db.user.create({ data: createTestUser() });
+    const author = await db.user.create({ data: createTestUser() });
+    const blockedRecipe = await db.recipe.create({ data: { ...createTestRecipe(blocked.id), title: "Blocked Stew" } });
+    const cover = await db.recipeCover.create({
+      data: { recipeId: blockedRecipe.id, imageUrl: "https://example.com/blocked-stew.jpg", sourceType: "chef-upload" },
+    });
+    await db.recipe.update({ where: { id: blockedRecipe.id }, data: { activeCoverId: cover.id, activeCoverVariant: "image" } });
+    const badRecipe = await db.recipe.create({ data: { ...createTestRecipe(author.id), title: "Reported Pie" } });
+    const goodRecipe = await db.recipe.create({ data: { ...createTestRecipe(author.id), title: "Fine Bread" } });
+    const book = await db.cookbook.create({ data: { title: "Saved", authorId: viewer.id } });
+    for (const recipe of [blockedRecipe, badRecipe, goodRecipe]) {
+      await db.recipeInCookbook.create({ data: { cookbookId: book.id, recipeId: recipe.id, addedById: viewer.id } });
+    }
+    await call(token, "POST", "blocks", { chefId: blocked.id });
+    expect((await call(token, "POST", "reports", { targetType: "recipe", targetId: badRecipe.id, reason: "offensive" })).status).toBe(201);
+
+    const listed = await json(await call(token, "GET", "cookbooks?limit=50"));
+    expect(listed.body.data.cookbooks.find((cookbook) => cookbook.id === book.id)).toMatchObject({ recipeCount: 1, coverImageUrls: [] });
+    const detail = await json(await call(token, "GET", `cookbooks/${book.id}`));
+    expect(detail.body.data.cookbook.recipes.map((recipe) => recipe.title)).toEqual(["Fine Bread"]);
+    const renamed = await json(await call(token, "PATCH", `cookbooks/${book.id}`, { clientMutationId: "rename-saved", title: "Saved Suppers" }));
+    expect(renamed.body.data.cookbook).toMatchObject({ recipeCount: 1, coverImageUrls: [] });
+    expect(renamed.body.data.cookbook.recipes.map((recipe) => recipe.title)).toEqual(["Fine Bread"]);
+    const sync = await json(await call(token, "GET", "me/sync?limit=50"));
+    const synced = sync.body.data.entries.find((entry) => entry.kind === "cookbook" && entry.resourceId === book.id);
+    expect(synced?.payload).toMatchObject({ recipeCount: 1, coverImageUrls: [] });
   });
 
   it("hides blocked chefs and reported content from every read", async () => {
@@ -148,7 +203,7 @@ describe("API v1 moderation", () => {
     }
 
     const recipes = await json(await call(token, "GET", "recipes?limit=50"));
-    const titles = recipes.body.data.recipes.map((recipe: any) => recipe.title);
+    const titles = recipes.body.data.recipes.map((recipe) => recipe.title);
     expect(titles).toContain("Fine Bread");
     expect(titles).not.toContain("Blocked Stew");
     expect(titles).not.toContain("Reported Pie");
@@ -161,7 +216,7 @@ describe("API v1 moderation", () => {
     expect(spoons.body.data.spoons).toEqual([]);
 
     const cookbooks = await json(await call(token, "GET", "cookbooks?limit=50"));
-    const bookTitles = cookbooks.body.data.cookbooks.map((cookbook: any) => cookbook.title);
+    const bookTitles = cookbooks.body.data.cookbooks.map((cookbook) => cookbook.title);
     expect(bookTitles).toContain("Fine Book");
     expect(bookTitles).not.toContain("Blocked Book");
     expect(bookTitles).not.toContain("Reported Book");
@@ -177,12 +232,12 @@ describe("API v1 moderation", () => {
     expect(JSON.stringify(profile.body.data)).toContain(goodSpoon.id);
 
     const graph = await json(await call(token, "GET", `users/${viewer.username}/kitchen-visitors`));
-    expect(graph.body.data.rows.map((row: any) => row.chefId)).toEqual([reported.id]);
+    expect(graph.body.data.rows.map((row) => row.chefId)).toEqual([reported.id]);
 
     const native = await json(await call(token, "GET", "me/chefs"));
-    const chefIds = (rows: any[]) => rows.map((row) => row.chefId);
+    const chefIds = (rows: ChefRow[]) => rows.map((row) => row.chefId);
     expect(chefIds(native.body.data.fellowChefs.rows)).not.toContain(blocked.id);
     expect(chefIds(native.body.data.chefsUsingMyRecipes.rows)).toEqual([reported.id]);
-    expect(native.body.data.activity.map((row: any) => row.otherChef.id)).not.toContain(blocked.id);
+    expect(native.body.data.activity.map((row) => row.otherChef.id)).not.toContain(blocked.id);
   });
 });

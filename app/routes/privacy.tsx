@@ -49,6 +49,7 @@ export default function Privacy() {
             <li>Account details: your email address and username. Passwords are stored only as a salted hash, never in plain text.</li>
             <li>Sign-in methods you choose to connect: passkeys (WebAuthn credentials) and OAuth provider account identifiers from Apple, GitHub, or Google. We request only your name and email from those providers and never receive your provider password.</li>
             <li>Your content: recipes, cookbooks, shopping lists, cook logs, notes, and any photos you upload.</li>
+            <li>If you ask to hear when the Android app is out: the email address you give. We email it once when the app is out, then delete it.</li>
             <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. Token secrets are stored hashed and shown only once.</li>
             <li>Optional push-notification subscriptions, if you enable notifications.</li>
             <li>Limited technical and product-usage data (for example, error reports and feature interactions) to keep the service reliable.</li>
