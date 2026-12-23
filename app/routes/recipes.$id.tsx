@@ -9,6 +9,7 @@ import {
   useActionData,
   useFetcher,
   useLoaderData,
+  useLocation,
   useRevalidator,
   useRouteError,
   useSubmit,
@@ -277,6 +278,13 @@ function RecipeDetail() {
       page={{ input: pageInput, scale: scaleFactor }}
     />
   ) : null;
+
+  // A print link (print_recipe's printUrl) opens the page ready to print, once it has loaded.
+  const location = useLocation();
+  const printRequested = printOn && new URLSearchParams(location.search).get("print") === "1";
+  useEffect(() => {
+    if (printRequested) window.print();
+  }, [printRequested]);
 
   const [availableCookbooks, setAvailableCookbooks] = useState(() => cookbooks);
 
