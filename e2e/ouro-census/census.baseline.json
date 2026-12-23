@@ -973,35 +973,35 @@
           "count": 1
         },
         {
-          "identity": "button \"Copy Browser extension ingredient sync sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Browser extension ingredient sync sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Delegated approval link sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Delegated approval link sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy No-code connector sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy No-code connector sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Public data export sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Public data export sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Remote MCP client sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Remote MCP client sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [code-block/copy] in main",
           "count": 1
         },
         {
@@ -5493,35 +5493,35 @@
           "count": 1
         },
         {
-          "identity": "button \"Copy Browser extension ingredient sync sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Browser extension ingredient sync sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Delegated approval link sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Delegated approval link sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy No-code connector sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy No-code connector sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Public data export sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Public data export sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Remote MCP client sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Remote MCP client sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [code-block/copy] in main",
           "count": 1
         },
         {
