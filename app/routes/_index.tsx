@@ -22,7 +22,8 @@ import { cookingNowEntry } from "~/lib/cooking-now-entries.server";
 import type { CookingNowEntry } from "~/lib/cooking-now";
 import { CookingNowStrip, LocalCookingNow } from "~/components/cooking-now/CookingNow";
 
-const LANDING_PHOTO = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=2400&q=90";
+const landingPhoto = (width: number) => `https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=${width}&q=80`;
+const LANDING_PHOTO_SRCSET = [640, 960, 1280, 1920, 2400].map((width) => `${landingPhoto(width)} ${width}w`).join(", ");
 
 type KitchenTab = "recipes" | "cookbooks";
 const HOMEPAGE_TITLE = "Spoonjoy Recipe App: Save Recipes, Cook Step by Step";
@@ -200,7 +201,8 @@ export default function Index() {
             bar (its 4rem height, the gap below it and a 1rem gap above it, as html's scroll-padding-bottom). */}
         <section className="grid min-h-[clamp(24rem,56svh,42rem)] grid-rows-[minmax(5rem,1fr)_auto] bg-[var(--sj-photo-charcoal)] text-[var(--sj-on-photo)] tall-phone:min-h-[clamp(24rem,70svh,42rem)] sm:min-h-[clamp(32rem,70svh,56rem)] lg:grid-cols-2 lg:grid-rows-1 sideways-phone:min-h-[calc(100svh-3.75rem)] sideways-phone:grid-cols-[fit-content(calc(100%-4.5rem))_minmax(0,1fr)] sideways-phone:grid-rows-1">
           <div className="relative lg:order-last sideways-phone:order-last">
-            <img src={LANDING_PHOTO} alt="Dinner table with shared dishes" {...HERO_IMAGE_PROPS} className="absolute inset-0 h-full w-full object-cover" />
+            {/* Beside the words the photo fills up to 56rem of height, which its 3:2 shape needs 84rem of width for. */}
+            <img src={landingPhoto(1280)} srcSet={LANDING_PHOTO_SRCSET} sizes="(min-width: 64rem) max(50vw, 84rem), 100vw" alt="Dinner table with shared dishes" {...HERO_IMAGE_PROPS} className="absolute inset-0 h-full w-full object-cover" />
           </div>
           <div className="px-5 pt-5 pb-8 sm:p-8 lg:self-center lg:p-12 sideways-phone:self-end sideways-phone:px-5 sideways-phone:pt-4 sideways-phone:pb-[calc(max(1rem,env(safe-area-inset-bottom))+5rem)]">
             <p className="font-sj-ui text-xs font-bold uppercase tracking-[0.2em]">
