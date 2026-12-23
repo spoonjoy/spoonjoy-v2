@@ -181,6 +181,24 @@ describe("Item", () => {
     expect(pageCss()).not.toMatch(/:not\(\*?:is\([^{}]*group\\\/item[^{}]*:(?:hover|focus-within)\s+\*\)\)/);
   });
 
+  it("wraps unbroken titles and descriptions before they reach the actions", async () => {
+    const name = "codex_seed_local_20261223t002838z_f248f40de1ae451e";
+    for (const mode of [{}, { href: "#profile" }, { onSelect: () => {} }]) {
+      const { item } = await render(
+        <div style={{ width: 320 }}>
+          <Item {...mode} title={name} description={`${name}.txt`} actions={<span>2 minutes ago</span>} />
+        </div>,
+      );
+      const actions = item.querySelector("[data-item-actions]")!.getBoundingClientRect();
+      for (const slot of ["item-title", "item-description"]) {
+        const range = document.createRange();
+        range.selectNodeContents(item.querySelector(`[data-slot="${slot}"]`)!);
+        expect(range.getBoundingClientRect().right, slot).toBeLessThan(actions.left);
+        expect(range.getClientRects().length, slot).toBeGreaterThan(1);
+      }
+    }
+  });
+
   it("balances a title that wraps, so it doesn't end on a word alone, except in a message list", async () => {
     const { item } = await render(<div style={{ width: 200 }}><Item title="Link your server to the community" /></div>);
     const title = item.querySelector<HTMLElement>('[data-slot="item-title"]')!;

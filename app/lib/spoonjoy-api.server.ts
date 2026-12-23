@@ -33,6 +33,7 @@ import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, 
 import { readRecipeView } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
+import { smartCookbookListWithPrisma } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
 import { listCookingNow } from "~/lib/cooking-now.server";
@@ -3177,8 +3178,11 @@ const listCookbooksTool: SpoonjoyApiOperation = {
     const summaries = cookbooks.map((cookbook) =>
       formatLeanCookbookSummary(cookbook, byCookbook.get(cookbook.id) ?? []),
     );
+    // The smart cookbooks the Cookbooks page lists beside these (cookbooks._index.tsx), all of them, as the page shows.
+    const smartCookbooks = (await smartCookbookListWithPrisma(context.db, owner.id))
+      .map((cookbook) => ({ ...cookbook, href: `/cookbooks/smart/${cookbook.id}` }));
 
-    return json({ cookbooks: summaries });
+    return json({ cookbooks: summaries, smartCookbooks });
   },
 };
 
