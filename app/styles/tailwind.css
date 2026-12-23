@@ -217,7 +217,9 @@
   margin-top: 0.75rem;
 }
 
+/* HX's List is a grid, which multi-column layout skips, so the whole-recipe lists are made blocks to take columns. */
 .sj-recipe-page div:has(> h2) > ul {
+  display: block;
   columns: 3;
   column-gap: 1.5rem;
 }
@@ -240,6 +242,19 @@
 
 .sj-recipe-print-page {
   display: none;
+}
+
+/* The Print and layout preview is a picture of the sheet: dark ink on white paper in either theme, so in dark mode
+ * its text takes the print palette's ink rather than the screen's light text. */
+.sj-recipe-paper {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #1f1b17;
+  --card-foreground: #1f1b17;
+  --muted-foreground: #4f4943;
+  --border: color-mix(in srgb, #1f1b17 22%, transparent);
+  background: #ffffff;
+  color: #1f1b17;
 }
 
 /* Print: a recipe on paper is the title, the ingredients and the method in dark ink on white, whatever
@@ -286,7 +301,7 @@
 
   /* Smaller on paper than on screen, so a weeknight recipe fits one sheet; larger text prints at screen size. */
   .sj-recipe-page {
-    zoom: 0.75;
+    zoom: 0.7;
   }
 
   .sj-recipe-page.sj-recipe-page--large {
