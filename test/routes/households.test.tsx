@@ -1,3 +1,4 @@
+import { contactFragment } from "get-the-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -198,6 +199,11 @@ describe("/households/:id", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: "cal@example.com", subject: "ann_cooks invited you to The Lee kitchen on Spoonjoy" });
     const token = /http:\/\/localhost:3000\/join\/([A-Za-z0-9_-]+)/.exec(sent[0]!.text)![1]!;
+    // The mail's Android link carries the invited address after the #, where no server sees it; the join link has none.
+    const android = /http:\/\/localhost:3000\/android(\S*)/.exec(sent[0]!.text)![1]!;
+    expect(android).toBe(`#${contactFragment("cal@example.com")}`);
+    expect(sent[0]!.text).not.toMatch(/\?[^\s]*cal/i);
+    expect(sent[0]!.text).toContain(`/join/${token}\n`);
     expect(payload(await call(householdLoader, `/households/${id}`, "ann", undefined, mail)).household.emailInvites).toEqual([
       { id: expect.any(String), email: "cal@example.com", roleLabel: "View-only" },
     ]);
@@ -205,6 +211,15 @@ describe("/households/:id", () => {
     expect(statusOf(await call(joinAction, `/join/${token}`, "ben", {}))).toBe(400);
     expect(((await call(joinAction, `/join/${token}`, "cal", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
     expect(payload(await call(householdLoader, `/households/${id}`, "ann", undefined, mail)).household.emailInvites).toEqual([]);
+  });
+
+  it("leaves Android out of an invite from a self-hosted server, which keeps no list to ask on", async () => {
+    const sent: Array<{ text: string }> = [];
+    const mail = { ...baseEnv, SPOONJOY_SELF_HOSTED: "true", SPOONJOY_EMAIL_FROM: "hello@kitchen.example.com", EMAIL: { send: async (message: { text: string }) => { sent.push(message); } } };
+    const id = await makeHousehold();
+    await call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "cal@example.com" }, mail);
+    expect(sent[0]!.text).toContain("/join/");
+    expect(sent[0]!.text).not.toContain("ndroid");
   });
 
   it("cancels an email invite for its owner, so its link stops working; anyone else is refused with 403", async () => {
