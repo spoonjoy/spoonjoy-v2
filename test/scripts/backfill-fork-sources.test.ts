@@ -70,6 +70,13 @@ describe("backfilling forks' web sources", () => {
     database.close();
   });
 
+  it("gives nothing when the chain ends at a recipe with no source and no original", () => {
+    expect(planForkSourceBackfill([
+      { id: "homemade", sourceRecipeId: null, sourceUrl: null },
+      { id: "homemade-fork", sourceRecipeId: "homemade", sourceUrl: null },
+    ])).toEqual({ unsourced: 1, fills: [] });
+  });
+
   it("never overwrites a source written since it planned, and quotes what it writes", () => {
     const { database, source, apply } = kitchen();
     apply(`UPDATE "Recipe" SET "sourceUrl" = 'https://since.example/' WHERE "id" = 'fork'`);
@@ -144,6 +151,16 @@ describe("main", () => {
     expect(deps.now()).toBeInstanceOf(Date);
   });
 
+  it("reads the process's own arguments by default, and refuses to run without a target", async () => {
+    const argv = process.argv;
+    process.argv = ["node", "backfill-fork-sources.mjs"];
+    try {
+      await expect(main()).rejects.toThrow("--target-env must be qa or production.");
+    } finally {
+      process.argv = argv;
+    }
+  });
+
   it("reads wrangler's answer when a statement has no results", async () => {
     const io = { log: vi.fn(), error: vi.fn() };
     const execFile = vi.fn(() => JSON.stringify([{ success: true }]));
@@ -155,6 +172,7 @@ describe("the command line", () => {
   it("runs main only as the entry point, and reports a failure as an exit code", async () => {
     const io = { error: vi.fn() };
     expect(isCliEntry("file:///x/backfill-fork-sources.mjs", null)).toBe(false);
+    expect(isCliEntry("file:///x/backfill-fork-sources.mjs")).toBe(false);
     expect(await runCliIfEntry({ moduleUrl: "file:///nowhere.mjs", argv1: "/elsewhere.mjs", runMain: vi.fn(), io })).toBe(false);
 
     const entry = new URL("../../scripts/backfill-fork-sources.mjs", import.meta.url);
