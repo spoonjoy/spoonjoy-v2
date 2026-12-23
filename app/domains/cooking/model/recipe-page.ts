@@ -114,6 +114,8 @@ export interface RecipePageInput {
   chefUsername: string | null;
   /** The original of a fork, when the reader can read it; null otherwise. */
   forkedFrom: { title: string; chefUsername: string | null } | null;
+  /** The web page the recipe first came from; a fork keeps its original's. Null when it has none. */
+  webSource: string | null;
   steps: readonly RecipePageStep[];
   /** The reader's own next-time notes for this recipe, newest first. */
   nextTimeNotes: readonly string[];
@@ -165,6 +167,18 @@ export function miseEnPlaceLines(steps: readonly RecipePageStep[], options: Reci
   });
 }
 
+/** A web page's site as a cook names it: seriouseats.com for https://www.seriouseats.com/…; null for anything else. */
+export function webSourceHost(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const { protocol, hostname } = new URL(url);
+    if (protocol !== "https:" && protocol !== "http:") return null;
+    return hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
 /** The program's data for one recipe at one scale and unit system: what every block reads. */
 export function recipePageData(input: RecipePageInput, options: RecipePageOptions) {
   const servings = input.servings ? formatServingsLabel(options.scale === 1 ? input.servings : scaleServingsText(input.servings, options.scale)) : "";
@@ -176,6 +190,8 @@ export function recipePageData(input: RecipePageInput, options: RecipePageOption
       text: input.forkedFrom.chefUsername ? `Forked from ${input.forkedFrom.title} by ${input.forkedFrom.chefUsername}` : `Forked from ${input.forkedFrom.title}`,
     });
   }
+  const webHost = webSourceHost(input.webSource);
+  if (webHost) byline.push({ text: `Originally from ${webHost}` });
   const ingredients = miseEnPlaceLines(input.steps, options).map((line) => ({ line }));
   const notes = input.nextTimeNotes.slice(0, RECIPE_PAGE_MAX_NOTES).map((line) => ({ line }));
   return {

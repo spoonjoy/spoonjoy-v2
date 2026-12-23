@@ -6,6 +6,7 @@ export interface RecipePageAbout {
   servings: string | null;
   chefUsername: string | null;
   forkedFrom: RecipePageInput["forkedFrom"];
+  webSource: string | null;
   nextTimeNotes: readonly string[];
   source: string;
 }

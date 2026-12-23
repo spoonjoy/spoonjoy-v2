@@ -1,4 +1,4 @@
-import { unitSystemFromCookie } from "~/domains/food-knowledge";
+import { parseUnitSystem, unitSystemFromCookie } from "~/domains/food-knowledge";
 import { DEFAULT_RECIPE_VIEW, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
 import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
 import { isFlagOn, type FlagEnv } from "~/domains/platform";
@@ -291,6 +291,7 @@ async function recipeNotFoundResponse(context: RecipeDetailRouteArgs["context"],
 export async function loadRecipeDetail({ request, params, context }: RecipeDetailRouteArgs) {
   const userId = await getUserId(request, context.cloudflare?.env);
   const { id } = params;
+  const linkedUnits = new URL(request.url).searchParams.get("units");
 
   // On the Worker the page's reads go to D1 as one batch; Prisma is only the fallback
   // where there is no binding (unit tests, local scripts).
@@ -433,7 +434,8 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
     // enabled (COOK_SESSION_PROTOCOL=v1); elsewhere it stays in this browser only.
     cookSessionUserId: userId && context.cloudflare?.env?.COOK_SESSION_PROTOCOL === "v1" ? userId : null,
     // The cook's unit system from their cookie, so the page first renders in it.
-    unitSystem: unitSystemFromCookie(request.headers.get("Cookie")),
+    // A print link (print_recipe) names its units; otherwise the cook's own, kept in a cookie.
+    unitSystem: linkedUnits ? parseUnitSystem(linkedUnits) : unitSystemFromCookie(request.headers.get("Cookie")),
     recipeView,
     nextTimeNotes,
   };
