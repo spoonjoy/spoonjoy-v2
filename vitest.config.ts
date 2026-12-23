@@ -48,6 +48,7 @@ const coverageInclude = [
   "scripts/move-in-proof/photo.mjs",
   "scripts/move-in-proof/manifest.mjs",
   "scripts/move-in-proof/adapters/mealie/profile.mjs",
+  "scripts/ouro-check.mjs",
   "scripts/self-host-smoke-seed.mjs",
   "self-host/config.mjs",
   "self-host/cron.mjs",

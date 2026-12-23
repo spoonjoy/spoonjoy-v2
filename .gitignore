@@ -91,3 +91,6 @@ test/generated/
 app/generated/ouro-provenance.json
 # Written by e2e/journeys/hx-census.journey.ts: the census baseline without the shared shell in page entries
 e2e/ouro-census/.census.baseline.pages.json
+
+# Ouro UI checked out for the Ouro Check workflow
+/.ouro-ui
