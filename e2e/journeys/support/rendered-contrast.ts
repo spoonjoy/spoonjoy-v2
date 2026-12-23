@@ -359,9 +359,24 @@ async function lineInView(locator: Locator, index: number): Promise<LineResult> 
   return locator.evaluate(async (element, { index, timeout }) => {
     const helpers = (window as unknown as { __sjContrast: Helpers }).__sjContrast;
     const inside = (rect: DOMRect) => rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    // A line the edge of a box that scrolls it cuts through (the bottom of a sheet's body, say) is in the window,
+    // but part of its box shows what lies past that edge; it is scrolled clear first, as a line out of view is.
+    const scrollers: Element[] = [];
+    for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(node);
+      if (/auto|scroll/.test(overflowX) || /auto|scroll/.test(overflowY)) scrollers.push(node);
+    }
+    const shown = (rect: DOMRect) =>
+      inside(rect) &&
+      scrollers.every((scroller) => {
+        const box = scroller.getBoundingClientRect();
+        const top = box.top + scroller.clientTop;
+        const left = box.left + scroller.clientLeft;
+        return rect.left >= left && rect.top >= top && rect.right <= left + scroller.clientWidth && rect.bottom <= top + scroller.clientHeight;
+      });
     let line = helpers.lines(element)[index];
     if (!line) return { blocker: `line ${index + 1} disappeared` };
-    if (!inside(line.rect)) {
+    if (!shown(line.rect)) {
       element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       line = helpers.lines(element)[index];
     }
