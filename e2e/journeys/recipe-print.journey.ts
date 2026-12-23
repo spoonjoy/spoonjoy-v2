@@ -17,8 +17,8 @@ test.describe("Printing a recipe", () => {
 
     const printed = page.getByTestId("recipe-print-page");
     await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
-    await expect(printed.getByRole("heading", { level: 2, name: "Mise en place", exact: true })).toBeVisible();
-    await expect(printed.getByRole("heading", { level: 2, name: "Steps", exact: true })).toBeVisible();
+    await expect(printed.getByRole("heading", { includeHidden: true, level: 2, name: "Mise en place", exact: true })).toBeVisible();
+    await expect(printed.getByRole("heading", { includeHidden: true, level: 2, name: "Steps", exact: true })).toBeVisible();
     await expect(printed.getByText("Simmer rice in stock until tender.", { exact: true })).toBeVisible();
     // On paper each ingredient is a plain line with its amount, not the cook's checklist: once in mise en place and
     // again under the step that uses it.

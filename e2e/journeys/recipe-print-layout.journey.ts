@@ -59,16 +59,16 @@ test.describe("Print and layout", () => {
     // On paper: the one page, in the kept layout, and nothing of the screen.
     await page.emulateMedia({ media: "print" });
     const printed = page.getByTestId("recipe-print-page");
-    await expect(printed.getByRole("heading", { level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
-    const miseEnPlace = printed.getByRole("heading", { level: 2, name: "Mise en place", exact: true });
-    const firstStep = printed.getByRole("heading", { level: 3, name: /^1\. Prepare the soffritto/ });
+    await expect(printed.getByRole("heading", { includeHidden: true, level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
+    const miseEnPlace = printed.getByRole("heading", { includeHidden: true, level: 2, name: "Mise en place", exact: true });
+    const firstStep = printed.getByRole("heading", { includeHidden: true, level: 3, name: /^1\. Prepare the soffritto/ });
     await expect(miseEnPlace).toBeVisible();
     await expect(firstStep).toBeVisible();
     expect((await miseEnPlace.boundingBox())!.y).toBeLessThan((await firstStep.boundingBox())!.y);
     // The whole recipe's milk is one line: 150 ml in the ragù and a litre in the béchamel.
     await expect(printed.getByText("1150 ml whole milk", { exact: true })).toBeVisible();
     // With amounts in each step off, mise en place is the page's only list.
-    await expect(printed.getByRole("list")).toHaveCount(1);
+    await expect(printed.getByRole("list", { includeHidden: true })).toHaveCount(1);
     await expect(page.getByTestId("recipe-header-controls")).toBeHidden();
     await expect(page.getByTestId("recipe-cooks")).toBeHidden();
     await testInfo.attach("printed-lasagne-larger-text", {
@@ -85,7 +85,7 @@ test.describe("Print and layout", () => {
     await page.keyboard.press("Escape");
     await expect(layoutSheet(page)).toBeHidden();
     await page.emulateMedia({ media: "print" });
-    await expect(printed.getByRole("heading", { level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
+    await expect(printed.getByRole("heading", { includeHidden: true, level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
     await expect(page.getByTestId("cook-mode-panel")).toBeHidden();
   });
 });

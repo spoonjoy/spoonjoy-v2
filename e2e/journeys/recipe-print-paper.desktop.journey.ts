@@ -18,7 +18,7 @@ async function printed(page: Page, path: string) {
   await page.goto(path);
   await waitForHydration(page);
   await page.emulateMedia({ media: "print" });
-  await expect(page.getByTestId("recipe-print-page").getByRole("heading", { level: 2, name: "Mise en place", exact: true })).toBeVisible();
+  await expect(page.getByTestId("recipe-print-page").getByRole("heading", { level: 2, name: "Mise en place", exact: true, includeHidden: true })).toBeVisible();
 }
 
 test.describe("The printed recipe on paper", () => {
@@ -34,7 +34,7 @@ test.describe("The printed recipe on paper", () => {
 
   test("a long recipe flows onto more sheets and keeps each step whole", async ({ page }, testInfo) => {
     await printed(page, LASAGNE);
-    const steps = page.getByTestId("recipe-print-page").getByRole("heading", { level: 3 });
+    const steps = page.getByTestId("recipe-print-page").getByRole("heading", { level: 3, includeHidden: true });
     await expect(steps).toHaveCount(14);
     // Every step block (its heading, amounts and method) avoids a sheet break inside it.
     const breaks = await page.getByTestId("recipe-print-page").evaluate((root) =>

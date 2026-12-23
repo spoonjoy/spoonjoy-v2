@@ -55,7 +55,9 @@ export function RecipePageSurface({ input, view, scale, className }: RecipePageS
  */
 export function RecipePrintPage(props: RecipePageSurfaceProps) {
   return (
-    <div className="sj-recipe-print-page" data-testid="recipe-print-page">
+    // A copy of what the page already says, for paper: print CSS hides it on screen, and it is hidden from assistive
+    // technology so it is never read twice.
+    <div aria-hidden="true" className="sj-recipe-print-page" data-testid="recipe-print-page">
       <RecipePageSurface {...props} />
     </div>
   );

@@ -3,7 +3,7 @@ import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { faker } from "@faker-js/faker";
-import { createTestRoutesStub, findShownAlert, getShownAlert, IGNORE_PRINTED_COPY, queryShownAlert } from "../utils";
+import { createTestRoutesStub, findShownAlert, getShownAlert, queryShownAlert } from "../utils";
 import { db } from "~/lib/db.server";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { data } from "react-router";
@@ -172,7 +172,7 @@ describe("Recipes $id route — spoons + provenance", () => {
     ]);
     render(<Stub initialEntries={["/recipes/r1"]} />);
     await waitFor(() => {
-      expect(screen.getByText(/originally from/i, { ignore: IGNORE_PRINTED_COPY })).toBeInTheDocument();
+      expect(screen.getByText(/originally from/i)).toBeInTheDocument();
     });
     expect(
       screen.getByRole("link", { name: /nyt\.com/i }),
