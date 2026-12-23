@@ -103,6 +103,7 @@ export const census: Journey[] = [
   { id: "support", enrolled: true, persona: "signed-out", path: "/support", states: [DEFAULT] },
   { id: "roadmap", enrolled: true, persona: "signed-out", path: "/roadmap", states: [DEFAULT] },
   { id: "self-host", enrolled: true, persona: "signed-out", path: "/self-host", states: [DEFAULT] },
+  { id: "android", enrolled: true, persona: "signed-out", path: "/android", states: [DEFAULT] },
   {
     id: "test-kitchen",
     enrolled: true,

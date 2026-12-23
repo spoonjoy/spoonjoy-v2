@@ -138,7 +138,7 @@ export default function KitchenVisitorsPage() {
           <Heading level={2} size="sm" className="leading-6">
             {viewerIsOwner
               ? "Chefs who've engaged with your recipes"
-              : `Chefs who've engaged with ${profileUsername}'s recipes`}
+              : `Chefs who've engaged with ${profileUsername}'s\u00a0recipes`}
           </Heading>
         </PageHeader>
 

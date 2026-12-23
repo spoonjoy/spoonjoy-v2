@@ -185,6 +185,24 @@ describe("kitchen home reads", () => {
     }
   });
 
+  it("leaves a recipe a visitor reported out of the kitchen's cookbook cards for them, on Prisma as on D1", async () => {
+    const { owner, viewer } = await seedKitchen();
+    const reported = await db.recipe.findFirstOrThrow({ where: { chefId: owner.id, title: "Extra 8" } });
+    await db.contentReport.create({
+      data: { reporterId: viewer.id, targetType: "recipe", targetId: reported.id, targetChefId: owner.id, reason: "spam" },
+    });
+
+    for (const viewerId of [viewer.id, null, owner.id]) {
+      const input = { viewerId, kitchenUserWhere: { id: owner.id } };
+      const rows = await readKitchenHomeFromD1(d1.binding, input);
+      expect(displayed(rows)).toEqual(displayed(await readKitchenHomeWithPrisma(db, input)));
+      const hid = viewerId === viewer.id;
+      const big = rows.cookbooks.find((cookbook) => cookbook.title === "Big")!;
+      expect(big._count.recipes, String(viewerId)).toBe(hid ? 4 : 5);
+      expect(big.recipes.some((entry) => entry.recipe.id === reported.id)).toBe(!hid);
+    }
+  });
+
   it("returns no kitchen for an unknown chef, and no viewer for an unknown viewer", async () => {
     const input = { viewerId: "missing-viewer", kitchenUserWhere: { username: "missing-chef" } };
     const fromD1 = await readKitchenHomeFromD1(d1.binding, input);

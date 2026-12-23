@@ -30,7 +30,7 @@ describe('RecipeHeader', () => {
     renderWithRouter(<RecipeHeader {...defaultProps} />)
 
     const title = screen.getByRole('heading', { level: 1, name: 'Test Recipe' })
-    expect(title).toHaveClass('sj-type-display', 'sm:text-6xl/14', 'xl:text-7xl/16', '2xl:text-8xl/18')
+    expect(title).toHaveClass('sj-type-display', 'lg:text-6xl/14', '2xl:text-7xl/16')
     expect(title.className).not.toMatch(/font-(extrabold|black|bold)\b/)
   })
 
@@ -132,17 +132,17 @@ describe('RecipeHeader', () => {
   })
 
   describe('recipe image', () => {
-    it('uses a full-bleed editorial spread instead of a constrained split hero', () => {
+    it('runs the cover to the edge of the window beside the title, no wider than a 1024px cover stays sharp', () => {
       renderWithRouter(<RecipeHeader {...defaultProps} coverImageUrl="https://example.com/recipe.jpg" />)
 
       const layout = screen.getByTestId('recipe-header-layout')
       const image = screen.getByTestId('recipe-image')
       const controls = screen.getByTestId('recipe-header-controls')
 
-      expect(layout).toHaveClass('lg:grid-cols-[minmax(0,58vw)_minmax(28rem,1fr)]')
+      expect(layout).toHaveClass('sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]', 'lg:grid-cols-[32rem_minmax(0,1fr)]')
       expect(layout.className).not.toContain('max-w-[94rem]')
       expect(layout).toHaveClass('lg:min-h-[clamp(22rem,100svh_-_30rem,50rem)]')
-      expect(image).toHaveClass('h-[36svh]', 'max-h-[20rem]', 'lg:h-auto', 'lg:min-h-0')
+      expect(image).toHaveClass('h-[36svh]', 'max-h-[20rem]', 'sm:h-auto', 'sm:min-h-0')
       expect(controls).toHaveClass('mt-8')
       expect(controls.className).not.toContain('mt-auto')
     })

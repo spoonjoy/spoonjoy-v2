@@ -10,6 +10,7 @@ import {
   type ColumnSpec,
 } from "~/lib/d1-models.server";
 import { COOKBOOK_PREVIEW_RECIPES, cookbookPreviewQuery, cookbookPreviewsById } from "~/lib/cookbook-previews.server";
+import { recipeNotHiddenSql, recipeNotHiddenWhere } from "~/lib/viewer-hidden-recipes.server";
 import { readableRecipeSqlForViewerId, readableRecipeWhere } from "~/domains/kitchen";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { chefGraphCountSql, countFellowChefs, countKitchenVisitors } from "~/lib/fellow-chefs.server";
@@ -85,6 +86,8 @@ export async function readChefProfileWithPrisma(
   { identifier, recipeLimit, recipeAfter = null, viewerId = null }: ChefProfileInput,
 ): Promise<ChefProfileRows> {
   const readable = readableRecipeWhere(await recipeViewerFor(viewerId, { db: database }));
+  // A cookbook card also leaves out what the viewer hid, as the cookbook's page does.
+  const carded: Prisma.RecipeWhereInput = { AND: [{ deletedAt: null, ...readable }, await recipeNotHiddenWhere(database, viewerId)] };
   const userSelect = { id: true, username: true, photoUrl: true, createdAt: true } as const;
   const byUsername = await database.user.findUnique({ where: { username: identifier }, select: userSelect });
   const profileUser = byUsername ?? await database.user.findUnique({ where: { id: identifier }, select: userSelect });
@@ -116,9 +119,9 @@ export async function readChefProfileWithPrisma(
       orderBy: { updatedAt: "desc" },
       include: {
         // A deleted recipe stays in its cookbooks, but the card neither counts nor shows it.
-        _count: { select: { recipes: { where: { recipe: { deletedAt: null, ...readable } } } } },
+        _count: { select: { recipes: { where: { recipe: carded } } } },
         recipes: {
-          where: { recipe: { deletedAt: null, ...readable } },
+          where: { recipe: carded },
           take: COOKBOOK_PREVIEW_RECIPES,
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: { recipe: { select: RECIPE_CARD_SELECT } },
@@ -186,6 +189,7 @@ export async function readChefProfileFromD1(
 ): Promise<ChefProfileRows> {
   const listed = readableRecipeSqlForViewerId("r", viewerId);
   const live = readableRecipeSqlForViewerId("live", viewerId);
+  const liveShown = recipeNotHiddenSql("live", viewerId);
   const counted = readableRecipeSqlForViewerId(undefined, viewerId);
   // Plain `?` placeholders, each bound in order: `chefId` takes the identifier twice.
   const chefId = `COALESCE((SELECT "id" FROM "User" WHERE "username" = ?), (SELECT "id" FROM "User" WHERE "id" = ?))`;
@@ -216,12 +220,13 @@ export async function readChefProfileFromD1(
     [
       `SELECT ${selectColumns(COOKBOOK_COLUMNS, "c")},
          (SELECT COUNT(*) FROM "RecipeInCookbook" ric
-          JOIN "Recipe" live ON live."id" = ric."recipeId" AND live."deletedAt" IS NULL AND ${live.sql}
+          JOIN "Recipe" live ON live."id" = ric."recipeId" AND live."deletedAt" IS NULL AND ${live.sql} AND ${liveShown.sql}
           WHERE ric."cookbookId" = c."id") AS "recipeCount"
        FROM "Cookbook" c
        WHERE c."authorId" = ${chefId}
        ORDER BY c."updatedAt" DESC`,
       ...live.params,
+      ...liveShown.params,
       ...chef,
     ],
     cookbookPreviewQuery(viewerId, `SELECT "id" FROM "Cookbook" WHERE "authorId" = ${chefId}`, ...chef),

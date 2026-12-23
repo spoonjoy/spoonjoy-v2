@@ -292,6 +292,30 @@
         }
       ]
     },
+    "android": {
+      "default": [
+        {
+          "identity": "button \"Tell me when it's out\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Open Spoonjoy\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Privacy Policy\" [link/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Skip to main content\" [skip-link/root] in -",
+          "count": 1
+        },
+        {
+          "identity": "textbox \"Email\" [text-field/input] in main",
+          "count": 1
+        }
+      ]
+    },
     "categories": {
       "default": [
         {
@@ -973,35 +997,35 @@
           "count": 1
         },
         {
-          "identity": "button \"Copy Browser extension ingredient sync sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Browser extension ingredient sync sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Delegated approval link sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Delegated approval link sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy No-code connector sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy No-code connector sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Public data export sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Public data export sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Remote MCP client sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Remote MCP client sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [code-block/copy] in main",
           "count": 1
         },
         {
@@ -2139,6 +2163,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2152,10 +2180,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -2477,6 +2501,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2490,10 +2518,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         },
         {
@@ -2691,6 +2715,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2704,10 +2732,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -2967,6 +2991,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -2988,10 +3016,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ]
@@ -3829,8 +3853,12 @@
     "sign-up": {
       "default": [
         {
+          "identity": "button \"Show confirmation\" [text-field/show-password] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Show password\" [text-field/show-password] in main",
-          "count": 2
+          "count": 1
         },
         {
           "identity": "button \"Sign up\" [button/root] in main",
@@ -4808,6 +4836,30 @@
         }
       ]
     },
+    "android": {
+      "default": [
+        {
+          "identity": "button \"Tell me when it's out\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Open Spoonjoy\" [button/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Privacy Policy\" [link/root] in main",
+          "count": 1
+        },
+        {
+          "identity": "link \"Skip to main content\" [skip-link/root] in -",
+          "count": 1
+        },
+        {
+          "identity": "textbox \"Email\" [text-field/input] in main",
+          "count": 1
+        }
+      ]
+    },
     "categories": {
       "default": [
         {
@@ -5489,35 +5541,35 @@
           "count": 1
         },
         {
-          "identity": "button \"Copy Browser extension ingredient sync sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Browser extension ingredient sync sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Cloudflare Worker sync bridge sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Delegated approval link sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Delegated approval link sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy No-code connector sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy No-code connector sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy OAuth/PKCE delegated app sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Public data export sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Public data export sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Remote MCP client sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Remote MCP client sample\" [code-block/copy] in main",
           "count": 1
         },
         {
-          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [copy-button/trigger] in main",
+          "identity": "button \"Copy Spoonjoy Apple native dogfood sample\" [code-block/copy] in main",
           "count": 1
         },
         {
@@ -6683,6 +6735,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -6696,10 +6752,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -7017,6 +7069,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -7030,10 +7086,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         },
         {
@@ -7223,6 +7275,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -7236,10 +7292,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ],
@@ -7479,6 +7531,10 @@
           "count": 1
         },
         {
+          "identity": "link \"By qa_kitchen_chef\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cook mode\" [button/root] in main",
           "count": 1
         },
@@ -7500,10 +7556,6 @@
         },
         {
           "identity": "link \"USDA FoodData Central\" [link/root] in region \"Nutrition\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"qa_kitchen_chef\" [link/root] in main",
           "count": 1
         }
       ]
@@ -8321,8 +8373,12 @@
     "sign-up": {
       "default": [
         {
+          "identity": "button \"Show confirmation\" [text-field/show-password] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Show password\" [text-field/show-password] in main",
-          "count": 2
+          "count": 1
         },
         {
           "identity": "button \"Sign up\" [button/root] in main",

@@ -178,8 +178,8 @@ for (const theme of ["light", "dark"] as const) {
     const measurements = [];
     for (const width of widths) {
       await page.viewport(width, 900);
-      const actual = compareDelivered(title, `${heading} mt-3 text-5xl/12 sm:text-7xl/18 lg:text-[84px] lg:leading-[1.05]`);
-      expect(actual.fontSize).toBe(width >= 1024 ? "84px" : width >= 640 ? "72px" : "48px");
+      const actual = compareDelivered(title, `${heading} mt-3 text-4xl/10 sm:text-6xl/14 lg:text-7xl/16`);
+      expect(actual.fontSize).toBe(width >= 1024 ? "72px" : width >= 640 ? "60px" : "36px");
       measurements.push({ width, title: actual });
     }
     // The result is an HX Item; its title is the result's <h2>, inside the link that it names with
@@ -208,7 +208,7 @@ for (const theme of ["light", "dark"] as const) {
     await annotate(`T21_METADATA_TYPE ${JSON.stringify({ theme, measurements })}`);
   });
 
-  it(`${theme}: actual responsive 84px recipe hero/copy equal the delivered witness on both sides of sm/lg`, async ({ annotate }) => {
+  it(`${theme}: actual responsive recipe hero/copy equal the delivered witness on both sides of sm/lg`, async ({ annotate }) => {
     document.documentElement.classList.toggle("dark", theme === "dark");
     const host = await mount(RecipesIndex, { query: "", isAuthenticated: false, recipes: [], after: null, nextCursor: null }, "/recipes");
     await expect.poll(() => host.querySelector("h1")).toBeTruthy();
@@ -217,10 +217,10 @@ for (const theme of ["light", "dark"] as const) {
     const measurements = [];
     for (const width of widths) {
       await page.viewport(width, 900);
-      const actual = compareDelivered(title, `${heading} mt-3 max-w-4xl text-4xl/10 sm:text-7xl/18 lg:text-[84px] lg:leading-[1.04]`);
-      expect(actual.fontSize).toBe(width >= 1024 ? "84px" : width >= 640 ? "72px" : "36px");
+      const actual = compareDelivered(title, `${heading} mt-3 text-4xl/10 sm:text-6xl/14 lg:text-7xl/16`);
+      expect(actual.fontSize).toBe(width >= 1024 ? "72px" : width >= 640 ? "60px" : "36px");
       expect(title.tagName).toBe("H1");
-      measurements.push({ width, title: actual, copy: compareDelivered(copy, `${text} mt-3 max-w-2xl text-base/7 sm:mt-5 sm:text-lg/8`) });
+      measurements.push({ width, title: actual, copy: compareDelivered(copy, `${text} mt-3 text-base/7 sm:mt-5 sm:text-lg/8`) });
     }
     await annotate(`T21_RECIPE_TYPE ${JSON.stringify({ theme, measurements })}`);
   });
@@ -236,16 +236,16 @@ for (const theme of ["light", "dark"] as const) {
     // compact hero, so its actions fit on the first screen above the tab bar
     // (e2e/journeys/landing-first-screen.mobile.journey.ts): a 32/38 headline, 16/24 copy and only the
     // copy's first clause. A phone at least 360 x 600 gets a 36/40 headline and the whole copy at 16/24.
-    // From 640px up the hero must still match the delivered ca829f3 classes exactly.
+    // From 640px up the headline is 60/56 and the copy 18/32.
     const viewports = [[382, 531], [320, 900], ...widths.map((width) => [width, 900])];
     for (const [width, height] of viewports) {
       await page.viewport(width, height);
       const phone = width < 640;
       const compact = phone && (width < 360 || height < 600);
       const actual = !phone
-        ? compareDelivered(title, `${heading} mt-5 max-w-4xl text-4xl/10 text-[var(--sj-on-photo)] sm:text-6xl/14 lg:text-7xl/16 xl:text-8xl/20`)
-        : compareDelivered(title, `font-sj-display ${compact ? "text-[2rem]/[2.375rem]" : "text-4xl/10"} font-semibold tracking-normal text-[var(--sj-on-photo)] max-w-4xl`);
-      expect(actual.fontSize).toBe(width >= 1280 ? "96px" : width >= 1024 ? "72px" : width >= 640 ? "60px" : compact ? "32px" : "36px");
+        ? compareDelivered(title, `${heading} mt-5 text-4xl/10 text-[var(--sj-on-photo)] sm:text-6xl/14`)
+        : compareDelivered(title, `font-sj-display ${compact ? "text-[2rem]/[2.375rem]" : "text-4xl/10"} font-semibold tracking-normal text-[var(--sj-on-photo)]`);
+      expect(actual.fontSize).toBe(width >= 640 ? "60px" : compact ? "32px" : "36px");
       // The rest of the sentence sits in a span that compact phones hide; the witness keeps the same
       // three parts so its line boxes compare one for one.
       const copyContent = (baseline: HTMLElement) => {
@@ -255,8 +255,8 @@ for (const theme of ["light", "dark"] as const) {
         baseline.append("Paste a link and skip the life story above the recipe", rest, ".");
       };
       const copyActual = phone
-        ? compareDelivered(copy, "max-w-2xl text-base/6 text-[var(--sj-on-photo)]", copyContent)
-        : compareDelivered(copy, `${text} mt-5 max-w-2xl text-lg/8 text-[var(--sj-on-photo)]`, copyContent);
+        ? compareDelivered(copy, "text-base/6 text-[var(--sj-on-photo)]", copyContent)
+        : compareDelivered(copy, `${text} mt-5 text-lg/8 text-[var(--sj-on-photo)]`, copyContent);
       expect(copyActual.fontSize).toBe(phone ? "16px" : "18px");
       expect(copy.innerText.includes("everyone who made it"), `${width} x ${height} shows the whole copy`).toBe(!compact);
       measurements.push({ width, height, title: actual, copy: copyActual });

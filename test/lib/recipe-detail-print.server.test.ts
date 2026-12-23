@@ -129,7 +129,13 @@ describe("saving the view from the recipe page", () => {
     const broken = { prepare: () => { throw new Error("boom"); }, batch: async () => [] };
     const answer = (await save({ largeText: "true" }, { DB: broken })) as { init?: { status?: number }; data?: unknown };
     expect(answer.init?.status).toBe(503);
-    expect(answer.data).toEqual({ success: false, intent: "saveRecipeView", error: "Couldn't save your layout." });
+    expect(answer.data).toEqual({ success: false, intent: "saveRecipeView", error: 'Your layout wasn\'t saved: the database answered "boom".' });
     expect(await readRecipeView(db, cookId)).toEqual(DEFAULT_RECIPE_VIEW);
+  });
+
+  it("quotes what came back when the database throws something other than an Error", async () => {
+    const broken = { prepare: () => { throw "D1 is read-only"; }, batch: async () => [] };
+    const answer = (await save({ largeText: "true" }, { DB: broken })) as { data?: unknown };
+    expect(answer.data).toMatchObject({ error: 'Your layout wasn\'t saved: the database answered "D1 is read-only".' });
   });
 });

@@ -18,14 +18,16 @@ import { faker } from "@faker-js/faker";
 import bcrypt from "bcryptjs";
 import { getPlatformProxy } from "wrangler";
 import { randomUUID } from "node:crypto";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { provisionSeedShoppingListItem } from "../app/lib/shopping-list-seed-compat.server";
+import { PHOTO_VARIANT_CONTENT_TYPE, PHOTO_VARIANT_WIDTHS, photoVariantKey } from "../app/lib/photo-variants";
 
 let prisma: PrismaClient;
+let photos: R2Bucket;
 let platformDispose: (() => Promise<void>) | undefined;
 
 async function initPrismaForLocalD1() {
-  const platform = await getPlatformProxy<{ DB: D1Database }>({ configPath: "wrangler.seed.json" });
+  const platform = await getPlatformProxy<{ DB: D1Database; PHOTOS: R2Bucket }>({ configPath: "wrangler.seed.json" });
 
   if (!platform.env?.DB) {
     throw new Error("Cloudflare D1 binding `DB` not found. Check wrangler.json d1_databases configuration.");
@@ -33,6 +35,7 @@ async function initPrismaForLocalD1() {
 
   const adapter = new PrismaD1(platform.env.DB);
   prisma = new PrismaClient({ adapter });
+  photos = platform.env.PHOTOS;
 
   platformDispose = async () => {
     await prisma.$disconnect();
@@ -502,7 +505,7 @@ const RECIPES: RecipeData[] = [
     description:
       "A traditional Italian pizza with fresh tomatoes, mozzarella, and basil. Simple ingredients, perfect execution.",
     servings: "2 pizzas",
-    imageUrl: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Make the dough",
@@ -550,7 +553,7 @@ const RECIPES: RecipeData[] = [
     description:
       "A quick and healthy weeknight dinner loaded with colorful vegetables and tender chicken in a savory sauce.",
     servings: "4 servings",
-    imageUrl: "https://images.unsplash.com/photo-1603133872878-684f208fb84b?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1603133872878-684f208fb84b?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Make the sauce",
@@ -609,7 +612,7 @@ const RECIPES: RecipeData[] = [
     description:
       "A luxurious Italian rice dish with earthy mushrooms, white wine, and plenty of parmesan cheese.",
     servings: "4 servings",
-    imageUrl: "https://images.unsplash.com/photo-1476124369491-e7addf5db371?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1476124369491-e7addf5db371?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Prep mushrooms",
@@ -672,7 +675,7 @@ const RECIPES: RecipeData[] = [
     title: "Fresh Guacamole",
     description: "Classic Mexican avocado dip with lime, cilantro, and a kick of jalapeño.",
     servings: "6 servings",
-    imageUrl: "https://images.unsplash.com/photo-1615870216519-2f9fa575fa5c?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1615870216519-2f9fa575fa5c?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Prep ingredients",
@@ -712,7 +715,7 @@ const RECIPES: RecipeData[] = [
     description:
       "Restaurant-quality salmon with crispy skin and a bright, buttery sauce. Ready in 20 minutes.",
     servings: "2 servings",
-    imageUrl: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Season salmon",
@@ -759,7 +762,7 @@ const RECIPES: RecipeData[] = [
     description:
       "Perfectly chewy cookies with crisp edges and gooey chocolate chips. A timeless classic.",
     servings: "24 cookies",
-    imageUrl: "https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Cream butter and sugars",
@@ -809,7 +812,7 @@ const RECIPES: RecipeData[] = [
     description:
       "Aromatic coconut curry with tender chicken and vegetables. Restaurant-quality Thai food at home.",
     servings: "4 servings",
-    imageUrl: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Prep vegetables",
@@ -865,7 +868,7 @@ const RECIPES: RecipeData[] = [
     description:
       "Brunch classic with poached eggs, Canadian bacon, and silky hollandaise on an English muffin.",
     servings: "4 servings",
-    imageUrl: "https://images.unsplash.com/photo-1671522635398-a2443699d32e?w=800&q=80",
+    imageUrl: "https://images.unsplash.com/photo-1671522635398-a2443699d32e?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Make hollandaise",
@@ -908,7 +911,7 @@ const RECIPES: RecipeData[] = [
       "A crunchy-edged skillet sandwich with molten cheddar, a parmesan lace crust, and a swipe of tomato paste for depth.",
     servings: "2 sandwiches",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Build the sandwiches",
@@ -943,7 +946,7 @@ const RECIPES: RecipeData[] = [
       "A bright, sturdy salad with chickpeas, cucumber, herbs, and feta that can sit on the counter while everyone drifts in.",
     servings: "4 servings",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1540420773420-3366772f4999?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Dress the chickpeas",
@@ -989,7 +992,7 @@ const RECIPES: RecipeData[] = [
       "Creamy white beans in tomato-brown butter with sage and parmesan, halfway between pantry dinner and restaurant side.",
     servings: "4 servings",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Brown the butter",
@@ -1031,7 +1034,7 @@ const RECIPES: RecipeData[] = [
       "Broccoli roasted hard, tossed with lemony parmesan dressing, crisp crumbs, and enough herbs to keep it lively.",
     servings: "4 servings",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1625944525533-473f1a3d54e7?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1625944525533-473f1a3d54e7?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Roast the broccoli",
@@ -1074,7 +1077,7 @@ const RECIPES: RecipeData[] = [
       "Slippery udon, browned mushrooms, miso butter, and scallions for the fastest bowl that still feels considered.",
     servings: "2 bowls",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1618841557871-b4664fbf0cb3?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1618841557871-b4664fbf0cb3?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Brown mushrooms",
@@ -1115,7 +1118,7 @@ const RECIPES: RecipeData[] = [
       "A plush, not-too-sweet cake with orange zest, olive oil, and yogurt. Better the next morning with coffee.",
     servings: "1 cake",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1464195244916-405fa0a82545?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1464195244916-405fa0a82545?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Mix wet ingredients",
@@ -1157,7 +1160,7 @@ const RECIPES: RecipeData[] = [
       "Tender turkey meatballs with parsley, dill, and lemon, built for bowls, sandwiches, or a quiet plate with yogurt.",
     servings: "4 servings",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1529042410759-befb1204b468?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1529042410759-befb1204b468?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Mix gently",
@@ -1199,7 +1202,7 @@ const RECIPES: RecipeData[] = [
       "A soft, golden pot of lentils, coconut milk, ginger, and lime that tastes like someone looked after you.",
     servings: "6 servings",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1547592180-85f173990554?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1547592180-85f173990554?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Sweat aromatics",
@@ -1244,7 +1247,7 @@ const RECIPES: RecipeData[] = [
       "Thick toast, lemony ricotta, herbs, and honey. Breakfast, snack, appetizer, all depending on the plate.",
     servings: "4 toasts",
     chefRole: "primary",
-    imageUrl: "https://images.unsplash.com/photo-1484723091739-30a097e8f929?w=900&q=82",
+    imageUrl: "https://images.unsplash.com/photo-1484723091739-30a097e8f929?w=1024&h=1024&fit=crop&q=80",
     steps: [
       {
         stepTitle: "Toast bread",
@@ -1281,7 +1284,36 @@ const RECIPES: RecipeData[] = [
   },
 ];
 
-async function upsertSeedRecipeCover(recipeId: string, imageUrl: string) {
+const SEED_COVER_PIXELS = 1024;
+
+/**
+ * Stores an Unsplash photo and its variants in the local bucket, as the app stores a cover, and answers its address.
+ * Offline, the recipe keeps the photo's own address.
+ */
+async function storeSeedPhoto(sourceUrl: string): Promise<string> {
+  const source = new URL(sourceUrl);
+  const key = `covers/seed${source.pathname}.jpg`;
+  const put = async (storedAs: string, width: number, format: "jpg" | "webp", contentType: string) => {
+    const pixels = String(Math.min(width, SEED_COVER_PIXELS));
+    source.search = new URLSearchParams({ w: pixels, h: pixels, fit: "crop", q: "80", fm: format }).toString();
+    const response = await fetch(source, { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`${source} answered ${response.status}`);
+    await photos.put(storedAs, await response.arrayBuffer(), { httpMetadata: { contentType } });
+  };
+  try {
+    await Promise.all([
+      put(key, SEED_COVER_PIXELS, "jpg", "image/jpeg"),
+      ...PHOTO_VARIANT_WIDTHS.map((width) => put(photoVariantKey(key, width), width, "webp", PHOTO_VARIANT_CONTENT_TYPE)),
+    ]);
+    return `/photos/${key}`;
+  } catch (error) {
+    log("🖼️", `Kept ${sourceUrl} (${error instanceof Error ? error.message : String(error)})`);
+    return sourceUrl;
+  }
+}
+
+async function upsertSeedRecipeCover(recipeId: string, sourceUrl: string) {
+  const imageUrl = await storeSeedPhoto(sourceUrl);
   const existingCover = await prisma.recipeCover.findFirst({
     where: {
       recipeId,

@@ -1,5 +1,5 @@
 export { audienceWho, checkSafety, claimSetHash, compareInventory, harvest, main, misspell, parseArgs, refsOf, refusalVerdict, renderHtml, renderMarkdown, renderText, requiredWords, splitCommand, stateDelta, summarize, usageWords, wordProblems, xray, XRAY_VERSION };
-export type { CheckResult, Inventory, InventoryCompare, Report, Safety, Verdict, XrayOptions };
+export type { CheckResult, Coverage, Inventory, InventoryCompare, Report, Safety, Verdict, XrayOptions };
 
 // The export list comes first because the shadcn CLI drops comments before a file's
 // first statement, which would take the JSDoc below with it.
@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CLAIM_SET, claimSetText, type Claim, type ClaimSurface, isChecksReport, type ChecksReport, isReservedPersonOnly, type UiEntry, devCommandIn, devCommandsIn, sourceCheckoutTexts, checkFailureCopyAllow, vagueFailureIn, vagueFailuresIn, type FailureCopyAllow, isGenericAudience, isOutcome, OUTCOME_STATES, validateOutcome, hasAnsi, stripAnsi, isWait, validateWait, checkWorkEvent, quietPipes, runCli, defineCli, defineCommand, parse, type FlagSpec, type Input, defineExitCodes, AxError, isAxError, shellWord as typedWord } from "./xray.kit.mts";
+import { isGateSource } from "./xray.kit.mts";
 
 /**
  * The Ouro AX conformance checker: it calls a CLI, an HTTP API, an MCP server or a harness's in-turn tools the way an
@@ -31,7 +32,7 @@ import { CLAIM_SET, claimSetText, type Claim, type ClaimSurface, isChecksReport,
  * @claim "never by importing the interface's code" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::the kit's example tool conforms, and the X-ray acts on nothing)
  * @claim "only against a target that proves it is a mock" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::without proof of a mock, nothing other people see is called, and it does not conform)
  */
-const XRAY_VERSION = "1.8.1";
+const XRAY_VERSION = "1.9.0";
 
 type Verdict = "pass" | "fail" | "skip";
 
@@ -755,6 +756,18 @@ async function checkCli(ctx: Context) {
       else rec.add("cli.help-effects", c.name, "fail", `help --json gives ${c.name} no effect (private or others)`);
     }
   } else rec.add("cli.help-effects", "help", "fail", "no help JSON, so no command says who sees it");
+
+  // Gates that stop the agent (a switch only the person turns on, a person-only word, a self scope) link to who asked for them.
+  if (help) {
+    const listed = (key: string) => [at(help, key)].flat().filter(isRecord);
+    const gates = [
+      ...listed("switches").map((s) => ({ what: `switch ${String(s["name"])}`, source: s["source"] })),
+      ...listed("personOnly").map((p) => ({ what: `person-only ${String(p["name"])}`, source: p["source"] })),
+      ...listed("commands").filter((c) => c["scope"] === "self").map((c) => ({ what: `${String(c["name"])} (scope: self)`, source: c["scopeSource"] })),
+    ];
+    if (!gates.length) rec.add("cli.gate-source", "help", "pass", "no switch, person-only word or self scope stops the agent");
+    for (const g of gates) rec.add("cli.gate-source", g.what, isGateSource(g.source) ? "pass" : "fail", isGateSource(g.source) ? clip(g.source, 120) : "help --json links no source for who asked for this gate: add one, or remove the gate");
+  }
 
   // Words: the required ones first, optional ones bracketed in usage with their defaults as the schema types them.
   const worded = commands.map((c) => ({ name: c.name, ...wordProblems(c) })).filter((w) => w.words > 0);
@@ -1767,6 +1780,12 @@ async function checkMcp(ctx: Context) {
 
 /** The effects an in-turn tool's card may declare. */
 const TOOL_EFFECTS = ["read", "write", "consequential", "person-only"];
+
+function approvalSource(value: unknown): URL | null {
+  if (typeof value !== "string" || !value.startsWith("https://") || /\s/.test(value)) return null;
+  const url = URL.parse(value);
+  return url && !url.username && !url.password && (url.pathname !== "/" || url.hash) ? url : null;
+}
 /** The outcome states that report something done or about to be: the others carry the error card's code. */
 const DONE_STATES = ["done", "queued", "planned"];
 
@@ -1822,6 +1841,10 @@ async function checkTools(ctx: Context) {
         const confirm = typeof ax["confirm"] === "string" && ax["confirm"].trim() ? ax["confirm"] : null;
         rec.add("tools.consequential-confirms", tname, confirm ? "pass" : "fail", confirm ? clip(confirm, 120) : "no ax.confirm, the question the person is asked before it runs");
       }
+      if (effect === "consequential" || Object.hasOwn(ax, "confirm")) {
+        const source = approvalSource(ax["approvalSource"]);
+        rec.add("tools.approval-source", tname, source ? "pass" : "fail", source ? clip(source.href, 120) : "link the policy requiring approval in ax.approvalSource, or remove the approval requirement");
+      }
       const required = isRecord(schema) && Array.isArray(schema["required"]) ? schema["required"].map(String) : [];
       if (!required.length) continue;
       if (effect !== "read" && !ctx.safety.ok) {
@@ -1852,6 +1875,12 @@ interface ClaimSummary extends Claim {
   skipped: CheckResult[];
 }
 
+/**
+ * How many checks ran, worked out from `summary.checks` alone, so a report written before this field existed reads the same: `ran` is the passes and failures, `skipped` the skips, and `percent` is the share of `total` that ran, to one decimal, and null for an empty run, which tells it apart from a run that skipped its checks.
+ * `score` is the share of the checks that ran which passed, so skipped checks leave it unchanged: read it beside `coverage`.
+ */
+interface Coverage { ran: number; skipped: number; total: number; percent: number | null }
+
 interface Report {
   tool: "ax-xray";
   checker: { version: string };
@@ -1867,9 +1896,15 @@ interface Report {
    * @claim "Every applicable must claim holds" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::the kit's example tool conforms, and the X-ray acts on nothing)
    */
   conformant: boolean;
-  summary: { claims: number; holding: number; must: number; mustHolding: number; mustSkipped: number; checks: { pass: number; fail: number; skip: number }; score: number | null };
+  summary: { claims: number; holding: number; must: number; mustHolding: number; mustSkipped: number; checks: { pass: number; fail: number; skip: number }; score: number | null; coverage?: Coverage };
   claims: ClaimSummary[];
   results: CheckResult[];
+}
+
+function coverageOf(checks: { pass: number; fail: number; skip: number }): Coverage {
+  const ran = checks.pass + checks.fail;
+  const total = ran + checks.skip;
+  return { ran, skipped: checks.skip, total, percent: total ? Math.round((1000 * ran) / total) / 10 : null };
 }
 
 /** The report from the results: per claim, how many surfaces hold it; overall, whether the interface conforms. */
@@ -1892,7 +1927,7 @@ function summarize(results: readonly CheckResult[], parts: Pick<Report, "target"
     at,
     ...parts,
     conformant: must.every((c) => c.fail === 0 && c.skip === 0) && parts.inventory.given && [...checked].every((s) => parts.inventory.surfaces.includes(s)),
-    summary: { claims: claims.length, holding: claims.filter((c) => c.holds).length, must: must.length, mustHolding: must.filter((c) => c.holds).length, mustSkipped, checks: { pass, fail, skip: count("skip") }, score: pass + fail ? Math.round((1000 * pass) / (pass + fail)) / 10 : null },
+    summary: { claims: claims.length, holding: claims.filter((c) => c.holds).length, must: must.length, mustHolding: must.filter((c) => c.holds).length, mustSkipped, checks: { pass, fail, skip: count("skip") }, score: pass + fail ? Math.round((1000 * pass) / (pass + fail)) / 10 : null, coverage: coverageOf({ pass, fail, skip: count("skip") }) },
     claims,
     results: [...results],
   };
@@ -1910,6 +1945,15 @@ const verdictLine = (r: Report) => {
   const uncovered = r.inventory.given ? [...new Set(r.results.map((x) => CLAIM.get(x.claim)!.surface))].filter((s) => !r.inventory.surfaces.includes(s)) : [];
   return `Does not conform yet: ${[failing ? count(failing, "not holding") : "", !r.inventory.given ? "no inventory given" : "", uncovered.length ? `the inventory names no ${uncovered.join(" or ")} surfaces` : "", r.summary.mustSkipped ? count(r.summary.mustSkipped, "skipped") : ""].filter(Boolean).join("; ")}.`;
 };
+const checksLine = (r: Report) => {
+  const k = r.summary.checks;
+  const c = coverageOf(k);
+  if (!c.total) return "Checks: none ran, so coverage is unknown.";
+  const tally = `${k.pass} passed, ${k.fail} failed, ${k.skip} skipped`;
+  if (!c.skipped) return `Checks: ${c.ran} of ${c.total} ran (${c.percent}%); ${tally}.`;
+  return `Partial coverage. Checks: ${c.ran} of ${c.total} ran (${c.percent}%); ${tally}.${c.ran ? "" : " No score."}`;
+};
+const claimCount = (c: ClaimSummary) => (c.pass + c.fail ? `${c.pass} of ${c.pass + c.fail}${c.skip ? `, ${c.skip} skipped` : ""}` : `none ran, ${c.skip} skipped`);
 const safetyLine = (r: Report) => `Calls to what other people see: ${r.safety.ok ? "allowed, the target is a proven mock" : "not made"} (${r.safety.checks.map((c) => `${c.name}: ${c.ok ? "yes" : "no"}`).join(", ")}).`;
 const effectsLine = (r: Report) => (r.effects.length ? `Effects the X-ray caused: ${r.effects.map((e) => `${e.surface}: ${e.note}`).join("; ")}.` : "Effects the X-ray caused: none recorded.");
 
@@ -1917,9 +1961,9 @@ function renderText(report: Report, max = 6): string {
   const s = report.summary;
   // Conforming is said with the bar beside it, the moment someone might call the door done.
   const bar = report.conformant ? ["Conforming is the floor, not the bar: before agents rely on a new door, pass the AX gate (https://ui.ouroboros.bot/docs/design-craft/#the-ax-gate)."] : [];
-  const out = [`ax-xray: ${targetLine(report.target)}`, pinLine(report), verdictLine(report), ...bar, `Claims holding: ${s.holding} of ${s.claims} (must: ${s.mustHolding} of ${s.must}). Checks: ${s.checks.pass} pass, ${s.checks.fail} fail, ${s.checks.skip} skipped.`, safetyLine(report), effectsLine(report), ""];
+  const out = [`ax-xray: ${targetLine(report.target)}`, pinLine(report), verdictLine(report), ...bar, `Claims holding: ${s.holding} of ${s.claims} (must: ${s.mustHolding} of ${s.must}). ${checksLine(report)}`, safetyLine(report), effectsLine(report), ""];
   for (const c of order(report.claims)) {
-    out.push(`${mark(c)} ${c.id} [${c.tier}] ${c.rule} (${c.pass} of ${c.pass + c.fail}${c.skip ? `, ${c.skip} skipped` : ""})`);
+    out.push(`${mark(c)} ${c.id} [${c.tier}] ${c.rule} (${claimCount(c)})`);
     for (const f of c.failing.slice(0, max)) out.push(`    ${f.surface}: ${f.note}`);
     if (c.failing.length > max) out.push(`    … ${c.failing.length - max} more`);
     if (c.fail) out.push(`    Fix: ${c.fix}`);
@@ -1942,7 +1986,7 @@ function renderMarkdown(report: Report): string {
     "",
     `${pinLine(report)} Target: ${targetLine(report.target)}.`,
     "",
-    `**${verdictLine(report)}** Claims holding: ${s.holding} of ${s.claims} (must: ${s.mustHolding} of ${s.must}). Checks: ${s.checks.pass} pass, ${s.checks.fail} fail, ${s.checks.skip} skipped.`,
+    `**${verdictLine(report)}** Claims holding: ${s.holding} of ${s.claims} (must: ${s.mustHolding} of ${s.must}). ${checksLine(report)}`,
     "",
     safetyLine(report),
     "",
@@ -1988,11 +2032,11 @@ th.v{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:500;white-spa
 </style></head><body><main>
 <h1>AX X-ray: ${esc(titleOf(report))}</h1>
 <p>${esc(pinLine(report))} ${esc(targetLine(report.target))}.</p>
-<p><strong>${esc(verdictLine(report))}</strong> Claims holding: ${s.holding} of ${s.claims} (must: ${s.mustHolding} of ${s.must}). Checks: ${s.checks.pass} pass, ${s.checks.fail} fail, ${s.checks.skip} skipped.</p>
+<p><strong>${esc(verdictLine(report))}</strong> Claims holding: ${s.holding} of ${s.claims} (must: ${s.mustHolding} of ${s.must}). ${esc(checksLine(report))}</p>
 <p>${esc(safetyLine(report))}</p>
 <p>${esc(effectsLine(report))}</p>
 <h2>Claims</h2>
-${claims.map((c) => `<details${c.fail ? " open" : ""}><summary class="${c.holds ? "holds" : "fails"}">${mark(c)} <code>${esc(c.id)}</code> [${c.tier}] ${esc(c.rule)} (${c.pass} of ${c.pass + c.fail})</summary><p>${esc(c.why)}</p>${c.fail ? `<p><strong>Fix:</strong> ${esc(c.fix)}</p><ul>${c.failing.map((f) => `<li><code>${esc(f.surface)}</code>: ${esc(f.note)}</li>`).join("")}</ul>` : ""}</details>`).join("\n")}
+${claims.map((c) => `<details${c.fail ? " open" : ""}><summary class="${c.holds ? "holds" : "fails"}">${mark(c)} <code>${esc(c.id)}</code> [${c.tier}] ${esc(c.rule)} (${claimCount(c)})</summary><p>${esc(c.why)}</p>${c.fail ? `<p><strong>Fix:</strong> ${esc(c.fix)}</p><ul>${c.failing.map((f) => `<li><code>${esc(f.surface)}</code>: ${esc(f.note)}</li>`).join("")}</ul>` : ""}</details>`).join("\n")}
 <h2>Every surface</h2>
 <table><thead><tr><th>Surface</th>${claims.map((c) => `<th class="v" scope="col"><code>${esc(c.id)}</code></th>`).join("")}</tr></thead><tbody>
 ${Object.entries(bySurface(report)).map(([k, rs]) => `<tr><th scope="row"><code>${esc(k)}</code></th>${claims.map((c) => cell(rs, c.id)).join("")}</tr>`).join("\n")}

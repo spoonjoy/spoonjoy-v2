@@ -4160,8 +4160,7 @@ describe("Recipes $id Route", () => {
 
       expect(await screen.findByRole("heading", { name: "Test Recipe" })).toBeInTheDocument();
       expect(screen.getByText(/By/)).toBeInTheDocument();
-      // Chef name in link (Avatar also has it as title, so use link role to be specific)
-      expect(screen.getByRole("link", { name: "testchef" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "By testchef" })).toBeInTheDocument();
       expect(screen.getByText("A delicious test dish")).toBeInTheDocument();
       expect(screen.getByText("Editorial photo")).toBeInTheDocument();
       // Servings display with new component format

@@ -277,7 +277,11 @@ describe("Toggle looks", () => {
     const [rect, pill, round] = [...host.querySelectorAll<HTMLElement>('[data-ouro="toggle"]')];
     expect(rect!.getAttribute("data-shape")).toBe("rect");
     expect(pill!.getAttribute("data-shape")).toBe("pill");
-    expect(getComputedStyle(rect!).fontWeight).toBe("500");
+    // A theme may set its own medium weight, so compare with a probe inside the toggle that wears the same step.
+    const step = rect!.appendChild(document.createElement("span"));
+    step.className = "absolute font-medium";
+    expect(getComputedStyle(rect!).fontWeight).toBe(getComputedStyle(step).fontWeight);
+    step.remove();
     expect(getComputedStyle(pill!).fontWeight).toBe("400");
     const radius = (element: HTMLElement) => parseFloat(getComputedStyle(element).borderTopLeftRadius);
     // A rect wears the theme's control radius: Ouro's lg step unless the theme sets --ouro-control-radius, stopping at half

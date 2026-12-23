@@ -251,6 +251,7 @@ export default function Signup() {
           />
           <TextField
             label="Confirm password"
+            showPasswordLabel="Show confirmation"
             type="password"
             name="confirmPassword"
             autoComplete="new-password"
