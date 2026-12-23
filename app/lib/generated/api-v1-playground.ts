@@ -236,7 +236,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
       "notes": [
         "Use /api/v1/recipes/import with kitchen:write for full recipe clipping, or keep shopping_list:read shopping_list:write when the extension only syncs ingredient rows.",
         "Run OAuth/PKCE in the extension background or service worker, store state and code_verifier until callback, and keep bearer tokens out of content scripts.",
-        "Register the HTTPS callback produced by chrome.identity.getRedirectURL/launchWebAuthFlow exactly; custom extension schemes are rejected.",
+        "Register the HTTPS callback produced by chrome.identity.getRedirectURL/launchWebAuthFlow exactly; custom extension schemes do not work.",
         "Use shopping_list:read shopping_list:write for ingredient sync, then post one row at a time with deterministic clientMutationId values.",
         "Call /oauth/revoke on disconnect and clear extension storage after the refresh token is revoked."
       ],
@@ -2087,7 +2087,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "required": false,
           "defaultValue": "",
           "placeholder": "v1.cursor_from_nextCursor",
-          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only as bootstrap compatibility.",
+          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.",
           "schema": {
             "type": "string"
           }
@@ -4982,7 +4982,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "required": false,
           "defaultValue": "",
           "placeholder": "v1.cursor_from_nextCursor",
-          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only as bootstrap compatibility.",
+          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.",
           "schema": {
             "type": "string"
           }
@@ -7789,7 +7789,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "required": false,
           "defaultValue": "",
           "placeholder": "v1.cursor_from_nextCursor",
-          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only as bootstrap compatibility.",
+          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.",
           "schema": {
             "type": "string"
           }
@@ -10476,7 +10476,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "required": false,
           "defaultValue": "",
           "placeholder": "v1.cursor_from_nextCursor",
-          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only as bootstrap compatibility.",
+          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.",
           "schema": {
             "type": "string"
           }
@@ -13284,7 +13284,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "required": false,
           "defaultValue": "",
           "placeholder": "v1.cursor_or_iso_bootstrap",
-          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only as bootstrap compatibility.",
+          "description": "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.",
           "schema": {
             "type": "string"
           }
