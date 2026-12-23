@@ -190,13 +190,15 @@ export function formatAmountIn(
   options: FormatAmountOptions = {},
 ): string {
   const asWritten = () => formatAmount(quantity, unit, options);
-  if (system === "original") return asWritten();
+  // A system with no ladders (as written, or none read at all) leaves the amount as the recipe has it.
+  const ladders = system === "original" ? undefined : LADDERS[system];
+  if (!ladders) return asWritten();
   const known = resolveUnit(unit);
   const numeric = typeof quantity === "string" ? Number.parseFloat(quantity) : quantity;
   if (!known || numeric == null || !Number.isFinite(numeric) || numeric <= 0) return asWritten();
 
   const base = numeric * known.toBase;
-  const rung = rungFor(LADDERS[system][known.dimension], base);
+  const rung = rungFor(ladders[known.dimension], base);
   if (rung.slug === known.slug) return asWritten();
 
   const exact = base / rung.toBase;
