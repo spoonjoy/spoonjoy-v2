@@ -493,7 +493,7 @@ export function Item(props: ItemProps): JSX.Element {
         {media}
       </div>
     ),
-    <div data-slot="item-body" className="flex min-w-0 flex-col gap-0.5">
+    <div data-slot="item-body" className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
       <div data-slot="item-title" className={cn("text-base font-medium", choosable && selected ? "text-accent-foreground" : "text-foreground")}>
         {pressable ? (
           <button
