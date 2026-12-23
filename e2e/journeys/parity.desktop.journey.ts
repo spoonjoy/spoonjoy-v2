@@ -3,7 +3,8 @@
 // same screen (desk task spoonjoy/web-native-visual-parity, plan Task 4). The names match the native
 // ParityJourneys exactly.
 //
-// Screens: kitchen, recipe, cook-step, shopping, cookbooks, cookbook, chef, search, sign-in, kitchen-empty.
+// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, cook-step,
+// cookbook, chef, sign-in, kitchen-empty.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
 // sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
 // native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
@@ -43,8 +44,12 @@ interface TabScreen {
 // the sheet never pairs, so "the tab bar's pages" below fails on it.
 const TAB_SCREENS: TabScreen[] = [
   { screen: "kitchen", path: "/", heading: "My Kitchen" },
-  { screen: "shopping", path: "/shopping-list", heading: "Shopping list" },
+  { screen: "recipes", path: "/my-recipes", heading: "My Recipes" },
   { screen: "cookbooks", path: "/cookbooks", heading: "Cookbooks" },
+  // Its heading names the week, so any level-one heading will do. A first visit makes the chef's empty plan (an
+  // upsert, as meal-planner.journey.ts's chef test also does); no meal is planned.
+  { screen: "plan", path: "/plan" },
+  { screen: "shopping", path: "/shopping-list", heading: "Shopping list" },
   {
     screen: "search",
     path: SEARCH_LEMON,
