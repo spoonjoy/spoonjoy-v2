@@ -5,6 +5,7 @@ import { getLocalDb } from "~/lib/db.server";
 import { callSpoonjoyApiOperation, type SpoonjoyApiContext } from "~/lib/spoonjoy-api.server";
 import type { ApiPrincipal } from "~/lib/api-auth.server";
 import { cleanupDatabase } from "../helpers/cleanup";
+import { getOrCreateIngredientRef, getOrCreateUnit } from "../utils";
 
 // What an agent reads to answer "is this any good?": a recipe's cooks, notes and forks, counted only from what the
 // reader can see, and who can read a note logged on it.
@@ -152,5 +153,35 @@ describe("a recipe's cooks, notes and forks over MCP", () => {
     expect(await counts(anon)).toEqual({ [dal.id]: [2, 2], [soup.id]: [0, 0] });
     const none = await callSpoonjoyApiOperation("search_recipes", { query: "nothingmatcheshere" }, anon) as { recipes: unknown[] };
     expect(none.recipes).toEqual([]);
+  });
+
+  it("summarises a full page of long recipes: each one's steps and ingredients, read by recipe", async () => {
+    // Ten recipes of eight steps: as nested includes, their ingredients took two bound values a step, past D1's 100.
+    const grams = await getOrCreateUnit(db, "g");
+    const rice = await getOrCreateIngredientRef(db, "rice");
+    const ids: string[] = [];
+    for (let n = 0; n < 10; n += 1) {
+      const recipe = await db.recipe.create({ data: { title: `Long Pilaf ${n}`, chefId: cook.user.id } });
+      ids.push(recipe.id);
+      for (let stepNum = 1; stepNum <= 8; stepNum += 1) {
+        await db.recipeStep.create({ data: { recipeId: recipe.id, stepNum, description: `Step ${stepNum}.` } });
+        const spice = await getOrCreateIngredientRef(db, `spice ${stepNum}`);
+        await db.ingredient.create({ data: { recipeId: recipe.id, stepNum, quantity: 1, unitId: grams.id, ingredientRefId: (stepNum === 1 ? rice : spice).id } });
+      }
+    }
+    const bare = await db.recipe.create({ data: { title: "Long Pilaf Bare", chefId: cook.user.id } });
+
+    const found = await callSpoonjoyApiOperation("search_recipes", { query: "Long Pilaf", limit: 25 }, anon) as {
+      recipes: Array<{ id: string; stepCount: number; ingredientNames: string[] }>;
+    };
+    const byId = new Map(found.recipes.map((recipe) => [recipe.id, recipe]));
+    expect(byId.size).toBe(11);
+    for (const id of ids) {
+      expect(byId.get(id)).toMatchObject({
+        stepCount: 8,
+        ingredientNames: ["rice", "spice 2", "spice 3", "spice 4", "spice 5", "spice 6", "spice 7", "spice 8"],
+      });
+    }
+    expect(byId.get(bare.id)).toMatchObject({ stepCount: 0, ingredientNames: [] });
   });
 });
