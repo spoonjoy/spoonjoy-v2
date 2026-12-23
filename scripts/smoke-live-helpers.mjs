@@ -163,9 +163,11 @@ export function publicStaticAssetPaths(publicDirectory = resolve("public")) {
 
 let publicStaticAssetPathCache;
 
-function isStaticAssetBindingUrl(requestUrl) {
+// Cloudflare's edge answers /cdn-cgi/ itself, so no Worker sees those requests either:
+// https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/
+function isServedWithoutWorkerUrl(requestUrl) {
   const pathname = new URL(requestUrl).pathname;
-  return pathname === "/assets" || pathname.startsWith("/assets/") || (publicStaticAssetPathCache ??= publicStaticAssetPaths()).has(pathname);
+  return /^\/(assets|cdn-cgi)(\/|$)/.test(pathname) || (publicStaticAssetPathCache ??= publicStaticAssetPaths()).has(pathname);
 }
 
 export function buildWorkerVersionRequestHeaders({ baseUrl, requestUrl, headers = {}, workerVersionId }) {
@@ -457,7 +459,7 @@ export function createWorkerVersionResponseTracker({ baseUrl, workerVersionId })
       return records.length;
     },
     record({ url, headers, label = url }) {
-      if (expected === null || !isSameOrigin(url, baseUrl) || isStaticAssetBindingUrl(url)) return false;
+      if (expected === null || !isSameOrigin(url, baseUrl) || isServedWithoutWorkerUrl(url)) return false;
       let error = null;
       try {
         assertWorkerVersionResponse(headers, expected, label);

@@ -1389,46 +1389,24 @@ describe("smoke-live helpers", () => {
     expect(() => tracker.assertAll("browser flow")).toThrow(/browser flow.*POST \/signup/i);
   });
 
-  it("requires Worker proof from application responses while ignoring static asset binding responses", () => {
+  it("ignores built and public/ files and Cloudflare's own /cdn-cgi/ answers, and nothing named like them", () => {
     const tracker = createWorkerVersionResponseTracker({
       baseUrl: "https://spoonjoy.app",
       workerVersionId: CANDIDATE_VERSION,
     });
-    const checkpoint = tracker.checkpoint();
-
-    expect(tracker.record({
-      url: "https://spoonjoy.app/assets/entry.client-example.js",
-      headers: {},
-      label: "GET /assets/entry.client-example.js",
-    })).toBe(false);
-    expect(tracker.record({
-      url: "https://spoonjoy.app/signup",
-      headers: { "x-spoonjoy-worker-version": CANDIDATE_VERSION },
-      label: "GET /signup",
-    })).toBe(true);
-    expect(() => tracker.assertSince(checkpoint, "signup page")).not.toThrow();
-
-    const assetsOnlyCheckpoint = tracker.checkpoint();
-    expect(tracker.record({
-      url: "https://spoonjoy.app/assets/root-example.css",
-      headers: {},
-      label: "GET /assets/root-example.css",
-    })).toBe(false);
-    expect(() => tracker.assertSince(assetsOnlyCheckpoint, "assets-only phase")).toThrow(
-      /observed no Spoonjoy responses/i,
-    );
-  });
-
-  it("ignores files the static asset binding serves from public/, such as the default chef avatar", () => {
-    const tracker = createWorkerVersionResponseTracker({
-      baseUrl: "https://spoonjoy.app",
-      workerVersionId: CANDIDATE_VERSION,
-    });
-    for (const path of ["/images/chef-rj.png", "/icons/sj-192.png", "/manifest.webmanifest", "/sw.js"]) {
+    for (const path of ["/assets/entry.client-example.js", "/images/chef-rj.png", "/icons/sj-192.png", "/manifest.webmanifest", "/sw.js", "/cdn-cgi/rum"]) {
       expect(tracker.record({ url: `https://spoonjoy.app${path}`, headers: {}, label: `GET ${path}` })).toBe(false);
     }
-    expect(tracker.record({ url: "https://spoonjoy.app/images/not-shipped.png", headers: {}, label: "GET /images/not-shipped.png" })).toBe(true);
-    expect(() => tracker.assertAll("browser flow")).toThrow(/not-shipped\.png/);
+    expect(() => tracker.assertAll("assets-only phase")).toThrow(/observed no Spoonjoy responses/i);
+    for (const [path, headers] of [
+      ["/images/not-shipped.png", {}],
+      ["/cdn-cgi-notes", {}],
+      ["/recipes/cdn-cgi/rum", { "x-spoonjoy-worker-version": "33333333-3333-4333-8333-333333333333" }],
+    ] as const) {
+      const checkpoint = tracker.checkpoint();
+      expect(tracker.record({ url: `https://spoonjoy.app${path}`, headers, label: `POST ${path}` })).toBe(true);
+      expect(() => tracker.assertSince(checkpoint, "browser flow")).toThrow(`POST ${path}`);
+    }
   });
 
   it("lists every public file by URL path and leaves out the binding's _headers config", () => {
