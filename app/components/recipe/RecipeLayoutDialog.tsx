@@ -81,7 +81,7 @@ export function RecipeLayoutDialog({ open, onOpenChange, view, onViewChange, sta
           <Text tone="muted" size="sm" className="mb-2">Preview</Text>
           {/* A picture of the printed page: what it says is the recipe the page already shows, so it is hidden from
               assistive technology rather than read twice. */}
-          <div aria-hidden="true" className="max-h-[50vh] overflow-auto rounded-ouro-md sj-recipe-paper border border-[var(--sj-border)] p-4">
+          <div aria-hidden="true" className="rounded-ouro-md sj-recipe-paper border border-[var(--sj-border)] p-4">
             <RecipePageSurface {...page} view={view} />
           </div>
         </div>
