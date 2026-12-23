@@ -31,6 +31,7 @@ import { listImageProps, type ImageLoadingProps } from "~/lib/image-loading";
 import { RECIPE_VIEWS, parseRecipeView, recipeViewCookie, recipeViewFromCookie, type RecipeView } from "~/domains/kitchen";
 import { CARD_PHOTO_SIZES, ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 import { countLabel } from "~/lib/count-label";
+import { recipeListMeta } from "~/lib/recipe-list-structured-data";
 
 const PUBLIC_RECIPE_LIMIT = 48;
 
@@ -38,7 +39,7 @@ const PUBLIC_RECIPES_URL = "https://spoonjoy.app/recipes";
 const PUBLIC_RECIPES_DESCRIPTION =
   "Recipes home cooks make, with photos and notes from the people who cooked them. Fork one and the original cook keeps the credit.";
 
-export function meta({ location }: Route.MetaArgs) {
+export function meta({ location, data }: Route.MetaArgs) {
   // A search's results are a moving list, not a page worth indexing; older pages index as themselves.
   const isSearch = (new URLSearchParams(location.search).get("q") ?? "").trim() !== "";
   return [
@@ -55,6 +56,7 @@ export function meta({ location }: Route.MetaArgs) {
           { property: "og:image", content: "https://spoonjoy.app/og/spoonjoy-home.png" },
           { name: "twitter:card", content: "summary_large_image" },
           ...(location?.search ? [] : [{ tagName: "link", rel: "canonical", href: PUBLIC_RECIPES_URL }]),
+          ...recipeListMeta(PUBLIC_RECIPES_URL, data?.recipes ?? []),
         ]),
   ];
 }
