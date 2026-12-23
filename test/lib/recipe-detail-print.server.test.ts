@@ -125,8 +125,17 @@ describe("saving the view from the recipe page", () => {
     expect(answer).toMatchObject({ recipeView: { miseEnPlace: true, stepAmounts: false, notes: false, largeText: false } });
   });
 
+  // A D1 binding that answers the session check and throws on anything else, as a failing save sees it.
+  const failingSaves = (thrown: unknown) => ({
+    prepare: (sql: string) => {
+      if (sql.includes('"sessionVersion"')) return d1.binding.prepare(sql);
+      throw thrown;
+    },
+    batch: async () => [],
+  });
+
   it("answers 503 and keeps nothing when the save fails", async () => {
-    const broken = { prepare: () => { throw new Error("boom"); }, batch: async () => [] };
+    const broken = failingSaves(new Error("boom"));
     const answer = (await save({ largeText: "true" }, { DB: broken })) as { init?: { status?: number }; data?: unknown };
     expect(answer.init?.status).toBe(503);
     expect(answer.data).toEqual({ success: false, intent: "saveRecipeView", error: 'Your layout wasn\'t saved: the database answered "boom".' });
@@ -134,7 +143,7 @@ describe("saving the view from the recipe page", () => {
   });
 
   it("quotes what came back when the database throws something other than an Error", async () => {
-    const broken = { prepare: () => { throw "D1 is read-only"; }, batch: async () => [] };
+    const broken = failingSaves("D1 is read-only");
     const answer = (await save({ largeText: "true" }, { DB: broken })) as { data?: unknown };
     expect(answer.data).toMatchObject({ error: 'Your layout wasn\'t saved: the database answered "D1 is read-only".' });
   });
