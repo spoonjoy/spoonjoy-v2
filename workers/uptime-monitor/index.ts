@@ -120,7 +120,9 @@ class GitHub {
   ) {}
 
   async request(method: string, path: string, body?: unknown) {
-    const response = await this.fetchImpl(`https://api.github.com/repos/${this.repository}${path}`, {
+    // Called on its own, not as this.fetchImpl(...): Workers' fetch throws "Illegal invocation" as a method.
+    const { fetchImpl } = this;
+    const response = await fetchImpl(`https://api.github.com/repos/${this.repository}${path}`, {
       method,
       headers: {
         Accept: "application/vnd.github+json",
