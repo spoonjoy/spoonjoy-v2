@@ -13,7 +13,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Write the harness
+      - name: Probe model endpoints
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          D='{"model":"openai/gpt-4.1","messages":[{"role":"user","content":"Say ok."}]}'
+          for U in https://models.github.ai/inference/chat/completions https://models.github.ai/orgs/spoonjoy/inference/chat/completions https://models.inference.ai.azure.com/chat/completions; do
+            echo "== $U"; curl -sS -i "$U" -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -d "$D" | head -c 900; echo
+          done
+          echo "== catalog"; curl -sS -i https://models.github.ai/catalog/models -H "Authorization: Bearer $GH_TOKEN" | head -c 600; echo      - name: Write the harness
         run: |
           mkdir -p out
           cat > agent.mjs <<'EOF'
