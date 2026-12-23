@@ -73,3 +73,30 @@ export function recipePageTree(data: RecipePageData, choices: RecipeViewChoices)
   }
   return shown.tree;
 }
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * The drawn page as plain text, in reading order: headings marked as Markdown (#, ##, ###), each list item on its
+ * own line as "- item", and each paragraph as it is. What an agent reads, says or prints for the person.
+ */
+export function recipePageText(tree: ComposedNode): string {
+  const blocks: string[] = [];
+  const walk = (node: ComposedNode) => {
+    if (node.component === "Heading") {
+      const level = typeof node.props.level === "number" ? node.props.level : 1;
+      blocks.push(`${"#".repeat(level)} ${textOf(node.props.text)}`);
+    } else if (node.component === "Text") {
+      const text = textOf(node.props.text);
+      if (text) blocks.push(text);
+    } else if (node.component === "List") {
+      const items = Array.isArray(node.props.items) ? node.props.items.map(textOf) : [];
+      if (items.length) blocks.push(items.map((item) => `- ${item}`).join("\n"));
+    }
+    node.children.forEach(walk);
+  };
+  walk(tree);
+  return blocks.join("\n\n");
+}
