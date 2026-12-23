@@ -1476,7 +1476,7 @@ const authStatusTool: SpoonjoyApiOperation = {
       standards: ["Custom Spoonjoy delegated approval link", "MCP OAuth authorization"],
       guidance: writable
         ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials."
-        : "Public reads are available. For writes, ask the user to approve a delegated Spoonjoy authorization link or provide a scoped API token; never ask for their password.",
+        : "Without an account you can search_recipes, get_recipe and print_recipe for public recipes. To save anything, connect Spoonjoy: your MCP client's connect step signs the person in and asks them to allow it, or call start_agent_connection for an approval link. Never ask for their password.",
     });
   },
 };
