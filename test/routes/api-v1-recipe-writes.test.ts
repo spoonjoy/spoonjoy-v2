@@ -1135,7 +1135,8 @@ describe("API v1 recipe write mutations", () => {
       coverSourceType: "import",
       coverVariant: "stylized",
       attribution: {
-        sourceUrl: null,
+        // A fork keeps the web page its original came from.
+        sourceUrl: "https://example.com/pasta",
         sourceRecipe: {
           id: source.id,
           title: "Forkable Pasta",
