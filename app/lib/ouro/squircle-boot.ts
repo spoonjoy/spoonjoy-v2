@@ -4,10 +4,11 @@ export { bootSquircle };
 function afterFirstLayout(run: () => void): void {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      new ResizeObserver((_, once) => {
+      const once = new ResizeObserver(() => {
         once.disconnect();
         run();
-      }).observe(document.documentElement);
+      });
+      once.observe(document.documentElement);
     }),
   );
 }
@@ -22,7 +23,9 @@ function afterFirstLayout(run: () => void): void {
  */
 function bootSquircle(): void {
   if (typeof CSS !== "undefined" && typeof CSS.supports === "function" && !CSS.supports("corner-shape", "squircle")) {
-    afterFirstLayout(() => void import("~/lib/ouro/squircle-size").then((module) => module.watchSquircleHosts()));
+    // A page left while this loads makes WebKit reject the import; the corners are decoration, so the page goes on without
+    // them. An error the watcher itself throws is still reported.
+    afterFirstLayout(() => import("~/lib/ouro/squircle-size").then((module) => module.watchSquircleHosts(), () => {}));
   }
 }
 
