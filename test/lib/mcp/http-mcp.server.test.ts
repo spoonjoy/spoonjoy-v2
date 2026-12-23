@@ -271,21 +271,83 @@ describe("handleMcpHttpRequest", () => {
     return { cookbook, recipe };
   }
 
-  it("challenges an unauthenticated initialize with 401 + WWW-Authenticate", async () => {
-    // The cue an OAuth client uses to start login + consent before connecting.
-    const response = await handleMcpHttpRequest({
-      request: rpcRequest(init(1, "initialize", { protocolVersion: "2025-06-18" })),
-      db,
-    });
-    expect(response.status).toBe(401);
-    expect(response.headers.get("WWW-Authenticate")).toContain(
-      'resource_metadata="https://spoonjoy.app/.well-known/oauth-protected-resource/mcp"',
-    );
-  });
+  describe("with no account (no Authorization header)", () => {
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      return handleMcpHttpRequest({ request: rpcRequest(init(20, "tools/call", { name, arguments: args })), db });
+    }
 
-  it("challenges any unauthenticated request (tools/list)", async () => {
-    const response = await handleMcpHttpRequest({ request: rpcRequest(init(2, "tools/list")), db });
-    expect(response.status).toBe(401);
+    function toolResult(body: unknown) {
+      return JSON.parse((body as { result: { content: { text: string }[] } }).result.content[0]!.text);
+    }
+
+    it("initializes and lists every tool, so an agent sees what connecting unlocks, and nothing is cached", async () => {
+      const initialized = await handleMcpHttpRequest({
+        request: rpcRequest(init(1, "initialize", { protocolVersion: "2025-06-18" })),
+        db,
+      });
+      expect(initialized.status).toBe(200);
+      expect(initialized.headers.get("Cache-Control")).toBe("private, no-store");
+      await expect(initialized.json()).resolves.toMatchObject({ result: { serverInfo: { name: "spoonjoy" } } });
+
+      const listed = await handleMcpHttpRequest({ request: rpcRequest(init(2, "tools/list")), db });
+      expect(listed.status).toBe(200);
+      const names = ((await listed.json()) as { result: { tools: { name: string }[] } }).result.tools.map((tool) => tool.name);
+      expect(names).toEqual(spoonjoyTools.listSpoonjoyMcpTools().map((tool) => tool.name));
+
+      const acked = await handleMcpHttpRequest({ request: rpcRequest({ jsonrpc: "2.0", method: "notifications/initialized" }), db });
+      expect(acked.status).toBe(202);
+      expect(acked.headers.get("Cache-Control")).toBe("private, no-store");
+    });
+
+    it("searches and reads public recipes only, and says how to connect", async () => {
+      const chef = await db.user.create({ data: { email: uniqueEmail("public-chef"), username: faker.internet.username() } });
+      const open = await db.recipe.create({ data: { title: "Signed Out Lentil Soup", chefId: chef.id, visibility: "public" } });
+      const closed = await db.recipe.create({ data: { title: "Signed Out Lentil Stew", chefId: chef.id, visibility: "private" } });
+
+      const searched = await call("search_recipes", { query: "Lentil" });
+      expect(searched.status).toBe(200);
+      expect(toolResult(await searched.json()).recipes.map((recipe: { id: string }) => recipe.id)).toEqual([open.id]);
+
+      expect(toolResult(await (await call("get_recipe", { id: open.id })).json()).recipe).toMatchObject({ title: "Signed Out Lentil Soup" });
+      expect(toolResult(await (await call("get_recipe", { id: closed.id })).json())).toEqual({ recipe: null });
+
+      const status = toolResult(await (await call("auth_status")).json());
+      expect(status).toMatchObject({ authenticated: false, writable: false });
+      expect(status.guidance).toContain("To save anything, connect Spoonjoy");
+    });
+
+    it("challenges any other tool, saying nothing was saved, and creates nothing", async () => {
+      const users = await db.user.count();
+      const response = await call("create_cookbook", { title: "Signed Out Book" });
+      expect(response.status).toBe(401);
+      expect(response.headers.get("WWW-Authenticate")).toContain(
+        'resource_metadata="https://spoonjoy.app/.well-known/oauth-protected-resource/mcp"',
+      );
+      await expect(response.json()).resolves.toEqual({
+        error: "unauthorized",
+        message: "Connect Spoonjoy to use create_cookbook: it needs your account. Nothing was saved.",
+      });
+      expect(await db.cookbook.count()).toBe(0);
+      expect(await db.user.count()).toBe(users);
+
+      // A call that names no known tool is challenged too, without echoing what it named.
+      for (const params of [{ name: "no_such_tool" }, {}]) {
+        const unknown = await handleMcpHttpRequest({ request: rpcRequest(init(21, "tools/call", params)), db });
+        expect(unknown.status).toBe(401);
+        await expect(unknown.json()).resolves.toMatchObject({ message: "Connect Spoonjoy to use this tool: it needs your account. Nothing was saved." });
+      }
+    });
+
+    it("never treats a broken credential as signed out", async () => {
+      for (const authorization of ["Basic dXNlcjpwYXNz", "", "Bearer sj_not_a_real_token"]) {
+        const response = await handleMcpHttpRequest({
+          request: rpcRequest(init(22, "tools/call", { name: "search_recipes", arguments: { query: "soup" } }), { Authorization: authorization }),
+          db,
+        });
+        expect(response.status, authorization).toBe(401);
+        await expect(response.json()).resolves.toEqual({ error: "unauthorized", message: "Authentication required." });
+      }
+    });
   });
 
   it("challenges a request carrying an invalid token", async () => {
@@ -305,7 +367,7 @@ describe("handleMcpHttpRequest", () => {
         "X-Forwarded-Host": "evil.example:8443",
         "X-Forwarded-Proto": "http",
       },
-      body: JSON.stringify(init(4, "initialize", {})),
+      body: JSON.stringify(init(4, "tools/call", { name: "get_shopping_list", arguments: {} })),
     }) as unknown as Request;
     const response = await handleMcpHttpRequest({
       request,
@@ -776,8 +838,8 @@ describe("handleMcpHttpRequest", () => {
     const bodySecret = "raw-mcp-argument-secret";
     const unauthenticatedResponse = await handleMcpHttpRequest({
       request: rpcRequest(init(41, "tools/call", {
-        name: "get_recipe",
-        arguments: { id: bodySecret },
+        name: "get_shopping_list",
+        arguments: { note: bodySecret },
       })),
       db,
       cloudflareEnv,
@@ -788,7 +850,7 @@ describe("handleMcpHttpRequest", () => {
       status: 401,
       errorCode: "authentication_required",
       authMode: "anonymous",
-      forbidden: [bodySecret, "tools/call", "get_recipe"],
+      forbidden: [bodySecret],
     });
     expect(unauthenticatedEvent!.properties).toMatchObject({
       resource_metadata_url: "https://spoonjoy.app/.well-known/oauth-protected-resource/mcp",
