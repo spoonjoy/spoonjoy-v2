@@ -384,6 +384,7 @@ test.describe("Households", () => {
     });
     try {
       const invited = await phone.newPage();
+      waitForHydrationOnLoad(invited);
       // Nothing the page sends may carry the address or the link's #: not to Spoonjoy, not to analytics.
       const sent: string[] = [];
       invited.on("request", (request) => { sent.push(`${request.url()}\n${request.postData() ?? ""}`); });
