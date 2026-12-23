@@ -115,10 +115,12 @@ export function RoadmapRow({ item }: { item: RoadmapItem }) {
 /** A group of the roadmap: its name, how many things are in it, a line on what it means, and its rows. */
 export function RoadmapSection({ status, title, summary, items }: { status: RoadmapStatus; title: string; summary: string; items: RoadmapItem[] }) {
   return (
-    <section id={status} aria-label={title} className="mt-12 scroll-mt-20 first:mt-10">
-      <SectionHeader title={title} meta={things(items.length)} />
-      <Text tone="muted" className="mt-3">{summary}</Text>
-      <ItemGroup aria-label={title} variant="divided" className="mt-4">
+    <section id={status} aria-label={title} className="mt-12 grid scroll-mt-20 gap-x-12 gap-y-4 first:mt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+      <div>
+        <SectionHeader title={title} meta={things(items.length)} />
+        <Text tone="muted" className="mt-3">{summary}</Text>
+      </div>
+      <ItemGroup aria-label={title} variant="divided">
         {items.map((item) => <RoadmapRow key={item.id} item={item} />)}
       </ItemGroup>
     </section>
@@ -147,7 +149,7 @@ export default function Roadmap() {
         ))}
       </nav>
 
-      <div className="max-w-3xl">
+      <div>
         {groups.map((group) => (
           <RoadmapSection key={group.id} status={group.id} title={group.title} summary={group.summary} items={group.items} />
         ))}
