@@ -34,6 +34,14 @@ export interface SqliteD1 {
   close(): void;
 }
 
+/**
+ * The values as better-sqlite3 takes them. D1 binds `?1`, `?2` by position and lets one be used twice;
+ * better-sqlite3 wants numbered parameters as an object keyed by number.
+ */
+function bound(sql: string, params: unknown[]): unknown[] {
+  return /\?\d/.test(sql) ? [Object.fromEntries(params.map((value, index) => [index + 1, value]))] : params;
+}
+
 export function sqliteD1(source: string | Database.Database = workerDbPath()): SqliteD1 {
   const sqlite = typeof source === "string" ? new Database(source) : source;
   const statements: RecordedStatement[] = [];
@@ -43,11 +51,11 @@ export function sqliteD1(source: string | Database.Database = workerDbPath()): S
     statements.push({ sql: statement.sql, params: statement.params });
     const prepared = sqlite.prepare(statement.sql);
     if (prepared.reader) {
-      const rows = prepared.all(...statement.params) as unknown[];
+      const rows = prepared.all(...bound(statement.sql, statement.params)) as unknown[];
       // A write with RETURNING changes the rows it returns; a plain read changes none.
       return { rows, changes: prepared.readonly ? 0 : rows.length };
     }
-    return { rows: [], changes: prepared.run(...statement.params).changes };
+    return { rows: [], changes: prepared.run(...bound(statement.sql, statement.params)).changes };
   }
 
   function execute(statement: FakeStatement): unknown[] {
@@ -69,7 +77,7 @@ export function sqliteD1(source: string | Database.Database = workerDbPath()): S
       },
       run: async () => {
         roundTrips += 1;
-        const changes = sqlite.prepare(sql).run(...params).changes;
+        const changes = sqlite.prepare(sql).run(...bound(sql, params)).changes;
         statements.push({ sql, params });
         return { results: [] as [], success: true as const, meta: { changes } };
       },
@@ -78,10 +86,10 @@ export function sqliteD1(source: string | Database.Database = workerDbPath()): S
         statements.push({ sql, params });
         const prepared = sqlite.prepare(sql);
         if (!prepared.reader) {
-          prepared.run(...params);
+          prepared.run(...bound(sql, params));
           return options?.columnNames ? [[]] : [];
         }
-        const rows = prepared.raw(true).all(...params) as unknown[][];
+        const rows = prepared.raw(true).all(...bound(sql, params)) as unknown[][];
         return options?.columnNames ? [prepared.columns().map((column) => column.name), ...rows] : rows;
       },
     };
