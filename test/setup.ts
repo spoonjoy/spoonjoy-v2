@@ -41,6 +41,11 @@ const extensions = [".ts", ".tsx", ".js", ".jsx", ".json"];
 };
 
 import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
+
+// The recipe page holds its printed copy, hidden on screen by print CSS that jsdom doesn't apply. Text queries skip it,
+// as a person reading the screen does; tests that read the printed copy say so.
+configure({ defaultIgnore: "script, style, [data-testid='recipe-print-page'] *" });
 import "./warning-policy";
 import { vi, beforeAll, expect } from "vitest";
 import { refuseLongLikePatterns } from "./helpers/d1-like";

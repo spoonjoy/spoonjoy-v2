@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { Request as UndiciRequest } from "undici";
+import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
+import { saveRecipeView } from "~/domains/cooking/index.server";
 import { NO_HIDES } from "~/lib/moderation.server";
 import { getLocalDb } from "~/lib/db.server";
 import { readRecipeDetailFromD1, readRecipeDetailWithPrisma } from "~/lib/recipe-detail-reads.server";
@@ -208,6 +210,7 @@ describe("recipe detail reads", () => {
       coverHistoryCovers: [],
       spoonImages: [],
       hides: NO_HIDES,
+      recipeViewRun: null,
     };
     await expect(readRecipeDetailFromD1(d1.binding, { recipeId: "missing", userId: owner.id })).resolves.toEqual(empty);
     await expect(readRecipeDetailWithPrisma(db, { recipeId: "missing", userId: owner.id })).resolves.toEqual(empty);
@@ -326,6 +329,9 @@ describe("recipe detail loader on a D1 binding", () => {
 
   it("builds the page from D1 in two round trips, matches the Prisma page, and never constructs a Prisma client", async () => {
     const { owner, friend, recipe } = await seedRecipe();
+    // The kept layout is read in the page's batch too.
+    const kept = { miseEnPlace: false, stepAmounts: true, notes: true, largeText: true };
+    await saveRecipeView(db, owner.id, kept);
     const { loadRecipeDetail: loadWithPrisma } = await import("~/lib/recipe-detail.server");
 
     vi.resetModules();
@@ -349,6 +355,7 @@ describe("recipe detail loader on a D1 binding", () => {
         context: { cloudflare: { env: null } },
       } as never);
       expect(fromD1).toEqual(fromPrisma);
+      expect((fromD1 as { recipeView: unknown }).recipeView).toEqual(userId === owner.id ? kept : DEFAULT_RECIPE_VIEW);
     }
     expect(getRequestDb).not.toHaveBeenCalled();
 
