@@ -54,11 +54,12 @@ describe("the recipe page's view and notes", () => {
     await cleanupDatabase();
   });
 
-  async function load(userId: string | null, env: Record<string, unknown> | null) {
+  async function load(userId: string | null, env: Record<string, unknown> | null, { query = "", cookieHeader = "" } = {}) {
     const headers = new Headers();
-    if (userId) headers.set("Cookie", await cookie(userId));
+    const cookies = [userId ? await cookie(userId) : "", cookieHeader].filter(Boolean).join("; ");
+    if (cookies) headers.set("Cookie", cookies);
     return loadRecipeDetail({
-      request: new UndiciRequest(`http://localhost/recipes/${recipeId}`, { headers }) as unknown as Request,
+      request: new UndiciRequest(`http://localhost/recipes/${recipeId}${query}`, { headers }) as unknown as Request,
       params: { id: recipeId },
       context: context(env),
     });
@@ -72,6 +73,11 @@ describe("the recipe page's view and notes", () => {
   it("is the defaults while cook_print is off, and signed out", async () => {
     expect((await load(cookId, null)).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
     expect((await load(null, { SPOONJOY_FLAGS: "cook_print" })).recipeView).toEqual(DEFAULT_RECIPE_VIEW);
+  });
+
+  it("writes amounts in the units a print link names, over the cook's own", async () => {
+    expect((await load(null, null, { query: "?print=1&units=metric", cookieHeader: "sj_units=us" })).unitSystem).toBe("metric");
+    expect((await load(null, null, { query: "?print=1" })).unitSystem).toBe("original");
   });
 
   it("carries only the reader's own next-time notes, trimmed, and none signed out", async () => {

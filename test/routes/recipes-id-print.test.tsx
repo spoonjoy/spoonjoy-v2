@@ -122,6 +122,25 @@ describe("the printed recipe page", () => {
   });
 });
 
+describe("a print link", () => {
+  it("opens the page ready to print, once", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    renderRecipe({ path: "/recipes/recipe-1?print=1&scale=2" });
+    await screen.findByTestId("recipe-print-page");
+    expect(printSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't print on its own without ?print=1, or while cook_print is off", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
+    renderRecipe();
+    await screen.findByTestId("recipe-print-page");
+    cleanup();
+    renderRecipe({ flags: [], path: "/recipes/recipe-1?print=1" });
+    await screen.findByRole("heading", { level: 1, name: "Garlic Rice" });
+    expect(printSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe("Print and layout", () => {
   it("saves a change for every recipe and says so once the server has kept it", async () => {
     const saved: Record<string, FormDataEntryValue>[] = [];
