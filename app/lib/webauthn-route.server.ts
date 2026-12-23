@@ -359,7 +359,7 @@ async function completeSignInWithPrisma(db: PrismaClient, write: SignInWrite): P
     where: { id: write.userId, webAuthnChallenge: write.challenge },
     data: { webAuthnChallenge: null },
   });
-  if (consumed.count !== 1) return false;
+  if (consumed.count === 0) return false;
   const rotated = await db.userCredential.updateMany({
     where: {
       id: write.credentialId,

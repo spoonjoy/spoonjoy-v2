@@ -348,8 +348,8 @@ export interface ShoppingListItemAddition {
  * restored. It follows mergedShoppingItemQuantity: a removed or cleared row restarts from the
  * added amount (a cleared "1 lemon" added again is 1, not 2), and a live row adds on top.
  * SQLite evaluates every SET expression against the row before the update, so the CASE sees
- * the old "deletedAt". Returns the number of rows changed (0 when the row is no longer on the
- * list).
+ * the old "deletedAt". Returns 0 when the row is no longer on the list, else more (D1 also
+ * counts the rows the search triggers write).
  */
 export async function addToShoppingListItem(
   database: PrismaClient,
