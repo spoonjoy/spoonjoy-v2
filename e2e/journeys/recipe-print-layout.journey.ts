@@ -1,4 +1,4 @@
-// Print and layout on both devices, as scratch user 18 (each device its own account, since the layout is kept per
+// Print and layout on both devices, as scratch user 19 (each device its own account, since the layout is kept per
 // person): on qa_kitchen_friend's long seeded lasagne, open Print and layout from the recipe's menu, turn larger text
 // on and the amounts in each step off, and see it saved; after a reload the sheet still shows that layout, and the
 // printed page follows it: the recipe's title, mise en place above the first step, and no step amounts. Cook mode
@@ -22,7 +22,7 @@ async function openLayoutFromMenu(page: Page) {
 }
 
 test.describe("Print and layout", () => {
-  test.use({ storageState: scratchStorageStateForProject(18) });
+  test.use({ storageState: scratchStorageStateForProject(19) });
 
   test("a layout chosen once is kept, and the printed page follows it from the page and from cook mode @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {
     await page.goto(LASAGNE);
