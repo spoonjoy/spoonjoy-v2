@@ -150,7 +150,7 @@ describe("Print and layout", () => {
 
   it("says when a save failed, keeps the choice here, and Retry saves it again", async () => {
     const answers = [
-      data({ success: false, intent: "saveRecipeView", error: "Couldn't save your layout." }, { status: 503 }),
+      data({ success: false, intent: "saveRecipeView", error: 'Your layout wasn\'t saved: the database answered "D1_ERROR: busy".' }, { status: 503 }),
       { success: true, intent: "saveRecipeView" },
     ];
     const action = vi.fn(async () => answers.shift());
@@ -158,12 +158,20 @@ describe("Print and layout", () => {
     const sheet = await openPrintAndLayout();
 
     await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
-    expect(await within(sheet).findByText("Couldn't save. Your choice applies here; try again.")).toBeInTheDocument();
+    expect(await within(sheet).findByText('Your layout wasn\'t saved: the database answered "D1_ERROR: busy". It still applies on this page.')).toBeInTheDocument();
     expect(within(sheet).getByRole("checkbox", { name: "Larger text" })).not.toBeChecked();
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Retry" }));
     expect(await within(sheet).findByText("Saved for every recipe")).toBeInTheDocument();
     expect(action).toHaveBeenCalledTimes(2);
+  });
+
+  it("says Spoonjoy sent no answer when a failed save names no reason", async () => {
+    renderRecipe({ action: async () => data({ success: false, intent: "saveRecipeView" }, { status: 503 }) });
+    const sheet = await openPrintAndLayout();
+
+    await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
+    expect(await within(sheet).findByText("Your layout wasn't saved: Spoonjoy sent no answer to the save. It still applies on this page.")).toBeInTheDocument();
   });
 
   it("signed out, applies choices to this visit and offers sign-in to keep them", async () => {

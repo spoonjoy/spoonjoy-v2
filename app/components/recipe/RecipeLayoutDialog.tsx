@@ -25,7 +25,11 @@ export type RecipeViewSaveStatus = "idle" | "saving" | "saved" | "failed";
 
 interface SaveAnswer {
   success?: boolean;
+  error?: string;
 }
+
+/** What the dialog says when Spoonjoy answered a save without keeping it, or didn't answer at all. */
+export const NO_SAVE_ANSWER = "Your layout wasn't saved: Spoonjoy sent no answer to the save.";
 
 /**
  * The view the recipe page and its printed page follow. A change applies at once; signed in, it is also saved for
@@ -48,7 +52,8 @@ export function useRecipeView(saved: RecipeViewChoices, { canSave }: { canSave: 
     if (fetcher.state !== "idle") status = "saving";
     else status = fetcher.data?.success === true ? "saved" : "failed";
   }
-  return { view, change, retry: () => save(view), status };
+  const failure = status === "failed" ? fetcher.data?.error ?? NO_SAVE_ANSWER : null;
+  return { view, change, retry: () => save(view), status, failure };
 }
 
 export interface RecipeLayoutDialogProps {
@@ -57,6 +62,8 @@ export interface RecipeLayoutDialogProps {
   view: RecipeViewChoices;
   onViewChange: (next: RecipeViewChoices) => void;
   status: RecipeViewSaveStatus;
+  /** Why the last save failed, as the server said it; null unless it failed. */
+  failure: string | null;
   onRetry: () => void;
   /** Where signing in leads back here, for a reader who isn't signed in; null when signed in. */
   signInHref: string | null;
@@ -64,7 +71,7 @@ export interface RecipeLayoutDialogProps {
   page: Omit<RecipePageSurfaceProps, "view" | "className">;
 }
 
-function SaveStatus({ status, onRetry, signInHref }: Pick<RecipeLayoutDialogProps, "status" | "onRetry" | "signInHref">) {
+function SaveStatus({ status, failure, onRetry, signInHref }: Pick<RecipeLayoutDialogProps, "status" | "failure" | "onRetry" | "signInHref">) {
   if (signInHref) {
     return (
       <Text tone="muted" size="sm">
@@ -77,7 +84,7 @@ function SaveStatus({ status, onRetry, signInHref }: Pick<RecipeLayoutDialogProp
   if (status === "failed") {
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <Text size="sm">Couldn&apos;t save. Your choice applies here; try again.</Text>
+        <Text size="sm">{failure} It still applies on this page.</Text>
         <Button variant="outline" tone="secondary" onClick={onRetry}>Retry</Button>
       </div>
     );
@@ -89,7 +96,7 @@ function SaveStatus({ status, onRetry, signInHref }: Pick<RecipeLayoutDialogProp
  * Print and layout: the four choices the recipe page and its printed page follow, a preview of the page as it prints,
  * and Print. The same sheet opens from the recipe's menu and from cook mode.
  */
-export function RecipeLayoutDialog({ open, onOpenChange, view, onViewChange, status, onRetry, signInHref, page }: RecipeLayoutDialogProps) {
+export function RecipeLayoutDialog({ open, onOpenChange, view, onViewChange, status, failure, onRetry, signInHref, page }: RecipeLayoutDialogProps) {
   return (
     <Dialog
       title="Print and layout"
@@ -115,13 +122,13 @@ export function RecipeLayoutDialog({ open, onOpenChange, view, onViewChange, sta
           ))}
         </Fieldset>
         <div role="status" aria-live="polite" data-testid="recipe-layout-status">
-          <SaveStatus status={status} onRetry={onRetry} signInHref={signInHref} />
+          <SaveStatus status={status} failure={failure} onRetry={onRetry} signInHref={signInHref} />
         </div>
         <div>
           <Text tone="muted" size="sm" className="mb-2">Preview</Text>
           {/* A picture of the printed page: what it says is the recipe the page already shows, so it is hidden from
               assistive technology rather than read twice. */}
-          <div aria-hidden="true" className="max-h-[50vh] overflow-auto rounded-ouro-md border border-[var(--sj-border)] bg-white p-4 text-[#1f1b17]">
+          <div aria-hidden="true" className="max-h-[50vh] overflow-auto rounded-ouro-md sj-recipe-paper border border-[var(--sj-border)] p-4">
             <RecipePageSurface {...page} view={view} />
           </div>
         </div>

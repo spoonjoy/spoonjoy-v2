@@ -272,6 +272,7 @@ function RecipeDetail() {
       view={recipeView.view}
       onViewChange={recipeView.change}
       status={recipeView.status}
+      failure={recipeView.failure}
       onRetry={recipeView.retry}
       signInHref={isAuthenticated ? null : `/login?redirectTo=${encodeURIComponent(`/recipes/${recipe.id}`)}`}
       page={{ input: pageInput, scale: scaleFactor }}
