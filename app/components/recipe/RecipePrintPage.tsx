@@ -13,6 +13,7 @@ import {
 import type { Obj } from "~/lib/ouro/a2ui-core";
 import { cn } from "~/lib/ouro/cn";
 
+/* istanbul ignore next -- @preserve FluidSurface requires both handlers, and nothing on the page can be pressed */
 const ignore = () => {};
 const atZero = () => 0;
 
