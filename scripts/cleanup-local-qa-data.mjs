@@ -673,8 +673,9 @@ function isR2ObjectMissingError(error) {
 // Cloudflare's R2 API sometimes refuses a request for a moment and then serves it again: on
 // 2026-09-27 a QA cleanup got 403 "Please enable R2 through the Cloudflare Dashboard" (code 10042)
 // for one delete while the same token listed both buckets a few minutes later. Only these
-// account-level answers and 429/5xx are retried; a missing key or bucket, or any other error, is
-// never retried.
+// account-level answers, 429/5xx and a request that lost its connection (wrangler's "A fetch
+// request failed", Journeys run 51543414837) are retried; a missing key or bucket, or any other
+// error, is never retried. Getting or deleting an object is safe to repeat.
 export const R2_TRANSIENT_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
 export function isTransientR2ApiError(error) {
@@ -684,7 +685,7 @@ export function isTransientR2ApiError(error) {
     typeof error?.stdout === "string" ? error.stdout : "",
     typeof error?.stderr === "string" ? error.stderr : "",
   ].join("\n");
-  return /"code":\s*10042\b|Please enable R2 through the Cloudflare Dashboard|Failed to fetch \S+ - (?:429|5\d\d)\b/i.test(text);
+  return /"code":\s*10042\b|Please enable R2 through the Cloudflare Dashboard|Failed to fetch \S+ - (?:429|5\d\d)\b|A fetch request failed, likely due to a connectivity issue/i.test(text);
 }
 
 async function runR2Command({ runCommand, args, options, sleep, stdout, label }) {
