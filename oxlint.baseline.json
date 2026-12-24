@@ -723,7 +723,6 @@
     "typescript(no-explicit-any)": 5
   },
   "test/routes/search.test.tsx": {
-    "eslint(no-unused-vars)": 1,
     "typescript(no-explicit-any)": 5
   },
   "test/routes/shopping-list-openai-coverage.test.ts": {
