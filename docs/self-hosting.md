@@ -10,9 +10,7 @@ Then open http://localhost:8080 and sign up.
 
 With Docker Compose, save [`self-host/compose.yaml`](../self-host/compose.yaml) and run `docker compose up -d` beside it. It keeps the data in a named volume, restarts the server unless you stop it, and reads `SPOONJOY_BASE_URL` and `SPOONJOY_PORT` from your shell or a `.env` file beside it.
 
-**For now, Compose builds Spoonjoy from source.** The published image isn't open to everyone yet: pulling `ghcr.io/spoonjoy/spoonjoy` without signing in to GitHub is refused, so the `docker run` line above works only for people who can sign in to the package. Until it opens, `self-host/compose.yaml` builds the image from Spoonjoy's public repository (the `main` branch, through [`self-host/Dockerfile.source`](../self-host/Dockerfile.source)) the first time it starts. That needs no sign-in and takes a few minutes; the `build from source` job in the Self-host Image workflow builds it on every change and reports its time and the memory it takes. Then it starts as fast as the published image. The published image's line is in the file, commented out, ready to take over from the `image:` line and the `build:` block below it.
-
-While Compose builds from source, the `docker run` commands in this guide (running SQL, adding photos, backing up and restoring) need the image Compose built: type `spoonjoy-source` where they say `ghcr.io/spoonjoy/spoonjoy:latest`.
+**If your `compose.yaml` has a `build:` block**, you saved it before the published image was open to everyone, and it builds Spoonjoy from source. It still works. To use the published image, save the file again and run `docker compose up -d`: your data volume stays as it is. Until you do, update with `docker compose build && docker compose up -d`, and type `spoonjoy-source` where the `docker run` commands in this guide say `ghcr.io/spoonjoy/spoonjoy:latest`.
 
 ## What's in the box
 
@@ -181,13 +179,11 @@ The Move in page is behind the `move_in` flag. On your own server, start it with
 
 ## Updating
 
-Your kitchen lives in the data volume, so updating swaps only the image. With Docker Compose, beside your `compose.yaml`, build it again from the newest source and start it:
+Your kitchen lives in the data volume, so updating swaps only the image. With Docker Compose, beside your `compose.yaml`, pull the newest image and start it:
 
 ```sh
-docker compose build && docker compose up -d
+docker compose pull && docker compose up -d
 ```
-
-Once the Compose file uses the published image again, updating is `docker compose pull && docker compose up -d`.
 
 With `docker run`, pull the new image, then remove the container and start it again on the same volume:
 
@@ -203,7 +199,7 @@ The new image brings the database up to date when it starts, and its log's `read
 
 The `Self-host Image` workflow (`.github/workflows/self-host-image.yml`) builds the image on amd64 and arm64 runners, times `docker run` to the first page on an empty volume, waits for the health check, signs up, adds a passkey and signs back in on the empty server, checks the first account is the admin, that a stranger is refused once sign-ups are off and that an invite link signs up one person and then stops working, checks Sign in with Apple is set up, signs in through a Dex OpenID Connect provider, seeds the QA kitchen through `server.mjs sql` and its sample cover photos through `server.mjs photos`, runs the Journeys sign-in and round-trip smoke set against the container with a screenshot of each test, checks the kitchen is still there after `docker restart`, and backs it up with `server.mjs backup`, restores the backup into a second, empty volume and checks the restored server shows a recipe and its photo, byte for byte, and makes its own scheduled backup. On the fresh server, the admin picks Gemini with a made-up key and then turns AI off, and backs up from Server settings, downloads the backup, and restores it. Then a fresh server with move-in on moves a small kitchen in, which runs as jobs on the server's own queue, and the server's job records show those jobs done. A fresh server sends a password reset through a Mailpit SMTP server, with its text and HTML parts as alternatives, and the cook follows the link in the caught mail and signs in with the new password. Then it starts the image with `self-host/compose.yaml` and waits for Compose to report it healthy. Then a cook starts moving a 500-recipe kitchen in and leaves, the server restarts in the middle of it, and the move-in finishes with no page open. Then a server declared at a plain `http://` network address, not `localhost`, is signed up to, signed out of and signed back in to there with a password, and stays signed in after a reload. Then it updates a server the way this guide does: Compose starts the last published image, its owner adds a recipe and opens sign-ups, Compose moves to the new image on the same volume, every migration is applied on start, and the owner signs back in to the same recipe and setting. Pushes to main publish the image only after both arches pass. Its job summary reports the image size, boot time and memory.
 
-Once the published image is public, the `Self-host Pull` workflow (`.github/workflows/self-host-pull.yml`) pulls `ghcr.io/spoonjoy/spoonjoy:latest` with no login on amd64 and arm64, boots it on an empty volume and waits for its health check, the way a self-hoster would, after each green run on main. Until then it runs by hand only.
+The `Self-host Pull` workflow (`.github/workflows/self-host-pull.yml`) pulls `ghcr.io/spoonjoy/spoonjoy:latest` with no login on amd64 and arm64, boots it on an empty volume and waits for its health check, the way a self-hoster would, after each green run on main.
 
 ## Building it yourself
 
