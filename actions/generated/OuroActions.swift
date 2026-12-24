@@ -2632,7 +2632,7 @@ public struct CreateSpoonIntent: AppIntent {
     public var note: String?
     @Parameter(title: "Next time", description: "What to do differently next time.")
     public var nextTime: String?
-    @Parameter(title: "Cooked", description: "When it was cooked, as an ISO date-time; now when left out.")
+    @Parameter(title: "Cooked", description: "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out.")
     public var cookedAt: String?
 
     public init() {}
@@ -2735,7 +2735,7 @@ public struct UpdateSpoonIntent: AppIntent {
     public var nextTime: String?
     @Parameter(title: "Photo", description: "A Spoonjoy image URL from upload_spoon_photo, or null to remove the photo.")
     public var photoUrl: String?
-    @Parameter(title: "Cooked", description: "When it was cooked, as an ISO date-time; now when left out.")
+    @Parameter(title: "Cooked", description: "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out.")
     public var cookedAt: String?
 
     public init() {}
@@ -3513,7 +3513,7 @@ public struct CreateRecipeCoverFromUploadIntent: AppIntent {
     public var note: String?
     @Parameter(title: "Next time", description: "Spoon next-time note used when postAsSpoon preserves the original photo.")
     public var nextTime: String?
-    @Parameter(title: "Cooked", description: "ISO date-time for the Spoon cook when postAsSpoon preserves the original photo.")
+    @Parameter(title: "Cooked", description: "ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00, for the Spoon cook when postAsSpoon preserves the original photo.")
     public var cookedAt: String?
 
     public init() {}
