@@ -7,7 +7,10 @@ updates:
     directories: [/, /self-host]
     schedule:
       interval: weekly
-    open-pull-requests-limit: 0
+    # For one pull request, to see it merge by itself; then this goes back to 0 with no `allow`, which also narrows security fixes.
+    open-pull-requests-limit: 1
+    allow:
+      - dependency-name: yaml
     labels: [merge-when-green]
     groups:
       security:
