@@ -470,7 +470,7 @@ describe("spoonjoy MCP tools", () => {
       list_cookbooks: ["smartCookbooks"],
       get_cookbook: ["smart cookbook", "smartCookbook"],
       get_recipe: ["usesSteps", "organizers"],
-      get_shopping_list: ["aisle"],
+      get_shopping_list: ["aisle", "forRecipes"],
       get_meal_plan: ["lastMade", "onList"],
       get_chef: ["fellowChefs", "kitchenVisitors"],
     };
