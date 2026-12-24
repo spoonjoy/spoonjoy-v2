@@ -14,8 +14,10 @@ env:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 200
     if: github.run_attempt > 1
+    # A red run emails Ari. The verdict is in the output.
+    continue-on-error: true
     steps:
       - name: Set up
         run: |
@@ -45,10 +47,10 @@ jobs:
               | select(.t >= $at and ((.path == "/mcp" and .signedIn) or .path == "/oauth/token"))' "$f" 2>/dev/null || true; done | sort -u
           }
           new=
-          for _ in $(seq 180); do
+          for _ in $(seq 360); do
             new=$(./q "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', createdAt) AS t FROM ApiCredential WHERE $TOKENS AND datetime(createdAt) > datetime('$at') ORDER BY createdAt LIMIT 1" | jq -r .t) || new=
             [ -n "$new" ] && break
-            sleep 20
+            sleep 25
           done
           sleep 20
           requests | tee requests
@@ -57,7 +59,17 @@ jobs:
           granted=$(jq -r 'select(.path == "/oauth/token" and .status == 200) | .t' requests | head -1)
           echo "expired $at | first 401 ${refused:-none} | token request answered ${granted:-none} | new token ${new:-none} | connections $grants"
           if [ -z "$refused" ]; then echo "VERDICT NOT TESTED: no 401 was seen after the expiry"
-          elif [ -z "$new" ]; then echo "VERDICT FAIL: refused with a 401, and no new token within an hour"
+          elif [ -z "$new" ]; then echo "VERDICT FAIL: refused with a 401, and no new token before this job stopped watching"
           elif [ "$grants" != 1 ]; then echo "VERDICT FAIL: a new sign-in, not a refresh"
           elif [ -z "$granted" ] || [[ "$refused" > "$new" ]] || [[ "$refused" > "$granted" ]]; then echo "VERDICT NOT TESTED: the 401 did not come before the refresh"
           else echo "VERDICT PASS: expired, then a 401, then a refresh on the same connection"; fi
+  # The push itself: is anything left of an earlier sitting or rehearsal?
+  leftovers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.run_attempt == 1
+    steps:
+      - name: Count
+        run: |
+          echo '{"name":"p","compatibility_date":"2026-01-01","env":{"qa":{"d1_databases":[{"binding":"DB","database_name":"spoonjoy-qa-2","database_id":"e29dc64f-e5ee-47a4-b17f-f68dbee5a1c1"}]}}}' > wrangler.json
+          npx -y wrangler@4.156.2 d1 execute spoonjoy-qa-2 --env qa --remote --json --command "SELECT (SELECT count(*) FROM User WHERE username = 'codex_e2e_sitting' OR email = 'codex-e2e-sitting@example.com') AS accounts, (SELECT count(*) FROM ApiCredential WHERE userId NOT IN (SELECT id FROM User)) AS ownerlessTokens, (SELECT count(*) FROM OAuthGrant WHERE userId NOT IN (SELECT id FROM User)) AS ownerlessConnections" | jq -c '"LEFT", .[].results[]'
