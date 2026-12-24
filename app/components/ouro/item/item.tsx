@@ -234,7 +234,10 @@ const mediaWithDescription = {
 // open (--ouro-item-exp, set on the row, which an opening menu's aria-expanded raises to 1). It hides them only where the pointer can hover, since Tailwind also negates group-hover under
 // not (hover: hover), which would hide them for good from a stylus.
 // It fades over the fast duration, as a row people hover again and again should.
+// Below full opacity it is a layer of its own that holds its controls, so it goes above the row's link itself, or a press
+// during the fade would open the row; the pointer goes through the room between the controls to the link.
 const revealActionsClass =
+  "relative z-10 pointer-events-none [:where(&>*)]:pointer-events-auto " +
   "transition-opacity duration-(--ouro-duration-fast) ease-(--ouro-ease-out) " +
   "pointer-fine:[@media(hover:hover)]:opacity-(--ouro-item-exp) " +
   "pointer-fine:group-hover/item:opacity-100 " +

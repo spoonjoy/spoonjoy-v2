@@ -265,7 +265,8 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  */
 function fingerOn(sheet: HTMLElement, pointerType: "touch" | "mouse" = "touch") {
   const box = sheet.getBoundingClientRect();
-  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  // A mouse drags the sheet by its handle: on the body it selects text.
+  const [x, y] = [box.left + box.width / 2, pointerType === "mouse" ? box.top + 10 : box.top + box.height / 2];
   const target = document.elementFromPoint(x, y)!;
   let at = 0;
   // Each press and move, as the sheet reads them: when (the event's own time) and where.
@@ -309,6 +310,26 @@ function fingerOn(sheet: HTMLElement, pointerType: "touch" | "mouse" = "touch") 
       return (last.at - first.at) / (last.t - first.t || 1);
     },
   };
+}
+
+/**
+ * Expects a sheet let go at `letGo` to go on as Ouro's stiffest spring carries it from there to `rest` at the finger's speed.
+ * Read on the settle's own clock, not the runner's: a frame of the runner's is as long as its load makes it (#5323). The speed
+ * is the events' own (a loaded runner sends them closer together, or further apart), so it is read from them, not assumed
+ * (#5631). Read at the settle's first linear() point, which is the spring itself, rounded to four places.
+ */
+function expectCarried(sheet: HTMLElement, { rest, letGo, speed }: { rest: number; letGo: number; speed: number }) {
+  const settle = sheet.getAnimations().at(-1)!;
+  const timing = settle.effect!.getTiming();
+  expect(String(timing.easing)).toMatch(/^linear\(/);
+  settle.pause();
+  settle.currentTime = 0;
+  expect(Math.abs(sheet.getBoundingClientRect().top - letGo)).toBeLessThan(1);
+  const step = Number(timing.duration) / 40;
+  settle.currentTime = step;
+  const carried = rest + springAt(letGo - rest, 0, speed, step, { response: STIFFEST_RESPONSE }).value;
+  expect(Math.abs(sheet.getBoundingClientRect().top - carried)).toBeLessThan(0.5);
+  settle.play();
 }
 
 async function dragSheet(dy: number, { durationMs = 600, steps = 12, hold = false } = {}) {
@@ -749,6 +770,7 @@ describe("dragging (Chromium)", () => {
 
   chromiumOnly("keeps going the way it was dragged when let go short of closing, before it springs back to rest", async () => {
     const sheet = await openUncontrolled();
+    const rest = sheet.getBoundingClientRect().top;
     const finger = fingerOn(sheet);
     // A tenth of the sheet's height down, a move a frame, and let go mid-move.
     await finger.drag(sheet.offsetHeight * 0.1, 6);
@@ -756,34 +778,24 @@ describe("dragging (Chromium)", () => {
     finger.up();
     await nextFrame();
     expect(popup()).toBe(sheet);
-    // A frame after the lift it is still going down at the speed it had, rather than turning back at once.
-    expect(sheet.getBoundingClientRect().top).toBeGreaterThanOrEqual(letGo);
+    // It goes on at the speed it had, rather than turning back at once.
+    expectCarried(sheet, { rest, letGo, speed: finger.speed() });
     await expect.poll(() => isIdentity(sheet)).toBe(true);
   });
 
   chromiumOnly("keeps going the way a finger flicked it, though a touch's release reads the layout first", async () => {
     const sheet = await openUncontrolled();
+    const rest = sheet.getBoundingClientRect().top;
     const finger = fingerOn(sheet);
     await finger.drag(24, 3);
     const letGo = sheet.getBoundingClientRect().top;
     finger.up();
     await nextFrame();
     expect(popup()).toBe(sheet);
-    // A frame after the lift it is still going down, at about the finger's speed: not turning back, and not flung off.
-    expect(sheet.getBoundingClientRect().top).toBeGreaterThanOrEqual(letGo);
-    expect(sheet.getBoundingClientRect().top - letGo).toBeLessThan(24);
-    // Read a frame into the settle on the animation's own time, not the runner's: at the finger's speed it has gone a few
-    // pixels further, never the sheet's length in one frame.
-    const settle = sheet.getAnimations()[0]!;
-    settle.pause();
-    settle.currentTime = 1000 / 60;
-    expect(sheet.getBoundingClientRect().top - letGo).toBeGreaterThan(0);
-    expect(sheet.getBoundingClientRect().top - letGo).toBeLessThan(24);
-    settle.play();
+    // At the finger's speed: not turning back, and not flung off.
+    expectCarried(sheet, { rest, letGo, speed: finger.speed() });
     // On a spring, which takes the time it takes to rest: longer than a fixed tenth of a second.
-    const timing = settle.effect!.getTiming();
-    expect(String(timing.easing)).toMatch(/^linear\(/);
-    expect(Number(timing.duration)).toBeGreaterThan(300);
+    expect(Number(sheet.getAnimations().at(-1)!.effect!.getTiming().duration)).toBeGreaterThan(300);
     await expect.poll(() => isIdentity(sheet)).toBe(true);
   });
 
@@ -848,18 +860,20 @@ describe("dragging (Chromium)", () => {
 
   chromiumOnly("keeps going the way a mouse flicked it", async () => {
     const sheet = await openUncontrolled();
+    const rest = sheet.getBoundingClientRect().top;
     const mouse = fingerOn(sheet, "mouse");
     await mouse.drag(24, 3);
     const letGo = sheet.getBoundingClientRect().top;
     mouse.up();
     await nextFrame();
     expect(popup()).toBe(sheet);
-    expect(sheet.getBoundingClientRect().top).toBeGreaterThanOrEqual(letGo);
+    expectCarried(sheet, { rest, letGo, speed: mouse.speed() });
     await expect.poll(() => isIdentity(sheet)).toBe(true);
   });
 
   chromiumOnly("keeps the speed of the finger's last moves, not of the whole drag, when it held still first", async () => {
     const sheet = await openUncontrolled();
+    const rest = sheet.getBoundingClientRect().top;
     const finger = fingerOn(sheet);
     await finger.drag(8, 1);
     // Held still a while, then flicked: over the whole drag the speed is a crawl.
@@ -869,7 +883,7 @@ describe("dragging (Chromium)", () => {
     finger.up();
     await nextFrame();
     expect(popup()).toBe(sheet);
-    expect(sheet.getBoundingClientRect().top).toBeGreaterThanOrEqual(letGo);
+    expectCarried(sheet, { rest, letGo, speed: finger.speed() });
     await expect.poll(() => isIdentity(sheet)).toBe(true);
   });
 
@@ -890,20 +904,8 @@ describe("dragging (Chromium)", () => {
       const letGo = sheet.getBoundingClientRect().top;
       second.up();
       await nextFrame();
-      // Read on the settle's own clock, not the runner's: a frame of the runner's is as long as its load makes it (#5323). It
-      // starts where the finger let go, not where the caught settle was headed, and goes on as Ouro's stiffest spring carries a
-      // sheet let go there at the finger's speed. That speed is the events' own (a loaded runner sends them closer together, or
-      // further apart), so it is read from them, not assumed (#5631). Read at the settle's first linear() point, which is the
-      // spring itself, rounded to four places.
-      const settle = sheet.getAnimations().at(-1)!;
-      settle.pause();
-      settle.currentTime = 0;
-      expect(Math.abs(sheet.getBoundingClientRect().top - letGo)).toBeLessThan(1);
-      const step = Number(settle.effect!.getTiming().duration) / 40;
-      settle.currentTime = step;
-      const carried = rest + springAt(letGo - rest, 0, second.speed(), step, { response: STIFFEST_RESPONSE }).value;
-      expect(Math.abs(sheet.getBoundingClientRect().top - carried)).toBeLessThan(0.5);
-      settle.play();
+      // It starts where the finger let go, not where the caught settle was headed.
+      expectCarried(sheet, { rest, letGo, speed: second.speed() });
     } finally {
       document.documentElement.style.removeProperty("--ouro-duration-sheet");
     }
