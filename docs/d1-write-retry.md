@@ -33,6 +33,7 @@ Each write uses one of these shapes. `retryD1Write({ scope, applied }, write)` r
 - **API v1:** a 503 with `Retry-After: 1` and `error.code: "temporarily_unavailable"`, listed in the status table, the OpenAPI error lists and the generated contracts. Before answering, the runner checks whether the write committed. If it did, it answers the committed result; if not, it releases the idempotency key so the client's retry with the same `clientMutationId` runs again.
 - **MCP and the tools API:** JSON-RPC error `-32002` `temporarily_unavailable`, only when a second call cannot apply the write twice (the error is `D1WriteUnavailableError`, or the tool is read-only or idempotent).
 - **OAuth endpoints:** a JSON 503 with `error: "temporarily_unavailable"`.
+- **MCP sign-in check:** the same JSON 503 with `Retry-After: 1` and no `WWW-Authenticate`, whenever the check itself fails, so a client keeps a token that may be good.
 - **The Apple app:** treats `temporarily_unavailable` as retryable. Its offline queue keeps the same `clientMutationId` and honours `Retry-After`.
 
 ## Classification

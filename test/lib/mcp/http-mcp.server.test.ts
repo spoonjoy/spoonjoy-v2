@@ -621,6 +621,40 @@ describe("handleMcpHttpRequest", () => {
     });
   });
 
+  it.each([
+    ["the token", "apiCredential", "findUnique", "tokenHash"],
+    // Only the resource check looks a client up by its issuer.
+    ["the client of a token with no resource", "oAuthClient", "findFirst", "issuer"],
+  ] as const)("asks the client to try again, with no sign-in challenge, when looking up %s fails", async (_case, model, method, key) => {
+    const token = await mintOAuthToken({ oauthResource: null });
+    const failure = new Error("D1_ERROR: Network connection lost.");
+    const table = db[model] as unknown as Record<string, (args: { where: object }) => Promise<unknown>>;
+    const lookUp = table[method]!;
+    vi.spyOn(table, method).mockImplementation((args) => key in args.where ? Promise.reject(failure) : lookUp(args));
+    const waitUntil = vi.fn();
+
+    try {
+      const response = await handleMcpHttpRequest({
+        request: rpcRequest(init(75, "tools/list"), bearer(token)),
+        db,
+        cloudflareEnv: { POSTHOG_KEY: "phc_test" },
+        waitUntil,
+      });
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("1");
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("WWW-Authenticate")).toBeNull();
+      await expect(response.json()).resolves.toEqual({
+        error: "temporarily_unavailable",
+        message: "Spoonjoy couldn't check your sign-in just now. Try again in a moment.",
+      });
+      expect(captureException).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ error: failure }));
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("rejects OAuth tokens that are not audience-bound to the MCP resource", async () => {
     const response = await handleMcpHttpRequest({
       request: rpcRequest(init(6, "tools/list"), bearer(await mintOAuthToken({ oauthResource: null }))),
