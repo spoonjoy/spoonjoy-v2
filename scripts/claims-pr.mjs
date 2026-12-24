@@ -8,6 +8,7 @@
 //   1. ratchet               an exemption claims.config.json adds must have a reason and be named
 //                            in the pull request's description
 //   2. lint --pr             the title and body: each factual sentence carries its source
+//                            (Dependabot's usual titles and quoted release notes are let through)
 //   3. check --network=changed
 //                            every surface, every claim's check, and the addresses the pull
 //                            request adds to the URL cache fetched again
@@ -24,11 +25,11 @@ export const STEPS = [["ratchet"], ["lint", "--pr"], ["check", "--network=change
 export const TEXT_FIX =
   "Edit the pull request's title or body, then push a commit: a rerun reads the old text. `pnpm run claims:lint --pr --title <title> --body-file <file>` checks new text first, as `gh ouro-pr` does before it opens a pull request.";
 
-/** The pull request's title and body from a pull_request event; throws for any other event. */
+/** The pull request's title, body and author from a pull_request event; throws for any other event. */
 export function pullRequestText(event) {
   const pullRequest = event?.pull_request;
   if (!pullRequest) throw new Error("claims-pr: GITHUB_EVENT_PATH holds no pull_request event.");
-  return { title: pullRequest.title ?? "", body: pullRequest.body ?? "" };
+  return { title: pullRequest.title ?? "", body: pullRequest.body ?? "", author: pullRequest.user?.login ?? "" };
 }
 
 export const defaultDeps = {
@@ -45,13 +46,13 @@ export function main(deps) {
     io.error("claims-pr: GITHUB_EVENT_PATH is not set; run it in a pull_request workflow.");
     return 2;
   }
-  const { title, body } = pullRequestText(JSON.parse(readFile(env.GITHUB_EVENT_PATH)));
+  const { title, body, author } = pullRequestText(JSON.parse(readFile(env.GITHUB_EVENT_PATH)));
   const parent = revParse();
   if (parent.status !== 0) {
     io.error(`claims-pr: cannot read the base commit (HEAD^1): ${parent.stderr ?? ""}`.trim());
     return 2;
   }
-  const childEnv = { ...env, CLAIMS_BASE_REF: parent.stdout.trim(), PR_TITLE: title, PR_BODY: body };
+  const childEnv = { ...env, CLAIMS_BASE_REF: parent.stdout.trim(), PR_TITLE: title, PR_BODY: body, PR_AUTHOR: author };
   let failed = 0;
   for (const step of STEPS) {
     const result = run(process.execPath, [CHECKER, ...step], { env: childEnv });
