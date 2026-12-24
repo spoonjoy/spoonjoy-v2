@@ -233,7 +233,7 @@ const schemas = {
     client_name: {
       type: "string",
       maxLength: 80,
-      description: "At most 80 Unicode code points. Control and bidirectional formatting characters are rejected. Dynamically registered client names are self-asserted and displayed as unverified.",
+      description: "At most 80 Unicode code points. Control and bidirectional formatting characters are rejected. Dynamically registered client names are self-asserted, and every app except Claude's own client is displayed as unverified.",
     },
     redirect_uris: { ...arrayOf(redirectUriSchema), uniqueItems: true },
     token_endpoint_auth_method: { const: "none" },
