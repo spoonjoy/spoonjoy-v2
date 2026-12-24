@@ -63,7 +63,8 @@ jobs:
   # check as passed, and the merge queue's run of the same change always runs the full suite
   # before anything reaches main. A pull request's full suite runs part 1 only, because the merge
   # queue runs both parts anyway; with the `journeys-full` label (add it, then re-run the run),
-  # it runs both.
+  # it runs both. A Dependabot pull request skips the suite, because GitHub gives its runs no secrets to
+  # deploy with; the merge queue's run is its only one.
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -142,7 +143,7 @@ jobs:
   # job below, which passes only when every part passed.
   journeys:
     needs: [queue-tested, changes]
-    if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.journeys != 'false')) }}
+    if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && needs.changes.outputs.journeys != 'false')) }}
     name: journeys part ${{ matrix.part }}
     strategy:
       # Each part finishes, pass or fail, so a failed run has both parts' reports.

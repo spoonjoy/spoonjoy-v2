@@ -2361,7 +2361,7 @@ describe("Journeys workflow", () => {
   });
 
   it("skips main's journeys only when the merge queue's Journeys run of the same commit passed", () => {
-    expect(journeys.if).toBe("${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.journeys != 'false')) }}");
+    expect(journeys.if).toBe("${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && needs.changes.outputs.journeys != 'false')) }}");
     const queueTested = workflow.jobs["queue-tested"];
     expect(queueTested.if).toBe("github.event_name == 'push'");
     expect(queueTested.permissions).toEqual({ actions: "read", contents: "read" });
