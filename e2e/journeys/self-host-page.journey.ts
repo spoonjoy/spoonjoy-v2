@@ -1,7 +1,7 @@
 // The public page on running Spoonjoy yourself (signed out, read-only), on a phone and a desktop: the
 // page never scrolls sideways, each code line stays whole (a long one scrolls inside its block on a
 // phone rather than wrapping), its sections use the page's full width, and its
-// notice and code blocks have Ouro's squircle corners. The page is static, so a reload shows the same.
+// code blocks have Ouro's squircle corners. The page is static, so a reload shows the same.
 import type { Page, TestInfo } from "@playwright/test";
 import { test, expect } from "./support/journey";
 import { expectNoHydrationErrors } from "./support/hydration";
@@ -12,7 +12,7 @@ async function expectSelfHostPage(page: Page): Promise<void> {
   for (const section of ["Start it", "What the first account gets", "Update it"]) {
     await expect(page.getByRole("heading", { level: 2, name: section, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole("region", { name: "Start it", exact: true })).toContainText("context: https://github.com/spoonjoy/spoonjoy-v2.git#main");
+  await expect(page.getByRole("region", { name: "Start it", exact: true })).toContainText("ghcr.io/spoonjoy/spoonjoy:latest");
 }
 
 /**
@@ -53,12 +53,12 @@ async function expectFullWidth(page: Page): Promise<void> {
   expect(Math.abs(start!.width - header!.width)).toBeLessThanOrEqual(1);
 }
 
-/** The notice and the code blocks take Ouro's corner shape, a squircle. */
+/** The code blocks take Ouro's corner shape, a squircle. */
 async function expectSquircles(page: Page): Promise<void> {
   const shapes = await page.evaluate(() =>
-    [...document.querySelectorAll("main [data-ouro=alert], main [data-ouro=code-block]")].map((el) => getComputedStyle(el).getPropertyValue("--corner-shape").trim()),
+    [...document.querySelectorAll("main [data-ouro=code-block]")].map((el) => getComputedStyle(el).getPropertyValue("--corner-shape").trim()),
   );
-  expect(shapes.length).toBe(4);
+  expect(shapes.length).toBe(3);
   expect(new Set(shapes)).toEqual(new Set(["squircle"]));
 }
 
