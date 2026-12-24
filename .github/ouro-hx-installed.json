@@ -530,7 +530,7 @@
     "app/lib/ouro/ax/work-event.ts": "b64b4242f0f8d47bb28a1b8e9967bf42fd841c898fe4027ecc74c798edf5bd52",
     "app/lib/ouro/celebration-cap.test.ts": "f111a964f61ec1ecabaf4096b5bf0826e8457c39af9fc44646cd332306514b7e",
     "app/lib/ouro/celebration-cap.ts": "289f9ea908caaacff7dafd92be91707c8d4296dfe7de2e8c07f73936267b9078",
-    "app/lib/ouro/claims-check.mjs": "9f033912e59de6a918b226de6362ad2e1b3a6d5f610555f7a699b99924a24fcf",
+    "app/lib/ouro/claims-check.mjs": "f6a2aae935bea0555d3c2c537fe1536971323015232828757976e42d382fa59e",
     "app/lib/ouro/claims.test.ts": "531d2535cde7262d7706e563a825d1283cde608022176b05654473b9b26c76f1",
     "app/lib/ouro/claims.ts": "6c6a750239be88e6cb6273a9a2ab86bdf1ed0f5528e6031c78e6d4e56e4e57c9",
     "app/lib/ouro/class-name-check.test.tsx": "ee44269bd9daae37e8dfe9f5c6d302c6b5347194aa748ec38a41631c7554424b",
