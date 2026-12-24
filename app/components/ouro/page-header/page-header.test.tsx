@@ -95,6 +95,40 @@ describe("PageHeader", () => {
     await expect.poll(() => part("actions")!.getBoundingClientRect().top).toBeGreaterThanOrEqual(header.querySelector("h1")!.getBoundingClientRect().bottom);
   });
 
+  it("moves actions below the heading before a title word splits in a narrow pane on a wide screen", async () => {
+    await page.viewport(951, 669);
+    const { host, part } = await render(
+      <PageHeader size="lg" title="Weeknight Dinners" actions={<button type="button" style={{ width: 148 }}>Share</button>} />,
+    );
+    await document.fonts.ready;
+    const title = part("title")!;
+    const actions = part("actions")!;
+    const word = document.createRange();
+    word.setStart(title.firstChild!, 0);
+    word.setEnd(title.firstChild!, "Weeknight".length);
+    const gap = parseFloat(getComputedStyle(part("row")!).columnGap);
+    const beside = word.getBoundingClientRect().width + gap + actions.getBoundingClientRect().width;
+    host.style.width = `${beside - 12}px`;
+    expect(word.getClientRects()).toHaveLength(1);
+    expect(actions.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom);
+    host.style.width = `${beside + 12}px`;
+    expect(word.getClientRects()).toHaveLength(1);
+    expect(actions.getBoundingClientRect().left).toBeGreaterThanOrEqual(title.getBoundingClientRect().right);
+  });
+
+  it("breaks a title word wider than the whole pane without pushing the actions outside", async () => {
+    await page.viewport(951, 669);
+    const { host, header, part } = await render(
+      <PageHeader title={"W".repeat(64)} size="lg" actions={<button type="button">Share</button>} />,
+    );
+    host.style.width = "320px";
+    const word = document.createRange();
+    word.selectNodeContents(part("title")!);
+    expect(word.getClientRects().length).toBeGreaterThan(1);
+    expect(header.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+    expect(part("actions")!.getBoundingClientRect().top).toBeGreaterThanOrEqual(part("title")!.getBoundingClientRect().bottom);
+  });
+
   it("heads a section as an h2 with level={2}", async () => {
     await render(<PageHeader level={2} title="Members" />);
     await expect.element(page.getByRole("heading", { level: 2, name: "Members" })).toBeVisible();
