@@ -3545,7 +3545,11 @@ const getMealPlanTool: SpoonjoyApiOperation = {
         today: plan.today,
         timeZone: plan.timeZone,
         firstDayOfWeek: plan.firstDayOfWeek,
-        days: plan.days.map((day) => ({ date: day.date, meals: day.entries.map(formatPlannedMeal) })),
+        days: plan.days.map((day) => ({
+          date: day.date,
+          // With the day the person last cooked each recipe, as the plan page's "Last made" says it; null for a note.
+          meals: day.entries.map((entry) => ({ ...formatPlannedMeal(entry), lastMade: (entry.recipeId && plan.lastMade[entry.recipeId]) || null })),
+        })),
       },
     });
   },
