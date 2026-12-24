@@ -14,7 +14,7 @@ export interface PageHeaderOwnProps {
   eyebrow?: ReactNode;
   /** A short sentence under the title. */
   description?: ReactNode;
-  /** The page's actions, such as Edit and Share buttons: at the end of the title on wide screens, under it on phones. */
+  /** The page's actions, such as Edit and Share buttons: beside the heading where they fit, below it on phones and in narrow panes. */
   actions?: ReactNode;
   /**
    * A trail above everything else, such as a `Breadcrumb`.
@@ -59,9 +59,9 @@ export type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, keyof PageHea
 
 /**
  * The top of a page: its title with an optional line above it (`eyebrow`), a description
- * under it, the page's actions beside it, and a trail and an image above. On phones the
- * actions move under the title. The title is the page's `<h1>`, in the theme's heading font;
- * with `level={2}` the header heads a section instead.
+ * under it, the page's actions beside it, and a trail and an image above. The actions move
+ * below the heading on phones or when they would split a title word. The title is the page's
+ * `<h1>`, in the theme's heading font; with `level={2}` the header heads a section instead.
  *
  * Use `Heading` instead for a plain title with nothing around it, and `Card` for a block of
  * content with its own title inside a page.
@@ -76,6 +76,7 @@ export type PageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, keyof PageHea
  *   description="Your plan, invoices and payment method."
  *   actions={<Button>Change plan</Button>}
  * />
+ * @claim "The actions move below the heading" registry/ouro/components/ouro/page-header/page-header.test.tsx verify:testExists(registry/ouro/components/ouro/page-header/page-header.test.tsx::PageHeader > moves actions below the heading before a title word splits in a narrow pane on a wide screen) verify:testExists(registry/ouro/components/ouro/page-header/page-header.test.tsx::PageHeader > puts the actions beside the title on a wide screen and under it on a phone)
  */
 export function PageHeader(props: PageHeaderProps): JSX.Element {
   const {
@@ -139,8 +140,9 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
           {media}
         </div>
       ) : null}
-      <div data-slot="page-header-row" className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <div data-slot="page-header-heading" className="grid min-w-0 gap-2">
+      <div data-slot="page-header-row" className="grid min-w-0 gap-4 sm:flex sm:flex-wrap sm:items-end">
+        {/* Wrap the actions at the heading's longest word, then let even that word break if it exceeds the pane. */}
+        <div data-slot="page-header-heading" className="grid min-w-0 gap-2 sm:flex sm:flex-[1_1_min-content] sm:flex-col">
           {eyebrow != null ? (
             <p data-slot="page-header-eyebrow" className={"m-0 text-sm leading-5 font-medium text-muted-foreground"}>
               {eyebrow}
@@ -157,7 +159,7 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
           {children != null ? <div data-slot="page-header-extra" className="min-w-0 pt-1">{children}</div> : null}
         </div>
         {actions != null ? (
-          <div data-slot="page-header-actions" className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+          <div data-slot="page-header-actions" className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">
             {actions}
           </div>
         ) : null}
