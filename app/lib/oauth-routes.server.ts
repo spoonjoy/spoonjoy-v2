@@ -29,6 +29,7 @@ import {
   getOAuthClient,
   hashOAuthOpaqueToken,
   issueConnectorTokens,
+  isClaudeMcpOAuthClient,
   isFirstPartyNativeClient,
   normalizeScope,
   OAUTH_ACCESS_TOKEN_TTL_SECONDS,
@@ -641,7 +642,15 @@ export interface AuthorizeRequestParams {
 }
 
 export type AuthorizeView =
-  | { kind: "consent"; clientName: string | null; scope: string; params: AuthorizeRequestParams; consentToken: string }
+  | {
+      kind: "consent";
+      clientName: string | null;
+      /** From the stored registration (`isClaudeMcpOAuthClient`), never the name alone. */
+      isClaude: boolean;
+      scope: string;
+      params: AuthorizeRequestParams;
+      consentToken: string;
+    }
   | { kind: "error"; message: string; retryable?: true };
 
 const OAUTH_CONSENT_TTL_MS = 10 * 60 * 1000;
@@ -1012,6 +1021,7 @@ async function loadOAuthAuthorizeView(
     {
       kind: "consent",
       clientName: validation.clientName,
+      isClaude: isClaudeMcpOAuthClient(validation.client),
       scope: validation.scope,
       params: { ...params, scope: validation.scope, resource: validation.resource ?? "" },
       consentToken: await createConsentTransaction(db, {

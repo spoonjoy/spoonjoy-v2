@@ -890,6 +890,18 @@ describe("loadOAuthAuthorize", () => {
     expect(result.headers.get("Location")).toContain("/login?redirectTo=");
   });
 
+  it.each([
+    { who: "Claude", clientName: "Claude", redirectUris: CLAUDE_MCP_REDIRECT_URI, isClaude: true },
+    { who: "Claude with an extra return address", clientName: "Claude", redirectUris: `${CLAUDE_MCP_REDIRECT_URI} https://attacker.example/cb`, isClaude: false },
+    { who: "a client named Claude with another return address", clientName: "Claude", redirectUris: "https://attacker.example/cb", isClaude: false },
+    { who: "another name with Claude's return address", clientName: "Recipe Robot", redirectUris: CLAUDE_MCP_REDIRECT_URI, isClaude: false },
+  ])("says whether the consent is for Claude's own client: $who", async ({ clientName, redirectUris, isClaude }) => {
+    const client = await db.oAuthClient.create({ data: { clientName, redirectUris, issuer: "https://spoonjoy.app" } });
+    const query = { ...(await validQuery()), client_id: client.id, redirect_uri: redirectUris.split(" ")[0] };
+    const result = await loadOAuthAuthorize(await authorizeGet(query, await authedCookie(userId)), db, null);
+    expect(result).toMatchObject({ kind: "consent", clientName, isClaude });
+  });
+
   it("returns the consent view when authenticated", async () => {
     const cookie = await authedCookie(userId);
     const result = await loadOAuthAuthorize(await authorizeGet(await validQuery(), cookie), db, null);
