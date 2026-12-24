@@ -8,7 +8,7 @@ export const getMealPlan = defineAction({
   consent: "read",
   label: "Get meal plan",
   description: "See a week of your meal plan.",
-  agent: "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order. A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. Leave week out for this week in the plan's own time zone.",
+  agent: "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order. A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.",
   input: {
     ownerEmail,
     week: field.string({ label: "Week", description: "Optional. Any day of the week to fetch, as YYYY-MM-DD.", optional: true, format: "date" }),

@@ -278,7 +278,7 @@
       "consent": "read",
       "label": "Get recipe",
       "description": "Open a recipe.",
-      "agent": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
+      "agent": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
       "input": {
         "id": {
           "label": "Recipe",
@@ -778,7 +778,7 @@
       "consent": "read",
       "label": "Get shopping list",
       "description": "See your shopping list.",
-      "agent": "Fetch the configured owner shopping list.",
+      "agent": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -907,7 +907,7 @@
       "consent": "read",
       "label": "List cookbooks",
       "description": "See your cookbooks.",
-      "agent": "List cookbooks owned by the configured owner, with active recipe counts and covers.",
+      "agent": "List cookbooks owned by the configured owner, with active recipe counts and covers, and in smartCookbooks the person's smart cookbooks: each one's rules (the tags, categories and tools a recipe needs or must not have) and href. Open one with get_cookbook by its id or title.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -938,7 +938,7 @@
       "consent": "read",
       "label": "Get cookbook",
       "description": "Open one of your cookbooks.",
-      "agent": "Fetch one cookbook owned by the configured owner by cookbookId or exact title.",
+      "agent": "Fetch one cookbook owned by the configured owner by cookbookId or exact title. Given a smart cookbook's id or title (from list_cookbooks), it answers cookbook: null and smartCookbook: its rules, how many of the person's recipes match them (recipeCount), and the newest of those recipes, with hasMoreRecipes when there are more.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -1698,7 +1698,7 @@
       "consent": "read",
       "label": "Get meal plan",
       "description": "See a week of your meal plan.",
-      "agent": "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order. A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. Leave week out for this week in the plan's own time zone.",
+      "agent": "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order. A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -1827,7 +1827,7 @@
       "consent": "read",
       "label": "Chef",
       "description": "See a chef's kitchen.",
-      "agent": "Look up a chef by username or id and see what their page shows the person: who they are and when they joined, how many recipes they have shared, their newest recipes (up to limit, 10 by default), their cookbooks with how many recipes each holds, and how many fellow chefs and kitchen visitors they have. Leaves out recipes and cookbooks the person reported or that are by a chef they blocked or reported, and answers chef: null for a chef they blocked or reported or one that does not exist. Find a chef with search_spoonjoy; open a recipe with get_recipe, see their cooks with list_spoons_by_chef, and search more of their recipes with search_recipes and chefUsername.",
+      "agent": "Look up a chef by username or id and see what their page shows the person: who they are and when they joined, how many recipes they have shared, their newest recipes (up to limit, 10 by default), their cookbooks with how many recipes each holds, and how many fellow chefs and kitchen visitors they have, with fellowChefs (chefs whose recipes they cooked, forked or saved) and kitchenVisitors (chefs who did that with theirs): the first page of each list, how each chef engaged (interactionCounts) and when last, with hasMore when the list runs on. Leaves out recipes and cookbooks the person reported or that are by a chef they blocked or reported, and answers chef: null for a chef they blocked or reported or one that does not exist. Find a chef with search_spoonjoy; open a recipe with get_recipe, see their cooks with list_spoons_by_chef, and search more of their recipes with search_recipes and chefUsername.",
       "input": {
         "chefIdOrUsername": {
           "label": "Chef",
