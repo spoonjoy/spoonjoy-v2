@@ -1513,7 +1513,7 @@ const authStatusTool: SpoonjoyApiOperation = {
       standards: ["Custom Spoonjoy delegated approval link", "MCP OAuth authorization"],
       guidance: writable
         ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials."
-        : "Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything, connect Spoonjoy: your MCP client's connect step signs the person in and asks them to allow it, or call start_agent_connection for an approval link. Never ask for their password.",
+        : "Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything, connect Spoonjoy: call the tool that saves it, and the refusal asks your MCP client to connect, where the person signs in and allows it. Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection for an approval link. Never ask for their password.",
     });
   },
 };
