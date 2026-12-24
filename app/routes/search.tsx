@@ -155,7 +155,7 @@ export default function Search() {
             <h1 className="mt-3 font-sj-display text-4xl/10 font-semibold text-[var(--sj-ink)] sm:text-6xl/14 lg:text-7xl/16">
               Find the thing you meant to cook.
             </h1>
-            <Form method="get" role="search" className="mt-8 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <Form method="get" role="search" className="mt-8 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
               <input type="hidden" name="scope" value={scope} />
               <TextField
                 ref={searchInputRef}
@@ -199,15 +199,17 @@ export default function Search() {
           </div>
         </header>
 
-        {/* One column of minmax(0, 1fr) below lg, so the row of scope tabs scrolls inside it instead of widening it. */}
+        {/* One column of minmax(0, 1fr) below lg, so the row of scope tabs scrolls inside it instead of widening it. On a
+            phone the row stands alone under the header's rule, as the app's scope bar does: the chosen tab names the scope,
+            and the heading and description above it pushed the first result under the tab bar. */}
         <div className="grid grid-cols-1 gap-8 py-8 lg:grid-cols-[13.75rem_minmax(0,1fr)]">
-          <div className="border-t border-[var(--sj-border)] pt-4 lg:border-r lg:border-t-0 lg:pr-6 lg:pt-0">
-            <Heading level={2} size="lg">{SCOPE_LABELS[scope]}</Heading>
-            <p className="mt-2 text-sm/6 text-[var(--sj-ink-soft)]">{SCOPE_DESCRIPTIONS[scope]}</p>
+          <div className="border-[var(--sj-border)] sm:border-t sm:pt-4 lg:border-r lg:border-t-0 lg:pr-6 lg:pt-0">
+            <Heading level={2} size="lg" className="hidden sm:block">{SCOPE_LABELS[scope]}</Heading>
+            <p className="mt-2 hidden text-sm/6 text-[var(--sj-ink-soft)] sm:block">{SCOPE_DESCRIPTIONS[scope]}</p>
             <Tabs
               label="Search scope"
               orientation={scopesBesideResults ? "vertical" : "horizontal"}
-              className="mt-5"
+              className="sm:mt-5"
               value={scope}
               items={SEARCH_SCOPES.map((searchScope) => {
                 const params = new URLSearchParams();
