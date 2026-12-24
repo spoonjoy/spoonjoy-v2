@@ -217,6 +217,33 @@ describe("Saved Recipes drawer route", () => {
     expect(screen.getByText("Serves 2")).toBeInTheDocument();
   });
 
+  it("says what a bare servings number counts, as the public Recipes list and the app do", async () => {
+    const Stub = createTestRoutesStub([
+      {
+        path: "/saved-recipes",
+        Component: SavedRecipes,
+        loader: () => ({
+          query: "",
+          recipes: [
+            {
+              id: "recipe-1",
+              title: "Saved Lentils",
+              description: null,
+              servings: "6",
+              chef: { id: "chef-1", username: "maria" },
+              savedCookbookTitles: ["Dinner Shelf"],
+            },
+          ],
+        }),
+      },
+    ]);
+
+    render(<Stub initialEntries={["/saved-recipes"]} />);
+
+    expect(await screen.findByText("Serves 6")).toBeInTheDocument();
+    expect(screen.queryByText("6", { exact: true })).not.toBeInTheDocument();
+  });
+
   it("renders the query-specific saved-recipes empty state", async () => {
     const Stub = createTestRoutesStub([
       {

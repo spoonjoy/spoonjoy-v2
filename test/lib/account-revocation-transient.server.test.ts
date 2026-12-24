@@ -2,10 +2,10 @@
 // Signing out everywhere and changing a password when D1's connection drops: each moves the
 // session version on exactly once, however many tries it takes, and gives up with a retryable
 // error rather than a 500 when D1 stays unreachable.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { faker } from "@faker-js/faker";
 import type { PrismaClient } from "@prisma/client";
-import { getLocalDb } from "~/lib/db.server";
+import { getDb, getLocalDb } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { changePasswordKeepingConnections, revokeAllAccountAccess } from "~/lib/account-revocation.server";
@@ -199,6 +199,29 @@ describe("changePasswordKeepingConnections", () => {
     await expect(changePasswordKeepingConnections(racing(3), userId, { hashedPassword: "other", salt: "other" }))
       .rejects.toThrow("Password change lost a race with another account change");
     expect(await user()).toEqual({ sessionVersion: 5, ...PASSWORD });
+  });
+
+  it("changes the password once on D1, whose count for one user includes the search triggers' rows", async () => {
+    const d1 = sqliteD1();
+    const onD1 = await getDb({ DB: d1.binding as never });
+    // Prisma's adapter warns, once, that it ignores D1 transactions.
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const counts: number[] = [];
+    // Another sign-out lands straight after the write, so a second look can't find this change's version.
+    const racing = withUserUpdate(async (args) => {
+      const result = await onD1.user.updateMany(args);
+      counts.push(result.count);
+      await db.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
+      return result;
+    });
+
+    await expect(changePasswordKeepingConnections(racing, userId, PASSWORD)).resolves.toBe(1);
+    expect(counts).toEqual([expect.toSatisfy((count: number) => count > 1)]);
+    expect(await user()).toEqual({ sessionVersion: 2, ...PASSWORD });
+    expect(info).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Cloudflare D1 does not support transactions yet"));
+    info.mockRestore();
+    await onD1.$disconnect();
+    d1.close();
   });
 
   it("refuses a missing account", async () => {

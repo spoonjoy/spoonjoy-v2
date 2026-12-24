@@ -267,6 +267,39 @@ describe("My Recipes drawer route", () => {
     expect(screen.getByText("Serves 4")).toBeInTheDocument();
   });
 
+  it("says what a bare servings number counts, as the public Recipes list and the app do", async () => {
+    const Stub = createTestRoutesStub([
+      {
+        path: "/my-recipes",
+        Component: MyRecipes,
+        loader: () => ({
+          query: "",
+          page: 1,
+          pageSize: 50,
+          filterParams: [],
+          organizerChoices: { tag: [], category: [], tool: [] },
+          hasPreviousPage: false,
+          hasNextPage: false,
+          recipes: [
+            {
+              id: "recipe-1",
+              title: "Lemon Herb Rice",
+              description: null,
+              servings: "6",
+              chef: { id: "chef-1", username: "ari" },
+              ingredientNames: [],
+            },
+          ],
+        }),
+      },
+    ]);
+
+    render(<Stub initialEntries={["/my-recipes"]} />);
+
+    expect(await screen.findByText("Serves 6")).toBeInTheDocument();
+    expect(screen.queryByText("6", { exact: true })).not.toBeInTheDocument();
+  });
+
   it("renders empty states for new and filtered personal drawers", async () => {
     const Stub = createTestRoutesStub([
       {

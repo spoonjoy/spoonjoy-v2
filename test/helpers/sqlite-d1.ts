@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { searchTriggerInstallStatements } from "~/lib/search-triggers.server";
 import { workerDbPath } from "../support/worker-db";
 
 // A fake D1 binding over the real unit-test database (prisma/test.db), so raw D1 read
@@ -16,8 +17,8 @@ interface FakeStatement {
   params: unknown[];
   bind(...values: unknown[]): FakeStatement;
   first<T>(): Promise<T | null>;
-  all<T>(): Promise<{ results: T[]; success: true; meta: Record<string, unknown> }>;
-  run(): Promise<{ results: []; success: true; meta: { changes: number } }>;
+  all<T>(): Promise<{ results: T[]; success: true; meta: { changes: number } }>;
+  run(): Promise<{ results: unknown[]; success: true; meta: { changes: number } }>;
   /** Rows as arrays, led by the column names when asked: what Prisma's D1 adapter reads a query's answer with. */
   raw(options?: { columnNames?: boolean }): Promise<unknown[][]>;
 }
@@ -44,18 +45,24 @@ function bound(sql: string, params: unknown[]): unknown[] {
 
 export function sqliteD1(source: string | Database.Database = workerDbPath()): SqliteD1 {
   const sqlite = typeof source === "string" ? new Database(source) : source;
+  // Production D1 has the search triggers, whose writes its change counts include. (Those the migrations make are
+  // only in migratedSqliteD1.)
+  if (sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'Recipe'`).get()) {
+    sqlite.transaction(() => searchTriggerInstallStatements().forEach((sql) => sqlite.exec(sql)))();
+  }
   const statements: RecordedStatement[] = [];
   let roundTrips = 0;
 
+  const totalChanges = sqlite.prepare("SELECT total_changes()").pluck();
+
+  /** D1 reports `sqlite3_total_changes()`, so `changes` also counts the rows triggers and cascades wrote. */
   function executeWithChanges(statement: FakeStatement): { rows: unknown[]; changes: number } {
     statements.push({ sql: statement.sql, params: statement.params });
     const prepared = sqlite.prepare(statement.sql);
-    if (prepared.reader) {
-      const rows = prepared.all(...bound(statement.sql, statement.params)) as unknown[];
-      // A write with RETURNING changes the rows it returns; a plain read changes none.
-      return { rows, changes: prepared.readonly ? 0 : rows.length };
-    }
-    return { rows: [], changes: prepared.run(...bound(statement.sql, statement.params)).changes };
+    const values = bound(statement.sql, statement.params);
+    const before = totalChanges.get() as number;
+    const rows = prepared.reader ? prepared.all(...values) : (prepared.run(...values), []);
+    return { rows, changes: (totalChanges.get() as number) - before };
   }
 
   function execute(statement: FakeStatement): unknown[] {
@@ -73,14 +80,10 @@ export function sqliteD1(source: string | Database.Database = workerDbPath()): S
       },
       all: async <T>() => {
         roundTrips += 1;
-        return { results: execute(statement) as T[], success: true as const, meta: {} };
+        const { rows, changes } = executeWithChanges(statement);
+        return { results: rows as T[], success: true as const, meta: { changes } };
       },
-      run: async () => {
-        roundTrips += 1;
-        const changes = sqlite.prepare(sql).run(...bound(sql, params)).changes;
-        statements.push({ sql, params });
-        return { results: [] as [], success: true as const, meta: { changes } };
-      },
+      run: () => statement.all(),
       raw: async (options?: { columnNames?: boolean }) => {
         roundTrips += 1;
         statements.push({ sql, params });

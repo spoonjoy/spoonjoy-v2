@@ -205,7 +205,7 @@ export async function changePasswordKeepingConnections(
         data: { ...password, sessionVersion: to },
       });
       // Nothing matched: an earlier try of this change committed, or another change moved the version.
-      return count === 1 ? to : await committed();
+      return count > 0 ? to : await committed();
     });
     if (changed !== null) return changed;
     if (race === SESSION_VERSION_RACE_ATTEMPTS) throw new Error("Password change lost a race with another account change");

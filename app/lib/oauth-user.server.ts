@@ -450,7 +450,7 @@ export async function markEmailVerifiedByProvider(
       where: { id: userId, emailVerifiedAt: null, email: user.email },
       data: { emailVerifiedAt: verifiedAt },
     });
-    return count === 1 || (await ownWrite()) === true;
+    return count > 0 || (await ownWrite()) === true;
   });
 }
 
