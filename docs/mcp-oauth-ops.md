@@ -88,7 +88,7 @@ Recommended monitors:
 - `spoonjoy.oauth.authorize` error-rate spike by `error_code`, `decision`, and `resource`.
 - `spoonjoy.oauth.token` error-rate spike by `grant_type`, `error_code`, and returned resource class.
 - Missing `spoonjoy.oauth.token` success events for production MCP over a canary interval.
-- `spoonjoy.mcp.request` 401/403 spike, especially wrong-resource or missing-resource auth challenges.
+- `spoonjoy.mcp.request` 401/403 spike, especially wrong-resource or missing-resource auth challenges. When the token check itself fails, `/mcp` answers 503 with `error_code: temporarily_unavailable`, so watch for those too.
 - Latency spike on `/oauth/token` or `/mcp` request events.
 
 PostHog payloads must remain controlled enum/id/count data. Never add request bodies, response bodies, raw URLs, authorization headers, bearer tokens, OAuth codes, code verifiers, refresh tokens, or free text.
