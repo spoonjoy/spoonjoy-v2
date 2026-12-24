@@ -16,6 +16,7 @@ import { getRequestDb } from "~/lib/route-platform.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import { getUserId } from "~/lib/session.server";
 import { useUrlSyncedInput } from "~/hooks/useUrlSyncedInput";
+import { useMediaQuery } from "~/lib/ouro/use-media-query";
 import {
   normalizeSearchScope,
   searchSpoonjoy,
@@ -129,6 +130,9 @@ export default function Search() {
   const hasQuery = query.trim().length > 0;
   const searchInputRef = useUrlSyncedInput(query);
   const showPrivatePrompt = scope === "shopping-list" && !isAuthenticated;
+  // From lg the scopes stand in a column beside the results. Narrower, they stack above them, so they run in a row there,
+  // as the app's scope bar does, and leave the first screen to the results.
+  const scopesBesideResults = useMediaQuery("(min-width: 64rem)", true);
   const resultCounts = results.reduce<Record<SearchEntityType, number>>(
     (counts, result) => ({
       ...counts,
@@ -176,7 +180,8 @@ export default function Search() {
               landmark-complementary-is-top-level. These result counts are also tightly
               coupled to the page's own search results, not tangential content, so a plain
               container is the right call rather than another named landmark. */}
-          <div className="sj-receipt p-5">
+          {/* Hidden on a phone, where it pushed the results under the tab bar; the result rows name their kind. */}
+          <div className="sj-receipt hidden p-5 sm:block">
             <p className="sj-eyebrow">Quick filters</p>
             <ul className="mt-4 space-y-0">
               {[
@@ -194,14 +199,14 @@ export default function Search() {
           </div>
         </header>
 
-        {/* One column of minmax(0, 1fr) below lg, so the phone's row of scope tabs scrolls inside it instead of widening it. */}
+        {/* One column of minmax(0, 1fr) below lg, so the row of scope tabs scrolls inside it instead of widening it. */}
         <div className="grid grid-cols-1 gap-8 py-8 lg:grid-cols-[13.75rem_minmax(0,1fr)]">
           <div className="border-t border-[var(--sj-border)] pt-4 lg:border-r lg:border-t-0 lg:pr-6 lg:pt-0">
             <Heading level={2} size="lg">{SCOPE_LABELS[scope]}</Heading>
             <p className="mt-2 text-sm/6 text-[var(--sj-ink-soft)]">{SCOPE_DESCRIPTIONS[scope]}</p>
             <Tabs
               label="Search scope"
-              orientation="vertical"
+              orientation={scopesBesideResults ? "vertical" : "horizontal"}
               className="mt-5"
               value={scope}
               items={SEARCH_SCOPES.map((searchScope) => {
