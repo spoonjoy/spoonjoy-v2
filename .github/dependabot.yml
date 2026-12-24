@@ -13,7 +13,7 @@ updates:
       security:
         applies-to: security-updates
         patterns: ["*"]
-  - package-ecosystem: pip
+  - package-ecosystem: uv # compiled the locks here; pip would drop their markers for other platforms
     directory: /scripts
     schedule:
       interval: weekly
