@@ -61,7 +61,7 @@ env:
   OUT: self-host-out
 
 jobs:
-  # The image self-host/compose.yaml builds while the published one isn't public: this commit's
+  # The image built by Compose files saved before the published one was public: this commit's
   # source through self-host/Dockerfile.source, as Compose builds it from the repository (with its
   # .git, so the server reports the commit it was built from), booted on an empty volume to healthy.
   # Its summary reports the build's time, the host memory it took at most, and the image's size.

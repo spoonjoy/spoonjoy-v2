@@ -1,7 +1,6 @@
 import type { Route } from "./+types/self-host";
 import type { ReactNode } from "react";
 import { CookbookPage } from "~/components/cookbook/page";
-import { Alert } from "~/components/ouro/alert/alert";
 import { CodeBlock } from "~/components/ouro/code-block/code-block";
 import { Link } from "~/components/ouro/link/link";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -14,12 +13,6 @@ const TITLE = "Run Spoonjoy on your own server | Spoonjoy";
 const DESCRIPTION =
   "Spoonjoy on your own box: one container for amd64 and arm64, started with Docker Compose, with your kitchen kept in one data volume.";
 
-/**
- * Whether ghcr.io/spoonjoy/spoonjoy can be pulled without signing in. Ari makes the package public;
- * run the Self-host Pull workflow (.github/workflows/self-host-pull.yml) to prove it, then flip this.
- */
-export const IMAGE_PUBLIC = false;
-
 /** self-host/compose.yaml as it stands; test/routes/self-host.test.tsx fails when the two differ. */
 export const COMPOSE = `# Spoonjoy with Docker Compose. Start it
 # beside this file with \`docker compose up -d\`,
@@ -28,18 +21,7 @@ export const COMPOSE = `# Spoonjoy with Docker Compose. Start it
 # use; docs/self-hosting.md lists every setting.
 services:
   spoonjoy:
-    # Built from Spoonjoy's public source on the
-    # first start, which takes a few minutes, until
-    # the published image opens to everyone. Then
-    # this line takes over from the image: line
-    # and the build: block below it:
-    # image: \${SPOONJOY_IMAGE:-ghcr.io/spoonjoy/spoonjoy:latest}
-    image: \${SPOONJOY_IMAGE:-spoonjoy-source}
-    build:
-      context: https://github.com/spoonjoy/spoonjoy-v2.git#main
-      dockerfile: self-host/Dockerfile.source
-      args:
-        BUILDKIT_CONTEXT_KEEP_GIT_DIR: "1"
+    image: \${SPOONJOY_IMAGE:-ghcr.io/spoonjoy/spoonjoy:latest}
     restart: unless-stopped
     ports:
       - "\${SPOONJOY_PORT:-8080}:8080"
@@ -53,8 +35,7 @@ volumes:
 `;
 
 export const START = "docker compose up -d";
-/** Until the image is public, Compose builds from the repository's main branch, so updating is building it again. */
-export const UPDATE = "docker compose build && docker compose up -d";
+export const UPDATE = "docker compose pull && docker compose up -d";
 
 export function meta(_args: Route.MetaArgs) {
   return [
@@ -76,19 +57,6 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-/** Says the Compose file builds from source, until the image is public. */
-export function ImageNotice({ imagePublic }: { imagePublic: boolean }) {
-  if (imagePublic) return null;
-  return (
-    <Alert
-      className="mt-8"
-      tone="primary"
-      title="Built from source for now"
-      description="The published image opens to everyone soon. Until then, this Compose file builds Spoonjoy from its public source the first time it starts, which takes a few minutes."
-    />
-  );
-}
-
 export default function SelfHost() {
   return (
     <CookbookPage>
@@ -104,8 +72,6 @@ export default function SelfHost() {
       />
 
       <div>
-        <ImageNotice imagePublic={IMAGE_PUBLIC} />
-
         <Section id="self-host-start" title="Start it">
           <Text>Save this as <code>compose.yaml</code>:</Text>
           <CodeBlock code={COMPOSE} title="compose.yaml" language="yaml" />

@@ -1,10 +1,13 @@
 # What a self-hoster gets: ghcr.io/spoonjoy/spoonjoy:latest pulled with no login on amd64 and
-# arm64, booted on an empty volume, healthy and serving pages (docs/self-hosting.md). By hand only
-# while IMAGE_PUBLIC (app/routes/self-host.tsx) is false: a private image refuses every such pull.
-# Once it is true, test/workflows/self-host-pull.test.ts requires a run after each Self-host Image run.
+# arm64, booted on an empty volume, healthy and serving pages (docs/self-hosting.md), after each
+# green Self-host Image run on main.
 name: Self-host Pull
 
 on:
+  workflow_run:
+    workflows: [Self-host Image]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}

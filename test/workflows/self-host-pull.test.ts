@@ -3,7 +3,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { IMAGE_PUBLIC } from "~/routes/self-host";
 
 type Step = { name?: string; run?: string; uses?: string };
 type Job = {
@@ -24,10 +23,8 @@ const pull = workflow.jobs.pull;
 const runs = pull.steps.map((step) => step.run ?? "").join("\n");
 
 describe("Self-host Pull workflow", () => {
-  it("runs by hand, and after each green Self-host Image run on main once the image is public", () => {
-    expect(workflow.on.workflow_run).toEqual(
-      IMAGE_PUBLIC ? { workflows: ["Self-host Image"], types: ["completed"], branches: ["main"] } : undefined,
-    );
+  it("runs by hand, and after each green Self-host Image run on main", () => {
+    expect(workflow.on.workflow_run).toEqual({ workflows: ["Self-host Image"], types: ["completed"], branches: ["main"] });
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     expect(pull.if).toContain("github.event.workflow_run.conclusion == 'success'");
     expect(pull.if).toContain("github.event_name == 'workflow_dispatch'");
