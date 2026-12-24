@@ -382,6 +382,25 @@ test.describe("Parity capture: the meal plan held like a book", () => {
   });
 });
 
+/** The words of a part's text that break across two lines instead of moving whole to the next. */
+async function splitWords(part: Locator): Promise<string[]> {
+  return part.evaluate((element) => {
+    const split: string[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      const words = /\S+/g;
+      for (let word = words.exec(text); word; word = words.exec(text)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) split.push(word[0]);
+      }
+    }
+    return split;
+  });
+}
+
 /** The parts of a book-held page that run across the fold, where fold.css keeps nothing. */
 async function foldStraddlers(page: Page, parts: Array<[string, Locator]>): Promise<string[]> {
   const half = (page.viewportSize()?.width ?? 0) / 2;
@@ -393,10 +412,36 @@ async function foldStraddlers(page: Page, parts: Array<[string, Locator]>): Prom
   });
 }
 
+// Held like a book, Cookbooks sets its header and search on the left page and its shelf and smart cookbooks down the
+// right, and a cookbook's title keeps its words whole on its left page. Cookbooks ran one column across the fold, and
+// a header's action beside a large title left the title too narrow for a word: "Weeknigh" over "t Dinners", and
+// "Cookbook" over "s" when Cookbooks was first split (Journeys runs 51525293220 and 51065198154; ourostack/ouro-ui#6895).
+test.describe("Parity capture: Cookbooks and a cookbook held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("Cookbooks keeps its header and search on the left page and its shelf down the right", async ({ page }) => {
+    await open(page, "/cookbooks", "Cookbooks");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await foldStraddlers(page, [
+      ["The search field", page.getByRole("searchbox", { name: "Search cookbooks", exact: true })],
+    ])).toEqual([]);
+    expect(await rightPageClashes(page, [
+      ["The shelf", page.getByRole("list", { name: "Cookbooks", exact: true })],
+      ["Smart cookbooks", page.getByRole("region", { name: "Smart cookbooks", exact: true })],
+    ])).toEqual([]);
+    expect(await splitWords(page.getByRole("heading", { level: 1, name: "Cookbooks", exact: true }))).toEqual([]);
+  });
+
+  test("a cookbook keeps its title's words whole on the left page", async ({ page }) => {
+    await open(page, WEEKNIGHT, "Weeknight Dinners");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await splitWords(page.getByRole("heading", { level: 1, name: "Weeknight Dinners", exact: true }))).toEqual([]);
+  });
+});
+
 // Held like a book, these pages set their header (and its search field) on the left page and their contents down the
 // right, as the Kitchen and the shopping list do. They ran one column straight across the fold (Journeys run
-// 51048976037, parity-chef-duo-open and parity-search-duo-open). Cookbooks still does, until Ouro UI's PageHeader keeps
-// a title whole in a page that narrow ("Cookbook" over "s" when tried, Journeys run 51065198154).
+// 51048976037, parity-chef-duo-open and parity-search-duo-open).
 test.describe("Parity capture: the chef profile and Search held like a book", () => {
   test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
 
