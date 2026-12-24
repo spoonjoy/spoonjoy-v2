@@ -493,6 +493,31 @@ describe("API v1 recipe spoons", () => {
     }), `recipes/${fixture.recipe.id}/spoons`));
     expect(invalidCookedAt.status).toBe(400);
 
+    // The iPhone and Mac apps stamp a cook in whole seconds; every RFC 3339 time is an ISO datetime.
+    for (const [index, [cookedAt, stored]] of [
+      ["2026-02-01T12:30:00Z", "2026-02-01T12:30:00.000Z"],
+      ["2026-02-01T07:30:00-05:00", "2026-02-01T12:30:00.000Z"],
+      ["2026-02-01T12:30:00.123456Z", "2026-02-01T12:30:00.123Z"],
+    ].entries()) {
+      const accepted = await action(routeArgs(jsonRequest(`http://localhost/api/v1/recipes/${fixture.recipe.id}/spoons`, "POST", fixture.ownerKitchenWrite.token, `req_spoon_create_time_${index}`, {
+        clientMutationId: `spoon-create-time-${index}`,
+        note: "Cooked at a time written another way",
+        cookedAt,
+      }), `recipes/${fixture.recipe.id}/spoons`));
+      expect(accepted.status, cookedAt).toBe(201);
+      await expect(accepted.json()).resolves.toMatchObject({ data: { spoon: { cookedAt: stored } } });
+    }
+
+    // No such day, no time zone, no time, and a form only JavaScript reads.
+    for (const [index, cookedAt] of ["2026-02-30T12:30:00Z", "2026-02-01T12:30:00", "2026-02-01", "Feb 1, 2026 12:30:00Z", "2026-02-01T25:30:00Z"].entries()) {
+      const refused = await action(routeArgs(jsonRequest(`http://localhost/api/v1/recipes/${fixture.recipe.id}/spoons`, "POST", fixture.ownerKitchenWrite.token, `req_spoon_create_bad_time_${index}`, {
+        clientMutationId: `spoon-create-bad-time-${index}`,
+        note: "Bad date",
+        cookedAt,
+      }), `recipes/${fixture.recipe.id}/spoons`));
+      expect(refused.status, cookedAt).toBe(400);
+    }
+
     const nonStringCookedAt = await action(routeArgs(jsonRequest(`http://localhost/api/v1/recipes/${fixture.recipe.id}/spoons`, "POST", fixture.ownerKitchenWrite.token, "req_spoon_create_numeric_date", {
       clientMutationId: "spoon-create-numeric-date",
       note: "Bad date type",
