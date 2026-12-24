@@ -30,4 +30,19 @@ test.describe("Search on a phone", () => {
     await expect(scopes.getByRole("link", { name: "Shopping List", exact: true }), "the chosen scope shows in its row").toBeInViewport({ ratio: 0.99 });
     await expectAccessible();
   });
+
+  // The app shows a search's results under its field and scope bar. In Safari's window on a phone the web showed none
+  // on the first screen: the hero, a full-width Search button, two rules and the scope's description came first.
+  test("a search shows its first result without scrolling, clear of the tab bar", async ({ page }) => {
+    await page.goto("/search?q=lemon");
+    await waitForHydration(page);
+    const first = page.getByRole("region", { name: "Search results", exact: true }).getByRole("link").first();
+    await expect(first).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY), "the page opened scrolled").toBe(0);
+    const tabBar = page.getByRole("navigation", { name: "Spoonjoy navigation" });
+    await expect(tabBar).toBeVisible();
+    const barTop = (await tabBar.boundingBox())!.y;
+    const box = (await first.boundingBox())!;
+    expect(box.y + box.height, `the first result ends above the tab bar (result top ${Math.round(box.y)})`).toBeLessThanOrEqual(barTop);
+  });
 });
