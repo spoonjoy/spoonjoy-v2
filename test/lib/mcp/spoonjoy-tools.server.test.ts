@@ -465,6 +465,21 @@ describe("spoonjoy MCP tools", () => {
     }
   });
 
+  it("tells agents about the fields the reads answer with, so they know to look for them", () => {
+    const named: Record<string, string[]> = {
+      list_cookbooks: ["smartCookbooks"],
+      get_cookbook: ["smart cookbook", "smartCookbook"],
+      get_recipe: ["usesSteps", "organizers"],
+      get_shopping_list: ["aisle"],
+      get_meal_plan: ["lastMade", "onList"],
+      get_chef: ["fellowChefs", "kitchenVisitors"],
+    };
+    for (const [name, fields] of Object.entries(named)) {
+      const description = toolByName(name)?.description ?? "";
+      for (const field of fields) expect(description, name).toContain(field);
+    }
+  });
+
   it("describes Photo Studio schema fields so agents can choose the right cover workflow", () => {
     expect(toolByName("create_recipe_cover_from_upload")?.description)
       .toEqual(expect.stringContaining("uploaded"));
