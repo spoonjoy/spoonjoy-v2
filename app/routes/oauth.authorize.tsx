@@ -296,10 +296,10 @@ export default function OAuthAuthorize() {
   // kitchen, while kitchen:read only reads it. A read-only request must not be told it can make
   // changes (audit 2026-10-09).
   const requestedScopes = view.scope.split(" ");
-  const kitchenWarning = requestedScopes.includes("kitchen:write")
-    ? `${appName} can make broad kitchen changes. Approve only if this is the connection you started.`
+  const kitchenAccess = requestedScopes.includes("kitchen:write")
+    ? `${appName} can make broad kitchen changes.`
     : requestedScopes.includes("kitchen:read")
-      ? `${appName} can read your whole kitchen, including your recipes, cookbooks and shopping list, but cannot change anything. Approve only if this is the connection you started.`
+      ? `${appName} can read your whole kitchen, including your recipes, cookbooks and shopping list, but cannot change anything.`
       : null;
   const accessItems = scopeItems(view.scope);
   return (
@@ -308,10 +308,14 @@ export default function OAuthAuthorize() {
         Kitchen connection
       </p>
       <div className="mt-4 border-y border-[var(--sj-border)] py-4" role="alert">
-        <p className="font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">Unverified app</p>
-        <Text tone="muted" className="mt-1">
-          Sends you back to <span className="break-all font-semibold text-[var(--sj-ink)]">{redirectOrigin}</span>.
-          Approve only if you recognize this site and started the connection.
+        {view.isClaude ? null : (
+          <p className="mb-1 font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">Unverified app</p>
+        )}
+        <Text tone="muted">
+          Sends you back to <span className="break-all font-semibold text-[var(--sj-ink)]">{redirectOrigin}</span>.{" "}
+          {view.isClaude
+            ? "Approve only if you started this connection."
+            : "Approve only if you recognize this site and started the connection."}
         </Text>
       </div>
       <Heading level={1} size="xl" className="mt-3">Connect {appName} to Spoonjoy</Heading>
@@ -331,9 +335,9 @@ export default function OAuthAuthorize() {
         </ul>
       </div>
 
-      {kitchenWarning ? (
+      {kitchenAccess ? (
         <Text tone="muted" className="mt-4" role="alert">
-          {kitchenWarning}
+          {kitchenAccess}{view.isClaude ? null : " Approve only if this is the connection you started."}
         </Text>
       ) : null}
       <Text tone="muted" className="mt-4">

@@ -61,6 +61,7 @@ describe("oauth.authorize route", () => {
     const view: AuthorizeView = {
       kind: "consent",
       clientName: "Recipe Robot",
+      isClaude: false,
       scope: "kitchen:read",
       params: {
         clientId: "client_1",
@@ -84,6 +85,7 @@ describe("oauth.authorize route", () => {
     const view: AuthorizeView = {
       kind: "consent",
       clientName: null,
+      isClaude: false,
       scope: "kitchen:read",
       params: {
         clientId: "client_1",
@@ -393,6 +395,7 @@ describe("oauth.authorize route", () => {
     const rendered = renderView({
       kind: "consent",
       clientName: "Claude",
+      isClaude: false,
       scope: "kitchen:read kitchen:write",
       consentToken: "oct_test_consent",
       params: {
@@ -434,10 +437,41 @@ describe("oauth.authorize route", () => {
     expect(visibleCopy.indexOf("https://claude.ai")).toBeLessThan(visibleCopy.indexOf("Claude"));
   });
 
+  it.each([
+    { scope: "kitchen:read kitchen:write", access: "Claude can make broad kitchen changes." },
+    { scope: "shopping_list:read", access: null },
+  ])("names claude.ai and warns once when the client is Claude's own, for $scope", async ({ scope, access }) => {
+    const { container } = renderView({
+      kind: "consent",
+      clientName: "Claude",
+      isClaude: true,
+      scope,
+      consentToken: "oct_test_consent",
+      params: {
+        clientId: "c",
+        redirectUri,
+        responseType: "code",
+        state: "state_0123456789abcdef",
+        scope,
+        codeChallenge: "cc",
+        codeChallengeMethod: "S256",
+        resource: "r",
+      },
+    });
+    await screen.findByRole("heading", { name: "Connect Claude to Spoonjoy" });
+    expect(screen.queryByText("Unverified app")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+      "Sends you back to https://claude.ai. Approve only if you started this connection.",
+      ...(access ? [access] : []),
+    ]);
+    expect(container.textContent!.match(/approve only/gi)).toHaveLength(1);
+  });
+
   it("renders an unnamed client and an unknown scope verbatim", async () => {
     renderView({
       kind: "consent",
       clientName: null,
+      isClaude: false,
       scope: "kitchen:read kitchen:future",
       consentToken: "oct_test_consent",
       params: {
@@ -461,6 +495,7 @@ describe("oauth.authorize route", () => {
     const rendered = renderView({
       kind: "consent",
       clientName: legacyName,
+      isClaude: false,
       scope: "recipes:read",
       consentToken: "oct_test_consent",
       params: {
@@ -486,6 +521,7 @@ describe("oauth.authorize route", () => {
     renderView({
       kind: "consent",
       clientName: "Tiny client",
+      isClaude: false,
       scope: "recipes:read",
       consentToken: "oct_test_consent",
       params: {
@@ -512,6 +548,7 @@ describe("oauth.authorize route", () => {
     renderView({
       kind: "consent",
       clientName: "Kitchen client",
+      isClaude: false,
       scope,
       consentToken: "oct_test_consent",
       params: {
