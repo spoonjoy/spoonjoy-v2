@@ -42,6 +42,7 @@ import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { hidesChef, hidesContent, loadViewerHides, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
+import { DEFAULT_LIMIT as CHEF_LIST_PAGE, listFellowChefs, listKitchenVisitors, type FellowChefListResult } from "~/lib/fellow-chefs.server";
 import { readChefProfileWithPrisma } from "~/lib/chef-profile-reads.server";
 import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
 import { d1Timestamp, d1WriteBatch, retryOnD1GuardFailure } from "~/lib/d1-write.server";
@@ -3616,6 +3617,21 @@ const getChefTool: SpoonjoyApiOperation = {
     if (!chef || hidesChef(hides, chef.id)) return json({ chef: null });
     const recipes = withoutHidden(hides, rows.recipes, (recipe) => ({ type: "recipe", id: recipe.id, chefId: chef.id }));
     const cookbooks = withoutHidden(hides, rows.cookbooks, (cookbook) => ({ type: "cookbook", id: cookbook.id, chefId: chef.id }));
+    // The lists the chef's two counts open (users.$identifier.fellow-chefs.tsx and kitchen-visitors.tsx), their first
+    // page, less the chefs the person blocked or reported, as those pages show them.
+    const [fellowChefs, kitchenVisitors] = await Promise.all([listFellowChefs(context.db, chef.id), listKitchenVisitors(context.db, chef.id)]);
+    const chefList = (path: string, list: FellowChefListResult) => ({
+      href: `/users/${chef.username}/${path}`,
+      total: list.total,
+      hasMore: list.total > CHEF_LIST_PAGE,
+      chefs: list.rows.filter((row) => !hidesChef(hides, row.chefId)).map((row) => ({
+        username: row.username,
+        href: `/users/${row.username}`,
+        photoUrl: row.photoUrl,
+        interactionCounts: row.interactionCounts,
+        latestInteractionAt: row.latestInteractionAt.toISOString(),
+      })),
+    });
     return json({
       chef: {
         id: chef.id,
@@ -3626,6 +3642,8 @@ const getChefTool: SpoonjoyApiOperation = {
         recipeCount: rows.recipeCount,
         fellowChefsCount: rows.fellowChefsCount,
         kitchenVisitorsCount: rows.kitchenVisitorsCount,
+        fellowChefs: chefList("fellow-chefs", fellowChefs),
+        kitchenVisitors: chefList("kitchen-visitors", kitchenVisitors),
         recipes: recipes.map((recipe) => {
           const cover = activeCoverDisplayFields(recipe, recipe.covers);
           return {
