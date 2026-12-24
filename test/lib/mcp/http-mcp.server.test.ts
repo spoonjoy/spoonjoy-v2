@@ -315,6 +315,9 @@ describe("handleMcpHttpRequest", () => {
       const status = toolResult(await (await call("auth_status")).json());
       expect(status).toMatchObject({ authenticated: false, writable: false });
       expect(status.guidance).toContain("To save anything, connect Spoonjoy");
+      // Over /mcp the approval link is refused signed out too, so the guidance leaves it to the local bridge.
+      expect((await call("start_agent_connection")).status).toBe(401);
+      expect(status.guidance).toContain("Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection");
     });
 
     it("tells an agent whose search finds nothing to write a recipe, with tools it can call signed out, and saves nothing until it connects", async () => {
