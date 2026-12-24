@@ -41,7 +41,7 @@ jobs:
           # Requests that carried a token to /mcp, and token requests, since the expiry. No address, token or query is printed.
           requests() {
             for f in tail-*.json; do jq -c --arg at "$at" 'select(.event.request?) | (.event.request.url | sub("^https?://[^/]+"; "") | sub("[?].*"; "")) as $path
-              | {t: (.eventTimestamp / 1000 | todate), path: $path, status: .event.response.status, client: ((.event.request.headers["user-agent"] // "")[0:40]), signedIn: (.event.request.headers | has("authorization"))}
+              | {t: (.eventTimestamp / 1000 | floor | todate), path: $path, status: .event.response.status, client: ((.event.request.headers["user-agent"] // "")[0:40]), signedIn: (.event.request.headers | has("authorization"))}
               | select(.t >= $at and ((.path == "/mcp" and .signedIn) or .path == "/oauth/token"))' "$f" 2>/dev/null || true; done | sort -u
           }
           new=
