@@ -650,6 +650,10 @@ describe("handleMcpHttpRequest", () => {
         message: "Spoonjoy couldn't check your sign-in just now. Try again in a moment.",
       });
       expect(captureException).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ error: failure }));
+      expect(captureEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        event: "spoonjoy.mcp.request",
+        properties: expect.objectContaining({ status: 503, error_code: "temporarily_unavailable" }),
+      }));
     } finally {
       vi.restoreAllMocks();
     }
