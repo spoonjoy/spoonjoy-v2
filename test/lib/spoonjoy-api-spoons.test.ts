@@ -1112,12 +1112,12 @@ describe("spoonjoy-api spoon operations", () => {
           recipeId: recipe.id,
           imageUrl: dataUrl(),
           postAsSpoon: true,
-          cookedAt: "2025-06-01T12:00:00Z",
+          cookedAt: "2025-02-30T12:00:00Z",
         },
         { db, principal: chef, allowLocalImageFallback: true },
       )).rejects.toMatchObject({
         status: 400,
-        message: expect.stringMatching(/cookedAt must be a valid ISO date string/i),
+        message: "cookedAt must be an ISO date-time with a time zone, such as 2026-02-01T19:30:00-08:00",
       });
 
       await expect(callSpoonjoyApiOperation(
@@ -2174,6 +2174,35 @@ describe("spoonjoy-api spoon operations", () => {
           context,
         ),
       ).rejects.toThrow(/cookedAt/);
+    });
+
+    // The rule the REST API and the date-time format promise: a day on the calendar, and a time zone. JavaScript reads
+    // February 30 as March 2, and a time without a zone as the server's UTC, so both would save a cook at the wrong time.
+    it.each(["2026-02-30T19:30:00Z", "2026-02-01T19:30:00"])("rejects a cookedAt of %s, which names no instant", async (cookedAt) => {
+      const { principal: chef } = await makeUser(db);
+      const { principal: cook } = await makeUser(db);
+      const recipe = await makeRecipe(db, chef.id);
+      const context: SpoonjoyApiContext = { db, principal: cook };
+      await expect(
+        callSpoonjoyApiOperation("create_spoon", { recipeId: recipe.id, note: "x", cookedAt }, context),
+      ).rejects.toThrow("cookedAt must be an ISO date-time with a time zone, such as 2026-02-01T19:30:00-08:00");
+      const created = await db.recipeSpoon.create({ data: { chefId: cook.id, recipeId: recipe.id, note: "first" } });
+      await expect(
+        callSpoonjoyApiOperation("update_spoon", { spoonId: created.id, cookedAt }, context),
+      ).rejects.toThrow("cookedAt must be an ISO date-time with a time zone, such as 2026-02-01T19:30:00-08:00");
+    });
+
+    it("takes a cookedAt in whole seconds with a time zone offset", async () => {
+      const { principal: chef } = await makeUser(db);
+      const { principal: cook } = await makeUser(db);
+      const recipe = await makeRecipe(db, chef.id);
+      const context: SpoonjoyApiContext = { db, principal: cook };
+      const result = (await callSpoonjoyApiOperation(
+        "create_spoon",
+        { recipeId: recipe.id, note: "x", cookedAt: "2026-02-01T19:30:00-08:00" },
+        context,
+      )) as { spoon: { cookedAt: string } };
+      expect(result.spoon.cookedAt).toBe("2026-02-02T03:30:00.000Z");
     });
 
     it("requires recipeId", async () => {
