@@ -742,7 +742,8 @@ describe("spoonjoy MCP tools", () => {
         postAsSpoon: true,
         note: "  weeknight cook  ",
         nextTime: "  more lemon  ",
-        cookedAt: "2026-02-03T04:05:06.000Z",
+        // Whole seconds with an offset, as an agent writes the person's own time: the same instant as below.
+        cookedAt: "2026-02-02T20:05:06-08:00",
         promptAddition: "  brighter   table  ",
         activateWhenReady: true,
         idempotencyKey: "mcp-upload-spoon-editorial",
