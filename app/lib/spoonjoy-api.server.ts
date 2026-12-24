@@ -1727,14 +1727,15 @@ const searchShoppingListTool: SpoonjoyApiOperation = {
     const email = requireOwnerEmail(args, context);
     const owner = await readOwner(context, email);
     const query = optionalString(args.query);
-    if (!owner) return json({ query: query ?? "", items: [] });
-    const items = await searchSpoonjoy(context.db, {
-      query,
-      scope: "shopping-list",
-      viewerId: owner.id,
-      ownerId: owner.id,
-      limit: normalizeLimit(args.limit),
-    });
+    const items = owner
+      ? await searchSpoonjoy(context.db, {
+          query,
+          scope: "shopping-list",
+          viewerId: owner.id,
+          ownerId: owner.id,
+          limit: normalizeLimit(args.limit),
+        })
+      : [];
 
     return json({
       query: query ?? "",
