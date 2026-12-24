@@ -79,6 +79,23 @@ describe("meal plan tools", () => {
     expect(lastMade).toEqual({ "e-soup": "2026-11-20", "e-rice": null, "e-out": null });
   });
 
+  it("says whether each planned recipe is on the person's shopping list at its scale, as the plan page does", async () => {
+    const context = await signedIn(["kitchen:read"]);
+    const soup = await context.db.recipe.create({ data: { ...createTestRecipe(context.userId), title: "Miso soup" } });
+    const rice = await context.db.recipe.create({ data: { ...createTestRecipe(context.userId), title: "Lemon rice" } });
+    const store = prismaPlanStore(context.db);
+    await addEntry(store, { cook: context.userId }, "e-soup", { kind: "recipe", recipeId: soup.id, date: "2026-11-25", mealType: "dinner", scaleFactor: 2 });
+    await addEntry(store, { cook: context.userId }, "e-rice", { kind: "recipe", recipeId: rice.id, date: "2026-11-26", mealType: "dinner", scaleFactor: 2 });
+    await addEntry(store, { cook: context.userId }, "e-out", { kind: "note", title: "Eating out", date: "2026-11-27", mealType: "dinner" });
+    // The soup went on the list at its whole scale; the rice at half of it, before its scale was doubled.
+    await context.db.planEntry.update({ where: { id: "e-soup" }, data: { listedScale: 2 } });
+    await context.db.planEntry.update({ where: { id: "e-rice" }, data: { listedScale: 1 } });
+
+    const { mealPlan } = await call("get_meal_plan", { week: "2026-11-26" }, context);
+    const onList = Object.fromEntries(mealPlan.days.flatMap((day) => day.meals.map((meal) => [meal.id, meal.onList])));
+    expect(onList).toEqual({ "e-soup": true, "e-rice": false, "e-out": false });
+  });
+
   it("opens on this week when no week is asked for", async () => {
     const context = await signedIn(["kitchen:read"]);
     const { mealPlan } = await call("get_meal_plan", {}, context);
