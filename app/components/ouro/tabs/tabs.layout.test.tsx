@@ -28,7 +28,7 @@ function Screen({ count }: { count: number }) {
 }
 
 describe("Tabs layout reads", () => {
-  it("reads no computed style while mounting a row that fits", async () => {
+  it("reads one computed style while mounting a row that fits: Base UI's, for whether the selected tab shows", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     hosts.push(host);
@@ -45,7 +45,7 @@ describe("Tabs layout reads", () => {
       </TabsRoot>,
     ));
     watch.stop();
-    expect(watch.names().filter((name) => name === "getComputedStyle")).toEqual([]);
+    expect(watch.reads.filter(({ name }) => name === "getComputedStyle").map(({ target }) => target)).toEqual([host.querySelector('[aria-selected="true"]')]);
   });
 
 

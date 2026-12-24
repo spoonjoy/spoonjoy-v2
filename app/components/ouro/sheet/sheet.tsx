@@ -1,6 +1,6 @@
 "use client";
 
-import type { JSX, ReactElement, ReactNode, RefObject } from "react";
+import { useRef, type JSX, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { checkOpenMode, type TriggerOrOpen } from "~/lib/ouro/open-mode";
 import { returnFocusTo } from "~/lib/ouro/return-focus";
@@ -80,14 +80,14 @@ export interface SheetBaseProps {
   /**
    * Whether a press outside the sheet closes it. With `modal={false}`, `true` makes the panel
    * beside the page close when the person presses the page, so a press on another row both closes
-   * it and reaches that row. Focus moving out of it closes it too, by Tab or from your code, so a
-   * keyboard closes it as a press does, and focus stays where it went. Menus, popovers and dialogs
+   * it and reaches that row. Tab out of it closes it too, so a keyboard closes it as a press does,
+   * and focus stays where it went; your code moving focus out leaves it open. Menus, popovers and dialogs
    * opened from inside the sheet are part of it, so a press in one of them leaves the sheet open.
    * `false` on a modal sheet keeps it open when its backdrop is pressed.
    * @default `true` for a modal sheet, `false` with `modal={false}`
    * @claim "With `modal={false}`, `true` makes the" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with closeOnOutsidePress, closes on a press on the page, and the press still reaches the page)
    * @claim "Menus, popovers and dialogs opened from" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with closeOnOutsidePress, stays open on a press in a menu or a dialog opened from inside it)
-   * @claim "Focus moving out of it closes" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with closeOnOutsidePress, closes when focus moves out of it by %s, and leaves focus where it went)
+   * @claim "Tab out of it closes it" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > with closeOnOutsidePress, closes when Tab moves focus out of it, not when code does, and leaves focus where it went)
    * @claim "`false` on a modal sheet keeps it" registry/ouro/components/ouro/sheet/sheet.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.test.tsx::non-modal sheet > closeOnOutsidePress={false} keeps a modal sheet open on a press on its backdrop)
    */
   closeOnOutsidePress?: boolean | undefined;
@@ -389,6 +389,7 @@ export function SheetFrame({
   keepMounted,
   onOpenChangeComplete,
 }: SheetFrameProps): JSX.Element {
+  const popup = useRef<HTMLDivElement>(null);
   // A non-modal sheet keeps its header row, which its close button sits in, even with the title hidden.
   const showHeader = !hideTitle || description !== undefined || actions !== undefined || !modal;
   const titleNode = <SheetTitle visuallyHidden={hideTitle} style={actions !== undefined ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : undefined}>{title}</SheetTitle>;
@@ -408,9 +409,11 @@ export function SheetFrame({
         {modal ? <SheetBackdrop /> : scrim && <SheetScrim />}
         <SheetViewport>
           <SheetPopupUnchecked
+            ref={popup}
             className={className}
             data-ouro-presentation={presentation}
-            {...(finalFocus ? { finalFocus: typeof finalFocus === "object" ? () => returnFocusTo(finalFocus.current) : finalFocus } : {})}
+            // A sheet that stays mounted as it closes leaves a dialog opened inside it on the page.
+            {...(finalFocus ? { finalFocus: typeof finalFocus === "object" ? () => returnFocusTo(finalFocus.current, keepMounted && !popup.current!.hasAttribute("data-open") ? null : popup.current) : finalFocus } : {})}
             initialFocus={initialFocus}
           >
             {side === "bottom" && <SheetHandle />}
