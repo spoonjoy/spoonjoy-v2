@@ -1187,6 +1187,10 @@ describe("toast()", () => {
     watch.observe(viewport()!, { attributes: true, attributeFilter: ["data-expanded"] });
     await act(async () => dismiss("Newer").focus());
     await elapse(200);
+    // A key moves focus outside React's batch, so a fold between the two toasts would reach the page.
+    await pressTab();
+    expect(toastNamed("Older")!.contains(document.activeElement)).toBe(true);
+    await elapse(200);
     watch.disconnect();
     expect(folds).toEqual([]);
     await userEvent.hover(toastNamed("Newer")!);
@@ -1281,7 +1285,7 @@ describe("toast()", () => {
       await until(() => viewport()!.hasAttribute("data-expanded"), true);
       await act(async () => page.getByRole("button", { name: "Before" }).element().focus());
       await until(() => viewport()!.hasAttribute("data-expanded"), false);
-      expect(outside).toEqual({ enter: 0, leave: 0, page: ["mouseout within the toasts", "mouseout within the toasts"] });
+      expect(outside).toEqual({ enter: 0, leave: 0, page: [] });
     } finally {
       for (const type of ["mouseover", "mouseout", "mousemove"]) document.removeEventListener(type, count);
     }
@@ -1516,6 +1520,36 @@ describe("keyboard", () => {
     expect(undo).toHaveBeenCalledTimes(1);
     await gone("A");
   });
+
+  it.each([
+    ["past the last one", false],
+    ["before the first one", true],
+  ])("folds the stack and goes on counting when Tab leaves the toasts %s after F6", async (_end, shift) => {
+    await render(
+      <>
+        <button type="button">Before</button>
+        <Toaster />
+      </>,
+    );
+    const before = page.getByRole("button", { name: "Before" });
+    await userEvent.click(before);
+    await moveMouseAway();
+    await show("Older", { duration: Infinity });
+    fakeClock();
+    await act(async () => {
+      toast("Newer", { duration: 3000 });
+    });
+    await until(() => showing("Newer"), true);
+    await userEvent.keyboard("{F6}");
+    await until(() => viewport()!.hasAttribute("data-expanded"), true);
+    await pressTab();
+    expect(toastNamed("Newer")!.contains(document.activeElement)).toBe(true);
+    for (let presses = 0; presses < 12 && viewport()!.contains(document.activeElement); presses++) await pressTab({ shift });
+    expect(document.activeElement).toBe(before.element());
+    await until(() => viewport()!.hasAttribute("data-expanded"), false);
+    await advance(3000);
+    await gone("Newer");
+  });
 });
 
 describe("pausing", () => {
@@ -1533,6 +1567,29 @@ describe("pausing", () => {
     while (item.getAnimations().length > 0) await new Promise((resolve) => requestAnimationFrame(resolve));
     return item;
   }
+
+  it("folds and goes on counting for a pointer that passes, after a toast left the page with focus in it", async () => {
+    await render(<Toaster />);
+    await show("First", { duration: Infinity });
+    await act(async () => {
+      const dismiss = toastNamed("First")!.querySelector<HTMLButtonElement>('[data-ouro-part="close"]')!;
+      dismiss.focus();
+      dismiss.click();
+    });
+    await gone("First");
+    await moveMouseAway();
+    try {
+      const item = await showOnFakeClock("Next");
+      await userEvent.hover(item);
+      await until(() => viewport()!.hasAttribute("data-expanded"), true);
+      await moveMouseAway();
+      await until(() => viewport()!.hasAttribute("data-expanded"), false);
+      await advance(3000);
+      await gone("Next");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("pauses while the pointer is over the toasts, and resumes after", async () => {
     await render(

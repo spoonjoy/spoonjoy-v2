@@ -1,7 +1,7 @@
 "use client";
 
 import { Field as BaseField } from "@base-ui/react/field";
-import { useCallback, useEffect, useId, useMemo, useRef, type FormEvent, type JSX, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, type FormEvent, type JSX, type ReactNode } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
 import {
@@ -82,14 +82,6 @@ export interface FieldProps {
   /** Not a prop, and not a label. Pass `label`, and a placeholder example on the control: `<FieldControl placeholder="you@example.com" />`. */
   placeholder?: { 'Use label="Email"; a placeholder example goes on the control': never };
 }
-
-/** Field's own arrangement: the label, then the rest. */
-const defaultFrame = (label: ReactElement, rest: ReactNode): ReactNode => (
-  <>
-    {label}
-    {rest}
-  </>
-);
 
 /** The owner a plain Field has, restored for the Field's own children. */
 const fieldOwner = { name: "Field", data: "field" };
@@ -349,15 +341,8 @@ export function Field(props: FieldProps): JSX.Element {
             error element would repeat the browser's message under every choice. */}
         {!item && errorPart}
       </>
-    ) : layout === "group" ? (
-      <>
-        {legend}
-        {descriptionPart}
-        {control}
-        {errorPart}
-      </>
-    ) : (
-      (owner.frame ?? defaultFrame)(
+    ) : owner.frame ? (
+      owner.frame(
         legend,
         <>
           {descriptionPart}
@@ -365,6 +350,13 @@ export function Field(props: FieldProps): JSX.Element {
           {errorPart}
         </>,
       )
+    ) : (
+      <>
+        {legend}
+        {descriptionPart}
+        {control}
+        {errorPart}
+      </>
     );
   const rootClassName = cn(layout === "inline" ? inlineRootClass : rootClass, className);
 

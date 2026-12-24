@@ -742,8 +742,6 @@ export function Menu(props: MenuProps): JSX.Element {
   const [shown, setShown] = useState(false);
   const isShown = open ?? shown;
   const actions = useRef<BaseMenu.Root.Actions | null>(null);
-  // Where focus went outside the open menu, as a chosen item moving it does; Base UI then focuses the item again.
-  const movedTo = useRef<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contextRef = useRef<HTMLDivElement | null>(null);
   const returnTo = useRef(returnFocus);
@@ -755,11 +753,9 @@ export function Menu(props: MenuProps): JSX.Element {
     const doc = anchor !== undefined ? document : triggerRef.current?.ownerDocument;
     // Stryker disable next-line ConditionalExpression,LogicalOperator: a closed menu's close() does nothing; this only spares a listener.
     if (!isShown || doc === undefined) return;
-    movedTo.current = null;
     const away = (event: FocusEvent) => {
       const target = event.target as Element;
       if (triggerRef.current?.contains(target) || target.getAttribute("aria-controls") === id || target.closest('[data-ouro="menu-positioner"], [data-base-ui-focus-guard]')) return;
-      movedTo.current = target as HTMLElement;
       actions.current!.close();
     };
     doc.addEventListener("focusin", away);
@@ -770,7 +766,7 @@ export function Menu(props: MenuProps): JSX.Element {
       // Stryker disable next-line ConditionalExpression: a dropdown or context menu has no returnFocus, so past this line finds nothing of theirs to focus.
       if (anchor === undefined) return;
       setTimeout(() => {
-        if (backToTrigger()) (movedTo.current?.isConnected ? movedTo.current : returnTo.current)?.focus({ preventScroll: true });
+        if (backToTrigger()) returnTo.current?.focus({ preventScroll: true });
       });
     };
   }, [isShown, anchor, id]);

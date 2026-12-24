@@ -1,8 +1,7 @@
 "use client";
 
 import { Toast } from "@base-ui/react/toast";
-import type { BaseUIEvent } from "@base-ui/react/types";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type JSX, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type JSX, type PointerEvent as ReactPointerEvent } from "react";
 import { cn } from "~/lib/ouro/cn";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { devWarn } from "~/lib/ouro/dev";
@@ -212,16 +211,12 @@ export function Toaster(props: ToasterProps): JSX.Element | null {
               data-slot="toaster"
               aria-label={label}
               // Not announced: the announcer inside speaks each toast, so the buttons in the toasts are
-              // never read out as they arrive. "off" rather than no attribute, because a modal's hiding of
-              // the page (Base UI's markOthers) leaves out whatever carries aria-live, and so keeps the
-              // toasts' buttons in the accessibility tree while it is open.
+              // never read out as they arrive.
               aria-live="off"
               data-ouro="toaster"
               ref={edgeRef}
               className={cn(viewportClass, className)}
-              onFocus={onViewportFocus}
-              onBlur={onViewportBlur}
-              onMouseLeave={onViewportMouseLeave}
+              render={(props) => <ToastRegion {...props} />}
             >
               <ToastList closeLabel={closeLabel} avoid={avoidSelector} />
               <ToastAnnouncer />
@@ -475,6 +470,11 @@ function mountViewport(viewport: HTMLElement | null): (() => void) | undefined {
   const sizes = new ResizeObserver(() => markEdgeInFrame(viewport));
   sizes.observe(viewport);
   window.addEventListener("resize", read);
+  // A modal hides the rest of the page from screen readers, all but its live regions (Base UI's markOthers),
+  // and so the toasts beside the announcer. They stay in reach, with their buttons, while it is open.
+  new MutationObserver(() => {
+    for (const item of viewport.querySelectorAll('[data-ouro="toast"][aria-hidden]')) item.removeAttribute("aria-hidden");
+  }).observe(viewport, { subtree: true, attributeFilter: ["aria-hidden"] });
   return () => {
     const frame = edgeFrames.get(viewport);
     // Stryker disable next-line ConditionalExpression: cancelAnimationFrame(undefined) is a no-op when no frame is queued.
@@ -489,55 +489,57 @@ function mountViewport(viewport: HTMLElement | null): (() => void) | undefined {
   };
 }
 
+/** A finger's press or lift, as much of it as Base UI's region reads. */
+const FINGER = { pointerType: "touch" } as ReactPointerEvent<HTMLDivElement>;
+
 /**
+ * The element of Base UI's toast region, which gets the region's own handlers to call.
+ *
  * Focus in the toasts fans the stack out and pauses it, however it came. Base UI does so only for
  * keyboard focus (`:focus-visible`), so a screen reader that moves focus to a toast behind the
- * front one, or a script, would leave it covered and fading out while it is read. A hover says the
- * same to Base UI, so the region gets one, as a finger's press does in `useSwipeAway`.
+ * front one, or a script, would leave it covered and fading out while it is read. So focus holds
+ * the stack as a finger resting on it does: a pointer that passes over and away folds nothing.
+ * Focus that leaves the toasts, by Tab past either end too, lets go, and folds the stack unless the
+ * pointer is over it; focus moving on to another toast changes nothing. The page sees no event of any of it.
  *
  * @claim "Focus in the toasts fans the stack out" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > fans the stack out and waits while focus is in a toast though no key moved it there, as a screen reader moves it, and folds it when focus leaves)
+ * @claim "by Tab past either end too" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::keyboard > folds the stack and goes on counting when Tab leaves the toasts %s after F6)
+ * @claim "a pointer that passes over and away folds nothing" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > keeps the stack fanned out and waiting while focus is in a toast and a pointer passes over and away)
+ * @claim "focus moving on to another toast changes nothing" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > keeps the stack fanned out while focus moves from toast to toast, and while the pointer is over it after focus leaves)
+ * @claim "The page sees no event of any of it" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > tells nothing outside the toasts that a pointer came or went when focus fans the stack out and folds it)
  */
-function onViewportFocus(event: FocusEvent<HTMLElement>): void {
-  rememberEntry(event);
-  hover(event.currentTarget, true);
-}
-
-/**
- * Tells Base UI's region that a pointer came in or left (its onMouseEnter and onMouseLeave), and
- * no component around the Toaster. React makes both from `mouseout`: one from the region's
- * parent, Base UI's portal node, to the region enters the region alone, and one back leaves it
- * alone. The page sees only that `mouseout`, between two nodes of the toasts, and no move.
- *
- * @claim "and no component around the Toaster" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > tells nothing outside the toasts that a pointer came or went when focus fans the stack out and folds it)
- * @claim "The page sees only that `mouseout`" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > tells nothing outside the toasts that a pointer came or went when focus fans the stack out and folds it)
- */
-function hover(region: HTMLElement, entering: boolean): void {
-  // Base UI always renders the region in its portal node.
-  const parent = region.parentElement!;
-  const [from, to] = entering ? [parent, region] : [region, parent];
-  from.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: to }));
-}
-
-/**
- * A pointer leaving the toasts leaves the stack fanned out while focus is in one, as Base UI
- * does for keyboard focus; focus leaving folds it then.
- *
- * @claim "A pointer leaving the toasts leaves" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > keeps the stack fanned out and waiting while focus is in a toast and a pointer passes over and away)
- */
-function onViewportMouseLeave(event: BaseUIEvent<ReactMouseEvent<HTMLElement>>): void {
-  if (event.currentTarget.contains(document.activeElement)) event.preventBaseUIHandler();
-}
-
-/**
- * Focus that leaves a toast folds the stack, unless the pointer is over it. Focus moving on to
- * another toast fans it out again in the same task, so React renders no fold between.
- *
- * @claim "Focus that leaves a toast folds the stack" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > keeps the stack fanned out while focus moves from toast to toast, and while the pointer is over it after focus leaves)
- * @claim "Focus moving on to another toast" registry/ouro/components/ouro/toast/toaster.test.tsx verify:testExists(registry/ouro/components/ouro/toast/toaster.test.tsx::toast() > keeps the stack fanned out while focus moves from toast to toast, and while the pointer is over it after focus leaves)
- */
-function onViewportBlur(event: FocusEvent<HTMLElement>): void {
-  const region = event.currentTarget;
-  if (!region.matches(":hover")) hover(region, false);
+function ToastRegion(props: ComponentProps<"div">): JSX.Element {
+  const letGo = () => props.onPointerUp!(FINGER);
+  // A toast that leaves the page with focus in it sends no blur.
+  useEffect(() => {
+    if (!document.activeElement!.closest('[data-ouro="toaster"]')) letGo();
+  });
+  return (
+    <div
+      {...props}
+      onFocus={(event) => {
+        // Tab past the last toast lands on Base UI's guard in here, which has sent focus back to the page by now.
+        if (!event.currentTarget.contains(document.activeElement)) return;
+        rememberEntry(event);
+        props.onMouseEnter!(event as never);
+        props.onPointerDown!(FINGER);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          if (!event.currentTarget.matches(":hover")) props.onMouseLeave!(event as never);
+          letGo();
+        }
+      }}
+      // Base UI's own note of keyboard focus would hold the stack a second time, and a press of Enter sets it.
+      onClick={undefined}
+      // From a press Base UI notes where focus was, to send it back there as the pressed toast closes.
+      // Here focus goes on to the next toast (`toastHandoff`), and focus, not the finger, holds the stack.
+      // Focus that came in by F6 can still go back where F6 took it from.
+      onPointerDown={undefined}
+      onPointerUp={undefined}
+      onPointerCancel={undefined}
+    />
+  );
 }
 
 /** How long a live region is on the page before it is given text: Safari drops text added to a newer one (see `announce`). */

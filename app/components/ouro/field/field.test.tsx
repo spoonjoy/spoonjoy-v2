@@ -668,6 +668,21 @@ function GroupControl({ children }: { children?: ReactNode }) {
 }
 
 describe("Field for the controls built on it", () => {
+  it("lets its owner arrange the label and the rest, as NumberField does", async () => {
+    const framed: FieldOwner = { name: "Framed", data: "framed", frame: (label, rest) => <div data-testid="frame">{label}<div data-testid="rest">{rest}</div></div> };
+    const { host } = await render(
+      <FieldOwnerContext.Provider value={framed}>
+        <Field label="Servings" description="For the whole recipe">
+          <FieldControl />
+        </Field>
+      </FieldOwnerContext.Provider>,
+    );
+    const rest = host.querySelector('[data-testid="frame"] > [data-testid="rest"]')!;
+    expect(host.querySelector('[data-testid="frame"] > [data-ouro-label]')!.textContent).toBe("Servings");
+    expect(rest.contains(host.querySelector("input"))).toBe(true);
+    expect(rest.textContent).toBe("For the whole recipe");
+  });
+
   it("names a required group with its legend, marked, and adds the owner's required words", async () => {
     const { host } = await render(
       <FieldOwnerContext.Provider value={choices}>

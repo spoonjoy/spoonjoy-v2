@@ -96,7 +96,41 @@ describe("SheetFrame finalFocus", () => {
     await expect.poll(() => document.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true);
   });
 
-  it("returns focus to finalFocus when the sheet unmounts while it is open", async () => {
+  it("leaves focus in a dialog still open inside a sheet that closes and stays mounted", async () => {
+    const outside = createRef<HTMLButtonElement>();
+    const example = (open: boolean) => (
+      <>
+        <button ref={outside} type="button">
+          Outside
+        </button>
+        <SheetFrame title="Filters" closeLabel="Close" side="bottom" keepMounted open={open} onOpenChange={() => {}} finalFocus={outside}>
+          <SheetFrame title="Discard changes?" closeLabel="Close" side="bottom" open onOpenChange={() => {}}>
+            Inner body
+          </SheetFrame>
+        </SheetFrame>
+      </>
+    );
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => root!.render(example(true)));
+    const inner = () => [...document.querySelectorAll('[role="dialog"]')].find((dialog) => dialog.textContent!.includes("Inner body"));
+    await expect.poll(() => inner()?.contains(document.activeElement)).toBe(true);
+    await act(async () => root!.render(example(false)));
+    // Base UI asks where focus goes once the sheet has slid away, as it hides it.
+    const outer = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) => dialog !== inner())!;
+    await expect.poll(() => outer.hidden).toBe(true);
+    expect(inner()!.contains(document.activeElement)).toBe(true);
+  });
+
+  const inner = (
+    <SheetFrame key="inner" title="Inner" closeLabel="Close" side="bottom" open onOpenChange={() => {}}>
+      Inner body
+    </SheetFrame>
+  );
+  it.each([
+    ["the sheet unmounts", "Body", false],
+    ["the sheet unmounts with a dialog open inside it", inner, false],
+    ["a keepMounted sheet unmounts with a dialog open inside it", inner, true],
+  ])("returns focus to finalFocus when %s while it is open", async (_case, body, keepMounted) => {
     const outside = createRef<HTMLButtonElement>();
     function Example({ open }: { open: boolean }) {
       return (
@@ -105,8 +139,8 @@ describe("SheetFrame finalFocus", () => {
             Outside
           </button>
           {open && (
-            <SheetFrame title="Filters" closeLabel="Close" side="bottom" open onOpenChange={() => {}} finalFocus={outside}>
-              Body
+            <SheetFrame title="Filters" closeLabel="Close" side="bottom" keepMounted={keepMounted} open onOpenChange={() => {}} finalFocus={outside}>
+              {body}
             </SheetFrame>
           )}
         </>
@@ -115,7 +149,7 @@ describe("SheetFrame finalFocus", () => {
     const host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => root!.render(<Example open />));
-    await expect.element(page.getByRole("dialog", { name: "Filters" })).toBeVisible();
+    await expect.poll(() => document.querySelectorAll('[role="dialog"][data-open]').length).toBe(body === "Body" ? 1 : 2);
     await act(async () => root!.render(<Example open={false} />));
     await expect.poll(() => document.activeElement).toBe(outside.current);
   });

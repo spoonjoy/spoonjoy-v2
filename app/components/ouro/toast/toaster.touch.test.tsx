@@ -79,6 +79,20 @@ async function dragTo(from: [number, number], path: Array<[number, number]>, sta
 /** Whether a tap at (x, y) lands on `target`. */
 const hits = (target: Element, x: number, y: number) => target.contains(document.elementFromPoint(x, y));
 
+it("hands focus to the next toast when a tap dismisses one, not back to the page", async () => {
+  await renderToaster();
+  const field = document.body.appendChild(document.createElement("input"));
+  nodes.push(field);
+  await show("Older", { duration: 0 });
+  const newer = await show("Newer", { duration: 0 });
+  field.focus();
+  const rect = newer.querySelector('[data-ouro-part="close"]')!.getBoundingClientRect();
+  await commands.touchStep({ type: "touchStart", x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+  await commands.touchStep({ type: "touchEnd" });
+  await expect.poll(() => toastNamed("Newer")).toBeUndefined();
+  await expect.poll(() => toastNamed("Older")!.contains(document.activeElement)).toBe(true);
+});
+
 it("spans the phone's width at the bottom, inside a 16px margin", async () => {
   await renderToaster();
   const rect = (await show("Saved", { duration: 0 })).getBoundingClientRect();
