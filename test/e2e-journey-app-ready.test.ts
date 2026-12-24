@@ -9,7 +9,7 @@ import {
   DATA_REQUEST_RETRY_DELAY_MS,
   ROUTED_FETCH_TIMEOUT_MS,
   UPLOAD_FETCH_TIMEOUT_MS,
-  isFileUpload,
+  isSlowSubmission,
   STATIC_ASSET_RETRY_DELAYS_MS,
   TRANSPORT_RETRY_DELAY_MS,
   answerDataRequest,
@@ -744,7 +744,7 @@ describe("answerDataRequest", () => {
   });
 });
 
-describe("isFileUpload", () => {
+describe("isSlowSubmission", () => {
   const filePart = Buffer.from('--x\r\nContent-Disposition: form-data; name="backup"; filename="kitchen.zip"\r\n\r\nPK\r\n--x--\r\n');
   const fieldsOnly = Buffer.from('--x\r\nContent-Disposition: form-data; name="intent"\r\n\r\ncontinue\r\n--x--\r\n');
   const request = (method: string, contentType: string | undefined, body: Buffer | null) => ({
@@ -754,16 +754,22 @@ describe("isFileUpload", () => {
   });
 
   it("is a multipart submission with a file part, or one whose body Playwright can't show", () => {
-    expect(isFileUpload(request("POST", "multipart/form-data; boundary=x", filePart))).toBe(true);
-    expect(isFileUpload(request("PUT", "Multipart/Form-Data; boundary=x", filePart))).toBe(true);
-    expect(isFileUpload(request("POST", "multipart/form-data; boundary=x", null))).toBe(true);
+    expect(isSlowSubmission(request("POST", "multipart/form-data; boundary=x", filePart))).toBe(true);
+    expect(isSlowSubmission(request("PUT", "Multipart/Form-Data; boundary=x", filePart))).toBe(true);
+    expect(isSlowSubmission(request("POST", "multipart/form-data; boundary=x", null))).toBe(true);
+  });
+
+  // Merge-queue run 51515080093 cut this submission off at 6 s, while the Worker was still asking the other server.
+  it("is the form that starts a move-in from a server, which the Worker asks before it answers", () => {
+    const fromServer = Buffer.from('--x\r\nContent-Disposition: form-data; name="from"\r\n\r\nserver\r\n--x--\r\n');
+    expect(isSlowSubmission(request("POST", "multipart/form-data; boundary=x", fromServer))).toBe(true);
   });
 
   it("isn't a multipart form of plain fields, a plain form, a body with no type, or a read", () => {
-    expect(isFileUpload(request("POST", "multipart/form-data; boundary=x", fieldsOnly))).toBe(false);
-    expect(isFileUpload(request("POST", "application/x-www-form-urlencoded;charset=UTF-8", filePart))).toBe(false);
-    expect(isFileUpload(request("POST", undefined, filePart))).toBe(false);
-    expect(isFileUpload(request("GET", "multipart/form-data; boundary=x", filePart))).toBe(false);
+    expect(isSlowSubmission(request("POST", "multipart/form-data; boundary=x", fieldsOnly))).toBe(false);
+    expect(isSlowSubmission(request("POST", "application/x-www-form-urlencoded;charset=UTF-8", filePart))).toBe(false);
+    expect(isSlowSubmission(request("POST", undefined, filePart))).toBe(false);
+    expect(isSlowSubmission(request("GET", "multipart/form-data; boundary=x", filePart))).toBe(false);
   });
 });
 
