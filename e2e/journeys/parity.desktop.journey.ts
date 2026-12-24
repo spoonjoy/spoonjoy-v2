@@ -481,6 +481,26 @@ test.describe("Parity capture: the chef profile and Search held like a book", ()
   });
 });
 
+// After a search the app shows its results under the field and its scope bar. The web showed none on the first screen
+// of the phone or the open Duo: the phone's Quick filters, and the Duo's column of scope tabs on its right page, pushed
+// them under the tab bar (Journeys run 51587741922, parity-search-iphone and parity-search-duo-open).
+for (const device of [IPHONE, DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
+  test.describe(`Parity capture: Search's first screen on the ${device.name}`, () => {
+    test.use({ ...device.context, storageState: personaStorageStatePath("chef") });
+
+    test("a search shows its first result without scrolling, clear of the tab bar", async ({ page }) => {
+      await open(page, SEARCH_LEMON, "Find the thing you meant to cook.");
+      const first = page.getByRole("region", { name: "Search results", exact: true }).getByRole("link").first();
+      await expect(first).toBeVisible();
+      expect(await page.evaluate(() => window.scrollY), "the page opened scrolled").toBe(0);
+      const tabBar = page.getByRole("navigation", { name: "Spoonjoy navigation" });
+      const screenEnd = (await tabBar.isVisible()) ? (await tabBar.boundingBox())!.y : page.viewportSize()!.height;
+      const box = (await first.boundingBox())!;
+      expect(box.y + box.height, "the first result ends above the tab bar, or the screen's end").toBeLessThanOrEqual(screenEnd);
+    });
+  });
+}
+
 // Held like a book, My Recipes and Saved set their tabs, header, search and filters on the left page and their recipes
 // down the right, as Search does. They ran one column straight across the fold, the search field and each recipe's row
 // with it (Journeys run 51467785965, parity-recipes-duo-open).

@@ -164,6 +164,37 @@ describe("Search Route", () => {
       );
     });
 
+    it("runs the scopes in a row above the results on a screen too narrow to set them beside", async () => {
+      // 640px wide or more, where Ouro UI's Tabs would stand a column of tabs, and under 64rem, where Search stacks its
+      // scopes above its results (an iPad mini held upright, or the right page of an open Duo).
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(min-width: 640px)",
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }));
+      try {
+        const Stub = createTestRoutesStub([
+          {
+            path: "/search",
+            Component: Search,
+            loader: () => ({ query: "lemon", scope: "all", isAuthenticated: true, results: [] }),
+          },
+        ]);
+
+        render(<Stub initialEntries={["/search?q=lemon"]} />);
+
+        const scopeNav = await screen.findByRole("navigation", { name: "Search scope" });
+        expect(scopeNav.closest('[data-slot="tabs"]')).toHaveAttribute("data-orientation", "horizontal");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("keeps the search box in step with the results across Back and Forward", async () => {
       function SearchWithHistory() {
         const navigate = useNavigate();
