@@ -7,7 +7,7 @@ name: MCP OAuth Canary
 on:
   workflow_dispatch:
   schedule:
-    - cron: "53 */6 * * *"
+    - cron: "8 */6 * * *"
 
 concurrency:
   group: mcp-oauth-canary

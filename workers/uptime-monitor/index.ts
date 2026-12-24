@@ -4,9 +4,9 @@
  * Every minute it probes production (home page, a recipe page, the API health
  * route and the D1/R2 readiness route). After two consecutive failing runs it
  * opens one GitHub issue assigned to the operator; when every probe passes
- * again it comments and closes that issue. Once an hour it also dispatches the
- * MCP OAuth canary workflow, because GitHub's own `schedule:` trigger dropped
- * about 80% of the canary's hourly runs.
+ * again it comments and closes that issue. Once an hour it also dispatches each
+ * workflow in WORKFLOW_CRONS, because GitHub's own `schedule:` trigger dropped
+ * about 80% of their hourly runs.
  *
  * It is deliberately independent of the app Worker and of GitHub Actions
  * scheduling, so neither an app outage nor a skipped GitHub cron can silence it.
@@ -17,12 +17,10 @@ export interface UptimeEnv {
   TARGET_BASE_URL: string;
   /** A public recipe page path that must render, e.g. /recipes/<id> */
   RECIPE_PATH: string;
-  /** owner/repo that receives alert issues and canary dispatches. */
+  /** owner/repo that receives alert issues and workflow dispatches. */
   GITHUB_REPOSITORY: string;
   /** GitHub login assigned to alert issues so they notify someone. */
   ALERT_ASSIGNEE?: string;
-  /** Workflow file dispatched hourly. Empty disables dispatch. */
-  CANARY_WORKFLOW?: string;
   /** Fine-grained token: Issues read/write and Actions read/write on GITHUB_REPOSITORY only. */
   GITHUB_TOKEN?: string;
   STATE: {
@@ -46,7 +44,11 @@ export type MonitorState = {
 export const STATE_KEY = "uptime-state";
 export const FAILURES_BEFORE_ALERT = 2;
 export const PROBE_TIMEOUT_MS = 10_000;
-export const CANARY_CRON = "23 * * * *";
+/** Half an hour apart, because the audit waits for a running canary to finish. */
+export const WORKFLOW_CRONS: Record<string, string> = {
+  "23 * * * *": "mcp-oauth-canary.yml",
+  "53 * * * *": "mcp-oauth-d1-audit.yml",
+};
 export const ISSUE_TITLE = "Production uptime check failing";
 
 const EMPTY_STATE: MonitorState = { consecutiveFailures: 0, failingSince: null, issueNumber: null };
@@ -223,25 +225,26 @@ export async function runUptimeCheck(
   return { healthy, results, state: next };
 }
 
-export async function dispatchCanary(
+export async function dispatchWorkflow(
   env: UptimeEnv,
+  workflow: string,
   { fetchImpl = fetch, log = console.log }: { fetchImpl?: Fetch; log?: (...args: unknown[]) => void } = {},
 ) {
-  if (!env.CANARY_WORKFLOW) return { dispatched: false, reason: "CANARY_WORKFLOW is not set" };
   if (!env.GITHUB_TOKEN) {
-    log(JSON.stringify({ event: "canary-dispatch-disabled", reason: "GITHUB_TOKEN is not set" }));
+    log(JSON.stringify({ event: "workflow-dispatch-disabled", reason: "GITHUB_TOKEN is not set" }));
     return { dispatched: false, reason: "GITHUB_TOKEN is not set" };
   }
   const github = new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl);
-  await github.request("POST", `/actions/workflows/${env.CANARY_WORKFLOW}/dispatches`, { ref: "main" });
-  log(JSON.stringify({ event: "canary-dispatched", workflow: env.CANARY_WORKFLOW }));
+  await github.request("POST", `/actions/workflows/${workflow}/dispatches`, { ref: "main" });
+  log(JSON.stringify({ event: "workflow-dispatched", workflow }));
   return { dispatched: true };
 }
 
 export default {
   async scheduled(controller: ScheduledEventLike, env: UptimeEnv, ctx: WaitUntilContext) {
-    if (controller.cron === CANARY_CRON) {
-      ctx.waitUntil(dispatchCanary(env));
+    const workflow = WORKFLOW_CRONS[controller.cron];
+    if (workflow) {
+      ctx.waitUntil(dispatchWorkflow(env, workflow));
       return;
     }
     await runUptimeCheck(env);
