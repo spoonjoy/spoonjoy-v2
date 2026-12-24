@@ -107,61 +107,69 @@ export default function MyRecipes() {
 
   return (
     <CookbookPage>
-      <RecipesSectionNav />
-      <PageHeader
-        eyebrow="My Kitchen"
-        title="My Recipes"
-        actions={(
-          <Button href="/recipes/new">
-            <Plus data-slot="icon" className="size-4" />
-            Create recipe
-          </Button>
-        )}
-        size="lg"
-        divider
-        description="Recipes you wrote and keep in your kitchen."
-      />
+      {/* Held like a book (fold.css), the tabs, header, search and filters keep the left page and the recipes run down
+          the right. */}
+      <section data-fold-book="index">
+        <div data-fold-page="left">
+          <RecipesSectionNav />
+          <PageHeader
+            eyebrow="My Kitchen"
+            title="My Recipes"
+            actions={(
+              <Button href="/recipes/new">
+                <Plus data-slot="icon" className="size-4" />
+                Create recipe
+              </Button>
+            )}
+            size="lg"
+            divider
+            description="Recipes you wrote and keep in your kitchen."
+          />
 
-      <DrawerSearch label="Search my recipes" query={query} placeholder="sumac, beans, serves 4" keep={filterParams} />
-      <OrganizerBrowseLinks label="Browse my recipes by" />
-      {/* Keyed by the filters so its boxes, which hold their own state, start over after a move without a reload. */}
-      <OrganizerFilterForm key={new URLSearchParams(filterParams).toString()} label="Filter my recipes" query={query} filterParams={filterParams} choices={organizerChoices} clearHref={`${pathname}${organizerFilterSearch(query, [], 1)}`} />
+          <DrawerSearch label="Search my recipes" query={query} placeholder="sumac, beans, serves 4" keep={filterParams} />
+          <OrganizerBrowseLinks label="Browse my recipes by" />
+          {/* Keyed by the filters so its boxes, which hold their own state, start over after a move without a reload. */}
+          <OrganizerFilterForm key={new URLSearchParams(filterParams).toString()} label="Filter my recipes" query={query} filterParams={filterParams} choices={organizerChoices} clearHref={`${pathname}${organizerFilterSearch(query, [], 1)}`} />
+        </div>
 
-      {recipes.length > 0 ? (
-        <ItemGroup aria-label="My recipes" variant="divided" className="mt-6">
-          {recipes.map((recipe) => (
-            <Item
-              key={recipe.id}
-              href={`/recipes/${recipe.id}`}
-              title={recipe.title}
-              description={recipe.description ?? `By ${recipe.chef.username}`}
-              actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
+        <div data-fold-page="right">
+          {recipes.length > 0 ? (
+            <ItemGroup aria-label="My recipes" variant="divided" className="mt-6">
+              {recipes.map((recipe) => (
+                <Item
+                  key={recipe.id}
+                  href={`/recipes/${recipe.id}`}
+                  title={recipe.title}
+                  description={recipe.description ?? `By ${recipe.chef.username}`}
+                  actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
+                />
+              ))}
+            </ItemGroup>
+          ) : (
+            <Empty headingLevel={2} align="start" description={<>
+              <Text tone="muted">
+                {query
+                  ? "Try another title, ingredient, serving size, or note."
+                  : filtering ? "Try fewer filters." : "Start with the dish you make most often."}
+              </Text>
+            </>}
+              title={query || filtering ? "No matching recipes" : "No recipes yet"}
+              action={<Button href="/recipes/new">Create recipe</Button>} />
+          )}
+
+          {(hasPreviousPage || hasNextPage) ? (
+            <Pagination
+              className="mt-6"
+              label="My recipes pagination"
+              page={page}
+              hasNextPage={hasNextPage}
+              href={(target) => `${pathname}${organizerFilterSearch(query, filterParams, target)}`}
+              previousLabel="Previous page"
+              nextLabel="Next page"
             />
-          ))}
-        </ItemGroup>
-      ) : (
-        <Empty headingLevel={2} align="start" description={<>
-          <Text tone="muted">
-            {query
-              ? "Try another title, ingredient, serving size, or note."
-              : filtering ? "Try fewer filters." : "Start with the dish you make most often."}
-          </Text>
-        </>}
-          title={query || filtering ? "No matching recipes" : "No recipes yet"}
-          action={<Button href="/recipes/new">Create recipe</Button>} />
-      )}
-
-      {(hasPreviousPage || hasNextPage) ? (
-        <Pagination
-          className="mt-6"
-          label="My recipes pagination"
-          page={page}
-          hasNextPage={hasNextPage}
-          href={(target) => `${pathname}${organizerFilterSearch(query, filterParams, target)}`}
-          previousLabel="Previous page"
-          nextLabel="Next page"
-        />
-      ) : null}
+          ) : null}
+        </div>
+      </section>
     </CookbookPage>
   );
 }

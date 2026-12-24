@@ -68,45 +68,53 @@ export default function SavedRecipes() {
 
   return (
     <CookbookPage>
-      <RecipesSectionNav />
-      <PageHeader
-        eyebrow="My Kitchen"
-        title="Saved Recipes"
-        size="lg"
-        divider
-        description="Recipes you saved into your cookbooks."
-      />
+      {/* Held like a book (fold.css), the tabs, header and search keep the left page and the recipes run down the
+          right. */}
+      <section data-fold-book="index">
+        <div data-fold-page="left">
+          <RecipesSectionNav />
+          <PageHeader
+            eyebrow="My Kitchen"
+            title="Saved Recipes"
+            size="lg"
+            divider
+            description="Recipes you saved into your cookbooks."
+          />
 
-      <DrawerSearch label="Search saved recipes" query={query} placeholder="cookbook, chef, ingredient" />
+          <DrawerSearch label="Search saved recipes" query={query} placeholder="cookbook, chef, ingredient" />
+        </div>
 
-      {recipes.length > 0 ? (
-        <ItemGroup aria-label="Saved recipes" variant="divided" className="mt-6">
-          {recipes.map((recipe) => (
-            <Item
-              key={recipe.id}
-              href={`/recipes/${recipe.id}`}
-              title={recipe.title}
-              description={`By ${chefDisplayName(recipe.chef.username)} - ${recipe.savedCookbookTitles.join(", ")}`}
-              actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
-            />
-          ))}
-        </ItemGroup>
-      ) : (
-        <Empty headingLevel={2} align="start" description={<>
-          <Text tone="muted">
-            {query
-              ? "Try a different cookbook, chef, or recipe term."
-              : "Save recipes by adding them to one of your cookbooks."}
-          </Text>
-        </>}
-          title={query ? "No matching saved recipes" : "No saved recipes yet"}
-          action={(
-            <div className="flex flex-wrap gap-2">
-              <Button href="/recipes">Explore recipes</Button>
-              <Button href="/cookbooks/new" variant="outline" tone="secondary">New cookbook</Button>
-            </div>
-          )} />
-      )}
+        <div data-fold-page="right">
+          {recipes.length > 0 ? (
+            <ItemGroup aria-label="Saved recipes" variant="divided" className="mt-6">
+              {recipes.map((recipe) => (
+                <Item
+                  key={recipe.id}
+                  href={`/recipes/${recipe.id}`}
+                  title={recipe.title}
+                  description={`By ${chefDisplayName(recipe.chef.username)} - ${recipe.savedCookbookTitles.join(", ")}`}
+                  actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
+                />
+              ))}
+            </ItemGroup>
+          ) : (
+            <Empty headingLevel={2} align="start" description={<>
+              <Text tone="muted">
+                {query
+                  ? "Try a different cookbook, chef, or recipe term."
+                  : "Save recipes by adding them to one of your cookbooks."}
+              </Text>
+            </>}
+              title={query ? "No matching saved recipes" : "No saved recipes yet"}
+              action={(
+                <div className="flex flex-wrap gap-2">
+                  <Button href="/recipes">Explore recipes</Button>
+                  <Button href="/cookbooks/new" variant="outline" tone="secondary">New cookbook</Button>
+                </div>
+              )} />
+          )}
+        </div>
+      </section>
     </CookbookPage>
   );
 }
