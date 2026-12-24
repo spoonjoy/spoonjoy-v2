@@ -119,7 +119,7 @@ const PRODUCT_ACTIVATION_PENDING_JSON_RPC_CODE = -32001;
 const PRODUCT_ACTIVATION_RETRY_AFTER_SECONDS = 1;
 /** The JSON-RPC code for a tool call D1 could not answer after its retries; data.code is temporarily_unavailable. */
 const TEMPORARILY_UNAVAILABLE_JSON_RPC_CODE = -32002;
-const AUTH_CHECK_FAILED_MESSAGE = "Spoonjoy couldn't check your sign-in just now. Try again in a moment.";
+const AUTH_CHECK_FAILED_MESSAGE = "Spoonjoy's own token check failed before it reached an answer, so your token may still be good. Keep it, and send the same request again in a moment.";
 
 export function isCookbookMembershipCutoverToolError(
   toolName: string,
