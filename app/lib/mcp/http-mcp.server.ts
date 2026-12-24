@@ -119,6 +119,7 @@ const PRODUCT_ACTIVATION_PENDING_JSON_RPC_CODE = -32001;
 const PRODUCT_ACTIVATION_RETRY_AFTER_SECONDS = 1;
 /** The JSON-RPC code for a tool call D1 could not answer after its retries; data.code is temporarily_unavailable. */
 const TEMPORARILY_UNAVAILABLE_JSON_RPC_CODE = -32002;
+const AUTH_CHECK_FAILED_MESSAGE = "Spoonjoy couldn't check your sign-in just now. Try again in a moment.";
 
 export function isCookbookMembershipCutoverToolError(
   toolName: string,
@@ -415,8 +416,27 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
   const signedOut = request.headers.get("Authorization") === null;
   let principal: ApiPrincipal | null = null;
   let legacyOAuthResourceAllowed: boolean | undefined;
+  // Surface unexpected exceptions in the token check and tool dispatch to PostHog. Without
+  // this they become a 503, or a JSON-RPC -32603 with the message on the wire, and leave no
+  // record of the original stack in observability.
+  const onError = (error: unknown) => {
+    if (!waitUntil || !cloudflareEnv) return;
+    const phConfig = resolvePostHogServerConfig(cloudflareEnv);
+    if (!phConfig.enabled) return;
+    waitUntil(
+      captureException(phConfig, {
+        error,
+        distinctId: principal?.id ?? "anon",
+        route: new URL(request.url).pathname,
+        method: request.method,
+      }),
+    );
+  };
+
   if (!signedOut) {
     let authenticated: ApiPrincipal;
+    let resourceAllowed: Awaited<ReturnType<typeof mcpOAuthResourceAllowed>>;
+    const expectedOrigin = resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL);
     try {
       const bearerToken = extractBearerToken(request);
       if (!bearerToken) {
@@ -428,23 +448,25 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
           resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
         });
       }
-      authenticated = await authenticateApiToken(
-        db,
-        bearerToken,
-        resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL),
-        { waitUntil },
-      );
+      authenticated = await authenticateApiToken(db, bearerToken, expectedOrigin, { waitUntil });
+      resourceAllowed = await mcpOAuthResourceAllowed(db, authenticated, expectedOrigin);
     } catch (error) {
+      if (!(error instanceof ApiAuthError)) {
+        // Our own check failed, which says nothing about the token. A 401 would make the client
+        // drop a good connection, so ask it to send the request again.
+        onError(error);
+        const response = noStore(jsonResponse({ error: D1_WRITE_UNAVAILABLE_CODE, message: AUTH_CHECK_FAILED_MESSAGE }, 503));
+        response.headers.set("Retry-After", String(D1_WRITE_RETRY_AFTER_SECONDS));
+        return observeMcpResponse(params, { response, startedAt, errorCode: D1_WRITE_UNAVAILABLE_CODE });
+      }
       const response = authChallengeResponse(request, cloudflareEnv);
       return observeMcpResponse(params, {
         response,
         startedAt,
-        errorCode: error instanceof ApiAuthError && error.status === 400 ? "malformed_authorization" : "invalid_token",
+        errorCode: error.status === 400 ? "malformed_authorization" : "invalid_token",
         resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
       });
     }
-    const expectedOrigin = resolveIssuerOrigin(request.url, cloudflareEnv?.SPOONJOY_BASE_URL);
-    const resourceAllowed = await mcpOAuthResourceAllowed(db, authenticated, expectedOrigin);
     if (!resourceAllowed.allowed) {
       const response = jsonResponse(
         { error: "invalid_token", message: "OAuth access token is not audience-bound to this MCP resource." },
@@ -504,23 +526,6 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
         throw error;
       }
     },
-  };
-
-  // Surface unexpected exceptions inside tool dispatch to PostHog. Without this
-  // an exception during a tools/call is collapsed to a JSON-RPC -32603 with the
-  // message on the wire and no record of the original stack in observability.
-  const onError = (error: unknown) => {
-    if (!waitUntil || !cloudflareEnv) return;
-    const phConfig = resolvePostHogServerConfig(cloudflareEnv);
-    if (!phConfig.enabled) return;
-    waitUntil(
-      captureException(phConfig, {
-        error,
-        distinctId: principal?.id ?? "anon",
-        route: new URL(request.url).pathname,
-        method: request.method,
-      }),
-    );
   };
 
   if (body === undefined) {
