@@ -170,6 +170,36 @@ describe("Item", () => {
     await settled("1");
   });
 
+  it.each([false, true])("keeps revealActions' actions above the row's link while they fade in, and the room between them the link's, with chevron %s", async (chevron) => {
+    const { item } = await render(
+      <Item
+        href="#soup"
+        title="Lentil soup"
+        actions={
+          <>
+            <Button variant="plain" size="sm">Edit</Button>
+            <Button variant="plain" size="sm">Delete</Button>
+          </>
+        }
+        revealActions
+        chevron={chevron}
+      />,
+    );
+    const actions = item.querySelector<HTMLElement>("[data-item-actions]")!;
+    const edit = page.getByRole("button", { name: "Edit" }).element();
+    const remove = page.getByRole("button", { name: "Delete" }).element();
+    actions.style.transition = "none";
+    for (const opacity of ["", "0.5", "1"]) {
+      actions.style.opacity = opacity;
+      for (const button of [edit, remove]) {
+        const [x, y] = center(button);
+        expect(button.contains(document.elementFromPoint(x, y)), `at opacity ${opacity || "0, at rest"}`).toBe(true);
+      }
+      const gap = (edit.getBoundingClientRect().right + remove.getBoundingClientRect().left) / 2;
+      expect(document.elementFromPoint(gap, center(edit)[1])).toBe(item.querySelector("[data-item-link]"));
+    }
+  });
+
   it("hides revealActions' actions only where the pointer can hover, so a stylus that cannot still sees them, without negated group :hover/:focus-within descendant selectors", async () => {
     const { item } = await render(<Item title="Lentil soup" actions={<Button variant="plain" size="sm">Edit</Button>} revealActions />);
     const actions = item.querySelector<HTMLElement>("[data-item-actions]")!;
