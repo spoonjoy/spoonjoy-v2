@@ -63,6 +63,22 @@ describe("meal plan tools", () => {
     ]);
   });
 
+  it("says when the person last made each planned recipe, as the plan page does", async () => {
+    const context = await signedIn(["kitchen:read"]);
+    const soup = await context.db.recipe.create({ data: { ...createTestRecipe(context.userId), title: "Miso soup" } });
+    const rice = await context.db.recipe.create({ data: { ...createTestRecipe(context.userId), title: "Lemon rice" } });
+    const store = prismaPlanStore(context.db);
+    await addEntry(store, { cook: context.userId }, "e-soup", { kind: "recipe", recipeId: soup.id, date: "2026-11-25", mealType: "dinner" });
+    await addEntry(store, { cook: context.userId }, "e-rice", { kind: "recipe", recipeId: rice.id, date: "2026-11-26", mealType: "dinner" });
+    await addEntry(store, { cook: context.userId }, "e-out", { kind: "note", title: "Eating out", date: "2026-11-27", mealType: "dinner" });
+    await context.db.recipeSpoon.create({ data: { chefId: context.userId, recipeId: soup.id, cookedAt: new Date("2026-11-12T18:00:00Z") } });
+    await context.db.recipeSpoon.create({ data: { chefId: context.userId, recipeId: soup.id, cookedAt: new Date("2026-11-20T18:00:00Z") } });
+
+    const { mealPlan } = await call("get_meal_plan", { week: "2026-11-26" }, context);
+    const lastMade = Object.fromEntries(mealPlan.days.flatMap((day) => day.meals.map((meal) => [meal.id, meal.lastMade])));
+    expect(lastMade).toEqual({ "e-soup": "2026-11-20", "e-rice": null, "e-out": null });
+  });
+
   it("opens on this week when no week is asked for", async () => {
     const context = await signedIn(["kitchen:read"]);
     const { mealPlan } = await call("get_meal_plan", {}, context);
