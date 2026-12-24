@@ -647,7 +647,7 @@ describe("handleMcpHttpRequest", () => {
       expect(response.headers.get("WWW-Authenticate")).toBeNull();
       await expect(response.json()).resolves.toEqual({
         error: "temporarily_unavailable",
-        message: "Spoonjoy couldn't check your sign-in just now. Try again in a moment.",
+        message: "Spoonjoy's own token check failed before it reached an answer, so your token may still be good. Keep it, and send the same request again in a moment.",
       });
       expect(captureException).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ error: failure }));
       expect(captureEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
