@@ -816,10 +816,14 @@ describe("dragging (Chromium)", () => {
     await nextFrame();
     expect(easing()).not.toMatch(/^linear\(/);
     await expect.poll(() => isIdentity(sheet)).toBe(true);
-    // Flicked far enough to close: Base UI's exit.
+    // Base UI measures from the first move. Four of five steps carry the sheet past halfway
+    // even when the frames are too far apart for a flick to dismiss it (#7052).
+    const height = sheet.offsetHeight;
     const away = fingerOn(sheet);
-    await away.drag(sheet.offsetHeight * 0.7, 3);
+    await away.drag(height * 0.7, 5);
+    const distance = translation(sheet).y;
     away.up();
+    expect(distance).toBeGreaterThan(height / 2);
     await nextFrame();
     expect(sheet.hasAttribute("data-ending-style")).toBe(true);
     expect(easing()).not.toMatch(/^linear\(/);
