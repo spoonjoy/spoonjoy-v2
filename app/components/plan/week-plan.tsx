@@ -246,7 +246,7 @@ export function WeekPlan({ week, recipes, chosenRecipeId, answer, canEdit }: Wee
 
   return (
     <>
-      <div className="mt-6 grid gap-8 md:grid-cols-2 xl:grid-cols-3">
+      <div className="sj-week-days mt-6 grid gap-8 md:grid-cols-2 xl:grid-cols-3">
         {week.days.map((day) => (
           <DaySection key={day.date} day={day} today={week.today} lastMade={week.lastMade} onAdd={onAdd} />
         ))}

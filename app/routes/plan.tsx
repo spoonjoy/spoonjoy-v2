@@ -116,21 +116,29 @@ export default function PlanPage() {
 
   return (
     <CookbookPage>
-      <PageHeader eyebrow="Meal plan" title={weekTitle(week.start)} size="lg" divider description="Plan the week's meals: a recipe to cook, or a note like eating out.">
-        <div className="mt-4 flex flex-wrap gap-2">
-          <WeekLinks basePath="/plan" start={week.start} />
-          {planned > 0 ? (
-            <RouterForm method="post">
-              <input type="hidden" name="intent" value="add-week-to-list" />
-              <input type="hidden" name="week" value={week.start} />
-              <AddWeekButton left={left} />
-            </RouterForm>
-          ) : null}
-          <CalendarFeed madeAt={feedMadeAt} answer={answer} />
+      {/* Held like a book (fold.css), the week, its links and Add to calendar keep the left page and the days run down
+          the right. */}
+      <section data-fold-book="index">
+        <div data-fold-page="left">
+          <PageHeader eyebrow="Meal plan" title={weekTitle(week.start)} size="lg" divider description="Plan the week's meals: a recipe to cook, or a note like eating out.">
+            <div className="mt-4 flex flex-wrap gap-2">
+              <WeekLinks basePath="/plan" start={week.start} />
+              {planned > 0 ? (
+                <RouterForm method="post">
+                  <input type="hidden" name="intent" value="add-week-to-list" />
+                  <input type="hidden" name="week" value={week.start} />
+                  <AddWeekButton left={left} />
+                </RouterForm>
+              ) : null}
+              <CalendarFeed madeAt={feedMadeAt} answer={answer} />
+            </div>
+            <WeekListAnswer answer={answer} />
+          </PageHeader>
         </div>
-        <WeekListAnswer answer={answer} />
-      </PageHeader>
-      <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
+        <div data-fold-page="right">
+          <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
+        </div>
+      </section>
     </CookbookPage>
   );
 }

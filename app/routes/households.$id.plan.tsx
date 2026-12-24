@@ -111,27 +111,34 @@ export default function HouseholdPlanPage() {
   const basePath = `/households/${household.id}/plan`;
   return (
     <CookbookPage>
-      <PageHeader eyebrow={<Link href={`/households/${household.id}`}>{household.name}</Link>} title={weekTitle(week.start)} size="lg" divider description="The household's meals for the week: recipes to cook, or notes like eating out.">
-        <div className="mt-4 flex flex-wrap gap-2">
-          <WeekLinks basePath={basePath} start={week.start} />
+      {/* Held like a book (fold.css), the week and its controls keep the left page and the days run down the right. */}
+      <section data-fold-book="index">
+        <div data-fold-page="left">
+          <PageHeader eyebrow={<Link href={`/households/${household.id}`}>{household.name}</Link>} title={weekTitle(week.start)} size="lg" divider description="The household's meals for the week: recipes to cook, or notes like eating out.">
+            <div className="mt-4 flex flex-wrap gap-2">
+              <WeekLinks basePath={basePath} start={week.start} />
+            </div>
+            {canEdit && lists.length > 0 && planned > 0 ? (
+              <RouterForm method="post" className="mt-4 flex flex-wrap items-end gap-2">
+                <input type="hidden" name="intent" value="add-week-to-list" />
+                <input type="hidden" name="week" value={week.start} />
+                <NativeSelect label="Shopping list" name="listId" options={lists.map((list) => ({ value: list.id, label: list.name }))} />
+                <AddWeekButton left={left} />
+              </RouterForm>
+            ) : null}
+            {canEdit && lists.length === 0 ? (
+              <Text tone="muted" className="mt-3">
+                Make a shopping list to shop for the week. <Button href={`/households/${household.id}/lists`} variant="plain" size="inline">Shopping lists</Button>
+              </Text>
+            ) : null}
+            <WeekListAnswer answer={answer} />
+            {canEdit ? null : <Text tone="muted" className="mt-3">View-only: you can read this plan.</Text>}
+          </PageHeader>
         </div>
-        {canEdit && lists.length > 0 && planned > 0 ? (
-          <RouterForm method="post" className="mt-4 flex flex-wrap items-end gap-2">
-            <input type="hidden" name="intent" value="add-week-to-list" />
-            <input type="hidden" name="week" value={week.start} />
-            <NativeSelect label="Shopping list" name="listId" options={lists.map((list) => ({ value: list.id, label: list.name }))} />
-            <AddWeekButton left={left} />
-          </RouterForm>
-        ) : null}
-        {canEdit && lists.length === 0 ? (
-          <Text tone="muted" className="mt-3">
-            Make a shopping list to shop for the week. <Button href={`/households/${household.id}/lists`} variant="plain" size="inline">Shopping lists</Button>
-          </Text>
-        ) : null}
-        <WeekListAnswer answer={answer} />
-        {canEdit ? null : <Text tone="muted" className="mt-3">View-only: you can read this plan.</Text>}
-      </PageHeader>
-      <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
+        <div data-fold-page="right">
+          <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
+        </div>
+      </section>
     </CookbookPage>
   );
 }
