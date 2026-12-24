@@ -208,6 +208,17 @@
     line-height: 2.25rem;
   }
 
+  /* A page header on the left page puts its action under its title instead of beside it, as the chef profile's header
+     does, so a large title has the page's width and keeps its words whole ("Weeknigh" over "t Dinners" beside Share
+     cookbook; ourostack/ouro-ui#6895). */
+  :root[data-fold="vertical"] [data-fold-page="left"] [data-slot="page-header-row"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-fold="vertical"] [data-fold-page="left"] [data-slot="page-header-actions"] {
+    justify-content: flex-start;
+  }
+
   /* A page already split in two (data-fold-halves, such as sign-in) splits at the fold. */
   :root[data-fold="vertical"] [data-fold-halves] {
     grid-template-columns: var(--sj-fold-start) minmax(0, 1fr);
