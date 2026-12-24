@@ -15,8 +15,8 @@ const PROCESS_TIMEOUT_MS = 180_000;
 const activeProcesses = new Set();
 
 export const SDK_CASES = Object.freeze([
-  Object.freeze({ sdkVersion: "1.23.0", protocolVersion: "2025-06-18", mode: "legacy" }),
-  Object.freeze({ sdkVersion: "2.1.1", protocolVersion: "2026-07-28", mode: "auto" }),
+  Object.freeze({ sdkVersion: "1.30.0", protocolVersion: "2025-06-18", mode: "legacy" }),
+  Object.freeze({ sdkVersion: "2.4.1", protocolVersion: "2026-07-28", mode: "auto" }),
 ]);
 
 export function parsePythonVersion(output) {

@@ -151,8 +151,8 @@ while :; do sleep 1; done
 describe("Python MCP SDK conformance harness", () => {
   it("pins the official legacy and modern SDK/protocol pairs", () => {
     expect(SDK_CASES).toEqual([
-      { sdkVersion: "1.23.0", protocolVersion: "2025-06-18", mode: "legacy" },
-      { sdkVersion: "2.1.1", protocolVersion: "2026-07-28", mode: "auto" },
+      { sdkVersion: "1.30.0", protocolVersion: "2025-06-18", mode: "legacy" },
+      { sdkVersion: "2.4.1", protocolVersion: "2026-07-28", mode: "auto" },
     ]);
   });
 
@@ -273,7 +273,7 @@ describe("Python MCP SDK conformance harness", () => {
 
   it("installs each SDK from a fully hashed transitive lock", () => {
     const orchestrator = readFileSync("scripts/mcp-python-sdk-conformance.mjs", "utf8");
-    for (const sdkVersion of ["1.23.0", "2.1.1"]) {
+    for (const sdkVersion of ["1.30.0", "2.4.1"]) {
       const lockPath = `scripts/mcp-python-sdk-${sdkVersion}.requirements.txt`;
       const lock = readFileSync(lockPath, "utf8");
       const requirements = lock.split(/\r?\n(?=[a-zA-Z0-9])/).filter((block) => /^[a-zA-Z0-9]/.test(block));

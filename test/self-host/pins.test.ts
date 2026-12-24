@@ -9,7 +9,7 @@ const pnpmLock = parse(readFileSync("pnpm-lock.yaml", "utf8")) as {
   importers: Record<string, { devDependencies?: Record<string, { version: string }>; dependencies?: Record<string, { version: string }> }>;
   snapshots: Record<string, { dependencies?: Record<string, string> }>;
 };
-const selfHostPackage = JSON.parse(readFileSync("self-host/package.json", "utf8")) as { dependencies: Record<string, string> };
+const selfHostPackage = JSON.parse(readFileSync("self-host/package.json", "utf8")) as { dependencies: Record<string, string>; overrides: Record<string, string> };
 const selfHostLock = JSON.parse(readFileSync("self-host/package-lock.json", "utf8")) as {
   packages: Record<string, { version?: string }>;
 };
@@ -34,6 +34,11 @@ describe("self-host runtime pins", () => {
   it("locks the image's Miniflare and workerd to wrangler's", () => {
     expect(selfHostLock.packages["node_modules/miniflare"]?.version).toBe(wranglerDependency("miniflare"));
     expect(selfHostLock.packages["node_modules/workerd"]?.version).toBe(wranglerDependency("workerd"));
+  });
+
+  it("overrides Miniflare's own packages with the versions the app holds", () => {
+    const app = (JSON.parse(readFileSync("package.json", "utf8")) as { pnpm: { overrides: Record<string, string> } }).pnpm.overrides;
+    expect(selfHostPackage.overrides).toEqual({ sharp: app.sharp, undici: app.undici, ws: app["ws@8"] });
   });
 
   it("depends on nothing but Miniflare and the mail sender, which brings nothing else in", () => {
