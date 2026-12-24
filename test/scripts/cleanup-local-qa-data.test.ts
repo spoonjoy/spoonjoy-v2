@@ -2077,6 +2077,7 @@ describe("cleanup-local-qa-data", () => {
       ["a plain string", 'Please enable R2 through the Cloudflare Dashboard.', true],
       ["stdout code", { stdout: '{"errors":[{"code": 10042}]}' }, true],
       ["403 without 10042", { stderr: "Failed to fetch /accounts/x/r2/buckets/b/objects/k - 403: Forbidden" }, false],
+      ["lost connection", { stderr: "▲ [WARNING] A fetch request failed, likely due to a connectivity issue.\n\n✘ [ERROR] fetch failed" }, true],
       ["missing key", new Error("The specified key does not exist."), false],
       ["nothing", undefined, false],
     ])("classifies %s", (_label, error, transient) => {
