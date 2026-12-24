@@ -129,6 +129,7 @@ import { retryD1Write as retryApiTokenRevoke } from "~/lib/d1-write-retry.server
 import { assertAcceptableText } from "~/lib/objectionable-terms";
 import { declaredMcpTool } from "~/lib/mcp/declared-actions.server";
 import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
+import { shoppingRecipeSources } from "~/lib/shopping-recipe-sources";
 
 import {
   addRecipeToCookbook,
@@ -3512,6 +3513,23 @@ const getShoppingListTool: SpoonjoyApiOperation = {
     const reloaded = await reloadShoppingList(context.db, shoppingList.id);
     const formatted = formatShoppingList(reloaded);
 
+    // The person's own recipes that call for the list's ingredients, as the page's For these recipes panel reads them
+    // (shopping-list-reads.server.ts), in the list's order.
+    const refIdByItem = new Map(reloaded.items.map((item) => [item.id, item.ingredientRefId]));
+    const listed = formatted.items.map((item) => ({ id: item.id, checked: item.checked, ingredientRefId: refIdByItem.get(item.id)! }));
+    const recipeIngredientRefs = await context.db.ingredient.findMany({
+      where: {
+        ingredientRefId: { in: [...new Set(listed.map((item) => item.ingredientRefId))] },
+        recipeStep: { recipe: { chefId: owner.id, deletedAt: null } },
+      },
+      select: { recipeId: true, ingredientRefId: true },
+      distinct: ["recipeId", "ingredientRefId"],
+    });
+    const recipes = await context.db.recipe.findMany({
+      where: { id: { in: [...new Set(recipeIngredientRefs.map((ref) => ref.recipeId))] } },
+      select: { id: true, title: true },
+    });
+
     // The aisle the person's list files each item under (shopping-list.tsx): its stored category, or else the aisle its
     // name falls in, which is how an item an agent added by name, stored without one, reaches the right aisle.
     return json({
@@ -3521,6 +3539,12 @@ const getShoppingListTool: SpoonjoyApiOperation = {
           const { categoryKey, categoryLabel } = resolveIngredientAffordance(item.name, item.categoryKey, null);
           return { ...item, aisle: { key: categoryKey, label: categoryLabel } };
         }),
+        forRecipes: shoppingRecipeSources(listed, recipes, recipeIngredientRefs).map((source) => ({
+          id: source.id,
+          title: source.title,
+          itemIds: source.matchedItemIds,
+          toBuyItemIds: source.remainingItemIds,
+        })),
       },
     });
   },
