@@ -3491,6 +3491,10 @@
           "count": 1
         },
         {
+          "identity": "link \"Cookbooks 1\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Cookbooks\" [tabs/link] in navigation \"Search scope\"",
           "count": 1
         },
@@ -3503,7 +3507,15 @@
           "count": 1
         },
         {
+          "identity": "link \"Recipes 1\" [link/root] in main",
+          "count": 1
+        },
+        {
           "identity": "link \"Recipes\" [tabs/link] in navigation \"Search scope\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Shopping List 1\" [link/root] in main",
           "count": 1
         },
         {
