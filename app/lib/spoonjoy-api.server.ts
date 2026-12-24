@@ -944,6 +944,14 @@ async function getOrCreateOwner(context: SpoonjoyApiContext, email: string) {
   return owner;
 }
 
+/**
+ * The account a read tool acts for: the signed-in caller's, or the account the owner email already has. A read makes
+ * none, since a client may run a read-only tool without asking; with none it answers an empty kitchen.
+ */
+async function readOwner(context: SpoonjoyApiContext, email: string) {
+  return context.principal ? getOrCreateOwner(context, email) : findOwnerByEmail(context.db, email);
+}
+
 /** An optional MCP `idempotencyKey`: null when absent, refused when malformed. */
 function optionalWriteKey(value: unknown): string | null {
   const raw = optionalString(value);
@@ -1695,7 +1703,7 @@ const searchSpoonjoyTool: SpoonjoyApiOperation = {
     const query = optionalString(args.query);
     const scope = normalizeSearchScope(optionalString(args.scope));
     const email = ownerEmail(args, context)?.toLowerCase();
-    const owner = email ? await getOrCreateOwner(context, email) : null;
+    const owner = email ? await readOwner(context, email) : null;
 
     const results = await searchSpoonjoy(context.db, {
       query,
@@ -1717,8 +1725,9 @@ const searchShoppingListTool: SpoonjoyApiOperation = {
   requiredScopes: ["shopping_list:read"],
   async handle(args, context) {
     const email = requireOwnerEmail(args, context);
-    const owner = await getOrCreateOwner(context, email);
+    const owner = await readOwner(context, email);
     const query = optionalString(args.query);
+    if (!owner) return json({ query: query ?? "", items: [] });
     const items = await searchSpoonjoy(context.db, {
       query,
       scope: "shopping-list",
@@ -3134,7 +3143,8 @@ const listCookbooksTool: SpoonjoyApiOperation = {
   requiredScopes: ["cookbooks:read"],
   async handle(args, context) {
     const email = requireOwnerEmail(args, context);
-    const owner = await getOrCreateOwner(context, email);
+    const owner = await readOwner(context, email);
+    if (!owner) return json({ cookbooks: [], smartCookbooks: [] });
     const query = optionalString(args.query);
     // D1 refuses a LIKE over 50 bytes, so a long query searches by its start and is checked in full here.
     const search = query ? likeContainsSearch(query) : null;
@@ -3193,7 +3203,8 @@ const getCookbookTool: SpoonjoyApiOperation = {
   requiredScopes: ["cookbooks:read"],
   async handle(args, context) {
     const email = requireOwnerEmail(args, context);
-    const owner = await getOrCreateOwner(context, email);
+    const owner = await readOwner(context, email);
+    if (!owner) return json({ cookbook: null });
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
     if (cookbook) return json({ cookbook: await formatOwnCookbook(context, cookbook) });
 
@@ -3493,7 +3504,8 @@ const getShoppingListTool: SpoonjoyApiOperation = {
   requiredScopes: ["shopping_list:read"],
   async handle(args, context) {
     const email = requireOwnerEmail(args, context);
-    const owner = await getOrCreateOwner(context, email);
+    const owner = await readOwner(context, email);
+    if (!owner) return json({ shoppingList: null });
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
     const reloaded = await reloadShoppingList(context.db, shoppingList.id);
     const formatted = formatShoppingList(reloaded);
@@ -3534,7 +3546,8 @@ const getMealPlanTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_meal_plan"),
   requiredScopes: ["kitchen:read"],
   async handle(args, context) {
-    const owner = await mealPlanner(args, context);
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    if (!owner) return json({ mealPlan: null });
     const asked = optionalString(args.week);
     const week = asked === undefined ? null : parseLocalDate(asked);
     if (asked !== undefined && !week) throw new ApiAuthError("week must be a day as YYYY-MM-DD", 400);
