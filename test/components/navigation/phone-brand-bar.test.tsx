@@ -3,8 +3,8 @@ import { render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { PhoneBrandBar } from "~/components/navigation/phone-brand-bar";
 
-function renderBar() {
-  const router = createMemoryRouter([{ path: "*", element: <PhoneBrandBar /> }], { initialEntries: ["/recipes/r1"] });
+function renderBar(path = "/recipes/r1") {
+  const router = createMemoryRouter([{ path: "*", element: <PhoneBrandBar /> }], { initialEntries: [path] });
   return render(<RouterProvider router={router} />);
 }
 
@@ -22,6 +22,12 @@ describe("PhoneBrandBar", () => {
     renderBar();
 
     expect(within(screen.getByTestId("phone-brand-bar")).getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/signup");
+  });
+
+  it("keeps where a new person was going, such as a connector's approval page", () => {
+    renderBar("/login?redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dc1");
+
+    expect(within(screen.getByTestId("phone-brand-bar")).getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/signup?redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dc1");
   });
 
   it("shows only below the desktop breakpoint and never in print", () => {

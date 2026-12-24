@@ -124,6 +124,19 @@ describe("AppNavbar", () => {
     expect(within(popover).getByRole("link", { name: "Create Account" })).toHaveAttribute("href", "/signup");
   });
 
+  it("keeps where a signed-out person was going in every way in", async () => {
+    renderNavbar(null, "/login?redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dc1", ["github"]);
+    const query = "redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dc1";
+    expect(screen.getByRole("link", { name: "Sign up" })).toHaveAttribute("href", `/signup?${query}`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+
+    const popover = await screen.findByRole("dialog", { name: "Sign in to SPOONJOY" });
+    expect(within(popover).getByRole("link", { name: "Use Password" })).toHaveAttribute("href", `/login?${query}`);
+    expect(within(popover).getByRole("link", { name: "Create Account" })).toHaveAttribute("href", `/signup?${query}`);
+    expect(within(popover).getByRole("link", { name: /GitHub/ })).toHaveAttribute("href", `/auth/github?${query}`);
+  });
+
   it("labels the server's own OpenID Connect button in the sign-in popover as its owner named it", async () => {
     renderNavbar(null, "/", ["oidc"], undefined, "Sign in with Keycloak");
 

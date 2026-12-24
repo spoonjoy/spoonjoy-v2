@@ -21,3 +21,13 @@ export function useRedirectToWithHash(): string | undefined {
   }, [redirectTo, searchParams, setSearchParams]);
   return redirectTo;
 }
+
+/**
+ * A sign-in or sign-up link for the site's top bars that keeps this page's `redirectTo`. Someone
+ * sent here by Claude's connector, say, still returns to it after making an account.
+ */
+export function useAccountHref(): (path: "/login" | "/signup") => string {
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get("redirectTo");
+  return (path) => redirectTo ? `${path}?${new URLSearchParams({ redirectTo })}` : path;
+}

@@ -24,6 +24,15 @@ test.describe("Sign-in", () => {
     });
   });
 
+  // Someone Claude's connector sends here to make an account must still return to it.
+  test("the top bar's Sign up keeps the page a new person was going to", async ({ page }) => {
+    await page.goto("/account/settings");
+    await expect(page).toHaveURL(/\/login\?redirectTo=/);
+    await page.getByRole("banner").getByRole("link", { name: "Sign up", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign up", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/signup\?redirectTo=%2Faccount%2Fsettings$/);
+  });
+
   test("signs in with an email address", async ({ page }) => {
     const chef = persona("chef");
     await page.goto("/login");
