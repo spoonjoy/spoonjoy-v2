@@ -1,8 +1,9 @@
 // The desktop bar: Ouro HX's Navbar with Spoonjoy's links and account actions. Its own module, so
 // a browser test can hold it to the real fonts (test/ouro/app-navbar-room.test.tsx).
-import { Form, useLocation } from "react-router";
+import { Form, useLocation, useSearchParams } from "react-router";
 import { House } from "lucide-react";
 import type { OAuthProvider } from "~/lib/env.server";
+import { useAccountHref } from "~/hooks/use-redirect-hash";
 import { clearCookProgressCache } from "~/lib/cook-session-sync";
 import { Button } from "~/components/ouro/button/button";
 import { ColorSchemeToggle } from "~/components/ouro/color-scheme-toggle/color-scheme-toggle";
@@ -56,16 +57,18 @@ const signedOutLinks = [
 
 /** Signing in from the desktop bar: an HX Popover with the providers, the password form and signup. */
 function LoginPopover({ oauthProviders, oidcLabel }: { oauthProviders: OAuthProvider[]; oidcLabel?: string }) {
+  const accountHref = useAccountHref();
+  const redirectTo = useSearchParams()[0].get("redirectTo") ?? undefined;
   return (
     <Popover title="Sign in to SPOONJOY" align="end" trigger={<Button variant="outline" tone="secondary">Log in</Button>}>
       {oauthProviders.length > 0 ? (
-        <OAuthButtonGroup providers={oauthProviders} oidcLabel={oidcLabel} />
+        <OAuthButtonGroup providers={oauthProviders} oidcLabel={oidcLabel} redirectTo={redirectTo} />
       ) : (
         <Text tone="muted" size="sm">OAuth is not configured here, but email and password sign-in is available.</Text>
       )}
       <div className="mt-4 grid gap-2">
-        <Button href="/login" variant="outline" tone="secondary">Use Password</Button>
-        <Button href="/signup">Create Account</Button>
+        <Button href={accountHref("/login")} variant="outline" tone="secondary">Use Password</Button>
+        <Button href={accountHref("/signup")}>Create Account</Button>
       </div>
     </Popover>
   );
@@ -86,6 +89,7 @@ export function AppNavbar({
   cookingNowCount?: number;
 }) {
   const location = useLocation();
+  const accountHref = useAccountHref();
   const currentNav = getActiveNav(location.pathname);
   const links = userId ? signedInLinks : signedOutLinks;
 
@@ -120,7 +124,7 @@ export function AppNavbar({
           <CookingNowPill count={cookingNowCount} />
           <ColorSchemeToggle />
           <LoginPopover oauthProviders={oauthProviders} oidcLabel={oidcLabel} />
-          <Button href="/signup">Sign up</Button>
+          <Button href={accountHref("/signup")}>Sign up</Button>
         </>
       )}
     />
