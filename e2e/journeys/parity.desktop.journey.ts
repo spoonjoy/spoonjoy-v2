@@ -361,6 +361,27 @@ test.describe("Parity capture: the shopping list held like a book", () => {
   });
 });
 
+// Held like a book, the meal plan sets its week, its links and Add to calendar on the left page and the days down the
+// right, one under another. Its description ran across the fold and its days ran two by two across it, Monday on the
+// left page and Tuesday on the right (Journeys run 51467785965, parity-plan-duo-open).
+test.describe("Parity capture: the meal plan held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  test("keeps its header on the left page and runs its days down the right, one under another", async ({ page }) => {
+    await open(page, "/plan");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    expect(await foldStraddlers(page, [
+      ["The description", page.getByText("Plan the week's meals: a recipe to cook, or a note like eating out.", { exact: true })],
+      ["Add to calendar", page.getByRole("button", { name: "Add to calendar", exact: true })],
+    ])).toEqual([]);
+    const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    expect(await rightPageClashes(page, weekdays.map((weekday): [string, Locator] => [
+      weekday,
+      page.getByRole("region", { name: new RegExp(`^${weekday},`) }),
+    ]))).toEqual([]);
+  });
+});
+
 /** The parts of a book-held page that run across the fold, where fold.css keeps nothing. */
 async function foldStraddlers(page: Page, parts: Array<[string, Locator]>): Promise<string[]> {
   const half = (page.viewportSize()?.width ?? 0) / 2;
