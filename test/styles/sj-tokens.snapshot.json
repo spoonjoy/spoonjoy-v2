@@ -1,9 +1,9 @@
 {
-  "source": "app/styles/tailwind.css at spoonjoy-v2 493f42d7, before the tokens moved to app/styles/sj-tokens.css",
+  "source": "app/styles/sj-tokens.css from ouro-ui-core v1.16.0",
   "light": {
-    "--font-sj-display": "\"Fraunces\", Georgia, \"Times New Roman\", serif",
-    "--font-sj-body": "\"Source Serif 4\", Georgia, \"Times New Roman\", serif",
-    "--font-sj-ui": "\"IBM Plex Sans Condensed\", \"Avenir Next Condensed\", ui-sans-serif, system-ui, sans-serif",
+    "--font-sj-display": "\"Fraunces\", \"Fraunces Fallback\", Georgia, \"Times New Roman\", serif",
+    "--font-sj-body": "\"Source Serif 4\", \"Source Serif 4 Fallback\", Georgia, \"Times New Roman\", serif",
+    "--font-sj-ui": "\"IBM Plex Sans Condensed\", \"IBM Plex Sans Condensed Fallback\", \"Avenir Next Condensed\", ui-sans-serif, system-ui, sans-serif",
     "--sj-bone": "#fbfaf4",
     "--sj-bone-lift": "#fffefa",
     "--sj-vellum": "#e8e9df",

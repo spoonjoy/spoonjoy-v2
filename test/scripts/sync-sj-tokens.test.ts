@@ -30,7 +30,7 @@ describe("declarations", () => {
 describe("render", () => {
   it("writes the light and dark tokens and names no core release, so a release with the same tokens changes nothing", () => {
     const output = render(THEME);
-    expect(output).toContain(":root {\n  color-scheme: light;\n  --sj-paper: #fffaf3;\n  --font-sj-display: \"Fraunces\", serif;\n}");
+    expect(output).toContain(":root {\n  color-scheme: light;\n  --sj-paper: #fffaf3;\n  --font-sj-display: \"Fraunces\", \"Fraunces Fallback\", serif;\n}");
     expect(output).toContain(".dark {\n  color-scheme: dark;\n  --sj-paper: #1a1612;\n}");
     expect(output).not.toMatch(/v\d+\.\d+\.\d+/);
     expect(output).toContain("vendor/ouro-ui-core/pin.json pins");

@@ -5,7 +5,7 @@ import { links } from "~/root";
 
 const ROOT = resolve(__dirname, "../..");
 const css = readFileSync(resolve(ROOT, "app/styles/fonts.css"), "utf8");
-const faces = Array.from(css.matchAll(/@font-face \{([^}]*)\}/g), (match) => match[1]);
+const faces = Array.from(css.matchAll(/@font-face \{([^}]*)\}/g), (match) => match[1]).filter((face) => face.includes("url("));
 const field = (face: string, name: string) => new RegExp(`${name}: ([^;]+);`).exec(face)?.[1];
 const fontFile = (face: string) => /src: url\("\.\.\/fonts\/([a-z0-9-]+\.woff2)"\) format\('woff2'\);/.exec(face)?.[1];
 
