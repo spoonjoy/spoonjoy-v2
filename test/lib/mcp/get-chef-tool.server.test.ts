@@ -20,7 +20,16 @@ interface ChefAnswer {
     kitchenVisitorsCount: number;
     recipes: Array<{ id: string; title: string; href: string }>;
     cookbooks: Array<{ id: string; title: string; recipeCount: number; href: string }>;
+    fellowChefs?: ChefNetwork;
+    kitchenVisitors?: ChefNetwork;
   } | null;
+}
+
+interface ChefNetwork {
+  href: string;
+  total: number;
+  hasMore: boolean;
+  chefs: Array<{ username: string; href: string; interactionCounts: Record<string, number>; latestInteractionAt: string }>;
 }
 
 const at = (minute: number) => new Date(Date.UTC(2026, 8, 1, 12, minute));
@@ -93,6 +102,34 @@ describe("get_chef", () => {
       expect(answer!.recipes[0]).toMatchObject({ id: recipes[2]!.id, href: `/recipes/${recipes[2]!.id}` });
       expect(answer!.cookbooks).toEqual([{ id: book.id, title: "Weeknights", recipeCount: 3, href: `/cookbooks/${book.id}` }]);
     }
+  });
+
+  it("lists the chef's fellow chefs and kitchen visitors, as the pages their counts open do", async () => {
+    const { chef, reader } = await kitchen();
+    const viewer = await db.user.create({ data: createTestUser() });
+    const { chef: answer } = await getChef({ chefIdOrUsername: chef.username }, await signedIn(viewer.id));
+    const readerRow = { username: reader.username, href: `/users/${reader.username}` };
+
+    // The chef cooked the reader's rice: the reader is a fellow chef.
+    expect(answer!.fellowChefs).toEqual({
+      href: `/users/${chef.username}/fellow-chefs`,
+      total: 1,
+      hasMore: false,
+      chefs: [expect.objectContaining({ ...readerRow, interactionCounts: { spoons: 1, forks: 0, cookbookSaves: 0 }, latestInteractionAt: at(5).toISOString() })],
+    });
+    // The reader saved the chef's Orzo: the reader is a kitchen visitor.
+    expect(answer!.kitchenVisitors).toEqual({
+      href: `/users/${chef.username}/kitchen-visitors`,
+      total: 1,
+      hasMore: false,
+      chefs: [expect.objectContaining({ ...readerRow, interactionCounts: { spoons: 0, forks: 0, cookbookSaves: 1 } })],
+    });
+
+    // A chef the person blocked is left out of both lists, as the pages leave them out.
+    await db.chefBlock.create({ data: { blockerId: viewer.id, blockedId: reader.id } });
+    const { chef: blocked } = await getChef({ chefIdOrUsername: chef.username }, await signedIn(viewer.id));
+    expect(blocked!.fellowChefs!.chefs).toEqual([]);
+    expect(blocked!.kitchenVisitors!.chefs).toEqual([]);
   });
 
   it("answers chef: null for a chef that does not exist or that the person blocked", async () => {
