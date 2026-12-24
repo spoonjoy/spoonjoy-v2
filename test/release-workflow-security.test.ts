@@ -40,7 +40,7 @@ describe("GitHub Actions supply-chain policy", () => {
       const lines = workflowSource(file).split(/\r?\n/);
       lines.forEach((line, index) => {
         if (!/^\s*(?:-\s*)?uses:/.test(line)) return;
-        if (!/uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}\s+#\s+v\d+\s*$/.test(line)) {
+        if (!/uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}\s+#\s+v\d+(?:\.\d+){0,2}\s*$/.test(line)) {
           mutableReferences.push(`${file}:${index + 1}`);
         }
       });
