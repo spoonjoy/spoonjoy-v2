@@ -460,6 +460,21 @@ test.describe("Parity capture: My Recipes and Saved held like a book", () => {
   }
 });
 
+// On an upright iPad the top bar folds its links behind Menu, so My Recipes' own switch is how Saved and Everyone stay one
+// tap away, as the app's iPad sidebar keeps them. The switch hid from 1024px up, where the bar was meant to show those
+// links, and the bar only shows them on a wider screen (Journeys run 51479448658, parity-recipes-ipad).
+test.describe("Parity capture: the recipe lists on an upright iPad", () => {
+  test.use({ ...IPAD.context, storageState: personaStorageStatePath("chef") });
+
+  test("keeps Saved and Everyone one tap from My Recipes", async ({ page }) => {
+    await open(page, "/my-recipes", "My Recipes");
+    await expect(page.getByRole("button", { name: "Menu", exact: true }), "the top bar folded behind Menu").toBeVisible();
+    for (const href of ["/saved-recipes", "/recipes"]) {
+      await expect(page.locator(`a[href="${href}"]:visible`).first(), `a link to ${href} in view`).toBeVisible();
+    }
+  });
+});
+
 // The cook journey both apps walk on matched screens (spoonjoy-apple's ParityCapture.cookJourney walks it in the app):
 // open Lemon Herb Rice in cook mode, check both of step 1's ingredients, which starts the step's timer after a moment,
 // turn to step 2, and turn back to step 1, where both are still checked and the timer still runs. Shot as
