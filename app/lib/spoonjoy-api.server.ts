@@ -35,7 +35,7 @@ import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import { recipeOrganizersWithPrisma, smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
-import { addEntry, getWeek, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
+import { addEntry, getWeek, isOnList, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
 import { listCookingNow } from "~/lib/cooking-now.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
@@ -3547,8 +3547,13 @@ const getMealPlanTool: SpoonjoyApiOperation = {
         firstDayOfWeek: plan.firstDayOfWeek,
         days: plan.days.map((day) => ({
           date: day.date,
-          // With the day the person last cooked each recipe, as the plan page's "Last made" says it; null for a note.
-          meals: day.entries.map((entry) => ({ ...formatPlannedMeal(entry), lastMade: (entry.recipeId && plan.lastMade[entry.recipeId]) || null })),
+          // With what the plan page adds to each: the day the person last cooked the recipe ("Last made"; null for a note)
+          // and whether it is on their shopping list at its whole scale ("On your list").
+          meals: day.entries.map((entry) => ({
+            ...formatPlannedMeal(entry),
+            lastMade: (entry.recipeId && plan.lastMade[entry.recipeId]) || null,
+            onList: isOnList(entry),
+          })),
         })),
       },
     });

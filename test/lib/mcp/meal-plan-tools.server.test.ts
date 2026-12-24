@@ -58,8 +58,8 @@ describe("meal plan tools", () => {
     expect(mealPlan.timeZone).toBe("UTC");
     expect(mealPlan.days.map((day) => day.date)).toEqual(["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"]);
     expect(mealPlan.days[2].meals).toEqual([
-      { id: "e-lunch", mealType: "lunch", kind: "note", recipeId: null, title: "Leftovers", note: "From Monday", scaleFactor: 1, lastMade: null },
-      { id: "e-dinner", mealType: "dinner", kind: "recipe", recipeId: recipe.id, title: "Miso soup", note: "", scaleFactor: 2, lastMade: null },
+      { id: "e-lunch", mealType: "lunch", kind: "note", recipeId: null, title: "Leftovers", note: "From Monday", scaleFactor: 1, lastMade: null, onList: false },
+      { id: "e-dinner", mealType: "dinner", kind: "recipe", recipeId: recipe.id, title: "Miso soup", note: "", scaleFactor: 2, lastMade: null, onList: false },
     ]);
   });
 
