@@ -14,7 +14,7 @@ export const listCookbooks = defineAction({
   consent: "read",
   label: "List cookbooks",
   description: "See your cookbooks.",
-  agent: "List cookbooks owned by the configured owner, with active recipe counts and covers.",
+  agent: "List cookbooks owned by the configured owner, with active recipe counts and covers, and in smartCookbooks the person's smart cookbooks: each one's rules (the tags, categories and tools a recipe needs or must not have) and href. Open one with get_cookbook by its id or title.",
   input: {
     ownerEmail,
     query: field.string({ label: "Search", description: "Only cookbooks whose title has these words.", optional: true }),
@@ -28,7 +28,7 @@ export const getCookbook = defineAction({
   consent: "read",
   label: "Get cookbook",
   description: "Open one of your cookbooks.",
-  agent: "Fetch one cookbook owned by the configured owner by cookbookId or exact title.",
+  agent: "Fetch one cookbook owned by the configured owner by cookbookId or exact title. Given a smart cookbook's id or title (from list_cookbooks), it answers cookbook: null and smartCookbook: its rules, how many of the person's recipes match them (recipeCount), and the newest of those recipes, with hasMoreRecipes when there are more.",
   input: { ownerEmail, cookbookId, title, cookbookTitle },
   output: {},
 });

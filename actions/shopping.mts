@@ -28,7 +28,7 @@ export const getShoppingList = defineAction({
   consent: "read",
   label: "Get shopping list",
   description: "See your shopping list.",
-  agent: "Fetch the configured owner shopping list.",
+  agent: "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in.",
   input: { ownerEmail },
   output: {},
 });
