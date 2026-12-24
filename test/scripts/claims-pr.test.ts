@@ -6,7 +6,7 @@ import { expectConsoleError } from "../warning-policy";
 import packageJson from "../../package.json";
 import { CHECKER, TEXT_FIX, defaultDeps, isCliEntry, main, pullRequestText, runCliIfEntry } from "../../scripts/claims-pr.mjs";
 
-const event = { pull_request: { title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]" } };
+const event = { pull_request: { title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]", user: { login: "arimendelow" } } };
 
 function setup(overrides: Record<string, unknown> = {}) {
   const io = { error: vi.fn() };
@@ -18,9 +18,9 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe("pullRequestText", () => {
-  it("reads the title and body of a pull_request event, and empty text when they are missing", () => {
-    expect(pullRequestText(event)).toEqual({ title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]" });
-    expect(pullRequestText({ pull_request: {} })).toEqual({ title: "", body: "" });
+  it("reads the title, body and author of a pull_request event, and empty text when they are missing", () => {
+    expect(pullRequestText(event)).toEqual({ title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]", author: "arimendelow" });
+    expect(pullRequestText({ pull_request: {} })).toEqual({ title: "", body: "", author: "" });
   });
 
   it("refuses an event that is not a pull request's", () => {
@@ -46,6 +46,7 @@ describe("main", () => {
         CLAIMS_BASE_REF: "abc123",
         PR_TITLE: "Adopt Ouro HX v1.2.0",
         PR_BODY: "It installs 3 items.[^n]",
+        PR_AUTHOR: "arimendelow",
       });
     }
   });

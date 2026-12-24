@@ -1,0 +1,25 @@
+# Security fixes only (a limit of 0 turns off routine version updates), all of an ecosystem's in one pull request. Ouro
+# Current (ourostack/ouro-ui scripts/current) turns on auto-merge for a Dependabot pull request with this label, so it
+# joins the merge queue once the required checks pass. Workflow actions stay out: that app may not change workflows.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/, /self-host]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [merge-when-green]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: uv # compiled the locks here; pip would drop their markers for other platforms
+    directory: /scripts
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [merge-when-green]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
