@@ -129,6 +129,7 @@ import { retryD1Write as retryApiTokenRevoke } from "~/lib/d1-write-retry.server
 import { assertAcceptableText } from "~/lib/objectionable-terms";
 import { declaredMcpTool } from "~/lib/mcp/declared-actions.server";
 import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
+import { parseDateTime } from "~/lib/date-time";
 import { shoppingRecipeSources } from "~/lib/shopping-recipe-sources";
 
 import {
@@ -355,13 +356,16 @@ function optionalStringArgument(args: Record<string, unknown>, key: string): str
   return trimmed ? trimmed : undefined;
 }
 
+// The date-time the REST API takes (date-time.ts): an agent writes the person's own time, with its offset.
+function dateTimeMessage(key: string) {
+  return `${key} must be an ISO date-time with a time zone, such as 2026-02-01T19:30:00-08:00`;
+}
+
 function optionalIsoDateArgument(args: Record<string, unknown>, key: string): Date | undefined {
   const raw = optionalStringArgument(args, key);
   if (!raw) return undefined;
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime()) || date.toISOString() !== raw) {
-    throw new ApiAuthError(`${key} must be a valid ISO date string`, 400);
-  }
+  const date = parseDateTime(raw);
+  if (!date) throw new ApiAuthError(dateTimeMessage(key), 400);
   return date;
 }
 
@@ -3769,10 +3773,8 @@ const createSpoonTool: SpoonjoyApiOperation = {
         })
       : { stylizable: false };
     const cookedAtRaw = optionalString(args.cookedAt);
-    const cookedAt = cookedAtRaw ? new Date(cookedAtRaw) : undefined;
-    if (cookedAt && Number.isNaN(cookedAt.getTime())) {
-      throw new Error("cookedAt must be a valid ISO date string");
-    }
+    const cookedAt = cookedAtRaw ? parseDateTime(cookedAtRaw) : undefined;
+    if (cookedAt === null) throw new Error(dateTimeMessage("cookedAt"));
 
     const result = replayedSpoon
       ? { spoon: replayedSpoon, isOriginCook: await wasOriginCook(context.db, replayedSpoon) }
@@ -3908,11 +3910,8 @@ const updateSpoonTool: SpoonjoyApiOperation = {
       patch.photoUrl = typeof args.photoUrl === "string" ? args.photoUrl : null;
     }
     if (Object.prototype.hasOwnProperty.call(args, "cookedAt")) {
-      const cookedAtRaw = optionalString(args.cookedAt);
-      const cookedAt = cookedAtRaw ? new Date(cookedAtRaw) : undefined;
-      if (!cookedAt || Number.isNaN(cookedAt.getTime())) {
-        throw new Error("cookedAt must be a valid ISO date string");
-      }
+      const cookedAt = parseDateTime(optionalString(args.cookedAt) ?? "");
+      if (!cookedAt) throw new Error(dateTimeMessage("cookedAt"));
       patch.cookedAt = cookedAt;
     }
 

@@ -59,7 +59,7 @@ export const createRecipeCoverFromUpload = defineAction({
     postAsSpoon: field.boolean({ label: "Also log a cook", description: "Also create a Spoon entry to preserve the original photo with optional cook notes.", optional: true }),
     note: field.string({ label: "Note", description: "Spoon note used when postAsSpoon preserves the original photo.", optional: true }),
     nextTime: field.string({ label: "Next time", description: "Spoon next-time note used when postAsSpoon preserves the original photo.", optional: true }),
-    cookedAt: field.string({ label: "Cooked", description: "ISO date-time for the Spoon cook when postAsSpoon preserves the original photo.", optional: true, format: "date-time" }),
+    cookedAt: field.string({ label: "Cooked", description: "ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00, for the Spoon cook when postAsSpoon preserves the original photo.", optional: true, format: "date-time" }),
     idempotencyKey: idempotencyKey("Stable key for replay-safe cover creation."),
     dryRun,
   },

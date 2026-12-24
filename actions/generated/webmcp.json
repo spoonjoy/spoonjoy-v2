@@ -1042,7 +1042,7 @@
           },
           "cookedAt": {
             "type": "string",
-            "description": "When it was cooked, as an ISO date-time; now when left out."
+            "description": "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out."
           },
           "idempotencyKey": {
             "type": "string",
@@ -1086,7 +1086,7 @@
           },
           "cookedAt": {
             "type": "string",
-            "description": "When it was cooked, as an ISO date-time; now when left out."
+            "description": "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out."
           }
         },
         "required": [
@@ -1350,7 +1350,7 @@
           },
           "cookedAt": {
             "type": "string",
-            "description": "ISO date-time for the Spoon cook when postAsSpoon preserves the original photo.",
+            "description": "ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00, for the Spoon cook when postAsSpoon preserves the original photo.",
             "format": "date-time"
           },
           "idempotencyKey": {

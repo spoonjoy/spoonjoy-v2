@@ -1116,7 +1116,7 @@
         },
         "cookedAt": {
           "label": "Cooked",
-          "description": "When it was cooked, as an ISO date-time; now when left out.",
+          "description": "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out.",
           "optional": true,
           "kind": "string"
         },
@@ -1163,7 +1163,7 @@
         },
         "cookedAt": {
           "label": "Cooked",
-          "description": "When it was cooked, as an ISO date-time; now when left out.",
+          "description": "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out.",
           "optional": true,
           "kind": "string"
         }
@@ -1434,7 +1434,7 @@
         },
         "cookedAt": {
           "label": "Cooked",
-          "description": "ISO date-time for the Spoon cook when postAsSpoon preserves the original photo.",
+          "description": "ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00, for the Spoon cook when postAsSpoon preserves the original photo.",
           "optional": true,
           "format": "date-time",
           "kind": "string"

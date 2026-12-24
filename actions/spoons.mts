@@ -6,7 +6,7 @@ import { idempotencyKey, ownerEmail, pageLimit, pageOffset, PHOTO_UPLOAD_STEPS, 
 const spoonId = field.string({ label: "Cook", description: "The spoon's id." });
 const note = field.string({ label: "Note", description: "How the cook went.", optional: true });
 const nextTime = field.string({ label: "Next time", description: "What to do differently next time.", optional: true });
-const cookedAt = field.string({ label: "Cooked", description: "When it was cooked, as an ISO date-time; now when left out.", optional: true });
+const cookedAt = field.string({ label: "Cooked", description: "When it was cooked, as an ISO date-time with its time zone, such as 2026-02-01T19:30:00-08:00; now when left out.", optional: true });
 
 export const createSpoon = defineAction({
   id: "create_spoon",

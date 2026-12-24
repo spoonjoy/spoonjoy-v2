@@ -260,6 +260,7 @@ import {
 } from "~/lib/recipe-import.server";
 import type { PostHogServerEnv } from "~/lib/analytics-server";
 import { retryD1Write as retryAccountD1Write } from "~/lib/d1-write-retry.server";
+import { parseDateTime } from "~/lib/date-time";
 
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 50;
@@ -4224,18 +4225,11 @@ function optionalNullableString(value: unknown, field: string, maxLength = MAX_S
   return trimmed === "" ? null : trimmed;
 }
 
-// The date-time the OpenAPI document promises: fractions of a second are optional, a time zone is not.
-const RFC_3339_DATE_TIME = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-
 function optionalIsoDate(value: unknown, field: string): Date | undefined {
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string") {
-    throw new ApiV1Error("validation_error", `${field} must be an ISO datetime string`);
-  }
-  const day = RFC_3339_DATE_TIME.exec(value)?.[1];
-  const parsed = new Date(value);
-  // JavaScript reads February 30 as March 2, so the day must also survive the calendar.
-  if (!day || Number.isNaN(parsed.getTime()) || new Date(day).toISOString().slice(0, 10) !== day) {
+  // The date-time the OpenAPI document promises (date-time.ts), which the agent tools read too.
+  const parsed = typeof value === "string" ? parseDateTime(value) : null;
+  if (!parsed) {
     throw new ApiV1Error("validation_error", `${field} must be an ISO datetime string`);
   }
   return parsed;
