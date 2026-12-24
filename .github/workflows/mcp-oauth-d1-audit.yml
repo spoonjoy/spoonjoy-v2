@@ -12,8 +12,9 @@ on:
         description: Required exact dry-run digest when apply is enabled
         required: false
         type: string
+  # Backstop only: the uptime monitor Worker dispatches this hourly.
   schedule:
-    - cron: "41 * * * *"
+    - cron: "41 */6 * * *"
 
 concurrency:
   group: mcp-oauth-d1-audit
@@ -49,6 +50,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: write
 
     steps:
       - name: Require GitHub Cloudflare credentials
@@ -149,6 +151,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           MCP_OAUTH_AUDIT_WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: pnpm run audit:mcp:oauth -- --out mcp-oauth-d1-audit-artifacts
+
+      # Only a refusal later than the last close opens a new issue.
+      - name: Open an issue when a connector's token refresh was refused
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Connector token refresh refused
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          REFUSED_AT="$(jq -e '.rows[] | select(.invariant == "latest_connector_refresh_refused_at").count' mcp-oauth-d1-audit-artifacts/mcp-oauth-d1-audit-results.json)"
+          if [ "$REFUSED_AT" -eq 0 ]; then exit 0; fi
+          export REFUSED_AT
+          known="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$TITLE\" in:title" --json title,state,closedAt --jq 'map(select(.title == env.TITLE and (.state == "OPEN" or (.closedAt | fromdate) > (env.REFUSED_AT | tonumber)))) | length')"
+          if [ "$known" -gt 0 ]; then exit 0; fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "Spoonjoy refused a token refresh and ended that connector's connection at $(date -u -d "@$REFUSED_AT" +%FT%TZ), so its owner has to connect again. See [the audit run]($RUN_URL) and \`compromised\` grants in \`docs/mcp-oauth-ops.md\`. Refusals while this issue is open don't add to it, so check for others before closing it."
 
       - name: Upload MCP OAuth D1 audit artifacts
         if: always()

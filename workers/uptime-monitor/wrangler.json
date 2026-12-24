@@ -5,7 +5,7 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "triggers": {
-    "crons": ["* * * * *", "23 * * * *"]
+    "crons": ["* * * * *", "23 * * * *", "53 * * * *"]
   },
   "observability": {
     "enabled": true,
@@ -21,7 +21,6 @@
     "TARGET_BASE_URL": "https://spoonjoy.app",
     "RECIPE_PATH": "/recipes/cmuj0xz010001u70n41b6lwrr",
     "GITHUB_REPOSITORY": "spoonjoy/spoonjoy-v2",
-    "ALERT_ASSIGNEE": "arimendelow",
-    "CANARY_WORKFLOW": "mcp-oauth-canary.yml"
+    "ALERT_ASSIGNEE": "arimendelow"
   }
 }

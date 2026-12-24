@@ -2001,14 +2001,14 @@ describe("smoke-live helpers", () => {
     db.exec(`
       CREATE TABLE "User" (id TEXT PRIMARY KEY, email TEXT NOT NULL);
       CREATE TABLE "OAuthClient" (id TEXT PRIMARY KEY, clientName TEXT, redirectUris TEXT NOT NULL, revokedAt DATETIME);
-      CREATE TABLE "OAuthGrant" (id TEXT PRIMARY KEY, userId TEXT NOT NULL, clientId TEXT NOT NULL, issuer TEXT NOT NULL, resource TEXT, scope TEXT NOT NULL, connectionKey TEXT NOT NULL, status TEXT NOT NULL);
+      CREATE TABLE "OAuthGrant" (id TEXT PRIMARY KEY, userId TEXT NOT NULL, clientId TEXT NOT NULL, issuer TEXT NOT NULL, resource TEXT, scope TEXT NOT NULL, connectionKey TEXT NOT NULL, status TEXT NOT NULL, statusReason TEXT, statusChangedAt DATETIME);
       CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT, applied_at TIMESTAMP);
       CREATE TABLE "OAuthRefreshToken" (id TEXT PRIMARY KEY, userId TEXT NOT NULL, clientId TEXT NOT NULL, issuer TEXT, resource TEXT, scope TEXT NOT NULL, connectionKey TEXT, revokedAt DATETIME, grantId TEXT, createdAt DATETIME);
       CREATE TABLE "ApiCredential" (id TEXT PRIMARY KEY, userId TEXT NOT NULL, oauthClientId TEXT, oauthIssuer TEXT, oauthResource TEXT, scopes TEXT NOT NULL, oauthConnectionKey TEXT, oauthGrantId TEXT, revokedAt DATETIME, expiresAt DATETIME, createdAt DATETIME);
       INSERT INTO d1_migrations VALUES (28, '0027_oauth_grants_and_lineage.sql', '2026-08-30 08:04:30');
       INSERT INTO "User" VALUES ('user-1', 'person@example.com');
       INSERT INTO "OAuthClient" VALUES ('client-1', 'Not Claude', 'https://client.example/callback', NULL);
-      INSERT INTO "OAuthGrant" VALUES ('grant-1', 'user-1', 'client-1', 'https://issuer.example', NULL, 'account:read kitchen:read', 'connection-1', 'active');
+      INSERT INTO "OAuthGrant" VALUES ('grant-1', 'user-1', 'client-1', 'https://issuer.example', NULL, 'account:read kitchen:read', 'connection-1', 'active', NULL, '2026-08-30T08:04:31Z');
       INSERT INTO "OAuthRefreshToken" VALUES
         ('refresh-good', 'user-1', 'client-1', 'https://issuer.example', NULL, 'kitchen:read account:read', 'connection-1', NULL, 'grant-1', '2026-08-30T08:04:31Z'),
         ('refresh-null-issuer', 'user-1', 'client-1', NULL, NULL, 'account:read kitchen:read', 'connection-1', NULL, 'grant-1', '2026-08-30T08:04:31Z'),
@@ -2033,6 +2033,21 @@ describe("smoke-live helpers", () => {
     expect(counts.foreign_key_violations).toBe(0);
     expect(counts.active_refresh_without_grant).toBe(2);
     expect(counts.active_access_without_grant).toBe(1);
+
+    expect(counts.latest_connector_refresh_refused_at).toBe(0);
+    const mcp = "https://issuer.example/mcp";
+    const ended = db.prepare(`INSERT INTO "OAuthGrant" VALUES (?, 'user-1', 'client-1', 'https://issuer.example', ?, 'kitchen:read', ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?))`);
+    ([
+      ["replayed", mcp, "compromised", "refresh_reuse", "-6 days"],
+      ["expired", mcp, "revoked", "inactivity_expiry", "-5 hours"],
+      ["older", mcp, "compromised", "refresh_reuse", "-8 days"],
+      ["disconnected", mcp, "revoked", "disconnect", "-1 hour"],
+      ["iphone-app", null, "compromised", "refresh_reuse", "-1 hour"],
+    ] as const).forEach(([id, resource, status, reason, age]) => ended.run(id, resource, id, status, reason, age));
+    const refused = db.prepare(command).all() as Array<{ invariant: string; count: number }>;
+    const refusedAt = refused.find((row) => row.invariant === "latest_connector_refresh_refused_at")!.count;
+    expect(Math.abs(Date.now() / 1000 - 5 * 3600 - refusedAt)).toBeLessThan(60);
+    expect(mcpOAuthAuditHasFailures(normalizeMcpOAuthAuditRows(refused.filter((row) => row.invariant === "latest_connector_refresh_refused_at")))).toBe(false);
 
     for (const appliedAt of [undefined, null, "not-a-date"]) {
       db.prepare("DELETE FROM d1_migrations").run();

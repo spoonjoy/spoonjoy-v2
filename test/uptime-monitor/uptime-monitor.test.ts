@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import monitor, {
-  CANARY_CRON,
   ISSUE_TITLE,
   STATE_KEY,
-  dispatchCanary,
+  WORKFLOW_CRONS,
+  dispatchWorkflow,
   runUptimeCheck,
   type UptimeEnv,
 } from "../../workers/uptime-monitor/index";
@@ -59,7 +59,6 @@ function env(kv: UptimeEnv["STATE"], token: string | null = "test-token"): Uptim
     RECIPE_PATH: "/recipes/r1",
     GITHUB_REPOSITORY: "spoonjoy/spoonjoy-v2",
     ALERT_ASSIGNEE: "arimendelow",
-    CANARY_WORKFLOW: "mcp-oauth-canary.yml",
     GITHUB_TOKEN: token ?? undefined,
     STATE: kv,
   };
@@ -172,10 +171,10 @@ describe("uptime monitor", () => {
     expect(log.mock.calls.some(([line]) => String(line).includes("uptime-alert-disabled"))).toBe(true);
   });
 
-  it("dispatches the MCP OAuth canary workflow on main", async () => {
+  it("dispatches a workflow on main", async () => {
     const { kv } = memoryKv();
     const net = fakeFetch(() => ({}));
-    expect(await dispatchCanary(env(kv), { fetchImpl: net.impl, log: quiet })).toEqual({ dispatched: true });
+    expect(await dispatchWorkflow(env(kv), "mcp-oauth-canary.yml", { fetchImpl: net.impl, log: quiet })).toEqual({ dispatched: true });
     expect(net.github).toEqual([
       {
         method: "POST",
@@ -183,23 +182,24 @@ describe("uptime monitor", () => {
         body: { ref: "main" },
       },
     ]);
-    expect(await dispatchCanary(env(kv, null), { fetchImpl: net.impl, log: quiet })).toMatchObject({ dispatched: false });
+    expect(await dispatchWorkflow(env(kv, null), "mcp-oauth-canary.yml", { fetchImpl: net.impl, log: quiet })).toMatchObject({ dispatched: false });
   });
 
-  it("routes the hourly cron to the canary dispatch and every other minute to the uptime check", async () => {
+  it("routes each hourly cron to its workflow and every other minute to the uptime check", async () => {
     const config = JSON.parse(readFileSync("workers/uptime-monitor/wrangler.json", "utf8")) as { triggers: { crons: string[] } };
-    expect(config.triggers.crons).toEqual(["* * * * *", CANARY_CRON]);
+    expect(config.triggers.crons).toEqual(["* * * * *", ...Object.keys(WORKFLOW_CRONS)]);
 
     const { kv } = memoryKv();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(fakeFetch(() => ({})).impl);
     vi.spyOn(console, "log").mockImplementation(() => {});
     const waitUntil = vi.fn();
     try {
-      await monitor.scheduled({ cron: CANARY_CRON }, env(kv), { waitUntil });
-      expect(waitUntil).toHaveBeenCalledTimes(1);
-      await waitUntil.mock.calls[0][0];
+      for (const cron of Object.keys(WORKFLOW_CRONS)) await monitor.scheduled({ cron }, env(kv), { waitUntil });
+      expect(waitUntil).toHaveBeenCalledTimes(2);
+      await Promise.all(waitUntil.mock.calls.map(([dispatch]) => dispatch));
       expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
         "https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/mcp-oauth-canary.yml/dispatches",
+        "https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/mcp-oauth-d1-audit.yml/dispatches",
       ]);
 
       fetchSpy.mockClear();
@@ -221,7 +221,6 @@ describe("uptime monitor wiring", () => {
     expect(canary).toContain("exit 1");
 
     const monitorConfig = JSON.parse(readFileSync("workers/uptime-monitor/wrangler.json", "utf8")) as { vars: Record<string, string> };
-    expect(monitorConfig.vars.CANARY_WORKFLOW).toBe("mcp-oauth-canary.yml");
     expect(monitorConfig.vars.TARGET_BASE_URL).toBe("https://spoonjoy.app");
   });
 });

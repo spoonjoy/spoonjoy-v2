@@ -2,7 +2,7 @@ name: Uptime Monitor Deploy
 
 # Deploys the spoonjoy-uptime-monitor Worker (workers/uptime-monitor), which
 # probes production every minute from a Cloudflare Cron Trigger and dispatches
-# the MCP OAuth canary hourly. Its GITHUB_TOKEN secret is set once with
+# the MCP OAuth canary and D1 audit hourly. Its GITHUB_TOKEN secret is set once with
 # `wrangler secret put GITHUB_TOKEN -c workers/uptime-monitor/wrangler.json`
 # and is not managed here.
 on:
