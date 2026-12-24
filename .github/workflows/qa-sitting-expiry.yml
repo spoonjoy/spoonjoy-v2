@@ -1,38 +1,63 @@
 name: QA sitting expiry (throwaway, issue 430)
-# Never merged. Rerun by a local watcher once the sitting's disposable QA account has saved its recipe. Expires that
-# one account's connector token once, then waits for its client to refresh. Prints times and states only.
+# Never merged. Rerun by a watcher once the sitting's disposable QA account has saved its recipe. Expires that one
+# account's connector token once, then says whether its client refreshed after the 401. Prints times and states only.
 on:
   push:
     branches: [arimendelow/qa-sitting-expiry]
 permissions:
   contents: read
 concurrency: qa-sitting-expiry
+env:
+  TOKENS: "userId = (SELECT id FROM User WHERE username = 'codex_e2e_sitting') AND oauthClientId IS NOT NULL AND oauthResource = 'https://spoonjoy-v2-qa.mendelow-studio.workers.dev/mcp'"
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
+    if: github.run_attempt > 1
     steps:
-      - name: Expire once, then watch for the refresh
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Set up
         run: |
-          mkdir d && cd d
           echo '{"name":"p","compatibility_date":"2026-01-01","env":{"qa":{"d1_databases":[{"binding":"DB","database_name":"spoonjoy-qa-2","database_id":"e29dc64f-e5ee-47a4-b17f-f68dbee5a1c1"}]}}}' > wrangler.json
-          q() { npx -y wrangler@4.156.2 d1 execute spoonjoy-qa-2 --env qa --remote --json --command "$1" | jq -c '.[].results[]'; }
-          TOKENS="userId = (SELECT id FROM User WHERE username = 'codex_e2e_sitting') AND oauthClientId IS NOT NULL AND oauthResource = 'https://spoonjoy-v2-qa.mendelow-studio.workers.dev/mcp'"
-          report() { q "SELECT createdAt, expiresAt, lastUsedAt, revokedAt FROM ApiCredential WHERE $TOKENS ORDER BY createdAt"; }
-          echo "BEFORE"; report
-          # Only a connection whose tokens were never expired by this job.
-          expired=$(q "UPDATE ApiCredential SET expiresAt = strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute') WHERE $TOKENS AND revokedAt IS NULL AND NOT EXISTS (SELECT 1 FROM ApiCredential WHERE $TOKENS AND datetime(expiresAt) < datetime('now')) RETURNING 1 AS n" | wc -l)
-          at=$(date -u +%FT%TZ); echo "EXPIRED $expired token(s) at $at"
-          [ "$expired" -gt 0 ] || exit 0
-          for _ in $(seq 120); do
-            new=$(q "SELECT createdAt FROM ApiCredential WHERE $TOKENS AND datetime(createdAt) > datetime('$at') LIMIT 1")
-            [ -n "$new" ] && { echo "REFRESHED or reconnected: $new"; break; }
-            sleep 25
+          npm install --silent --no-save wrangler@4.156.2
+          cat > q <<'Q'
+          #!/bin/bash
+          set -o pipefail
+          node_modules/.bin/wrangler d1 execute spoonjoy-qa-2 --env qa --remote --json --command "$1" | jq -c '.[].results[]'
+          Q
+          chmod +x q
+          for n in 1 2; do setsid node_modules/.bin/wrangler tail spoonjoy-v2-qa --format json > "tail-$n.json" 2> "tail-$n.err" & done
+          sleep 8
+      - name: Expire
+        run: |
+          ./q "SELECT createdAt, expiresAt, lastUsedAt, revokedAt FROM ApiCredential WHERE $TOKENS ORDER BY createdAt"
+          n=$(./q "UPDATE ApiCredential SET expiresAt = strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute') WHERE $TOKENS AND revokedAt IS NULL AND NOT EXISTS (SELECT 1 FROM ApiCredential WHERE $TOKENS AND datetime(expiresAt) < datetime('now')) RETURNING 1 AS n" | wc -l)
+          date -u +%FT%TZ > expired-at; echo "EXPIRED $n token(s) at $(cat expired-at)"
+          [ "$n" -gt 0 ] || { echo "VERDICT NOT TESTED: no token was expired"; exit 1; }
+      - name: Watch
+        run: |
+          at=$(cat expired-at)
+          # Requests that carried a token to /mcp, and token requests, since the expiry. No address, token or query is printed.
+          requests() {
+            for f in tail-*.json; do jq -c --arg at "$at" 'select(.event.request?) | (.event.request.url | sub("^https?://[^/]+"; "") | sub("[?].*"; "")) as $path
+              | {t: (.eventTimestamp / 1000 | todate), path: $path, status: .event.response.status, client: ((.event.request.headers["user-agent"] // "")[0:40]), signedIn: (.event.request.headers | has("authorization"))}
+              | select(.t >= $at and ((.path == "/mcp" and .signedIn) or .path == "/oauth/token"))' "$f" 2>/dev/null || true; done | sort -u
+          }
+          new=
+          for _ in $(seq 180); do
+            new=$(./q "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', createdAt) AS t FROM ApiCredential WHERE $TOKENS AND datetime(createdAt) > datetime('$at') ORDER BY createdAt LIMIT 1" | jq -r .t) || new=
+            [ -n "$new" ] && break
+            sleep 20
           done
-          [ -n "$new" ] || echo "NO NEW TOKEN by $(date -u +%FT%TZ)"
-          echo "AFTER"; report
-          echo "GRANTS (one active grant means a refresh; a second means a new sign-in)"
-          q "SELECT g.createdAt, g.status, g.statusReason, (SELECT group_concat(kind || ' ' || createdAt, ', ') FROM OAuthTokenIssuance WHERE grantId = g.id) AS issued FROM OAuthGrant g WHERE g.userId = (SELECT id FROM User WHERE username = 'codex_e2e_sitting') ORDER BY g.createdAt"
+          sleep 20
+          requests | tee requests
+          grants=$(./q "SELECT count(*) AS n FROM OAuthGrant WHERE userId = (SELECT id FROM User WHERE username = 'codex_e2e_sitting')" | jq -r .n)
+          refused=$(jq -r 'select(.path == "/mcp" and .status == 401) | .t' requests | head -1)
+          granted=$(jq -r 'select(.path == "/oauth/token" and .status == 200) | .t' requests | head -1)
+          echo "expired $at | first 401 ${refused:-none} | token request answered ${granted:-none} | new token ${new:-none} | connections $grants"
+          if [ -z "$refused" ]; then echo "VERDICT NOT TESTED: no 401 was seen after the expiry"
+          elif [ -z "$new" ]; then echo "VERDICT FAIL: refused with a 401, and no new token within an hour"
+          elif [ "$grants" != 1 ]; then echo "VERDICT FAIL: a new sign-in, not a refresh"
+          elif [ -z "$granted" ] || [[ "$refused" > "$new" ]] || [[ "$refused" > "$granted" ]]; then echo "VERDICT NOT TESTED: the 401 did not come before the refresh"
+          else echo "VERDICT PASS: expired, then a 401, then a refresh on the same connection"; fi
