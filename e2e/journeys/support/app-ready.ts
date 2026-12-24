@@ -309,18 +309,20 @@ type DataRoute = Pick<Route, "fetch" | "fulfill" | "abort" | "request">;
  * How long a form that carries a file waits for its answer. The Worker reads the whole upload before it answers, so a
  * backup of a few MB on a CI runner can take longer than ROUTED_FETCH_TIMEOUT_MS: in Journeys run 45429963778 the Move
  * in page's upload got no answer within it and the page saw a reset connection. A journey that uploads waits as long
- * for what comes next (move-in.ts's dropBackup).
+ * for what comes next (move-in.ts's dropBackup). Starting a move-in from a server waits as long: the Worker asks that
+ * server first, and gives it 10 s to start answering (app/domains/move-in/adapters/sources/server-api/client.ts).
  */
 export const UPLOAD_FETCH_TIMEOUT_MS = 60_000;
 
 /**
  * True for a submission whose multipart body carries a file part, or whose body Playwright can't show, as with some
- * file uploads. A multipart form of plain fields, such as a progress check, is not one and keeps its resend.
+ * file uploads, or which starts a move-in from a server. A multipart form of other plain fields, such as a progress
+ * check, is not one and keeps its resend.
  */
-export function isFileUpload(request: { method(): string; headers(): Record<string, string>; postDataBuffer(): Buffer | null }): boolean {
+export function isSlowSubmission(request: { method(): string; headers(): Record<string, string>; postDataBuffer(): Buffer | null }): boolean {
   if (SAFE_METHODS.has(request.method()) || !/^multipart\/form-data\b/i.test(request.headers()["content-type"] ?? "")) return false;
   const body = request.postDataBuffer();
-  return body === null || body.includes('filename="');
+  return body === null || body.includes('filename="') || body.includes('name="from"\r\n\r\nserver\r\n');
 }
 
 /**
@@ -330,7 +332,7 @@ export function isFileUpload(request: { method(): string; headers(): Record<stri
  * submission with none is not, since the Worker may be applying it. A submission is not always
  * idempotent, but one whose connection dropped before an answer may never have reached the
  * Worker, and a journey checks what the page shows next, so a submission applied twice still
- * fails it. A form with a file (isFileUpload) waits UPLOAD_FETCH_TIMEOUT_MS instead and is never sent again, since a
+ * fails it. A slow one (isSlowSubmission) waits UPLOAD_FETCH_TIMEOUT_MS instead and is never sent again, since a
  * second copy would make a second recipe, photo or move-in.
  * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well.
  * Every other answer, and the second one, reaches the page unchanged, redirects included, though whole rather than
@@ -349,8 +351,8 @@ export async function answerDataRequest(
 ): Promise<void> {
   const request = route.request();
   const pathname = new URL(request.url()).pathname;
-  const upload = isFileUpload(request);
-  const options = { maxRedirects: 0, timeout: upload ? UPLOAD_FETCH_TIMEOUT_MS : ROUTED_FETCH_TIMEOUT_MS };
+  const slow = isSlowSubmission(request);
+  const options = { maxRedirects: 0, timeout: slow ? UPLOAD_FETCH_TIMEOUT_MS : ROUTED_FETCH_TIMEOUT_MS };
   let response: APIResponse;
   try {
     response = await route.fetch(options);
@@ -362,8 +364,8 @@ export async function answerDataRequest(
     }
   } catch (error) {
     const unanswered = isFetchTimeout(error) && SAFE_METHODS.has(request.method());
-    // An upload is never sent again: a second copy would make a second recipe, photo or move-in.
-    if (upload || (!unanswered && !isFetchTransportFailure(error))) {
+    // A slow submission is never sent again: a second copy would make a second recipe, photo or move-in.
+    if (slow || (!unanswered && !isFetchTransportFailure(error))) {
       await route.abort("connectionreset").catch(() => undefined);
       return;
     }
