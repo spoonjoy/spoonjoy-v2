@@ -164,7 +164,7 @@
   "author": "",
   "license": "FSL-1.1-MIT",
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@block65/webcrypto-web-push": "^1.0.2",
     "@cloudflare/vite-plugin": "^1.22.1",
     "@headlessui/react": "^2.2.9",
