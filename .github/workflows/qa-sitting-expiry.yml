@@ -1,0 +1,38 @@
+name: QA sitting expiry (throwaway, issue 430)
+# Never merged. Rerun by a local watcher once the sitting's disposable QA account has saved its recipe. Expires that
+# one account's connector token once, then waits for its client to refresh. Prints times and states only.
+on:
+  push:
+    branches: [arimendelow/qa-sitting-expiry]
+permissions:
+  contents: read
+concurrency: qa-sitting-expiry
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Expire once, then watch for the refresh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          mkdir d && cd d
+          echo '{"name":"p","compatibility_date":"2026-01-01","env":{"qa":{"d1_databases":[{"binding":"DB","database_name":"spoonjoy-qa-2","database_id":"e29dc64f-e5ee-47a4-b17f-f68dbee5a1c1"}]}}}' > wrangler.json
+          q() { npx -y wrangler@4.156.2 d1 execute spoonjoy-qa-2 --env qa --remote --json --command "$1" | jq -c '.[].results[]'; }
+          TOKENS="userId = (SELECT id FROM User WHERE username = 'codex_e2e_sitting') AND oauthClientId IS NOT NULL AND oauthResource = 'https://spoonjoy-v2-qa.mendelow-studio.workers.dev/mcp'"
+          report() { q "SELECT createdAt, expiresAt, lastUsedAt, revokedAt FROM ApiCredential WHERE $TOKENS ORDER BY createdAt"; }
+          echo "BEFORE"; report
+          # Only a connection whose tokens were never expired by this job.
+          expired=$(q "UPDATE ApiCredential SET expiresAt = strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute') WHERE $TOKENS AND revokedAt IS NULL AND NOT EXISTS (SELECT 1 FROM ApiCredential WHERE $TOKENS AND datetime(expiresAt) < datetime('now')) RETURNING 1 AS n" | wc -l)
+          at=$(date -u +%FT%TZ); echo "EXPIRED $expired token(s) at $at"
+          [ "$expired" -gt 0 ] || exit 0
+          for _ in $(seq 120); do
+            new=$(q "SELECT createdAt FROM ApiCredential WHERE $TOKENS AND datetime(createdAt) > datetime('$at') LIMIT 1")
+            [ -n "$new" ] && { echo "REFRESHED or reconnected: $new"; break; }
+            sleep 25
+          done
+          [ -n "$new" ] || echo "NO NEW TOKEN by $(date -u +%FT%TZ)"
+          echo "AFTER"; report
+          echo "GRANTS (one active grant means a refresh; a second means a new sign-in)"
+          q "SELECT g.createdAt, g.status, g.statusReason, (SELECT group_concat(kind || ' ' || createdAt, ', ') FROM OAuthTokenIssuance WHERE grantId = g.id) AS issued FROM OAuthGrant g WHERE g.userId = (SELECT id FROM User WHERE username = 'codex_e2e_sitting') ORDER BY g.createdAt"
