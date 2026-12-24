@@ -28,7 +28,7 @@ export const getShoppingList = defineAction({
   consent: "read",
   label: "Get shopping list",
   description: "See your shopping list.",
-  agent: "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in.",
+  agent: "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs.",
   input: { ownerEmail },
   output: {},
 });
