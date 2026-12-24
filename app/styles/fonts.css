@@ -302,3 +302,122 @@
   src: url("../fonts/source-serif-4-400-800-latin.woff2") format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
+
+/*
+ * What text is drawn in until its web font arrives: a system font scaled to the web font's average width on the
+ * seeded recipes' words, and to its ascent and descent, so lines rarely wrap differently when it does (#1206).
+ * Fraunces narrows as it grows, so its bold faces are scaled for headings (36 to 72px).
+ * scripts/sync-sj-tokens.mjs names each one after its web font. Liberation is the same width as Times and Arial;
+ * its bold is also listed by family, the only name WebKit on Linux looks up.
+ * After changing a web font or its weights, test/ouro/font-fallbacks.test.tsx says which of these is off.
+ */
+@font-face {
+  font-family: 'Fraunces Fallback';
+  font-weight: 400 500;
+  src: local("Times New Roman"), local("Liberation Serif");
+  size-adjust: 113.1%;
+  ascent-override: 86.5%;
+  descent-override: 22.5%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Fraunces Fallback';
+  font-weight: 600;
+  src: local("Times New Roman Bold"), local("Liberation Serif Bold"), local("Liberation Serif");
+  size-adjust: 108%;
+  ascent-override: 90.6%;
+  descent-override: 23.6%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Fraunces Fallback';
+  font-weight: 700 900;
+  src: local("Times New Roman Bold"), local("Liberation Serif Bold"), local("Liberation Serif");
+  size-adjust: 112%;
+  ascent-override: 87.3%;
+  descent-override: 22.8%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Serif 4 Fallback';
+  font-weight: 400 500;
+  src: local("Times New Roman"), local("Liberation Serif");
+  size-adjust: 115.2%;
+  ascent-override: 89.9%;
+  descent-override: 29.1%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Serif 4 Fallback';
+  font-weight: 600;
+  src: local("Times New Roman Bold"), local("Liberation Serif Bold"), local("Liberation Serif");
+  size-adjust: 110.1%;
+  ascent-override: 94.1%;
+  descent-override: 30.4%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Serif 4 Fallback';
+  font-weight: 700 800;
+  src: local("Times New Roman Bold"), local("Liberation Serif Bold"), local("Liberation Serif");
+  size-adjust: 111.9%;
+  ascent-override: 92.6%;
+  descent-override: 29.9%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Condensed Fallback';
+  font-weight: 300;
+  src: local("Arial"), local("Liberation Sans");
+  size-adjust: 89.6%;
+  ascent-override: 114.4%;
+  descent-override: 30.7%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Condensed Fallback';
+  font-weight: 400;
+  src: local("Arial"), local("Liberation Sans");
+  size-adjust: 91%;
+  ascent-override: 112.6%;
+  descent-override: 30.2%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Condensed Fallback';
+  font-weight: 500;
+  src: local("Arial"), local("Liberation Sans");
+  size-adjust: 93.1%;
+  ascent-override: 110.1%;
+  descent-override: 29.5%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Condensed Fallback';
+  font-weight: 600;
+  src: local("Arial Bold"), local("Liberation Sans Bold"), local("Liberation Sans");
+  size-adjust: 87.5%;
+  ascent-override: 117.1%;
+  descent-override: 31.4%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Condensed Fallback';
+  font-weight: 700;
+  src: local("Arial Bold"), local("Liberation Sans Bold"), local("Liberation Sans");
+  size-adjust: 88.8%;
+  ascent-override: 115.4%;
+  descent-override: 31.0%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

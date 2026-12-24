@@ -456,8 +456,10 @@ export default function CookbookDetail() {
             size="lg"
             description={(
               <Text as="div" tone="muted" className="[overflow-wrap:anywhere]">
-                By <strong className="font-medium text-[var(--sj-ink)]">{cookbook.author.username}</strong> ·{" "}
-                <span>
+                By <strong className="font-medium text-[var(--sj-ink)]">{cookbook.author.username}</strong>
+                {/* On its own line on phones: beside a name that only just fits, the count jumped lines when the web font arrived (#1206). */}
+                <span className="max-sm:hidden"> · </span>
+                <span className="max-sm:block">
                   {countLabel(cookbook.recipes.length, "recipe")}
                 </span>
               </Text>
