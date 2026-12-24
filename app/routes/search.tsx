@@ -6,6 +6,7 @@ import { Button } from "~/components/ouro/button/button";
 import { Heading } from "~/components/ouro/text/heading";
 import { Badge } from "~/components/ouro/badge/badge";
 import { Item } from "~/components/ouro/item/item";
+import { Link } from "~/components/ouro/link/link";
 import { ItemGroup } from "~/components/ouro/item/item-group";
 import { Tabs } from "~/components/ouro/tabs/tabs";
 import { TextField } from "~/components/ouro/text-field/text-field";
@@ -140,6 +141,12 @@ export default function Search() {
     }),
     { recipe: 0, cookbook: 0, chef: 0, "shopping-list-item": 0 },
   );
+  const scopeHref = (searchScope: SearchScope) => {
+    const params = new URLSearchParams();
+    params.set("scope", searchScope);
+    if (query.trim()) params.set("q", query.trim());
+    return `/search?${params.toString()}`;
+  };
 
   return (
     <CookbookPage>
@@ -184,17 +191,26 @@ export default function Search() {
           <div className="sj-receipt hidden p-5 sm:block">
             <p className="sj-eyebrow">Quick filters</p>
             <ul className="mt-4 space-y-0">
-              {[
-                ["Recipes", resultCounts.recipe],
-                ["Cookbooks", resultCounts.cookbook],
-                ["Chefs", resultCounts.chef],
-                ["Lists", resultCounts["shopping-list-item"]],
-              ].map(([label, count]) => (
-                <li key={label} className="flex justify-between gap-4 border-b border-[color-mix(in_srgb,var(--sj-border)_65%,transparent)] py-2.5 text-base">
-                  <span>{label}</span>
-                  <strong className="font-sj-ui">{count}</strong>
-                </li>
-              ))}
+              {(
+                [
+                  ["recipes", resultCounts.recipe],
+                  ["cookbooks", resultCounts.cookbook],
+                  ["chefs", resultCounts.chef],
+                  ["shopping-list", resultCounts["shopping-list-item"]],
+                ] as const
+              ).map(([kind, count]) => {
+                const row = <><span>{SCOPE_LABELS[kind]}</span>{" "}<strong className="font-sj-ui">{count}</strong></>;
+                return (
+                  <li key={kind} className="border-b border-[color-mix(in_srgb,var(--sj-border)_65%,transparent)] text-base">
+                    {/* A kind with results narrows the search to it, as its scope tab does; one without has none to show. */}
+                    {count > 0 ? (
+                      <Link href={scopeHref(kind)} inline={false} tone="secondary" className="flex min-h-11 items-center justify-between gap-4 py-2.5">{row}</Link>
+                    ) : (
+                      <span className="flex justify-between gap-4 py-2.5">{row}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </header>
@@ -211,17 +227,11 @@ export default function Search() {
               orientation={scopesBesideResults ? "vertical" : "horizontal"}
               className="sm:mt-5"
               value={scope}
-              items={SEARCH_SCOPES.map((searchScope) => {
-                const params = new URLSearchParams();
-                params.set("scope", searchScope);
-                if (query.trim()) params.set("q", query.trim());
-
-                return {
-                  value: searchScope,
-                  href: `/search?${params.toString()}`,
-                  label: SCOPE_LABELS[searchScope],
-                };
-              })}
+              items={SEARCH_SCOPES.map((searchScope) => ({
+                value: searchScope,
+                href: scopeHref(searchScope),
+                label: SCOPE_LABELS[searchScope],
+              }))}
             />
             <p className="text-base/6 text-[var(--sj-ink-soft)] font-sj-ui mt-5 hidden text-xs/5 uppercase tracking-[0.14em] sm:block">
               Shopping List results are private to your signed-in kitchen.
