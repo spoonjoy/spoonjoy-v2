@@ -415,6 +415,30 @@ test.describe("Parity capture: the chef profile and Search held like a book", ()
   });
 });
 
+// Held like a book, My Recipes and Saved set their tabs, header, search and filters on the left page and their recipes
+// down the right, as Search does. They ran one column straight across the fold, the search field and each recipe's row
+// with it (Journeys run 51467785965, parity-recipes-duo-open).
+test.describe("Parity capture: My Recipes and Saved held like a book", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  const drawers = [
+    { path: "/my-recipes", heading: "My Recipes", search: "Search my recipes", list: "My recipes" },
+    { path: "/saved-recipes", heading: "Saved Recipes", search: "Search saved recipes", list: "Saved recipes" },
+  ];
+  for (const { path, heading, search, list } of drawers) {
+    test(`${heading} keeps its search on the left page and its recipes down the right`, async ({ page }) => {
+      await open(page, path, heading);
+      await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+      expect(await foldStraddlers(page, [
+        ["The search field", page.getByRole("searchbox", { name: search, exact: true })],
+      ])).toEqual([]);
+      expect(await rightPageClashes(page, [
+        ["The recipes", page.getByRole("list", { name: list, exact: true })],
+      ])).toEqual([]);
+    });
+  }
+});
+
 // The cook journey both apps walk on matched screens (spoonjoy-apple's ParityCapture.cookJourney walks it in the app):
 // open Lemon Herb Rice in cook mode, check both of step 1's ingredients, which starts the step's timer after a moment,
 // turn to step 2, and turn back to step 1, where both are still checked and the timer still runs. Shot as
