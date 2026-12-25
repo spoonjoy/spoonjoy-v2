@@ -149,7 +149,8 @@ export async function pressAgainAfterALostAnswer(
   await expect(main.getByText(/didn't move in/)).toHaveCount(0);
   expect(started, "the move-in the lost answer named").toBeTruthy();
   await expectAccessible();
-  await main.getByText("No answer from Spoonjoy", { exact: true }).scrollIntoViewIfNeeded();
+  // On a phone the button pressed is below the message, so the page has to bring it into view.
+  await expect(main.getByText("No answer from Spoonjoy", { exact: true })).toBeInViewport();
   await snapshot(page, version, "1-no-answer");
   await main.getByRole("button", { name: "Move in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/move-in\\?job=${started}$`), { timeout: UPLOAD_FETCH_TIMEOUT_MS });
