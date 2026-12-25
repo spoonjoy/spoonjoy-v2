@@ -1877,7 +1877,7 @@
       "consent": "read",
       "label": "Cooking now",
       "description": "See the recipes you're in the middle of cooking.",
-      "agent": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.",
+      "agent": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; see its steps and checklist with get_cook_progress.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -1888,6 +1888,89 @@
         }
       },
       "output": {}
+    },
+    {
+      "id": "get_cook_progress",
+      "consent": "read",
+      "label": "Cook progress",
+      "description": "See where you are in cooking a recipe.",
+      "agent": "Read one recipe's cook as cook mode shows it: currentStepId, scaleFactor, and each step's text and checklist, with what's checked and amounts at that scale. An earlierStep item is what an earlier step made. cooking is false when the person has no cook of this recipe under way.",
+      "input": {
+        "recipeId": {
+          "label": "Recipe",
+          "description": "The recipe's id, from get_cooking_now or search_recipes.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "update_cook_progress",
+      "consent": "write",
+      "label": "Move a cook along",
+      "description": "Turn to a step, check off ingredients or scale the recipe you're cooking.",
+      "agent": "Move the person's cook of a recipe along, starting it if it isn't under way. Give what changes: the step to turn to, items to check or uncheck, or the scale. The rest stays, including what they check on their own phone meanwhile. A recipe page they have open shows the change when they next come back to it or reload it. Answers with the whole cook, like get_cook_progress. When they've finished cooking, log it with create_spoon.",
+      "input": {
+        "recipeId": {
+          "label": "Recipe",
+          "description": "The recipe's id, from get_cooking_now or search_recipes.",
+          "kind": "string"
+        },
+        "stepId": {
+          "label": "Step",
+          "description": "The step to turn to: a stepId from get_cook_progress.",
+          "optional": true,
+          "kind": "string"
+        },
+        "scaleFactor": {
+          "label": "Scale",
+          "description": "How much to make, as a multiple of the recipe: 2 doubles it.",
+          "optional": true,
+          "min": 0.25,
+          "max": 50,
+          "kind": "number"
+        },
+        "check": {
+          "label": "Check",
+          "description": "The checklist items to check.",
+          "optional": true,
+          "protocolOnly": true,
+          "of": {
+            "label": "Item",
+            "description": "A checklist item's itemId, from get_cook_progress.",
+            "kind": "string"
+          },
+          "kind": "list"
+        },
+        "uncheck": {
+          "label": "Uncheck",
+          "description": "The checklist items to uncheck.",
+          "optional": true,
+          "protocolOnly": true,
+          "of": {
+            "label": "Item",
+            "description": "A checklist item's itemId, from get_cook_progress.",
+            "kind": "string"
+          },
+          "kind": "list"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
     },
     {
       "id": "get_chef",

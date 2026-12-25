@@ -1169,10 +1169,61 @@
     },
     {
       "name": "get-cooking-now",
-      "summary": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.",
+      "summary": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; see its steps and checklist with get_cook_progress.",
       "effect": "private",
       "readOnly": true,
       "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "get-cook-progress",
+      "summary": "Read one recipe's cook as cook mode shows it: currentStepId, scaleFactor, and each step's text and checklist, with what's checked and amounts at that scale. An earlierStep item is what an earlier step made. cooking is false when the person has no cook of this recipe under way.",
+      "effect": "private",
+      "readOnly": true,
+      "flags": {
+        "recipe-id": {
+          "type": "string",
+          "description": "The recipe's id, from get_cooking_now or search_recipes.",
+          "required": true
+        },
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "update-cook-progress",
+      "summary": "Move the person's cook of a recipe along, starting it if it isn't under way. Give what changes: the step to turn to, items to check or uncheck, or the scale. The rest stays, including what they check on their own phone meanwhile. A recipe page they have open shows the change when they next come back to it or reload it. Answers with the whole cook, like get_cook_progress. When they've finished cooking, log it with create_spoon.",
+      "effect": "private",
+      "flags": {
+        "recipe-id": {
+          "type": "string",
+          "description": "The recipe's id, from get_cooking_now or search_recipes.",
+          "required": true
+        },
+        "step-id": {
+          "type": "string",
+          "description": "The step to turn to: a stepId from get_cook_progress."
+        },
+        "scale-factor": {
+          "type": "number",
+          "description": "How much to make, as a multiple of the recipe: 2 doubles it.",
+          "min": 0.25,
+          "max": 50
+        },
+        "check": {
+          "type": "string",
+          "description": "The checklist items to check, as JSON."
+        },
+        "uncheck": {
+          "type": "string",
+          "description": "The checklist items to uncheck, as JSON."
+        },
         "owner-email": {
           "type": "string",
           "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."

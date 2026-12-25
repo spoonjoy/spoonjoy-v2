@@ -56,6 +56,8 @@ export const componentAx = {
     { id: "make-meal-plan-calendar-link", summary: "Make a private link that shows your meal plan in a calendar app.", effect: "private", agent: true },
     { id: "remove-meal-plan-calendar-link", summary: "Stop your meal plan's calendar link from working.", effect: "private", agent: true },
     { id: "get-cooking-now", summary: "See the recipes you're in the middle of cooking.", effect: "private", agent: true },
+    { id: "get-cook-progress", summary: "See where you are in cooking a recipe.", effect: "private", agent: true },
+    { id: "update-cook-progress", summary: "Turn to a step, check off ingredients or scale the recipe you're cooking.", effect: "private", agent: true },
     { id: "get-chef", summary: "See a chef's kitchen.", effect: "private", agent: true },
     { id: "approve-agent-connection", summary: "Let this agent, app or device use your Spoonjoy account.", effect: "private", personOnly: "You can't approve access to the person's Spoonjoy account; only they can." },
   ],
@@ -113,6 +115,8 @@ export const twins = {
     "make-meal-plan-calendar-link": "spoonjoy make-meal-plan-calendar-link",
     "remove-meal-plan-calendar-link": "spoonjoy remove-meal-plan-calendar-link",
     "get-cooking-now": "spoonjoy get-cooking-now",
+    "get-cook-progress": "spoonjoy get-cook-progress",
+    "update-cook-progress": "spoonjoy update-cook-progress",
     "get-chef": "spoonjoy get-chef",
   },
   refuseAs: {
@@ -171,6 +175,8 @@ export const controls = {
   "make-meal-plan-calendar-link": { label: "Make calendar link", description: "Make a private link that shows your meal plan in a calendar app.", consent: "write", props: { "data-ax-action": "make-meal-plan-calendar-link" } },
   "remove-meal-plan-calendar-link": { label: "Turn off calendar link", description: "Stop your meal plan's calendar link from working.", consent: "write", props: { "data-ax-action": "remove-meal-plan-calendar-link" } },
   "get-cooking-now": { label: "Cooking now", description: "See the recipes you're in the middle of cooking.", consent: "read", props: { "data-ax-action": "get-cooking-now" } },
+  "get-cook-progress": { label: "Cook progress", description: "See where you are in cooking a recipe.", consent: "read", props: { "data-ax-action": "get-cook-progress" } },
+  "update-cook-progress": { label: "Move a cook along", description: "Turn to a step, check off ingredients or scale the recipe you're cooking.", consent: "write", props: { "data-ax-action": "update-cook-progress" } },
   "get-chef": { label: "Chef", description: "See a chef's kitchen.", consent: "read", props: { "data-ax-action": "get-chef" } },
   "approve-agent-connection": { label: "Approve access", description: "Let this agent, app or device use your Spoonjoy account.", consent: "person-only", props: { "data-ax-action": "approve-agent-connection" } },
 } as const;
@@ -225,6 +231,8 @@ export const cliInput: Readonly<Record<string, Readonly<Record<string, string>>>
   "make-meal-plan-calendar-link": { "owner-email": "ownerEmail" },
   "remove-meal-plan-calendar-link": { "owner-email": "ownerEmail" },
   "get-cooking-now": { "owner-email": "ownerEmail" },
+  "get-cook-progress": { "recipe-id": "recipeId", "owner-email": "ownerEmail" },
+  "update-cook-progress": { "recipe-id": "recipeId", "step-id": "stepId", "scale-factor": "scaleFactor", "owner-email": "ownerEmail" },
   "get-chef": { "chef-id-or-username": "chefIdOrUsername" },
 };
 
@@ -233,6 +241,7 @@ export const cliJson: Readonly<Record<string, readonly string[]>> = {
   "create-api-token": ["scopes", "expiresInDays"],
   "create-recipe": ["steps"],
   "update-recipe": ["steps", "stepPatches"],
+  "update-cook-progress": ["check", "uncheck"],
 };
 
 export function fromCli(action: keyof typeof twins.actions, input: Readonly<Record<string, unknown>>): Record<string, unknown> {
