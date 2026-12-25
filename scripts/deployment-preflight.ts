@@ -179,6 +179,16 @@ const CI_ARTIFACT_UPLOADS = [
   { name: "playwright-report", path: "playwright-report/", "retention-days": 30 },
   { name: "screens", path: "screens/", "retention-days": 30 },
 ] as const;
+// Each coverage part hands its report to the coverage job, which takes both and nothing else.
+const CI_COVERAGE_PART_UPLOAD = {
+  name: "coverage-part-${{ matrix.part }}",
+  path: ".vitest-reports/",
+  "include-hidden-files": true,
+  overwrite: true,
+  "if-no-files-found": "error",
+  "retention-days": 1,
+} as const;
+const CI_COVERAGE_PARTS_DOWNLOAD = { pattern: "coverage-part-*", path: ".vitest-reports", "merge-multiple": true } as const;
 
 const PINNED_SETUP_PYTHON_ACTION = "actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1";
 const PINNED_UPLOAD_ARTIFACT_ACTION = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a";
@@ -531,6 +541,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
+    commandStepSignature('test "${{ needs.coverage-parts.result }}" = "success"'),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature(
       `${WARNING_GATE_COMMAND_PREFIX}pnpm why blake3-wasm`,
@@ -552,10 +563,29 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
     commandStepSignature(CI_LINT_COMMAND),
     commandStepSignature(CI_OURO_BASE_CHECK_COMMAND),
     commandStepSignature(CI_CLAIMS_COMMAND),
-    commandStepSignature("pnpm run verify:clean:test:coverage"),
+    actionStepSignature(PINNED_DOWNLOAD_ARTIFACT_ACTION),
+    commandStepSignature("pnpm run verify:clean:test:coverage:merge"),
     commandStepSignature("pnpm run verify:clean:test:mcp-sdk-python"),
     commandStepSignature("pnpm run verify:clean:build"),
     commandStepSignature(CI_DISPOSABLE_CLEANUP_COMMAND),
+  ]],
+  ["coverage-parts", [
+    actionStepSignature(PINNED_CHECKOUT_ACTION),
+    actionStepSignature(PINNED_SETUP_NODE_ACTION),
+    commandStepSignature(CI_INVOCATION_VALIDATION_COMMAND),
+    commandStepSignature(
+      `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
+      `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
+    ),
+    commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
+    commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
+    commandStepSignature("pnpm run verify:clean:migrations"),
+    commandStepSignature(
+      `DATABASE_URL="file:./test.db" ${WARNING_GATE_COMMAND_PREFIX}pnpm exec prisma db push --skip-generate`,
+    ),
+    commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm db:seed`),
+    commandStepSignature("COVERAGE_PART=${{ matrix.part }} pnpm run verify:clean:test:coverage:part"),
+    actionStepSignature(PINNED_UPLOAD_ARTIFACT_ACTION),
   ]],
   ["unit-changed", [
     actionStepSignature(PINNED_CHECKOUT_ACTION),
@@ -644,7 +674,18 @@ const CI_JOB_CONTRACTS = Object.freeze({
   // required check as passed; the merge queue's run of the exact commit that lands runs it in full.
   coverage: Object.freeze({
     name: "${{ github.event_name == 'workflow_dispatch' && 'report-only-coverage' || 'coverage' }}",
+    // A part that failed or never ran leaves coverage-parts' result short of success, which the job checks.
+    needs: ["queue-tested", "coverage-parts"],
     timeoutMinutes: 90,
+    env: undefined,
+  }),
+  // The unit tests with coverage, half in each part. Skipped on pull requests, and on a main push the
+  // merge queue already tested; the coverage job's own steps skip in the same cases.
+  "coverage-parts": Object.freeze({
+    name: "coverage part ${{ matrix.part }}",
+    if: "${{ !cancelled() && github.event_name != 'pull_request' && needs.queue-tested.outputs.tested != 'true' }}",
+    strategy: { "fail-fast": false, matrix: { part: [1, 2] } },
+    timeoutMinutes: 45,
     env: undefined,
   }),
   // Pull requests only, not required: typecheck and the tests the change affects.
@@ -794,7 +835,9 @@ function parsedCiWorkflowIsCanonical(workflow: string): boolean {
     const job = objectRecord(rawJob);
     const contract: {
       name: string;
+      needs?: readonly string[];
       if?: string;
+      strategy?: Record<string, unknown>;
       timeoutMinutes: number;
       env?: Record<string, string>;
       container?: Record<string, string>;
@@ -803,10 +846,12 @@ function parsedCiWorkflowIsCanonical(workflow: string): boolean {
       "name", "needs", "if", "runs-on", "timeout-minutes", "steps",
       ...(contract.env ? ["env"] : []),
       ...(contract.container ? ["container"] : []),
+      ...(contract.strategy ? ["strategy"] : []),
     ];
     if (
       !exactObjectKeys(job, expectedJobKeys) ||
-      job.needs !== CI_CANONICAL_JOB_NEEDS ||
+      JSON.stringify(job.needs) !== JSON.stringify(contract.needs ?? CI_CANONICAL_JOB_NEEDS) ||
+      JSON.stringify(job.strategy) !== JSON.stringify(contract.strategy) ||
       job.if !== (contract.if ?? CI_CANONICAL_JOB_CONDITION) ||
       job.name !== contract.name ||
       job["runs-on"] !== (contract.container ? PLAYWRIGHT_RUNNER : "ubuntu-latest") ||
@@ -850,12 +895,19 @@ function parsedCiWorkflowIsCanonical(workflow: string): boolean {
             step.name !== "🐍 Setup Python" ||
             !exactWorkflowRecord(withValues, { "python-version": "3.13" })
           ) return false;
+        } else if (step.uses === PINNED_DOWNLOAD_ARTIFACT_ACTION) {
+          if (
+            !exactObjectKeys(step, ["name", "uses", "with"]) ||
+            typeof step.name !== "string" ||
+            !exactWorkflowRecord(withValues, CI_COVERAGE_PARTS_DOWNLOAD)
+          ) return false;
         } else {
+          const uploads = jobName === "coverage-parts" ? [CI_COVERAGE_PART_UPLOAD] : CI_ARTIFACT_UPLOADS;
           if (
             !exactObjectKeys(step, ["name", "uses", "if", "with"]) ||
             typeof step.name !== "string" ||
             step.if !== "${{ !cancelled() }}" ||
-            !CI_ARTIFACT_UPLOADS.some((upload) => exactWorkflowRecord(withValues, upload))
+            !uploads.some((upload) => exactWorkflowRecord(withValues, upload))
           ) return false;
         }
         continue;
@@ -1960,9 +2012,11 @@ export function validateDeploymentConfig(inputs: DeploymentPreflightInputs): Dep
     check(
       "output gate scripts",
       scripts["test:coverage"] === "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then pnpm exec vitest run --coverage" &&
+        scripts["test:coverage:part"] === "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then node scripts/coverage-parts.mjs run" &&
+        scripts["test:coverage:merge"] === "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then node scripts/coverage-parts.mjs merge" &&
         scripts["test:changed"] === "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then node scripts/test-changed.mjs" &&
         scripts["test:e2e"] === "env -u FORCE_COLOR -u NO_COLOR PLAYWRIGHT_FORCE_TTY=0 tsx scripts/warning-gate.ts -- pnpm exec playwright test --reporter=list,html",
-      "package.json test:coverage, test:changed and test:e2e must run through scripts/warning-gate.ts so unexpected output fails CI."
+      "package.json test:coverage and its parts, test:changed and test:e2e must run through scripts/warning-gate.ts so unexpected output fails CI."
     ),
     check(
       "preflight script",
