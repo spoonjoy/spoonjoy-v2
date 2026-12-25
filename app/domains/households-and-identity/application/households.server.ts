@@ -116,7 +116,11 @@ export function householdInviteEmail({ inviter, household, viewer, link, days, a
   return {
     preview: `${inviter} invited you ${what}.`,
     heading: `Join ${household}`,
-    body: [`${inviter} invited you ${what}, on Spoonjoy.`],
+    // The person invited may never have heard of Spoonjoy, and may have no account.
+    body: [
+      `${inviter} invited you ${what}, on Spoonjoy, an app for recipes and shopping lists.`,
+      "New to Spoonjoy? Open the invite, then sign up with the email address this was sent to.",
+    ],
     action: { label: `Join ${household}`, url: link },
     ...(android
       ? {
