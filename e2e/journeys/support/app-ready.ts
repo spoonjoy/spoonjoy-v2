@@ -290,13 +290,14 @@ export function isFetchTransportFailure(error: unknown): boolean {
 export const DATA_REQUEST_RETRY_DELAY_MS = 1_000;
 
 // Cloudflare's edge, in front of the Worker, sometimes answers a data request with its own 502 or 504: in Journeys
-// run 51043173238 the chef profile's next page got a 502 while the Worker's complete log had only 200s for it. The
+// run 51043173238 the chef profile's next page got a 502 while the Worker's complete log had only 200s for it. An edge
+// machine a new Worker hasn't reached yet answers 404 (run 51384374626's /cooking-now.json, #653). The
 // Worker puts a Content-Security-Policy on every answer (withSecurityHeaders in workers/app.ts), so one without it didn't
 // come from the app. A 503 without it is left alone, since Cloudflare also answers for a Worker that ran out of CPU or
 // memory (error 1102), which is the app's fault.
-const EDGE_FAULT_STATUSES = new Set([502, 504]);
+const EDGE_FAULT_STATUSES = new Set([404, 502, 504]);
 
-/** True for a 502 or 504 that Cloudflare's edge answered itself, and false for anything the app answered. */
+/** True for a 404, 502 or 504 that Cloudflare's edge answered itself, and false for anything the app answered. */
 export function isEdgeFault(response: Pick<APIResponse, "status" | "headers">): boolean {
   if (!EDGE_FAULT_STATUSES.has(response.status())) return false;
   const headers = response.headers();
@@ -328,11 +329,11 @@ export function isSlowSubmission(request: { method(): string; headers(): Record<
 /**
  * Answers a data request, sending it once more, a second later, when its connection dropped
  * before any answer, as a person on a flaky connection would submit again. It is sent at most
- * twice. A GET or HEAD with no answer within ROUTED_FETCH_TIMEOUT_MS is sent once more too; a
- * submission with none is not, since the Worker may be applying it. A submission is not always
- * idempotent, but one whose connection dropped before an answer may never have reached the
- * Worker, and a journey checks what the page shows next, so a submission applied twice still
- * fails it. A slow one (isSlowSubmission) waits UPLOAD_FETCH_TIMEOUT_MS instead and is never sent again, since a
+ * twice. One with no answer within ROUTED_FETCH_TIMEOUT_MS is sent once more too: the network loses
+ * some without a reset, and none of the five submissions lost that way since 2026-12-14 (#614) is in
+ * its run's complete Worker log. A submission the Worker did receive and held that long fails the run
+ * (heldSubmissions in scripts/summarize-worker-tail.jq), so sending it again hides no slow Worker, and
+ * a journey checks what the page shows next, so a submission applied twice still fails it. A slow one (isSlowSubmission) waits UPLOAD_FETCH_TIMEOUT_MS instead and is never sent again, since a
  * second copy would make a second recipe, photo or move-in.
  * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well.
  * Every other answer, and the second one, reaches the page unchanged, redirects included, though whole rather than
@@ -363,9 +364,8 @@ export async function answerDataRequest(
       response = await route.fetch(options).catch(() => response);
     }
   } catch (error) {
-    const unanswered = isFetchTimeout(error) && SAFE_METHODS.has(request.method());
     // A slow submission is never sent again: a second copy would make a second recipe, photo or move-in.
-    if (slow || (!unanswered && !isFetchTransportFailure(error))) {
+    if (slow || (!isFetchTimeout(error) && !isFetchTransportFailure(error))) {
       await route.abort("connectionreset").catch(() => undefined);
       return;
     }
@@ -399,7 +399,6 @@ function reportDataRequestAgain(method: string, path: string, error: Error): voi
   console.warn(dataRequestRetryNote(method, path, error));
 }
 
-/** The app's data requests on `origin`: every path ending in `.data`, with any query. */
 const requestsSentAgain = new WeakSet<APIRequestContext>();
 
 /**
@@ -427,8 +426,9 @@ export function apiGetRetryNote(url: string, error: Error): string {
   return `Journeys: sending GET ${new URL(url, "https://journeys.invalid").pathname} again after its connection was reset (${error.message.split("\n")[0]})`;
 }
 
+/** The app's data requests on `origin`: every path ending in `.data` or `.json`, with any query. */
 export function dataRequestPattern(origin: string): RegExp {
-  return new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/[^?#]*\\.data(?:[?#]|$)`);
+  return new RegExp(`^${origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/[^?#]*\\.(?:data|json)(?:[?#]|$)`);
 }
 
 /**
