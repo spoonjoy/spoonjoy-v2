@@ -90,20 +90,27 @@ async function settle(page: Page) {
 }
 
 /**
- * The paths of the images in view that a shot would show as an empty tile: still loading, or failed. The loaded ones
- * are decoded first, so they are painted by the time the list comes back empty.
+ * The pictures in view that a shot would show as an empty tile or a stand-in: the paths of the page's images still
+ * loading or failed, and "avatar <name> <state>" for an avatar still fetching its picture, or whose picture failed,
+ * which shows its initials meanwhile (Ouro's Avatar fetches off the page and marks its root's data-image). The loaded
+ * images are decoded first, so they are painted by the time the list comes back empty.
  */
 async function imagesNotShown(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
-    const inView = [...document.images].filter((image) => {
-      const box = image.getBoundingClientRect();
+    const shown = (element: Element) => {
+      const box = element.getBoundingClientRect();
       return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0
         && box.top < window.innerHeight && box.left < window.innerWidth;
-    });
+    };
+    const inView = [...document.images].filter(shown);
     const loaded = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
     await Promise.all(inView.filter(loaded).map((image) => image.decode().catch(() => undefined)));
-    return inView.filter((image) => !loaded(image))
+    const images = inView.filter((image) => !loaded(image))
       .map((image) => new URL(image.currentSrc || image.src, window.location.href).pathname);
+    const avatars = [...document.querySelectorAll('[data-ouro="avatar"][data-image="loading"], [data-ouro="avatar"][data-image="error"]')]
+      .filter(shown)
+      .map((avatar) => `avatar ${avatar.getAttribute("aria-label") ?? ""} ${avatar.getAttribute("data-image")}`);
+    return [...images, ...avatars];
   });
 }
 
