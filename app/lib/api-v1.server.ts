@@ -56,6 +56,23 @@ import {
   type PlanApiCaller,
   type PlanApiResult,
 } from "~/lib/api-v1-plan.server";
+import {
+  addSmartCookbook,
+  changeSmartCookbook,
+  mergeIntoOrganizer,
+  ORGANIZER_DELETE_FIELDS,
+  ORGANIZER_MERGE_FIELDS,
+  ORGANIZER_RENAME_FIELDS,
+  readOrganizers,
+  RECIPE_ORGANIZERS_FIELDS,
+  removeOrganizer,
+  removeSmartCookbook,
+  renameOrganizer,
+  setOrganizersOnRecipe,
+  SMART_COOKBOOK_CREATE_FIELDS,
+  SMART_COOKBOOK_UPDATE_FIELDS,
+  type OrganizerCaller,
+} from "~/lib/api-v1-organizers.server";
 import { likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
@@ -792,6 +809,22 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "plan.calendar-feed.create";
     case "DELETE plan-calendar-feed":
       return "plan.calendar-feed.delete";
+    case "GET organizers":
+      return "organizers.read";
+    case "PATCH organizer":
+      return "organizers.rename";
+    case "DELETE organizer":
+      return "organizers.delete";
+    case "POST organizer-merge":
+      return "organizers.merge";
+    case "PUT recipe-organizers":
+      return "organizers.set-on-recipe";
+    case "POST smart-cookbooks":
+      return "smart-cookbooks.create";
+    case "PATCH smart-cookbook":
+      return "smart-cookbooks.update";
+    case "DELETE smart-cookbook":
+      return "smart-cookbooks.delete";
     case "GET tokens":
       return "tokens.list";
     case "POST tokens":
@@ -811,6 +844,16 @@ const IDEMPOTENT_ACCOUNT_OPERATIONS = new Set([
   "account.notification-preferences.update",
   "account.apns.register",
   "account.apns.revoke",
+]);
+
+const IDEMPOTENT_ORGANIZER_OPERATIONS = new Set([
+  "organizers.rename",
+  "organizers.delete",
+  "organizers.merge",
+  "organizers.set-on-recipe",
+  "smart-cookbooks.create",
+  "smart-cookbooks.update",
+  "smart-cookbooks.delete",
 ]);
 
 function isIdempotentAccountOperation(operation: string): boolean {
@@ -836,6 +879,7 @@ function defaultIdempotencyOutcome(operation: string | undefined, errorCode: Api
     !operation.startsWith("cookbooks.") &&
     !operation.startsWith("plan.entries.") &&
     operation !== "plan.shopping-list" &&
+    !IDEMPOTENT_ORGANIZER_OPERATIONS.has(operation) &&
     !isIdempotentAccountOperation(operation)
   ) {
     return undefined;
@@ -4134,6 +4178,59 @@ async function handlePlanCalendarFeed(args: ApiV1RouteArgs, requestId: string, p
   if (args.request.method === "DELETE") return apiV1PrivateSuccess(requestId, planDataOrThrow(await removeCalendarLink(caller)));
   const origin = resolveIssuerOrigin(args.request.url, args.context.cloudflare?.env?.SPOONJOY_BASE_URL);
   return apiV1PrivateSuccess(requestId, planDataOrThrow(await makeCalendarLink(caller, origin)), 201, TOKEN_RESPONSE_HEADERS);
+}
+
+async function handleOrganizersRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const caller = { db: await getRequestDb(args.context), ownerId: principal.id };
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await readOrganizers(caller, new URL(args.request.url).searchParams.get("version"))));
+}
+
+type OrganizerWrite = {
+  operation: string;
+  fields: readonly string[];
+  write: (caller: OrganizerCaller, body: Record<string, unknown>) => Promise<PlanApiResult<object>>;
+};
+
+/** What a write to the caller's organizers or smart cookbooks does, or null when the request is not one. */
+function organizerWriteFor(method: string, segments: string[]): OrganizerWrite | null {
+  const [first, id, more] = segments;
+  const depth = segments.length;
+  if (method === "PUT" && first === "recipes" && more === "organizers" && depth === 3) {
+    return { operation: "organizers.set-on-recipe", fields: RECIPE_ORGANIZERS_FIELDS, write: (caller, body) => setOrganizersOnRecipe(caller, id, body) };
+  }
+  if (method === "POST" && first === "organizers" && more === "merge" && depth === 3) {
+    return { operation: "organizers.merge", fields: ORGANIZER_MERGE_FIELDS, write: (caller, body) => mergeIntoOrganizer(caller, id, body) };
+  }
+  if (method === "PATCH" && first === "organizers" && depth === 2) {
+    return { operation: "organizers.rename", fields: ORGANIZER_RENAME_FIELDS, write: (caller, body) => renameOrganizer(caller, id, body) };
+  }
+  if (method === "DELETE" && first === "organizers" && depth === 2) {
+    return { operation: "organizers.delete", fields: ORGANIZER_DELETE_FIELDS, write: (caller, body) => removeOrganizer(caller, id, body) };
+  }
+  if (method === "POST" && first === "smart-cookbooks" && depth === 1) {
+    return { operation: "smart-cookbooks.create", fields: SMART_COOKBOOK_CREATE_FIELDS, write: addSmartCookbook };
+  }
+  if (method === "PATCH" && first === "smart-cookbooks" && depth === 2) {
+    return { operation: "smart-cookbooks.update", fields: SMART_COOKBOOK_UPDATE_FIELDS, write: (caller, body) => changeSmartCookbook(caller, id, body) };
+  }
+  if (method === "DELETE" && first === "smart-cookbooks" && depth === 2) {
+    return { operation: "smart-cookbooks.delete", fields: ORGANIZER_DELETE_FIELDS, write: (caller, body) => removeSmartCookbook(caller, id, body) };
+  }
+  return null;
+}
+
+async function handleOrganizerWrite(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, { operation, fields, write }: OrganizerWrite) {
+  const sent = await parseApiV1JsonBody(args.request);
+  assertKnownFields(sent, fields);
+  // A client that can't put a body on a DELETE sends these two in the address, as the other deletes take them.
+  const { searchParams } = new URL(args.request.url);
+  const inAddress = args.request.method === "DELETE" ? Object.fromEntries([...searchParams].filter(([name]) => fields.includes(name))) : {};
+  const body: Record<string, unknown> = { ...inAddress, ...sent };
+  const clientMutationId = nonblankString(body.clientMutationId ?? args.request.headers.get("X-Client-Mutation-Id"), "clientMutationId");
+  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, operation, async (db) => {
+    const data = planDataOrThrow(await write({ db, ownerId: principal.id }, body));
+    return { status: "created" in data && data.created ? 201 : 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
+  });
 }
 
 function profileSyncPayload(origin: string, user: {
@@ -8682,6 +8779,19 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if (path === "plan/calendar-feed" && (args.request.method === "GET" || args.request.method === "POST" || args.request.method === "DELETE")) {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handlePlanCalendarFeed(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "GET" && path === "organizers") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleOrganizersRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    const organizerWrite = organizerWriteFor(args.request.method, segments);
+    if (organizerWrite) {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleOrganizerWrite(args, requestId, principal, organizerWrite);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 

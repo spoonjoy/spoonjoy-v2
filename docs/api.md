@@ -153,6 +153,7 @@ Supported entry points:
 
 - Native account settings and bootstrap sync: `GET /api/v1/me`, `GET /api/v1/me/sync`, `GET /api/v1/me/chefs`, `GET /api/v1/me/export`, `PATCH /api/v1/me`, `DELETE /api/v1/me`, `POST /api/v1/me/photo`, `DELETE /api/v1/me/photo`, `GET /api/v1/me/notification-preferences`, `PATCH /api/v1/me/notification-preferences`, `POST /api/v1/me/apns-devices`, `DELETE /api/v1/me/apns-devices/{deviceId}`, `GET /api/v1/me/connections`, and `DELETE /api/v1/me/connections/{connectionId}`
 - Cooking now, the recipes the signed-in cook has in progress: `GET /api/v1/cooking-now` (see Cooking now below)
+- Tags, categories, tools and smart cookbooks: `GET /api/v1/organizers`, `PATCH` and `DELETE /api/v1/organizers/{organizerId}`, `POST /api/v1/organizers/{organizerId}/merge`, `PUT /api/v1/recipes/{id}/organizers`, `POST /api/v1/smart-cookbooks`, and `PATCH` and `DELETE /api/v1/smart-cookbooks/{smartCookbookId}` (see their section below)
 - The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH` and `DELETE /api/v1/plan/entries/{entryId}`, `POST /api/v1/plan/shopping-list`, and `GET`, `POST` and `DELETE /api/v1/plan/calendar-feed` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
 - Native Apple app sign-in: `POST /api/v1/auth/apple/native` and `POST /api/v1/auth/password/native`
@@ -553,6 +554,14 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `GET` | `/api/v1/plan/calendar-feed` | Authenticated chef | `kitchen:read` |
 | `POST` | `/api/v1/plan/calendar-feed` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/plan/calendar-feed` | Authenticated chef | `kitchen:write` |
+| `GET` | `/api/v1/organizers` | Authenticated chef | `kitchen:read` |
+| `PATCH` | `/api/v1/organizers/{organizerId}` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/organizers/{organizerId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/organizers/{organizerId}/merge` | Authenticated chef | `kitchen:write` |
+| `PUT` | `/api/v1/recipes/{id}/organizers` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/smart-cookbooks` | Authenticated chef | `kitchen:write` |
+| `PATCH` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
@@ -663,6 +672,40 @@ A cook's meal plan holds recipes and notes on calendar days. These routes let a 
 
 **The calendar link.** A calendar app can follow the plan at a private address. `POST /api/v1/plan/calendar-feed` makes one and answers `201` with `link: { createdAt, url, webcalUrl }`; open `webcalUrl` to subscribe on the device. Anyone who has the address can read the plan. Spoonjoy keeps only a hash of it, so this is the one time it is shown, and making another turns off the one before (`replaced: true`). It takes no `clientMutationId`: if the answer gets lost, make another. `GET` answers `link: { createdAt }`, or `link: null` when there is none, and `DELETE` turns the link off.
 
+## Tags, categories, tools and smart cookbooks
+
+A cook sorts their own recipes with tags, categories and tools. The API calls all three organizers. A smart cookbook is a title and rules over them, and fills itself. They are private to the cook.
+
+`GET /api/v1/organizers` answers all of it at once:
+
+```json
+{
+  "ok": true,
+  "requestId": "req_...",
+  "data": {
+    "changed": true,
+    "version": "189f2c41d07ab35e",
+    "organizers": [{ "id": "org_1", "version": "41d07ab35e189f2c", "kind": "tag", "name": "Weeknight", "slug": "weeknight" }],
+    "recipes": [{ "recipeId": "recipe_1", "version": "7ab35e189f2c41d0", "organizerIds": ["org_1"] }],
+    "smartCookbooks": [{ "id": "smart_1", "version": "5e189f2c41d07ab3", "title": "Quick dinners", "rules": [{ "side": "with", "organizerId": "org_1" }] }]
+  }
+}
+```
+
+- `kind` is `tag`, `category` or `tool`. Names that differ only in case, accents or punctuation are one organizer.
+- `recipes` lists the cook's recipes that carry an organizer. One that isn't there carries none.
+- To list recipes by organizer, or fill a smart cookbook, match `organizerIds` on the device, which works with no network. A recipe belongs in a smart cookbook when it carries every `with` organizer and none of the `without` ones. A `with` rule on an organizer that has been deleted matches no recipe; a `without` rule on one changes nothing.
+
+**Keeping a copy.** Send the last `version` back as `GET /api/v1/organizers?version=...`. If nothing changed the answer is only `{ "changed": false, "version" }`. Otherwise replace the copy with the new answer: whatever is missing from it is gone.
+
+**A recipe's organizers.** `PUT /api/v1/recipes/{id}/organizers` takes `{ clientMutationId, tags?, categories?, tools?, baseVersion? }`. Each kind you send is the whole list of names: a new name makes an organizer, and one you leave off comes off the recipe but stays in the cook's list. A kind you leave out stays as it is, and `[]` clears one. The answer has the recipe's new `organizerIds` and `version`, and the `organizers` themselves, so the ids of new ones are there. For a recipe that carries none, `baseVersion` is `none`.
+
+**Renaming, merging, deleting.** `PATCH /api/v1/organizers/{organizerId}` takes `{ clientMutationId, name, baseVersion? }`. A name another of that kind already has answers `409 name_taken` with that one's `error.details.organizerId`: merge them instead. `POST /api/v1/organizers/{organizerId}/merge` takes `{ clientMutationId, organizerIds }` and moves those organizers' recipes and smart cookbook rules onto the one in the address, then deletes them. `DELETE /api/v1/organizers/{organizerId}` takes it off every recipe; the recipes stay. Read the organizers again after a merge or a delete.
+
+**Smart cookbooks.** `POST /api/v1/smart-cookbooks` takes `{ clientMutationId, title, rules }`. The answer is `201`, or `200` with `created: false` when the cook already has one with that title and those rules. Another one with the same title answers `409 name_taken`. `PATCH /api/v1/smart-cookbooks/{smartCookbookId}` takes `{ clientMutationId, title?, rules?, baseVersion? }`, where `rules` replaces the whole list, and `DELETE` deletes the cookbook and leaves its recipes.
+
+**When something else changed it first.** Send the `version` you last saw as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details`. A change that is already made is done, not a conflict, and deleting what is already gone answers `removed: true`. Both deletes take `clientMutationId` and `baseVersion` in a JSON body or in the address.
+
 ## Reports and blocks
 
 Chefs report objectionable content to Spoonjoy's moderators and block chefs. Both hide content from the caller at once: every public read the caller makes (search, recipe and cookbook lists and pages, cook logs, profiles and chef lists) leaves out what they reported and everything by a chef they blocked or reported, and a hidden recipe, cookbook or profile answers `not_found`. A blocked chef's forks, saves and cooks no longer notify the blocker.
@@ -681,7 +724,7 @@ Chefs report objectionable content to Spoonjoy's moderators and block chefs. Bot
 
 Store the returned `nextCursor` for a page only after applying every item in that response durably. Use `limit` from 1 to 50 for small payloads; `hasMore: true` means continue immediately with that checkpoint to drain the backlog. It is okay for crash-prone clients to checkpoint after each fully applied page, as long as local apply is idempotent and no cursor is persisted before all rows in that page are durable. Poll conservatively because webhooks, REST Hooks, SSE, and event subscriptions are not in v1 yet.
 
-Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
+Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, organizer and smart cookbook writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
 
 Any operation can return `503 temporarily_unavailable` with `Retry-After: 1` and `error.details.retryAfterSeconds` when Spoonjoy's database stops answering for a moment and the server's own retries run out. Wait at least `Retry-After` seconds, then send the same request again; for a write, keep the same `clientMutationId` and body. Changing the mutation id on retry can apply the write twice. The legacy tools API (`/api/*`) returns the same status, header and `error.code`, and MCP tool calls return a JSON-RPC error `-32002` whose `data` is `{ "code": "temporarily_unavailable", "status": 503, "retryable": true, "retryAfterSeconds": 1 }`, with a `Retry-After` header on the HTTP 200 response. The tools API and MCP have no mutation id, so they answer this only when a second call cannot apply a write twice: the tool reads only or is idempotent, or Spoonjoy's own retries showed the write did not apply. Otherwise the call fails as an internal error, and you should read the current state before calling it again.
 
