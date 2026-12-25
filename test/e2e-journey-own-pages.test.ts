@@ -1,3 +1,5 @@
+// @vitest-environment node
+// (Loading @playwright/test in jsdom opens a connection to localhost:3000, which crashes the process.)
 // Every page a journey opens itself (context.newPage()) must go through waitForHydrationOnLoad, which
 // loads once more after a reset connection (support/app-ready.ts). The fixture's page gets it from
 // support/journey.ts; a page a journey opens itself does not. Merge-queue Journeys run 45379629117
