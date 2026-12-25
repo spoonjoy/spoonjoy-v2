@@ -61,9 +61,21 @@ export function validateEntryInput(input: Record<string, unknown>): Validated<Pl
   return { ok: true, value: { kind, date, mealType, recipeId: recipeId || null, title, note, scaleFactor } };
 }
 
+/**
+ * Names what an entry says: its day, meal, text and servings. A client sends back the version it last saw, so a change
+ * it queued offline doesn't undo someone else's. An entry's place among its meal's others is left out, because moving
+ * one entry renumbers the rest; its recipe is, because that never changes.
+ */
+export async function entryVersion(entry: Pick<PlanEntry, "date" | "mealType" | "title" | "note" | "scaleFactor">): Promise<string> {
+  const said = JSON.stringify([entry.date, entry.mealType, entry.title, entry.note, entry.scaleFactor]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(said)));
+  return Array.from(digest.subarray(0, 8), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export type PlanDay = { date: LocalDate; entries: PlanEntry[] };
 
-function compareEntries(a: PlanEntry, b: PlanEntry): number {
+/** The order the plan shows a day's entries in: by meal, then by place in it. */
+export function compareEntries(a: PlanEntry, b: PlanEntry): number {
   return mealTypeOrder(a.mealType) - mealTypeOrder(b.mealType) || a.position - b.position || a.id.localeCompare(b.id);
 }
 

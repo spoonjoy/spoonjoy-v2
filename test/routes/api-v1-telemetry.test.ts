@@ -1493,6 +1493,26 @@ describe("API v1 mutation and validation telemetry", () => {
     expect((await action(routeArgs(unblock.request, `blocks/${otherChef.id}`).args)).status).toBe(200);
     expectAccountOperation({ routeTemplate: "/api/v1/blocks/{chefId}", requestId: "req_account_operation_unblock", operation: "moderation.block.delete", status: 200, forbidden: [cookie, otherChef.id] });
 
+    for (const [path, operation] of [["plan", "plan.read"], ["plan/sync", "plan.sync"]] as const) {
+      const requestId = `req_account_operation_${operation}`;
+      const read = await loader(routeArgs(apiRequest(`http://localhost/api/v1/${path}?from=2026-12-28&to=2026-12-28`, requestId, { Cookie: cookie }), path).args);
+      expect(read.status).toBe(200);
+      expectAccountOperation({ routeTemplate: `/api/v1/${path}`, requestId, operation, status: 200, forbidden: [cookie, "2026-12-28"] });
+    }
+    const addMeal = apiJsonRequest("POST", "plan/entries", "req_account_operation_plan_add", { Cookie: cookie }, {
+      clientMutationId: "telemetry-plan-add", kind: "note", date: "2026-12-28", mealType: "dinner", title: "Telemetry tacos",
+    });
+    const mealAdded = await action(routeArgs(addMeal.request, "plan/entries").args);
+    expect(mealAdded.status).toBe(201);
+    const { id: mealId } = ((await mealAdded.json()) as { data: { id: string } }).data;
+    expectAccountOperation({ routeTemplate: "/api/v1/plan/entries", requestId: "req_account_operation_plan_add", operation: "plan.entries.create", status: 201, forbidden: [cookie, "telemetry-plan-add", "Telemetry tacos"] });
+    for (const [method, operation, change] of [["PATCH", "plan.entries.move", { mealType: "lunch" }], ["DELETE", "plan.entries.delete", {}]] as const) {
+      const requestId = `req_account_operation_${operation}`;
+      const write = apiJsonRequest(method, `plan/entries/${mealId}`, requestId, { Cookie: cookie }, { clientMutationId: `telemetry-${operation}`, ...change });
+      expect((await action(routeArgs(write.request, `plan/entries/${mealId}`).args)).status).toBe(200);
+      expectAccountOperation({ routeTemplate: "/api/v1/plan/entries/{entryId}", requestId, operation, status: 200, forbidden: [cookie, mealId] });
+    }
+
     const readNotifications = await loader(routeArgs(apiRequest(
       "http://localhost/api/v1/me/notification-preferences",
       "req_account_operation_notifications_read",

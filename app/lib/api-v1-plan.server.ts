@@ -1,0 +1,231 @@
+// The meal plan's API v1 answers (docs/api.md, "Meal plan"): reading days, syncing what changed, and adding, moving and
+// removing entries. The rules are Planning's; this file turns them into what a client that works offline needs.
+// api-v1.server.ts routes to it, authorizes the caller and makes each write safe to send again.
+import type { PrismaClient } from "@prisma/client";
+import {
+  addDays,
+  entryVersion,
+  isOnList,
+  moveEntryIfUnchanged,
+  parseLocalDate,
+  parseMealType,
+  planMeal,
+  prismaPlanReads,
+  prismaPlanStore,
+  removeEntryIfUnchanged,
+  type EntryDestination,
+  type PlanEntryDetails,
+  type PlannedRecipe,
+  type PlanSettings,
+} from "~/domains/planning";
+import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
+import { idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
+import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
+
+/** The most days one read of the plan answers. */
+export const MAX_PLAN_DAYS = 92;
+
+export type PlanApiResult<T> = { ok: true; data: T } | { ok: false; code: ApiV1ErrorCode; message: string; details?: unknown };
+
+/** Who is asking, which plan they named (none is their own) and how a recipe's cover becomes a URL. */
+export type PlanApiCaller = {
+  db: PrismaClient;
+  viewer: { id: string; householdChefIds?: ReadonlySet<string> };
+  planId: string | null;
+  coverUrl: (cover: NonNullable<PlannedRecipe["cover"]>) => string | null;
+};
+
+type SyncPoint = { updatedAt: Date; id: string | null };
+
+function refused(code: ApiV1ErrorCode, message: string, details?: unknown) {
+  return { ok: false as const, code, message, details };
+}
+
+function invalid(message: string) {
+  return refused("validation_error", message);
+}
+
+async function callersPlan({ db, viewer, planId }: PlanApiCaller): Promise<PlanApiResult<PlanSettings>> {
+  const plan = await prismaPlanStore(db).planFor({ cook: viewer.id });
+  if (planId !== null && planId !== plan.id) return refused("not_found", "That meal plan isn't yours to open", { resource: "plan", planId });
+  return { ok: true, data: plan };
+}
+
+function planPayload(plan: PlanSettings) {
+  return { id: plan.id, kind: "cook" as const };
+}
+
+async function entryPayload({ entry, recipe, addedBy, changedAt }: PlanEntryDetails, coverUrl: PlanApiCaller["coverUrl"]) {
+  return {
+    id: entry.id,
+    version: await entryVersion(entry),
+    date: entry.date,
+    mealType: entry.mealType,
+    position: entry.position,
+    kind: entry.kind,
+    recipe: recipe && { id: recipe.id, title: recipe.title, coverImageUrl: recipe.cover && coverUrl(recipe.cover), state: recipe.state },
+    title: entry.title,
+    note: entry.note,
+    scaleFactor: entry.scaleFactor,
+    onShoppingList: isOnList(entry),
+    addedBy,
+    updatedAt: changedAt.toISOString(),
+  };
+}
+
+async function entryPayloadById(caller: PlanApiCaller, plan: PlanSettings, entryId: string) {
+  const [details] = await prismaPlanReads(caller.db).entries(plan, caller.viewer, { ids: [entryId] });
+  return entryPayload(details!, caller.coverUrl);
+}
+
+export async function readPlan(caller: PlanApiCaller, range: { from: string | null; to: string | null }) {
+  const from = parseLocalDate(range.from);
+  const to = parseLocalDate(range.to);
+  if (!from || !to) return invalid("from and to must each be a day, as YYYY-MM-DD");
+  if (to < from) return invalid("to must be the same day as from, or later");
+  if (to > addDays(from, MAX_PLAN_DAYS - 1)) return invalid(`from and to can span at most ${MAX_PLAN_DAYS} days`);
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const reads = prismaPlanReads(caller.db);
+  // The last change is read before the entries, so a change made in between is synced again rather than missed.
+  const lastChange = (await reads.changes(plan.data)).at(-1) ?? null;
+  const entries = await reads.entries(plan.data, caller.viewer, { from, to });
+  return {
+    ok: true as const,
+    data: {
+      plan: planPayload(plan.data),
+      timeZone: plan.data.timeZone,
+      firstDayOfWeek: plan.data.firstDayOfWeek,
+      entries: await Promise.all(entries.map((entry) => entryPayload(entry, caller.coverUrl))),
+      lastChange: lastChange && { updatedAt: lastChange.changedAt, id: lastChange.id },
+    },
+  };
+}
+
+export async function syncPlan(caller: PlanApiCaller, since: SyncPoint | null, limit: number) {
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const reads = prismaPlanReads(caller.db);
+  const waiting = (await reads.changes(plan.data)).filter(({ id, changedAt }) => {
+    if (since === null || changedAt > since.updatedAt) return true;
+    return since.id !== null && changedAt.getTime() === since.updatedAt.getTime() && id > since.id;
+  });
+  const page = waiting.slice(0, limit);
+  const details = new Map(
+    (await reads.entries(plan.data, caller.viewer, { ids: page.map(({ id }) => id) })).map((found) => [found.entry.id, found]),
+  );
+  const last = page.at(-1);
+  return {
+    ok: true as const,
+    data: {
+      plan: planPayload(plan.data),
+      changes: await Promise.all(page.map(async ({ id, changedAt }) => {
+        // Entries are only ever marked removed, so each one the plan had is still there to read.
+        const found = details.get(id)!;
+        return {
+          action: found.removed ? ("delete" as const) : ("upsert" as const),
+          id,
+          changedAt: changedAt.toISOString(),
+          entry: found.removed ? null : await entryPayload(found, caller.coverUrl),
+        };
+      })),
+      lastChange: last ? { updatedAt: last.changedAt, id: last.id } : null,
+      hasMore: waiting.length > limit,
+    },
+  };
+}
+
+function placeOf(value: unknown): PlanApiResult<number | undefined> {
+  if (value === undefined || (Number.isInteger(value) && (value as number) >= 0)) return { ok: true, data: value as number | undefined };
+  return invalid("position must be a whole number from 0, the meal's first place");
+}
+
+export const PLAN_ENTRY_CREATE_FIELDS = ["clientMutationId", "kind", "date", "mealType", "position", "recipeId", "title", "note", "scaleFactor"] as const;
+
+export async function addPlanEntry(caller: PlanApiCaller, clientMutationId: string, body: Record<string, unknown>) {
+  const position = placeOf(body.position);
+  if (!position.ok) return position;
+  for (const field of ["title", "note"]) {
+    const value = body[field];
+    if (value !== undefined && typeof value !== "string") return invalid(`${field} must be a string`);
+    if (containsObjectionableContent(value)) return invalid(`${field}: ${OBJECTIONABLE_CONTENT_MESSAGE}`);
+  }
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  // The id comes from the cook and the clientMutationId, so the same add finds its entry however late it is sent again.
+  const entryId = await idForWriteToken("plan-entry", caller.viewer.id, clientMutationId);
+  const planned = await retryD1Write({ scope: "plan_entry.add" }, () =>
+    planMeal(prismaPlanStore(caller.db), plan.data.scope, entryId, body, position.data));
+  if (planned.status === "invalid") return invalid(planned.error);
+  if (planned.status === "recipe-unavailable") {
+    return refused("recipe_unavailable", "That recipe was deleted or is no longer shared with you, so it can't be planned", { recipeId: body.recipeId });
+  }
+  const removed = planned.status === "removed";
+  return {
+    ok: true as const,
+    data: {
+      created: planned.status === "planned" && planned.added,
+      removed,
+      id: entryId,
+      entry: removed ? null : await entryPayloadById(caller, plan.data, entryId),
+    },
+  };
+}
+
+function baseVersionOf(value: unknown): PlanApiResult<string | undefined> {
+  if (value === undefined || (typeof value === "string" && value.trim())) return { ok: true, data: value as string | undefined };
+  return invalid("baseVersion must be the entry's version");
+}
+
+function missingEntry(entryId: string) {
+  return refused("not_found", "That meal isn't on this plan", { resource: "plan_entry", entryId });
+}
+
+async function changedEntry(caller: PlanApiCaller, plan: PlanSettings, entryId: string) {
+  return refused("edit_conflict", "This meal changed after the version you sent, so it stays as it is now", {
+    entryId,
+    entry: await entryPayloadById(caller, plan, entryId),
+  });
+}
+
+export const PLAN_ENTRY_MOVE_FIELDS = ["clientMutationId", "date", "mealType", "position", "baseVersion"] as const;
+
+export async function movePlanEntry(caller: PlanApiCaller, entryId: string, body: Record<string, unknown>) {
+  const to: EntryDestination = {};
+  if (body.date !== undefined) {
+    const date = parseLocalDate(body.date);
+    if (!date) return invalid("date must be a day, as YYYY-MM-DD");
+    to.date = date;
+  }
+  if (body.mealType !== undefined) {
+    const mealType = parseMealType(body.mealType);
+    if (!mealType) return invalid("Choose a meal type.");
+    to.mealType = mealType;
+  }
+  const position = placeOf(body.position);
+  if (!position.ok) return position;
+  to.index = position.data;
+  if (Object.values(to).every((value) => value === undefined)) return invalid("Send where the meal goes: date, mealType or position");
+  const baseVersion = baseVersionOf(body.baseVersion);
+  if (!baseVersion.ok) return baseVersion;
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const moved = await retryD1Write({ scope: "plan_entry.move" }, () =>
+    moveEntryIfUnchanged(prismaPlanStore(caller.db), plan.data.scope, entryId, to, baseVersion.data));
+  if (moved.status === "missing") return missingEntry(entryId);
+  if (moved.status === "removed") return refused("edit_conflict", "This meal was removed from the plan, so it can't move", { entryId, entry: null });
+  if (moved.status === "changed") return changedEntry(caller, plan.data, entryId);
+  return { ok: true as const, data: { entry: await entryPayloadById(caller, plan.data, entryId) } };
+}
+
+export async function removePlanEntry(caller: PlanApiCaller, entryId: string, base: unknown) {
+  const baseVersion = baseVersionOf(base);
+  if (!baseVersion.ok) return baseVersion;
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const removed = await retryD1Write({ scope: "plan_entry.remove" }, () =>
+    removeEntryIfUnchanged(prismaPlanStore(caller.db), plan.data.scope, entryId, baseVersion.data));
+  if (removed.status === "missing") return missingEntry(entryId);
+  if (removed.status === "changed") return changedEntry(caller, plan.data, entryId);
+  return { ok: true as const, data: { removed: true, id: entryId } };
+}
