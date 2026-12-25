@@ -25,7 +25,8 @@ export default defineConfig({
   reporter: [['html', { open: 'never' }]],
   use: {
     baseURL: 'http://localhost:5197',
-    trace: 'on-first-retry',
+    // Kept for the attempt that failed, not its retry: a page load that hangs once passes when retried (#1231).
+    trace: 'retain-on-failure',
   },
   projects: [
     // Setup project - runs first to authenticate
