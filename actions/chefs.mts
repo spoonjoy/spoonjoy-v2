@@ -1,6 +1,6 @@
 // Chefs' actions, each declared once with Ouro UI's action model: a chef's page, as the person sees it.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { searchLimit } from "./fields.mts";
+import { ownerEmail, searchLimit } from "./fields.mts";
 
 export const getChef = defineAction({
   id: "get_chef",
@@ -15,4 +15,48 @@ export const getChef = defineAction({
   output: {},
 });
 
-export const chefs = [getChef];
+export const getChefActivity = defineAction({
+  id: "get_chef_activity",
+  consent: "read",
+  label: "Chef activity",
+  description: "See who cooked, forked or saved your recipes, and whose you did.",
+  agent: "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
+  input: { limit: searchLimit, ownerEmail },
+  output: {},
+});
+
+export const listBlockedChefs = defineAction({
+  id: "list_blocked_chefs",
+  consent: "read",
+  label: "Blocked chefs",
+  description: "See the chefs you have blocked.",
+  agent: "List the chefs the person has blocked, newest first. A blocked chef's kitchen, recipes and activity are left out of what the other tools answer.",
+  input: { ownerEmail },
+  output: {},
+});
+
+const chefId = (description: string) => field.string({ label: "Chef", description });
+
+export const blockChef = defineAction({
+  id: "block_chef",
+  consent: "write",
+  label: "Block chef",
+  description: "Stop seeing a chef anywhere in Spoonjoy.",
+  agent: "Block one chef for the person, who then stops seeing that chef's recipes, kitchen and activity. The chef isn't told, and unblock_chef undoes it. Use it only when the person asks to block this exact chef, never on your own judgement. It isn't a report: to tell Spoonjoy's moderators about something, the person opens its page on Spoonjoy and picks Report there.",
+  input: { chefId: chefId("The chef's id, from get_chef."), ownerEmail },
+  output: {},
+  idempotent: true,
+});
+
+export const unblockChef = defineAction({
+  id: "unblock_chef",
+  consent: "write",
+  label: "Unblock chef",
+  description: "See a chef you blocked again.",
+  agent: "Unblock one chef, only when the person asks to unblock this exact chef.",
+  input: { chefId: chefId("The chef's id, from list_blocked_chefs."), ownerEmail },
+  output: {},
+  idempotent: true,
+});
+
+export const chefs = [getChef, getChefActivity, listBlockedChefs, blockChef, unblockChef];
