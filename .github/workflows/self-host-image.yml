@@ -168,6 +168,14 @@ jobs:
           echo "{\"imageBuildMs\": $(( end - start )), \"imageBytes\": $size, \"imageGzipBytes\": $gz}" > "$OUT/image.json"
           cat "$OUT/image.json"
 
+      # Every image this file pins by digest, before the first check that needs one. A registry sometimes
+      # answers nothing (ghcr.io, Self-host Image run 51629123278), so each download is tried three times.
+      - name: Download the images the checks use
+        run: |
+          for image in $(grep -oE '[^ ]+@sha256:[0-9a-f]{64}' .github/workflows/self-host-image.yml | sort -u); do
+            docker pull -q "$image" || { sleep 10; docker pull -q "$image"; } || { sleep 20; docker pull -q "$image"; }
+          done
+
       # From `docker run` on an empty volume (the first start migrates the whole database) to the
       # first page.
       - name: Cold boot to the first page

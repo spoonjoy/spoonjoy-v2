@@ -1,6 +1,7 @@
 // The Self-host Image workflow builds ghcr.io/spoonjoy/spoonjoy for amd64 and arm64, boots each
 // image on a clean runner, runs the Journeys sign-in and round-trip smoke set against it, and
 // publishes only from main, after both arches pass.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -18,7 +19,8 @@ type Job = {
 };
 type Workflow = { on: { push: unknown; pull_request: { paths: string[] }; workflow_dispatch?: unknown }; permissions: Record<string, string>; jobs: Record<string, Job> };
 
-const workflow = parse(readFileSync(".github/workflows/self-host-image.yml", "utf8")) as Workflow;
+const source = readFileSync(".github/workflows/self-host-image.yml", "utf8");
+const workflow = parse(source) as Workflow;
 const image = workflow.jobs.image;
 const publish = workflow.jobs.publish;
 const runs = (job: Job) => job.steps.map((step) => step.run ?? "").join("\n");
@@ -60,6 +62,22 @@ describe("Self-host Image workflow", () => {
     const build = stepNamed(image, /Build the app/);
     expect(build.env?.VITE_POSTHOG_DISABLED).toBe("1");
     expect(build.run).toContain("pnpm run build");
+  });
+
+  it("downloads every pinned image before the first check, tries a silent registry three times, and fails when it stays silent", () => {
+    const names = image.steps.map((step) => step.name ?? "");
+    expect(names.indexOf("Download the images the checks use")).toBeLessThan(names.findIndex((name) => /Cold boot/.test(name)));
+    const download = (failures: number) => {
+      const stubs = `sleep() { :; }; left=${failures}; docker() { echo "$3"; [ "$left" -le 0 ] || { left=$((left - 1)); return 1; }; }; `;
+      const run = spawnSync("bash", ["-ec", stubs + stepNamed(image, /Download the images/).run], { encoding: "utf8" });
+      return { status: run.status, pulls: run.stdout.trim().split("\n") };
+    };
+    const pinned = [...new Set(source.match(/\S+@sha256:[0-9a-f]{64}/g))].sort();
+    expect(pinned).toHaveLength(3);
+
+    expect(download(0)).toEqual({ status: 0, pulls: pinned });
+    expect(download(2)).toEqual({ status: 0, pulls: [pinned[0], pinned[0], ...pinned] });
+    expect(download(3)).toEqual({ status: 1, pulls: [pinned[0], pinned[0], pinned[0]] });
   });
 
   it("times docker run to the first page, and waits for the image's own health check", () => {
