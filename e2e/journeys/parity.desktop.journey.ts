@@ -346,6 +346,21 @@ test.describe("Parity capture: cook mode's pager held like a book", () => {
   });
 });
 
+// A shot waits for the pictures in view, an avatar's among them. An avatar fetches its picture off the page and shows
+// its initials until the picture arrives, so a check of the page's images alone let a shot of the open Duo's recipe go
+// up with the chef's initials where the app shows a picture (Journeys run 51855741822, parity-recipe-duo-open-light).
+test.describe("Parity capture: a shot waits for avatars' pictures", () => {
+  test.use({ ...IPHONE.context, storageState: personaStorageStatePath("chef") });
+
+  test("names an avatar whose picture has not arrived", async ({ page }) => {
+    // The chef's picture is held: its request never answers, so the avatar keeps its initials.
+    await page.route("**/images/chef-rj.png", () => undefined);
+    await open(page, LEMON_RICE, "Lemon Herb Rice");
+    await expect.poll(() => imagesNotShown(page), { message: "the chef's avatar, its picture held" })
+      .toContainEqual(expect.stringMatching(/^avatar /));
+  });
+});
+
 // Held like a book, the shopping list sets its header, view filter and add-item forms on the left page and its aisles
 // down the right (app/styles/fold.css). The aisles stayed on the left under the forms, with the right page blank, since
 // the checklist became one HX checklist per aisle and lost the ruled list fold.css moved (Journeys run 51005339479,
