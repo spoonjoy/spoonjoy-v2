@@ -33,7 +33,17 @@ import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, 
 import { readRecipeView } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
-import { recipeOrganizersWithPrisma, smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
+import {
+  findSmartCookbook,
+  makeSmartCookbook,
+  recipeOrganizersWithPrisma,
+  removeSmartCookbook,
+  retitleSmartCookbook,
+  setSmartCookbookRules,
+  smartCookbookListWithPrisma,
+  smartCookbookPageWithPrisma,
+  type SmartCookbookView,
+} from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, isOnList, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
 import { listCookingNow } from "~/lib/cooking-now.server";
@@ -3401,6 +3411,51 @@ const removeRecipeFromCookbookTool: SpoonjoyApiOperation = {
   },
 };
 
+/** Where a tool's smart cookbook writes go: the Worker's D1 binding, or Prisma where there is none. */
+function smartCookbookDatabases(context: SpoonjoyApiContext) {
+  const d1 = d1Binding(context.env?.DB);
+  return d1 ? { d1 } : { d1: null, db: context.db };
+}
+
+/** The owner's smart cookbook the call names, by id or else by exact title. */
+async function requireSmartCookbook(context: SpoonjoyApiContext, ownerId: string, args: Record<string, unknown>) {
+  const [id, title] = [optionalString(args.cookbookId), optionalString(args.title)];
+  if (!id && !title) throw new Error("cookbookId or title is required");
+  const cookbook = await findSmartCookbook(smartCookbookDatabases(context), ownerId, { id, title });
+  if (!cookbook) throw new Error("Cookbook not found");
+  return cookbook;
+}
+
+function formatSmartCookbook(cookbook: SmartCookbookView) {
+  return { ...cookbook, href: `/cookbooks/smart/${cookbook.id}` };
+}
+
+const createSmartCookbookTool: SpoonjoyApiOperation = {
+  ...declaredOperation("create_smart_cookbook"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const email = requireOwnerEmail(args, context);
+    const title = requiredString(args, "title");
+    assertAcceptableText(title);
+    const owner = await getOrCreateOwner(context, email);
+    const made = await makeSmartCookbook(smartCookbookDatabases(context), owner.id, { title, with: args.with, without: args.without });
+    if (!made.ok) throw new ApiAuthError(made.message, made.status);
+    return json({ created: made.created, smartCookbook: formatSmartCookbook(made.cookbook) });
+  },
+};
+
+const setSmartCookbookRulesTool: SpoonjoyApiOperation = {
+  ...declaredOperation("set_smart_cookbook_rules"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const cookbook = await requireSmartCookbook(context, owner.id, args);
+    const changed = await setSmartCookbookRules(smartCookbookDatabases(context), cookbook, { with: args.with, without: args.without });
+    if (!changed.ok) throw new ApiAuthError(changed.message, changed.status);
+    return json({ smartCookbook: formatSmartCookbook(changed.cookbook) });
+  },
+};
+
 const renameCookbookTool: SpoonjoyApiOperation = {
   ...declaredOperation("rename_cookbook"),
   requiredScopes: ["kitchen:write"],
@@ -3411,7 +3466,11 @@ const renameCookbookTool: SpoonjoyApiOperation = {
 
     const owner = await getOrCreateOwner(context, email);
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
-    if (!cookbook) throw new Error("Cookbook not found");
+    if (!cookbook) {
+      const renamed = await retitleSmartCookbook(smartCookbookDatabases(context), await requireSmartCookbook(context, owner.id, args), newTitle);
+      if (!renamed.ok) throw new ApiAuthError(renamed.message, renamed.status);
+      return json({ cookbook: null, smartCookbook: formatSmartCookbook(renamed.cookbook) });
+    }
     try {
       // Sets a fixed title, so running it again ends the same.
       await retryD1Write({ scope: "cookbook.rename" }, () =>
@@ -3447,8 +3506,10 @@ const deleteCookbookTool: SpoonjoyApiOperation = {
     const gone = cookbookId
       ? await context.db.nativeSyncTombstone.findFirst({ where: { accountId: owner.id, resourceType: "cookbook", resourceId: cookbookId } })
       : null;
-    if (!gone) throw new Error("Cookbook not found");
-    return json({ deleted: false, cookbook: { id: gone.resourceId, title: gone.title } });
+    if (gone) return json({ deleted: false, cookbook: { id: gone.resourceId, title: gone.title } });
+    const smart = await requireSmartCookbook(context, owner.id, args);
+    const deleted = await removeSmartCookbook(smartCookbookDatabases(context), smart);
+    return json({ deleted, cookbook: { id: smart.id, title: smart.title } });
   },
 };
 
@@ -4367,6 +4428,8 @@ const tools: SpoonjoyApiOperation[] = [
   removeRecipeFromCookbookTool,
   renameCookbookTool,
   deleteCookbookTool,
+  createSmartCookbookTool,
+  setSmartCookbookRulesTool,
   addShoppingListItemTool,
   setShoppingListItemCheckedTool,
   removeShoppingListItemTool,
@@ -4428,6 +4491,8 @@ const TOOL_ANNOTATIONS = {
   remove_recipe_from_cookbook: declaredAnnotations("remove_recipe_from_cookbook"),
   rename_cookbook: declaredAnnotations("rename_cookbook"),
   delete_cookbook: declaredAnnotations("delete_cookbook"),
+  create_smart_cookbook: declaredAnnotations("create_smart_cookbook"),
+  set_smart_cookbook_rules: declaredAnnotations("set_smart_cookbook_rules"),
   add_shopping_list_item: declaredAnnotations("add_shopping_list_item"),
   set_shopping_list_item_checked: declaredAnnotations("set_shopping_list_item_checked"),
   remove_shopping_list_item: declaredAnnotations("remove_shopping_list_item"),

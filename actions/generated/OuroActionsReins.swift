@@ -120,6 +120,14 @@ extension DeleteCookbookInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["cookbookId": .string, "title": .string], required: []) }
 }
 
+extension CreateSmartCookbookInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["title": .string], required: ["title"]) }
+}
+
+extension SetSmartCookbookRulesInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["cookbookId": .string, "title": .string], required: []) }
+}
+
 extension CreateSpoonInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "photoUrl": .string, "note": .string, "nextTime": .string, "cookedAt": .string], required: ["recipeId"]) }
 }
@@ -352,6 +360,16 @@ extension ReinsAction {
     /// Delete cookbook: Delete one of your cookbooks. Its recipes are kept.
     public static func deleteCookbook() -> ReinsAction {
         ReinsAction("deleteCookbook", "Delete cookbook", input: DeleteCookbookInput.self) { input in _ = try await DeleteCookbookAction.run(input) }
+    }
+
+    /// Create smart cookbook: Make a cookbook that fills itself by rules.
+    public static func createSmartCookbook() -> ReinsAction {
+        ReinsAction("createSmartCookbook", "Create smart cookbook", input: CreateSmartCookbookInput.self) { input in _ = try await CreateSmartCookbookAction.run(input) }
+    }
+
+    /// Change smart cookbook rules: Change what a smart cookbook fills itself with.
+    public static func setSmartCookbookRules() -> ReinsAction {
+        ReinsAction("setSmartCookbookRules", "Change smart cookbook rules", input: SetSmartCookbookRulesInput.self) { input in _ = try await SetSmartCookbookRulesAction.run(input) }
     }
 
     /// Log a cook: Log that you cooked a recipe, with a note and a photo.

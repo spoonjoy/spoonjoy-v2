@@ -40,9 +40,13 @@ type Stores = { store: SmartCookbookStore; organizers: OrganizerReader; source: 
 /** The stores on the request's D1 binding, or on Prisma where there is none. */
 async function storesFor(context: AppLoadContext): Promise<Stores> {
   const d1 = requestD1(context);
-  if (d1) return { store: d1SmartCookbookStore(d1), organizers: d1OrganizerReader(d1), source: { d1 } };
-  const db = await getRequestDb(context);
-  return { store: prismaSmartCookbookStore(db), organizers: prismaOrganizerStore(db), source: { d1: null, db } };
+  return smartCookbookStores(d1 ? { d1 } : { d1: null, db: await getRequestDb(context) });
+}
+
+/** The stores on a D1 binding, or on Prisma where the caller has none. */
+export function smartCookbookStores(source: Stores["source"]): Stores {
+  if (source.d1) return { store: d1SmartCookbookStore(source.d1), organizers: d1OrganizerReader(source.d1), source };
+  return { store: prismaSmartCookbookStore(source.db), organizers: prismaOrganizerStore(source.db), source };
 }
 
 /** The signed-in cook and the stores. */
@@ -58,7 +62,7 @@ const SEGMENT: Record<OrganizerKind, string> = { tag: "tags", category: "categor
 /** One organizer a rule can name: its id submits, its name shows, and its kind is the second line. */
 export type SmartCookbookChoice = { value: string; label: string; description: string };
 
-async function ownedOrganizers(organizers: OrganizerReader, userId: string): Promise<Organizer[]> {
+export async function ownedOrganizers(organizers: OrganizerReader, userId: string): Promise<Organizer[]> {
   const byKind = await Promise.all(ORGANIZER_KINDS.map((kind) => organizers.organizersOf(userId, kind)));
   return byKind.flatMap((list) => list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })));
 }
@@ -75,6 +79,13 @@ function ruleViews(cookbook: SmartCookbook, organizers: Organizer[]): SmartCookb
   });
 }
 
+/** A smart cookbook as the Cookbooks page and the tools list it. */
+export type SmartCookbookView = { id: string; title: string; rules: SmartCookbookRuleView[] };
+
+export function smartCookbookView(cookbook: SmartCookbook, organizers: Organizer[]): SmartCookbookView {
+  return { id: cookbook.id, title: cookbook.title, rules: ruleViews(cookbook, organizers) };
+}
+
 /** The cook's smart cookbooks for the Cookbooks page, each with its rules. */
 export async function smartCookbookListFor(context: AppLoadContext, userId: string) {
   return smartCookbookList(await storesFor(context), userId);
@@ -88,7 +99,7 @@ export async function smartCookbookListWithPrisma(db: PrismaClient, userId: stri
 async function smartCookbookList({ store, organizers: reader }: Pick<Stores, "store" | "organizers">, userId: string) {
   const organizers = await ownedOrganizers(reader, userId);
   const cookbooks = await listSmartCookbooks(store, userId);
-  return cookbooks.map((cookbook) => ({ id: cookbook.id, title: cookbook.title, rules: ruleViews(cookbook, organizers) }));
+  return cookbooks.map((cookbook) => smartCookbookView(cookbook, organizers));
 }
 
 /**
@@ -123,7 +134,7 @@ export async function newSmartCookbookLoader({ request, context }: Args) {
   return { choices: choicesFrom(await ownedOrganizers(organizers, userId)), titleMaxLength: SMART_COOKBOOK_TITLE_MAX_LENGTH };
 }
 
-const REFUSALS: Record<Exclude<CreateSmartCookbookResult, { ok: true }>["reason"], string> = {
+export const SMART_COOKBOOK_REFUSALS: Record<Exclude<CreateSmartCookbookResult, { ok: true }>["reason"], string> = {
   "invalid-title": `Give the cookbook a title of ${SMART_COOKBOOK_TITLE_MAX_LENGTH} characters or fewer.`,
   taken: "You already have a smart cookbook with this title.",
   "no-rules": "Pick at least one tag, category or tool for the cookbook to fill with or leave out.",
@@ -141,7 +152,7 @@ export async function newSmartCookbookAction({ request, context }: Args) {
   const values = { title: typeof title === "string" ? title : "", with: form.getAll("with").map(String), without: form.getAll("without").map(String) };
   if (containsObjectionableContent(values.title)) return data({ error: OBJECTIONABLE_CONTENT_MESSAGE, values }, { status: 400 });
   const result = await createSmartCookbook(store, organizers, userId, { title, rules: rulesFrom(form) });
-  if (!result.ok) return data({ error: REFUSALS[result.reason], values }, { status: 400 });
+  if (!result.ok) return data({ error: SMART_COOKBOOK_REFUSALS[result.reason], values }, { status: 400 });
   return redirect(`/cookbooks/smart/${result.cookbook.id}`);
 }
 
@@ -155,7 +166,7 @@ export async function smartCookbookPageAction({ request, context, cookbookId }: 
       const result = await changeSmartCookbookRules(store, organizers, userId, cookbookId, rulesFrom(form));
       if (result.ok) return { rulesSaved: true };
       if (result.reason === "not-found") notFound();
-      return refuse(REFUSALS[result.reason]);
+      return refuse(SMART_COOKBOOK_REFUSALS[result.reason]);
     }
     case "rename": {
       const title = form.get("title");
@@ -163,7 +174,7 @@ export async function smartCookbookPageAction({ request, context, cookbookId }: 
       const result = await renameSmartCookbook(store, userId, cookbookId, title);
       if (result.ok) return { renamed: result.title };
       if (result.reason === "not-found") notFound();
-      return refuse(REFUSALS[result.reason]);
+      return refuse(SMART_COOKBOOK_REFUSALS[result.reason]);
     }
     case "delete":
       // Gone already (another tab) ends in the same place.

@@ -612,7 +612,7 @@
     },
     {
       "name": "rename-cookbook",
-      "summary": "Give a cookbook owned by the configured owner a new title. Its recipes stay in it.",
+      "summary": "Give a cookbook owned by the configured owner a new title: one they add recipes to, or a smart cookbook. Its recipes and rules stay as they are.",
       "effect": "private",
       "flags": {
         "owner-email": {
@@ -636,7 +636,7 @@
     },
     {
       "name": "delete-cookbook",
-      "summary": "Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.",
+      "summary": "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes.",
       "effect": "others",
       "flags": {
         "owner-email": {
@@ -650,6 +650,57 @@
         "title": {
           "type": "string",
           "description": "The cookbook's exact title, when you don't have its id."
+        }
+      }
+    },
+    {
+      "name": "create-smart-cookbook",
+      "summary": "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.",
+      "effect": "private",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "title": {
+          "type": "string",
+          "description": "The cookbook's title, up to 80 characters. Asking again with the same title and rules answers the cookbook already made.",
+          "required": true
+        },
+        "with": {
+          "type": "string",
+          "description": "What every recipe in it has, as JSON."
+        },
+        "without": {
+          "type": "string",
+          "description": "What no recipe in it has, as JSON."
+        }
+      }
+    },
+    {
+      "name": "set-smart-cookbook-rules",
+      "summary": "Change a smart cookbook's rules. A list you give replaces that side's rules, an empty list clears that side, and a side you leave out keeps its rules. list_cookbooks shows the rules it has.",
+      "effect": "private",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "cookbook-id": {
+          "type": "string",
+          "description": "The smart cookbook's id. Give this or its title."
+        },
+        "title": {
+          "type": "string",
+          "description": "The cookbook's exact title, when you don't have its id."
+        },
+        "with": {
+          "type": "string",
+          "description": "What every recipe in it has, as JSON."
+        },
+        "without": {
+          "type": "string",
+          "description": "What no recipe in it has, as JSON."
         }
       }
     },

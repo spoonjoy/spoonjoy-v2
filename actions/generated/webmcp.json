@@ -1020,7 +1020,7 @@
     },
     {
       "name": "rename_cookbook",
-      "description": "Give a cookbook owned by the configured owner a new title. Its recipes stay in it.",
+      "description": "Give a cookbook owned by the configured owner a new title: one they add recipes to, or a smart cookbook. Its recipes and rules stay as they are.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1053,7 +1053,7 @@
     },
     {
       "name": "delete_cookbook",
-      "description": "Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.",
+      "description": "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1076,6 +1076,171 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      }
+    },
+    {
+      "name": "create_smart_cookbook",
+      "description": "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "title": {
+            "type": "string",
+            "description": "The cookbook's title, up to 80 characters. Asking again with the same title and rules answers the cookbook already made.",
+            "maxLength": 80
+          },
+          "with": {
+            "type": "array",
+            "description": "What every recipe in it has.",
+            "items": {
+              "type": "object",
+              "description": "One of the person's own tags, categories or tools.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "Whether it is a tag, a category or a tool.",
+                  "enum": [
+                    "tag",
+                    "category",
+                    "tool"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its name, such as Weeknight."
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "without": {
+            "type": "array",
+            "description": "What no recipe in it has.",
+            "items": {
+              "type": "object",
+              "description": "One of the person's own tags, categories or tools.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "Whether it is a tag, a category or a tool.",
+                  "enum": [
+                    "tag",
+                    "category",
+                    "tool"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its name, such as Weeknight."
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "set_smart_cookbook_rules",
+      "description": "Change a smart cookbook's rules. A list you give replaces that side's rules, an empty list clears that side, and a side you leave out keeps its rules. list_cookbooks shows the rules it has.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "cookbookId": {
+            "type": "string",
+            "description": "The smart cookbook's id. Give this or its title."
+          },
+          "title": {
+            "type": "string",
+            "description": "The cookbook's exact title, when you don't have its id."
+          },
+          "with": {
+            "type": "array",
+            "description": "What every recipe in it has.",
+            "items": {
+              "type": "object",
+              "description": "One of the person's own tags, categories or tools.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "Whether it is a tag, a category or a tool.",
+                  "enum": [
+                    "tag",
+                    "category",
+                    "tool"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its name, such as Weeknight."
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "without": {
+            "type": "array",
+            "description": "What no recipe in it has.",
+            "items": {
+              "type": "object",
+              "description": "One of the person's own tags, categories or tools.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "Whether it is a tag, a category or a tool.",
+                  "enum": [
+                    "tag",
+                    "category",
+                    "tool"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its name, such as Weeknight."
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
       }
     },
     {
