@@ -1,5 +1,5 @@
 // Small navigation helpers shared by the round-trip journeys.
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { expect } from "./journey";
 
 // Waiting for hydration after a full document load means the next tap goes through the app
