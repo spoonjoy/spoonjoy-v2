@@ -573,6 +573,24 @@ describe("answerDataRequest", () => {
     expect(data.fulfill.mock.calls[0][0].response.status()).toBe(status);
   });
 
+  it.each([
+    "route.fulfill: Fetch response has been disposed",
+    "route.fulfill: Target page, context or browser has been closed",
+  ])("lets an answer go once the test has ended: %s", async (message) => {
+    const data = routeFor("GET", 200);
+    data.fulfill.mockRejectedValueOnce(new Error(message));
+
+    await expect(answerDataRequest(data as never)).resolves.toBeUndefined();
+    expect(data.fulfill).toHaveBeenCalledTimes(1);
+  });
+
+  it("still fails on any other error handing the page its answer", async () => {
+    const data = routeFor("GET", 200);
+    data.fulfill.mockRejectedValueOnce(new Error("route.fulfill: Route is already handled!"));
+
+    await expect(answerDataRequest(data as never)).rejects.toThrow("already handled");
+  });
+
   describe("when Cloudflare's edge answers a 404, 502 or 504 of its own", () => {
     const pager = "https://spoonjoy-v2-qa-run-51043173238-1.mendelow-studio.workers.dev/users/qa_kitchen_pager.data?after=qa-kitchen-pager-recipe-37";
     const answer = (status: number, headers: Record<string, string> = {}) => ({ status: () => status, headers: () => headers });
