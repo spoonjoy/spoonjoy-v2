@@ -409,6 +409,31 @@ describe("the Move in page", () => {
       expect(Object.keys(photos.objects)).toHaveLength(1);
     });
 
+    it("opens the move the first press made while the second was being turned away", async () => {
+      platform.ctx = false;
+      const form = await opened();
+      let first: Promise<string | null> | undefined;
+      // The second press finds the server down, but by then the first one's move is there.
+      vi.stubGlobal("fetch", async () => {
+        vi.stubGlobal("fetch", recipeServer());
+        first ??= pressed(form);
+        await first;
+        throw new TypeError("fetch failed");
+      });
+      expect(await pressed(form)).toBe(await first);
+      expect(await jobs()).toEqual([await first]);
+    });
+
+    it("leaves a finished move as it is when its form is sent again", async () => {
+      vi.stubGlobal("fetch", recipeServer());
+      const form = await opened();
+      const first = await pressed(form);
+      await Promise.all(waiting);
+      const runs = waiting.length;
+      expect(await pressed(form)).toBe(first);
+      expect(waiting).toHaveLength(runs);
+    });
+
     it("starts another move for another address or token, or for a form opened later", async () => {
       platform.ctx = false;
       vi.stubGlobal("fetch", recipeServer());

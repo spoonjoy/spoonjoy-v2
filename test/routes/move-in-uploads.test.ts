@@ -137,8 +137,11 @@ describe("the upload endpoints", () => {
     expect(waiting).toHaveLength(1);
     await Promise.all(waiting);
     // A finish sent again answers with the same move-in and starts nothing more.
+    const jobs = () => d1.binding.prepare(`SELECT * FROM "ImportJob"`).all().then(({ results }) => results);
+    const settled = await jobs();
     expect(await finishUpload(uploadId)).toEqual(finished);
-    expect(waiting).toHaveLength(1);
+    await Promise.all(waiting);
+    expect(await jobs()).toEqual(settled);
   });
 
   it("hand the move-in to the jobs queue where there is one, and report a queue that fails", async () => {

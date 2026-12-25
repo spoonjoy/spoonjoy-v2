@@ -81,7 +81,11 @@ export function keepRunning(context: AppLoadContext, { env, workerEnv }: Pick<Mo
   ctx.waitUntil(run);
 }
 
-/** Starts a new move-in's job. One that couldn't be queued waits for the page, which queues it once it has been quiet a while. */
+/**
+ * Starts a move-in's job; starting it again changes nothing, since each of its messages is queued once and a run already
+ * under way keeps its claim, and it starts one whose first try died before it could. One that couldn't be queued waits for the page, which queues it once it
+ * has been quiet a while.
+ */
 export async function startQueuedMoveIn(context: AppLoadContext, gate: MoveInGate, jobId: string) {
   if (gate.jobs) await startMoveInJob(gate.jobs, jobId).catch((error: unknown) => reportMoveIn(gate.workerEnv, gate.userId, "queue", error));
   else keepRunning(context, gate, jobId, gate.userId);

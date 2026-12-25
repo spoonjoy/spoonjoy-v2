@@ -226,7 +226,7 @@ describe("the Move in page", () => {
     sent.run = async () => ({ ok: false, error: "That zip isn't a backup." });
     page(null);
     await chooseAndSend(new File([new Uint8Array(8)], "mealie.zip"));
-    expect(await screen.findByText("That backup didn't move in")).toBeTruthy();
+    expect(await screen.findByText("This didn't start a move-in")).toBeTruthy();
     expect(screen.getByText("That zip isn't a backup.")).toBeTruthy();
   });
 

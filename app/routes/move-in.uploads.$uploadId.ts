@@ -20,7 +20,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     if (typeof app !== "string") return uploadAnswer({ error: "Send the backup's app as JSON." }, 400);
     const finished = await finishBackupUpload({ env, ownerId, uploadId, app, now: new Date() });
     if (!finished.ok) return uploadRefused(finished);
-    if (finished.started) await startQueuedMoveIn(context, gate, finished.jobId);
+    await startQueuedMoveIn(context, gate, finished.jobId);
     return uploadAnswer({ jobId: finished.jobId });
   });
 }

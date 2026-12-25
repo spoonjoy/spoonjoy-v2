@@ -174,12 +174,12 @@ describe("uploadBackup", () => {
     expect(progress.at(-1)).toBe(35);
   });
 
-  it("shows the server's message for a backup it turns away, and forgets the upload", async () => {
+  it("shows the server's message for a backup it turns away, and keeps the upload's id, which may name a move-in", async () => {
     const file = backupFile();
     const api = server(file.size, { finish: () => Response.json({ code: "not-a-backup", error: "That zip isn't a backup we recognise." }, { status: 400 }) });
     const store = memoryStore();
     expect(await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: noWait })).toEqual({ ok: false, error: "That zip isn't a backup we recognise." });
-    expect(store.values.size).toBe(0);
+    expect(store.values.get(keyFor(file))).toBe("upload_1");
   });
 
   it.each([
@@ -333,10 +333,27 @@ describe("uploadBackup", () => {
       expect(store.values.size).toBe(0);
     });
 
+    it("says the kitchen may be moving in, and keeps the upload, when it had become a move-in on a press whose answer was lost", async () => {
+      const file = backupFile();
+      const api = server(file.size);
+      api.next.set("POST /move-in/uploads", ["drop"]);
+      api.next.set("DELETE /move-in/uploads/upload_1", [409]);
+      const store = memoryStore();
+      store.setItem(keyFor(file), "upload_1");
+      const stop = new AbortController();
+      const pause = async () => stop.abort();
+      expect(await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: pause, signal: stop.signal })).toEqual({
+        ok: false,
+        unanswered: true,
+        error: "Every part arrived, so your kitchen may already be moving in. Press Move in again with the same file to see.",
+      });
+      expect(store.values.get(keyFor(file))).toBe("upload_1");
+    });
+
     it("marks the file at once when the server won't abort the upload", async () => {
       const file = backupFile();
       const api = server(file.size);
-      api.next.set("DELETE /move-in/uploads/upload_1", [409]);
+      api.next.set("DELETE /move-in/uploads/upload_1", [403]);
       const store = memoryStore();
       const stop = new AbortController();
       const fetcher = (url: string, init: RequestInit) => {
