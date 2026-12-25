@@ -60,6 +60,8 @@ public enum OuroActions {
         "remove_recipe_from_cookbook": .write,
         "rename_cookbook": .write,
         "delete_cookbook": .consequential,
+        "create_smart_cookbook": .write,
+        "set_smart_cookbook_rules": .write,
         "create_spoon": .write,
         "update_spoon": .write,
         "delete_spoon": .consequential,
@@ -2620,7 +2622,7 @@ public enum RenameCookbookAction {
 
 public struct RenameCookbookIntent: AppIntent {
     public static let title: LocalizedStringResource = "Rename cookbook"
-    public static let description = IntentDescription("Give a cookbook owned by the configured owner a new title. Its recipes stay in it.")
+    public static let description = IntentDescription("Give a cookbook owned by the configured owner a new title: one they add recipes to, or a smart cookbook. Its recipes and rules stay as they are.")
 
     @Parameter(title: "Cookbook", description: "The cookbook's id. Give this or its title.")
     public var cookbookId: String?
@@ -2716,7 +2718,7 @@ public enum DeleteCookbookAction {
 
 public struct DeleteCookbookIntent: AppIntent {
     public static let title: LocalizedStringResource = "Delete cookbook"
-    public static let description = IntentDescription("Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.")
+    public static let description = IntentDescription("Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes.")
 
     @Parameter(title: "Cookbook", description: "The cookbook's id. Give this or its title.")
     public var cookbookId: String?
@@ -2769,6 +2771,181 @@ public struct DeleteCookbookButton<Label: View>: View {
 extension DeleteCookbookButton where Label == Text {
     public init(_ input: DeleteCookbookInput) {
         self.init(input) { Text(verbatim: "Delete cookbook") }
+    }
+}
+
+// MARK: create_smart_cookbook (write)
+
+public struct CreateSmartCookbookInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var title: String
+    public init(ownerEmail: String? = nil, title: String) {
+        self.ownerEmail = ownerEmail
+        self.title = title
+    }
+}
+
+public struct CreateSmartCookbookOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Create smart cookbook: Make a cookbook that fills itself by rules.
+@MainActor
+public enum CreateSmartCookbookAction {
+    public static let id = "create_smart_cookbook"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (CreateSmartCookbookInput) async throws -> CreateSmartCookbookOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (CreateSmartCookbookInput, Result<CreateSmartCookbookOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: CreateSmartCookbookInput) async throws -> CreateSmartCookbookOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct CreateSmartCookbookIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Create smart cookbook"
+    public static let description = IntentDescription("Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.")
+
+    @Parameter(title: "Title", description: "The cookbook's title, up to 80 characters. Asking again with the same title and rules answers the cookbook already made.")
+    public var title: String
+
+    public init() {}
+
+    public init(_ input: CreateSmartCookbookInput) {
+        self.init()
+        self.title = input.title
+    }
+
+    public var input: CreateSmartCookbookInput {
+        CreateSmartCookbookInput(title: title)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<CreateSmartCookbookOutput, any Error>
+        do { result = .success(try await CreateSmartCookbookAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = CreateSmartCookbookAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for create_smart_cookbook: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct CreateSmartCookbookButton<Label: View>: View {
+    public let input: CreateSmartCookbookInput
+    let label: Label
+
+    public init(_ input: CreateSmartCookbookInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: CreateSmartCookbookIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Make a cookbook that fills itself by rules."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension CreateSmartCookbookButton where Label == Text {
+    public init(_ input: CreateSmartCookbookInput) {
+        self.init(input) { Text(verbatim: "Create smart cookbook") }
+    }
+}
+
+// MARK: set_smart_cookbook_rules (write)
+
+public struct SetSmartCookbookRulesInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var cookbookId: String?
+    public var title: String?
+    public init(ownerEmail: String? = nil, cookbookId: String? = nil, title: String? = nil) {
+        self.ownerEmail = ownerEmail
+        self.cookbookId = cookbookId
+        self.title = title
+    }
+}
+
+public struct SetSmartCookbookRulesOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Change smart cookbook rules: Change what a smart cookbook fills itself with.
+@MainActor
+public enum SetSmartCookbookRulesAction {
+    public static let id = "set_smart_cookbook_rules"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SetSmartCookbookRulesInput) async throws -> SetSmartCookbookRulesOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SetSmartCookbookRulesInput, Result<SetSmartCookbookRulesOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SetSmartCookbookRulesInput) async throws -> SetSmartCookbookRulesOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SetSmartCookbookRulesIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Change smart cookbook rules"
+    public static let description = IntentDescription("Change a smart cookbook's rules. A list you give replaces that side's rules, an empty list clears that side, and a side you leave out keeps its rules. list_cookbooks shows the rules it has.")
+
+    @Parameter(title: "Cookbook", description: "The smart cookbook's id. Give this or its title.")
+    public var cookbookId: String?
+    @Parameter(title: "Title", description: "The cookbook's exact title, when you don't have its id.")
+    public var title: String?
+
+    public init() {}
+
+    public init(_ input: SetSmartCookbookRulesInput) {
+        self.init()
+        self.cookbookId = input.cookbookId
+        self.title = input.title
+    }
+
+    public var input: SetSmartCookbookRulesInput {
+        SetSmartCookbookRulesInput(cookbookId: cookbookId, title: title)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SetSmartCookbookRulesOutput, any Error>
+        do { result = .success(try await SetSmartCookbookRulesAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SetSmartCookbookRulesAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for set_smart_cookbook_rules: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SetSmartCookbookRulesButton<Label: View>: View {
+    public let input: SetSmartCookbookRulesInput
+    let label: Label
+
+    public init(_ input: SetSmartCookbookRulesInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SetSmartCookbookRulesIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Change what a smart cookbook fills itself with."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SetSmartCookbookRulesButton where Label == Text {
+    public init(_ input: SetSmartCookbookRulesInput) {
+        self.init(input) { Text(verbatim: "Change smart cookbook rules") }
     }
 }
 

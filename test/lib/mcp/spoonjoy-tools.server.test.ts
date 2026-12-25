@@ -169,6 +169,8 @@ describe("spoonjoy MCP tools", () => {
       "remove_recipe_from_cookbook",
       "rename_cookbook",
       "delete_cookbook",
+      "create_smart_cookbook",
+      "set_smart_cookbook_rules",
       "add_shopping_list_item",
       "set_shopping_list_item_checked",
       "remove_shopping_list_item",

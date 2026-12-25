@@ -53,7 +53,7 @@ export const renameCookbook = defineAction({
   consent: "write",
   label: "Rename cookbook",
   description: "Give one of your cookbooks a new title.",
-  agent: "Give a cookbook owned by the configured owner a new title. Its recipes stay in it.",
+  agent: "Give a cookbook owned by the configured owner a new title: one they add recipes to, or a smart cookbook. Its recipes and rules stay as they are.",
   input: {
     ownerEmail,
     cookbookId,
@@ -69,8 +69,56 @@ export const deleteCookbook = defineAction({
   consent: "consequential",
   label: "Delete cookbook",
   description: "Delete one of your cookbooks. Its recipes are kept.",
-  agent: "Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.",
+  agent: "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes.",
   input: { ownerEmail, cookbookId, title },
+  output: {},
+  idempotent: true,
+});
+
+const ruleList = (label: string, description: string) => field.list({
+  label,
+  description,
+  optional: true,
+  protocolOnly: true,
+  of: field.group({
+    label: "Rule",
+    description: "One of the person's own tags, categories or tools.",
+    fields: {
+      kind: field.enum({ label: "Kind", description: "Whether it is a tag, a category or a tool.", values: ["tag", "category", "tool"] }),
+      name: field.string({ label: "Name", description: "Its name, such as Weeknight." }),
+    },
+  }),
+});
+
+export const createSmartCookbook = defineAction({
+  id: "create_smart_cookbook",
+  consent: "write",
+  label: "Create smart cookbook",
+  description: "Make a cookbook that fills itself by rules.",
+  agent: "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.",
+  input: {
+    ownerEmail,
+    title: field.string({ label: "Title", description: "The cookbook's title, up to 80 characters. Asking again with the same title and rules answers the cookbook already made.", maxLength: 80 }),
+    with: ruleList("With", "What every recipe in it has."),
+    without: ruleList("Without", "What no recipe in it has."),
+  },
+  output: {},
+  idempotent: true,
+});
+
+export const setSmartCookbookRules = defineAction({
+  id: "set_smart_cookbook_rules",
+  consent: "write",
+  label: "Change smart cookbook rules",
+  description: "Change what a smart cookbook fills itself with.",
+  agent: "Change a smart cookbook's rules. A list you give replaces that side's rules, an empty list clears that side, and a side you leave out keeps its rules. list_cookbooks shows the rules it has.",
+  input: {
+    ownerEmail,
+    cookbookId: field.string({ label: "Cookbook", description: "The smart cookbook's id. Give this or its title.", optional: true }),
+    title,
+    with: ruleList("With", "What every recipe in it has."),
+    without: ruleList("Without", "What no recipe in it has."),
+  },
   output: {},
   idempotent: true,
 });
@@ -98,4 +146,4 @@ export const removeRecipeFromCookbook = defineAction({
   idempotent: true,
 });
 
-export const cookbooks = [listCookbooks, getCookbook, createCookbook, addRecipeToCookbook, removeRecipeFromCookbook, renameCookbook, deleteCookbook];
+export const cookbooks = [listCookbooks, getCookbook, createCookbook, addRecipeToCookbook, removeRecipeFromCookbook, renameCookbook, deleteCookbook, createSmartCookbook, setSmartCookbookRules];

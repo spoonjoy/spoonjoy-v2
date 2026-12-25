@@ -37,6 +37,8 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `remove_recipe_from_cookbook` | Idempotently remove a recipe from an owner-scoped cookbook. |
 | `rename_cookbook` | Give an owner-scoped cookbook, by `cookbookId` or `title`, a `newTitle`. |
 | `delete_cookbook` | Delete an owner-scoped cookbook by `cookbookId` or `title`. Its recipes are kept. |
+| `create_smart_cookbook` | Make a cookbook that fills itself with the owner's recipes that carry the tags, categories and tools in `with` and not those in `without`. |
+| `set_smart_cookbook_rules` | Replace a smart cookbook's `with` or `without` rules. A side left out keeps its rules. |
 | `add_shopping_list_item` | Add or restore one manual shopping-list item. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
 | `set_shopping_list_item_checked` | Check or uncheck one active shopping-list item by id. |
 | `remove_shopping_list_item` | Soft-remove one shopping-list item by id. |
