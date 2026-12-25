@@ -1255,6 +1255,7 @@ export async function runCliIfEntry({
   argv1 = process.argv[1],
   runMain = main,
   onError = defaultCliErrorHandler,
+  exit = () => process.exit(),
 } = {}) {
   if (!isCliEntry(moduleUrl, argv1)) return false;
   try {
@@ -1262,6 +1263,9 @@ export async function runCliIfEntry({
   } catch (error) {
     onError(error);
   }
+  // The command is done, so an answer still arriving must not keep the process open: verify once
+  // stayed 6 minutes after its last line, and the job ran out of time (#1355).
+  exit();
   return true;
 }
 
