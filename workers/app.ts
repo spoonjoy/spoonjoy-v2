@@ -11,7 +11,9 @@ import { isolateColoReport, isolateRequestReport } from "../app/lib/slow-call.se
 import { getDb } from "../app/lib/db.server";
 import { jobRegistry, type Jobs } from "../app/domains/platform";
 import { cloudflarePlatform, consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
+import { classifyMcpTransportRequest } from "../app/lib/mcp/http-mcp-protocol.server";
 import { handleMcpRouteRequest } from "../app/lib/mcp/http-mcp-route.server";
+import { resolveIssuerOrigin } from "../app/lib/oauth-metadata.server";
 import { oauthCorsPreflightResponse } from "../app/lib/oauth-cors.server";
 import { canSendAccountEmail } from "../app/lib/transactional-email.server";
 import { defaultPhotoCache, deliverPhoto, photoKeyFromPath } from "../app/lib/photo-delivery.server";
@@ -320,7 +322,14 @@ async function handleFetch(request: Request, env: CloudflareEnvironment, ctx: Ex
       return finalizeResponse(request, response, env);
     }
 
-    if (request.method === "POST" && new URL(request.url).pathname === "/mcp") {
+    // React Router would render the guide page around the loader's refusal, so a client gets the refusal from here.
+    if (request.method !== "POST" && url.pathname === "/mcp") {
+      const decision = classifyMcpTransportRequest(request, {
+        canonicalOrigin: resolveIssuerOrigin(request.url, env.SPOONJOY_BASE_URL),
+      });
+      if (decision.kind === "response") return finalizeResponse(request, decision.response, env);
+    }
+    if (request.method === "POST" && url.pathname === "/mcp") {
       const response = await handleMcpRouteRequest(request, {
         cloudflare: { env, ctx },
       });

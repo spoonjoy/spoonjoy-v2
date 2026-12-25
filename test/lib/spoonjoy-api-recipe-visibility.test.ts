@@ -44,8 +44,8 @@ describe("private recipes over MCP", () => {
     const mine = await callSpoonjoyApiOperation("get_recipe", { id: privateId }, cook.context) as { recipe: { title: string } | null };
     expect(mine.recipe?.title).toBe("Secret Plum Tart");
     for (const context of [stranger.context, { db, principal: null, env: null }]) {
-      expect(await callSpoonjoyApiOperation("get_recipe", { id: privateId }, context)).toEqual({ recipe: null });
-      expect(await callSpoonjoyApiOperation("get_recipe", { title: "Secret Plum Tart" }, context)).toEqual({ recipe: null });
+      expect(await callSpoonjoyApiOperation("get_recipe", { id: privateId }, context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
+      expect(await callSpoonjoyApiOperation("get_recipe", { title: "Secret Plum Tart" }, context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
     }
   });
 
@@ -85,7 +85,7 @@ describe("private recipes over MCP", () => {
     await db.user.update({ where: { id: cook.user.id }, data: { defaultRecipeVisibility: "private" } });
     const made = await callSpoonjoyApiOperation("create_recipe", { title: "Quiet Pear Crumble", steps: [{ description: "Bake" }] }, cook.context) as { recipe: { id: string } };
     expect((await db.recipe.findUniqueOrThrow({ where: { id: made.recipe.id }, select: { visibility: true } })).visibility).toBe("private");
-    expect(await callSpoonjoyApiOperation("get_recipe", { id: made.recipe.id }, stranger.context)).toEqual({ recipe: null });
+    expect(await callSpoonjoyApiOperation("get_recipe", { id: made.recipe.id }, stranger.context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
   });
 
   it("fork_recipe starts a fork of another cook's recipe at the forking cook's default", async () => {
@@ -143,7 +143,7 @@ describe("household recipes over MCP", () => {
     const forked = await callSpoonjoyApiOperation("fork_recipe", { sourceRecipeId: keptId, title: "Pear Tart Fork" }, housemate.context) as { recipe: { id: string } };
     const { visibility } = await db.recipe.findUniqueOrThrow({ where: { id: forked.recipe.id }, select: { visibility: true } });
     expect(visibility).toBe("private");
-    expect(await callSpoonjoyApiOperation("get_recipe", { id: forked.recipe.id }, stranger.context)).toEqual({ recipe: null });
+    expect(await callSpoonjoyApiOperation("get_recipe", { id: forked.recipe.id }, stranger.context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
   });
 
   it("get_recipe, search_recipes, list_spoons_for_recipe and get_cookbook read it for its cook's household and no one else", async () => {
@@ -163,7 +163,7 @@ describe("household recipes over MCP", () => {
     const shared = await callSpoonjoyApiOperation("get_cookbook", { cookbookId: book.id }, housemate.context) as { cookbook: { recipeCount: number } };
     expect(shared.cookbook.recipeCount).toBe(1);
 
-    expect(await callSpoonjoyApiOperation("get_recipe", { id: keptId }, stranger.context)).toEqual({ recipe: null });
+    expect(await callSpoonjoyApiOperation("get_recipe", { id: keptId }, stranger.context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
     const missed = await callSpoonjoyApiOperation("search_recipes", { query: "Pear" }, stranger.context) as { recipes: unknown[] };
     expect(missed.recipes).toEqual([]);
     await expect(callSpoonjoyApiOperation("list_spoons_for_recipe", { recipeId: keptId }, stranger.context)).rejects.toThrow("not found");

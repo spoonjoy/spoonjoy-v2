@@ -54,12 +54,12 @@ describe("blocked and reported content over MCP", () => {
   });
 
   it("get_recipe and list_recipe_covers answer for a blocked chef's recipe, or a reported one, as for no recipe", async () => {
-    expect(await callSpoonjoyApiOperation("get_recipe", { id: blockedRecipeId }, viewer.context)).toEqual({ recipe: null });
-    expect(await callSpoonjoyApiOperation("get_recipe", { title: "Blocked Barley Bake" }, viewer.context)).toEqual({ recipe: null });
+    expect(await callSpoonjoyApiOperation("get_recipe", { id: blockedRecipeId }, viewer.context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
+    expect(await callSpoonjoyApiOperation("get_recipe", { title: "Blocked Barley Bake" }, viewer.context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
     await expect(callSpoonjoyApiOperation("list_recipe_covers", { recipeId: blockedRecipeId }, viewer.context)).rejects.toThrow("Recipe not found");
 
     await report("recipe", otherRecipeId, other.user.id);
-    expect(await callSpoonjoyApiOperation("get_recipe", { id: otherRecipeId }, viewer.context)).toEqual({ recipe: null });
+    expect(await callSpoonjoyApiOperation("get_recipe", { id: otherRecipeId }, viewer.context)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
     await expect(callSpoonjoyApiOperation("list_recipe_covers", { recipeId: otherRecipeId }, viewer.context)).rejects.toThrow("Recipe not found");
 
     // Everyone else still reads both.
@@ -71,7 +71,7 @@ describe("blocked and reported content over MCP", () => {
 
   it("get_recipe hides a blocked chef's recipe on a local stdio server, which runs as its owner with no principal", async () => {
     const local = { db, principal: null, env: null, defaultOwnerEmail: viewer.user.email };
-    expect(await callSpoonjoyApiOperation("get_recipe", { id: blockedRecipeId }, local)).toEqual({ recipe: null });
+    expect(await callSpoonjoyApiOperation("get_recipe", { id: blockedRecipeId }, local)).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
     const kept = await callSpoonjoyApiOperation("get_recipe", { id: otherRecipeId }, local) as { recipe: { title: string } | null };
     expect(kept.recipe?.title).toBe("Other Orzo");
   });

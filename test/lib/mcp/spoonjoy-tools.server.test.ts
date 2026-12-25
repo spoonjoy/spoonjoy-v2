@@ -1881,7 +1881,7 @@ describe("spoonjoy MCP tools", () => {
 
     expect(recipe.recipe.steps).toEqual([]);
     await expect(callSpoonjoyMcpTool("get_recipe", {}, context)).rejects.toThrow("id or title is required");
-    expect(parseJson(await callSpoonjoyMcpTool("get_recipe", { id: "missing" }, context))).toEqual({ recipe: null });
+    expect(parseJson(await callSpoonjoyMcpTool("get_recipe", { id: "missing" }, context))).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
   });
 
   it("updates owner recipes with replacement steps and ingredients without interactive transactions", async () => {
@@ -2126,7 +2126,7 @@ describe("spoonjoy MCP tools", () => {
       },
     });
 
-    expect(parseJson(await callSpoonjoyMcpTool("get_recipe", { id: created.recipe.id }, context))).toEqual({ recipe: null });
+    expect(parseJson(await callSpoonjoyMcpTool("get_recipe", { id: created.recipe.id }, context))).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
     await expect(callSpoonjoyMcpTool("update_recipe", {
       id: created.recipe.id,
       title: "Still Temporary",
@@ -3475,6 +3475,14 @@ describe("spoonjoy MCP tools", () => {
 
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 0 }, context)).recipes).toHaveLength(1);
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 2.7 }, context)).recipes).toHaveLength(2);
+    const one = parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 1 }, context));
+    expect(one.hasMore).toBe(true);
+    expect(one.recipes[0].url).toBe(`https://spoonjoy.app/recipes/${one.recipes[0].id}`);
+    expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 25 }, context)).hasMore).toBe(false);
+    await expect(callSpoonjoyMcpTool("search_recipes", { name: "soup" }, context)).rejects.toThrow(
+      "search_recipes.name is not allowed. Fix: use only query, chefUsername, chefEmail, limit.",
+    );
+    await expect(callSpoonjoyMcpTool("health", { name: "soup" }, context)).rejects.toThrow("health.name is not allowed. Fix: leave it out.");
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 999 }, context)).recipes.length).toBeGreaterThanOrEqual(3);
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: "bad" }, context)).recipes).toHaveLength(3);
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { query: "absent-match" }, context)).recipes).toEqual([]);
