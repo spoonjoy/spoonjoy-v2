@@ -48,6 +48,33 @@ export const createCookbook = defineAction({
   idempotent: true,
 });
 
+export const renameCookbook = defineAction({
+  id: "rename_cookbook",
+  consent: "write",
+  label: "Rename cookbook",
+  description: "Give one of your cookbooks a new title.",
+  agent: "Give a cookbook owned by the configured owner a new title. Its recipes stay in it.",
+  input: {
+    ownerEmail,
+    cookbookId,
+    title: field.string({ label: "Title", description: "The cookbook's exact title now, when you don't have its id.", optional: true }),
+    newTitle: field.string({ label: "New title", description: "The title it gets. The owner can't have another cookbook with the same title." }),
+  },
+  output: {},
+  idempotent: true,
+});
+
+export const deleteCookbook = defineAction({
+  id: "delete_cookbook",
+  consent: "consequential",
+  label: "Delete cookbook",
+  description: "Delete one of your cookbooks. Its recipes are kept.",
+  agent: "Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.",
+  input: { ownerEmail, cookbookId, title },
+  output: {},
+  idempotent: true,
+});
+
 export const addRecipeToCookbook = defineAction({
   id: "add_recipe_to_cookbook",
   consent: "write",
@@ -71,4 +98,4 @@ export const removeRecipeFromCookbook = defineAction({
   idempotent: true,
 });
 
-export const cookbooks = [listCookbooks, getCookbook, createCookbook, addRecipeToCookbook, removeRecipeFromCookbook];
+export const cookbooks = [listCookbooks, getCookbook, createCookbook, addRecipeToCookbook, removeRecipeFromCookbook, renameCookbook, deleteCookbook];

@@ -112,6 +112,14 @@ extension RemoveRecipeFromCookbookInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["cookbookId": .string, "title": .string, "recipeId": .string], required: ["recipeId"]) }
 }
 
+extension RenameCookbookInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["cookbookId": .string, "title": .string, "newTitle": .string], required: ["newTitle"]) }
+}
+
+extension DeleteCookbookInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["cookbookId": .string, "title": .string], required: []) }
+}
+
 extension CreateSpoonInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "photoUrl": .string, "note": .string, "nextTime": .string, "cookedAt": .string], required: ["recipeId"]) }
 }
@@ -334,6 +342,16 @@ extension ReinsAction {
     /// Remove recipe from cookbook: Take a recipe out of one of your cookbooks.
     public static func removeRecipeFromCookbook() -> ReinsAction {
         ReinsAction("removeRecipeFromCookbook", "Remove recipe from cookbook", input: RemoveRecipeFromCookbookInput.self) { input in _ = try await RemoveRecipeFromCookbookAction.run(input) }
+    }
+
+    /// Rename cookbook: Give one of your cookbooks a new title.
+    public static func renameCookbook() -> ReinsAction {
+        ReinsAction("renameCookbook", "Rename cookbook", input: RenameCookbookInput.self) { input in _ = try await RenameCookbookAction.run(input) }
+    }
+
+    /// Delete cookbook: Delete one of your cookbooks. Its recipes are kept.
+    public static func deleteCookbook() -> ReinsAction {
+        ReinsAction("deleteCookbook", "Delete cookbook", input: DeleteCookbookInput.self) { input in _ = try await DeleteCookbookAction.run(input) }
     }
 
     /// Log a cook: Log that you cooked a recipe, with a note and a photo.

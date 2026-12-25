@@ -167,6 +167,8 @@ describe("spoonjoy MCP tools", () => {
       "create_cookbook",
       "add_recipe_to_cookbook",
       "remove_recipe_from_cookbook",
+      "rename_cookbook",
+      "delete_cookbook",
       "add_shopping_list_item",
       "set_shopping_list_item_checked",
       "remove_shopping_list_item",
@@ -2822,6 +2824,44 @@ describe("spoonjoy MCP tools", () => {
       removed: false,
       cookbook: { recipeCount: 0, recipes: [] },
     });
+  });
+
+  it("renames a cookbook found by id or by its title now, and refuses a title the owner already uses", async () => {
+    const { cookbook } = parseJson(await callSpoonjoyMcpTool("create_cookbook", { title: "Weeknites" }, context));
+    await callSpoonjoyMcpTool("create_cookbook", { title: "Sundays" }, context);
+
+    const renamed = parseJson(await callSpoonjoyMcpTool("rename_cookbook", { title: "Weeknites", newTitle: " Weeknights " }, context));
+    expect(renamed.cookbook).toMatchObject({ id: cookbook.id, title: "Weeknights" });
+    expect(parseJson(await callSpoonjoyMcpTool("rename_cookbook", { cookbookId: cookbook.id, newTitle: "Weeknights" }, context)).cookbook.title).toBe("Weeknights");
+
+    await expect(callSpoonjoyMcpTool("rename_cookbook", { cookbookId: cookbook.id, newTitle: "Sundays" }, context)).rejects.toThrow("The owner already has a cookbook with that title. Choose another newTitle.");
+    await expect(callSpoonjoyMcpTool("rename_cookbook", { cookbookId: cookbook.id }, context)).rejects.toThrow("newTitle is required");
+    await expect(callSpoonjoyMcpTool("rename_cookbook", { cookbookId: cookbook.id, newTitle: "free porn here" }, context)).rejects.toThrow();
+    await expect(callSpoonjoyMcpTool("rename_cookbook", { title: "Weeknites", newTitle: "Anything" }, context)).rejects.toThrow("Cookbook not found");
+    expect((await context.db.cookbook.findUniqueOrThrow({ where: { id: cookbook.id } })).title).toBe("Weeknights");
+
+    vi.spyOn(context.db.cookbook, "update").mockRejectedValueOnce(new Error("database is gone"));
+    await expect(callSpoonjoyMcpTool("rename_cookbook", { cookbookId: cookbook.id, newTitle: "Later" }, context)).rejects.toThrow("database is gone");
+    vi.restoreAllMocks();
+  });
+
+  it("deletes a cookbook but keeps its recipes, tells native sync, and answers a repeat", async () => {
+    const recipe = parseJson(await callSpoonjoyMcpTool("create_recipe", { title: "Kept Soup" }, context));
+    const { cookbook } = parseJson(await callSpoonjoyMcpTool("create_cookbook", { title: "Old Menus" }, context));
+    await callSpoonjoyMcpTool("add_recipe_to_cookbook", { cookbookId: cookbook.id, recipeId: recipe.recipe.id }, context);
+    const stranger = { ...context, defaultOwnerEmail: uniqueEmail("stranger") };
+    await expect(callSpoonjoyMcpTool("delete_cookbook", { cookbookId: cookbook.id }, stranger)).rejects.toThrow("Cookbook not found");
+    await expect(callSpoonjoyMcpTool("rename_cookbook", { cookbookId: cookbook.id, newTitle: "Mine" }, stranger)).rejects.toThrow("Cookbook not found");
+
+    const removed = { id: cookbook.id, title: "Old Menus" };
+    expect(parseJson(await callSpoonjoyMcpTool("delete_cookbook", { title: "Old Menus" }, context))).toEqual({ deleted: true, cookbook: removed });
+    expect(parseJson(await callSpoonjoyMcpTool("delete_cookbook", { cookbookId: cookbook.id }, context))).toEqual({ deleted: false, cookbook: removed });
+    await expect(callSpoonjoyMcpTool("delete_cookbook", { title: "Old Menus" }, context)).rejects.toThrow("Cookbook not found");
+    await expect(callSpoonjoyMcpTool("delete_cookbook", {}, context)).rejects.toThrow("cookbookId or title is required");
+
+    expect(await context.db.cookbook.findUnique({ where: { id: cookbook.id } })).toBeNull();
+    expect((await context.db.recipe.findUniqueOrThrow({ where: { id: recipe.recipe.id } })).deletedAt).toBeNull();
+    expect(await context.db.nativeSyncTombstone.count({ where: { resourceType: "cookbook", resourceId: cookbook.id } })).toBe(1);
   });
 
   it("touches the cookbook when MCP removes a recipe from it, as the web and API v1 paths do", async () => {

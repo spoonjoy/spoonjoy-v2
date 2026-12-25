@@ -214,6 +214,7 @@ describe("handleMcpHttpRequest", () => {
     const error = new Error("saved_recipe_cutover_pending");
     expect(isCookbookMembershipCutoverToolError("add_recipe_to_cookbook", error)).toBe(true);
     expect(isCookbookMembershipCutoverToolError("remove_recipe_from_cookbook", error)).toBe(true);
+    expect(isCookbookMembershipCutoverToolError("delete_cookbook", error)).toBe(true);
     expect(isCookbookMembershipCutoverToolError("add_recipe_to_shopping_list", error)).toBe(false);
     expect(isCookbookMembershipCutoverToolError("add_recipe_to_cookbook", new Error("ordinary"))).toBe(false);
   });

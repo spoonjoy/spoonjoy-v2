@@ -58,6 +58,8 @@ public enum OuroActions {
         "create_cookbook": .write,
         "add_recipe_to_cookbook": .write,
         "remove_recipe_from_cookbook": .write,
+        "rename_cookbook": .write,
+        "delete_cookbook": .consequential,
         "create_spoon": .write,
         "update_spoon": .write,
         "delete_spoon": .consequential,
@@ -2577,6 +2579,196 @@ public struct RemoveRecipeFromCookbookButton<Label: View>: View {
 extension RemoveRecipeFromCookbookButton where Label == Text {
     public init(_ input: RemoveRecipeFromCookbookInput) {
         self.init(input) { Text(verbatim: "Remove recipe from cookbook") }
+    }
+}
+
+// MARK: rename_cookbook (write)
+
+public struct RenameCookbookInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var cookbookId: String?
+    public var title: String?
+    public var newTitle: String
+    public init(ownerEmail: String? = nil, cookbookId: String? = nil, title: String? = nil, newTitle: String) {
+        self.ownerEmail = ownerEmail
+        self.cookbookId = cookbookId
+        self.title = title
+        self.newTitle = newTitle
+    }
+}
+
+public struct RenameCookbookOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Rename cookbook: Give one of your cookbooks a new title.
+@MainActor
+public enum RenameCookbookAction {
+    public static let id = "rename_cookbook"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (RenameCookbookInput) async throws -> RenameCookbookOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (RenameCookbookInput, Result<RenameCookbookOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: RenameCookbookInput) async throws -> RenameCookbookOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct RenameCookbookIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Rename cookbook"
+    public static let description = IntentDescription("Give a cookbook owned by the configured owner a new title. Its recipes stay in it.")
+
+    @Parameter(title: "Cookbook", description: "The cookbook's id. Give this or its title.")
+    public var cookbookId: String?
+    @Parameter(title: "Title", description: "The cookbook's exact title now, when you don't have its id.")
+    public var title: String?
+    @Parameter(title: "New title", description: "The title it gets. The owner can't have another cookbook with the same title.")
+    public var newTitle: String
+
+    public init() {}
+
+    public init(_ input: RenameCookbookInput) {
+        self.init()
+        self.cookbookId = input.cookbookId
+        self.title = input.title
+        self.newTitle = input.newTitle
+    }
+
+    public var input: RenameCookbookInput {
+        RenameCookbookInput(cookbookId: cookbookId, title: title, newTitle: newTitle)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<RenameCookbookOutput, any Error>
+        do { result = .success(try await RenameCookbookAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = RenameCookbookAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for rename_cookbook: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct RenameCookbookButton<Label: View>: View {
+    public let input: RenameCookbookInput
+    let label: Label
+
+    public init(_ input: RenameCookbookInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: RenameCookbookIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Give one of your cookbooks a new title."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension RenameCookbookButton where Label == Text {
+    public init(_ input: RenameCookbookInput) {
+        self.init(input) { Text(verbatim: "Rename cookbook") }
+    }
+}
+
+// MARK: delete_cookbook (consequential)
+
+public struct DeleteCookbookInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var cookbookId: String?
+    public var title: String?
+    public init(ownerEmail: String? = nil, cookbookId: String? = nil, title: String? = nil) {
+        self.ownerEmail = ownerEmail
+        self.cookbookId = cookbookId
+        self.title = title
+    }
+}
+
+public struct DeleteCookbookOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Delete cookbook: Delete one of your cookbooks. Its recipes are kept.
+@MainActor
+public enum DeleteCookbookAction {
+    public static let id = "delete_cookbook"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (DeleteCookbookInput) async throws -> DeleteCookbookOutput)?
+    /// How the intent asks the person before it acts. Unset, the system asks. A test sets it: return to
+    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
+    public static var confirm: (@MainActor @Sendable (DeleteCookbookInput) async throws -> Void)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (DeleteCookbookInput, Result<DeleteCookbookOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: DeleteCookbookInput) async throws -> DeleteCookbookOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct DeleteCookbookIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Delete cookbook"
+    public static let description = IntentDescription("Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.")
+
+    @Parameter(title: "Cookbook", description: "The cookbook's id. Give this or its title.")
+    public var cookbookId: String?
+    @Parameter(title: "Title", description: "The cookbook's exact title, when you don't have its id.")
+    public var title: String?
+
+    public init() {}
+
+    public init(_ input: DeleteCookbookInput) {
+        self.init()
+        self.cookbookId = input.cookbookId
+        self.title = input.title
+    }
+
+    public var input: DeleteCookbookInput {
+        DeleteCookbookInput(cookbookId: cookbookId, title: title)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Consequential: the person says yes before it acts.
+        if let confirm = DeleteCookbookAction.confirm { try await confirm(self.input) } else { try await requestConfirmation() }
+        let input = self.input
+        let result: Result<DeleteCookbookOutput, any Error>
+        do { result = .success(try await DeleteCookbookAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = DeleteCookbookAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for delete_cookbook: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct DeleteCookbookButton<Label: View>: View {
+    public let input: DeleteCookbookInput
+    let label: Label
+
+    public init(_ input: DeleteCookbookInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: DeleteCookbookIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Delete one of your cookbooks. Its recipes are kept."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension DeleteCookbookButton where Label == Text {
+    public init(_ input: DeleteCookbookInput) {
+        self.init(input) { Text(verbatim: "Delete cookbook") }
     }
 }
 
