@@ -1,22 +1,31 @@
-// The meal plan's API v1 answers (docs/api.md, "Meal plan"): reading days, syncing what changed, and adding, moving and
-// removing entries. The rules are Planning's; this file turns them into what a client that works offline needs.
+// The meal plan's API v1 answers (docs/api.md, "Meal plan"): reading days, syncing what changed, adding, moving and
+// removing entries, putting days on the shopping list, and the calendar link. The rules are Planning's; this file turns them into what a client that works offline needs.
 // api-v1.server.ts routes to it, authorizes the caller and makes each write safe to send again.
 import type { PrismaClient } from "@prisma/client";
 import {
   addDays,
+  addPlannedMealsToList,
   entryVersion,
+  feedLinkMadeAt,
+  feedLinkUrl,
   isOnList,
+  makeFeedLink,
   moveEntryIfUnchanged,
   parseLocalDate,
   parseMealType,
   planMeal,
+  prismaFeedLinkStore,
   prismaPlanReads,
   prismaPlanStore,
   removeEntryIfUnchanged,
+  revokeFeedLink,
+  webcalUrl,
   type EntryDestination,
+  type LocalDate,
   type PlanEntryDetails,
   type PlannedRecipe,
   type PlanSettings,
+  type ShoppingListPort,
 } from "~/domains/planning";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
 import { idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
@@ -24,6 +33,8 @@ import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/l
 
 /** The most days one read of the plan answers. */
 export const MAX_PLAN_DAYS = 92;
+/** The most days that go on the shopping list at once. */
+export const MAX_SHOPPING_DAYS = 7;
 
 export type PlanApiResult<T> = { ok: true; data: T } | { ok: false; code: ApiV1ErrorCode; message: string; details?: unknown };
 
@@ -78,18 +89,24 @@ async function entryPayloadById(caller: PlanApiCaller, plan: PlanSettings, entry
   return entryPayload(details!, caller.coverUrl);
 }
 
-export async function readPlan(caller: PlanApiCaller, range: { from: string | null; to: string | null }) {
+function daysOf(range: { from?: unknown; to?: unknown }, most: number): PlanApiResult<{ from: LocalDate; to: LocalDate }> {
   const from = parseLocalDate(range.from);
   const to = parseLocalDate(range.to);
   if (!from || !to) return invalid("from and to must each be a day, as YYYY-MM-DD");
   if (to < from) return invalid("to must be the same day as from, or later");
-  if (to > addDays(from, MAX_PLAN_DAYS - 1)) return invalid(`from and to can span at most ${MAX_PLAN_DAYS} days`);
+  if (to > addDays(from, most - 1)) return invalid(`from and to can span at most ${most} days`);
+  return { ok: true, data: { from, to } };
+}
+
+export async function readPlan(caller: PlanApiCaller, range: { from: string | null; to: string | null }) {
+  const days = daysOf(range, MAX_PLAN_DAYS);
+  if (!days.ok) return days;
   const plan = await callersPlan(caller);
   if (!plan.ok) return plan;
   const reads = prismaPlanReads(caller.db);
   // The last change is read before the entries, so a change made in between is synced again rather than missed.
   const lastChange = (await reads.changes(plan.data)).at(-1) ?? null;
-  const entries = await reads.entries(plan.data, caller.viewer, { from, to });
+  const entries = await reads.entries(plan.data, caller.viewer, days.data);
   return {
     ok: true as const,
     data: {
@@ -228,4 +245,47 @@ export async function removePlanEntry(caller: PlanApiCaller, entryId: string, ba
   if (removed.status === "missing") return missingEntry(entryId);
   if (removed.status === "changed") return changedEntry(caller, plan.data, entryId);
   return { ok: true as const, data: { removed: true, id: entryId } };
+}
+
+export const PLAN_SHOPPING_FIELDS = ["clientMutationId", "from", "to"] as const;
+
+export async function shopForPlan(caller: PlanApiCaller, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
+  const days = daysOf(body, MAX_SHOPPING_DAYS);
+  if (!days.ok) return days;
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const { meals, missing } = await addPlannedMealsToList(prismaPlanStore(caller.db), await openList(), plan.data.scope, days.data);
+  return { ok: true as const, data: { plan: planPayload(plan.data), added: meals, missing } };
+}
+
+export async function readCalendarLink(caller: PlanApiCaller) {
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const madeAt = await feedLinkMadeAt(prismaPlanStore(caller.db), prismaFeedLinkStore(caller.db), caller.viewer.id);
+  return { ok: true as const, data: { plan: planPayload(plan.data), link: madeAt && { createdAt: madeAt.toISOString() } } };
+}
+
+/** Only this answer ever holds the link: the plan keeps the token's hash, so the answer is not recorded for replay. */
+export async function makeCalendarLink(caller: PlanApiCaller, origin: string) {
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  const links = prismaFeedLinkStore(caller.db);
+  const store = prismaPlanStore(caller.db);
+  const replaced = (await feedLinkMadeAt(store, links, caller.viewer.id)) !== null;
+  const createdAt = new Date();
+  // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
+  const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, caller.viewer.id, createdAt));
+  const url = feedLinkUrl(origin, token);
+  return {
+    ok: true as const,
+    data: { plan: planPayload(plan.data), link: { createdAt: createdAt.toISOString(), url, webcalUrl: webcalUrl(url) }, replaced },
+  };
+}
+
+export async function removeCalendarLink(caller: PlanApiCaller) {
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  await retryD1Write({ scope: "calendar_feed.revoke" }, () =>
+    revokeFeedLink(prismaPlanStore(caller.db), prismaFeedLinkStore(caller.db), caller.viewer.id));
+  return { ok: true as const, data: { plan: planPayload(plan.data), link: null } };
 }

@@ -1512,6 +1512,22 @@ describe("API v1 mutation and validation telemetry", () => {
       expect((await action(routeArgs(write.request, `plan/entries/${mealId}`).args)).status).toBe(200);
       expectAccountOperation({ routeTemplate: "/api/v1/plan/entries/{entryId}", requestId, operation, status: 200, forbidden: [cookie, mealId] });
     }
+    const shop = apiJsonRequest("POST", "plan/shopping-list", "req_account_operation_plan_shop", { Cookie: cookie }, {
+      clientMutationId: "telemetry-plan-shop", from: "2026-12-28", to: "2026-12-28",
+    });
+    expect((await action(routeArgs(shop.request, "plan/shopping-list").args)).status).toBe(200);
+    expectAccountOperation({ routeTemplate: "/api/v1/plan/shopping-list", requestId: "req_account_operation_plan_shop", operation: "plan.shopping-list", status: 200, forbidden: [cookie, "telemetry-plan-shop", "2026-12-28"] });
+    for (const [method, operation, status] of [["POST", "plan.calendar-feed.create", 201], ["GET", "plan.calendar-feed.read", 200], ["DELETE", "plan.calendar-feed.delete", 200]] as const) {
+      const requestId = `req_account_operation_${operation}`;
+      const headers = { Cookie: cookie };
+      const request = method === "GET"
+        ? apiRequest("http://localhost/api/v1/plan/calendar-feed", requestId, headers)
+        : apiJsonRequest(method, "plan/calendar-feed", requestId, headers, {}).request;
+      const answered = await (method === "GET" ? loader : action)(routeArgs(request, "plan/calendar-feed").args);
+      expect(answered.status).toBe(status);
+      const made = ((await answered.json()) as { data: { link: { url?: string } | null } }).data.link?.url;
+      expectAccountOperation({ routeTemplate: "/api/v1/plan/calendar-feed", requestId, operation, status, forbidden: [cookie, ...(made ? [made] : [])] });
+    }
 
     const readNotifications = await loader(routeArgs(apiRequest(
       "http://localhost/api/v1/me/notification-preferences",
