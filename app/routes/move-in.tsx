@@ -312,11 +312,13 @@ function UploadForm({ notice, moveInToken, uploadMaxBytes, from: failedFrom, app
   const [stopped, setStopped] = useState(false);
   const [stopping, setStopping] = useState(false);
   const stopper = useRef<AbortController | null>(null);
-  const stoppedAlert = useRef<HTMLDivElement>(null);
-  // The Stop button goes once the upload stops, so focus goes to the alert that says so, which also has it read out.
+  const outcomeAlert = useRef<HTMLDivElement>(null);
+  const answered = useActionData<typeof action>();
+  // The Move in button is a screen or more below the alert on a phone, and Stop goes once the upload stops, so focus
+  // goes to the alert that says how a press went: that brings it into view and has it read out.
   useEffect(() => {
-    if (stopped) stoppedAlert.current?.focus();
-  }, [stopped]);
+    if (stopped || failure || answered) outcomeAlert.current?.focus();
+  }, [stopped, failure, answered]);
   // With JavaScript, the backup goes straight to storage in parts and the page shows how much has been sent;
   // without it, the plain form posts the file, up to the form's own limit. A server's address posts as it is.
   const send = async (event: FormEvent<HTMLFormElement>) => {
@@ -356,8 +358,8 @@ function UploadForm({ notice, moveInToken, uploadMaxBytes, from: failedFrom, app
   return (
     <Form method="post" render={<RouterForm encType="multipart/form-data" />} className="gap-6" onSubmit={send}>
       <input type="hidden" name="moveInToken" value={token} />
-      {shown ? <Alert {...shown} /> : null}
-      {stopped ? <Alert ref={stoppedAlert} tabIndex={-1} title="Upload stopped" description={UPLOAD_STOPPED_MESSAGE} /> : null}
+      {shown ? <Alert ref={outcomeAlert} tabIndex={-1} {...shown} /> : null}
+      {stopped ? <Alert ref={outcomeAlert} tabIndex={-1} title="Upload stopped" description={UPLOAD_STOPPED_MESSAGE} /> : null}
       <ChoiceCard legend="Where are you coming from?" name="app" value={app} onValueChange={setApp} required items={APPS} />
       {fromSpoonjoy ? (
         <input type="hidden" name="from" value="server" />

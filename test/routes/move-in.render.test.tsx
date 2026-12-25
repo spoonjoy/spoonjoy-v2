@@ -141,7 +141,9 @@ describe("the Move in page", () => {
   it("says a kitchen may be moving in, never that it didn't, when Move in got no answer", async () => {
     routerState.actionData = { intent: null, error: NETWORK_FAILURE_MESSAGE, errorCode: "network_failure", retryable: true, resend: null };
     page(null);
-    expect(await screen.findByText("No answer from Spoonjoy")).toBeTruthy();
+    // Focus brings the message into view: on a phone the button pressed is below it.
+    const title = await screen.findByText("No answer from Spoonjoy");
+    expect(document.activeElement).toBe(title.closest("[data-ouro=alert]"));
     expect(screen.getByText(/your kitchen may already be moving in\..* press Move in again to see\.$/)).toBeTruthy();
     expect(screen.queryByText(/didn't move in/)).toBeNull();
   });
@@ -235,7 +237,7 @@ describe("the Move in page", () => {
     page(null);
     await chooseAndSend(new File([new Uint8Array(8)], "mealie.zip"));
     expect(await screen.findByText("The connection dropped after 84 MB of 512 MB was sent.")).toBeTruthy();
-    expect(screen.getByText("No answer from Spoonjoy")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText("No answer from Spoonjoy").closest("[data-ouro=alert]"));
     expect(screen.queryByText(/didn't move in/)).toBeNull();
     expect(screen.queryByText(/ sent$/)).toBeNull();
     expect((screen.getByRole("button", { name: "Move in" }) as HTMLButtonElement).disabled).toBe(false);
