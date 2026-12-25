@@ -1,10 +1,11 @@
 import { RadioGroup, type RadioGroupOption } from '~/components/ouro/radio-group/radio-group'
 import { RECIPE_VISIBILITY_CHOICES, type RecipeVisibility } from '~/domains/kitchen'
+import { claim } from '~/lib/ouro/claims'
 
 const OPTIONS: Record<RecipeVisibility, RadioGroupOption> = {
   public: { value: 'public', label: 'Public', description: 'Anyone can find it, cook it and save it.' },
   household: { value: 'household', label: 'Household', description: 'Only you and the people in your household.' },
-  private: { value: 'private', label: 'Only me', description: 'Hidden from everyone else, in search and on your profile.' },
+  private: { value: 'private', label: 'Only me', description: claim('Hidden from everyone else, in search and on your profile.', { source: { test: 'test/domains/kitchen/recipe-visibility.test.ts::canRead > lets only its cook read a private recipe' }, verify: [{ testExists: 'test/domains/kitchen/recipe-visibility.test.ts::canRead > lets only its cook read a private recipe' }, { testExists: 'test/lib/search.server.test.ts::search.server > finds a private recipe only for its cook, and keeps its title out of cookbook results' }] }) },
 }
 
 export interface RecipeVisibilityFieldProps {

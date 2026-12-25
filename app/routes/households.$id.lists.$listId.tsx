@@ -25,6 +25,7 @@ import {
   setHouseholdListItemChecked,
 } from "~/domains/pantry-and-shopping";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { claim } from "~/lib/ouro/claims";
 
 export function meta({ data: loaded }: Route.MetaArgs) {
   return [{ title: loaded ? `${loaded.list.name} - Spoonjoy` : "Shopping list - Spoonjoy" }];
@@ -154,7 +155,7 @@ export default function HouseholdListPage() {
               onOpenChange={setDeleting}
               onConfirm={() => submit({ intent: "delete" }, { method: "post" })}
               title={`Delete ${list.name}?`}
-              description="It goes for everyone in the household, with everything on it."
+              description={claim("It goes for everyone in the household, with everything on it.", { source: { test: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > deletes a list with its items, and goes when the household goes" }, verify: [{ testExists: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > deletes a list with its items, and goes when the household goes" }] })}
               confirmLabel="Delete"
               tone="destructive"
             />

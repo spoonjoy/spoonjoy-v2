@@ -9,6 +9,7 @@ import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { CookbookPage } from "~/components/cookbook/page";
 import { newSmartCookbookAction, newSmartCookbookLoader } from "~/domains/kitchen/index.server";
+import { claim } from "~/lib/ouro/claims";
 
 export function meta() {
   return [{ title: "New smart cookbook - Spoonjoy" }];
@@ -34,7 +35,7 @@ export default function NewSmartCookbook() {
           title="New smart cookbook"
           size="lg"
           divider
-          description="It fills itself with your recipes that have every tag, category and tool you pick, and none you leave out."
+          description={claim("It fills itself with your recipes that have every tag, category and tool you pick, and none you leave out.", { source: { test: "test/domains/kitchen/smart-cookbooks.server.test.ts::smart cookbooks, stored > makes a cookbook from the cook's own organizers, keeps its rules in order and fills it by their slugs" }, verify: [{ testExists: "test/domains/kitchen/smart-cookbooks.server.test.ts::smart cookbooks, stored > makes a cookbook from the cook's own organizers, keeps its rules in order and fills it by their slugs" }, { testExists: "test/domains/kitchen/smart-cookbook.test.ts::smart cookbook rules > allows a cookbook of only exclusions: everything but what it leaves out" }] })}
         />
         {/* Keyed by what was sent, so a refused form starts its fields from what the cook picked. */}
         <Form key={JSON.stringify(values ?? null)} method="post" render={<RouterForm />} className="mt-6 gap-4">

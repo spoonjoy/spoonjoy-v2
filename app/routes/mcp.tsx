@@ -27,6 +27,7 @@ import { Badge } from "~/components/ouro/badge/badge";
 import { Link } from "~/components/ouro/link/link";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
+import { claim } from "~/lib/ouro/claims";
 
 /**
  * Remote MCP connector endpoint (Streamable HTTP, `application/json`).
@@ -80,8 +81,8 @@ const protocolFacts = [
   ["Endpoint", "POST /mcp"],
   ["Transport", "Streamable HTTP, stateless"],
   ["Payload", "JSON-RPC initialize, tools/list, tools/call"],
-  ["Auth", "none to read public recipes, Authorization: Bearer for the rest"],
-  ["Streaming", "no SSE, no batching"],
+  ["Auth", claim("none to read public recipes, Authorization: Bearer for the rest", { source: { test: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > with no account (no Authorization header) > searches and reads public recipes only, and says how to connect" }, verify: [{ testExists: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > with no account (no Authorization header) > searches and reads public recipes only, and says how to connect" }, { testExists: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > with no account (no Authorization header) > challenges any other tool, saying nothing was saved, and creates nothing" }] })],
+  ["Streaming", claim("no SSE, no batching", { source: { test: "test/routes/mcp.test.ts::/mcp route > returns explicit JSON instead of landing HTML for protocol GET" }, verify: [{ testExists: "test/routes/mcp.test.ts::/mcp route > returns explicit JSON instead of landing HTML for protocol GET" }, { testExists: "test/lib/mcp/http-mcp-protocol.server.test.ts::MCP HTTP protocol boundary fixtures > rejects protocol GET Accept %s without returning landing HTML" }, { testExists: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > preserves legacy HTTP semantics for an invalid JSON-RPC %s" }] })],
 ] as const;
 
 const taskGradient = [
@@ -224,8 +225,7 @@ export default function McpPage() {
               Visiting this URL shows setup help. MCP is not a better way to browse Spoonjoy; it is the bridge for
               agent work where reading, transforming, and writing structured kitchen data belong together. MCP clients
               send JSON-RPC to the same URL with{" "}
-              <code className="font-sj-ui font-semibold text-[var(--sj-ink)]">POST</code>. Without an account, a client
-              can connect, list the tools, and search and read public recipes. The other tools need a valid bearer token or
+              <code className="font-sj-ui font-semibold text-[var(--sj-ink)]">POST</code>. {claim("Without an account, a client can connect, list the tools, and search and read public recipes.", { source: { test: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > with no account (no Authorization header) > initializes and lists every tool, so an agent sees what connecting unlocks, and nothing is cached" }, verify: [{ testExists: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > with no account (no Authorization header) > initializes and lists every tool, so an agent sees what connecting unlocks, and nothing is cached" }, { testExists: "test/lib/mcp/http-mcp.server.test.ts::handleMcpHttpRequest > with no account (no Authorization header) > searches and reads public recipes only, and says how to connect" }] })} The other tools need a valid bearer token or
               an OAuth access token bound to this resource.
             </p>
             <div className="mt-6">
@@ -255,7 +255,7 @@ export default function McpPage() {
             })}
           </div>
           <p className="mt-4 max-w-3xl text-sm/6 text-[var(--sj-ink-soft)]">
-            MCP deliberately has no arbitrary URL import tool. For imports, let the agent read the source you provide and
+            {claim("MCP deliberately has no arbitrary URL import tool.", { source: { test: "test/lib/mcp/spoonjoy-tools.server.test.ts::spoonjoy MCP tools > excludes import_recipe_from_url from the MCP surface and rejects calling it" }, verify: [{ testExists: "test/lib/mcp/spoonjoy-tools.server.test.ts::spoonjoy MCP tools > excludes import_recipe_from_url from the MCP surface and rejects calling it" }] })} For imports, let the agent read the source you provide and
             create structured Spoonjoy data through <code className="font-sj-ui font-semibold text-[var(--sj-ink)]">create_recipe</code>.
             AI cover generation also stays out of MCP. For broader REST and OpenAPI access, use the{" "}
             <Link href="/api">API guide</Link>.

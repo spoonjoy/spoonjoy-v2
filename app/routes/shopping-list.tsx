@@ -42,6 +42,7 @@ import { ChecklistItem, ChecklistRoot } from "~/components/ouro/checklist/checkl
 import { SegmentedControl } from "~/components/ouro/segmented-control/segmented-control";
 import { useWriteToken } from "~/hooks/use-write-token";
 import { SwipeActions } from "~/components/ouro/swipe-actions/swipe-actions";
+import { claim } from "~/lib/ouro/claims";
 
 export { __internal__, parseShoppingItemFallback };
 
@@ -448,7 +449,7 @@ export default function ShoppingList() {
           onOpenChange={() => setShowClearDialog(false)}
           onConfirm={handleClearAllConfirm}
           title="Start fresh?"
-          description="All items will be cleared from your shopping list."
+          description={claim("All items will be cleared from your shopping list.", { source: { test: "test/routes/api-v1-shopping-sync.test.ts::API v1 shopping-list read and sync > clears completed and all shopping-list items through API v1" }, verify: [{ testExists: "test/routes/api-v1-shopping-sync.test.ts::API v1 shopping-list read and sync > clears completed and all shopping-list items through API v1" }] })}
           confirmLabel="Clear all"
           cancelLabel="Keep list"
           tone="destructive"

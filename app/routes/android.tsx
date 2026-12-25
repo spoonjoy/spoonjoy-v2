@@ -16,6 +16,7 @@ import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { useFormErrors } from "~/hooks/use-form-errors";
+import { claim } from "~/lib/ouro/claims";
 
 // The page an Android phone lands on while there is no Android app. Spoonjoy works in the phone's
 // browser, so that comes first; the list is for people who want the app when it exists. The list
@@ -79,7 +80,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
   const list = listDatabase(env);
   if (!list) {
-    return data<ActionData>({ errors: { general: "This server keeps no list. Join it on spoonjoy.app." } }, { status: 503 });
+    return data<ActionData>({ errors: { general: claim("This server keeps no list. Join it on spoonjoy.app.", { source: { test: "test/routes/android.test.tsx::/android > joining > keeps no list on a self-hosted server, or where there is no database" }, verify: [{ testExists: "test/routes/android.test.tsx::/android > joining > keeps no list on a self-hosted server, or where there is no database" }] }) } }, { status: 503 });
   }
   const typed = (await request.formData()).get("email")?.toString() ?? "";
   const email = typed.includes("@") ? readContact(typed) : null;

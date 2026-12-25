@@ -26,6 +26,7 @@ import {
 } from "~/lib/server-access.server";
 import { AI_PROVIDERS, serverAi, setServerAi, type AiProvider } from "~/lib/server-ai.server";
 import { ServerBackupError, serverBackups, type BackupMade, type BackupRestored, type ServerBackup, type ServerBackups } from "~/lib/self-host-backups.server";
+import { claim } from "~/lib/ouro/claims";
 
 // A self-hosted server's own settings, for its admin (its first account) only: whether strangers
 // may sign up, invite links that let one person sign up while they may not, which AI the server
@@ -151,7 +152,7 @@ function SignupsSwitch({ signups }: { signups: Awaited<ReturnType<typeof loader>
       <Text tone="muted" size="sm" className="mt-1">
         {open
           ? "Anyone who can reach this server can make an account."
-          : "Only people with an invite link can make an account. Everyone who has one still signs in."}
+          : claim("Only people with an invite link can make an account. Everyone who has one still signs in.", { source: { test: "test/lib/server-access.server.test.ts::server access > on a self-hosted server > is invite-only once it has its first account" }, verify: [{ testExists: "test/lib/server-access.server.test.ts::server access > on a self-hosted server > is invite-only once it has its first account" }, { testExists: "test/lib/apple-native-auth.server.test.ts::native Sign in with Apple API > refuses a new Apple ID on an invite-only self-hosted server, and still signs in one it knows" }] })}
         {signups.setBy === "env" ? " SPOONJOY_SIGNUPS sets this where the server is started." : null}
       </Text>
       {failure ? <Text role="alert" tone="destructive" size="sm" className="mt-2">{failure}</Text> : null}
@@ -175,7 +176,7 @@ const AI_NAMES: Record<AiProvider, string> = { off: "No AI", openai: "OpenAI", g
 const AI_OPTIONS = [
   { value: "openai", label: "OpenAI" },
   { value: "gemini", label: "Gemini" },
-  { value: "off", label: "No AI", description: "Ingredients are read by the built-in parser, and recipes get no drawn covers." },
+  { value: "off", label: "No AI", description: claim("Ingredients are read by the built-in parser, and recipes get no drawn covers.", { source: { test: "test/lib/server-ai.server.test.ts::withServerAi > hands the AI features only the picked provider's key, or none and no drawn covers" }, verify: [{ testExists: "test/lib/server-ai.server.test.ts::withServerAi > hands the AI features only the picked provider's key, or none and no drawn covers" }] }) },
 ];
 
 function AiChoice({ ai }: { ai: Awaited<ReturnType<typeof loader>>["ai"] }) {
@@ -192,7 +193,7 @@ function AiChoice({ ai }: { ai: Awaited<ReturnType<typeof loader>>["ai"] }) {
         {ai.setBy === "env"
           ? "The key this server was started with picks this. Choose here to use your own instead."
           : ai.setBy === "default"
-            ? "No AI key is set, so this server doesn't use AI."
+            ? claim("No AI key is set, so this server doesn't use AI.", { source: { test: "test/lib/server-ai.server.test.ts::withServerAi > hands the AI features only the picked provider's key, or none and no drawn covers" }, verify: [{ testExists: "test/lib/server-ai.server.test.ts::withServerAi > hands the AI features only the picked provider's key, or none and no drawn covers" }] })
             : ai.provider === "off"
               ? "You turned AI off."
               : "With the key you saved here."}
@@ -251,7 +252,7 @@ function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["inv
     <section className="mt-10" aria-labelledby="server-invites" data-testid="server-invites">
       <SectionHeader id="server-invites" title="Invite links" level={2} />
       <Text tone="muted" size="sm" className="mt-2">
-        Each link signs up one account and stops working after seven days. Spoonjoy shows it once, so copy it now.
+        {claim("Each link signs up one account and stops working after seven days.", { source: { test: "test/lib/server-access.server.test.ts::server access > invite links > let one person sign up while the server is invite-only, once" }, verify: [{ testExists: "test/lib/server-access.server.test.ts::server access > invite links > let one person sign up while the server is invite-only, once" }, { testExists: "test/lib/server-access.server.test.ts::server access > invite links > stop working when they expire after seven days" }] })} Spoonjoy shows it once, so copy it now.
       </Text>
       <Button
         type="button"
@@ -289,7 +290,7 @@ function size(bytes: number) {
 
 function scheduleText({ schedule, keep }: ServerBackups) {
   if (!schedule) return "Scheduled backups are off: SPOONJOY_BACKUP_SCHEDULE is set to off where the server is started.";
-  const when = schedule === "17 3 * * *" ? "every day at 03:17 UTC" : `on the schedule ${schedule} (UTC)`;
+  const when = schedule === "17 3 * * *" ? claim("every day at 03:17 UTC", { source: { test: "test/self-host/config.test.ts::backupSettings > backs up every day at 03:17 UTC into the data folder, keeping seven, unless told otherwise" }, verify: [{ testExists: "test/self-host/config.test.ts::backupSettings > backs up every day at 03:17 UTC into the data folder, keeping seven, unless told otherwise" }] }) : `on the schedule ${schedule} (UTC)`;
   return `The server backs itself up ${when} and keeps the last ${keep} scheduled backups. Backups made here, and those saved before a restore, stay until you remove them from the backups folder.`;
 }
 
@@ -310,7 +311,7 @@ function BackupRow({ backup }: { backup: ServerBackup }) {
           <ConfirmDialog
             trigger={<Button type="button" variant="outline" tone="destructive" size="sm" disabled={fetcher.state !== "idle"}>Restore</Button>}
             title="Restore this backup?"
-            description="Everything on this server, its accounts, recipes, cookbooks and photos, goes back to how it was when this backup was made. The server backs up what's here first, so you can undo it."
+            description={claim("Everything on this server, its accounts, recipes, cookbooks and photos, goes back to how it was when this backup was made. The server backs up what's here first, so you can undo it.", { source: { test: "test/self-host/backup.test.ts::createBackup and restoreBackup > bring a kitchen back into another server, replacing what was there" }, verify: [{ testExists: "test/self-host/backup.test.ts::createBackup and restoreBackup > bring a kitchen back into another server, replacing what was there" }, { testExists: "test/self-host/host-api.test.ts::hostApi > backs up now and restores a backup in the backups folder" }] })}
             confirmLabel="Restore"
             tone="destructive"
             onConfirm={() => fetcher.submit({ intent: "restore", name: backup.name }, { method: "post" })}
@@ -320,7 +321,7 @@ function BackupRow({ backup }: { backup: ServerBackup }) {
       {failure ? <Text role="alert" tone="destructive" size="sm" className="mt-2">{failure}</Text> : null}
       {restored ? (
         <Text role="status" size="sm" className="mt-2" data-testid="server-backup-restored">
-          Restored this backup.{restored.savedFirst ? " What was here before is saved as the newest backup above." : null}
+          Restored this backup.{restored.savedFirst ? claim(" What was here before is saved as the newest backup above.", { source: { test: "test/self-host/host-api.test.ts::hostApi > backs up now and restores a backup in the backups folder" }, verify: [{ testExists: "test/self-host/host-api.test.ts::hostApi > backs up now and restores a backup in the backups folder" }, { testExists: "test/self-host/backup.test.ts::the backups folder > lists the backups newest first and ignores anything else" }] }) : null}
         </Text>
       ) : null}
     </li>

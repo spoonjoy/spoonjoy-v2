@@ -10,6 +10,7 @@ import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 
 import { clearCookProgressCache } from "~/lib/cook-session-sync";
+import { claim } from "~/lib/ouro/claims";
 
 export interface AccountDataSectionProps {
   username: string;
@@ -58,8 +59,7 @@ export function AccountDataSection({ username, hasPassword, deleteError, default
         <div className="mt-6 border-t border-[var(--sj-border)] pt-4" data-testid="delete-account">
           <Text tone="default">Delete account</Text>
           <Text tone="muted" size="sm" className="mt-1">
-            Permanently deletes your account, recipes, cookbooks, shopping list, cooks and photos, and signs out every
-            app and agent you connected. Recipes other cooks forked, saved or cooked stay up,
+            {claim("Permanently deletes your account, recipes, cookbooks, shopping list, cooks and photos, and signs out every app and agent you connected.", { source: { test: "test/lib/account-deletion.server.test.ts::deleteAccount > removes the account and everything only it used, and keeps what other cooks built on" }, verify: [{ testExists: "test/lib/account-deletion.server.test.ts::deleteAccount > removes the account and everything only it used, and keeps what other cooks built on" }] })} Recipes other cooks forked, saved or cooked stay up,
             credited to a “Deleted chef” placeholder; their forks stay theirs. This can't be undone, so download your data first if you want a copy.
           </Text>
           <p className="m-0 text-sm/6">
@@ -88,7 +88,7 @@ export function AccountDataSection({ username, hasPassword, deleteError, default
               ) : needsFreshSignIn ? null : (
                 // Neutral guidance before any attempt; a failed attempt's message replaces it.
                 <Text tone="muted" size="sm">
-                  Your account has no password, so you need to have signed in within the last 10 minutes. If it has
+                  {claim("Your account has no password, so you need to have signed in within the last 10 minutes.", { source: { test: "test/routes/account-settings-deletion.test.tsx::Account settings - delete account > lets a passwordless account delete only within ten minutes of signing in" }, verify: [{ testExists: "test/routes/account-settings-deletion.test.tsx::Account settings - delete account > lets a passwordless account delete only within ten minutes of signing in" }, { fileLine: "app/lib/account-reauthentication.server.ts", pattern: "^export const RECENT_SIGN_IN_WINDOW_MS = 10 \\* 60 \\* 1000;$" }] })} If it has
                   been longer, sign in again first.
                 </Text>
               )}

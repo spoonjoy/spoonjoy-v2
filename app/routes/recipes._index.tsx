@@ -32,6 +32,7 @@ import { RECIPE_VIEWS, parseRecipeView, recipeViewCookie, recipeViewFromCookie, 
 import { LIST_PHOTO_SIZES, ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 import { countLabel } from "~/lib/count-label";
 import { recipeListMeta } from "~/lib/recipe-list-structured-data";
+import { claim } from "~/lib/ouro/claims";
 
 const PUBLIC_RECIPE_LIMIT = 48;
 
@@ -137,8 +138,8 @@ export default function RecipesIndex() {
               </h1>
               <p className="mt-3 text-base/7 text-[var(--sj-ink-soft)] sm:mt-5 sm:text-lg/8">
                 {isAuthenticated
-                  ? "Every public Spoonjoy recipe, to cook, fork, save or shop from."
-                  : "Every public Spoonjoy recipe, free to read and cook. Sign up to save them and shop from them."}
+                  ? claim("Every public Spoonjoy recipe, to cook, fork, save or shop from.", { source: { test: "test/lib/collection-reads.server.test.ts::collection reads > pages through public recipes after a cursor, as Prisma does, with every recipe on exactly one page" }, verify: [{ testExists: "test/lib/collection-reads.server.test.ts::collection reads > pages through public recipes after a cursor, as Prisma does, with every recipe on exactly one page" }] })
+                  : claim("Every public Spoonjoy recipe, free to read and cook. Sign up to save them and shop from them.", { source: { test: "test/lib/collection-reads.server.test.ts::collection reads > pages through public recipes after a cursor, as Prisma does, with every recipe on exactly one page" }, verify: [{ testExists: "test/lib/collection-reads.server.test.ts::collection reads > pages through public recipes after a cursor, as Prisma does, with every recipe on exactly one page" }, { testExists: "test/components/cook/route-cook-controller.test.tsx::each tab's own cooking state > keeps a signed-out cook's Cooking now list in this browser" }] })}
               </p>
             </div>
 

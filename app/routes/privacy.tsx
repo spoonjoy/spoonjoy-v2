@@ -4,6 +4,7 @@ import { ReadingSection } from "~/components/cookbook/reading-section";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
+import { claim } from "~/lib/ouro/claims";
 
 const LAST_UPDATED = "December 25, 2026";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
@@ -37,8 +38,8 @@ export default function Privacy() {
       <ReadingSection title="Information we collect">
         <Text tone="muted">When you create an account and use Spoonjoy, we store:</Text>
         <ul className="list-disc space-y-2 pl-6">
-          <li>Account details: your email address and username. Passwords are stored only as a salted hash, never in plain text.</li>
-          <li>Sign-in methods you choose to connect: passkeys (WebAuthn credentials) and OAuth provider account identifiers from Apple, GitHub, or Google. We request only your name and email from those providers and never receive your provider password.</li>
+          <li>Account details: your email address and username. {claim("Passwords are stored only as a salted hash, never in plain text.", { source: { test: "test/lib/auth.server.test.ts::auth.server > createUser > stores the password only as a salted bcrypt hash, different for the same password" }, verify: [{ testExists: "test/lib/auth.server.test.ts::auth.server > createUser > stores the password only as a salted bcrypt hash, different for the same password" }] })}</li>
+          <li>Sign-in methods you choose to connect: passkeys (WebAuthn credentials) and OAuth provider account identifiers from Apple, GitHub, or Google. {claim("We ask those providers for your basic profile and email address, and never receive your provider password.", { source: { test: "test/lib/google-oauth.server.test.ts::google-oauth.server > createGoogleAuthorizationURL > asks Google for openid, email and basic profile and nothing more, on Google's own sign-in page" }, verify: [{ testExists: "test/lib/google-oauth.server.test.ts::google-oauth.server > createGoogleAuthorizationURL > asks Google for openid, email and basic profile and nothing more, on Google's own sign-in page" }, { testExists: "test/lib/github-oauth.server.test.ts::github-oauth.server > asks GitHub for its basic profile and email scopes and nothing more, on GitHub's own sign-in page" }, { testExists: "test/lib/apple-oauth.server.test.ts::apple-oauth.server > createAppleAuthorizationURL > asks Apple for name and email and nothing more, on Apple's own sign-in page" }] })}</li>
           <li>Your content: recipes, cookbooks, shopping lists, cook logs, notes, and any photos you upload.</li>
           <li>If you ask to hear when the Android app is out: the email address you give. We email it once when the app is out, then delete it.</li>
           <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. Token secrets are stored hashed and shown only once.</li>
@@ -65,8 +66,7 @@ export default function Privacy() {
           their cookbooks.
         </Text>
         <Text tone="muted">
-          A new recipe is public unless you choose otherwise. You choose who can see it when you
-          make or edit it: anyone, only the people in your households, or only you. You can also
+          A new recipe is public unless you choose otherwise. {claim("You choose who can see it when you make or edit it: anyone, only the people in your households, or only you.", { source: { test: "test/domains/kitchen/recipe-visibility.test.ts::a new recipe's visibility > offers every cook public, household and only me, most open first" }, verify: [{ testExists: "test/domains/kitchen/recipe-visibility.test.ts::a new recipe's visibility > offers every cook public, household and only me, most open first" }, { testExists: "test/domains/kitchen/recipe-visibility.test.ts::canRead > lets anyone, signed in or not, read a public recipe" }, { testExists: "test/domains/kitchen/recipe-visibility.test.ts::canRead > lets only its cook read a private recipe" }, { testExists: "test/domains/kitchen/recipe-visibility.test.ts::canRead > lets the cook and their household read a household recipe" }] })} You can also
           change what new recipes start as in account settings.
         </Text>
         <Text tone="muted">
@@ -81,7 +81,7 @@ export default function Privacy() {
         </Text>
         <ul className="list-disc space-y-2 pl-6">
           <li>Cloudflare: application hosting, database, and photo storage.</li>
-          <li>Microsoft Azure: delivering the emails Spoonjoy sends, such as password resets, household invites, and reports to our moderators, with the address each goes to.</li>
+          <li>{claim("Microsoft Azure: delivering the emails Spoonjoy sends, such as password resets, household invites, and reports to our moderators, with the address each goes to.", { source: { file: "app/lib/transactional-email.server.ts" }, verify: [{ fileLine: "app/lib/transactional-email.server.ts", pattern: "SPOONJOY_AZURE_EMAIL_CONNECTION\\?: string;" }] })}</li>
           <li>PostHog: product analytics and error monitoring, with on-page text masked by default.</li>
           <li>OpenAI: the text of a recipe page you import, the ingredient lines it reads into amounts and units, and the recipe details or photo used to make a recipe cover.</li>
           <li>Google Gemini: the same ingredient lines and cover requests when OpenAI is unavailable, and the photos of your cooks that Spoonjoy restyles into recipe covers.</li>
@@ -115,15 +115,13 @@ export default function Privacy() {
 
       <ReadingSection id="deletion" title="Deleting your account">
         <Text tone="muted">
-          You can delete your account yourself in account settings or in the iPhone app. We ask
-          you to type your username and confirm it is you: with your password, or, if you have
-          no password, by signing in again.
+          You can delete your account yourself in account settings or in the iPhone app. {claim("We ask you to type your username and confirm it is you: with your password, or, if you have no password, by signing in again.", { source: { test: "test/routes/account-settings-deletion.test.tsx::Account settings - delete account > deletes a password account after the username and password, signs out, and shows the goodbye page" }, verify: [{ testExists: "test/routes/account-settings-deletion.test.tsx::Account settings - delete account > deletes a password account after the username and password, signs out, and shows the goodbye page" }, { testExists: "test/routes/account-settings-deletion.test.tsx::Account settings - delete account > refuses the wrong username or password and keeps the account" }, { testExists: "test/routes/account-settings-deletion.test.tsx::Account settings - delete account > lets a passwordless account delete only within ten minutes of signing in" }] })}
         </Text>
         <Text tone="muted">Deleting your account permanently removes:</Text>
         <ul className="list-disc space-y-2 pl-6">
           <li>your account, email address, and profile photo;</li>
           <li>your recipes, cookbooks, shopping list, and the cooks you logged, with their photos;</li>
-          <li>your passkeys, linked sign-in accounts, API tokens, and every app and assistant you connected;</li>
+          <li>{claim("your passkeys, linked sign-in accounts, API tokens, and every app and assistant you connected;", { source: { test: "test/lib/account-deletion.server.test.ts::deleteAccount > removes the account and everything only it used, and keeps what other cooks built on" }, verify: [{ testExists: "test/lib/account-deletion.server.test.ts::deleteAccount > removes the account and everything only it used, and keeps what other cooks built on" }] })}</li>
           <li>your notifications, and notifications to other cooks that mention you.</li>
         </ul>
         <Text tone="muted">

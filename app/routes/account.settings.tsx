@@ -38,6 +38,7 @@ import { listBlockedChefs } from "~/lib/moderation.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisibilityDefaultSection";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
+import { claim } from "~/lib/ouro/claims";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -128,12 +129,12 @@ const TOKEN_PURPOSES = [
   {
     value: "move",
     label: "Moving my kitchen to another Spoonjoy",
-    description: "Reads your account and your whole kitchen, and changes nothing. Works for 7 days.",
+    description: `Reads your account and your whole kitchen, and changes nothing. ${claim("Works for 7 days.", { source: { test: "test/routes/account-settings.test.tsx::Account Settings Route > action - API and app access > makes a read-only token for moving the kitchen, for a week, and answers its secret once" }, verify: [{ testExists: "test/routes/account-settings.test.tsx::Account Settings Route > action - API and app access > makes a read-only token for moving the kitchen, for a week, and answers its secret once" }] })}`,
   },
   {
     value: "program",
     label: "A program or agent using my kitchen",
-    description: "Reads your recipes, cookbooks and account, and can change your shopping list, but not your recipes, account or tokens. Works for 90 days.",
+    description: `Reads your recipes, cookbooks and account, and can change your shopping list, but not your recipes, account or tokens. ${claim("Works for 90 days.", { source: { test: "test/routes/account-settings.test.tsx::Account Settings Route > action - API and app access > makes a program token that reads the kitchen and changes only the shopping list, for 90 days, named as the cook asks" }, verify: [{ testExists: "test/routes/account-settings.test.tsx::Account Settings Route > action - API and app access > makes a program token that reads the kitchen and changes only the shopping list, for 90 days, named as the cook asks" }] })}`,
   },
 ];
 
@@ -309,7 +310,7 @@ export default function AccountSettings() {
               />
             ) : (
               <Text tone="muted" size="sm" className="leading-6">
-                To change your email, you need to have signed in within the last 10 minutes. If it has been longer,
+                {claim("To change your email, you need to have signed in within the last 10 minutes.", { source: { test: "test/routes/account-settings-email-reauth.test.tsx::Account settings - email change needs owner proof > lets a passwordless account change its email only within ten minutes of signing in" }, verify: [{ testExists: "test/routes/account-settings-email-reauth.test.tsx::Account settings - email change needs owner proof > lets a passwordless account change its email only within ten minutes of signing in" }, { fileLine: "app/lib/account-reauthentication.server.ts", pattern: "^export const RECENT_SIGN_IN_WINDOW_MS = 10 \\* 60 \\* 1000;$" }] })} If it has been longer,
                 sign in again first.
               </Text>
             )}
@@ -695,7 +696,7 @@ export default function AccountSettings() {
                 <TextField label="Current password" type="password" name="currentPassword" autoComplete="current-password" />
                 <TextField
                   label="New password"
-                  description="Must be at least 8 characters"
+                  description={claim("Must be at least 8 characters", { source: { test: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > action - change password > refuses a new password under 8 characters and saves one of exactly 8, when changing or setting it" }, verify: [{ testExists: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > action - change password > refuses a new password under 8 characters and saves one of exactly 8, when changing or setting it" }] })}
                   type="password"
                   name="newPassword"
                   autoComplete="new-password"
@@ -773,7 +774,7 @@ export default function AccountSettings() {
                 <input type="hidden" name="intent" value="setPassword" />
                 <TextField
                   label="New password"
-                  description="Must be at least 8 characters"
+                  description={claim("Must be at least 8 characters", { source: { test: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > action - change password > refuses a new password under 8 characters and saves one of exactly 8, when changing or setting it" }, verify: [{ testExists: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > action - change password > refuses a new password under 8 characters and saves one of exactly 8, when changing or setting it" }] })}
                   type="password"
                   name="newPassword"
                   autoComplete="new-password"
@@ -804,8 +805,7 @@ export default function AccountSettings() {
         <div className="mt-6 border-t border-[var(--sj-border)] pt-4" data-testid="sign-out-everywhere">
           <Text tone="default"><strong className="font-medium">Sign out everywhere</strong></Text>
           <Text tone="muted" size="sm" className="mt-1">
-            Signs you out of every other browser and device, including the Spoonjoy iPhone app, and disconnects every app,
-            agent and API token, including Claude. You stay signed in here; reconnect what you still use afterwards.
+            {claim("Signs you out of every other browser and device, including the Spoonjoy iPhone app, and disconnects every app, agent and API token, including Claude.", { source: { test: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > bearer credentials > sign out everywhere revokes API tokens, agent tokens, OAuth and MCP connections, unused codes and approved agent requests" }, verify: [{ testExists: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > bearer credentials > sign out everywhere revokes API tokens, agent tokens, OAuth and MCP connections, unused codes and approved agent requests" }, { testExists: "test/routes/account-settings-sessions.test.tsx::Account settings - revocable sessions > action - sign out everywhere > revokes every existing session and re-issues this browser's session at the new version" }] })} You stay signed in here; reconnect what you still use afterwards.
           </Text>
           {isConfirmingSignOutEverywhere ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">
