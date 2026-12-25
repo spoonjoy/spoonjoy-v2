@@ -6,6 +6,7 @@ import * as smokeHelpers from "../../scripts/smoke-live-helpers.mjs";
 import {
   requestFromCandidateWorker,
   runCanaryAttempts,
+  canaryRestartLine,
   MCP_CANARY_MAX_ATTEMPTS,
   OtherWorkerVersionError,
   assertConsentActionRedirect,
@@ -54,6 +55,7 @@ import {
   waitForWorkerChannelsReady,
   waitForWorkerVersionReady,
 } from "../../scripts/smoke-live-helpers.mjs";
+import { createReleaseCommandRunner } from "../../scripts/deploy-production-canary";
 
 const CANDIDATE_VERSION = "22222222-2222-4222-8222-222222222222";
 
@@ -2227,10 +2229,9 @@ describe("runCanaryAttempts", () => {
   const otherVersion = () => new OtherWorkerVersionError(
     `authorization_code token exchange response expected candidate Worker ${CANDIDATE} but received ${LIVE}.`,
   );
-  const attempt = (failure: Error | null, { remaining = 0, sawOtherVersion = false }: { remaining?: number; sawOtherVersion?: boolean } = {}) => ({
+  const attempt = (failure: Error | null, remaining = 0) => ({
     report: { checks: [{ name: "signup disposable user", elapsedMs: 1 }], cleanup: { remaining } } as Record<string, unknown>,
     failure,
-    sawOtherVersion,
   });
 
   it("runs once when the attempt passes", async () => {
@@ -2250,11 +2251,22 @@ describe("runCanaryAttempts", () => {
     expect(onRestart).toHaveBeenCalledTimes(1);
   });
 
-  it("starts over when a page the live version served made a later step fail", async () => {
-    const outcomes = [attempt(new Error("Timeout 20000ms exceeded."), { sawOtherVersion: true }), attempt(null)];
-    const runAttempt = vi.fn(async () => outcomes.shift()!);
-    await expect(runCanaryAttempts({ runAttempt })).resolves.toMatchObject({ failure: null });
-    expect(runAttempt).toHaveBeenCalledTimes(2);
+  it("says so in output the production deploy accepts from a passing command", async () => {
+    const line = canaryRestartLine({ message: otherVersion().message });
+    const run = createReleaseCommandRunner((_command, _args, _options, callback) => callback(null, `${line}\n`, ""));
+    await expect(run("pnpm", ["run", "smoke:mcp:oauth"])).resolves.toMatchObject({ stdout: `${line}\n` });
+
+    const source = readFileSync("scripts/smoke-mcp-oauth-live.mjs", "utf8");
+    expect(source).toContain("onRestart: (restart) => console.log(canaryRestartLine(restart))");
+  });
+
+  it("hands back the other version's answer, so what it made can be cleaned up", async () => {
+    const response = { headers: () => ({ "x-spoonjoy-worker-version": LIVE }) };
+    await expect(requestFromCandidateWorker({ send: async () => response, workerVersionId: CANDIDATE, label: "OAuth dynamic registration response" }))
+      .rejects.toMatchObject({ name: "OtherWorkerVersionError", response });
+    expect(readFileSync("scripts/smoke-mcp-oauth-live.mjs", "utf8")).toContain(
+      "clientId = (await error.response.json().catch(() => null))?.client_id ?? null;",
+    );
   });
 
   it("fails after three attempts that another version answered", async () => {
@@ -2273,11 +2285,11 @@ describe("runCanaryAttempts", () => {
   });
 
   it("stops when the failed attempt's account may still be there", async () => {
-    const leftBehind = vi.fn(async () => attempt(otherVersion(), { remaining: 1 }));
+    const leftBehind = vi.fn(async () => attempt(otherVersion(), 1));
     await runCanaryAttempts({ runAttempt: leftBehind });
     expect(leftBehind).toHaveBeenCalledTimes(1);
 
-    const notCleaned = vi.fn(async () => ({ report: { checks: [] } as Record<string, unknown>, failure: otherVersion(), sawOtherVersion: true }));
+    const notCleaned = vi.fn(async () => ({ report: { checks: [] } as Record<string, unknown>, failure: otherVersion() }));
     await runCanaryAttempts({ runAttempt: notCleaned });
     expect(notCleaned).toHaveBeenCalledTimes(1);
   });
@@ -2288,10 +2300,8 @@ describe("runCanaryAttempts", () => {
 
     const tracker = createWorkerVersionResponseTracker({ baseUrl: "https://spoonjoy.app", workerVersionId: CANDIDATE });
     tracker.record({ url: "https://spoonjoy.app/signup", headers: {}, label: "GET /signup" });
-    expect(tracker.sawOtherVersion()).toBe(false);
     expect(() => tracker.assertAll("signup page load")).not.toThrow(OtherWorkerVersionError);
     tracker.record({ url: "https://spoonjoy.app/signup", headers: { "x-spoonjoy-worker-version": LIVE }, label: "POST /signup" });
-    expect(tracker.sawOtherVersion()).toBe(true);
     expect(() => tracker.assertAll("signup submission")).toThrow(OtherWorkerVersionError);
   });
 
