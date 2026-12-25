@@ -22,6 +22,11 @@ describe("self-host/Dockerfile.source", () => {
     expect(source).toContain("RUN pnpm install --frozen-lockfile && VITE_POSTHOG_DISABLED=1 pnpm run build\n");
   });
 
+  it("compiles native modules with the image's own Node headers, so nodejs.org can't fail the build", () => {
+    const install = source.indexOf("RUN pnpm install");
+    expect(source.slice(0, install)).toContain("\nENV npm_config_nodedir=/usr/local\n");
+  });
+
   it("finishes with the published image's own stage, reading the build from the first stage", () => {
     const fromApp = lastStage(published)
       .replace("COPY self-host/package.json self-host/package-lock.json ./", "COPY --from=app /src/self-host/package.json /src/self-host/package-lock.json ./")
