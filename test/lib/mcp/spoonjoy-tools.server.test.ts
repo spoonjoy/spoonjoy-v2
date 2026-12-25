@@ -3566,7 +3566,7 @@ describe("spoonjoy MCP tools", () => {
     expect(one.recipes[0].url).toBe(`https://spoonjoy.app/recipes/${one.recipes[0].id}`);
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 25 }, context)).hasMore).toBe(false);
     await expect(callSpoonjoyMcpTool("search_recipes", { name: "soup" }, context)).rejects.toThrow(
-      "search_recipes.name is not allowed. Fix: use only query, chefUsername, chefEmail, limit.",
+      "search_recipes.name is not allowed. Fix: use only query, chefUsername, chefEmail, with, without, limit.",
     );
     await expect(callSpoonjoyMcpTool("health", { name: "soup" }, context)).rejects.toThrow("health.name is not allowed. Fix: leave it out.");
     expect(parseJson(await callSpoonjoyMcpTool("search_recipes", { limit: 999 }, context)).recipes.length).toBeGreaterThanOrEqual(3);
