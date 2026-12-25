@@ -1,7 +1,8 @@
 // Move in on desktop, as the desktop twins of scratch indices 11 to 13 (e2e/journeys/scratch/), each
 // a fresh account of its own. The v1.12.0 and v2.8.0 kitchens move in once each from their backups.
 // The v3.31.0 kitchen moves in twice into the same account: first from a stand-in of its own server,
-// with an address and token, then from its backup. The second time adds nothing, says everything was
+// with an address and token, where the first answer is lost and a second press opens the move it started, then from
+// its backup. The second time adds nothing, says everything was
 // already here, and still says so after a reload, and the kitchen holds one copy of its recipe, not two.
 // The v1.12.0 cook is also mailed that the move-in finished (captured in QA, support/captured-mail.ts).
 // A backup of over 200 MB whose connection drops partway carries on after a reload, in the index 11
@@ -11,7 +12,7 @@
 // Worker, read with an API token, and moving in again from it adds nothing. Helpers:
 // support/move-in.ts and support/move-in-spoonjoy.ts.
 import { expect, test } from "./support/journey";
-import { finishMailArrived, inTheKitchen, moveIn, moveInAfterADrop, moveInAgain, serverTest, stopAndStartAgain } from "./support/move-in";
+import { finishMailArrived, inTheKitchen, moveIn, moveInAfterADrop, moveInAgain, pressAgainAfterALostAnswer, serverTest, stopAndStartAgain } from "./support/move-in";
 import { focacciaInTheKitchen, moveInFromSpoonjoy, moveInFromSpoonjoyAgain, spoonjoyTest } from "./support/move-in-spoonjoy";
 import { timeLargeMoveIn } from "./support/move-in-timing";
 import { scratchDesktopStorageStatePath, scratchForProject } from "./support/personas";
@@ -45,10 +46,10 @@ test.describe("Move in, a v2.8.0 kitchen", { tag: "@move-in" }, () => {
 test.describe("Move in, the same v3.31.0 kitchen from its server and then its backup", { tag: "@move-in" }, () => {
   test.use({ storageState: scratchDesktopStorageStatePath(13) });
 
-  serverTest("the backup adds nothing the server brought, even after a reload @mutates", async ({ page, expectAccessible, verifyAfterReload, recipeServer }) => {
+  serverTest("the backup adds nothing the server brought, even after a reload @mutates", async ({ page, expectAccessible, expectConsoleError, verifyAfterReload, recipeServer }) => {
     test.setTimeout(5 * 150_000);
     const server = await recipeServer("v3.31.0");
-    await verifyAfterReload(await moveIn("v3.31.0", { page, expectAccessible }, { from: server }));
+    await verifyAfterReload(await moveIn("v3.31.0", { page, expectAccessible }, () => pressAgainAfterALostAnswer("v3.31.0", { page, expectAccessible, expectConsoleError }, server)));
     // The recipes came from the server, asked for one at a time.
     expect([...(await server.asked()).keys()].filter((path) => path.startsWith("/api/recipes/")).length).toBeGreaterThan(0);
     await verifyAfterReload(await moveInAgain("v3.31.0", { page }));

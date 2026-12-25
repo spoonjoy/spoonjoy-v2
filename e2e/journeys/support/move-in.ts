@@ -85,6 +85,8 @@ function detail(page: Page, term: string) {
 
 /** A part of a backup on its way to storage: the page sends a backup in parts, never through the form. */
 const PART_URL = /\/move-in\/uploads\/[^/]+\/parts\/\d+$/;
+/** What the Move in form posts to, and only that: a check on a running move-in names its job. */
+const MOVE_IN_DATA_URL = /\/move-in\.data$/;
 const isPart = (request: Request) => request.method() === "PUT" && PART_URL.test(new URL(request.url()).pathname);
 
 /**
@@ -112,13 +114,42 @@ async function dropBackup(page: Page, version: string) {
 }
 
 /** Gives the stand-in server's address and token, the way a cook pastes them from their recipe app. */
-async function giveServer(page: Page, server: RecipeServer) {
+async function fillServer(page: Page, server: RecipeServer) {
   const main = page.getByRole("main");
   await expect(main.getByRole("radio", { name: /^From your server/ })).toBeChecked();
   await main.getByLabel(requiredLabel("Server address"), { exact: true }).fill(server.address);
   await main.getByLabel(requiredLabel("API token"), { exact: true }).fill(server.token);
   await main.getByRole("button", { name: "Move in", exact: true }).click();
-  await expect(page).toHaveURL(/\/move-in\?job=movein_/, { timeout: 60_000 });
+}
+
+/**
+ * Presses Move in with the stand-in server's address and token, and loses the answer after the Worker gave it, as a
+ * phone does whose connection drops: the page can't say the kitchen didn't move in. Pressing Move in again then opens
+ * the very move the lost answer named.
+ */
+export async function pressAgainAfterALostAnswer(
+  version: string,
+  { page, expectAccessible, expectConsoleError }: Pick<JourneyArgs, "page" | "expectAccessible"> & { expectConsoleError: ExpectConsoleError },
+  server: RecipeServer,
+) {
+  const main = page.getByRole("main");
+  expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: MOVE_IN_DATA_URL, optional: true });
+  let started: string | undefined;
+  await page.route(MOVE_IN_DATA_URL, async (route) => {
+    const answer = await route.fetch({ maxRedirects: 0, timeout: UPLOAD_FETCH_TIMEOUT_MS });
+    started = /movein_[\w-]+/.exec(await answer.text())?.[0];
+    await route.abort("connectionreset");
+  }, { times: 1 });
+  await fillServer(page, server);
+  await expect(main.getByText("No answer from Spoonjoy", { exact: true })).toBeVisible({ timeout: UPLOAD_FETCH_TIMEOUT_MS });
+  await expect(main.getByText(/didn't move in/)).toHaveCount(0);
+  expect(started, "the move-in the lost answer named").toBeTruthy();
+  await expectAccessible();
+  await main.getByText("No answer from Spoonjoy", { exact: true }).scrollIntoViewIfNeeded();
+  await snapshot(page, version, "1-no-answer");
+  await main.getByRole("button", { name: "Move in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/move-in\\?job=${started}$`), { timeout: UPLOAD_FETCH_TIMEOUT_MS });
+  await snapshot(page, version, "2-the-move-it-started");
 }
 
 /**
@@ -172,7 +203,8 @@ async function reachable(control: Locator) {
 export async function moveIn(
   version: string,
   { page, expectAccessible }: Pick<JourneyArgs, "page" | "expectAccessible">,
-  { from }: { from?: RecipeServer } = {},
+  /** Starts the move-in from the form; dropping the version's backup unless given. */
+  start: () => Promise<void> = () => dropBackup(page, version),
 ): Promise<() => Promise<void>> {
   test.setTimeout(Math.max(test.info().timeout, 3 * MOVE_IN_MS));
   const { kitchens, sources } = await fixtures();
@@ -186,8 +218,7 @@ export async function moveIn(
   await expectAccessible();
   await snapshot(page, version, "1-before-a-file");
 
-  if (from) await giveServer(page, from);
-  else await dropBackup(page, version);
+  await start();
   // A small kitchen can finish before the first poll, so progress is captured only when it shows.
   const moving = main.getByRole("heading", { level: 2, name: "Moving in", exact: true });
   if (await moving.isVisible()) await snapshot(page, version, "2-progress");
@@ -224,12 +255,12 @@ export async function finishMailArrived(version: string, page: Page, to: string)
  * Moves the same backup in again: every recipe and photo is already here, so nothing comes in twice.
  * Returns that check, for the test to run again after a reload.
  */
-export async function moveInAgain(version: string, { page }: Pick<JourneyArgs, "page">): Promise<() => Promise<void>> {
+export async function moveInAgain(version: string, { page }: Pick<JourneyArgs, "page">, start: () => Promise<void> = () => dropBackup(page, version)): Promise<() => Promise<void>> {
   const { recipes } = (await fixtures()).kitchens.small.counts;
   const main = page.getByRole("main");
   // "Move in again" after a move-in from a server; "Move in another backup" after a backup.
   await main.getByRole("link", { name: /^Move in (again|another backup)$/ }).click();
-  await dropBackup(page, version);
+  await start();
   const nothingAdded = async () => {
     await expect(main.getByRole("heading", { level: 2, name: "Everything was already here", exact: true })).toBeVisible({ timeout: MOVE_IN_MS });
     await expect(main.getByText(`${recipes} already here, 0 changed.`, { exact: true })).toBeVisible();
