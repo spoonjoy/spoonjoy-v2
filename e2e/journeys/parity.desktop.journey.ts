@@ -359,6 +359,31 @@ test.describe("Parity capture: the shopping list held like a book", () => {
       ["Pantry", page.getByRole("group", { name: "Pantry", exact: true })],
     ])).toEqual([]);
   });
+
+  // The app shows the recipes the list is for beside it on the open Duo (ShoppingWithRecipeSources, its
+  // parity-shopping-duo-open-*-inner shots); the web hid them on the fold. They go under Add from recipe on the left
+  // page, and the aisles keep the right page from its top.
+  test("lists the recipes it is for under Add from recipe on the left page, and opens one", async ({ page }) => {
+    await open(page, "/shopping-list", "Shopping list");
+    await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+    const sources = page.getByRole("complementary", { name: "For these recipes", exact: true });
+    const lemonRice = sources.getByRole("link", { name: "Lemon Herb Rice", exact: true });
+    const addFromRecipe = page.getByRole("button", { name: "Add ingredients", exact: true });
+    const view = page.getByRole("radiogroup", { name: "View", exact: true });
+    expect(await foldStraddlers(page, [["For these recipes", sources], ["Lemon Herb Rice", lemonRice]])).toEqual([]);
+    const half = page.viewportSize()!.width / 2;
+    const [sourcesBox, addBox, viewBox, produceBox] = await Promise.all([sources, addFromRecipe, view, page.getByRole("group", { name: "Produce", exact: true })].map((part) => part.boundingBox()));
+    expect(sourcesBox!.x + sourcesBox!.width, "For these recipes runs onto the right page").toBeLessThanOrEqual(half);
+    expect(sourcesBox!.y, "For these recipes is not under Add from recipe").toBeGreaterThanOrEqual(addBox!.y + addBox!.height);
+    expect(produceBox!.y, "the aisles start lower than the left page's view filter").toBeLessThanOrEqual(viewBox!.y);
+    await expect(view).toBeVisible();
+    await expect(addFromRecipe).toBeVisible();
+    await lemonRice.scrollIntoViewIfNeeded();
+    await expect(lemonRice).toBeInViewport({ ratio: 1 });
+    await expect(lemonRice).toHaveAccessibleDescription(/^(\d+ to buy|\d+ to buy · \d+ in the basket|All in the basket)$/);
+    await lemonRice.click();
+    await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
+  });
 });
 
 // Held like a book, the meal plan sets its week, its links and Add to calendar on the left page and the days down the
