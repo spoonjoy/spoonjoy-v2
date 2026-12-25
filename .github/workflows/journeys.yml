@@ -62,7 +62,7 @@ jobs:
   # for its own run, and it gets no secrets. A skipped suite still reports the required `journeys`
   # check as passed, and the merge queue's run of the same change always runs the full suite
   # before anything reaches main. A pull request's full suite runs part 1 only, because the merge
-  # queue runs both parts anyway; with the `journeys-full` label (add it, then re-run the run),
+  # queue runs every part anyway; with the `journeys-full` label (add it, then re-run the run),
   # it runs both. A Dependabot pull request skips the suite, because GitHub gives its runs no secrets to
   # deploy with; the merge queue's run is its only one.
   changes:
@@ -133,23 +133,23 @@ jobs:
   # was created. The Cloudflare token is given only to the steps that need it, never to
   # `pnpm install`, which runs dependency install scripts from the pull request's lockfile.
   #
-  # The full suite runs in two parts side by side, each on its own runner with its own QA stack
-  # (SPOONJOY_QA_RUN_PART names part 2's stack), because in one job it had grown to 25 to 38 minutes
-  # against the 40-minute timeout. Part 1 runs the HX census and the first half of the other
-  # journeys; part 2 runs the personas setup and the second half (Playwright's --shard, which runs
-  # a shard's dependency projects in that shard). The affected specs of a pull request and the
+  # The full suite runs in three parts side by side, each on its own runner with its own QA stack
+  # (SPOONJOY_QA_RUN_PART names a later part's stack), because in one job it had grown to 25 to 38
+  # minutes against the 40-minute timeout, and in two it still took a median of 27 (#635). Part 1
+  # runs the HX census and the first third of the other journeys; parts 2 and 3 run the personas
+  # setup and a third each (Playwright's --shard); part 2 also runs the Move in journeys. The affected specs of a pull request and the
   # explore suite still run as one part. A pull request's full suite runs part 1 only, unless
-  # `changes` says parts=2 (a changed journey spec or the `journeys-full` label); the merge queue, main and the schedule run both. The required `journeys` check is the `journeys-result`
+  # `changes` says parts=2 (a changed journey spec or the `journeys-full` label); the merge queue, main and the schedule run all three. The required `journeys` check is the `journeys-result`
   # job below, which passes only when every part passed.
   journeys:
     needs: [queue-tested, changes]
     if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && needs.changes.outputs.journeys != 'false')) }}
     name: journeys part ${{ matrix.part }}
     strategy:
-      # Each part finishes, pass or fail, so a failed run has both parts' reports.
+      # Each part finishes, pass or fail, so a failed run has every part's report.
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.suite == 'explore') || (github.event_name == 'pull_request' && (needs.changes.outputs.mode == 'affected' || needs.changes.outputs.parts != '2'))) && '[1]' || '[1, 2]') }}
+        part: ${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.suite == 'explore') || (github.event_name == 'pull_request' && (needs.changes.outputs.mode == 'affected' || needs.changes.outputs.parts != '2'))) && '[1]' || '[1, 2, 3]') }}
     # Runs in Playwright's image, at the version package.json pins, by digest
     # (test/workflows/playwright-image.test.ts): its browsers and their system packages are in it, so
     # the job installs nothing from Ubuntu's mirror, whose downloads can stall for the whole job. The
@@ -395,8 +395,8 @@ jobs:
           CENSUS: ${{ needs.changes.outputs.census }}
           SPECS: ${{ needs.changes.outputs.specs }}
           PART: ${{ matrix.part }}
-          # The full suite is always split in two, even when a pull request runs only part 1.
-          PARTS: 2
+          # The full suite is always split in three, even when a pull request runs only part 1.
+          PARTS: 3
           # Only the daily and hand-started runs time the 500-recipe move-in (tag @move-in-timed): its
           # 461 photos take the cleanup about 15 minutes to delete, too long for every pull request.
           TIME_LARGE_MOVE_IN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
@@ -726,8 +726,8 @@ jobs:
       # canonical screens on four devices in both schemes, uploaded on every journeys run, pass or
       # fail, for spoonjoy-apple's scripts/parity-sheet.rb. They sit inside test-results/, so they go
       # up only after the same three gates as the report. The parity journey is one file, and
-      # Playwright shards by file, so only one part has shots and uploads this name; the other
-      # finds no files and uploads nothing.
+      # Playwright shards by file, so only one part has shots and uploads this name; the others
+      # find no files and upload nothing.
       - name: Upload parity shots
         if: ${{ !cancelled() && env.SUITE == 'journeys' && steps.rotate-passwords.outcome == 'success' && steps.cleanup-qa-data.outcome == 'success' && steps.strip-traces.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

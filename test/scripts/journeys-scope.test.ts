@@ -211,17 +211,17 @@ describe("decide", () => {
     });
   });
 
-  it("runs only part 1 of a pull request's full suite, because the merge queue runs both parts", () => {
+  it("runs only part 1 of a pull request's full suite, because the merge queue runs every part", () => {
     expect(decide({ files: ["workers/app.ts"], labels: [], specs: SPECS })).toMatchObject({ mode: "full", parts: 1 });
     expect(decide({ files: ["docs/a.md"], labels: [], specs: SPECS }).parts).toBe(1);
   });
 
   // #1058 changed households.desktop.journey.ts and workers code: its full run ran part 1 only, the
   // households journey was in part 2, and it failed first in the merge queue.
-  it("runs both parts of a pull request's full suite when it changes a journey spec, which either part may hold", () => {
+  it("runs every part of a pull request's full suite when it changes a journey spec, which any part may hold", () => {
     const decision = decide({ files: ["workers/app.ts", "e2e/journeys/households.desktop.journey.ts"], labels: [], specs: SPECS });
     expect(decision).toMatchObject({ mode: "full", parts: 2 });
-    expect(decision.why).toContain("`e2e/journeys/households.desktop.journey.ts` is a changed journey spec, so both parts of the full suite run.");
+    expect(decision.why).toContain("`e2e/journeys/households.desktop.journey.ts` is a changed journey spec, so every part of the full suite runs.");
     expect(decide({ files: ["app/root.tsx", "e2e/journeys/households.desktop.journey.ts"], labels: [], specs: SPECS }).parts).toBe(2);
     // The census and the harness are not specs either part runs as its share.
     expect(decide({ files: ["workers/app.ts", "e2e/journeys/hx-census.journey.ts"], labels: [], specs: SPECS }).parts).toBe(1);
@@ -229,18 +229,18 @@ describe("decide", () => {
   });
 
   // Only part 2 runs the Move in journeys, so a change to the stand-in server they read (#1080) or their helpers runs it.
-  it("runs both parts of a pull request's full suite when it changes what only the Move in journeys use", () => {
+  it("runs every part of a pull request's full suite when it changes what only the Move in journeys use", () => {
     for (const file of ["workers/move-in-stand-in/index.ts", "e2e/journeys/support/recipe-server.ts", "e2e/journeys/support/move-in.ts", "e2e/journeys/support/move-in-fixtures.ts"]) {
       const decision = decide({ files: [file], labels: [], specs: SPECS });
       expect(decision, file).toMatchObject({ mode: "full", parts: 2 });
-      expect(decision.why).toContain(`\`${file}\` is used only by the Move in journeys, which part 2 runs, so both parts of the full suite run.`);
+      expect(decision.why).toContain(`\`${file}\` is used only by the Move in journeys, which part 2 runs, so every part of the full suite runs.`);
       expect(MOVE_IN_ONLY_PATHS.some((pattern) => pattern.test(file))).toBe(true);
     }
     expect(decide({ files: ["workers/push-relay/index.ts"], labels: [], specs: SPECS }).parts).toBe(1);
     expect(decide({ files: ["e2e/journeys/support/moved.ts"], labels: [], specs: SPECS }).parts).toBe(1);
   });
 
-  it("runs both parts of the full suite for the journeys-full label, whatever changed", () => {
+  it("runs every part of the full suite for the journeys-full label, whatever changed", () => {
     for (const files of [["docs/a.md"], ["app/routes/shopping-list.tsx"], ["workers/app.ts"]]) {
       expect(decide({ files, labels: [FORCE_LABEL, BOTH_PARTS_LABEL], specs: SPECS })).toEqual({
         journeys: true,
@@ -248,7 +248,7 @@ describe("decide", () => {
         census: true,
         specs: [],
         parts: 2,
-        why: `The pull request has the \`${BOTH_PARTS_LABEL}\` label, so both parts of the full suite run.`,
+        why: `The pull request has the \`${BOTH_PARTS_LABEL}\` label, so every part of the full suite runs.`,
       });
     }
   });
@@ -417,7 +417,7 @@ describe("runJourneysScope", () => {
     expect(appendFile).toHaveBeenCalledWith(OUTPUT, "journeys=true\n");
   });
 
-  it("reads the labels at run time, so adding journeys-full and re-running runs both parts", async () => {
+  it("reads the labels at run time, so adding journeys-full and re-running runs every part", async () => {
     const { decision, appendFile } = await scope(scopeEnv(), githubRunner({ labels: [{ name: BOTH_PARTS_LABEL }] }));
     expect(decision.parts).toBe(2);
     expect(appendFile).toHaveBeenCalledWith(OUTPUT, "mode=full\n");

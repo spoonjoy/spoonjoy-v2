@@ -2184,21 +2184,21 @@ describe("Journeys workflow", () => {
     expect(workflow.jobs["journeys-result"].if).toBe("always()");
   });
 
-  it("runs the full suite in two parts, each with its own QA stack, and one part otherwise", () => {
+  it("runs the full suite in three parts, each with its own QA stack, and one part otherwise", () => {
     expect(journeys.name).toBe("journeys part ${{ matrix.part }}");
     // A pull request runs only part 1 unless the scope check says parts=2 (the journeys-full label);
-    // the merge queue, main and the schedule run both.
+    // the merge queue, main and the schedule run all three.
     expect(journeys.strategy).toEqual({
       "fail-fast": false,
       matrix: {
-        part: "${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.suite == 'explore') || (github.event_name == 'pull_request' && (needs.changes.outputs.mode == 'affected' || needs.changes.outputs.parts != '2'))) && '[1]' || '[1, 2]') }}",
+        part: "${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.suite == 'explore') || (github.event_name == 'pull_request' && (needs.changes.outputs.mode == 'affected' || needs.changes.outputs.parts != '2'))) && '[1]' || '[1, 2, 3]') }}",
       },
     });
-    // runIdentity names part 2's stack apart from part 1's.
+    // runIdentity names each later part's stack apart from part 1's.
     expect(journeys.env).toEqual({ SPOONJOY_QA_RUN_PART: "${{ matrix.part }}" });
     const suite = step("Run test suite");
-    // The suite is always split in two, so part 1 alone still runs shard 1 of 2.
-    expect(suite.env).toMatchObject({ PART: "${{ matrix.part }}", PARTS: 2 });
+    // The suite is always split in three, so part 1 alone still runs shard 1 of 3.
+    expect(suite.env).toMatchObject({ PART: "${{ matrix.part }}", PARTS: 3 });
     // Part 1 runs the census first, then its shard of the rest without the personas setup the
     // census already ran; a later part signs the personas in, then runs its shard without them.
     // Every shard leaves out the census and the Move in journeys, so the parts split one list.
@@ -2221,7 +2221,7 @@ describe("Journeys workflow", () => {
       // The Move in journeys outlive the shard, so the step must wait for them.
       writeFileSync(join(bin, "pnpm"), `#!/bin/bash\nsleep 0.5\necho "pnpm $*" >> "${log}"\necho "moved in"\nexit ${codes.moveIn ?? 0}\n`, { mode: 0o755 });
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step("Run test suite").run as string], {
-        env: { PATH: `${bin}:${process.env.PATH}`, MODE: "full", SUITE: "", PART: part, PARTS: "2", GITHUB_OUTPUT: join(bin, "output"), TIME_LARGE_MOVE_IN: timeLargeMoveIn },
+        env: { PATH: `${bin}:${process.env.PATH}`, MODE: "full", SUITE: "", PART: part, PARTS: "3", GITHUB_OUTPUT: join(bin, "output"), TIME_LARGE_MOVE_IN: timeLargeMoveIn },
         encoding: "utf8",
       });
       const calls = readFileSync(log, "utf8").trim().split("\n");
@@ -2234,7 +2234,7 @@ describe("Journeys workflow", () => {
       expect(status).toBe(0);
       expect(calls[0]).toBe("node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --project personas");
       expect(calls.slice(1).sort()).toEqual([
-        'node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in --shard=2/2',
+        'node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in --shard=2/3',
         "pnpm run test:journeys:move-in --grep-invert @move-in-timed",
       ]);
       expect(stdout).toBe("[move-in] moved in\n");
