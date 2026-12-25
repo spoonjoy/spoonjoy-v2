@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import DatabaseSync from "better-sqlite3";
 import {
   claimRunDbDir,
@@ -12,6 +12,7 @@ import {
   processAlive,
   releaseRunDbDir,
   releaseRunDbDirOnExit,
+  runDbRoot,
   sweepStaleRunDbDirs,
   snapshotTemplate,
   workerDatabaseUrl,
@@ -204,12 +205,17 @@ describe("per-process test database", () => {
 describe("run directories left behind", () => {
   const HOUR = 60 * 60 * 1000;
 
+  it("keeps the databases in memory where the system has a folder for it, so no commit waits for a disk", () => {
+    expect(runDbRoot((path) => path === "/dev/shm")).toBe("/dev/shm");
+    expect(runDbRoot(() => false)).toBe(tmpdir());
+  });
+
   it("names a run's directory after the process that claimed it", () => {
     const env: NodeJS.ProcessEnv = {};
     const dir = claimRunDbDir(env, 4242)!;
     try {
-      expect(dir.startsWith(tmpdir())).toBe(true);
-      expect(dir.slice(tmpdir().length).replace(/^\//, "")).toMatch(/^spoonjoy-vitest-db-4242-[^-]+$/);
+      expect(dirname(dir)).toBe(resolve(runDbRoot()));
+      expect(basename(dir)).toMatch(/^spoonjoy-vitest-db-4242-[^-]+$/);
       expect(existsSync(dir)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -300,7 +306,7 @@ describe("run directories left behind", () => {
         `test("records its run directory", () => writeFileSync(${JSON.stringify(seen)}, process.env.SPOONJOY_TEST_DB_DIR ?? ""));\n`,
     );
     try {
-      const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: root };
+      const env: NodeJS.ProcessEnv = { ...process.env };
       for (const key of Object.keys(env)) {
         if (key === "VITEST" || key.startsWith("VITEST_") || key.startsWith("SPOONJOY_TEST_DB_")) delete env[key];
       }
@@ -313,9 +319,8 @@ describe("run directories left behind", () => {
       expect(run.status, run.stdout + run.stderr).toBe(0);
 
       const dir = readFileSync(seen, "utf8");
-      expect(dir.startsWith(root)).toBe(true);
+      expect(basename(dir)).toMatch(/^spoonjoy-vitest-db-\d+-[^-]+$/);
       expect(existsSync(dir)).toBe(false);
-      expect(readdirSync(root).filter((name) => name.startsWith("spoonjoy-vitest-db-"))).toEqual([]);
     } finally {
       unlinkSync(path);
       rmSync(root, { recursive: true, force: true });

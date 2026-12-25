@@ -33,10 +33,17 @@ const SNAPSHOT_NAME = "template.db";
 const RUN_DIR_PREFIX = "spoonjoy-vitest-db-";
 const RUN_DIR_OWNER = new RegExp(`^${RUN_DIR_PREFIX}(\\d+)-[^-]+$`);
 
+
+// Every SQLite commit waits for the disk to flush it, and on a CI runner whose disk is busy one test's
+// commits waited over 5 s (#1353). /dev/shm, Linux's in-memory folder, has nothing to wait for.
+export function runDbRoot(exists: (path: string) => boolean = existsSync): string {
+  return exists("/dev/shm") ? "/dev/shm" : tmpdir();
+}
+
 export function claimRunDbDir(
   env: NodeJS.ProcessEnv = process.env,
   pid: number = process.pid,
-  makeDir: () => string = () => mkdtempSync(join(tmpdir(), `${RUN_DIR_PREFIX}${pid}-`)),
+  makeDir: () => string = () => mkdtempSync(join(runDbRoot(), `${RUN_DIR_PREFIX}${pid}-`)),
 ): string | undefined {
   if (env.SPOONJOY_TEST_DB_DIR === "") return undefined;
   if (env.SPOONJOY_TEST_DB_DIR && env.SPOONJOY_TEST_DB_DIR_OWNER === String(pid)) return env.SPOONJOY_TEST_DB_DIR;
@@ -106,7 +113,7 @@ const fsSweepIo: SweepIo = {
 
 // Removes the run directories left in `root` by runs that ended without their teardown: those whose
 // owning process has gone, and pid-less ones untouched for a day. Returns what it removed.
-export function sweepStaleRunDbDirs(root: string = tmpdir(), io: SweepIo = fsSweepIo, now: number = Date.now()): string[] {
+export function sweepStaleRunDbDirs(root: string = runDbRoot(), io: SweepIo = fsSweepIo, now: number = Date.now()): string[] {
   const removed: string[] = [];
   let names: string[];
   try {
