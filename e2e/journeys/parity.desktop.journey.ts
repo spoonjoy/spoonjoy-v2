@@ -701,6 +701,9 @@ function describeRecipeChecked(device: Device, scheme: Scheme) {
       await rice.click();
       await expect(rice).toHaveAttribute("aria-checked", "true");
       await expect(page.getByTestId("clear-progress-button")).toBeVisible();
+      // The pointer rests on the Steps heading, which has no hover state: left on the row, it shaded it on the desktop,
+      // which the app never draws.
+      await page.getByRole("heading", { level: 2, name: "Steps", exact: true }).hover();
       await expect(rice).toBeInViewport();
       await shoot(page, testInfo, "recipe-checked", device, scheme);
 
