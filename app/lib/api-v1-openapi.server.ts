@@ -10,6 +10,8 @@ import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_MCP_ACCESS_TOKEN_TTL_SECONDS } fr
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, USERNAME_PATTERN_SOURCE } from "~/lib/username";
 import { SEARCH_SCOPES } from "~/lib/search.server";
 import { MAX_NOTE_LENGTH, MAX_SCALE_FACTOR, MAX_TITLE_LENGTH, MEAL_TYPES } from "~/domains/planning";
+import { ORGANIZER_FILTER_MAX, ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, SMART_COOKBOOK_SIDES, SMART_COOKBOOK_TITLE_MAX_LENGTH } from "~/domains/kitchen";
+import { MAX_ORGANIZERS_PER_REQUEST, NO_ORGANIZERS_VERSION } from "~/lib/api-v1-organizers.server";
 import { MAX_PLAN_DAYS, MAX_SHOPPING_DAYS } from "~/lib/api-v1-plan.server";
 import { NATIVE_FEATURES, NATIVE_KILL_SWITCH_REASON_MAX_LENGTH } from "~/lib/native-kill-switches.server";
 import { PRODUCT_ACTIVATION_PENDING_MESSAGE } from "~/lib/saved-recipe-cutover.server";
@@ -123,6 +125,9 @@ const redirectUriSchema = {
 const localDateSchema = { type: "string", format: "date", description: "A calendar day, YYYY-MM-DD, with no time zone." };
 const mealTypeSchema = { type: "string", enum: MEAL_TYPES.map(({ id }) => id) };
 const baseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the entry's version as the client last saw it. If the entry has changed since, it stays as it is and the answer is 409 edit_conflict with the current entry in error.details.entry." };
+const organizerNameSchema = { type: "string", minLength: 1, maxLength: ORGANIZER_NAME_MAX_LENGTH };
+const organizerNamesSchema = { type: "array", items: organizerNameSchema, maxItems: MAX_ORGANIZERS_PER_REQUEST };
+const organizerBaseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the version as the client last saw it. If it has changed since, it stays as it is and the answer is 409 edit_conflict with the current one in error.details." };
 const boundedNullableStringSchema = { type: ["string", "null"], maxLength: 160 };
 
 const DEFAULT_SERVER_URL = "https://spoonjoy.app";
@@ -1839,6 +1844,80 @@ const schemas = {
     }),
     replaced: { type: "boolean", description: "True when the plan had a link before, which has stopped working." },
   }),
+  Organizer: objectSchema(["id", "version", "kind", "name", "slug"], {
+    id: idSchema,
+    version: { type: "string", description: "Changes when it is renamed; send it back as baseVersion." },
+    kind: { type: "string", enum: [...ORGANIZER_KINDS] },
+    name: { type: "string" },
+    slug: { type: "string", description: "Names that differ only in case, accents or punctuation share a slug, and are one organizer." },
+  }),
+  RecipeOrganizers: objectSchema(["recipeId", "version", "organizerIds"], {
+    recipeId: idSchema,
+    version: { type: "string", description: `Changes when the recipe gains or loses one; "${NO_ORGANIZERS_VERSION}" when it carries none.` },
+    organizerIds: { type: "array", items: idSchema },
+  }),
+  SmartCookbookRule: objectSchema(["side", "organizerId"], {
+    side: { type: "string", enum: [...SMART_COOKBOOK_SIDES], description: "with: a recipe must carry the organizer. without: it must not." },
+    organizerId: { ...idSchema, description: "Can name an organizer that has been deleted: a with rule on it then matches no recipe, and a without rule changes nothing." },
+  }),
+  SmartCookbook: objectSchema(["id", "version", "title", "rules"], {
+    id: idSchema,
+    version: { type: "string", description: "Changes with the title or the rules; send it back as baseVersion." },
+    title: { type: "string" },
+    rules: { type: "array", items: ref("SmartCookbookRule") },
+  }),
+  OrganizersData: objectSchema(["changed", "version"], {
+    changed: { type: "boolean", description: "False when nothing changed since the version asked about; the lists are then left out." },
+    version: { type: "string", description: "Send it back as ?version= to ask whether anything changed." },
+    organizers: { type: "array", items: ref("Organizer") },
+    recipes: { type: "array", items: ref("RecipeOrganizers"), description: "The caller's recipes that carry an organizer. One that is not here carries none." },
+    smartCookbooks: { type: "array", items: ref("SmartCookbook") },
+  }),
+  SetRecipeOrganizersRequest: objectSchema(["clientMutationId"], {
+    clientMutationId: shortTextSchema,
+    tags: { ...organizerNamesSchema, description: "The recipe's tags by name, the whole list: a new name makes a tag, and one left off comes off the recipe. A kind left out stays as it is." },
+    categories: organizerNamesSchema,
+    tools: organizerNamesSchema,
+    baseVersion: organizerBaseVersionSchema,
+  }),
+  RecipeOrganizersData: objectSchema(["recipe", "organizers", "mutation"], {
+    recipe: ref("RecipeOrganizers"),
+    organizers: { type: "array", items: ref("Organizer"), description: "The ones the recipe carries now, those just made included." },
+    mutation: ref("MutationMetadata"),
+  }),
+  RenameOrganizerRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: organizerNameSchema, baseVersion: organizerBaseVersionSchema }),
+  OrganizerData: objectSchema(["organizer", "mutation"], { organizer: ref("Organizer"), mutation: ref("MutationMetadata") }),
+  MergeOrganizersRequest: objectSchema(["clientMutationId", "organizerIds"], {
+    clientMutationId: shortTextSchema,
+    organizerIds: { type: "array", items: idSchema, minItems: 1, maxItems: MAX_ORGANIZERS_PER_REQUEST, description: "The ones that go. They must be of the kept one's kind." },
+  }),
+  MergeOrganizersData: objectSchema(["organizer", "mergedIds", "mutation"], { organizer: ref("Organizer"), mergedIds: { type: "array", items: idSchema }, mutation: ref("MutationMetadata") }),
+  DeleteOrganizerRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, baseVersion: organizerBaseVersionSchema }),
+  OrganizerRemovedData: objectSchema(["removed", "id", "mutation"], { removed: { const: true }, id: idSchema, mutation: ref("MutationMetadata") }),
+  CreateSmartCookbookRequest: objectSchema(["clientMutationId", "title", "rules"], {
+    clientMutationId: shortTextSchema,
+    title: { type: "string", minLength: 1, maxLength: SMART_COOKBOOK_TITLE_MAX_LENGTH },
+    rules: { type: "array", items: ref("SmartCookbookRule"), minItems: 1, description: `At most ${ORGANIZER_FILTER_MAX} on each side.` },
+  }),
+  UpdateSmartCookbookRequest: objectSchema(["clientMutationId"], {
+    clientMutationId: shortTextSchema,
+    title: { type: "string", minLength: 1, maxLength: SMART_COOKBOOK_TITLE_MAX_LENGTH },
+    rules: { type: "array", items: ref("SmartCookbookRule"), minItems: 1, description: "The whole list, in place of the rules it had." },
+    baseVersion: organizerBaseVersionSchema,
+  }),
+  SmartCookbookData: objectSchema(["smartCookbook", "mutation"], { smartCookbook: ref("SmartCookbook"), mutation: ref("MutationMetadata") }),
+  CreateSmartCookbookData: objectSchema(["created", "smartCookbook", "mutation"], {
+    created: { type: "boolean", description: "False when the caller already had one with this title and these rules." },
+    smartCookbook: ref("SmartCookbook"),
+    mutation: ref("MutationMetadata"),
+  }),
+  OrganizersEnvelope: successEnvelope(ref("OrganizersData")),
+  RecipeOrganizersEnvelope: successEnvelope(ref("RecipeOrganizersData")),
+  OrganizerEnvelope: successEnvelope(ref("OrganizerData")),
+  MergeOrganizersEnvelope: successEnvelope(ref("MergeOrganizersData")),
+  OrganizerRemovedEnvelope: successEnvelope(ref("OrganizerRemovedData")),
+  SmartCookbookEnvelope: successEnvelope(ref("SmartCookbookData")),
+  CreateSmartCookbookEnvelope: successEnvelope(ref("CreateSmartCookbookData")),
   PlanEnvelope: successEnvelope(ref("PlanData")),
   PlanSyncEnvelope: successEnvelope(ref("PlanSyncData")),
   CreatePlanEntryEnvelope: successEnvelope(ref("CreatePlanEntryData")),
@@ -1859,6 +1938,8 @@ const pathParameters = {
   ingredientId: { name: "ingredientId", in: "path", required: true, description: "Recipe step ingredient id from the recipe detail response.", schema: idSchema },
   itemId: { name: "itemId", in: "path", required: true, description: "Shopping-list item id from GET /api/v1/shopping-list or /sync.", schema: idSchema },
   entryId: { name: "entryId", in: "path", required: true, description: "Meal plan entry id from GET /api/v1/plan or /sync.", schema: idSchema },
+  organizerId: { name: "organizerId", in: "path", required: true, description: "Id of a tag, category or tool from GET /api/v1/organizers.", schema: idSchema },
+  smartCookbookId: { name: "smartCookbookId", in: "path", required: true, description: "Smart cookbook id from GET /api/v1/organizers.", schema: idSchema },
   credentialId: { name: "credentialId", in: "path", required: true, description: "Bearer credential id from GET /api/v1/tokens.", schema: idSchema },
   deviceId: { name: "deviceId", in: "path", required: true, description: "Native APNs device id provided during registration.", schema: idSchema },
   identifier: { name: "identifier", in: "path", required: true, description: "Chef username, or the chef's user id.", schema: idSchema },
@@ -1893,6 +1974,8 @@ const queryParameters = {
   planFrom: { name: "from", in: "query", required: true, description: "The first day to read, YYYY-MM-DD.", schema: { type: "string", format: "date" } },
   planTo: { name: "to", in: "query", required: true, description: `The last day to read, YYYY-MM-DD, at most ${MAX_PLAN_DAYS} days in all.`, schema: { type: "string", format: "date" } },
   planCursor: { name: "cursor", in: "query", required: false, description: "syncCursor from GET /api/v1/plan or nextCursor from the last sync. The whole plan from its first change when left out.", schema: { type: "string" } },
+  organizersVersion: { name: "version", in: "query", required: false, description: "The version from the last read. An answer with changed: false means nothing is different.", schema: { type: "string" } },
+  organizerBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   planBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   offset: { name: "offset", in: "query", required: false, description: "Zero-based offset for owner cover-history pagination.", schema: { type: "integer", minimum: 0, default: 0 } },
   profileRecipesAfter: { name: "after", in: "query", required: false, description: "recipesNextCursor from the previous profile page; returns the chef's next 24 recipes.", schema: { type: "string" } },
@@ -2116,6 +2199,26 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
     GET: { operationId: "getApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Say whether the plan has a calendar link", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
     POST: { operationId: "postApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Make a calendar link, replacing any earlier one", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "CreatePlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
     DELETE: { operationId: "deleteApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Turn the calendar link off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
+  },
+  "/api/v1/organizers": {
+    GET: { operationId: "getApiV1Organizers", tags: ["Organizers"], summary: "Read tags, categories, tools and smart cookbooks", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "OrganizersEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.organizersVersion] },
+  },
+  "/api/v1/organizers/{organizerId}": {
+    PATCH: { operationId: "patchApiV1Organizer", tags: ["Organizers"], summary: "Rename a tag, category or tool", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "OrganizerEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "name_taken", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.organizerId], requestBody: "RenameOrganizerRequest" },
+    DELETE: { operationId: "deleteApiV1Organizer", tags: ["Organizers"], summary: "Delete a tag, category or tool", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "OrganizerRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.organizerId), queryParameters.organizerBaseVersion], requestBody: "DeleteOrganizerRequest", requestBodyRequired: false },
+  },
+  "/api/v1/organizers/{organizerId}/merge": {
+    POST: { operationId: "postApiV1OrganizerMerge", tags: ["Organizers"], summary: "Merge others of its kind into a tag, category or tool", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MergeOrganizersEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.organizerId], requestBody: "MergeOrganizersRequest" },
+  },
+  "/api/v1/recipes/{id}/organizers": {
+    PUT: { operationId: "putApiV1RecipeOrganizers", tags: ["Organizers"], summary: "Set a recipe's tags, categories and tools", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "RecipeOrganizersEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.id], requestBody: "SetRecipeOrganizersRequest" },
+  },
+  "/api/v1/smart-cookbooks": {
+    POST: { operationId: "postApiV1SmartCookbooks", tags: ["Organizers"], summary: "Make a smart cookbook", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "CreateSmartCookbookEnvelope", 201: "CreateSmartCookbookEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "name_taken", "method_not_allowed", "rate_limited", "internal_error"], requestBody: "CreateSmartCookbookRequest" },
+  },
+  "/api/v1/smart-cookbooks/{smartCookbookId}": {
+    PATCH: { operationId: "patchApiV1SmartCookbook", tags: ["Organizers"], summary: "Change a smart cookbook's title or rules", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "SmartCookbookEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "name_taken", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.smartCookbookId], requestBody: "UpdateSmartCookbookRequest" },
+    DELETE: { operationId: "deleteApiV1SmartCookbook", tags: ["Organizers"], summary: "Delete a smart cookbook", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "OrganizerRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.smartCookbookId), queryParameters.organizerBaseVersion], requestBody: "DeleteOrganizerRequest", requestBodyRequired: false },
   },
   "/api/v1/tokens": {
     GET: { operationId: "getApiV1Tokens", tags: ["Tokens"], summary: "List bearer credentials", auth: "bearer", scopes: ["tokens:read"], success: { 200: "TokenListEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
@@ -2578,7 +2681,22 @@ const examplePlanEntry = {
 };
 const examplePlanCursor = "v1.eyJ1cGRhdGVkQXQiOiIyMDI2LTA2LTAxVDAwOjAwOjAwLjAwMFoiLCJpZCI6ImVudHJ5XzEifQ";
 
+const exampleOrganizer = { id: "organizer_1", version: "41d07ab35e189f2c", kind: "tag", name: "Weeknight", slug: "weeknight" };
+const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41d0", organizerIds: ["organizer_1"] };
+const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab3", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] };
+
 const responseExamples: Record<string, unknown> = {
+  OrganizersEnvelope: {
+    ok: true,
+    requestId: "req_example",
+    data: { changed: true, version: "189f2c41d07ab35e", organizers: [exampleOrganizer], recipes: [exampleRecipeOrganizers], smartCookbooks: [exampleSmartCookbook] },
+  },
+  RecipeOrganizersEnvelope: { ok: true, requestId: "req_example", data: { recipe: exampleRecipeOrganizers, organizers: [exampleOrganizer], mutation: exampleMutation } },
+  OrganizerEnvelope: { ok: true, requestId: "req_example", data: { organizer: exampleOrganizer, mutation: exampleMutation } },
+  MergeOrganizersEnvelope: { ok: true, requestId: "req_example", data: { organizer: exampleOrganizer, mergedIds: ["organizer_2"], mutation: exampleMutation } },
+  OrganizerRemovedEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "organizer_1", mutation: exampleMutation } },
+  SmartCookbookEnvelope: { ok: true, requestId: "req_example", data: { smartCookbook: exampleSmartCookbook, mutation: exampleMutation } },
+  CreateSmartCookbookEnvelope: { ok: true, requestId: "req_example", data: { created: true, smartCookbook: exampleSmartCookbook, mutation: exampleMutation } },
   PlanEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -3190,6 +3308,12 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
+  SetRecipeOrganizersRequest: { clientMutationId: "device-uuid-organize", tags: ["Weeknight"], tools: ["Stand mixer"], baseVersion: "7ab35e189f2c41d0" },
+  RenameOrganizerRequest: { clientMutationId: "device-uuid-organizer-rename", name: "Weeknights", baseVersion: "41d07ab35e189f2c" },
+  MergeOrganizersRequest: { clientMutationId: "device-uuid-organizer-merge", organizerIds: ["organizer_2"] },
+  DeleteOrganizerRequest: { clientMutationId: "device-uuid-organizer-delete", baseVersion: "41d07ab35e189f2c" },
+  CreateSmartCookbookRequest: { clientMutationId: "device-uuid-smart-cookbook", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] },
+  UpdateSmartCookbookRequest: { clientMutationId: "device-uuid-smart-cookbook-edit", title: "Fast dinners", baseVersion: "5e189f2c41d07ab3" },
   CreatePlanEntryRequest: { clientMutationId: "device-uuid-plan-add", kind: "recipe", date: "2026-06-02", mealType: "dinner", recipeId: "recipe_1", scaleFactor: 1 },
   MovePlanEntryRequest: { clientMutationId: "device-uuid-plan-move", date: "2026-06-03", mealType: "dinner", position: 0, baseVersion: "9f2c41d07ab35e18" },
   DeletePlanEntryRequest: { clientMutationId: "device-uuid-plan-remove", baseVersion: "9f2c41d07ab35e18" },
@@ -3475,6 +3599,7 @@ const errorMessages: Record<ApiV1ErrorCode, string> = {
   idempotency_conflict: "Idempotency key was already used for a different request",
   idempotency_in_progress: "Idempotency key is already in progress; retry shortly",
   edit_conflict: "It changed after the version the request named; nothing was updated",
+  name_taken: "Another of the caller's already has that name",
   recipe_unavailable: "That recipe was deleted or is no longer shared with you, so it can't be planned",
   rate_limited: "Too many requests",
   upstream_error: "Upstream import provider failed",

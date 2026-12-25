@@ -547,6 +547,7 @@ describe("/api/v1 shell", () => {
       idempotency_in_progress: 409,
       edit_conflict: 409,
       recipe_unavailable: 409,
+      name_taken: 409,
       rate_limited: 429,
       upstream_error: 502,
       upstream_timeout: 504,
