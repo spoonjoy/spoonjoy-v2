@@ -3057,7 +3057,7 @@ describe("deployment preflight", () => {
     const coverageStart = workflow.indexOf("  coverage:");
     const stepsStart = workflow.indexOf("    steps:", coverageStart);
     // The next job after coverage, so only coverage's steps are replaced.
-    const nextJobStart = workflow.indexOf("  unit-changed:");
+    const nextJobStart = workflow.indexOf("  coverage-parts:");
     const inputs = validInputs();
     inputs.ciWorkflow = [
       workflow.slice(0, stepsStart),
