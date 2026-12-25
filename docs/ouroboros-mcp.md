@@ -35,6 +35,8 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `create_cookbook` | Create or return an existing owner-scoped cookbook by exact title. |
 | `add_recipe_to_cookbook` | Idempotently add an active recipe to an owner-scoped cookbook. |
 | `remove_recipe_from_cookbook` | Idempotently remove a recipe from an owner-scoped cookbook. |
+| `get_chef_activity` | Read who cooked, forked or saved the owner's recipes, and whose they did, as the Chefs page shows it. |
+| `list_blocked_chefs`, `block_chef`, `unblock_chef` | See, block or unblock a chef for the owner, who asks for that exact chef. They need `account:read` or `account:write`. A report is sent by the person, on Spoonjoy. |
 | `get_cooking_now` | List the recipes the owner is in the middle of cooking, with the step and how much is checked. |
 | `get_cook_progress` | Read one recipe's cook: the current step, the scale, and each step's checklist. |
 | `update_cook_progress` | Turn a cook to a step by its id, check or uncheck items, or scale it. It changes the same session as the recipe page and the app, and keeps checks made there meanwhile. |
