@@ -19,14 +19,6 @@ export const OURO_TIMING_QUARANTINE = [
     test: "mounts a group chat avatar, one of 100, in a bounded multiple of the time a bare span takes, one of 5,000",
     why: "the same wall-clock ratio, with the same mounts against the same 15 s timeout",
   },
-  {
-    file: "app/components/ouro/collapsible/collapsible.test.tsx",
-    describe: "Collapsible",
-    test: "animates the panel open with a grid row, and not with reduced motion",
-    // It reads the computed transition straight after emulating reduced motion, before WebKit has
-    // applied it (#1020, Storybook run 45418767727 attempt 2).
-    why: "reads the style once, without waiting for the emulated media to apply",
-  },
 ] as const;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
