@@ -83,6 +83,9 @@ public enum OuroActions {
         "get_meal_plan": .read,
         "plan_meal": .write,
         "remove_meal_plan_entry": .write,
+        "add_meal_plan_to_shopping_list": .write,
+        "make_meal_plan_calendar_link": .write,
+        "remove_meal_plan_calendar_link": .write,
         "get_cooking_now": .read,
         "get_chef": .read,
         "approve_agent_connection": .personOnly,
@@ -4738,7 +4741,7 @@ public enum GetMealPlanAction {
 
 public struct GetMealPlanIntent: AppIntent {
     public static let title: LocalizedStringResource = "Get meal plan"
-    public static let description = IntentDescription("Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order. A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.")
+    public static let description = IntentDescription("Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order, and calendarLinkMadeAt, when the plan's private calendar link was made (null when it has none). A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.")
 
     @Parameter(title: "Week", description: "Optional. Any day of the week to fetch, as YYYY-MM-DD.")
     public var week: String?
@@ -4983,6 +4986,254 @@ public struct RemoveMealPlanEntryButton<Label: View>: View {
 extension RemoveMealPlanEntryButton where Label == Text {
     public init(_ input: RemoveMealPlanEntryInput) {
         self.init(input) { Text(verbatim: "Remove planned meal") }
+    }
+}
+
+// MARK: add_meal_plan_to_shopping_list (write)
+
+public struct AddMealPlanToShoppingListInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var from: String
+    public var to: String
+    public init(ownerEmail: String? = nil, from: String, to: String) {
+        self.ownerEmail = ownerEmail
+        self.from = from
+        self.to = to
+    }
+}
+
+public struct AddMealPlanToShoppingListOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Shop for planned meals: Put what your planned meals need on your shopping list.
+@MainActor
+public enum AddMealPlanToShoppingListAction {
+    public static let id = "add_meal_plan_to_shopping_list"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (AddMealPlanToShoppingListInput) async throws -> AddMealPlanToShoppingListOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (AddMealPlanToShoppingListInput, Result<AddMealPlanToShoppingListOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: AddMealPlanToShoppingListInput) async throws -> AddMealPlanToShoppingListOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct AddMealPlanToShoppingListIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Shop for planned meals"
+    public static let description = IntentDescription("Add the ingredients of the recipes planned from one day to another, at most 7 days, to the person's shopping list, each at its planned servings. Use this for a planned week instead of add_recipe_to_shopping_list: each meal remembers what is already on the list, so calling it again adds only what isn't there yet. Answers added, how many meals went on the list, and missing, how many had a recipe that is gone.")
+
+    @Parameter(title: "First day", description: "The first day to shop for, as YYYY-MM-DD.")
+    public var from: String
+    @Parameter(title: "Last day", description: "The last day to shop for, as YYYY-MM-DD; the same day as from, or up to 6 days later.")
+    public var to: String
+
+    public init() {}
+
+    public init(_ input: AddMealPlanToShoppingListInput) {
+        self.init()
+        self.from = input.from
+        self.to = input.to
+    }
+
+    public var input: AddMealPlanToShoppingListInput {
+        AddMealPlanToShoppingListInput(from: from, to: to)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<AddMealPlanToShoppingListOutput, any Error>
+        do { result = .success(try await AddMealPlanToShoppingListAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = AddMealPlanToShoppingListAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for add_meal_plan_to_shopping_list: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct AddMealPlanToShoppingListButton<Label: View>: View {
+    public let input: AddMealPlanToShoppingListInput
+    let label: Label
+
+    public init(_ input: AddMealPlanToShoppingListInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: AddMealPlanToShoppingListIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Put what your planned meals need on your shopping list."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension AddMealPlanToShoppingListButton where Label == Text {
+    public init(_ input: AddMealPlanToShoppingListInput) {
+        self.init(input) { Text(verbatim: "Shop for planned meals") }
+    }
+}
+
+// MARK: make_meal_plan_calendar_link (write)
+
+public struct MakeMealPlanCalendarLinkInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct MakeMealPlanCalendarLinkOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Make calendar link: Make a private link that shows your meal plan in a calendar app.
+@MainActor
+public enum MakeMealPlanCalendarLinkAction {
+    public static let id = "make_meal_plan_calendar_link"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (MakeMealPlanCalendarLinkInput) async throws -> MakeMealPlanCalendarLinkOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (MakeMealPlanCalendarLinkInput, Result<MakeMealPlanCalendarLinkOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: MakeMealPlanCalendarLinkInput) async throws -> MakeMealPlanCalendarLinkOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct MakeMealPlanCalendarLinkIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Make calendar link"
+    public static let description = IntentDescription("Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.")
+
+    public init() {}
+
+    public init(_ input: MakeMealPlanCalendarLinkInput) {
+        self.init()
+    }
+
+    public var input: MakeMealPlanCalendarLinkInput {
+        MakeMealPlanCalendarLinkInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<MakeMealPlanCalendarLinkOutput, any Error>
+        do { result = .success(try await MakeMealPlanCalendarLinkAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = MakeMealPlanCalendarLinkAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for make_meal_plan_calendar_link: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct MakeMealPlanCalendarLinkButton<Label: View>: View {
+    public let input: MakeMealPlanCalendarLinkInput
+    let label: Label
+
+    public init(_ input: MakeMealPlanCalendarLinkInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: MakeMealPlanCalendarLinkIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Make a private link that shows your meal plan in a calendar app."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension MakeMealPlanCalendarLinkButton where Label == Text {
+    public init(_ input: MakeMealPlanCalendarLinkInput) {
+        self.init(input) { Text(verbatim: "Make calendar link") }
+    }
+}
+
+// MARK: remove_meal_plan_calendar_link (write)
+
+public struct RemoveMealPlanCalendarLinkInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct RemoveMealPlanCalendarLinkOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Turn off calendar link: Stop your meal plan's calendar link from working.
+@MainActor
+public enum RemoveMealPlanCalendarLinkAction {
+    public static let id = "remove_meal_plan_calendar_link"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (RemoveMealPlanCalendarLinkInput) async throws -> RemoveMealPlanCalendarLinkOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (RemoveMealPlanCalendarLinkInput, Result<RemoveMealPlanCalendarLinkOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: RemoveMealPlanCalendarLinkInput) async throws -> RemoveMealPlanCalendarLinkOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct RemoveMealPlanCalendarLinkIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Turn off calendar link"
+    public static let description = IntentDescription("Turn off the meal plan's calendar link, so calendars that follow it stop getting the plan. Turning it off again changes nothing.")
+
+    public init() {}
+
+    public init(_ input: RemoveMealPlanCalendarLinkInput) {
+        self.init()
+    }
+
+    public var input: RemoveMealPlanCalendarLinkInput {
+        RemoveMealPlanCalendarLinkInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<RemoveMealPlanCalendarLinkOutput, any Error>
+        do { result = .success(try await RemoveMealPlanCalendarLinkAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = RemoveMealPlanCalendarLinkAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for remove_meal_plan_calendar_link: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct RemoveMealPlanCalendarLinkButton<Label: View>: View {
+    public let input: RemoveMealPlanCalendarLinkInput
+    let label: Label
+
+    public init(_ input: RemoveMealPlanCalendarLinkInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: RemoveMealPlanCalendarLinkIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Stop your meal plan's calendar link from working."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension RemoveMealPlanCalendarLinkButton where Label == Text {
+    public init(_ input: RemoveMealPlanCalendarLinkInput) {
+        self.init(input) { Text(verbatim: "Turn off calendar link") }
     }
 }
 

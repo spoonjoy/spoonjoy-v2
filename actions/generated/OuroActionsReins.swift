@@ -212,6 +212,18 @@ extension RemoveMealPlanEntryInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["entryId": .string], required: ["entryId"]) }
 }
 
+extension AddMealPlanToShoppingListInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["from": .string, "to": .string], required: ["from", "to"]) }
+}
+
+extension MakeMealPlanCalendarLinkInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension RemoveMealPlanCalendarLinkInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
 extension GetCookingNowInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
@@ -483,6 +495,21 @@ extension ReinsAction {
     /// Remove planned meal: Take a meal off your meal plan.
     public static func removeMealPlanEntry() -> ReinsAction {
         ReinsAction("removeMealPlanEntry", "Remove planned meal", input: RemoveMealPlanEntryInput.self) { input in _ = try await RemoveMealPlanEntryAction.run(input) }
+    }
+
+    /// Shop for planned meals: Put what your planned meals need on your shopping list.
+    public static func addMealPlanToShoppingList() -> ReinsAction {
+        ReinsAction("addMealPlanToShoppingList", "Shop for planned meals", input: AddMealPlanToShoppingListInput.self) { input in _ = try await AddMealPlanToShoppingListAction.run(input) }
+    }
+
+    /// Make calendar link: Make a private link that shows your meal plan in a calendar app.
+    public static func makeMealPlanCalendarLink() -> ReinsAction {
+        ReinsAction("makeMealPlanCalendarLink", "Make calendar link", input: MakeMealPlanCalendarLinkInput.self) { input in _ = try await MakeMealPlanCalendarLinkAction.run(input) }
+    }
+
+    /// Turn off calendar link: Stop your meal plan's calendar link from working.
+    public static func removeMealPlanCalendarLink() -> ReinsAction {
+        ReinsAction("removeMealPlanCalendarLink", "Turn off calendar link", input: RemoveMealPlanCalendarLinkInput.self) { input in _ = try await RemoveMealPlanCalendarLinkAction.run(input) }
     }
 
     /// Cooking now: See the recipes you're in the middle of cooking.

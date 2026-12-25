@@ -185,6 +185,9 @@ describe("spoonjoy MCP tools", () => {
       "get_meal_plan",
       "plan_meal",
       "remove_meal_plan_entry",
+      "add_meal_plan_to_shopping_list",
+      "make_meal_plan_calendar_link",
+      "remove_meal_plan_calendar_link",
       "get_cooking_now",
       "get_chef",
     ]);
@@ -477,7 +480,7 @@ describe("spoonjoy MCP tools", () => {
       get_cookbook: ["smart cookbook", "smartCookbook"],
       get_recipe: ["usesSteps", "organizers"],
       get_shopping_list: ["aisle", "forRecipes"],
-      get_meal_plan: ["lastMade", "onList"],
+      get_meal_plan: ["lastMade", "onList", "calendarLinkMadeAt"],
       get_chef: ["fellowChefs", "kitchenVisitors"],
     };
     for (const [name, fields] of Object.entries(named)) {
