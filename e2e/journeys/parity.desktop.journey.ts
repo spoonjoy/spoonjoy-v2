@@ -519,6 +519,23 @@ for (const device of [IPHONE, DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
   });
 }
 
+// Search's Quick filters set each kind's count at the panel's right edge. On a touch screen the rows that link to their
+// kind shrank to their words, so their counts sat beside the name while the kind without results kept its count at the
+// edge (Journeys run 51726664889, parity-search-duo-open and parity-search-ipad-landscape). A phone hides the panel.
+for (const device of [DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
+  test.describe(`Parity capture: Search's quick filters on the ${device.name}`, () => {
+    test.use({ ...device.context, storageState: personaStorageStatePath("chef") });
+
+    test("each kind's count sits at the panel's right edge, linked or not", async ({ page }) => {
+      await open(page, SEARCH_LEMON, "Find the thing you meant to cook.");
+      const counts = page.getByText("Quick filters", { exact: true }).locator("xpath=following-sibling::ul[1]/li").locator("strong");
+      await expect(counts).toHaveCount(4);
+      const rights = await counts.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().right)));
+      expect(rights, "the counts end at different edges").toEqual(rights.map(() => Math.max(...rights)));
+    });
+  });
+}
+
 // Held like a book, My Recipes and Saved set their tabs, header, search and filters on the left page and their recipes
 // down the right, as Search does. They ran one column straight across the fold, the search field and each recipe's row
 // with it (Journeys run 51467785965, parity-recipes-duo-open).
