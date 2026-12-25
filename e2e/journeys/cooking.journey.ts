@@ -254,7 +254,10 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expect(page.getByRole("navigation", { name: "Spoonjoy navigation" })).toBeHidden();
       await expectAccessible();
 
+      // From down at step 1's ingredients, the next step still opens at its instructions.
+      await page.getByTestId("cook-mode-pager").evaluate((pager) => pager.scrollTo(0, pager.scrollHeight));
       await nextStep.click();
+      await expect(panel.getByRole("heading", { name: "Make the dressing", exact: true })).toBeInViewport();
       await expect(panel).toContainText("Step 2 of 3");
       await expect(page.getByRole("region", { name: "Make the dressing", exact: true })).toBeVisible();
 

@@ -138,7 +138,7 @@ export default function RecipesIndex() {
               <p className="mt-3 text-base/7 text-[var(--sj-ink-soft)] sm:mt-5 sm:text-lg/8">
                 {isAuthenticated
                   ? "Every public Spoonjoy recipe, to cook, fork, save or shop from."
-                  : "Every public Spoonjoy recipe, free to read. Sign up to cook, save and shop from them."}
+                  : "Every public Spoonjoy recipe, free to read and cook. Sign up to save them and shop from them."}
               </p>
             </div>
 
