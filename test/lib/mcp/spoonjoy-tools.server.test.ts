@@ -189,6 +189,8 @@ describe("spoonjoy MCP tools", () => {
       "make_meal_plan_calendar_link",
       "remove_meal_plan_calendar_link",
       "get_cooking_now",
+      "get_cook_progress",
+      "update_cook_progress",
       "get_chef",
     ]);
   });

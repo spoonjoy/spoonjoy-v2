@@ -30,7 +30,7 @@ import {
 } from "~/lib/agent-connection.server";
 import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.server";
 import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
-import { readRecipeView } from "~/domains/cooking/index.server";
+import { changeCookProgress, readCookProgress, readRecipeView, type CookProgressEnv } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import {
@@ -171,7 +171,7 @@ export interface SpoonjoyApiContext {
   defaultOwnerEmail?: string;
   allowOwnerEmailFallback?: boolean;
   waitUntil?: (promise: Promise<unknown>) => void;
-  env?: (ImageGenEnv & { DB?: unknown; SPOONJOY_BASE_URL?: string; SESSION_SECRET?: string; NODE_ENV?: string } & ServerAccessEnv & VapidEnv & PostHogServerEnv & NonNullable<FlagEnv>) | null;
+  env?: (ImageGenEnv & { DB?: unknown; SPOONJOY_BASE_URL?: string; SESSION_SECRET?: string; NODE_ENV?: string } & ServerAccessEnv & CookProgressEnv & VapidEnv & PostHogServerEnv & NonNullable<FlagEnv>) | null;
   bucket?: R2Bucket;
   imageGenRunner?: ImageGenRunner;
   allowLocalImageFallback?: boolean;
@@ -3833,6 +3833,53 @@ const getCookingNowTool: SpoonjoyApiOperation = {
   },
 };
 
+/** The recipe a cook tool names, when the person can read it and hasn't blocked or reported it; else 404. */
+async function cookedRecipe(args: Record<string, unknown>, context: SpoonjoyApiContext, userId: string | undefined) {
+  const id = requiredString(args, "recipeId");
+  const viewer = await readerFor(context, userId);
+  const recipe = await context.db.recipe.findFirst({ where: { id, deletedAt: null, ...readableRecipeWhere(viewer) }, select: { id: true, title: true, chefId: true } });
+  if (!recipe || hidesContent(await loadViewerHides(context.db, userId), "recipe", recipe.id, recipe.chefId)) {
+    throw new ApiAuthError("Recipe not found", 404);
+  }
+  return { id: recipe.id, title: recipe.title, url: `${recipePageUrl(context, recipe.id)}#cook` };
+}
+
+const getCookProgressTool: SpoonjoyApiOperation = {
+  ...declaredOperation("get_cook_progress"),
+  requiredScopes: ["kitchen:read"],
+  async handle(args, context) {
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    const recipe = await cookedRecipe(args, context, owner?.id);
+    return json({ recipe, cook: owner && await readCookProgress(context.db, context.env, owner.id, recipe.id) });
+  },
+};
+
+/** An optional list of checklist item ids. */
+function optionalItemIds(args: Record<string, unknown>, name: string): string[] | undefined {
+  const value = args[name];
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) throw new ApiAuthError(`${name} must be a list of itemIds`, 400);
+  return value;
+}
+
+const updateCookProgressTool: SpoonjoyApiOperation = {
+  ...declaredOperation("update_cook_progress"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const recipe = await cookedRecipe(args, context, owner.id);
+    return json({
+      recipe,
+      cook: await changeCookProgress(context.db, context.env, owner.id, recipe.id, {
+        stepId: optionalString(args.stepId),
+        scaleFactor: args.scaleFactor === undefined || args.scaleFactor === null ? undefined : Number(args.scaleFactor),
+        check: optionalItemIds(args, "check"),
+        uncheck: optionalItemIds(args, "uncheck"),
+      }),
+    });
+  },
+};
+
 /** A chef's page as the person sees it (users.$identifier.tsx): the page's own reads, less what they blocked or reported. */
 const getChefTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_chef"),
@@ -4549,6 +4596,8 @@ const tools: SpoonjoyApiOperation[] = [
   makeMealPlanCalendarLinkTool,
   removeMealPlanCalendarLinkTool,
   getCookingNowTool,
+  getCookProgressTool,
+  updateCookProgressTool,
   getChefTool,
 ];
 
@@ -4617,6 +4666,8 @@ const TOOL_ANNOTATIONS = {
   make_meal_plan_calendar_link: declaredAnnotations("make_meal_plan_calendar_link"),
   remove_meal_plan_calendar_link: declaredAnnotations("remove_meal_plan_calendar_link"),
   get_cooking_now: declaredAnnotations("get_cooking_now"),
+  get_cook_progress: declaredAnnotations("get_cook_progress"),
+  update_cook_progress: declaredAnnotations("update_cook_progress"),
   get_chef: declaredAnnotations("get_chef"),
 } satisfies Record<string, McpToolAnnotations>;
 
