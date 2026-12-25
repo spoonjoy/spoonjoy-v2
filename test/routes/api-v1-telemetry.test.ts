@@ -553,6 +553,29 @@ describe("API v1 mutation and validation telemetry", () => {
     });
   });
 
+  it.each([
+    { method: "POST", splat: "plan/entries", template: "/api/v1/plan/entries", operation: "plan.entries.create" },
+    { method: "PATCH", splat: "plan/entries/private-entry-id", template: "/api/v1/plan/entries/{entryId}", operation: "plan.entries.move" },
+    { method: "DELETE", splat: "plan/entries/private-entry-id", template: "/api/v1/plan/entries/{entryId}", operation: "plan.entries.delete" },
+    { method: "POST", splat: "plan/shopping-list", template: "/api/v1/plan/shopping-list", operation: "plan.shopping-list" },
+  ] as const)("names $operation when it is refused before it runs", async ({ method, splat, template, operation }) => {
+    const requestId = `req_${operation.replaceAll(/[.-]/g, "_")}`;
+    const request = apiJsonRequest(method, splat, requestId, {}, { clientMutationId: "raw-plan-mutation-id" });
+
+    const response = await action(routeArgs(request.request, splat).args);
+
+    expect(response.status).toBe(401);
+    expectApiV1ErrorEvent({
+      routeTemplate: template,
+      requestId,
+      operation,
+      status: 401,
+      errorCode: "authentication_required",
+      authMode: "anonymous",
+      forbidden: ["raw-plan-mutation-id", "private-entry-id"],
+    });
+  });
+
   it("captures native Apple sign-in operation metadata from the generic route mapper", async () => {
     const request = apiJsonRequest("POST", "auth/apple/native", "req_native_apple_operation", {}, {
       identityToken: "header.payload.signature",
