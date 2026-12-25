@@ -501,6 +501,24 @@ for (const device of [IPHONE, DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
   });
 }
 
+// The app sets each of a chef's counts as its number over its name, both at the leading edge (ProfileFigure, topLeading).
+// On a touch screen the web centred the two that open a list over their names, so beside the recipe count the row read
+// as three different alignments (Journeys run 51648622226, parity-chef-iphone and parity-chef-ipad-landscape).
+for (const device of [IPHONE, DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
+  test.describe(`Parity capture: the chef's counts on the ${device.name}`, () => {
+    test.use({ ...device.context, storageState: personaStorageStatePath("chef") });
+
+    test("each count sets its number over its name at the same leading edge", async ({ page }) => {
+      await open(page, CHEF_PROFILE, "qa_kitchen_chef");
+      const counts = page.getByRole("navigation", { name: /kitchen relationships$/ }).locator(":scope > *");
+      await expect(counts).toHaveCount(3);
+      const lefts = await counts.evaluateAll((items) =>
+        items.map((item) => [...item.querySelectorAll(":scope > span")].map((part) => Math.round(part.getBoundingClientRect().left))));
+      expect(lefts, "a count's number and name start at different edges").toEqual(lefts.map(([number]) => [number, number]));
+    });
+  });
+}
+
 // Held like a book, My Recipes and Saved set their tabs, header, search and filters on the left page and their recipes
 // down the right, as Search does. They ran one column straight across the fold, the search field and each recipe's row
 // with it (Journeys run 51467785965, parity-recipes-duo-open).
