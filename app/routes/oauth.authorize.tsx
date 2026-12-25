@@ -247,8 +247,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 const SCOPE_LABELS: Record<string, string> = {
-  "account:read": "Read your profile and notification settings",
-  "account:write": "Update your profile, photo, and notification settings",
+  "account:read": "Read your profile, notification settings, and blocked chefs",
+  "account:write": "Update your profile, photo, and notification settings, and block or unblock chefs",
   "cookbooks:read": "Read public cookbook data",
   "kitchen:read": "Read recipes, cookbooks, and your shopping list",
   "kitchen:write": "Add, edit, and remove kitchen data",

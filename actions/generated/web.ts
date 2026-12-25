@@ -70,6 +70,10 @@ export const componentAx = {
     { id: "create-household-list", summary: "Make a shopping list your household shares.", effect: "private", agent: true },
     { id: "delete-household-list", summary: "Delete a shopping list your household shares.", effect: "private", agent: true },
     { id: "get-chef", summary: "See a chef's kitchen.", effect: "private", agent: true },
+    { id: "get-chef-activity", summary: "See who cooked, forked or saved your recipes, and whose you did.", effect: "private", agent: true },
+    { id: "list-blocked-chefs", summary: "See the chefs you have blocked.", effect: "private", agent: true },
+    { id: "block-chef", summary: "Stop seeing a chef anywhere in Spoonjoy.", effect: "private", agent: true },
+    { id: "unblock-chef", summary: "See a chef you blocked again.", effect: "private", agent: true },
     { id: "approve-agent-connection", summary: "Let this agent, app or device use your Spoonjoy account.", effect: "private", personOnly: "You can't approve access to the person's Spoonjoy account; only they can." },
   ],
 } as const;
@@ -140,6 +144,10 @@ export const twins = {
     "create-household-list": "spoonjoy create-household-list",
     "delete-household-list": "spoonjoy delete-household-list",
     "get-chef": "spoonjoy get-chef",
+    "get-chef-activity": "spoonjoy get-chef-activity",
+    "list-blocked-chefs": "spoonjoy list-blocked-chefs",
+    "block-chef": "spoonjoy block-chef",
+    "unblock-chef": "spoonjoy unblock-chef",
   },
   refuseAs: {
     "approve-agent-connection": "spoonjoy connection approve",
@@ -211,6 +219,10 @@ export const controls = {
   "create-household-list": { label: "New shared list", description: "Make a shopping list your household shares.", consent: "write", props: { "data-ax-action": "create-household-list" } },
   "delete-household-list": { label: "Delete shared list", description: "Delete a shopping list your household shares.", consent: "write", props: { "data-ax-action": "delete-household-list" } },
   "get-chef": { label: "Chef", description: "See a chef's kitchen.", consent: "read", props: { "data-ax-action": "get-chef" } },
+  "get-chef-activity": { label: "Chef activity", description: "See who cooked, forked or saved your recipes, and whose you did.", consent: "read", props: { "data-ax-action": "get-chef-activity" } },
+  "list-blocked-chefs": { label: "Blocked chefs", description: "See the chefs you have blocked.", consent: "read", props: { "data-ax-action": "list-blocked-chefs" } },
+  "block-chef": { label: "Block chef", description: "Stop seeing a chef anywhere in Spoonjoy.", consent: "write", props: { "data-ax-action": "block-chef" } },
+  "unblock-chef": { label: "Unblock chef", description: "See a chef you blocked again.", consent: "write", props: { "data-ax-action": "unblock-chef" } },
   "approve-agent-connection": { label: "Approve access", description: "Let this agent, app or device use your Spoonjoy account.", consent: "person-only", props: { "data-ax-action": "approve-agent-connection" } },
 } as const;
 
@@ -278,6 +290,10 @@ export const cliInput: Readonly<Record<string, Readonly<Record<string, string>>>
   "create-household-list": { "household-id": "householdId", "owner-email": "ownerEmail" },
   "delete-household-list": { "list-id": "listId", "owner-email": "ownerEmail" },
   "get-chef": { "chef-id-or-username": "chefIdOrUsername" },
+  "get-chef-activity": { "owner-email": "ownerEmail" },
+  "list-blocked-chefs": { "owner-email": "ownerEmail" },
+  "block-chef": { "chef-id": "chefId", "owner-email": "ownerEmail" },
+  "unblock-chef": { "chef-id": "chefId", "owner-email": "ownerEmail" },
 };
 
 // A list, group or one-of field comes in on the CLI as one JSON string; fromCli parses it.
