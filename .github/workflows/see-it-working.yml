@@ -1,0 +1,22 @@
+name: See released fixes working
+# After something goes out, one open issue lists the fixes in it, for an agent who made none of them to try. A run of its own, so it
+# can't hold up a release. The tool and its tests: ourostack/.github's tools/see-it-working.
+on:
+  workflow_run:
+    workflows: [Production Deploy]
+    types: [completed]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  list:
+    if: github.event_name != 'workflow_run' || !contains('skipped cancelled', github.event.workflow_run.conclusion)
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: ourostack/.github/.github/workflows/see-it-working-reusable.yml@main
+    with:
+      from: 2026-12-25T22:36Z
+      ships: |
+        runs:production-deploy.yml app/ workers/ public/ migrations/ prisma/ assets/ actions/ vendor/ patches/ package.json pnpm-lock.yaml wrangler.json
