@@ -28,6 +28,7 @@ import { ChoiceCard } from "~/components/ouro/choice-card/choice-card";
 import { CopyButton } from "~/components/ouro/copy-button/copy-button";
 import { Bullets, OAuthScopeMap } from "~/components/developer/guide";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
+import { claim } from "~/lib/ouro/claims";
 
 type PlaygroundAuthMode = "session" | "bearer" | "anonymous";
 type PlaygroundSurface = "full" | "connector" | "sdk";
@@ -60,7 +61,7 @@ const AUTH_MODES: Array<{ id: PlaygroundAuthMode; label: string }> = [
 
 const SURFACES: Array<{ id: PlaygroundSurface; label: string; url: string; body: string }> = [
   { id: "full", label: "All APIs", url: "/api/v1/openapi.json", body: "Full docs and playground source of truth." },
-  { id: "connector", label: "Connector", url: "/api/v1/openapi.connector.json", body: "OpenAPI 3.0 REST profile for no-code importers." },
+  { id: "connector", label: "Connector", url: "/api/v1/openapi.connector.json", body: claim("OpenAPI 3.0 REST profile for no-code importers.", { source: { test: "test/lib/api-v1-openapi.server.test.ts::API v1 OpenAPI document > publishes an OpenAPI 3.0 REST-only connector profile for no-code importers" }, verify: [{ testExists: "test/lib/api-v1-openapi.server.test.ts::API v1 OpenAPI document > publishes an OpenAPI 3.0 REST-only connector profile for no-code importers" }] }) },
   { id: "sdk", label: "SDK", url: "/api/v1/openapi.sdk.json", body: "REST plus OAuth and delegated approval bootstrap for generated SDKs." },
 ];
 const PKCE_SESSION_STORAGE_KEY = "spoonjoy.playground.pkce";
@@ -988,7 +989,7 @@ export default function DeveloperPlayground() {
         title="Spoonjoy API Playground"
         size="lg"
         divider
-        description="Generated from the live v1 OpenAPI surface. Sign into Spoonjoy and the playground uses that session for private, scoped, and mutating calls."
+        description={claim("Generated from the live v1 OpenAPI surface. Sign into Spoonjoy and the playground uses that session for private, scoped, and mutating calls.", { source: { test: "test/scripts/generate-api-playground.test.ts::generate-api-playground > derives every playground operation from the OpenAPI document" }, verify: [{ testExists: "test/scripts/generate-api-playground.test.ts::generate-api-playground > derives every playground operation from the OpenAPI document" }, { testExists: "test/scripts/generate-api-playground.test.ts::generate-api-playground > keeps the committed client manifest in sync with the generator output" }] })}
         actions={(
         <Button href="/api" variant="outline" tone="secondary">
           <Terminal data-slot="icon" aria-hidden="true" />

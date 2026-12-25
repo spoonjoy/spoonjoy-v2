@@ -611,7 +611,7 @@ describe("API v1 recipe import", () => {
     });
   });
 
-  it("rejects malformed source payloads and enforces bearer kitchen write scope", async () => {
+  it("rejects malformed source payloads and a missing clientMutationId, and enforces bearer kitchen write scope", async () => {
     const fixture = await createImportFixture(db);
     const noAuth = await action(routeArgs(new UndiciRequest("http://localhost/api/v1/recipes/import", {
       method: "POST",
@@ -709,6 +709,12 @@ describe("API v1 recipe import", () => {
         message: "source must be an object",
       },
     });
+
+    const missingMutationId = await action(mutationRequest(fixture.writer.token, "req_native_import_no_mutation_id", {
+      source: { type: "url", url: "https://example.com/r" },
+    }));
+    expect(missingMutationId.status).toBe(400);
+    await expect(readJson(missingMutationId)).resolves.toMatchObject({ error: { code: "validation_error", status: 400 } });
 
     const blankText = await action(mutationRequest(fixture.writer.token, "req_native_import_blank_text", {
       clientMutationId: "cm_blank_text",
