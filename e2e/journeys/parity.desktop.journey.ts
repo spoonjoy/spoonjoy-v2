@@ -379,8 +379,17 @@ test.describe("Parity capture: the shopping list held like a book", () => {
     expect(produceBox!.y, "the aisles start lower than the left page's view filter").toBeLessThanOrEqual(viewBox!.y);
     await expect(view).toBeVisible();
     await expect(addFromRecipe).toBeVisible();
-    await lemonRice.scrollIntoViewIfNeeded();
+    // The first recipe and the count under it show on the first screen, before any scroll, as on the app's open Duo.
+    const count = page.locator(`[id="${await lemonRice.getAttribute("aria-describedby")}"]`);
+    await expect(count).toHaveText(/^(\d+ to buy|\d+ to buy · \d+ in the basket|All in the basket)$/);
+    expect(await page.evaluate(() => window.scrollY), "the page scrolled before the check").toBe(0);
+    const firstScreen = page.viewportSize()!.height;
+    for (const [name, part] of [["Lemon Herb Rice", lemonRice], ["Its count", count]] as const) {
+      const box = (await part.boundingBox())!;
+      expect(Math.ceil(box.y + box.height), `${name} ends below the first screen's ${firstScreen}px`).toBeLessThanOrEqual(firstScreen);
+    }
     await expect(lemonRice).toBeInViewport({ ratio: 1 });
+    await expect(count).toBeInViewport({ ratio: 1 });
     await expect(lemonRice).toHaveAccessibleDescription(/^(\d+ to buy|\d+ to buy · \d+ in the basket|All in the basket)$/);
     await lemonRice.click();
     await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
