@@ -3697,6 +3697,10 @@ const planMealTool: SpoonjoyApiOperation = {
   ...declaredOperation("plan_meal"),
   requiredScopes: ["kitchen:write"],
   async handle(args, context) {
+    // A call that leaves out the day or the meal says which argument; the planning rules' own words are for a person
+    // choosing on the page.
+    requiredString(args, "date");
+    requiredString(args, "mealType");
     const owner = await mealPlanner(args, context);
     const key = optionalString(args.idempotencyKey);
     // A retry key names the meal, so the same call sent again finds the meal the first one planned.
