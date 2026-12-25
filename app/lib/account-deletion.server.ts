@@ -163,6 +163,12 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
       DELETED_CHEF_ID,
       at,
     ],
+    // Meals other cooks planned with a recipe about to be deleted are touched, so an app that keeps their plan hears it is gone.
+    ...["PlanEntry", "HouseholdPlanEntry"].map((table): D1Query => [
+      `UPDATE "${table}" SET "updatedAt" = ? WHERE "recipeId" IN (SELECT "id" FROM "Recipe" WHERE "chefId" = ?)`,
+      at,
+      id,
+    ]),
     // The account's other recipes (steps, ingredients, covers and spoons cascade).
     [`DELETE FROM "Recipe" WHERE "chefId" = ? RETURNING "id"`, id],
     // OAuth issuance history first: it references grants, tokens and codes with NO ACTION keys.
@@ -213,7 +219,7 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
 }
 
 export const REASSIGN_STATEMENT = 3;
-export const DELETE_RECIPES_STATEMENT = 10;
+export const DELETE_RECIPES_STATEMENT = 12;
 
 /**
  * Deletes account `userId` as one atomic D1 batch. Throws `AccountDeletionError` when the

@@ -9,6 +9,8 @@ import {
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_MCP_ACCESS_TOKEN_TTL_SECONDS } from "~/lib/oauth-server.server";
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, USERNAME_PATTERN_SOURCE } from "~/lib/username";
 import { SEARCH_SCOPES } from "~/lib/search.server";
+import { MAX_NOTE_LENGTH, MAX_SCALE_FACTOR, MAX_TITLE_LENGTH, MEAL_TYPES } from "~/domains/planning";
+import { MAX_PLAN_DAYS } from "~/lib/api-v1-plan.server";
 import { NATIVE_FEATURES, NATIVE_KILL_SWITCH_REASON_MAX_LENGTH } from "~/lib/native-kill-switches.server";
 import { PRODUCT_ACTIVATION_PENDING_MESSAGE } from "~/lib/saved-recipe-cutover.server";
 
@@ -118,6 +120,9 @@ const redirectUriSchema = {
   ...uriSchema,
   description: "Exact OAuth redirect URI. Production callbacks must use HTTPS. HTTP is accepted only for localhost or 127.0.0.1 development loopback. Fragments, userinfo, wildcards, and custom schemes are rejected.",
 };
+const localDateSchema = { type: "string", format: "date", description: "A calendar day, YYYY-MM-DD, with no time zone." };
+const mealTypeSchema = { type: "string", enum: MEAL_TYPES.map(({ id }) => id) };
+const baseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the entry's version as the client last saw it. If the entry has changed since, it stays as it is and the answer is 409 edit_conflict with the current entry in error.details.entry." };
 const boundedNullableStringSchema = { type: ["string", "null"], maxLength: 160 };
 
 const DEFAULT_SERVER_URL = "https://spoonjoy.app";
@@ -1663,6 +1668,75 @@ const schemas = {
     item: ref("ShoppingItem"),
     mutation: ref("MutationMetadata"),
   }),
+  MealPlanSummary: objectSchema(["id", "kind"], { id: idSchema, kind: { const: "cook" } }),
+  PlannedRecipe: objectSchema(["id", "title", "coverImageUrl", "state"], {
+    id: { ...nullableStringSchema, description: "Null once the recipe went with its cook's account." },
+    title: { type: "string", description: "The recipe's title now, or the one it was planned with when state isn't available." },
+    coverImageUrl: nullableStringSchema,
+    state: { type: "string", enum: ["available", "deleted", "unavailable"], description: "unavailable: its cook no longer shares it with the caller." },
+  }),
+  PlanEntry: objectSchema(["id", "version", "date", "mealType", "position", "kind", "recipe", "title", "note", "scaleFactor", "onShoppingList", "addedBy", "updatedAt"], {
+    id: idSchema,
+    version: { type: "string", description: "Names the entry's day, meal, text and servings; send it back as baseVersion. A change of position alone keeps it." },
+    date: localDateSchema,
+    mealType: mealTypeSchema,
+    position: { type: "integer", minimum: 0, description: "Orders the entries of one meal; numbers can be skipped." },
+    kind: { type: "string", enum: ["recipe", "note"] },
+    recipe: { anyOf: [ref("PlannedRecipe"), { type: "null" }], description: "Null for a note." },
+    title: { type: "string" },
+    note: { type: "string" },
+    scaleFactor: { type: "number", exclusiveMinimum: 0 },
+    onShoppingList: { type: "boolean" },
+    addedBy: { anyOf: [objectSchema(["id", "username"], { id: idSchema, username: { type: "string" } }), { type: "null" }] },
+    updatedAt: dateTimeSchema,
+  }),
+  PlanData: objectSchema(["plan", "timeZone", "firstDayOfWeek", "entries", "syncCursor"], {
+    plan: ref("MealPlanSummary"),
+    timeZone: { type: "string" },
+    firstDayOfWeek: { type: "integer", minimum: 0, maximum: 6, description: "0 is Sunday." },
+    entries: { type: "array", items: ref("PlanEntry") },
+    syncCursor: { type: "string", description: "Where GET /api/v1/plan/sync starts from for a client that has just read these days." },
+  }),
+  PlanEntryChange: objectSchema(["action", "id", "changedAt", "entry"], {
+    action: { type: "string", enum: ["upsert", "delete"] },
+    id: idSchema,
+    changedAt: dateTimeSchema,
+    entry: { anyOf: [ref("PlanEntry"), { type: "null" }], description: "Null when the entry was removed." },
+  }),
+  PlanSyncData: objectSchema(["plan", "changes", "nextCursor", "hasMore"], {
+    plan: ref("MealPlanSummary"),
+    changes: { type: "array", items: ref("PlanEntryChange") },
+    nextCursor: { type: "string" },
+    hasMore: { type: "boolean" },
+  }),
+  CreatePlanEntryData: objectSchema(["created", "removed", "id", "entry", "mutation"], {
+    created: { type: "boolean", description: "False when an earlier send of the same add made the entry." },
+    removed: { type: "boolean", description: "True when the entry this add made has been removed since; it isn't added back." },
+    id: idSchema,
+    entry: { anyOf: [ref("PlanEntry"), { type: "null" }] },
+    mutation: ref("MutationMetadata"),
+  }),
+  MovePlanEntryData: objectSchema(["entry", "mutation"], { entry: ref("PlanEntry"), mutation: ref("MutationMetadata") }),
+  DeletePlanEntryData: objectSchema(["removed", "id", "mutation"], { removed: { const: true }, id: idSchema, mutation: ref("MutationMetadata") }),
+  CreatePlanEntryRequest: objectSchema(["clientMutationId", "kind", "date", "mealType"], {
+    clientMutationId: { ...shortTextSchema, description: "Also decides the entry's id, so sending the same add again finds the same entry however late." },
+    kind: { type: "string", enum: ["recipe", "note"] },
+    date: localDateSchema,
+    mealType: mealTypeSchema,
+    position: { type: "integer", minimum: 0, description: "Its place among the meal's entries, 0 first. The end of the meal when left out." },
+    recipeId: { ...idSchema, description: "Required for a recipe." },
+    title: { type: "string", maxLength: MAX_TITLE_LENGTH, description: "Required for a note." },
+    note: { type: "string", maxLength: MAX_NOTE_LENGTH },
+    scaleFactor: { type: "number", exclusiveMinimum: 0, maximum: MAX_SCALE_FACTOR, default: 1 },
+  }),
+  MovePlanEntryRequest: objectSchema(["clientMutationId"], {
+    clientMutationId: shortTextSchema,
+    date: localDateSchema,
+    mealType: mealTypeSchema,
+    position: { type: "integer", minimum: 0, description: "Its place among the meal's other entries, 0 first." },
+    baseVersion: baseVersionSchema,
+  }),
+  DeletePlanEntryRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, baseVersion: baseVersionSchema }),
   ShoppingRecipeMutationSummary: objectSchema(["id", "title"], {
     id: idSchema,
     title: { type: "string" },
@@ -1741,6 +1815,11 @@ const schemas = {
   DeleteShoppingItemEnvelope: successEnvelope(ref("DeleteShoppingItemData")),
   AddRecipeIngredientsToShoppingListEnvelope: successEnvelope(ref("AddRecipeIngredientsToShoppingListData")),
   ClearShoppingItemsEnvelope: successEnvelope(ref("ClearShoppingItemsData")),
+  PlanEnvelope: successEnvelope(ref("PlanData")),
+  PlanSyncEnvelope: successEnvelope(ref("PlanSyncData")),
+  CreatePlanEntryEnvelope: successEnvelope(ref("CreatePlanEntryData")),
+  MovePlanEntryEnvelope: successEnvelope(ref("MovePlanEntryData")),
+  DeletePlanEntryEnvelope: successEnvelope(ref("DeletePlanEntryData")),
 } satisfies Record<string, JsonSchema>;
 
 const pathParameters = {
@@ -1752,6 +1831,7 @@ const pathParameters = {
   chefId: { name: "chefId", in: "path", required: true, description: "Id of a chef the authenticated chef blocked.", schema: idSchema },
   ingredientId: { name: "ingredientId", in: "path", required: true, description: "Recipe step ingredient id from the recipe detail response.", schema: idSchema },
   itemId: { name: "itemId", in: "path", required: true, description: "Shopping-list item id from GET /api/v1/shopping-list or /sync.", schema: idSchema },
+  entryId: { name: "entryId", in: "path", required: true, description: "Meal plan entry id from GET /api/v1/plan or /sync.", schema: idSchema },
   credentialId: { name: "credentialId", in: "path", required: true, description: "Bearer credential id from GET /api/v1/tokens.", schema: idSchema },
   deviceId: { name: "deviceId", in: "path", required: true, description: "Native APNs device id provided during registration.", schema: idSchema },
   identifier: { name: "identifier", in: "path", required: true, description: "Chef username, or the chef's user id.", schema: idSchema },
@@ -1782,6 +1862,11 @@ const queryParameters = {
   scope: { name: "scope", in: "query", required: false, description: "Global search scope. The legacy value shopping is accepted as shopping-list.", schema: { type: "string", enum: ["all", "recipes", "cookbooks", "chefs", "shopping-list"], default: "all" } },
   cursor: { name: "cursor", in: "query", required: false, description: "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.", schema: { type: "string" }, examples: { catalog: { value: "v1.cursor_from_nextCursor" }, sync: { value: "v1.cursor_or_iso_bootstrap" } } },
   limit: { name: "limit", in: "query", required: false, description: "Page size from 1 to 50. Defaults to 20.", schema: { type: "integer", minimum: 1, maximum: 50, default: 20 } },
+  plan: { name: "plan", in: "query", required: false, description: "Which plan, by its id. The caller's own when left out.", schema: idSchema },
+  planFrom: { name: "from", in: "query", required: true, description: "The first day to read, YYYY-MM-DD.", schema: { type: "string", format: "date" } },
+  planTo: { name: "to", in: "query", required: true, description: `The last day to read, YYYY-MM-DD, at most ${MAX_PLAN_DAYS} days in all.`, schema: { type: "string", format: "date" } },
+  planCursor: { name: "cursor", in: "query", required: false, description: "syncCursor from GET /api/v1/plan or nextCursor from the last sync. The whole plan from its first change when left out.", schema: { type: "string" } },
+  planBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   offset: { name: "offset", in: "query", required: false, description: "Zero-based offset for owner cover-history pagination.", schema: { type: "integer", minimum: 0, default: 0 } },
   profileRecipesAfter: { name: "after", in: "query", required: false, description: "recipesNextCursor from the previous profile page; returns the chef's next 24 recipes.", schema: { type: "string" } },
   chefGraphPage: { name: "page", in: "query", required: false, description: "1-based page number. Defaults to 1.", schema: { type: "integer", minimum: 1, default: 1 } },
@@ -1983,6 +2068,19 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   },
   "/api/v1/shopping-list/clear-all": {
     POST: { operationId: "postApiV1ShoppingListClearAll", tags: ["Shopping List"], summary: "Clear all shopping-list items", auth: "bearer", scopes: ["shopping_list:write"], success: { 200: "ClearShoppingItemsEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], requestBody: "ClearShoppingListRequest" },
+  },
+  "/api/v1/plan": {
+    GET: { operationId: "getApiV1Plan", tags: ["Meal Plan"], summary: "Read the days of the meal plan", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.planFrom, queryParameters.planTo, queryParameters.plan] },
+  },
+  "/api/v1/plan/sync": {
+    GET: { operationId: "getApiV1PlanSync", tags: ["Meal Plan"], summary: "Sync meal plan changes", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanSyncEnvelope" }, errors: ["invalid_cursor", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.planCursor, queryParameters.limit, queryParameters.plan] },
+  },
+  "/api/v1/plan/entries": {
+    POST: { operationId: "postApiV1PlanEntries", tags: ["Meal Plan"], summary: "Plan a recipe or a note", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "CreatePlanEntryEnvelope", 201: "CreatePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "recipe_unavailable", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan], requestBody: "CreatePlanEntryRequest" },
+  },
+  "/api/v1/plan/entries/{entryId}": {
+    PATCH: { operationId: "patchApiV1PlanEntry", tags: ["Meal Plan"], summary: "Move a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MovePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.entryId, queryParameters.plan], requestBody: "MovePlanEntryRequest" },
+    DELETE: { operationId: "deleteApiV1PlanEntry", tags: ["Meal Plan"], summary: "Remove a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "DeletePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.entryId), queryParameters.planBaseVersion, queryParameters.plan], requestBody: "DeletePlanEntryRequest", requestBodyRequired: false },
   },
   "/api/v1/tokens": {
     GET: { operationId: "getApiV1Tokens", tags: ["Tokens"], summary: "List bearer credentials", auth: "bearer", scopes: ["tokens:read"], success: { 200: "TokenListEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
@@ -2427,7 +2525,46 @@ const exampleCheckedShoppingItem = { ...exampleShoppingItem, checked: true, chec
 const exampleDeletedShoppingItem = { ...exampleShoppingItem, deletedAt: exampleTimestamp };
 const exampleShoppingRecipeMutationSummary = { id: "recipe_1", title: "Pasta" };
 
+const examplePlan = { id: "plan_1", kind: "cook" };
+const examplePlanEntry = {
+  id: "entry_1",
+  version: "9f2c41d07ab35e18",
+  date: "2026-06-02",
+  mealType: "dinner",
+  position: 0,
+  kind: "recipe",
+  recipe: { id: "recipe_1", title: "Lemon Pasta", coverImageUrl: null, state: "available" },
+  title: "",
+  note: "",
+  scaleFactor: 1,
+  onShoppingList: false,
+  addedBy: exampleChef,
+  updatedAt: exampleTimestamp,
+};
+const examplePlanCursor = "v1.eyJ1cGRhdGVkQXQiOiIyMDI2LTA2LTAxVDAwOjAwOjAwLjAwMFoiLCJpZCI6ImVudHJ5XzEifQ";
+
 const responseExamples: Record<string, unknown> = {
+  PlanEnvelope: {
+    ok: true,
+    requestId: "req_example",
+    data: { plan: examplePlan, timeZone: "America/Los_Angeles", firstDayOfWeek: 1, entries: [examplePlanEntry], syncCursor: examplePlanCursor },
+  },
+  PlanSyncEnvelope: {
+    ok: true,
+    requestId: "req_example",
+    data: {
+      plan: examplePlan,
+      changes: [
+        { action: "delete", id: "entry_0", changedAt: exampleTimestamp, entry: null },
+        { action: "upsert", id: "entry_1", changedAt: exampleTimestamp, entry: examplePlanEntry },
+      ],
+      nextCursor: examplePlanCursor,
+      hasMore: false,
+    },
+  },
+  CreatePlanEntryEnvelope: { ok: true, requestId: "req_example", data: { created: true, removed: false, id: "entry_1", entry: examplePlanEntry, mutation: exampleMutation } },
+  MovePlanEntryEnvelope: { ok: true, requestId: "req_example", data: { entry: examplePlanEntry, mutation: exampleMutation } },
+  DeletePlanEntryEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "entry_1", mutation: exampleMutation } },
   OpenApiDocument: {
     openapi: "3.1.0",
     info: {
@@ -3007,6 +3144,9 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
+  CreatePlanEntryRequest: { clientMutationId: "device-uuid-plan-add", kind: "recipe", date: "2026-06-02", mealType: "dinner", recipeId: "recipe_1", scaleFactor: 1 },
+  MovePlanEntryRequest: { clientMutationId: "device-uuid-plan-move", date: "2026-06-03", mealType: "dinner", position: 0, baseVersion: "9f2c41d07ab35e18" },
+  DeletePlanEntryRequest: { clientMutationId: "device-uuid-plan-remove", baseVersion: "9f2c41d07ab35e18" },
   CreateRecipeRequest: {
     clientMutationId: "device-uuid-recipe-create",
     title: "Pasta",
@@ -3287,7 +3427,8 @@ const errorMessages: Record<ApiV1ErrorCode, string> = {
   method_not_allowed: "Method not allowed",
   idempotency_conflict: "Idempotency key was already used for a different request",
   idempotency_in_progress: "Idempotency key is already in progress; retry shortly",
-  edit_conflict: "The recipe changed after expectedUpdatedAt; nothing was updated",
+  edit_conflict: "It changed after the version the request named; nothing was updated",
+  recipe_unavailable: "That recipe was deleted or is no longer shared with you, so it can't be planned",
   rate_limited: "Too many requests",
   upstream_error: "Upstream import provider failed",
   product_activation_pending: PRODUCT_ACTIVATION_PENDING_MESSAGE,
@@ -4711,6 +4852,10 @@ const SDK_PATHS = new Set([
   "/api/v1/shopping-list/add-from-recipe",
   "/api/v1/shopping-list/clear-completed",
   "/api/v1/shopping-list/clear-all",
+  "/api/v1/plan",
+  "/api/v1/plan/sync",
+  "/api/v1/plan/entries",
+  "/api/v1/plan/entries/{entryId}",
   "/api/v1/tokens",
   "/api/v1/tokens/{credentialId}",
 ]);

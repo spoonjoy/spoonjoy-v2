@@ -231,6 +231,31 @@ describe("deleteAccount", () => {
     expect(database.sqlite.pragma("foreign_key_check")).toEqual([]);
   });
 
+  it("marks another cook's meals planned with a deleted recipe as changed, on their own plan and a household's", async () => {
+    arrangeKitchen();
+    const before = "2026-01-01T00:00:00.000Z";
+    run(`INSERT INTO "MealPlan" ("id", "ownerId", "updatedAt") VALUES ('grace-plan', 'grace', ?)`, before);
+    run(`INSERT INTO "Household" ("id", "name", "updatedAt") VALUES ('home', 'Home', ?)`, before);
+    run(`INSERT INTO "HouseholdPlan" ("id", "householdId", "updatedAt") VALUES ('home-plan', 'home', ?)`, before);
+    for (const [table, planColumn, plan] of [["PlanEntry", "mealPlanId", "grace-plan"], ["HouseholdPlanEntry", "householdPlanId", "home-plan"]]) {
+      for (const recipeId of ["private", "grace-dish"]) {
+        run(
+          `INSERT INTO "${table}" ("id", "${planColumn}", "date", "mealType", "kind", "recipeId", "recipeTitle", "updatedAt") VALUES (?, ?, '2026-12-28', 'dinner', 'recipe', ?, ?, ?)`,
+          `${plan}-${recipeId}`, plan, recipeId, recipeId, before,
+        );
+      }
+    }
+
+    await expect(deleteAccount(database.binding as never, "ada", { now: NOW })).resolves.toMatchObject({ deletedRecipes: 3 });
+
+    for (const [table, plan] of [["PlanEntry", "grace-plan"], ["HouseholdPlanEntry", "home-plan"]]) {
+      expect(all(`SELECT "id", "recipeId", "recipeTitle", "updatedAt" FROM "${table}" ORDER BY "id"`)).toEqual([
+        { id: `${plan}-grace-dish`, recipeId: "grace-dish", recipeTitle: "grace-dish", updatedAt: before },
+        { id: `${plan}-private`, recipeId: null, recipeTitle: "private", updatedAt: NOW.toISOString() },
+      ]);
+    }
+  });
+
   it("reuses the deleted-chef account for the next deleted account", async () => {
     user("ada");
     user("bob");

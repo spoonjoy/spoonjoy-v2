@@ -153,6 +153,7 @@ Supported entry points:
 
 - Native account settings and bootstrap sync: `GET /api/v1/me`, `GET /api/v1/me/sync`, `GET /api/v1/me/chefs`, `GET /api/v1/me/export`, `PATCH /api/v1/me`, `DELETE /api/v1/me`, `POST /api/v1/me/photo`, `DELETE /api/v1/me/photo`, `GET /api/v1/me/notification-preferences`, `PATCH /api/v1/me/notification-preferences`, `POST /api/v1/me/apns-devices`, `DELETE /api/v1/me/apns-devices/{deviceId}`, `GET /api/v1/me/connections`, and `DELETE /api/v1/me/connections/{connectionId}`
 - Cooking now, the recipes the signed-in cook has in progress: `GET /api/v1/cooking-now` (see Cooking now below)
+- The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH /api/v1/plan/entries/{entryId}`, and `DELETE /api/v1/plan/entries/{entryId}` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
 - Native Apple app sign-in: `POST /api/v1/auth/apple/native` and `POST /api/v1/auth/password/native`
 - Bearer credentials: `GET /api/v1/tokens`, `POST /api/v1/tokens`, and `DELETE /api/v1/tokens/{credentialId}`
@@ -543,6 +544,11 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/shopping-list/add-from-recipe` | Authenticated chef | `shopping_list:write` |
 | `POST` | `/api/v1/shopping-list/clear-completed` | Authenticated chef | `shopping_list:write` |
 | `POST` | `/api/v1/shopping-list/clear-all` | Authenticated chef | `shopping_list:write` |
+| `GET` | `/api/v1/plan` | Authenticated chef | `kitchen:read` |
+| `GET` | `/api/v1/plan/sync` | Authenticated chef | `kitchen:read` |
+| `POST` | `/api/v1/plan/entries` | Authenticated chef | `kitchen:write` |
+| `PATCH` | `/api/v1/plan/entries/{entryId}` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/plan/entries/{entryId}` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
@@ -599,6 +605,56 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 - A recipe leaves the list when the cook clears progress (a write that takes the checked count from some to none; it comes back when the cook checks something or moves to another step), when the cook logs a cook of it (`POST /api/v1/recipes/{id}/spoons`, the web cook dialog or MCP; a later cook-session write lists it again), 30 minutes after everything is checked (`allCheckedAt`), 3 days after its last touch, or when the recipe is deleted. `expiresAt` is when it leaves unless it is touched again.
 - Timers are not part of the list: cook sessions do not store them.
 
+## Meal plan
+
+A cook's meal plan holds recipes and notes on calendar days. These routes let a client keep its own copy, change it offline and send the changes later.
+
+`GET /api/v1/plan?from=2026-06-01&to=2026-06-28` answers the planned meals from one day to another, both included, at most 92 days:
+
+```json
+{
+  "ok": true,
+  "requestId": "req_...",
+  "data": {
+    "plan": { "id": "...", "kind": "cook" },
+    "timeZone": "America/Los_Angeles",
+    "firstDayOfWeek": 1,
+    "entries": [
+      {
+        "id": "...",
+        "version": "9f2c41d07ab35e18",
+        "date": "2026-06-02",
+        "mealType": "dinner",
+        "position": 0,
+        "kind": "recipe",
+        "recipe": { "id": "...", "title": "Lemon Pasta", "coverImageUrl": "https://...", "state": "available" },
+        "title": "",
+        "note": "",
+        "scaleFactor": 1,
+        "onShoppingList": false,
+        "addedBy": { "id": "...", "username": "ari" },
+        "updatedAt": "2026-06-01T12:00:00.000Z"
+      }
+    ],
+    "syncCursor": "v1..."
+  }
+}
+```
+
+- `date` is a day with no time zone. `mealType` is `breakfast`, `lunch`, `dinner`, `side`, `snack`, `drink` or `dessert`. A `note` entry has `recipe: null` and says what it says in `title` and `note`.
+- `recipe.state` is `available`, `deleted`, or `unavailable` when its cook no longer shares it with the caller. For the last two, `title` is the one it was planned with and `coverImageUrl` is null. `recipe.id` is null once the recipe went with its cook's account.
+- Each route takes an optional `plan` query parameter, a plan's `id`. Leave it out for the caller's own plan, which is the one these routes open today; another id is `not_found`.
+
+**Keeping a copy.** `GET /api/v1/plan/sync?cursor=...&limit=20` answers what changed anywhere in the plan since the cursor, oldest first: `changes: [{ action: "upsert" | "delete", id, changedAt, entry }]`, `nextCursor` and `hasMore`. Start from the `syncCursor` of your first `GET /api/v1/plan`, and keep that cursor when you read more days later, so changes to the days you already have aren't missed. A recipe that is renamed, deleted, made private or given a new cover changes the entries that use it. Leaving a household can also make a recipe `unavailable`, and sync does not report that; reading the days again shows it. Cursors and `limit` follow the same rules as `GET /api/v1/shopping-list/sync`, `invalid_cursor` included.
+
+**Adding.** `POST /api/v1/plan/entries` takes `{ clientMutationId, kind, date, mealType, position?, recipeId?, title?, note?, scaleFactor? }`. Without `position` the meal goes last. The answer is `201` with `created: true`, the entry's `id` and the whole `entry`. The id comes from the cook and the `clientMutationId`, so sending the same add again finds the same entry even after the 24 hours a recorded answer is kept (`200`, `created: false`). If that entry has been removed since, the answer is `200` with `removed: true` and `entry: null`, and it isn't added back. A recipe that was deleted or isn't shared with the caller answers `409 recipe_unavailable`: don't send it again.
+
+**Moving.** `PATCH /api/v1/plan/entries/{entryId}` takes `{ clientMutationId, date?, mealType?, position?, baseVersion? }`. What you leave out stays; a meal sent to another day or meal type without a `position` goes last there. `position` is its place among that meal's other entries, 0 first.
+
+**Removing.** `DELETE /api/v1/plan/entries/{entryId}` takes `{ clientMutationId, baseVersion? }` as a JSON body, or both as query parameters. An entry that is already gone answers `removed: true`, whatever `baseVersion` says.
+
+**When someone else changed it first.** Send the `version` you last saw as `baseVersion`. If the entry has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details.entry`; a move of a removed entry answers `409 edit_conflict` with `entry: null`. A move that is already made is done, not a conflict. Moving one meal renumbers its neighbours, which show up in sync, but `version` leaves `position` out, so that doesn't make a queued change fail. For several queued changes to one entry, use the `version` from each answer as the next `baseVersion`.
+
 ## Reports and blocks
 
 Chefs report objectionable content to Spoonjoy's moderators and block chefs. Both hide content from the caller at once: every public read the caller makes (search, recipe and cookbook lists and pages, cook logs, profiles and chef lists) leaves out what they reported and everything by a chef they blocked or reported, and a hidden recipe, cookbook or profile answers `not_found`. A blocked chef's forks, saves and cooks no longer notify the blocker.
@@ -617,7 +673,7 @@ Chefs report objectionable content to Spoonjoy's moderators and block chefs. Bot
 
 Store the returned `nextCursor` for a page only after applying every item in that response durably. Use `limit` from 1 to 50 for small payloads; `hasMore: true` means continue immediately with that checkpoint to drain the backlog. It is okay for crash-prone clients to checkpoint after each fully applied page, as long as local apply is idempotent and no cursor is persisted before all rows in that page are durable. Poll conservatively because webhooks, REST Hooks, SSE, and event subscriptions are not in v1 yet.
 
-Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
+Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
 
 Any operation can return `503 temporarily_unavailable` with `Retry-After: 1` and `error.details.retryAfterSeconds` when Spoonjoy's database stops answering for a moment and the server's own retries run out. Wait at least `Retry-After` seconds, then send the same request again; for a write, keep the same `clientMutationId` and body. Changing the mutation id on retry can apply the write twice. The legacy tools API (`/api/*`) returns the same status, header and `error.code`, and MCP tool calls return a JSON-RPC error `-32002` whose `data` is `{ "code": "temporarily_unavailable", "status": 503, "retryable": true, "retryAfterSeconds": 1 }`, with a `Retry-After` header on the HTTP 200 response. The tools API and MCP have no mutation id, so they answer this only when a second call cannot apply a write twice: the tool reads only or is idempotent, or Spoonjoy's own retries showed the write did not apply. Otherwise the call fails as an internal error, and you should read the current state before calling it again.
 

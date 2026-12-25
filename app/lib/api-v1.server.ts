@@ -40,6 +40,17 @@ import type { ApiCredential, ApiIdempotencyKey, NativePushDevice, Prisma, Recipe
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { loadApiRecipeFromD1, loadApiRecipeWithPrisma } from "~/lib/api-recipe-reads.server";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
+import {
+  addPlanEntry,
+  movePlanEntry,
+  PLAN_ENTRY_CREATE_FIELDS,
+  PLAN_ENTRY_MOVE_FIELDS,
+  readPlan,
+  removePlanEntry,
+  syncPlan,
+  type PlanApiCaller,
+  type PlanApiResult,
+} from "~/lib/api-v1-plan.server";
 import { likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
@@ -757,6 +768,16 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "shopping-list.clear-completed";
     case "POST shopping-list-clear-all":
       return "shopping-list.clear-all";
+    case "GET plan":
+      return "plan.read";
+    case "GET plan-sync":
+      return "plan.sync";
+    case "POST plan-entries":
+      return "plan.entries.create";
+    case "PATCH plan-entry":
+      return "plan.entries.move";
+    case "DELETE plan-entry":
+      return "plan.entries.delete";
     case "GET tokens":
       return "tokens.list";
     case "POST tokens":
@@ -799,6 +820,7 @@ function defaultIdempotencyOutcome(operation: string | undefined, errorCode: Api
     !operation.startsWith("recipes.spoons.") &&
     !operation.startsWith("recipes.covers.") &&
     !operation.startsWith("cookbooks.") &&
+    !operation.startsWith("plan.entries.") &&
     !isIdempotentAccountOperation(operation)
   ) {
     return undefined;
@@ -3844,7 +3866,7 @@ function base64UrlDecodeText(value: string): string {
   return atob(padded);
 }
 
-function syncCursorForItem(item: Pick<ShoppingItemRow, "id" | "updatedAt">): string {
+function syncCursorForItem(item: { id: string; updatedAt: Date }): string {
   return `v1.${base64UrlEncodeText(JSON.stringify({ updatedAt: item.updatedAt.toISOString(), id: item.id }))}`;
 }
 
@@ -4008,6 +4030,75 @@ async function handleShoppingListSync(args: ApiV1RouteArgs, requestId: string, p
     items: items.map(shoppingItem),
     nextCursor,
     hasMore,
+  });
+}
+
+async function planCaller(args: ApiV1RouteArgs, principal: ApiPrincipal, db: ApiV1WriteDb): Promise<PlanApiCaller> {
+  const origin = publicContentOrigin(args);
+  return {
+    db,
+    viewer: { id: principal.id, householdChefIds: (await apiReader(principal, { db }))?.householdChefIds },
+    planId: new URL(args.request.url).searchParams.get("plan"),
+    coverUrl: (cover) => recipeCoverApiFields(cover, origin).coverImageUrl,
+  };
+}
+
+function planDataOrThrow<T>(result: PlanApiResult<T>): T {
+  if (!result.ok) throw new ApiV1Error(result.code, result.message, result.details);
+  return result.data;
+}
+
+async function handlePlanRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const { searchParams } = new URL(args.request.url);
+  const caller = await planCaller(args, principal, await getRequestDb(args.context));
+  const { lastChange, ...plan } = planDataOrThrow(await readPlan(caller, { from: searchParams.get("from"), to: searchParams.get("to") }));
+  // A plan that never had an entry starts from the beginning of time: whatever comes first is new.
+  return apiV1PrivateSuccess(requestId, { ...plan, syncCursor: lastChange ? syncCursorForItem(lastChange) : syncCursorForDate(new Date(0)) });
+}
+
+async function handlePlanSync(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const url = new URL(args.request.url);
+  const cursor = parseSyncCursor(url);
+  const limit = parseShoppingSyncLimit(url);
+  const caller = await planCaller(args, principal, await getRequestDb(args.context));
+  const { lastChange, hasMore, ...plan } = planDataOrThrow(await syncPlan(caller, cursor, limit));
+  const nextCursor = lastChange ? syncCursorForItem(lastChange) : cursor?.raw ?? syncCursorForDate(new Date(0));
+  return apiV1PrivateSuccess(requestId, { ...plan, nextCursor, hasMore });
+}
+
+async function handlePlanEntryCreate(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, PLAN_ENTRY_CREATE_FIELDS);
+  const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
+  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.entries.create", async (db) => {
+    const data = planDataOrThrow(await addPlanEntry(await planCaller(args, principal, db), clientMutationId, body));
+    return { status: data.created ? 201 : 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
+  });
+}
+
+async function handlePlanEntryMove(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, entryId: string) {
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, PLAN_ENTRY_MOVE_FIELDS);
+  const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
+  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.entries.move", async (db) => {
+    const data = planDataOrThrow(await movePlanEntry(await planCaller(args, principal, db), entryId, body));
+    return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
+  });
+}
+
+async function handlePlanEntryDelete(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, entryId: string) {
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, ["clientMutationId", "baseVersion"]);
+  const { searchParams } = new URL(args.request.url);
+  const clientMutationId = nonblankString(
+    body.clientMutationId ?? args.request.headers.get("X-Client-Mutation-Id") ?? searchParams.get("clientMutationId"),
+    "clientMutationId",
+  );
+  const baseVersion = body.baseVersion ?? searchParams.get("baseVersion") ?? undefined;
+  const idempotencyBody = { clientMutationId, ...(baseVersion === undefined ? {} : { baseVersion }) };
+  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "plan.entries.delete", async (db) => {
+    const data = planDataOrThrow(await removePlanEntry(await planCaller(args, principal, db), entryId, baseVersion));
+    return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
 }
 
@@ -8515,6 +8606,36 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if (args.request.method === "POST" && path === "shopping-list/clear-all") {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handleShoppingClear(args, requestId, principal, "all");
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "GET" && path === "plan") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "GET" && path === "plan/sync") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanSync(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "POST" && path === "plan/entries") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanEntryCreate(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "PATCH" && segments[0] === "plan" && segments[1] === "entries" && segments.length === 3) {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanEntryMove(args, requestId, principal, segments[2]);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "DELETE" && segments[0] === "plan" && segments[1] === "entries" && segments.length === 3) {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanEntryDelete(args, requestId, principal, segments[2]);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 
