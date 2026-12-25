@@ -341,7 +341,13 @@ export async function requestFromCandidateWorker({
       // The candidate never answered within the limit; the check below reports what did.
     }
   }
-  assertWorkerVersionResponse(readHeaders(response), expected, label);
+  try {
+    assertWorkerVersionResponse(readHeaders(response), expected, label);
+  } catch (error) {
+    // The other version may have made something the caller has to clean up.
+    if (error instanceof OtherWorkerVersionError) error.response = response;
+    throw error;
+  }
   return response;
 }
 
@@ -484,9 +490,6 @@ export function createWorkerVersionResponseTracker({ baseUrl, workerVersionId })
     assertAll(phase) {
       assertSince(0, phase);
     },
-    sawOtherVersion() {
-      return records.some((record) => record.error instanceof OtherWorkerVersionError);
-    },
   };
 }
 
@@ -496,7 +499,7 @@ export const MCP_CANARY_MAX_ATTEMPTS = 3;
 // account, when an attempt failed because another Worker version answered. Cloudflare can route a
 // pinned request to the live version at any step (#1266), and a request that changes state is never
 // sent twice, so starting over is the only safe second try. The release still needs one complete
-// attempt answered by the candidate alone. An attempt whose clean-up did not prove zero residue is
+// attempt answered by the candidate alone, and any other failure ends the canary at once. An attempt whose clean-up did not prove zero residue is
 // the last one, so a retry never leaves accounts behind.
 export async function runCanaryAttempts({
   runAttempt,
@@ -505,16 +508,21 @@ export async function runCanaryAttempts({
 }) {
   const restarts = [];
   while (true) {
-    const { report, failure, sawOtherVersion } = await runAttempt();
+    const { report, failure } = await runAttempt();
     report.restarts = restarts;
-    const otherVersion = failure !== null && (sawOtherVersion || failure instanceof OtherWorkerVersionError);
-    if (!otherVersion || report.cleanup?.remaining !== 0 || restarts.length + 1 >= maxAttempts) {
+    if (!(failure instanceof OtherWorkerVersionError) || report.cleanup?.remaining !== 0 || restarts.length + 1 >= maxAttempts) {
       return { report, failure };
     }
     const restart = { afterChecks: report.checks.length, message: failure.message, workerVersionReadiness: report.workerVersionReadiness };
     restarts.push(restart);
     onRestart(restart);
   }
+}
+
+// The production deploy fails a command that writes to stderr or prints a warning, even one that
+// passes, so the canary prints this line on stdout.
+export function canaryRestartLine({ message }) {
+  return `MCP OAuth canary is starting over with a new disposable account: ${message}`;
 }
 
 export function sqlString(value) {

@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import {
+  canaryRestartLine,
+  OtherWorkerVersionError,
   requestFromCandidateWorker,
   buildBrowserEnvironment,
   buildD1CommandEnvironment,
@@ -718,7 +720,13 @@ async function runCanaryAttempt({ baseUrl, includeLegacyDbProbe, outDir, shouldC
     });
 
     await check("dynamic client registration", async () => {
-      clientId = await registerClaudeClient(page.request, baseUrl, workerVersionId);
+      clientId = await registerClaudeClient(page.request, baseUrl, workerVersionId).catch(async (error) => {
+        // The live version registered the client, so the clean-up has to know it.
+        if (error instanceof OtherWorkerVersionError) {
+          clientId = (await error.response.json().catch(() => null))?.client_id ?? null;
+        }
+        throw error;
+      });
       report.clientId = clientId;
     });
 
@@ -822,7 +830,7 @@ async function runCanaryAttempt({ baseUrl, includeLegacyDbProbe, outDir, shouldC
     }
   }
 
-  return { report, failure, sawOtherVersion: responseTracker?.sawOtherVersion() ?? false };
+  return { report, failure };
 }
 
 async function main() {
@@ -831,7 +839,7 @@ async function main() {
   mkdirSync(outDir, { recursive: true });
   const { report, failure } = await runCanaryAttempts({
     runAttempt: () => runCanaryAttempt(options),
-    onRestart: ({ message }) => console.warn(`MCP OAuth canary starting over with a new disposable account: ${message}`),
+    onRestart: (restart) => console.log(canaryRestartLine(restart)),
   });
   writeFileSync(join(outDir, "mcp-oauth-canary-results.json"), serializeSanitizedMcpCanaryReport(report));
 
