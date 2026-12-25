@@ -75,6 +75,8 @@ describe("retry-cloudflare", () => {
     ["a malformed answer that is no 5xx", "Received a malformed response from the API\nGET /accounts/x/r2/buckets/b/lifecycle -> 403 Forbidden", false],
     ["a token without R2 rights", "A request to the Cloudflare API (/accounts/x/r2/buckets/b/lifecycle) failed.\n  Authentication error [code: 10000]", false],
     ["an SQL error", "A request to the Cloudflare API (/accounts/x/d1/database/d/query) failed.\n  no such table [code: 7500]", false],
+    ["a lost connection", { stderr: "▲ [WARNING] A fetch request failed, likely due to a connectivity issue.\n\n✘ [ERROR] fetch failed" }, true],
+    ["another failed fetch", new Error("fetch failed"), false],
     ["nothing", undefined, false],
   ])("classifies %s", (_label, error, transient) => {
     expect(retry.isTransientCloudflareApiError(error)).toBe(transient);
