@@ -304,10 +304,10 @@ export function isEdgeFault(response: Pick<APIResponse, "status" | "headers">): 
   return !("content-security-policy" in headers) && !("content-security-policy-report-only" in headers);
 }
 
-type DataRoute = Pick<Route, "fetch" | "fulfill" | "abort" | "request">;
+type DataRoute = Pick<Route, "fetch" | "fulfill" | "continue" | "abort" | "request">;
 
 /**
- * How long a form that carries a file waits for its answer. The Worker reads the whole upload before it answers, so a
+ * How long a journey waits for the answer to a form that carries a file. The Worker reads the whole upload before it answers, so a
  * backup of a few MB on a CI runner can take longer than ROUTED_FETCH_TIMEOUT_MS: in Journeys run 45429963778 the Move
  * in page's upload got no answer within it and the page saw a reset connection. A journey that uploads waits as long
  * for what comes next (move-in.ts's dropBackup). Starting a move-in from a server waits as long: the Worker asks that
@@ -333,15 +333,16 @@ export function isSlowSubmission(request: { method(): string; headers(): Record<
  * some without a reset, and none of the five submissions lost that way since 2026-12-14 (#614) is in
  * its run's complete Worker log. A submission the Worker did receive and held that long fails the run
  * (heldSubmissions in scripts/summarize-worker-tail.jq), so sending it again hides no slow Worker, and
- * a journey checks what the page shows next, so a submission applied twice still fails it. A slow one (isSlowSubmission) waits UPLOAD_FETCH_TIMEOUT_MS instead and is never sent again, since a
- * second copy would make a second recipe, photo or move-in.
+ * a journey checks what the page shows next, so a submission applied twice still fails it. A slow one (isSlowSubmission) is left to the
+ * browser and never sent again: a second copy would make a second recipe, photo or move-in, and WebKit leaves a file's
+ * bytes out of the body it shows Playwright, so sending it from here posts an empty file (Journeys run 51734985786).
  * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well.
  * Every other answer, and the second one, reaches the page unchanged, redirects included, though whole rather than
  * streamed: the app has no deferred loader data, and one that streams would need this revisited.
  * When both tries fail, or the request fails any other way, the page's fetch fails as a lost request ("Failed to
  * fetch" in Chromium, "Load failed" in WebKit, both app/lib/network-failure.ts's), so the app's own
- * handling runs. Unlike answerStaticAsset, it never falls back to route.continue(), which would
- * send a submission a hidden third time. Playwright's own route.fetch({ maxRetries }) retries only
+ * handling runs. Unlike answerStaticAsset, it never falls back to route.continue() after a try of its own, which
+ * would send a submission a hidden third time. Playwright's own route.fetch({ maxRetries }) retries only
  * ECONNRESET, and silently, so it is not used.
  */
 export async function answerDataRequest(
@@ -352,8 +353,11 @@ export async function answerDataRequest(
 ): Promise<void> {
   const request = route.request();
   const pathname = new URL(request.url()).pathname;
-  const slow = isSlowSubmission(request);
-  const options = { maxRedirects: 0, timeout: slow ? UPLOAD_FETCH_TIMEOUT_MS : ROUTED_FETCH_TIMEOUT_MS };
+  if (isSlowSubmission(request)) {
+    await route.continue().catch(() => undefined);
+    return;
+  }
+  const options = { maxRedirects: 0, timeout: ROUTED_FETCH_TIMEOUT_MS };
   let response: APIResponse;
   try {
     response = await route.fetch(options);
@@ -364,8 +368,7 @@ export async function answerDataRequest(
       response = await route.fetch(options).catch(() => response);
     }
   } catch (error) {
-    // A slow submission is never sent again: a second copy would make a second recipe, photo or move-in.
-    if (slow || (!isFetchTimeout(error) && !isFetchTransportFailure(error))) {
+    if (!isFetchTimeout(error) && !isFetchTransportFailure(error)) {
       await route.abort("connectionreset").catch(() => undefined);
       return;
     }
