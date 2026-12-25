@@ -1,5 +1,5 @@
 {
-  "_note": "Each MCP tool's inputSchema as hand-written before it was declared (tools/list on ac81a24d). A declaration must accept exactly these inputs; the test compares them with descriptions left out. Deliberate input changes made after declaration are recorded here too: start_photo_upload, and uploadId on upload_spoon_photo, upload_recipe_image and create_recipe_cover_from_upload, stepPatches on update_recipe (2026-11-22), and outputStepNums in create_recipe's steps and in stepPatches, and with and without on search_recipes (2026-12-25).",
+  "_note": "Each MCP tool's inputSchema as hand-written before it was declared (tools/list on ac81a24d). A declaration must accept exactly these inputs; the test compares them with descriptions left out. Deliberate input changes made after declaration are recorded here too: start_photo_upload, and uploadId on upload_spoon_photo, upload_recipe_image and create_recipe_cover_from_upload, stepPatches on update_recipe (2026-11-22), and outputStepNums in create_recipe's steps and in stepPatches, with and without on search_recipes, and listId on the shopping list tools that take a household's list (2026-12-25).",
   "tools": {
     "add_recipe_to_cookbook": {
       "type": "object",
@@ -75,6 +75,9 @@
         "ownerEmail": {
           "type": "string",
           "description": "Optional. Whose list, for a local server with no signed-in person; a signed-in caller always acts on their own list."
+        },
+        "listId": {
+          "type": "string"
         }
       },
       "required": [
@@ -476,6 +479,9 @@
       "properties": {
         "ownerEmail": {
           "type": "string"
+        },
+        "listId": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -685,6 +691,9 @@
         },
         "itemId": {
           "type": "string"
+        },
+        "listId": {
+          "type": "string"
         }
       },
       "required": [
@@ -887,6 +896,9 @@
         },
         "checked": {
           "type": "boolean"
+        },
+        "listId": {
+          "type": "string"
         }
       },
       "required": [

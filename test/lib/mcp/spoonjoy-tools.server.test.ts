@@ -191,6 +191,16 @@ describe("spoonjoy MCP tools", () => {
       "get_cooking_now",
       "get_cook_progress",
       "update_cook_progress",
+      "list_households",
+      "create_household",
+      "rename_household",
+      "invite_to_household",
+      "turn_off_household_invite",
+      "join_household",
+      "set_household_role",
+      "remove_household_member",
+      "create_household_list",
+      "delete_household_list",
       "get_chef",
     ]);
   });

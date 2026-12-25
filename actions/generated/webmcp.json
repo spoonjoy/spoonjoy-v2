@@ -837,6 +837,10 @@
             "description": "How many or how much, as a number above 0. Leave it out when it doesn't matter.",
             "minimum": 0
           },
+          "listId": {
+            "type": "string",
+            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+          },
           "unit": {
             "type": "string",
             "description": "The unit for the quantity, such as grams, cups or cans. Leave it out for a plain count."
@@ -870,13 +874,17 @@
     },
     {
       "name": "get_shopping_list",
-      "description": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs.",
+      "description": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "ownerEmail": {
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "listId": {
+            "type": "string",
+            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
           }
         },
         "required": [],
@@ -926,6 +934,10 @@
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
           },
+          "listId": {
+            "type": "string",
+            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+          },
           "itemId": {
             "type": "string",
             "description": "The item's id, from get_shopping_list."
@@ -955,6 +967,10 @@
           "ownerEmail": {
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "listId": {
+            "type": "string",
+            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
           },
           "itemId": {
             "type": "string",
@@ -1982,6 +1998,10 @@
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
           },
+          "householdId": {
+            "type": "string",
+            "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan."
+          },
           "week": {
             "type": "string",
             "description": "Optional. Any day of the week to fetch, as YYYY-MM-DD.",
@@ -2005,6 +2025,10 @@
           "ownerEmail": {
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "householdId": {
+            "type": "string",
+            "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan."
           },
           "date": {
             "type": "string",
@@ -2061,6 +2085,10 @@
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
           },
+          "householdId": {
+            "type": "string",
+            "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan."
+          },
           "entryId": {
             "type": "string",
             "description": "The planned meal's id, from get_meal_plan."
@@ -2085,6 +2113,14 @@
           "ownerEmail": {
             "type": "string",
             "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "householdId": {
+            "type": "string",
+            "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan."
+          },
+          "listId": {
+            "type": "string",
+            "description": "The household's shopping list to add to, by its id from list_households. Required with householdId."
           },
           "from": {
             "type": "string",
@@ -2233,6 +2269,296 @@
         },
         "required": [
           "recipeId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "list_households",
+      "description": "List the person's households: each one's people and their roles, its shared shopping lists, and, when the person owns it, the invites still waiting to be used. An owner manages people, a member changes the shared lists and meal plan, and a viewer reads them. Read a shared list with get_shopping_list's listId, and the shared meal plan with get_meal_plan's householdId.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "create_household",
+      "description": "Start a household with the person as its owner. Bring others in with invite_to_household.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The household's name, up to 80 characters.",
+            "maxLength": 80
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "rename_household",
+      "description": "Rename a household the person owns.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "householdId": {
+            "type": "string",
+            "description": "The household's id, from list_households."
+          },
+          "name": {
+            "type": "string",
+            "description": "The household's name, up to 80 characters.",
+            "maxLength": 80
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "householdId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "invite_to_household",
+      "description": "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. Whoever has the link can use it, and from then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "householdId": {
+            "type": "string",
+            "description": "The household's id, from list_households."
+          },
+          "role": {
+            "type": "string",
+            "description": "What the person who joins may do: a member changes the shared lists and plan (the default), a viewer reads them.",
+            "enum": [
+              "member",
+              "viewer"
+            ]
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "householdId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "turn_off_household_invite",
+      "description": "Turn off an invite that hasn't been used yet, by its id from list_households.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "householdId": {
+            "type": "string",
+            "description": "The household's id, from list_households."
+          },
+          "inviteId": {
+            "type": "string",
+            "description": "The invite's id, from list_households."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "householdId",
+          "inviteId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "join_household",
+      "description": "Join the household an invite link is for. The people in it can then see the recipes the person shares with their household. Use it only when the person gives you the link and asks to join.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inviteUrl": {
+            "type": "string",
+            "description": "The link they were sent, such as https://spoonjoy.app/join/…"
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "inviteUrl"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "set_household_role",
+      "description": "Change the role of someone else in a household the person owns.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "householdId": {
+            "type": "string",
+            "description": "The household's id, from list_households."
+          },
+          "userId": {
+            "type": "string",
+            "description": "Whose role to change: their userId, from list_households."
+          },
+          "role": {
+            "type": "string",
+            "description": "owner manages the household, member changes its lists and plan, viewer reads them.",
+            "enum": [
+              "owner",
+              "member",
+              "viewer"
+            ]
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "householdId",
+          "userId",
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "remove_household_member",
+      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "householdId": {
+            "type": "string",
+            "description": "The household's id, from list_households."
+          },
+          "userId": {
+            "type": "string",
+            "description": "Who goes: their userId, from list_households. The person's own userId leaves the household."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "householdId",
+          "userId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "create_household_list",
+      "description": "Make a shopping list for a household. Add to it with add_shopping_list_item's listId.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "householdId": {
+            "type": "string",
+            "description": "The household's id, from list_households."
+          },
+          "name": {
+            "type": "string",
+            "description": "The list's name, up to 80 characters.",
+            "maxLength": 80
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "householdId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "delete_household_list",
+      "description": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "listId": {
+            "type": "string",
+            "description": "The list's id, from list_households."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "listId"
         ],
         "additionalProperties": false
       },

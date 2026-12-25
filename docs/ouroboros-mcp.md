@@ -44,6 +44,12 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `get_cooking_now` | List the recipes the owner is in the middle of cooking, with the step and how much is checked. |
 | `get_cook_progress` | Read one recipe's cook: the current step, the scale, and each step's checklist. |
 | `update_cook_progress` | Turn a cook to a step by its id, check or uncheck items, or scale it. It changes the same session as the recipe page and the app, and keeps checks made there meanwhile. |
+| `list_households` | List the owner's households, with their people, shared shopping lists and, for a household they own, the invites still open. |
+| `create_household`, `rename_household` | Start a household, or rename one the owner owns. |
+| `invite_to_household`, `turn_off_household_invite`, `join_household` | Make a link that lets one person join, turn an unused one off, or join with a link. |
+| `set_household_role`, `remove_household_member` | Change someone's role or take them out. With the owner's own id, `remove_household_member` leaves. |
+| `create_household_list`, `delete_household_list` | Make or delete a shared shopping list. `get_shopping_list` and the item tools take its `listId`. |
+| `get_meal_plan`, `plan_meal`, `remove_meal_plan_entry`, `add_meal_plan_to_shopping_list` | Read, change and shop for the owner's meal plan, or a household's with `householdId`. |
 | `add_shopping_list_item` | Add or restore one manual shopping-list item. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
 | `set_shopping_list_item_checked` | Check or uncheck one active shopping-list item by id. |
 | `remove_shopping_list_item` | Soft-remove one shopping-list item by id. |

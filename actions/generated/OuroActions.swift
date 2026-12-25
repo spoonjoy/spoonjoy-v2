@@ -89,6 +89,16 @@ public enum OuroActions {
         "get_cooking_now": .read,
         "get_cook_progress": .read,
         "update_cook_progress": .write,
+        "list_households": .read,
+        "create_household": .write,
+        "rename_household": .write,
+        "invite_to_household": .write,
+        "turn_off_household_invite": .write,
+        "join_household": .write,
+        "set_household_role": .write,
+        "remove_household_member": .write,
+        "create_household_list": .write,
+        "delete_household_list": .write,
         "get_chef": .read,
         "approve_agent_connection": .personOnly,
     ]
@@ -1765,14 +1775,16 @@ extension OrganizeRecipeButton where Label == Text {
 public struct AddShoppingListItemInput: Codable, Sendable, Hashable {
     public var name: String
     public var quantity: Double?
+    public var listId: String?
     public var unit: String?
     public var categoryKey: String?
     public var iconKey: String?
     public var idempotencyKey: String?
     public var ownerEmail: String?
-    public init(name: String, quantity: Double? = nil, unit: String? = nil, categoryKey: String? = nil, iconKey: String? = nil, idempotencyKey: String? = nil, ownerEmail: String? = nil) {
+    public init(name: String, quantity: Double? = nil, listId: String? = nil, unit: String? = nil, categoryKey: String? = nil, iconKey: String? = nil, idempotencyKey: String? = nil, ownerEmail: String? = nil) {
         self.name = name
         self.quantity = quantity
+        self.listId = listId
         self.unit = unit
         self.categoryKey = categoryKey
         self.iconKey = iconKey
@@ -1810,6 +1822,8 @@ public struct AddShoppingListItemIntent: AppIntent {
     public var name: String
     @Parameter(title: "Quantity", description: "How many or how much, as a number above 0. Leave it out when it doesn't matter.")
     public var quantity: Double?
+    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
+    public var listId: String?
     @Parameter(title: "Unit", description: "The unit for the quantity, such as grams, cups or cans. Leave it out for a plain count.")
     public var unit: String?
 
@@ -1819,11 +1833,12 @@ public struct AddShoppingListItemIntent: AppIntent {
         self.init()
         self.name = input.name
         self.quantity = input.quantity
+        self.listId = input.listId
         self.unit = input.unit
     }
 
     public var input: AddShoppingListItemInput {
-        AddShoppingListItemInput(name: name, quantity: quantity, unit: unit)
+        AddShoppingListItemInput(name: name, quantity: quantity, listId: listId, unit: unit)
     }
 
     @MainActor
@@ -1865,8 +1880,10 @@ extension AddShoppingListItemButton where Label == Text {
 
 public struct GetShoppingListInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
-    public init(ownerEmail: String? = nil) {
+    public var listId: String?
+    public init(ownerEmail: String? = nil, listId: String? = nil) {
         self.ownerEmail = ownerEmail
+        self.listId = listId
     }
 }
 
@@ -1893,16 +1910,20 @@ public enum GetShoppingListAction {
 
 public struct GetShoppingListIntent: AppIntent {
     public static let title: LocalizedStringResource = "Get shopping list"
-    public static let description = IntentDescription("Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs.")
+    public static let description = IntentDescription("Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.")
+
+    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
+    public var listId: String?
 
     public init() {}
 
     public init(_ input: GetShoppingListInput) {
         self.init()
+        self.listId = input.listId
     }
 
     public var input: GetShoppingListInput {
-        GetShoppingListInput()
+        GetShoppingListInput(listId: listId)
     }
 
     @MainActor
@@ -2034,10 +2055,12 @@ extension SearchShoppingListButton where Label == Text {
 
 public struct SetShoppingListItemCheckedInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
+    public var listId: String?
     public var itemId: String
     public var checked: Bool
-    public init(ownerEmail: String? = nil, itemId: String, checked: Bool) {
+    public init(ownerEmail: String? = nil, listId: String? = nil, itemId: String, checked: Bool) {
         self.ownerEmail = ownerEmail
+        self.listId = listId
         self.itemId = itemId
         self.checked = checked
     }
@@ -2068,6 +2091,8 @@ public struct SetShoppingListItemCheckedIntent: AppIntent {
     public static let title: LocalizedStringResource = "Check shopping-list item"
     public static let description = IntentDescription("Set checked state for one active item on the configured owner shopping list.")
 
+    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
+    public var listId: String?
     @Parameter(title: "Item", description: "The item's id, from get_shopping_list.")
     public var itemId: String
     @Parameter(title: "Checked", description: "True to check the item off, false to uncheck it.")
@@ -2077,12 +2102,13 @@ public struct SetShoppingListItemCheckedIntent: AppIntent {
 
     public init(_ input: SetShoppingListItemCheckedInput) {
         self.init()
+        self.listId = input.listId
         self.itemId = input.itemId
         self.checked = input.checked
     }
 
     public var input: SetShoppingListItemCheckedInput {
-        SetShoppingListItemCheckedInput(itemId: itemId, checked: checked)
+        SetShoppingListItemCheckedInput(listId: listId, itemId: itemId, checked: checked)
     }
 
     @MainActor
@@ -2124,9 +2150,11 @@ extension SetShoppingListItemCheckedButton where Label == Text {
 
 public struct RemoveShoppingListItemInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
+    public var listId: String?
     public var itemId: String
-    public init(ownerEmail: String? = nil, itemId: String) {
+    public init(ownerEmail: String? = nil, listId: String? = nil, itemId: String) {
         self.ownerEmail = ownerEmail
+        self.listId = listId
         self.itemId = itemId
     }
 }
@@ -2156,6 +2184,8 @@ public struct RemoveShoppingListItemIntent: AppIntent {
     public static let title: LocalizedStringResource = "Remove shopping-list item"
     public static let description = IntentDescription("Soft-remove one item from the configured owner shopping list.")
 
+    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
+    public var listId: String?
     @Parameter(title: "Item", description: "The item's id, from get_shopping_list.")
     public var itemId: String
 
@@ -2163,11 +2193,12 @@ public struct RemoveShoppingListItemIntent: AppIntent {
 
     public init(_ input: RemoveShoppingListItemInput) {
         self.init()
+        self.listId = input.listId
         self.itemId = input.itemId
     }
 
     public var input: RemoveShoppingListItemInput {
-        RemoveShoppingListItemInput(itemId: itemId)
+        RemoveShoppingListItemInput(listId: listId, itemId: itemId)
     }
 
     @MainActor
@@ -4713,9 +4744,11 @@ extension ArchiveRecipeCoverButton where Label == Text {
 
 public struct GetMealPlanInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
+    public var householdId: String?
     public var week: String?
-    public init(ownerEmail: String? = nil, week: String? = nil) {
+    public init(ownerEmail: String? = nil, householdId: String? = nil, week: String? = nil) {
         self.ownerEmail = ownerEmail
+        self.householdId = householdId
         self.week = week
     }
 }
@@ -4745,6 +4778,8 @@ public struct GetMealPlanIntent: AppIntent {
     public static let title: LocalizedStringResource = "Get meal plan"
     public static let description = IntentDescription("Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order, and calendarLinkMadeAt, when the plan's private calendar link was made (null when it has none). A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.")
 
+    @Parameter(title: "Household", description: "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.")
+    public var householdId: String?
     @Parameter(title: "Week", description: "Optional. Any day of the week to fetch, as YYYY-MM-DD.")
     public var week: String?
 
@@ -4752,11 +4787,12 @@ public struct GetMealPlanIntent: AppIntent {
 
     public init(_ input: GetMealPlanInput) {
         self.init()
+        self.householdId = input.householdId
         self.week = input.week
     }
 
     public var input: GetMealPlanInput {
-        GetMealPlanInput(week: week)
+        GetMealPlanInput(householdId: householdId, week: week)
     }
 
     @MainActor
@@ -4798,6 +4834,7 @@ extension GetMealPlanButton where Label == Text {
 
 public struct PlanMealInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
+    public var householdId: String?
     public var date: String
     public var mealType: String
     public var recipeId: String?
@@ -4805,8 +4842,9 @@ public struct PlanMealInput: Codable, Sendable, Hashable {
     public var note: String?
     public var scaleFactor: Double?
     public var idempotencyKey: String?
-    public init(ownerEmail: String? = nil, date: String, mealType: String, recipeId: String? = nil, title: String? = nil, note: String? = nil, scaleFactor: Double? = nil, idempotencyKey: String? = nil) {
+    public init(ownerEmail: String? = nil, householdId: String? = nil, date: String, mealType: String, recipeId: String? = nil, title: String? = nil, note: String? = nil, scaleFactor: Double? = nil, idempotencyKey: String? = nil) {
         self.ownerEmail = ownerEmail
+        self.householdId = householdId
         self.date = date
         self.mealType = mealType
         self.recipeId = recipeId
@@ -4842,6 +4880,8 @@ public struct PlanMealIntent: AppIntent {
     public static let title: LocalizedStringResource = "Plan a meal"
     public static let description = IntentDescription("Plan one meal on the person's meal plan: a recipe (give recipeId, from search_recipes or get_recipe, of any recipe they can see) or a note (give title, such as Eating out). It goes after the meals already planned for that day and meal type.")
 
+    @Parameter(title: "Household", description: "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.")
+    public var householdId: String?
     @Parameter(title: "Day", description: "The day, as YYYY-MM-DD.")
     public var date: String
     @Parameter(title: "Meal", description: "The meal type: breakfast, lunch, dinner, side, snack, drink or dessert.")
@@ -4859,6 +4899,7 @@ public struct PlanMealIntent: AppIntent {
 
     public init(_ input: PlanMealInput) {
         self.init()
+        self.householdId = input.householdId
         self.date = input.date
         self.mealType = input.mealType
         self.recipeId = input.recipeId
@@ -4868,7 +4909,7 @@ public struct PlanMealIntent: AppIntent {
     }
 
     public var input: PlanMealInput {
-        PlanMealInput(date: date, mealType: mealType, recipeId: recipeId, title: title, note: note, scaleFactor: scaleFactor)
+        PlanMealInput(householdId: householdId, date: date, mealType: mealType, recipeId: recipeId, title: title, note: note, scaleFactor: scaleFactor)
     }
 
     @MainActor
@@ -4910,9 +4951,11 @@ extension PlanMealButton where Label == Text {
 
 public struct RemoveMealPlanEntryInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
+    public var householdId: String?
     public var entryId: String
-    public init(ownerEmail: String? = nil, entryId: String) {
+    public init(ownerEmail: String? = nil, householdId: String? = nil, entryId: String) {
         self.ownerEmail = ownerEmail
+        self.householdId = householdId
         self.entryId = entryId
     }
 }
@@ -4942,6 +4985,8 @@ public struct RemoveMealPlanEntryIntent: AppIntent {
     public static let title: LocalizedStringResource = "Remove planned meal"
     public static let description = IntentDescription("Remove one planned meal from the person's meal plan by its id, from get_meal_plan. Removing it again answers removed: false.")
 
+    @Parameter(title: "Household", description: "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.")
+    public var householdId: String?
     @Parameter(title: "Meal", description: "The planned meal's id, from get_meal_plan.")
     public var entryId: String
 
@@ -4949,11 +4994,12 @@ public struct RemoveMealPlanEntryIntent: AppIntent {
 
     public init(_ input: RemoveMealPlanEntryInput) {
         self.init()
+        self.householdId = input.householdId
         self.entryId = input.entryId
     }
 
     public var input: RemoveMealPlanEntryInput {
-        RemoveMealPlanEntryInput(entryId: entryId)
+        RemoveMealPlanEntryInput(householdId: householdId, entryId: entryId)
     }
 
     @MainActor
@@ -4995,10 +5041,14 @@ extension RemoveMealPlanEntryButton where Label == Text {
 
 public struct AddMealPlanToShoppingListInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
+    public var householdId: String?
+    public var listId: String?
     public var from: String
     public var to: String
-    public init(ownerEmail: String? = nil, from: String, to: String) {
+    public init(ownerEmail: String? = nil, householdId: String? = nil, listId: String? = nil, from: String, to: String) {
         self.ownerEmail = ownerEmail
+        self.householdId = householdId
+        self.listId = listId
         self.from = from
         self.to = to
     }
@@ -5029,6 +5079,10 @@ public struct AddMealPlanToShoppingListIntent: AppIntent {
     public static let title: LocalizedStringResource = "Shop for planned meals"
     public static let description = IntentDescription("Add the ingredients of the recipes planned from one day to another, at most 7 days, to the person's shopping list, each at its planned servings. Use this for a planned week instead of add_recipe_to_shopping_list: each meal remembers what is already on the list, so calling it again adds only what isn't there yet. Answers added, how many meals went on the list, and missing, how many had a recipe that is gone.")
 
+    @Parameter(title: "Household", description: "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.")
+    public var householdId: String?
+    @Parameter(title: "Shared list", description: "The household's shopping list to add to, by its id from list_households. Required with householdId.")
+    public var listId: String?
     @Parameter(title: "First day", description: "The first day to shop for, as YYYY-MM-DD.")
     public var from: String
     @Parameter(title: "Last day", description: "The last day to shop for, as YYYY-MM-DD; the same day as from, or up to 6 days later.")
@@ -5038,12 +5092,14 @@ public struct AddMealPlanToShoppingListIntent: AppIntent {
 
     public init(_ input: AddMealPlanToShoppingListInput) {
         self.init()
+        self.householdId = input.householdId
+        self.listId = input.listId
         self.from = input.from
         self.to = input.to
     }
 
     public var input: AddMealPlanToShoppingListInput {
-        AddMealPlanToShoppingListInput(from: from, to: to)
+        AddMealPlanToShoppingListInput(householdId: householdId, listId: listId, from: from, to: to)
     }
 
     @MainActor
@@ -5495,6 +5551,907 @@ public struct UpdateCookProgressButton<Label: View>: View {
 extension UpdateCookProgressButton where Label == Text {
     public init(_ input: UpdateCookProgressInput) {
         self.init(input) { Text(verbatim: "Move a cook along") }
+    }
+}
+
+// MARK: list_households (read)
+
+public struct ListHouseholdsInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct ListHouseholdsOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Households: See the households you share with the people you cook with.
+@MainActor
+public enum ListHouseholdsAction {
+    public static let id = "list_households"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ListHouseholdsInput) async throws -> ListHouseholdsOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ListHouseholdsInput, Result<ListHouseholdsOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ListHouseholdsInput) async throws -> ListHouseholdsOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ListHouseholdsIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Households"
+    public static let description = IntentDescription("List the person's households: each one's people and their roles, its shared shopping lists, and, when the person owns it, the invites still waiting to be used. An owner manages people, a member changes the shared lists and meal plan, and a viewer reads them. Read a shared list with get_shopping_list's listId, and the shared meal plan with get_meal_plan's householdId.")
+
+    public init() {}
+
+    public init(_ input: ListHouseholdsInput) {
+        self.init()
+    }
+
+    public var input: ListHouseholdsInput {
+        ListHouseholdsInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ListHouseholdsOutput, any Error>
+        do { result = .success(try await ListHouseholdsAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ListHouseholdsAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for list_households: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ListHouseholdsButton<Label: View>: View {
+    public let input: ListHouseholdsInput
+    let label: Label
+
+    public init(_ input: ListHouseholdsInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ListHouseholdsIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See the households you share with the people you cook with."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ListHouseholdsButton where Label == Text {
+    public init(_ input: ListHouseholdsInput) {
+        self.init(input) { Text(verbatim: "Households") }
+    }
+}
+
+// MARK: create_household (write)
+
+public struct CreateHouseholdInput: Codable, Sendable, Hashable {
+    public var name: String
+    public var ownerEmail: String?
+    public init(name: String, ownerEmail: String? = nil) {
+        self.name = name
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct CreateHouseholdOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Start a household: Start a household to share shopping lists and a meal plan.
+@MainActor
+public enum CreateHouseholdAction {
+    public static let id = "create_household"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (CreateHouseholdInput) async throws -> CreateHouseholdOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (CreateHouseholdInput, Result<CreateHouseholdOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: CreateHouseholdInput) async throws -> CreateHouseholdOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct CreateHouseholdIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Start a household"
+    public static let description = IntentDescription("Start a household with the person as its owner. Bring others in with invite_to_household.")
+
+    @Parameter(title: "Name", description: "The household's name, up to 80 characters.")
+    public var name: String
+
+    public init() {}
+
+    public init(_ input: CreateHouseholdInput) {
+        self.init()
+        self.name = input.name
+    }
+
+    public var input: CreateHouseholdInput {
+        CreateHouseholdInput(name: name)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<CreateHouseholdOutput, any Error>
+        do { result = .success(try await CreateHouseholdAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = CreateHouseholdAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for create_household: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct CreateHouseholdButton<Label: View>: View {
+    public let input: CreateHouseholdInput
+    let label: Label
+
+    public init(_ input: CreateHouseholdInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: CreateHouseholdIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Start a household to share shopping lists and a meal plan."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension CreateHouseholdButton where Label == Text {
+    public init(_ input: CreateHouseholdInput) {
+        self.init(input) { Text(verbatim: "Start a household") }
+    }
+}
+
+// MARK: rename_household (write)
+
+public struct RenameHouseholdInput: Codable, Sendable, Hashable {
+    public var householdId: String
+    public var name: String
+    public var ownerEmail: String?
+    public init(householdId: String, name: String, ownerEmail: String? = nil) {
+        self.householdId = householdId
+        self.name = name
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct RenameHouseholdOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Rename household: Rename a household you own.
+@MainActor
+public enum RenameHouseholdAction {
+    public static let id = "rename_household"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (RenameHouseholdInput) async throws -> RenameHouseholdOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (RenameHouseholdInput, Result<RenameHouseholdOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: RenameHouseholdInput) async throws -> RenameHouseholdOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct RenameHouseholdIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Rename household"
+    public static let description = IntentDescription("Rename a household the person owns.")
+
+    @Parameter(title: "Household", description: "The household's id, from list_households.")
+    public var householdId: String
+    @Parameter(title: "Name", description: "The household's name, up to 80 characters.")
+    public var name: String
+
+    public init() {}
+
+    public init(_ input: RenameHouseholdInput) {
+        self.init()
+        self.householdId = input.householdId
+        self.name = input.name
+    }
+
+    public var input: RenameHouseholdInput {
+        RenameHouseholdInput(householdId: householdId, name: name)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<RenameHouseholdOutput, any Error>
+        do { result = .success(try await RenameHouseholdAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = RenameHouseholdAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for rename_household: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct RenameHouseholdButton<Label: View>: View {
+    public let input: RenameHouseholdInput
+    let label: Label
+
+    public init(_ input: RenameHouseholdInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: RenameHouseholdIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Rename a household you own."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension RenameHouseholdButton where Label == Text {
+    public init(_ input: RenameHouseholdInput) {
+        self.init(input) { Text(verbatim: "Rename household") }
+    }
+}
+
+// MARK: invite_to_household (write)
+
+public enum InviteToHouseholdRoleValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case member = "member"
+    case viewer = "viewer"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Role"
+    public static let caseDisplayRepresentations: [InviteToHouseholdRoleValue: DisplayRepresentation] = [
+        .member: "member",
+        .viewer: "viewer",
+    ]
+}
+
+public struct InviteToHouseholdInput: Codable, Sendable, Hashable {
+    public var householdId: String
+    public var role: InviteToHouseholdRoleValue?
+    public var ownerEmail: String?
+    public init(householdId: String, role: InviteToHouseholdRoleValue? = nil, ownerEmail: String? = nil) {
+        self.householdId = householdId
+        self.role = role
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct InviteToHouseholdOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Invite to household: Make a link that lets one person join your household.
+@MainActor
+public enum InviteToHouseholdAction {
+    public static let id = "invite_to_household"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (InviteToHouseholdInput) async throws -> InviteToHouseholdOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (InviteToHouseholdInput, Result<InviteToHouseholdOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: InviteToHouseholdInput) async throws -> InviteToHouseholdOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct InviteToHouseholdIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Invite to household"
+    public static let description = IntentDescription("Make an invite link to a household the person owns. It lets one person join, once, within 14 days. Whoever has the link can use it, and from then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.")
+
+    @Parameter(title: "Household", description: "The household's id, from list_households.")
+    public var householdId: String
+    @Parameter(title: "Role", description: "What the person who joins may do: a member changes the shared lists and plan (the default), a viewer reads them.")
+    public var role: InviteToHouseholdRoleValue?
+
+    public init() {}
+
+    public init(_ input: InviteToHouseholdInput) {
+        self.init()
+        self.householdId = input.householdId
+        self.role = input.role
+    }
+
+    public var input: InviteToHouseholdInput {
+        InviteToHouseholdInput(householdId: householdId, role: role)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<InviteToHouseholdOutput, any Error>
+        do { result = .success(try await InviteToHouseholdAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = InviteToHouseholdAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for invite_to_household: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct InviteToHouseholdButton<Label: View>: View {
+    public let input: InviteToHouseholdInput
+    let label: Label
+
+    public init(_ input: InviteToHouseholdInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: InviteToHouseholdIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Make a link that lets one person join your household."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension InviteToHouseholdButton where Label == Text {
+    public init(_ input: InviteToHouseholdInput) {
+        self.init(input) { Text(verbatim: "Invite to household") }
+    }
+}
+
+// MARK: turn_off_household_invite (write)
+
+public struct TurnOffHouseholdInviteInput: Codable, Sendable, Hashable {
+    public var householdId: String
+    public var inviteId: String
+    public var ownerEmail: String?
+    public init(householdId: String, inviteId: String, ownerEmail: String? = nil) {
+        self.householdId = householdId
+        self.inviteId = inviteId
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct TurnOffHouseholdInviteOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Turn off invite: Stop a household invite from working.
+@MainActor
+public enum TurnOffHouseholdInviteAction {
+    public static let id = "turn_off_household_invite"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (TurnOffHouseholdInviteInput) async throws -> TurnOffHouseholdInviteOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (TurnOffHouseholdInviteInput, Result<TurnOffHouseholdInviteOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: TurnOffHouseholdInviteInput) async throws -> TurnOffHouseholdInviteOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct TurnOffHouseholdInviteIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Turn off invite"
+    public static let description = IntentDescription("Turn off an invite that hasn't been used yet, by its id from list_households.")
+
+    @Parameter(title: "Household", description: "The household's id, from list_households.")
+    public var householdId: String
+    @Parameter(title: "Invite", description: "The invite's id, from list_households.")
+    public var inviteId: String
+
+    public init() {}
+
+    public init(_ input: TurnOffHouseholdInviteInput) {
+        self.init()
+        self.householdId = input.householdId
+        self.inviteId = input.inviteId
+    }
+
+    public var input: TurnOffHouseholdInviteInput {
+        TurnOffHouseholdInviteInput(householdId: householdId, inviteId: inviteId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<TurnOffHouseholdInviteOutput, any Error>
+        do { result = .success(try await TurnOffHouseholdInviteAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = TurnOffHouseholdInviteAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for turn_off_household_invite: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct TurnOffHouseholdInviteButton<Label: View>: View {
+    public let input: TurnOffHouseholdInviteInput
+    let label: Label
+
+    public init(_ input: TurnOffHouseholdInviteInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: TurnOffHouseholdInviteIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Stop a household invite from working."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension TurnOffHouseholdInviteButton where Label == Text {
+    public init(_ input: TurnOffHouseholdInviteInput) {
+        self.init(input) { Text(verbatim: "Turn off invite") }
+    }
+}
+
+// MARK: join_household (write)
+
+public struct JoinHouseholdInput: Codable, Sendable, Hashable {
+    public var inviteUrl: String
+    public var ownerEmail: String?
+    public init(inviteUrl: String, ownerEmail: String? = nil) {
+        self.inviteUrl = inviteUrl
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct JoinHouseholdOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Join a household: Join a household with an invite link someone sent you.
+@MainActor
+public enum JoinHouseholdAction {
+    public static let id = "join_household"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (JoinHouseholdInput) async throws -> JoinHouseholdOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (JoinHouseholdInput, Result<JoinHouseholdOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: JoinHouseholdInput) async throws -> JoinHouseholdOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct JoinHouseholdIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Join a household"
+    public static let description = IntentDescription("Join the household an invite link is for. The people in it can then see the recipes the person shares with their household. Use it only when the person gives you the link and asks to join.")
+
+    @Parameter(title: "Invite link", description: "The link they were sent, such as https://spoonjoy.app/join/…")
+    public var inviteUrl: String
+
+    public init() {}
+
+    public init(_ input: JoinHouseholdInput) {
+        self.init()
+        self.inviteUrl = input.inviteUrl
+    }
+
+    public var input: JoinHouseholdInput {
+        JoinHouseholdInput(inviteUrl: inviteUrl)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<JoinHouseholdOutput, any Error>
+        do { result = .success(try await JoinHouseholdAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = JoinHouseholdAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for join_household: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct JoinHouseholdButton<Label: View>: View {
+    public let input: JoinHouseholdInput
+    let label: Label
+
+    public init(_ input: JoinHouseholdInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: JoinHouseholdIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Join a household with an invite link someone sent you."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension JoinHouseholdButton where Label == Text {
+    public init(_ input: JoinHouseholdInput) {
+        self.init(input) { Text(verbatim: "Join a household") }
+    }
+}
+
+// MARK: set_household_role (write)
+
+public enum SetHouseholdRoleRoleValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case owner = "owner"
+    case member = "member"
+    case viewer = "viewer"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Role"
+    public static let caseDisplayRepresentations: [SetHouseholdRoleRoleValue: DisplayRepresentation] = [
+        .owner: "owner",
+        .member: "member",
+        .viewer: "viewer",
+    ]
+}
+
+public struct SetHouseholdRoleInput: Codable, Sendable, Hashable {
+    public var householdId: String
+    public var userId: String
+    public var role: SetHouseholdRoleRoleValue
+    public var ownerEmail: String?
+    public init(householdId: String, userId: String, role: SetHouseholdRoleRoleValue, ownerEmail: String? = nil) {
+        self.householdId = householdId
+        self.userId = userId
+        self.role = role
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct SetHouseholdRoleOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Change role: Change what someone in your household may do.
+@MainActor
+public enum SetHouseholdRoleAction {
+    public static let id = "set_household_role"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SetHouseholdRoleInput) async throws -> SetHouseholdRoleOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SetHouseholdRoleInput, Result<SetHouseholdRoleOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SetHouseholdRoleInput) async throws -> SetHouseholdRoleOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SetHouseholdRoleIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Change role"
+    public static let description = IntentDescription("Change the role of someone else in a household the person owns.")
+
+    @Parameter(title: "Household", description: "The household's id, from list_households.")
+    public var householdId: String
+    @Parameter(title: "Person", description: "Whose role to change: their userId, from list_households.")
+    public var userId: String
+    @Parameter(title: "Role", description: "owner manages the household, member changes its lists and plan, viewer reads them.")
+    public var role: SetHouseholdRoleRoleValue
+
+    public init() {}
+
+    public init(_ input: SetHouseholdRoleInput) {
+        self.init()
+        self.householdId = input.householdId
+        self.userId = input.userId
+        self.role = input.role
+    }
+
+    public var input: SetHouseholdRoleInput {
+        SetHouseholdRoleInput(householdId: householdId, userId: userId, role: role)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SetHouseholdRoleOutput, any Error>
+        do { result = .success(try await SetHouseholdRoleAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SetHouseholdRoleAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for set_household_role: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SetHouseholdRoleButton<Label: View>: View {
+    public let input: SetHouseholdRoleInput
+    let label: Label
+
+    public init(_ input: SetHouseholdRoleInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SetHouseholdRoleIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Change what someone in your household may do."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SetHouseholdRoleButton where Label == Text {
+    public init(_ input: SetHouseholdRoleInput) {
+        self.init(input) { Text(verbatim: "Change role") }
+    }
+}
+
+// MARK: remove_household_member (write)
+
+public struct RemoveHouseholdMemberInput: Codable, Sendable, Hashable {
+    public var householdId: String
+    public var userId: String
+    public var ownerEmail: String?
+    public init(householdId: String, userId: String, ownerEmail: String? = nil) {
+        self.householdId = householdId
+        self.userId = userId
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct RemoveHouseholdMemberOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Remove from household: Take someone out of your household, or leave it yourself.
+@MainActor
+public enum RemoveHouseholdMemberAction {
+    public static let id = "remove_household_member"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (RemoveHouseholdMemberInput) async throws -> RemoveHouseholdMemberOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (RemoveHouseholdMemberInput, Result<RemoveHouseholdMemberOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: RemoveHouseholdMemberInput) async throws -> RemoveHouseholdMemberOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct RemoveHouseholdMemberIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Remove from household"
+    public static let description = IntentDescription("Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.")
+
+    @Parameter(title: "Household", description: "The household's id, from list_households.")
+    public var householdId: String
+    @Parameter(title: "Person", description: "Who goes: their userId, from list_households. The person's own userId leaves the household.")
+    public var userId: String
+
+    public init() {}
+
+    public init(_ input: RemoveHouseholdMemberInput) {
+        self.init()
+        self.householdId = input.householdId
+        self.userId = input.userId
+    }
+
+    public var input: RemoveHouseholdMemberInput {
+        RemoveHouseholdMemberInput(householdId: householdId, userId: userId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<RemoveHouseholdMemberOutput, any Error>
+        do { result = .success(try await RemoveHouseholdMemberAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = RemoveHouseholdMemberAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for remove_household_member: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct RemoveHouseholdMemberButton<Label: View>: View {
+    public let input: RemoveHouseholdMemberInput
+    let label: Label
+
+    public init(_ input: RemoveHouseholdMemberInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: RemoveHouseholdMemberIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Take someone out of your household, or leave it yourself."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension RemoveHouseholdMemberButton where Label == Text {
+    public init(_ input: RemoveHouseholdMemberInput) {
+        self.init(input) { Text(verbatim: "Remove from household") }
+    }
+}
+
+// MARK: create_household_list (write)
+
+public struct CreateHouseholdListInput: Codable, Sendable, Hashable {
+    public var householdId: String
+    public var name: String
+    public var ownerEmail: String?
+    public init(householdId: String, name: String, ownerEmail: String? = nil) {
+        self.householdId = householdId
+        self.name = name
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct CreateHouseholdListOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// New shared list: Make a shopping list your household shares.
+@MainActor
+public enum CreateHouseholdListAction {
+    public static let id = "create_household_list"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (CreateHouseholdListInput) async throws -> CreateHouseholdListOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (CreateHouseholdListInput, Result<CreateHouseholdListOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: CreateHouseholdListInput) async throws -> CreateHouseholdListOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct CreateHouseholdListIntent: AppIntent {
+    public static let title: LocalizedStringResource = "New shared list"
+    public static let description = IntentDescription("Make a shopping list for a household. Add to it with add_shopping_list_item's listId.")
+
+    @Parameter(title: "Household", description: "The household's id, from list_households.")
+    public var householdId: String
+    @Parameter(title: "Name", description: "The list's name, up to 80 characters.")
+    public var name: String
+
+    public init() {}
+
+    public init(_ input: CreateHouseholdListInput) {
+        self.init()
+        self.householdId = input.householdId
+        self.name = input.name
+    }
+
+    public var input: CreateHouseholdListInput {
+        CreateHouseholdListInput(householdId: householdId, name: name)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<CreateHouseholdListOutput, any Error>
+        do { result = .success(try await CreateHouseholdListAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = CreateHouseholdListAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for create_household_list: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct CreateHouseholdListButton<Label: View>: View {
+    public let input: CreateHouseholdListInput
+    let label: Label
+
+    public init(_ input: CreateHouseholdListInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: CreateHouseholdListIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Make a shopping list your household shares."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension CreateHouseholdListButton where Label == Text {
+    public init(_ input: CreateHouseholdListInput) {
+        self.init(input) { Text(verbatim: "New shared list") }
+    }
+}
+
+// MARK: delete_household_list (write)
+
+public struct DeleteHouseholdListInput: Codable, Sendable, Hashable {
+    public var listId: String
+    public var ownerEmail: String?
+    public init(listId: String, ownerEmail: String? = nil) {
+        self.listId = listId
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct DeleteHouseholdListOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Delete shared list: Delete a shopping list your household shares.
+@MainActor
+public enum DeleteHouseholdListAction {
+    public static let id = "delete_household_list"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (DeleteHouseholdListInput) async throws -> DeleteHouseholdListOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (DeleteHouseholdListInput, Result<DeleteHouseholdListOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: DeleteHouseholdListInput) async throws -> DeleteHouseholdListOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct DeleteHouseholdListIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Delete shared list"
+    public static let description = IntentDescription("Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.")
+
+    @Parameter(title: "List", description: "The list's id, from list_households.")
+    public var listId: String
+
+    public init() {}
+
+    public init(_ input: DeleteHouseholdListInput) {
+        self.init()
+        self.listId = input.listId
+    }
+
+    public var input: DeleteHouseholdListInput {
+        DeleteHouseholdListInput(listId: listId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<DeleteHouseholdListOutput, any Error>
+        do { result = .success(try await DeleteHouseholdListAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = DeleteHouseholdListAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for delete_household_list: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct DeleteHouseholdListButton<Label: View>: View {
+    public let input: DeleteHouseholdListInput
+    let label: Label
+
+    public init(_ input: DeleteHouseholdListInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: DeleteHouseholdListIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Delete a shopping list your household shares."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension DeleteHouseholdListButton where Label == Text {
+    public init(_ input: DeleteHouseholdListInput) {
+        self.init(input) { Text(verbatim: "Delete shared list") }
     }
 }
 
