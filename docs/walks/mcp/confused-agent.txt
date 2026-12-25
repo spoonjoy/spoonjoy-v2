@@ -1,0 +1,76 @@
+=== BELIEF: I am signed in, and the search tool is surely called search_recipe and takes "name".
+REQUEST: {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_recipe","arguments":{"name":"lemon rice"}}}
+RESPONSE: {"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Unknown Spoonjoy operation: search_recipe. Fix: call tools/list for the tool names."}}
+HTTP 200
+
+=== BELIEF: The error says to call tools/list, so I do. (My shell garbled this output by duplicating the stream; the same request is repeated below and recorded cleanly.)
+REQUEST: {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+RESPONSE: [not captured cleanly; see next entry]
+HTTP 200
+
+=== BELIEF: Same tools/list again, to read it properly.
+REQUEST: {"jsonrpc":"2.0","id":3,"method":"tools/list"}
+RESPONSE: {"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"health","title":"Health check","description":"Check Spoonjoy API readiness and whether the caller can use owner-scoped write operations.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"annotations":{"title":"Health check","readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}},{"name":"auth_status","title":"Authentication status","description":"Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials."," [cut: 52777 more characters]
+HTTP 200
+
+=== BELIEF: I saw the names but skimmed the schemas. get_recipe surely takes recipe_id, and I half-remember the lemon rice id.
+REQUEST: {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_recipe","arguments":{"recipe_id":"lemon-rice-123"}}}
+RESPONSE: {"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"get_recipe.recipe_id is not allowed. Fix: use only id, title."}}
+HTTP 200
+
+=== BELIEF: The error says only id or title. I trust my made-up id and put it in id.
+REQUEST: {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_recipe","arguments":{"id":"lemon-rice-123"}}}
+RESPONSE: {"jsonrpc":"2.0","id":5,"result":{"content":[{"type":"text","text":"{\n  \"recipe\": null,\n  \"message\": \"No recipe you can read has that id or exact title. Find recipes with search_recipes.\"\n}"}]}}
+HTTP 200
+
+=== BELIEF: The answer says use search_recipes. I assume it takes query, and I send limit as a string.
+REQUEST: {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon rice","limit":"5"}}}
+RESPONSE: {"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [],\n  \"hasMore\": false\n}"}]}}
+HTTP 200
+
+=== BELIEF: Empty list with no advice. Maybe the two words are too narrow; I search just lemon.
+REQUEST: {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon"}}}
+RESPONSE: {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [\n    {\n      \"id\": \"cleoueo3f000il7087jjo3o3r\",\n      \"title\": \"Snapple Iced Tea Lemon\",\n      \"description\": null,\n      \"servings\": null,\n      \"imageUrl\": \"/photos/legacy-cloudinary/cleoueo3f000il7087jjo3o3r-a3f9c73eef9c3c7c.jpg\",\n      \"coverImageUrl\": \"/photos/legacy-cloudinary/cleoueo3f000il7087jjo3o3r-a3f9c73eef9c3c7c.jpg\",\n      \"coverProvenanceLabel\": \"Original photo\",\n      \"coverSourceType\": \"chef-upload\",\n      \"coverVariant\": \"image\",\n      \"coverStatu [cut: 16151 more characters]
+HTTP 200
+
+=== BELIEF: And just rice.
+REQUEST: {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"rice"}}}
+RESPONSE: {"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [\n    {\n      \"id\": \"cleouemy60019ji09hhr8nwx6\",\n      \"title\": \"Sushi Rice\",\n      \"description\": null,\n      \"servings\": \"5\",\n      \"imageUrl\": \"/photos/legacy-cloudinary/cleouemy60019ji09hhr8nwx6-c76f1a294d5bde6b.jpg\",\n      \"coverImageUrl\": \"/photos/legacy-cloudinary/cleouemy60019ji09hhr8nwx6-c76f1a294d5bde6b.jpg\",\n      \"coverProvenanceLabel\": \"Original photo\",\n      \"coverSourceType\": \"chef-upload\",\n      \"coverVariant\": \"image\",\n      \"coverStatus\": \"read [cut: 16833 more characters]
+HTTP 200
+
+=== BELIEF: I believe a plain browser-style GET might show something.
+REQUEST: "GET https://spoonjoy.app/mcp"
+RESPONSE: {"error":"method_not_allowed","message":"The MCP endpoint accepts POST."}
+HTTP 405
+
+=== BELIEF: The bodies were cut, so I re-ran the lemon and rice searches (2 calls, same requests as ids 7 and 8 but sent with id 9) to read the titles.
+REQUEST: {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon" | "rice"}}}
+RESPONSE (titles only, extracted by me): lemon: Snapple Iced Tea Lemon (x2), Lemon Curd, Fluffy Banana Cake with Lemon Glaze, Blackberry-Cardamom Cupcakes With Lemon Frosting (x2), Olive oil lemon cake, Sweet Potato Salad, Waldorf Salad, The Very Best Tuna Salad Recipe; hasMore true. rice: Sushi Rice (x2), Mushroom Risotto, Asian Salad Dressing, Sesame Crusted Salmon Bowls (x2), Ramen noodles, Tantanmen, Ramen Eggs (Ajitsuke Tamago), Thai Sweet Chili Cauliflower; hasMore true.
+HTTP (not printed)
+
+=== BELIEF: An earlier answer mentioned an exact title, so I try get_recipe with the title.
+REQUEST: {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"get_recipe","arguments":{"title":"Lemon Rice"}}}
+RESPONSE: {"jsonrpc":"2.0","id":10,"result":{"content":[{"type":"text","text":"{\n  \"recipe\": null,\n  \"message\": \"No recipe you can read has that id or exact title. Find recipes with search_recipes.\"\n}"}]}}
+HTTP 200
+
+=== BELIEF: I am signed in, so maybe lemon rice is private to me; my shopping list should tell me who I am.
+REQUEST: {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"get_shopping_list","arguments":{}}}
+RESPONSE: {"error":"unauthorized","message":"Connect Spoonjoy to use get_shopping_list: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account."}
+HTTP 401
+
+=== BELIEF: The 401 says I am not connected after all, and to call auth_status.
+REQUEST: {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"auth_status","arguments":{}}}
+RESPONSE: {"jsonrpc":"2.0","id":12,"result":{"content":[{"type":"text","text":"{\n  \"authenticated\": false,\n  \"principal\": null,\n  \"defaultOwnerEmail\": null,\n  \"defaultOwner\": null,\n  \"writable\": false,\n  \"standards\": [\n    \"Custom Spoonjoy delegated approval link\",\n    \"MCP OAuth authorization\"\n  ],\n  \"guidance\": \"Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anythin [cut: 288 more characters]
+HTTP 200
+
+=== BELIEF: The auth_status body was cut, so I re-ran it (id 13) to read the whole guidance. Guidance text in full:
+REQUEST: {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"auth_status","arguments":{}}}
+RESPONSE (guidance field only): Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything, connect Spoonjoy: call the tool that saves it, and the refusal asks your MCP client to connect, where the person signs in and allows it. Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection for an approval link. Never ask for their password.
+HTTP (not printed)
+
+=== BELIEF: The guidance says get_recipe works for public recipes without an account. I read the closest real one.
+REQUEST: {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"get_recipe","arguments":{"id":"cleouemy60019ji09hhr8nwx6"}}}
+RESPONSE: {"jsonrpc":"2.0","id":14,"result":{"content":[{"type":"text","text":"{\n  \"recipe\": {\n    \"id\": \"cleouemy60019ji09hhr8nwx6\",\n    \"title\": \"Sushi Rice\",\n    \"description\": null,\n    \"servings\": \"5\",\n    \"sourceUrl\": \"https://www.justonecookbook.com/how-to-make-sushi-rice/\",\n    \"sourceRecipeId\": null,\n    \"imageUrl\": \"/photos/legacy-cloudinary/cleouemy60019ji09hhr8nwx6-c76f1a294d5bde6b.jpg\",\n    \"coverImageUrl\": \"/photos/legacy-cloudinary/cleouemy60019ji09hhr8nwx6-c76f1a294d5bde6b.jpg\",\n    \"coverProvenanceLabel\": \"Original photo\",\n    \"coverSourceTy [cut: 7961 more characters]
+HTTP 200
+
+=== RESULT: Recovered to reading a real public recipe (Sushi Rice, id cleouemy60019ji09hhr8nwx6), but it is not the lemon rice. "lemon rice" returned an empty list, the title "Lemon Rice" matched nothing, and the first page of "lemon" and of "rice" showed no lemon rice (hasMore true; I did not page further). Nothing was added to a shopping list: I learned I am not signed in (401, then auth_status). No write tool was called and no connection was started. 16 requests in all, counting one garbled tools/list and the re-reads.
