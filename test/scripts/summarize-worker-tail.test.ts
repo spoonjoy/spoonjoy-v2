@@ -3,8 +3,8 @@
 // the jq program's field allowlist, the redaction of exception messages and of the error-level
 // log lines kept for per-run QA Workers only, the completeness flag, and the workflow wiring that
 // keeps the raw tail stream out of every upload.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -94,6 +94,7 @@ describe("summarize-worker-tail.jq", () => {
       "d1TransientErrors",
       "firstEventTimestamp",
       "firstExceptions",
+      "heldSubmissions",
       "hungInvocations",
       "isolates",
       "lastEventTimestamp",
@@ -971,6 +972,35 @@ describe("Journeys workflow tail wiring", () => {
     expect(execFileSync("jq", ["-r", filter!], { input: raw, encoding: "utf8" }).trimEnd()).toBe(
       "::warning::CPU budget: queue:spoonjoy-jobs-qa has p95 CPU 815 ms (max 815 ms over 2 requests), over the 10 ms budget.",
     );
+  });
+
+  it("fails the run when the Worker received a submission and held it until the journeys stopped waiting", () => {
+    const canceled = (path: string, wallTime: number, method = "POST") => ({
+      outcome: "canceled", wallTime, eventTimestamp: 1, event: { request: { url: `https://qa.example${path}`, method } },
+    });
+    const { run, if: condition } = step("Fail on a submission the Worker held without answering");
+    expect(condition).toContain("always()");
+    const check = (events: TailEvent[] | undefined) => {
+      const directory = mkdtempSync(join(tmpdir(), "held-submissions-"));
+      mkdirSync(join(directory, "test-results"));
+      if (events) writeFileSync(join(directory, "test-results/worker-tail-summary.json"), summarize(events).raw);
+      const { status, stdout, stderr } = spawnSync("bash", ["-eo", "pipefail", "-c", run!], { cwd: directory, encoding: "utf8" });
+      rmSync(directory, { recursive: true });
+      return { status, printed: (stdout + stderr).trim() };
+    };
+
+    expect(check([canceled("/login.data?index", 5_989), canceled("/recipes/new.data", 6_001)])).toEqual({
+      status: 1,
+      printed: "::error::The Worker received 2 form submission(s) and had not answered after 6 s: /login.data, /recipes/new.data",
+    });
+    // Left early by its page, a read, an API call, and the move-in form, which has a longer wait.
+    expect(check([
+      canceled("/login.data", 300),
+      canceled("/recipes.data", 5_989, "GET"),
+      canceled("/api/cook-sessions/1/start", 5_989),
+      canceled("/move-in.data", 5_989),
+    ])).toEqual({ status: 0, printed: "The Worker held no submission without answering." });
+    expect(check(undefined).status).toBe(0);
   });
 
   it("prints the hang and stall counts in the step log and warns, without failing, when any request hung", () => {
