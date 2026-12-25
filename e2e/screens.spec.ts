@@ -12,7 +12,7 @@ const EMPTY_STORAGE = { cookies: [], origins: [] };
 const OUT = "screens";
 
 const SIGNED_OUT = ["/", "/recipes", "/search", "/chefs", "/login", "/signup"];
-const SIGNED_IN = ["/", "/recipes", "/my-recipes", "/cookbooks", "/shopping-list", "/account/settings", "/recipes/new", "/cookbooks/new"];
+const SIGNED_IN = ["/account/settings"];
 
 const VIEWPORTS = [
   { name: "phone", width: 390, height: 844 },
@@ -54,6 +54,10 @@ for (const [state, paths] of [["signed-out", SIGNED_OUT], ["signed-in", SIGNED_I
             const response = await page.goto(path);
             expect(response?.status(), `${path} should load`).toBeLessThan(400);
             await page.waitForLoadState("networkidle");
+            if (state === "signed-in") {
+              await page.evaluate(() => window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: "dismissed" }) })));
+              await expect(page.getByText("Install Spoonjoy").first()).toBeVisible();
+            }
             await loadEveryImage(page);
             await page.screenshot({
               path: `${OUT}/${state}-${slug(path)}-${viewport.name}-${scheme}.png`,

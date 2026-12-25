@@ -1,0 +1,85 @@
+name: Probe the install card in Settings (throwaway)
+on: { push: { branches: [probe/install-card] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { PRISMA_HIDE_UPDATE_MESSAGE: '1' }
+jobs:
+  e2e:
+    name: install card
+    # Runs in Playwright's image, at the version package.json pins, by digest
+    # (test/workflows/playwright-image.test.ts): its browsers and their system packages are in it, so
+    # the job installs nothing from Ubuntu's mirror, whose downloads can stall for the whole job. The
+    # image ships zstd; the runner's own is mounted over it, as ourostack/ouro-ui#170 does, so an
+    # actions/cache step added here would compress exactly as the runner does (none uses one today).
+    # The runner's zstd needs the image's Ubuntu (24.04), so the job names that runner. setup-node's
+    # package cache is off: its path differs inside the container.
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe # v1.65.0-noble
+      options: --user 1001 -v /usr/bin/zstd:/usr/bin/zstd:ro
+    timeout-minutes: 10
+    env:
+      NODE_ENV: development
+      SESSION_SECRET: ci-e2e-session-secret
+
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: ""
+
+      - name: 📦 Activate pnpm
+        run: |
+          node scripts/warning-gate.ts -- corepack enable
+          node scripts/warning-gate.ts -- corepack prepare pnpm@10.28.1 --activate
+
+      # Without install scripts: the only one allowed (pnpm-workspace.yaml) builds better-sqlite3
+      # from source, which needs make and a C++ compiler the image lacks, and only the unit tests
+      # use it. The root postinstall is "prisma generate", which the next step runs.
+      - name: 📥 Install dependencies
+        run: node scripts/warning-gate.ts -- pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: 🔧 Generate Prisma client
+        run: node scripts/warning-gate.ts -- pnpm prisma:generate
+
+      # The install skipped postinstall, so write the provenance manifest the app imports; Git
+      # ignores it (scripts/generate-ouro-provenance.mjs).
+      - name: 🔧 Generate the provenance manifest
+        run: node scripts/warning-gate.ts -- pnpm provenance:generate
+
+      - name: 🔒 Verify blake3 override resolution
+        run: |
+          node scripts/warning-gate.ts -- pnpm why blake3-wasm
+          node scripts/warning-gate.ts -- pnpm why @c4312/blake3-internal
+
+      - name: 🗄️ Apply D1 migrations
+        run: pnpm run verify:clean:migrations
+
+      - name: 🌱 Seed local D1 database
+        run: node scripts/warning-gate.ts -- pnpm db:seed
+
+      - name: 🔐 Configure local Worker secrets
+        run: |
+          printf 'SESSION_SECRET=%s\nNODE_ENV=development\n' "$SESSION_SECRET" > .dev.vars
+
+      - name: 🎭 Run Playwright tests
+        continue-on-error: true
+        run: pnpm exec playwright test e2e/screens.spec.ts -g 'signed-in' --reporter=list
+
+      - name: 🧹 Cleanup local disposable data
+        if: always()
+        run: node scripts/warning-gate.ts -- pnpm run cleanup:local:apply
+
+      # Full-page captures from e2e/screens.spec.ts, for reviewing a visual change from this build.
+      - name: 📸 Upload screens
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screens
+          path: screens/
+          retention-days: 30
