@@ -519,9 +519,9 @@ export default function ShoppingList() {
         />
       )}
 
-      {/* Add from Recipe */}
+      {/* Add from Recipe; sj-shopping-add-recipe tightens it on the open Duo (fold.css). */}
       {/* istanbul ignore next -- @preserve */ recipes.length > 0 && (
-        <div className="border-b border-[var(--sj-border)] py-6">
+        <div className="sj-shopping-add-recipe border-b border-[var(--sj-border)] py-6">
           <Heading className="my-5" level={2} size="xl">Add from recipe</Heading>
           <Form method="post" className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem_auto] sm:items-end">
             <input type="hidden" name="intent" value="addFromRecipe" />
