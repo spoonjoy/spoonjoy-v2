@@ -457,7 +457,7 @@ describe("CI warning suppression at source", () => {
     expect(envIndex).toBeGreaterThan(-1);
     expect(envIndex).toBeLessThan(jobsIndex);
     // coverage, unit-changed and e2e.
-    expect(generateCommands).toHaveLength(3);
+    expect(generateCommands).toHaveLength(4);
     expect(generateCommands.every((index) => index > envIndex)).toBe(true);
     // Install also writes the Ouro provenance manifest, which is generated, never committed.
     expect(packageJson.scripts.postinstall).toBe(
@@ -483,7 +483,7 @@ describe("CI warning suppression at source", () => {
 
   it("routes every Corepack command in canonical CI through the warning gate", () => {
     // advisory, coverage, unit-changed, workers-coverage and e2e.
-    expect(ci.match(/node scripts\/warning-gate\.ts -- corepack enable/g)).toHaveLength(5);
+    expect(ci.match(/node scripts\/warning-gate\.ts -- corepack enable/g)).toHaveLength(6);
     expect(ci).not.toMatch(/^\s*corepack\s/m);
   });
 });
