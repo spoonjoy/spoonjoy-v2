@@ -162,24 +162,29 @@ describe("Celebrate", () => {
   });
 
   it("says the message once after a delay when the moment starts, and again for the next one", async () => {
-    // celebrate.tsx's SPEAK_DELAY_MS.
+    // How long the message waits (announce.ts's AFTER_ACTION_MS), written out so a change to it shows here.
     const SPEAK_DELAY_MS = 1500;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     const announced = watchAnnouncements();
     try {
       const { root } = await render(<Celebrate show={false} message="List cleared" />);
       await act(async () => root.render(<Celebrate show message="List cleared" />));
       // The message must not compete immediately with the triggering control's announcement.
-      await new Promise((resolve) => setTimeout(resolve, SPEAK_DELAY_MS - 300));
+      await pass(SPEAK_DELAY_MS - 1);
       expect(announced.count("List cleared")).toBe(0);
-      // short poll: the message comes once its delay has passed, not seconds later.
-      await expect.poll(() => announced.count("List cleared"), { timeout: 2000 }).toBe(1);
+      await pass(1);
+      expect(announced.count("List cleared")).toBe(1);
       await act(async () => root.render(<Celebrate show message="List cleared" className="mt-2" />));
+      await pass(SPEAK_DELAY_MS);
+      expect(announced.count("List cleared")).toBe(1);
       await act(async () => root.render(<Celebrate show={false} message="List cleared" />));
       await act(async () => root.render(<Celebrate show message="List cleared" />));
-      // short poll: the next message comes after the same delay, not seconds later.
-      await expect.poll(() => announced.count("List cleared"), { timeout: SPEAK_DELAY_MS + 1000 }).toBe(2);
+      await pass(SPEAK_DELAY_MS);
+      expect(announced.count("List cleared")).toBe(2);
     } finally {
       announced.stop();
+      vi.useRealTimers();
     }
   });
 

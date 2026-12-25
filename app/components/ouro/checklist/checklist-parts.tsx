@@ -26,6 +26,8 @@ import {
   rowsClass,
   strikeClass,
   textClass,
+  textOutlineClass,
+  textPlainClass,
   valueClass,
 } from "~/components/ouro/checklist/checklist-styles";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
@@ -254,7 +256,7 @@ export function ChecklistRow({
             {media}
           </span>
         )}
-        <span data-slot="checklist-text" className={textClass}>
+        <span data-slot="checklist-text" className={cn(textClass, outline ? textOutlineClass : textPlainClass)}>
           <span data-slot="checklist-label" id={`${id}-label`} data-ouro-part="label" className={labelClass}>
             {label}
             <span data-slot="checklist-strike" aria-hidden="true" data-ouro-part="strike" className={strikeClass} />

@@ -217,6 +217,8 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     const element = triggerRef.current;
     if (!hasContent) return;
     if (lastInput() !== "touch" && !popupOpen(element?.getAttribute("aria-expanded"), element?.getAttribute("aria-haspopup"))) {
+      // The pointer may be back before a leave's delay ran out, and that close would shut what opens here.
+      clearTimeout(timer.current);
       // Any other one showing goes in the same commit, with no exit; this one, if it shows already, stays open, as its own
       // close and the open below land together.
       for (const other of shown.closers) other();
@@ -297,7 +299,6 @@ export function Tooltip(props: TooltipProps): JSX.Element {
       onFocus: (event: { currentTarget: Element }) => {
         if (!event.currentTarget.matches(":focus-visible")) return;
         if (hasContent) setArmed(true);
-        clearTimeout(timer.current);
         show("focus");
       },
       onBlur: close,

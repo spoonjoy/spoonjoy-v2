@@ -564,6 +564,29 @@ const tea: ChecklistItemData[] = [
   { id: "leaves", label: "Add the leaves", checked: false },
 ];
 
+describe("Checklist with a value", () => {
+  it("puts the value under the label when a large text size leaves no room beside it", async () => {
+    document.documentElement.style.fontSize = "32px";
+    try {
+      const { row, host } = await render(<Host items={[{ id: "oil", label: "olive oil", value: "3 tbsp", checked: false }]} />);
+      host.style.width = "300px";
+      const [label, value] = ["label", "value"].map((part) => partOf(row("olive oil"), part).getBoundingClientRect()) as [DOMRect, DOMRect];
+      expect(value.top).toBeGreaterThanOrEqual(label.bottom);
+      // Whole words, on two lines of 48px at most.
+      expect(label.height).toBeLessThanOrEqual(97);
+    } finally {
+      document.documentElement.style.removeProperty("font-size");
+    }
+  });
+
+  it("keeps the value beside the label at the usual size", async () => {
+    const { row } = await render(<Host />);
+    const [label, value] = ["label", "value"].map((part) => partOf(row("rolled oats"), part).getBoundingClientRect()) as [DOMRect, DOMRect];
+    expect(value.top).toBeCloseTo(label.top, 0);
+    expect(value.left).toBeGreaterThanOrEqual(label.right);
+  });
+});
+
 describe("Checklist ordered", () => {
   it("marks a step ticked before the one that comes first, names that step, and announces it", async () => {
     const { row } = await render(<Host items={tea} extra={{ label: "Steps", ordered: true }} />);

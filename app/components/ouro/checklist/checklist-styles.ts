@@ -23,6 +23,8 @@ export {
   rowsClass,
   strikeClass,
   textClass,
+  textOutlineClass,
+  textPlainClass,
   valueClass,
 };
 
@@ -93,8 +95,13 @@ const hitClass =
   "[transition:background-color_var(--ouro-duration-fast)_ease] " +
   "not-has-data-disabled:pointer-fine:hover:bg-muted/60 not-has-data-disabled:active:bg-muted/60 has-data-disabled:cursor-not-allowed";
 
-/** The hit area's shape in a plain checklist: the box at the top of the label's first line. @internal */
-const hitPlainClass = "items-start rounded-ouro-md px-2 py-2 pointer-coarse:py-2.5";
+/**
+ * The hit area's shape in a plain checklist: the box at the top of the label's first line. A value that
+ * would squeeze the label, as at a large text size, goes under it.
+ *
+ * @internal
+ */
+const hitPlainClass = "flex-wrap gap-y-0 items-start rounded-ouro-md px-2 py-2 pointer-coarse:py-2.5";
 
 /**
  * The hit area's shape in an outlined row: it fills the row's card, its media, text and round
@@ -142,14 +149,19 @@ const mediaClass = "flex size-ouro-9 shrink-0 items-center justify-center rounde
 const roundBoxClass = "mt-0 size-ouro-6 sm:pointer-fine:size-ouro-6 [--ouro-check-radius:9999px] [--ouro-check-corner-shape:round]";
 
 /** The text column: the label, and the description under it. @internal */
-const textClass = "flex min-w-0 flex-1 flex-col gap-0.5";
+const textClass = "flex flex-1 flex-col gap-0.5";
+
+/** The text column's width in an outlined row: it gives way to the row's other parts. @internal */
+const textOutlineClass = "min-w-0";
+
+/** The text column's width in a plain checklist: it keeps room for whole words, and the value goes under it instead. @internal */
+const textPlainClass = "min-w-[min(6rem,100%-3rem)]";
 
 /** Checking softens the label and the value as the strike crosses them; unchecking returns them at once. */
 const softens =
   "text-foreground group-data-checked/row:text-muted-foreground " +
-  "motion-safe:[transition:color_var(--ouro-duration-fast)_ease] " +
-  "motion-safe:group-data-checked/row:[transition:color_var(--ouro-duration-draw)_ease_calc(var(--ouro-duration-fast)*2)] " +
-  "motion-reduce:[transition:color_var(--ouro-duration-fast)_ease]";
+  "[transition:color_var(--ouro-duration-fast)_ease] " +
+  "motion-safe:group-data-checked/row:[transition:color_var(--ouro-duration-draw)_ease_calc(var(--ouro-duration-fast)*2)]";
 
 /** The label's text, as wide as its words so the strike ends where they do. @internal */
 const labelClass = "relative w-fit max-w-full text-base leading-6 sm:pointer-fine:text-sm sm:pointer-fine:leading-5 [overflow-wrap:anywhere] " + softens;
@@ -164,7 +176,7 @@ const labelClass = "relative w-fit max-w-full text-base leading-6 sm:pointer-fin
  */
 const strikeClass =
   "pointer-events-none absolute inset-0 " +
-  "[background-image:linear-gradient(transparent_calc(50%_-_0.75px),currentColor_calc(50%_-_0.75px)_calc(50%_+_0.75px),transparent_calc(50%_+_0.75px))] [background-size:100%_1lh] [background-repeat:repeat-y] " + // gradient-ok: a hard-stop line the strike draws, no blend
+  "[background-image:linear-gradient(transparent_calc(50%_-_0.75px),currentColor_calc(50%_-_0.75px)_calc(50%_+_0.75px),transparent_calc(50%_+_0.75px))] [background-size:100%_1lh] " + // gradient-ok: a hard-stop line the strike draws, no blend
   "origin-left rtl:origin-right [scale:0_1] group-data-checked/row:[scale:1] " +
   "motion-safe:[transition:scale_var(--ouro-duration-fast)_var(--ouro-ease-out)] " +
   "motion-safe:group-data-checked/row:[transition:scale_var(--ouro-duration-draw)_var(--ouro-ease-out)_calc(var(--ouro-duration-fast)*2)] " +
