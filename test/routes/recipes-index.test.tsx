@@ -309,7 +309,7 @@ describe("Recipes Index Route", () => {
     expect(await screen.findByRole("heading", { name: 'Recipes for "tomato"' })).toBeInTheDocument();
     // Signed-out visitors still see the sign-up invitation in the hero, now in one short line.
     expect(screen.getByRole("heading", { level: 1, name: "Recipes worth opening." })).toBeInTheDocument();
-    expect(screen.getByText("Every public Spoonjoy recipe, free to read. Sign up to cook, save and shop from them.")).toBeInTheDocument();
+    expect(screen.getByText("Every public Spoonjoy recipe, free to read and cook. Sign up to save them and shop from them.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Clear" })).toHaveAttribute("href", "/recipes");
     expect(screen.queryByRole("link", { name: /create recipe/i })).not.toBeInTheDocument();
     expect(screen.getAllByText("By rowan").length).toBeGreaterThan(0);

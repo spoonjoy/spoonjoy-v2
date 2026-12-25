@@ -66,6 +66,26 @@ export function describeCookView(name: string, makeController: () => CookViewHar
       latest = undefined;
     });
 
+    it("starts each step at its instructions and says which step it is, keeping focus on the control", async () => {
+      const user = userEvent.setup();
+      await renderView();
+      const panel = await openCookMode();
+      const pager = screen.getByTestId("cook-mode-pager");
+      const announcement = screen.getByTestId("cook-mode-announcement");
+      expect(announcement).toBeEmptyDOMElement();
+      pager.scrollTop = 400;
+      const next = within(panel).getByRole("button", { name: "Next step" });
+      await user.click(next);
+      expect(pager.scrollTop).toBe(0);
+      expect(announcement).toHaveTextContent(`Step 2 of 3: ${STEP_TITLES[1]}`);
+      expect(next).toHaveFocus();
+
+      // Ticking an ingredient on the same step leaves the cook where they are.
+      pager.scrollTop = 200;
+      await user.click(within(panel).getAllByRole("checkbox")[0]);
+      expect(pager.scrollTop).toBe(200);
+    });
+
     it("checks an ingredient off and counts it", async () => {
       const user = userEvent.setup();
       await renderView();

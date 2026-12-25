@@ -153,6 +153,14 @@ describe("RecipeCookView", () => {
     expect(screen.queryByText("No steps added yet")).not.toBeInTheDocument();
   });
 
+  it("says which step it is when the step has no title", () => {
+    const steps = [1, 2].map((stepNum) => ({ ...BARE_RECIPE.steps[0], id: `untitled-${stepNum}`, stepNum, stepTitle: null }));
+    const recipe = { ...BARE_RECIPE, steps };
+    const { rerender } = render(<RecipeCookView controller={fakeController(recipe, { cookMode: true, activeStepIndex: 0 })} />);
+    rerender(<RecipeCookView controller={fakeController(recipe, { cookMode: true, activeStepIndex: 1 })} />);
+    expect(screen.getByTestId("cook-mode-announcement").textContent).toBe("Step 2 of 2");
+  });
+
   it("asks the controller to go to the step a timer belongs to", async () => {
     const goToStep = vi.fn();
     const timers = [{ stepNum: 2, label: "Step 2 · Butter", duration: 120, timerId: "recipe-cook-view:2" }];

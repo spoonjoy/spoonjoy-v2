@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "~/components/ouro/button/button";
 import { NumberField } from "~/components/ouro/number-field/number-field";
 import { Pagination } from "~/components/ouro/pagination/pagination";
@@ -193,6 +193,16 @@ function CookModePanel({
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
   }, []);
+  // Each step starts at its instructions, though the step before was scrolled down to its ingredients, and a screen
+  // reader hears which step it is: focus stays on the control that changed it.
+  const shownStepNum = useRef(step.stepNum);
+  const [announcement, setAnnouncement] = useState("");
+  useLayoutEffect(() => {
+    if (shownStepNum.current === step.stepNum) return;
+    shownStepNum.current = step.stepNum;
+    pagerRef.current!.scrollTop = 0;
+    setAnnouncement(step.stepTitle ? `${pageLabel}: ${step.stepTitle}` : pageLabel);
+  }, [step.stepNum, step.stepTitle, pageLabel]);
 
   return (
     <section
@@ -201,6 +211,7 @@ function CookModePanel({
       className="h-[100svh] overflow-hidden bg-[var(--sj-page)] text-[var(--sj-ink)]"
       aria-labelledby="cook-mode-heading"
     >
+      <p role="status" data-testid="cook-mode-announcement" className="sr-only">{announcement}</p>
       <div className="mx-auto flex h-[100svh] w-full max-w-7xl flex-col px-4 sm:px-6 lg:px-8">
         {/* The one-book cook step (desk target.md, Cook step): close (×) at the top left, as the
             Apple app has it, then the recipe and how much of it is checked. */}
