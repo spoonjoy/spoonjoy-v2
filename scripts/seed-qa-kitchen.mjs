@@ -339,7 +339,7 @@ export const hashPassword = (password) => bcrypt.hashSync(password, 10);
 // only ever match PERSONA_IDS. INSERT OR IGNORE (rather than a plain INSERT, matching the
 // Unit/IngredientRef inserts above) makes this idempotent if the same generated statement is
 // ever re-applied, for example after a retried `wrangler d1 execute` following a network flake.
-export function buildScratchUsersSql({ users, passwords, hash = hashPassword }) {
+export function buildScratchUsersSql({ users, passwords, hash }) {
   if (users.length !== passwords.length) {
     throw new Error("buildScratchUsersSql requires exactly one password per scratch user.");
   }
@@ -372,7 +372,7 @@ export function buildScratchInvalidationSql() {
   return `UPDATE "User" SET hashedPassword = NULL, salt = NULL, sessionVersion = sessionVersion + 1 WHERE email LIKE 'codex-e2e-s%';`;
 }
 
-export function buildKitchenResetSql({ passwords, hash = hashPassword, now = Date.now }) {
+export function buildKitchenResetSql({ passwords, hash, now = Date.now }) {
   const statements = [];
   const sessionVersion = personaSessionVersion(now());
   const personaIds = sqlIdList(KITCHEN_USER_IDS);
