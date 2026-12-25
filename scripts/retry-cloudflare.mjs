@@ -12,7 +12,9 @@
 // or any other failure fails at once. R2's API also refuses a request for a moment with "Please
 // enable R2 through the Cloudflare Dashboard" [code: 10042] (scripts/cleanup-local-qa-data.mjs),
 // and a 429 or 5xx answered with a page instead of JSON reaches wrangler as "Received a malformed
-// response from the API" ending "-> 502 Bad Gateway"; both are retried too. The command's stderr still reaches the job log as it runs.
+// response from the API" ending "-> 502 Bad Gateway"; both are retried too, as is a request that lost
+// its connection, wrangler's "A fetch request failed" (Journeys run 51197937449's photo put and
+// cleanup query). The command's stderr still reaches the job log as it runs.
 // Only wrap commands that are safe to run again: wrangler rolls back a failed `d1 execute --file`,
 // and `d1 migrations apply` skips the migrations it already applied.
 import { spawn } from "node:child_process";
@@ -20,7 +22,7 @@ import { pathToFileURL } from "node:url";
 
 export const CLOUDFLARE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
-function errorText(error) {
+export function errorText(error) {
   return [
     typeof error === "string" ? error : "",
     error instanceof Error ? error.message : "",
@@ -33,7 +35,8 @@ export function isTransientCloudflareApiError(error) {
   const text = errorText(error);
   return /internal error; reference = [\w-]+/.test(text)
     || /A request to the Cloudflare API \([^)]*\) failed\.[\s\S]*?\[code: (?:7429|10042|10500|429|5\d\d)\]/.test(text)
-    || /Received a malformed response from the API[\s\S]*?-> (?:429|5\d\d)\b/.test(text);
+    || /Received a malformed response from the API[\s\S]*?-> (?:429|5\d\d)\b/.test(text)
+    || /A fetch request failed, likely due to a connectivity issue/.test(text);
 }
 
 // Runs the command once with its stdout passed straight through and its stderr both passed

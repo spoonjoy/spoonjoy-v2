@@ -12,7 +12,7 @@ import {
   resolveScriptTarget,
   scriptTargetSummary,
 } from "./script-environment.mjs";
-import { isTransientCloudflareApiError } from "./retry-cloudflare.mjs";
+import { errorText, isTransientCloudflareApiError } from "./retry-cloudflare.mjs";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_LOCAL_BASE_URL = "http://localhost:5173";
@@ -679,13 +679,7 @@ function isR2ObjectMissingError(error) {
 export const R2_TRANSIENT_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
 export function isTransientR2ApiError(error) {
-  const text = [
-    typeof error === "string" ? error : "",
-    error instanceof Error ? error.message : "",
-    typeof error?.stdout === "string" ? error.stdout : "",
-    typeof error?.stderr === "string" ? error.stderr : "",
-  ].join("\n");
-  return /"code":\s*10042\b|Please enable R2 through the Cloudflare Dashboard|Failed to fetch \S+ - (?:429|5\d\d)\b|A fetch request failed, likely due to a connectivity issue/i.test(text);
+  return isTransientCloudflareApiError(error) || /"code":\s*10042\b|Please enable R2 through the Cloudflare Dashboard|Failed to fetch \S+ - (?:429|5\d\d)\b/i.test(errorText(error));
 }
 
 async function runR2Command({ runCommand, args, options, sleep, stdout, label }) {
