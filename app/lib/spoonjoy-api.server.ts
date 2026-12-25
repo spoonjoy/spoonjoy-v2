@@ -57,7 +57,7 @@ import { recipeOrganizersWithPrisma, smartCookbookListWithPrisma, smartCookbookP
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, prismaPlanStore, removeEntry, type PlanEntry, type PlanScope } from "~/domains/planning";
 import { makeCalendarLink, removeCalendarLink, shopForDays, type PlanApiCaller } from "~/lib/api-v1-plan.server";
-import { recipeAdderOn } from "~/lib/shopping-list.server";
+import { clearShoppingListOf, recipeAdderOn } from "~/lib/shopping-list.server";
 import { listCookingNow } from "~/lib/cooking-now.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
@@ -3525,6 +3525,22 @@ const setShoppingListItemCheckedTool: SpoonjoyApiOperation = {
   },
 };
 
+const clearShoppingListTool: SpoonjoyApiOperation = {
+  ...declaredOperation("clear_shopping_list"),
+  requiredScopes: ["shopping_list:write"],
+  async handle(args, context) {
+    const { items } = args;
+    if (items !== "checked" && items !== "all") throw new ApiAuthError("items must be checked or all", 400);
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const { id } = await getOrCreateShoppingList(context.db, owner.id);
+    const before = formatShoppingList(await reloadShoppingList(context.db, id));
+    await clearShoppingListOf(d1Binding(context.env?.DB), context.db, owner.id, items);
+    const shoppingList = formatShoppingList(await reloadShoppingList(context.db, id));
+    const left = new Set(shoppingList.items.map((item) => item.id));
+    return json({ removed: before.items.filter((item) => !left.has(item.id)).length, shoppingList });
+  },
+};
+
 const removeShoppingListItemTool: SpoonjoyApiOperation = {
   ...declaredOperation("remove_shopping_list_item"),
   requiredScopes: ["shopping_list:write"],
@@ -4490,6 +4506,7 @@ const tools: SpoonjoyApiOperation[] = [
   addShoppingListItemTool,
   setShoppingListItemCheckedTool,
   removeShoppingListItemTool,
+  clearShoppingListTool,
   getShoppingListTool,
   createSpoonTool,
   updateSpoonTool,
@@ -4556,6 +4573,7 @@ const TOOL_ANNOTATIONS = {
   add_shopping_list_item: declaredAnnotations("add_shopping_list_item"),
   set_shopping_list_item_checked: declaredAnnotations("set_shopping_list_item_checked"),
   remove_shopping_list_item: declaredAnnotations("remove_shopping_list_item"),
+  clear_shopping_list: declaredAnnotations("clear_shopping_list"),
   get_shopping_list: declaredAnnotations("get_shopping_list"),
   create_spoon: declaredAnnotations("create_spoon"),
   update_spoon: declaredAnnotations("update_spoon"),

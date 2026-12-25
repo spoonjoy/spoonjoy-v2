@@ -325,6 +325,12 @@ export async function recipeAdderOn(d1: D1ReadDatabase | null, database: () => P
   };
 }
 
+/** Clears the chef's list as its page does: the checked items, or everything. */
+export async function clearShoppingListOf(d1: D1ReadDatabase | null, database: PrismaClient, userId: string, items: "checked" | "all") {
+  const writes = d1 ? await d1ShoppingListWrites(d1, userId) : await prismaShoppingListWrites(database, userId);
+  await (items === "all" ? writes.clearAll() : writes.clearCompleted());
+}
+
 async function d1ShoppingListWrites(d1: D1ReadDatabase, userId: string): Promise<ShoppingListWrites> {
   const shoppingListId = await ensureShoppingListIdOnD1(d1, userId, new Date());
   return {
