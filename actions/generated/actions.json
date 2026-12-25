@@ -2745,6 +2745,94 @@
       "output": {}
     },
     {
+      "id": "get_chef_activity",
+      "consent": "read",
+      "label": "Chef activity",
+      "description": "See who cooked, forked or saved your recipes, and whose you did.",
+      "agent": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
+      "input": {
+        "limit": {
+          "label": "Limit",
+          "description": "The most results to return, 1 to 25.",
+          "optional": true,
+          "min": 1,
+          "max": 25,
+          "kind": "number"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "list_blocked_chefs",
+      "consent": "read",
+      "label": "Blocked chefs",
+      "description": "See the chefs you have blocked.",
+      "agent": "List the chefs the person has blocked, newest first. A blocked chef's kitchen, recipes and activity are left out of what the other tools answer.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "block_chef",
+      "consent": "write",
+      "label": "Block chef",
+      "description": "Stop seeing a chef anywhere in Spoonjoy.",
+      "agent": "Block one chef for the person, who then stops seeing that chef's recipes, kitchen and activity. The chef isn't told, and unblock_chef undoes it. Use it only when the person asks to block this exact chef, never on your own judgement. It isn't a report: to tell Spoonjoy's moderators about something, the person opens its page on Spoonjoy and picks Report there.",
+      "input": {
+        "chefId": {
+          "label": "Chef",
+          "description": "The chef's id, from get_chef.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "unblock_chef",
+      "consent": "write",
+      "label": "Unblock chef",
+      "description": "See a chef you blocked again.",
+      "agent": "Unblock one chef, only when the person asks to unblock this exact chef.",
+      "input": {
+        "chefId": {
+          "label": "Chef",
+          "description": "The chef's id, from list_blocked_chefs.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
       "id": "approve_agent_connection",
       "consent": "person-only",
       "label": "Approve access",

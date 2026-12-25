@@ -76,7 +76,8 @@ import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
-import { hidesChef, hidesContent, loadViewerHides, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
+import { blockChef, hidesChef, hidesContent, listBlockedChefs, loadViewerHides, ModerationError, unblockChef, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
+import { chefActivity, chefRef, type ChefRef } from "~/lib/chef-activity.server";
 import { DEFAULT_LIMIT as CHEF_LIST_PAGE, listFellowChefs, listKitchenVisitors, type FellowChefListResult } from "~/lib/fellow-chefs.server";
 import { readChefProfileWithPrisma } from "~/lib/chef-profile-reads.server";
 import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
@@ -3979,6 +3980,67 @@ const updateCookProgressTool: SpoonjoyApiOperation = {
   },
 };
 
+/** A chef as another chef's lists name them. */
+function chefLink(chef: ChefRef) {
+  return { id: chef.id, username: chef.username, href: `/users/${chef.username}` };
+}
+
+const getChefActivityTool: SpoonjoyApiOperation = {
+  ...declaredOperation("get_chef_activity"),
+  requiredScopes: ["kitchen:read"],
+  async handle(args, context) {
+    const viewer = await readOwner(context, requireOwnerEmail(args, context));
+    if (!viewer) return json({ activity: [] });
+    const [activity, hides] = await Promise.all([
+      chefActivity(context.db, viewer.id, chefRef(viewer)),
+      loadViewerHides(context.db, viewer.id),
+    ]);
+    return json({
+      activity: activity.filter((row) => !hidesChef(hides, row.otherChef.id)).slice(0, normalizeLimit(args.limit)).map((row) => ({
+        kind: row.kind,
+        direction: row.direction,
+        at: row.eventAt.toISOString(),
+        summary: row.label,
+        chef: chefLink(row.otherChef),
+        recipe: row.recipe && { ...row.recipe, href: `/recipes/${row.recipe.id}` },
+      })),
+    });
+  },
+};
+
+const listBlockedChefsTool: SpoonjoyApiOperation = {
+  ...declaredOperation("list_blocked_chefs"),
+  requiredScopes: ["account:read"],
+  async handle(args, context) {
+    const viewer = await readOwner(context, requireOwnerEmail(args, context));
+    const blocks = viewer ? await listBlockedChefs(context.db, viewer.id) : [];
+    return json({ blockedChefs: blocks.map((block) => ({ ...chefLink(block.chef), blockedAt: block.createdAt.toISOString() })) });
+  },
+};
+
+const blockChefTool: SpoonjoyApiOperation = {
+  ...declaredOperation("block_chef"),
+  requiredScopes: ["account:write"],
+  async handle(args, context) {
+    const viewer = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const block = await blockChef(context.db, viewer.id, requiredString(args, "chefId")).catch((error: unknown) => {
+      if (error instanceof ModerationError) throw new ApiAuthError(error.message, error.code === "not_found" ? 404 : 400);
+      throw error;
+    });
+    return json({ blocked: { ...chefLink(block.chef), blockedAt: block.createdAt.toISOString() } });
+  },
+};
+
+const unblockChefTool: SpoonjoyApiOperation = {
+  ...declaredOperation("unblock_chef"),
+  requiredScopes: ["account:write"],
+  async handle(args, context) {
+    const viewer = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    await unblockChef(context.db, viewer.id, requiredString(args, "chefId"));
+    return json({ unblocked: true });
+  },
+};
+
 /** A chef's page as the person sees it (users.$identifier.tsx): the page's own reads, less what they blocked or reported. */
 const getChefTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_chef"),
@@ -4708,6 +4770,10 @@ const tools: SpoonjoyApiOperation[] = [
   listHouseholdsTool,
   ...householdWriteTools,
   getChefTool,
+  getChefActivityTool,
+  listBlockedChefsTool,
+  blockChefTool,
+  unblockChefTool,
 ];
 
 /**
@@ -4789,6 +4855,10 @@ const TOOL_ANNOTATIONS = {
   create_household_list: declaredAnnotations("create_household_list"),
   delete_household_list: declaredAnnotations("delete_household_list"),
   get_chef: declaredAnnotations("get_chef"),
+  get_chef_activity: declaredAnnotations("get_chef_activity"),
+  list_blocked_chefs: declaredAnnotations("list_blocked_chefs"),
+  block_chef: declaredAnnotations("block_chef"),
+  unblock_chef: declaredAnnotations("unblock_chef"),
 } satisfies Record<string, McpToolAnnotations>;
 
 /**

@@ -1645,6 +1645,68 @@
           "max": 25
         }
       }
+    },
+    {
+      "name": "get-chef-activity",
+      "summary": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
+      "effect": "private",
+      "readOnly": true,
+      "flags": {
+        "limit": {
+          "type": "number",
+          "description": "The most results to return, 1 to 25.",
+          "min": 1,
+          "max": 25
+        },
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "list-blocked-chefs",
+      "summary": "List the chefs the person has blocked, newest first. A blocked chef's kitchen, recipes and activity are left out of what the other tools answer.",
+      "effect": "private",
+      "readOnly": true,
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "block-chef",
+      "summary": "Block one chef for the person, who then stops seeing that chef's recipes, kitchen and activity. The chef isn't told, and unblock_chef undoes it. Use it only when the person asks to block this exact chef, never on your own judgement. It isn't a report: to tell Spoonjoy's moderators about something, the person opens its page on Spoonjoy and picks Report there.",
+      "effect": "private",
+      "flags": {
+        "chef-id": {
+          "type": "string",
+          "description": "The chef's id, from get_chef.",
+          "required": true
+        },
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "unblock-chef",
+      "summary": "Unblock one chef, only when the person asks to unblock this exact chef.",
+      "effect": "private",
+      "flags": {
+        "chef-id": {
+          "type": "string",
+          "description": "The chef's id, from list_blocked_chefs.",
+          "required": true
+        },
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
     }
   ],
   "personOnly": {

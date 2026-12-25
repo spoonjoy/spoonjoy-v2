@@ -284,6 +284,22 @@ extension GetChefInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["chefIdOrUsername": .string, "limit": .number], required: ["chefIdOrUsername"]) }
 }
 
+extension GetChefActivityInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["limit": .number], required: []) }
+}
+
+extension ListBlockedChefsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension BlockChefInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["chefId": .string], required: ["chefId"]) }
+}
+
+extension UnblockChefInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["chefId": .string], required: ["chefId"]) }
+}
+
 extension ApproveAgentConnectionInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["requestId": .string], required: ["requestId"]) }
 }
@@ -637,6 +653,26 @@ extension ReinsAction {
     /// Chef: See a chef's kitchen.
     public static func getChef() -> ReinsAction {
         ReinsAction("getChef", "Chef", input: GetChefInput.self) { input in _ = try await GetChefAction.run(input) }
+    }
+
+    /// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+    public static func getChefActivity() -> ReinsAction {
+        ReinsAction("getChefActivity", "Chef activity", input: GetChefActivityInput.self) { input in _ = try await GetChefActivityAction.run(input) }
+    }
+
+    /// Blocked chefs: See the chefs you have blocked.
+    public static func listBlockedChefs() -> ReinsAction {
+        ReinsAction("listBlockedChefs", "Blocked chefs", input: ListBlockedChefsInput.self) { input in _ = try await ListBlockedChefsAction.run(input) }
+    }
+
+    /// Block chef: Stop seeing a chef anywhere in Spoonjoy.
+    public static func blockChef() -> ReinsAction {
+        ReinsAction("blockChef", "Block chef", input: BlockChefInput.self) { input in _ = try await BlockChefAction.run(input) }
+    }
+
+    /// Unblock chef: See a chef you blocked again.
+    public static func unblockChef() -> ReinsAction {
+        ReinsAction("unblockChef", "Unblock chef", input: UnblockChefInput.self) { input in _ = try await UnblockChefAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.

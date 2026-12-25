@@ -101,6 +101,10 @@ public enum OuroActions {
         "create_household_list": .write,
         "delete_household_list": .write,
         "get_chef": .read,
+        "get_chef_activity": .read,
+        "list_blocked_chefs": .read,
+        "block_chef": .write,
+        "unblock_chef": .write,
         "approve_agent_connection": .personOnly,
     ]
 
@@ -6636,6 +6640,340 @@ public struct GetChefButton<Label: View>: View {
 extension GetChefButton where Label == Text {
     public init(_ input: GetChefInput) {
         self.init(input) { Text(verbatim: "Chef") }
+    }
+}
+
+// MARK: get_chef_activity (read)
+
+public struct GetChefActivityInput: Codable, Sendable, Hashable {
+    public var limit: Double?
+    public var ownerEmail: String?
+    public init(limit: Double? = nil, ownerEmail: String? = nil) {
+        self.limit = limit
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct GetChefActivityOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+@MainActor
+public enum GetChefActivityAction {
+    public static let id = "get_chef_activity"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (GetChefActivityInput) async throws -> GetChefActivityOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (GetChefActivityInput, Result<GetChefActivityOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: GetChefActivityInput) async throws -> GetChefActivityOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct GetChefActivityIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Chef activity"
+    public static let description = IntentDescription("Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.")
+
+    @Parameter(title: "Limit", description: "The most results to return, 1 to 25.")
+    public var limit: Double?
+
+    public init() {}
+
+    public init(_ input: GetChefActivityInput) {
+        self.init()
+        self.limit = input.limit
+    }
+
+    public var input: GetChefActivityInput {
+        GetChefActivityInput(limit: limit)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<GetChefActivityOutput, any Error>
+        do { result = .success(try await GetChefActivityAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = GetChefActivityAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for get_chef_activity: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct GetChefActivityButton<Label: View>: View {
+    public let input: GetChefActivityInput
+    let label: Label
+
+    public init(_ input: GetChefActivityInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: GetChefActivityIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See who cooked, forked or saved your recipes, and whose you did."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension GetChefActivityButton where Label == Text {
+    public init(_ input: GetChefActivityInput) {
+        self.init(input) { Text(verbatim: "Chef activity") }
+    }
+}
+
+// MARK: list_blocked_chefs (read)
+
+public struct ListBlockedChefsInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct ListBlockedChefsOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Blocked chefs: See the chefs you have blocked.
+@MainActor
+public enum ListBlockedChefsAction {
+    public static let id = "list_blocked_chefs"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ListBlockedChefsInput) async throws -> ListBlockedChefsOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ListBlockedChefsInput, Result<ListBlockedChefsOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ListBlockedChefsInput) async throws -> ListBlockedChefsOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ListBlockedChefsIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Blocked chefs"
+    public static let description = IntentDescription("List the chefs the person has blocked, newest first. A blocked chef's kitchen, recipes and activity are left out of what the other tools answer.")
+
+    public init() {}
+
+    public init(_ input: ListBlockedChefsInput) {
+        self.init()
+    }
+
+    public var input: ListBlockedChefsInput {
+        ListBlockedChefsInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ListBlockedChefsOutput, any Error>
+        do { result = .success(try await ListBlockedChefsAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ListBlockedChefsAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for list_blocked_chefs: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ListBlockedChefsButton<Label: View>: View {
+    public let input: ListBlockedChefsInput
+    let label: Label
+
+    public init(_ input: ListBlockedChefsInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ListBlockedChefsIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See the chefs you have blocked."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ListBlockedChefsButton where Label == Text {
+    public init(_ input: ListBlockedChefsInput) {
+        self.init(input) { Text(verbatim: "Blocked chefs") }
+    }
+}
+
+// MARK: block_chef (write)
+
+public struct BlockChefInput: Codable, Sendable, Hashable {
+    public var chefId: String
+    public var ownerEmail: String?
+    public init(chefId: String, ownerEmail: String? = nil) {
+        self.chefId = chefId
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct BlockChefOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Block chef: Stop seeing a chef anywhere in Spoonjoy.
+@MainActor
+public enum BlockChefAction {
+    public static let id = "block_chef"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (BlockChefInput) async throws -> BlockChefOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (BlockChefInput, Result<BlockChefOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: BlockChefInput) async throws -> BlockChefOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct BlockChefIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Block chef"
+    public static let description = IntentDescription("Block one chef for the person, who then stops seeing that chef's recipes, kitchen and activity. The chef isn't told, and unblock_chef undoes it. Use it only when the person asks to block this exact chef, never on your own judgement. It isn't a report: to tell Spoonjoy's moderators about something, the person opens its page on Spoonjoy and picks Report there.")
+
+    @Parameter(title: "Chef", description: "The chef's id, from get_chef.")
+    public var chefId: String
+
+    public init() {}
+
+    public init(_ input: BlockChefInput) {
+        self.init()
+        self.chefId = input.chefId
+    }
+
+    public var input: BlockChefInput {
+        BlockChefInput(chefId: chefId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<BlockChefOutput, any Error>
+        do { result = .success(try await BlockChefAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = BlockChefAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for block_chef: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct BlockChefButton<Label: View>: View {
+    public let input: BlockChefInput
+    let label: Label
+
+    public init(_ input: BlockChefInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: BlockChefIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Stop seeing a chef anywhere in Spoonjoy."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension BlockChefButton where Label == Text {
+    public init(_ input: BlockChefInput) {
+        self.init(input) { Text(verbatim: "Block chef") }
+    }
+}
+
+// MARK: unblock_chef (write)
+
+public struct UnblockChefInput: Codable, Sendable, Hashable {
+    public var chefId: String
+    public var ownerEmail: String?
+    public init(chefId: String, ownerEmail: String? = nil) {
+        self.chefId = chefId
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct UnblockChefOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Unblock chef: See a chef you blocked again.
+@MainActor
+public enum UnblockChefAction {
+    public static let id = "unblock_chef"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (UnblockChefInput) async throws -> UnblockChefOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (UnblockChefInput, Result<UnblockChefOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: UnblockChefInput) async throws -> UnblockChefOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct UnblockChefIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Unblock chef"
+    public static let description = IntentDescription("Unblock one chef, only when the person asks to unblock this exact chef.")
+
+    @Parameter(title: "Chef", description: "The chef's id, from list_blocked_chefs.")
+    public var chefId: String
+
+    public init() {}
+
+    public init(_ input: UnblockChefInput) {
+        self.init()
+        self.chefId = input.chefId
+    }
+
+    public var input: UnblockChefInput {
+        UnblockChefInput(chefId: chefId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<UnblockChefOutput, any Error>
+        do { result = .success(try await UnblockChefAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = UnblockChefAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for unblock_chef: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct UnblockChefButton<Label: View>: View {
+    public let input: UnblockChefInput
+    let label: Label
+
+    public init(_ input: UnblockChefInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: UnblockChefIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See a chef you blocked again."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension UnblockChefButton where Label == Text {
+    public init(_ input: UnblockChefInput) {
+        self.init(input) { Text(verbatim: "Unblock chef") }
     }
 }
 

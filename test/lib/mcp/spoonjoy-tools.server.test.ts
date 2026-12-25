@@ -203,6 +203,10 @@ describe("spoonjoy MCP tools", () => {
       "create_household_list",
       "delete_household_list",
       "get_chef",
+      "get_chef_activity",
+      "list_blocked_chefs",
+      "block_chef",
+      "unblock_chef",
     ]);
   });
 
