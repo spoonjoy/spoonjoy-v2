@@ -264,18 +264,19 @@ export default function UserProfile() {
               </Link>
             </p>
             {/* The Apple app's stats row: recipes, fellow chefs and kitchen visitors, each a large
-                number over its name, three to a row on a phone; at large text sizes they wrap whole.
-                The last two open their lists. */}
+                number over its name at the leading edge, three to a row on a phone; at large text sizes
+                they wrap whole. The last two open their lists, and keep that edge on a touch screen, where a
+                link that stands alone centres its text. */}
             <nav className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-x-4 gap-y-2" aria-label={`${profile.username} kitchen relationships`}>
               <p className="m-0 flex flex-col">
                 <span className="font-sj-display text-3xl/9 font-semibold text-[var(--sj-ink)]">{recipeCount}</span>{" "}
                 <span className="font-sj-ui text-sm text-[var(--sj-ink-soft)]">{recipeCount === 1 ? "recipe" : "recipes"}</span>
               </p>
-              <Link href={`${profileHref}/fellow-chefs`} inline={false} tone="secondary" className="flex min-h-11 flex-col items-start no-underline">
+              <Link href={`${profileHref}/fellow-chefs`} inline={false} tone="secondary" className="flex min-h-11 flex-col items-start no-underline pointer-coarse:items-start">
                 <span className="font-sj-display text-3xl/9 font-semibold text-[var(--sj-ink)]">{fellowChefsCount}</span>{" "}
                 <span className="font-sj-ui text-sm text-[var(--sj-ink-soft)]">{fellowChefsCount === 1 ? "fellow chef" : "fellow chefs"}</span>
               </Link>
-              <Link href={`${profileHref}/kitchen-visitors`} inline={false} tone="secondary" className="flex min-h-11 flex-col items-start no-underline">
+              <Link href={`${profileHref}/kitchen-visitors`} inline={false} tone="secondary" className="flex min-h-11 flex-col items-start no-underline pointer-coarse:items-start">
                 <span className="font-sj-display text-3xl/9 font-semibold text-[var(--sj-ink)]">{kitchenVisitorsCount}</span>{" "}
                 <span className="font-sj-ui text-sm text-[var(--sj-ink-soft)]">{kitchenVisitorsCount === 1 ? "kitchen visitor" : "kitchen visitors"}</span>
               </Link>
