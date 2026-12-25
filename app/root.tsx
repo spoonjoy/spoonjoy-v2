@@ -34,7 +34,9 @@ import { OuroProvider } from "~/lib/ouro/ouro-provider";
 import { RouteProgress } from "~/components/ouro/route-progress/route-progress";
 import { SkipLink } from "~/components/ouro/skip-link/skip-link";
 import { OuroRouterLink } from "~/components/navigation/ouro-router-link";
-import { MobileNav, MobileNavInstallPrompt, MobileNavToaster, DockContextProvider } from "~/components/navigation";
+import { MobileNav, MobileNavToaster, DockContextProvider } from "~/components/navigation";
+// Catches the browser's install offer on whichever page it arrives, for Account settings to show.
+import "~/lib/ouro/use-install-prompt";
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { PhoneBrandBar } from "~/components/navigation/phone-brand-bar";
 import { useHistoryTrail } from "~/hooks/use-back-navigation";
@@ -181,7 +183,6 @@ export default function App() {
           <SiteFooter />
         </div>
         <MobileNav isAuthenticated={!!userId} cookingNowCount={cookingNowCount} />
-        <MobileNavInstallPrompt isAuthenticated={!!userId} />
         <MobileNavToaster isAuthenticated={!!userId} />
       </DockContextProvider>
     </XrayProvider>

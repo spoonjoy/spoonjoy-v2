@@ -14,6 +14,7 @@ import { Text } from "~/components/ouro/text/text";
 import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { Alert } from "~/components/ouro/alert/alert";
+import { InstallPrompt } from "~/components/ouro/install-prompt/install-prompt";
 import { CodeBlock } from "~/components/ouro/code-block/code-block";
 import { RadioGroup } from "~/components/ouro/radio-group/radio-group";
 import { controls } from "../../actions/generated/web";
@@ -833,6 +834,13 @@ export default function AccountSettings() {
       <NotificationsSection
         initiallySubscribed={notifications.pushSubscribed}
         initialPreferences={notifications.preferences}
+      />
+
+      <InstallPrompt
+        title="Install Spoonjoy"
+        description="Add Spoonjoy to your home screen for faster access and a more native feel."
+        storageKey="spoonjoy.pwa-install.dismissed-at"
+        className="my-4"
       />
 
       <RecipeVisibilityDefaultSection value={recipeVisibilityDefault} />
