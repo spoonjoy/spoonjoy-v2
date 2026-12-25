@@ -135,11 +135,15 @@ export async function pressAgainAfterALostAnswer(
   const main = page.getByRole("main");
   expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: MOVE_IN_DATA_URL, optional: true });
   let started: string | undefined;
+  // The form's page is open, so the only POST from here is its press.
+  await expect(main.getByLabel(requiredLabel("Server address"), { exact: true })).toBeVisible();
   await page.route(MOVE_IN_DATA_URL, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
     const answer = await route.fetch({ maxRedirects: 0, timeout: UPLOAD_FETCH_TIMEOUT_MS });
     started = /movein_[\w-]+/.exec(await answer.text())?.[0];
+    await page.unroute(MOVE_IN_DATA_URL);
     await route.abort("connectionreset");
-  }, { times: 1 });
+  });
   await fillServer(page, server);
   await expect(main.getByText("No answer from Spoonjoy", { exact: true })).toBeVisible({ timeout: UPLOAD_FETCH_TIMEOUT_MS });
   await expect(main.getByText(/didn't move in/)).toHaveCount(0);
