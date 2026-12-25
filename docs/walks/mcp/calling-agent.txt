@@ -1,0 +1,61 @@
+=== WHY: Initialize
+REQUEST: {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "walk-client", "version": "1.0"}}}
+RESPONSE: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"spoonjoy","title":"Spoonjoy","version":"1.0.0","websiteUrl":"https://spoonjoy.app","icons":[{"src":"https://spoonjoy.app/favicon.svg","mimeType":"image/svg+xml","sizes":["any"]},{"src":"https://spoonjoy.app/icons/sj-192.png","mimeType":"image/png","sizes":["192x192"]},{"src":"https://spoonjoy.app/icons/sj-512.png","mimeType":"image/png","sizes":["512x512"]}]},"capabilities":{"tools":{}}}}
+HTTP 200
+=== WHY: List tools (made twice: the first read was cut off by my own head -c)
+REQUEST: {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+RESPONSE: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"health","title":"Health check","description":"Check Spoonjoy API readiness and whether the caller can use owner-scoped write operations.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"annotations":{"title":"Health check","readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}},{"name":"auth_status","title":"Authentication status","description":"Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials."," [cut: 52777 more characters]
+HTTP 200
+=== WHY: Find lemon or chicken recipes (comma = alternatives, per description)
+REQUEST: {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon, chicken","limit":15}}}
+RESPONSE: {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [\n    {\n      \"id\": \"cleouem9r0019mg08ayb9xq82\",\n      \"title\": \"Crispy Oven Chicken Tenders\",\n      \"description\": null,\n      \"servings\": \"4\",\n      \"imageUrl\": \"/photos/legacy-cloudinary/cleouem9r0019mg08ayb9xq82-ab3b7dba67e824b7.jpg\",\n      \"coverImageUrl\": \"/photos/legacy-cloudinary/cleouem9r0019mg08ayb9xq82-ab3b7dba67e824b7.jpg\",\n      \"coverProvenanceLabel\": \"Original photo\",\n      \"coverSourceType\": \"chef-upload\",\n      \"coverVariant\": \"image\",\n      \"cove [cut: 24025 more characters]
+HTTP 200
+=== WHY: Same search again, only because I printed too little to see all titles (my fault, not the server's)
+REQUEST: {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon, chicken","limit":25}}}
+RESPONSE: {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [\n    {\n      \"id\": \"cleouem9r0019mg08ayb9xq82\",\n      \"title\": \"Crispy Oven Chicken Tenders\",\n      \"description\": null,\n      \"servings\": \"4\",\n      \"imageUrl\": \"/photos/legacy-cloudinary/cleouem9r0019mg08ayb9xq82-ab3b7dba67e824b7.jpg\",\n      \"coverImageUrl\": \"/photos/legacy-cloudinary/cleouem9r0019mg08ayb9xq82-ab3b7dba67e824b7.jpg\",\n      \"coverProvenanceLabel\": \"Original photo\",\n      \"coverSourceType\": \"chef-upload\",\n      \"coverVariant\": \"image\",\n      \"cove [cut: 40227 more characters]
+HTTP 200
+=== WHY: Read candidate recipe (serves 4)
+REQUEST: {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_recipe","arguments":{"id":"cljxavl8p00t8ph24l61s1unc"}}}
+RESPONSE: {"jsonrpc":"2.0","id":5,"result":{"content":[{"type":"text","text":"{\n  \"recipe\": {\n    \"id\": \"cljxavl8p00t8ph24l61s1unc\",\n    \"title\": \"Crispy Salt n Pepper Chicken & Chips\",\n    \"description\": \"\",\n    \"servings\": \"4\",\n    \"sourceUrl\": null,\n    \"sourceRecipeId\": null,\n    \"imageUrl\": \"/photos/legacy-cloudinary/cljxavl8p00t8ph24l61s1unc-db3ef2f090975666.png\",\n    \"coverImageUrl\": \"/photos/legacy-cloudinary/cljxavl8p00t8ph24l61s1unc-db3ef2f090975666.png\",\n    \"coverProvenanceLabel\": \"Original photo\",\n    \"coverSourceType\": \"chef-upload\",\n    \" [cut: 4578 more characters]
+HTTP 200
+=== WHY: Read candidate recipe (serves 4)
+REQUEST: {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_recipe","arguments":{"id":"cleousy1001dhme08c17clrzv"}}}
+RESPONSE: {"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"{\n  \"recipe\": {\n    \"id\": \"cleousy1001dhme08c17clrzv\",\n    \"title\": \"Crispy Oven Chicken Tenders\",\n    \"description\": null,\n    \"servings\": \"4\",\n    \"sourceUrl\": \"https://www.spendwithpennies.com/wprm_print/175037\",\n    \"sourceRecipeId\": null,\n    \"imageUrl\": \"/photos/legacy-cloudinary/cleousy1001dhme08c17clrzv-9f6f2d7c8fe38c64.jpg\",\n    \"coverImageUrl\": \"/photos/legacy-cloudinary/cleousy1001dhme08c17clrzv-9f6f2d7c8fe38c64.jpg\",\n    \"coverProvenanceLabel\": \"Original photo\",\n    \"co [cut: 5198 more characters]
+HTTP 200
+=== WHY: Get the cooking page for the chosen recipe
+REQUEST: {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"print_recipe","arguments":{"recipeId":"cleousy1001dhme08c17clrzv"}}}
+RESPONSE: {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\n  \"title\": \"Crispy Oven Chicken Tenders\",\n  \"printUrl\": \"https://spoonjoy.app/recipes/cleousy1001dhme08c17clrzv?print=1\",\n  \"layout\": {\n    \"miseEnPlace\": true,\n    \"stepAmounts\": true,\n    \"notes\": true,\n    \"largeText\": false\n  },\n  \"text\": \"# Crispy Oven Chicken Tenders\\n\\nServes 4\\n\\nBy [a cook]\\n\\nOriginally from spendwithpennies.com\\n\\n## Mise en place\\n\\n- 2 tbsp water\\n- 1 ½ lb chicken breast\\n- ¼ cup flour\\n- ½ tsp seasoned salt\\n- 1 tsp salt\\n- 1 cup cornflake crumbs\\n- 1  [cut: 1043 more characters]
+HTTP 200
+=== WHY: Put the ingredients on the person's shopping list (expecting a refusal without an account)
+REQUEST: {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"add_recipe_to_shopping_list","arguments":{"recipeId":"cleousy1001dhme08c17clrzv"}}}
+RESPONSE: {"error":"unauthorized","message":"Connect Spoonjoy to use add_recipe_to_shopping_list: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account."}
+HTTP 401
+=== WHY: Do what the refusal says: call auth_status
+REQUEST: {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"auth_status","arguments":{}}}
+RESPONSE: {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"{\n  \"authenticated\": false,\n  \"principal\": null,\n  \"defaultOwnerEmail\": null,\n  \"defaultOwner\": null,\n  \"writable\": false,\n  \"standards\": [\n    \"Custom Spoonjoy delegated approval link\",\n    \"MCP OAuth authorization\"\n  ],\n  \"guidance\": \"Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything [cut: 287 more characters]
+HTTP 200
+=== WHY: Repeat the refused call to read its headers, since auth_status says "the refusal asks your MCP client to connect" and I had not captured headers (stopping here; no sign-in)
+REQUEST: {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"add_recipe_to_shopping_list","arguments":{"recipeId":"cleousy1001dhme08c17clrzv"}}}
+RESPONSE: {"error":"unauthorized","message":"Connect Spoonjoy to use add_recipe_to_shopping_list: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account."}
+HEADERS: HTTP/2 401 
+www-authenticate: Bearer resource_metadata="https://spoonjoy.app/.well-known/oauth-protected-resource/mcp"
+HTTP 401
+=== RESULT:
+Tonight: Crispy Oven Chicken Tenders (by [a cook], serves 4; originally from spendwithpennies.com)
+https://spoonjoy.app/recipes/cleousy1001dhme08c17clrzv
+Nobody has logged cooking this on Spoonjoy yet.
+
+Buy (skip what you have): 1 1/2 lb chicken breast; 1/4 cup flour; 1 cup cornflake crumbs; 1 cup panko; 1/2 tsp garlic powder; 1 tsp paprika; 1/2 tsp seasoned salt; 1 tsp salt plus salt and pepper to taste; cooking spray or oil; parchment paper; and EGGS. The ingredient list leaves eggs out but step 6 needs them (I'd get 2; that number is my estimate). Water: 2 tbsp, probably to beat with the eggs (my guess).
+
+Make:
+1. Oven to 425F; line a pan with parchment.
+2. Cut chicken into 3/4" pieces.
+3. Mix flour, seasoned salt and the 1 tsp salt.
+4. Mix cornflake crumbs, panko, garlic powder, paprika, salt and pepper.
+5. Season chicken with salt and pepper.
+6. Dredge in flour, dip in eggs (beaten with the water), then in crumbs.
+7. Put on the pan; spray with cooking spray or oil.
+8. Bake 18-22 minutes, until cooked through.
+Printable: https://spoonjoy.app/recipes/cleousy1001dhme08c17clrzv?print=1
+
+Shopping list: NOT added. Spoonjoy needs your account and nothing was saved. Connect Spoonjoy (sign in and allow it in your MCP app) and I can add the recipe's ingredients, plus eggs as a separate item.
