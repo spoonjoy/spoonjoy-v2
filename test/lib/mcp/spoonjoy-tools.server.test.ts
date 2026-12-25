@@ -161,6 +161,8 @@ describe("spoonjoy MCP tools", () => {
       "start_photo_upload",
       "upload_spoon_photo",
       "fork_recipe",
+      "list_recipe_organizers",
+      "organize_recipe",
       "add_recipe_to_shopping_list",
       "list_cookbooks",
       "get_cookbook",
@@ -2056,6 +2058,34 @@ describe("spoonjoy MCP tools", () => {
     expect(cleared.recipe.steps).toMatchObject([{ title: null, description: "Mix the dough" }, { title: "Proof" }, { title: null }]);
   });
 
+  it("sets the earlier steps a step uses, in a new recipe and one step at a time", async () => {
+    const steps = [
+      { description: "Cook the rice", ingredients: [{ name: "Rice", quantity: 200, unit: "Grams" }] },
+      { description: "Chop the herbs" },
+      { description: "Combine", outputStepNums: [2, 1, 2] },
+    ];
+    const { recipe } = parseJson(await callSpoonjoyMcpTool("create_recipe", { title: "Linked Rice", steps }, context));
+    const uses = () => context.db.stepOutputUse.findMany({
+      where: { recipeId: recipe.id },
+      select: { inputStepNum: true, outputStepNum: true },
+      orderBy: [{ inputStepNum: "asc" }, { outputStepNum: "asc" }],
+    });
+    const patch = (stepPatches: unknown) => callSpoonjoyMcpTool("update_recipe", { id: recipe.id, stepPatches }, context);
+    await expect(uses()).resolves.toEqual([{ inputStepNum: 3, outputStepNum: 1 }, { inputStepNum: 3, outputStepNum: 2 }]);
+
+    await patch([{ stepNum: 3, outputStepNums: [1] }, { stepNum: 2, description: "Chop them finely", outputStepNums: [1] }]);
+    await expect(uses()).resolves.toEqual([{ inputStepNum: 2, outputStepNum: 1 }, { inputStepNum: 3, outputStepNum: 1 }]);
+    await patch([{ stepNum: 2, outputStepNums: [] }]);
+    await expect(uses()).resolves.toEqual([{ inputStepNum: 3, outputStepNum: 1 }]);
+
+    await expect(patch([{ stepNum: 2, outputStepNums: [3] }])).rejects.toThrow("stepPatches[0].outputStepNums may only name earlier steps (1 to 1)");
+    await expect(patch([{ stepNum: 1, outputStepNums: [1] }])).rejects.toThrow("stepPatches[0].outputStepNums must be empty: the first step has no earlier step to use");
+    await expect(patch([{ stepNum: 2, outputStepNums: "1" }])).rejects.toThrow("stepPatches[0].outputStepNums must be an array of step numbers");
+    await expect(callSpoonjoyMcpTool("create_recipe", { title: "Bad Link", steps: [{ description: "Combine", outputStepNums: [1] }] }, context))
+      .rejects.toThrow("steps[0].outputStepNums must be empty: the first step has no earlier step to use");
+    await expect(uses()).resolves.toEqual([{ inputStepNum: 3, outputStepNum: 1 }]);
+  });
+
   it("refuses step patches that name no step, name one twice, change nothing or come with steps", async () => {
     const created = parseJson(await callSpoonjoyMcpTool("create_recipe", {
       title: "Step Patch Refusals",
@@ -2075,7 +2105,7 @@ describe("spoonjoy MCP tools", () => {
     await expect(patch([{ stepNum: 2, description: "Stir well" }])).rejects.toThrow("stepPatches[0].stepNum is not a step of this recipe (it has 1)");
     await expect(patch([{ stepId: "not-a-step", description: "Stir well" }])).rejects.toThrow("stepPatches[0].stepId is not a step of this recipe");
     await expect(patch([{ stepNum: 1, description: "Stir well" }, { stepNum: 1, title: "Stir" }])).rejects.toThrow("stepPatches[1] names a step an earlier patch already changes");
-    await expect(patch([{ stepNum: 1 }])).rejects.toThrow("stepPatches[0] changes nothing: give title, description or duration");
+    await expect(patch([{ stepNum: 1 }])).rejects.toThrow("stepPatches[0] changes nothing: give title, description, duration or outputStepNums");
     await expect(patch([{ stepNum: 1, description: "" }])).rejects.toThrow("description is required");
     await expect(patch([{ stepNum: 1, duration: 0 }])).rejects.toThrow("stepPatches[0].duration must be a number of minutes above 0, or null to clear it");
     await expect(patch([{ stepNum: 1, title: 4 }])).rejects.toThrow("title must be a string or null");

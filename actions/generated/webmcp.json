@@ -234,7 +234,7 @@
     },
     {
       "name": "search_recipes",
-      "description": "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.",
+      "description": "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. To find the person's own recipes by their tags, categories and tools, give with or without; the query then matches as one phrase. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -249,6 +249,62 @@
           "chefEmail": {
             "type": "string",
             "description": "Only your own recipes: must be your own email. Any other address returns no recipes."
+          },
+          "with": {
+            "type": "array",
+            "description": "Only the person's own recipes that have all of these.",
+            "items": {
+              "type": "object",
+              "description": "One of the person's own tags, categories or tools.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "Whether it is a tag, a category or a tool.",
+                  "enum": [
+                    "tag",
+                    "category",
+                    "tool"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its name, such as Weeknight."
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "without": {
+            "type": "array",
+            "description": "Only the person's own recipes that have none of these.",
+            "items": {
+              "type": "object",
+              "description": "One of the person's own tags, categories or tools.",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "Whether it is a tag, a category or a tool.",
+                  "enum": [
+                    "tag",
+                    "category",
+                    "tool"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its name, such as Weeknight."
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false
+            }
           },
           "limit": {
             "type": "number",
@@ -327,7 +383,7 @@
     },
     {
       "name": "create_recipe",
-      "description": "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
+      "description": "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -401,6 +457,15 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "outputStepNums": {
+                  "type": "array",
+                  "description": "Earlier step numbers whose output this step uses, such as [1] when it folds in the rice step 1 cooks.",
+                  "items": {
+                    "type": "integer",
+                    "description": "An earlier step's number, from 1.",
+                    "minimum": 1
+                  }
                 }
               },
               "required": [
@@ -422,7 +487,7 @@
     },
     {
       "name": "update_recipe",
-      "description": "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration); the other steps, every ingredient and every output link stay as they are. Pass steps or stepPatches, not both.",
+      "description": "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -566,6 +631,15 @@
                     "null"
                   ],
                   "description": "How long the step takes, in minutes, or null to clear it."
+                },
+                "outputStepNums": {
+                  "type": "array",
+                  "description": "The earlier step numbers whose output this step uses, in place of the ones it uses now; an empty list clears them.",
+                  "items": {
+                    "type": "integer",
+                    "description": "An earlier step's number, from 1.",
+                    "minimum": 1
+                  }
                 }
               },
               "required": [],
@@ -669,6 +743,77 @@
         },
         "required": [
           "sourceRecipeId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "list_recipe_organizers",
+      "description": "List the tags, categories and tools the person sorts their recipes by, each with how many recipes have it (recipeCount) and the page that lists them. To find those recipes, give one to search_recipes in with.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "organize_recipe",
+      "description": "Set the tags, categories and tools on one of the person's own recipes. A list you give becomes all the recipe has of that kind, so to add one, send the ones it has too (get_recipe's organizers). A name the person has no tag, category or tool for is made. Reuse the ones they have when one fits (list_recipe_organizers).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "recipeId": {
+            "type": "string",
+            "description": "The recipe's id."
+          },
+          "tags": {
+            "type": "array",
+            "description": "The recipe's tags, by name, in place of the ones it has. An empty list takes them all off; leave this out to keep them.",
+            "items": {
+              "type": "string",
+              "description": "A name of up to 60 characters.",
+              "maxLength": 60
+            }
+          },
+          "categories": {
+            "type": "array",
+            "description": "The recipe's categories, by name, in place of the ones it has. An empty list takes them all off; leave this out to keep them.",
+            "items": {
+              "type": "string",
+              "description": "A name of up to 60 characters.",
+              "maxLength": 60
+            }
+          },
+          "tools": {
+            "type": "array",
+            "description": "The recipe's tools, by name, in place of the ones it has. An empty list takes them all off; leave this out to keep them.",
+            "items": {
+              "type": "string",
+              "description": "A name of up to 60 characters.",
+              "maxLength": 60
+            }
+          }
+        },
+        "required": [
+          "recipeId"
         ],
         "additionalProperties": false
       },
@@ -1080,7 +1225,7 @@
     },
     {
       "name": "create_smart_cookbook",
-      "description": "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.",
+      "description": "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; list_recipe_organizers lists them. For a cookbook they choose the recipes of, use create_cookbook.",
       "inputSchema": {
         "type": "object",
         "properties": {

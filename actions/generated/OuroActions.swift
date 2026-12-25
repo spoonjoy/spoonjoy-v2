@@ -47,6 +47,8 @@ public enum OuroActions {
         "delete_recipe": .consequential,
         "upload_recipe_image": .write,
         "fork_recipe": .write,
+        "list_recipe_organizers": .read,
+        "organize_recipe": .write,
         "add_shopping_list_item": .write,
         "get_shopping_list": .read,
         "search_shopping_list": .read,
@@ -833,7 +835,7 @@ public enum SearchRecipesAction {
 
 public struct SearchRecipesIntent: AppIntent {
     public static let title: LocalizedStringResource = "Search recipes"
-    public static let description = IntentDescription("Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.")
+    public static let description = IntentDescription("Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. To find the person's own recipes by their tags, categories and tools, give with or without; the query then matches as one phrase. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.")
 
     @Parameter(title: "Search", description: "The words to search for. Every word must match; commas separate alternatives, any of which may match.")
     public var query: String?
@@ -1127,7 +1129,7 @@ public enum CreateRecipeAction {
 
 public struct CreateRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Create recipe"
-    public static let description = IntentDescription("Create a Spoonjoy recipe for the configured owner, including steps and ingredients. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.")
+    public static let description = IntentDescription("Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.")
 
     @Parameter(title: "Title", description: "The recipe's title.")
     public var title: String
@@ -1234,7 +1236,7 @@ public enum UpdateRecipeAction {
 
 public struct UpdateRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Update recipe"
-    public static let description = IntentDescription("Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration); the other steps, every ingredient and every output link stay as they are. Pass steps or stepPatches, not both.")
+    public static let description = IntentDescription("Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.")
 
     @Parameter(title: "Recipe", description: "The recipe's id.")
     public var id: String
@@ -1586,6 +1588,170 @@ public struct ForkRecipeButton<Label: View>: View {
 extension ForkRecipeButton where Label == Text {
     public init(_ input: ForkRecipeInput) {
         self.init(input) { Text(verbatim: "Fork recipe") }
+    }
+}
+
+// MARK: list_recipe_organizers (read)
+
+public struct ListRecipeOrganizersInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct ListRecipeOrganizersOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// List tags, categories and tools: See the tags, categories and tools you sort your recipes by.
+@MainActor
+public enum ListRecipeOrganizersAction {
+    public static let id = "list_recipe_organizers"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ListRecipeOrganizersInput) async throws -> ListRecipeOrganizersOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ListRecipeOrganizersInput, Result<ListRecipeOrganizersOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ListRecipeOrganizersInput) async throws -> ListRecipeOrganizersOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ListRecipeOrganizersIntent: AppIntent {
+    public static let title: LocalizedStringResource = "List tags, categories and tools"
+    public static let description = IntentDescription("List the tags, categories and tools the person sorts their recipes by, each with how many recipes have it (recipeCount) and the page that lists them. To find those recipes, give one to search_recipes in with.")
+
+    public init() {}
+
+    public init(_ input: ListRecipeOrganizersInput) {
+        self.init()
+    }
+
+    public var input: ListRecipeOrganizersInput {
+        ListRecipeOrganizersInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ListRecipeOrganizersOutput, any Error>
+        do { result = .success(try await ListRecipeOrganizersAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ListRecipeOrganizersAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for list_recipe_organizers: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ListRecipeOrganizersButton<Label: View>: View {
+    public let input: ListRecipeOrganizersInput
+    let label: Label
+
+    public init(_ input: ListRecipeOrganizersInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ListRecipeOrganizersIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See the tags, categories and tools you sort your recipes by."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ListRecipeOrganizersButton where Label == Text {
+    public init(_ input: ListRecipeOrganizersInput) {
+        self.init(input) { Text(verbatim: "List tags, categories and tools") }
+    }
+}
+
+// MARK: organize_recipe (write)
+
+public struct OrganizeRecipeInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var recipeId: String
+    public init(ownerEmail: String? = nil, recipeId: String) {
+        self.ownerEmail = ownerEmail
+        self.recipeId = recipeId
+    }
+}
+
+public struct OrganizeRecipeOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Organize recipe: Set the tags, categories and tools on one of your recipes.
+@MainActor
+public enum OrganizeRecipeAction {
+    public static let id = "organize_recipe"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (OrganizeRecipeInput) async throws -> OrganizeRecipeOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (OrganizeRecipeInput, Result<OrganizeRecipeOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: OrganizeRecipeInput) async throws -> OrganizeRecipeOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct OrganizeRecipeIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Organize recipe"
+    public static let description = IntentDescription("Set the tags, categories and tools on one of the person's own recipes. A list you give becomes all the recipe has of that kind, so to add one, send the ones it has too (get_recipe's organizers). A name the person has no tag, category or tool for is made. Reuse the ones they have when one fits (list_recipe_organizers).")
+
+    @Parameter(title: "Recipe", description: "The recipe's id.")
+    public var recipeId: String
+
+    public init() {}
+
+    public init(_ input: OrganizeRecipeInput) {
+        self.init()
+        self.recipeId = input.recipeId
+    }
+
+    public var input: OrganizeRecipeInput {
+        OrganizeRecipeInput(recipeId: recipeId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<OrganizeRecipeOutput, any Error>
+        do { result = .success(try await OrganizeRecipeAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = OrganizeRecipeAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for organize_recipe: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct OrganizeRecipeButton<Label: View>: View {
+    public let input: OrganizeRecipeInput
+    let label: Label
+
+    public init(_ input: OrganizeRecipeInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: OrganizeRecipeIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Set the tags, categories and tools on one of your recipes."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension OrganizeRecipeButton where Label == Text {
+    public init(_ input: OrganizeRecipeInput) {
+        self.init(input) { Text(verbatim: "Organize recipe") }
     }
 }
 
@@ -2808,7 +2974,7 @@ public enum CreateSmartCookbookAction {
 
 public struct CreateSmartCookbookIntent: AppIntent {
     public static let title: LocalizedStringResource = "Create smart cookbook"
-    public static let description = IntentDescription("Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.")
+    public static let description = IntentDescription("Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; list_recipe_organizers lists them. For a cookbook they choose the recipes of, use create_cookbook.")
 
     @Parameter(title: "Title", description: "The cookbook's title, up to 80 characters. Asking again with the same title and rules answers the cookbook already made.")
     public var title: String

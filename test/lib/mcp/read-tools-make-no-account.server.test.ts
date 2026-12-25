@@ -13,6 +13,7 @@ const READS: Array<[string, Record<string, unknown>, Record<string, unknown> | n
   ["search_shopping_list", { query: "rice" }, { query: "rice", items: [] }],
   ["search_spoonjoy", { query: "rice" }, null],
   ["get_meal_plan", {}, { mealPlan: null }],
+  ["list_recipe_organizers", {}, { tags: [], categories: [], tools: [] }],
 ];
 
 describe("read tools and an owner email with no account", () => {

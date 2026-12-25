@@ -1,7 +1,7 @@
 // The cookbooks' actions, each declared once with Ouro UI's action model. The MCP tools keep the names and inputs
 // agents already call.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { idempotencyKey, ownerEmail, searchLimit } from "./fields.mts";
+import { idempotencyKey, organizerList, ownerEmail, searchLimit } from "./fields.mts";
 
 // A cookbook is named by its id or by its exact title; cookbookTitle is the older name for title.
 const cookbookId = field.string({ label: "Cookbook", description: "The cookbook's id. Give this or its title.", optional: true });
@@ -75,32 +75,17 @@ export const deleteCookbook = defineAction({
   idempotent: true,
 });
 
-const ruleList = (label: string, description: string) => field.list({
-  label,
-  description,
-  optional: true,
-  protocolOnly: true,
-  of: field.group({
-    label: "Rule",
-    description: "One of the person's own tags, categories or tools.",
-    fields: {
-      kind: field.enum({ label: "Kind", description: "Whether it is a tag, a category or a tool.", values: ["tag", "category", "tool"] }),
-      name: field.string({ label: "Name", description: "Its name, such as Weeknight." }),
-    },
-  }),
-});
-
 export const createSmartCookbook = defineAction({
   id: "create_smart_cookbook",
   consent: "write",
   label: "Create smart cookbook",
   description: "Make a cookbook that fills itself by rules.",
-  agent: "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; get_recipe's organizers show a recipe's, and a name they don't have is refused with the ones they do. For a cookbook they choose the recipes of, use create_cookbook.",
+  agent: "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; list_recipe_organizers lists them. For a cookbook they choose the recipes of, use create_cookbook.",
   input: {
     ownerEmail,
     title: field.string({ label: "Title", description: "The cookbook's title, up to 80 characters. Asking again with the same title and rules answers the cookbook already made.", maxLength: 80 }),
-    with: ruleList("With", "What every recipe in it has."),
-    without: ruleList("Without", "What no recipe in it has."),
+    with: organizerList("With", "What every recipe in it has."),
+    without: organizerList("Without", "What no recipe in it has."),
   },
   output: {},
   idempotent: true,
@@ -116,8 +101,8 @@ export const setSmartCookbookRules = defineAction({
     ownerEmail,
     cookbookId: field.string({ label: "Cookbook", description: "The smart cookbook's id. Give this or its title.", optional: true }),
     title,
-    with: ruleList("With", "What every recipe in it has."),
-    without: ruleList("Without", "What no recipe in it has."),
+    with: organizerList("With", "What every recipe in it has."),
+    without: organizerList("Without", "What no recipe in it has."),
   },
   output: {},
   idempotent: true,

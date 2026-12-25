@@ -45,3 +45,19 @@ export const photoFilename = (example: string) => field.string({ label: "File na
 /** The steps a sandboxed chat follows to send a photo it holds as a file, so its bytes never pass through the conversation. */
 export const PHOTO_UPLOAD_STEPS =
   "To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.";
+
+/** The person's own tags, categories and tools, each by kind and name. */
+export const organizerList = (label: string, description: string) => field.list({
+  label,
+  description,
+  optional: true,
+  protocolOnly: true,
+  of: field.group({
+    label: "Tag, category or tool",
+    description: "One of the person's own tags, categories or tools.",
+    fields: {
+      kind: field.enum({ label: "Kind", description: "Whether it is a tag, a category or a tool.", values: ["tag", "category", "tool"] }),
+      name: field.string({ label: "Name", description: "Its name, such as Weeknight." }),
+    },
+  }),
+});

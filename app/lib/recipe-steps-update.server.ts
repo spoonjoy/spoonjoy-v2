@@ -44,6 +44,15 @@ export interface CurrentRecipeSteps {
   outputUses: ReadonlyArray<{ outputStepNum: number; inputStepNum: number }>;
 }
 
+/** The steps a step uses the output of, each once. Throws StepUpdateError unless they all come before it. */
+export function earlierSteps(at: string, inputStepNum: number, outputStepNums: readonly number[]): number[] {
+  const outputs = [...new Set(outputStepNums)].sort((left, right) => left - right);
+  if (outputs.every((num) => Number.isInteger(num) && num >= 1 && num < inputStepNum)) return outputs;
+  throw new StepUpdateError(inputStepNum === 1
+    ? `${at}.outputStepNums must be empty: the first step has no earlier step to use`
+    : `${at}.outputStepNums may only name earlier steps (1 to ${inputStepNum - 1})`);
+}
+
 /** A submitted step list that cannot be applied; the message names the field to fix. */
 export class StepUpdateError extends Error {
   constructor(message: string) {
@@ -65,7 +74,7 @@ export interface StepUpdatePlan {
 /**
  * A change to one step's own fields, for `update_recipe`'s stepPatches. It names the step by id
  * or by its number (from 1), and changes only the fields it has: a title or duration of null
- * clears it. The step's ingredients, its output links and every other step stay as they are.
+ * clears it. The step's ingredients and every other step stay as they are.
  */
 export interface StepPatch {
   id?: string;
@@ -73,6 +82,8 @@ export interface StepPatch {
   title?: string | null;
   description?: string;
   duration?: number | null;
+  /** The earlier steps whose output this step uses, by number, in place of the ones it uses now. */
+  outputStepNums?: readonly number[];
 }
 
 /** Reads what the plan needs about a recipe's current steps. */
@@ -177,12 +188,7 @@ export function planRecipeStepsUpdate(
     const inputStepNum = index + 1;
     let outputs: number[];
     if (update.outputStepNums !== undefined) {
-      outputs = [...new Set(update.outputStepNums)];
-      for (const outputStepNum of outputs) {
-        if (!Number.isInteger(outputStepNum) || outputStepNum < 1 || outputStepNum >= inputStepNum) {
-          throw new StepUpdateError(`steps[${index}].outputStepNums may only name earlier steps (1 to ${inputStepNum - 1})`);
-        }
-      }
+      outputs = earlierSteps(`steps[${index}]`, inputStepNum, update.outputStepNums);
     } else {
       const step = matched[index];
       outputs = step
@@ -297,8 +303,9 @@ export function planRecipeStepsUpdate(
 }
 
 /**
- * Plans `patches`, each an update of one step's title, description or duration. Throws
- * StepUpdateError when a patch names no step of this recipe or a step another patch names. The
+ * Plans `patches`, each an update of one step's title, description, duration or output links. Throws
+ * StepUpdateError when a patch names no step of this recipe or a step another patch names, or would use the
+ * output of a step that does not come before it. The
  * guard is the same as a full update's, so a patch by number never lands on a step that moved.
  */
 export function planRecipeStepPatches(
@@ -310,7 +317,7 @@ export function planRecipeStepPatches(
   const byId = new Map(current.steps.map((step) => [step.id, step]));
   const byNum = new Map(current.steps.map((step) => [step.stepNum, step]));
   const patched = new Set<string>();
-  const statements = patches.map((patch, index): D1Query => {
+  const statements = patches.flatMap((patch, index): D1Query[] => {
     const step = patch.id !== undefined ? byId.get(patch.id) : byNum.get(patch.stepNum!);
     if (!step) {
       throw new StepUpdateError(patch.id !== undefined
@@ -321,14 +328,21 @@ export function planRecipeStepPatches(
     patched.add(step.id);
     const changes = ([["stepTitle", patch.title], ["description", patch.description], ["duration", patch.duration]] as const)
       .filter(([, value]) => value !== undefined);
-    const assignments = changes.map(([column]) => `"${column}" = ?`);
+    const assignments = [...changes.map(([column]) => `"${column}" = ?`), `"updatedAt" = ?`];
     const values = changes.map(([, value]) => value);
-    return [
-      `UPDATE "RecipeStep" SET ${assignments.join(", ")}, "updatedAt" = ? WHERE "id" = ? AND "recipeId" = ?`,
+    const fields: D1Query = [
+      `UPDATE "RecipeStep" SET ${assignments.join(", ")} WHERE "id" = ? AND "recipeId" = ?`,
       ...values,
       d1Timestamp(now),
       step.id,
       recipeId,
+    ];
+    if (patch.outputStepNums === undefined) return [fields];
+    return [
+      fields,
+      [`DELETE FROM "StepOutputUse" WHERE "recipeId" = ? AND "inputStepNum" = ?`, recipeId, step.stepNum],
+      ...earlierSteps(`stepPatches[${index}]`, step.stepNum, patch.outputStepNums)
+        .map((outputStepNum) => stepOutputUseInsertStatement(recipeId, step.stepNum, outputStepNum, now)),
     ];
   });
   return { guard: fingerprintGuard(recipeId, current), statements };
