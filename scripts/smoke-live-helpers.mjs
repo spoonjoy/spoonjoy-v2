@@ -234,6 +234,13 @@ export async function installWorkerVersionBrowserRouting(
   };
 }
 
+// Another Worker version answered a request pinned to the candidate. It says nothing about the
+// candidate, so the live canary may start over (runCanaryAttempts); a missing version header stays
+// a plain Error.
+export class OtherWorkerVersionError extends Error {
+  name = "OtherWorkerVersionError";
+}
+
 export function assertWorkerVersionResponse(headers, workerVersionId, label = "Spoonjoy response") {
   if (workerVersionId === null) return;
   const expected = normalizeWorkerVersionId(workerVersionId);
@@ -243,7 +250,7 @@ export function assertWorkerVersionResponse(headers, workerVersionId, label = "S
     throw new Error(`${label} is missing ${WORKER_VERSION_RESPONSE_HEADER}; candidate Worker ${expected} was not proven.`);
   }
   if (actual.toLowerCase() !== expected) {
-    throw new Error(`${label} expected candidate Worker ${expected} but received ${actual}.`);
+    throw new OtherWorkerVersionError(`${label} expected candidate Worker ${expected} but received ${actual}.`);
   }
 }
 
@@ -298,7 +305,8 @@ export async function waitForWorkerVersionReady({
 // (`repeatable`: a read, or an MCP initialize, tools/list or server/discover) is sent again until
 // the candidate answers it, within the readiness limit; the candidate must still answer it, and
 // its answer is what the caller checks. A request that changes state is never sent again: an
-// answer from another version fails it at once.
+// answer from another version fails it at once, and the canary may start over with a new disposable
+// account (runCanaryAttempts).
 export async function requestFromCandidateWorker({
   send,
   workerVersionId,
@@ -450,7 +458,10 @@ export function createWorkerVersionResponseTracker({ baseUrl, workerVersionId })
     }
     const failures = phaseRecords.filter((record) => record.error !== null);
     if (failures.length > 0) {
-      throw new Error(`${phase}: ${failures.map((record) => record.error.message).join(" ")}`);
+      const FailureError = failures.some((record) => record.error instanceof OtherWorkerVersionError)
+        ? OtherWorkerVersionError
+        : Error;
+      throw new FailureError(`${phase}: ${failures.map((record) => record.error.message).join(" ")}`);
     }
   };
 
@@ -473,7 +484,37 @@ export function createWorkerVersionResponseTracker({ baseUrl, workerVersionId })
     assertAll(phase) {
       assertSince(0, phase);
     },
+    sawOtherVersion() {
+      return records.some((record) => record.error instanceof OtherWorkerVersionError);
+    },
   };
+}
+
+export const MCP_CANARY_MAX_ATTEMPTS = 3;
+
+// Runs the live canary's whole flow, and runs it again from the start, with a new disposable
+// account, when an attempt failed because another Worker version answered. Cloudflare can route a
+// pinned request to the live version at any step (#1266), and a request that changes state is never
+// sent twice, so starting over is the only safe second try. The release still needs one complete
+// attempt answered by the candidate alone. An attempt whose clean-up did not prove zero residue is
+// the last one, so a retry never leaves accounts behind.
+export async function runCanaryAttempts({
+  runAttempt,
+  onRestart = () => {},
+  maxAttempts = MCP_CANARY_MAX_ATTEMPTS,
+}) {
+  const restarts = [];
+  while (true) {
+    const { report, failure, sawOtherVersion } = await runAttempt();
+    report.restarts = restarts;
+    const otherVersion = failure !== null && (sawOtherVersion || failure instanceof OtherWorkerVersionError);
+    if (!otherVersion || report.cleanup?.remaining !== 0 || restarts.length + 1 >= maxAttempts) {
+      return { report, failure };
+    }
+    const restart = { afterChecks: report.checks.length, message: failure.message, workerVersionReadiness: report.workerVersionReadiness };
+    restarts.push(restart);
+    onRestart(restart);
+  }
 }
 
 export function sqlString(value) {
@@ -1141,6 +1182,17 @@ function checkRows(report) {
   return checks.map((check) => `| ${markdownValue(check.name)} | ${markdownValue(check.elapsedMs)} |`);
 }
 
+function restartRows(report) {
+  const restarts = Array.isArray(report.restarts) ? report.restarts : [];
+  if (restarts.length === 0) return [];
+  return [
+    "## Started over",
+    "Another Worker version answered, so the canary ran again from the start with a new disposable account:",
+    ...restarts.map((restart) => `- ${markdownValue(restart.message)}`),
+    "",
+  ];
+}
+
 export function buildMcpCanaryStepSummary({ report, status, workflowRunUrl, artifactUrl }) {
   const cleanup = report.cleanup ?? {};
   const failure = report.failure?.message ?? "";
@@ -1160,6 +1212,7 @@ export function buildMcpCanaryStepSummary({ report, status, workflowRunUrl, arti
     "| --- | ---: |",
     ...rows,
     "",
+    ...restartRows(report),
     "## Cleanup",
     `Target: ${markdownValue(cleanup.target)}`,
     `Remaining disposable users: ${markdownValue(cleanup.remaining)}`,

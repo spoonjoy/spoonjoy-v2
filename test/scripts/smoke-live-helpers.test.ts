@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import * as smokeHelpers from "../../scripts/smoke-live-helpers.mjs";
 import {
   requestFromCandidateWorker,
+  runCanaryAttempts,
+  MCP_CANARY_MAX_ATTEMPTS,
+  OtherWorkerVersionError,
   assertConsentActionRedirect,
   assertWorkerVersionResponse,
   buildWorkerVersionRequestHeaders,
@@ -2213,6 +2216,100 @@ describe("smoke-live helpers", () => {
       verifiedDeletedKeys: ["recipes/user-1/uploads/oriented.jpg"],
       generatedCoverKeys: ["covers/generated.jpg"],
     });
+  });
+});
+
+describe("runCanaryAttempts", () => {
+  // Production Deploys 51268342749, 51336851524, 51346735843 and 51377023241 (#1266): one pinned
+  // request was answered by the live Worker, at a different step each time.
+  const CANDIDATE = "d44dcc32-d2f0-48f2-8343-e822a650adc1";
+  const LIVE = "42f1ca8f-c8e5-47cc-9196-42830cb09315";
+  const otherVersion = () => new OtherWorkerVersionError(
+    `authorization_code token exchange response expected candidate Worker ${CANDIDATE} but received ${LIVE}.`,
+  );
+  const attempt = (failure: Error | null, { remaining = 0, sawOtherVersion = false }: { remaining?: number; sawOtherVersion?: boolean } = {}) => ({
+    report: { checks: [{ name: "signup disposable user", elapsedMs: 1 }], cleanup: { remaining } } as Record<string, unknown>,
+    failure,
+    sawOtherVersion,
+  });
+
+  it("runs once when the attempt passes", async () => {
+    const runAttempt = vi.fn(async () => attempt(null));
+    await expect(runCanaryAttempts({ runAttempt })).resolves.toMatchObject({ failure: null, report: { restarts: [] } });
+    expect(runAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts over when another version answered, and records why", async () => {
+    const outcomes = [attempt(otherVersion()), attempt(null)];
+    const runAttempt = vi.fn(async () => outcomes.shift()!);
+    const onRestart = vi.fn();
+    const { report, failure } = await runCanaryAttempts({ runAttempt, onRestart });
+    expect(failure).toBeNull();
+    expect(runAttempt).toHaveBeenCalledTimes(2);
+    expect(report.restarts).toEqual([expect.objectContaining({ afterChecks: 1, message: otherVersion().message })]);
+    expect(onRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts over when a page the live version served made a later step fail", async () => {
+    const outcomes = [attempt(new Error("Timeout 20000ms exceeded."), { sawOtherVersion: true }), attempt(null)];
+    const runAttempt = vi.fn(async () => outcomes.shift()!);
+    await expect(runCanaryAttempts({ runAttempt })).resolves.toMatchObject({ failure: null });
+    expect(runAttempt).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails after three attempts that another version answered", async () => {
+    const runAttempt = vi.fn(async () => attempt(otherVersion()));
+    const { report, failure } = await runCanaryAttempts({ runAttempt });
+    expect(failure).toBeInstanceOf(OtherWorkerVersionError);
+    expect(runAttempt).toHaveBeenCalledTimes(MCP_CANARY_MAX_ATTEMPTS);
+    expect(report.restarts).toHaveLength(MCP_CANARY_MAX_ATTEMPTS - 1);
+  });
+
+  it("never starts over on the candidate's own failure", async () => {
+    const wrong = new Error("authorization_code exchange failed with 500");
+    const runAttempt = vi.fn(async () => attempt(wrong));
+    await expect(runCanaryAttempts({ runAttempt })).resolves.toMatchObject({ failure: wrong });
+    expect(runAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops when the failed attempt's account may still be there", async () => {
+    const leftBehind = vi.fn(async () => attempt(otherVersion(), { remaining: 1 }));
+    await runCanaryAttempts({ runAttempt: leftBehind });
+    expect(leftBehind).toHaveBeenCalledTimes(1);
+
+    const notCleaned = vi.fn(async () => ({ report: { checks: [] } as Record<string, unknown>, failure: otherVersion(), sawOtherVersion: true }));
+    await runCanaryAttempts({ runAttempt: notCleaned });
+    expect(notCleaned).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells another version's answer from a missing version header", () => {
+    expect(() => assertWorkerVersionResponse({ "x-spoonjoy-worker-version": LIVE }, CANDIDATE)).toThrow(OtherWorkerVersionError);
+    expect(() => assertWorkerVersionResponse({}, CANDIDATE)).not.toThrow(OtherWorkerVersionError);
+
+    const tracker = createWorkerVersionResponseTracker({ baseUrl: "https://spoonjoy.app", workerVersionId: CANDIDATE });
+    tracker.record({ url: "https://spoonjoy.app/signup", headers: {}, label: "GET /signup" });
+    expect(tracker.sawOtherVersion()).toBe(false);
+    expect(() => tracker.assertAll("signup page load")).not.toThrow(OtherWorkerVersionError);
+    tracker.record({ url: "https://spoonjoy.app/signup", headers: { "x-spoonjoy-worker-version": LIVE }, label: "POST /signup" });
+    expect(tracker.sawOtherVersion()).toBe(true);
+    expect(() => tracker.assertAll("signup submission")).toThrow(OtherWorkerVersionError);
+  });
+
+  it("lists each restart in the run summary", () => {
+    const summary = buildMcpCanaryStepSummary({
+      report: { restarts: [{ message: otherVersion().message }] }, status: "success", workflowRunUrl: "", artifactUrl: "",
+    });
+    expect(summary).toContain("## Started over");
+    expect(summary).toContain(`- ${otherVersion().message}`);
+    expect(buildMcpCanaryStepSummary({ report: {}, status: "success", workflowRunUrl: "", artifactUrl: "" })).not.toContain("Started over");
+  });
+
+  it("gives every attempt its own account, and writes one report", () => {
+    const source = readFileSync("scripts/smoke-mcp-oauth-live.mjs", "utf8");
+    const attemptSource = source.match(/async function runCanaryAttempt\([\s\S]*?\n}\n/)?.[0] ?? "";
+    expect(attemptSource).toContain("const stamp = Date.now().toString(36);");
+    expect(attemptSource).not.toContain("writeFileSync(");
+    expect(source).toContain("runAttempt: () => runCanaryAttempt(options)");
   });
 });
 
