@@ -1634,6 +1634,9 @@ const revokeApiTokenTool: SpoonjoyApiOperation = {
   },
 };
 
+/** What an empty search of several words is told: they must all match, which a caller who guessed the query can't see. */
+const ALL_WORDS_HINT = "No recipe matches all of those words. Fix: try fewer words, or put commas between them to match any.";
+
 const searchRecipesTool: SpoonjoyApiOperation = {
   ...declaredOperation("search_recipes"),
   requiredScopes: ["recipes:read"],
@@ -1710,6 +1713,7 @@ const searchRecipesTool: SpoonjoyApiOperation = {
         return { ...recipeSummary(recipe, stepCount, ingredientNames), url: recipePageUrl(context, recipe.id), ...counts.get(recipe.id) };
       }),
       hasMore: found.length > limit,
+      ...(!found.length && query?.split(",").some((part) => /\S\s+\S/.test(part)) ? { hint: ALL_WORDS_HINT } : {}),
     });
   },
 };

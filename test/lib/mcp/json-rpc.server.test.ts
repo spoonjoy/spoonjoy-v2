@@ -147,6 +147,14 @@ describe("json-rpc MCP server", () => {
     });
   });
 
+  it("answers a ping with an empty result", async () => {
+    await expect(handleJsonRpcLine(JSON.stringify({ jsonrpc: "2.0", id: "p1", method: "ping" }), router())).resolves.toEqual({
+      jsonrpc: "2.0",
+      id: "p1",
+      result: {},
+    });
+  });
+
   it("returns method not found and internal errors", async () => {
     await expect(handleJsonRpcLine(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "missing" }), router())).resolves.toMatchObject({
       error: { code: -32601, message: "Method not found: missing" },
