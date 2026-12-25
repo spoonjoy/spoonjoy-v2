@@ -25,6 +25,9 @@ test.describe("Print and layout", () => {
   test.use({ storageState: scratchStorageStateForProject(19) });
 
   test("a layout chosen once is kept, and the printed page follows it from the page and from cook mode @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {
+    // Its accessibility checks and printed page run on the longest seeded recipe: passing runs took
+    // 31 to 58 s of the default 60 s, and a slower one ran out (run 51815709434).
+    test.setTimeout(120_000);
     await page.goto(LASAGNE);
     await waitForHydration(page);
     await openLayoutFromMenu(page);
