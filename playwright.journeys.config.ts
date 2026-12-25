@@ -27,6 +27,10 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never", outputFolder: reportFolder }]],
   use: {
     baseURL,
+    // Once the app's service worker controls a page, WebKit sends the page's requests past
+    // Playwright's routes, so support/app-ready.ts never saw the ones Cloudflare lost and could not
+    // send them again (Journeys run 51730173241, #774). service-worker.journey.ts keeps it on.
+    serviceWorkers: "block",
     trace: "retain-on-failure",
     video: "retain-on-failure",
     screenshot: "only-on-failure",

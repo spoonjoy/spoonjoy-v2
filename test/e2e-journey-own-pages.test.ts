@@ -5,7 +5,7 @@
 // "page.goto: Error receiving data: Connection reset by peer" and had no second try.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const JOURNEYS = "e2e/journeys";
 const OWN_PAGE = /const (\w+) = await [\w.()]+\.newPage\(\);/g;
@@ -42,5 +42,21 @@ describe("pages a journey opens itself", () => {
     const count = journeyFiles(JOURNEYS).reduce((sum, file) => sum + [...readFileSync(file, "utf8").matchAll(OWN_PAGE)].length, 0);
     const raw = journeyFiles(JOURNEYS).reduce((sum, file) => sum + (readFileSync(file, "utf8").match(/\.newPage\(/g)?.length ?? 0), 0);
     expect(count).toBe(raw);
+  });
+});
+
+// In WebKit a page its service worker controls sends requests past Playwright's routes, so the
+// journeys' resends (support/app-ready.ts) miss them: Journeys run 51730173241 lost five that way.
+describe("the journeys' service workers", () => {
+  it("are blocked, except in the journey about the service worker", async () => {
+    vi.stubEnv("SPOONJOY_JOURNEYS_BASE_URL", "https://journeys.invalid");
+    const { default: config } = await import("../playwright.journeys.config");
+    vi.unstubAllEnvs();
+
+    expect(config.use?.serviceWorkers).toBe("block");
+    expect(config.projects?.filter((project) => project.use?.serviceWorkers !== undefined)).toEqual([]);
+    expect(journeyFiles(JOURNEYS).filter((file) => readFileSync(file, "utf8").includes("serviceWorkers:"))).toEqual([
+      "e2e/journeys/service-worker.journey.ts",
+    ]);
   });
 });
