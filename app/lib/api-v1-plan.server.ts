@@ -265,27 +265,35 @@ export async function readCalendarLink(caller: PlanApiCaller) {
   return { ok: true as const, data: { plan: planPayload(plan.data), link: madeAt && { createdAt: madeAt.toISOString() } } };
 }
 
-/** Only this answer ever holds the link: the plan keeps the token's hash, so the answer is not recorded for replay. */
-export async function makeCalendarLink(caller: PlanApiCaller, origin: string) {
-  const plan = await callersPlan(caller);
-  if (!plan.ok) return plan;
-  const links = prismaFeedLinkStore(caller.db);
-  const store = prismaPlanStore(caller.db);
-  const replaced = (await feedLinkMadeAt(store, links, caller.viewer.id)) !== null;
+/**
+ * Makes the caller's calendar link. Only this answer ever holds it: the plan keeps the token's hash, so the answer is
+ * not recorded for replay.
+ */
+export async function makeCalendarLink({ db, viewer }: PlanApiCaller, origin: string) {
+  const links = prismaFeedLinkStore(db);
+  const store = prismaPlanStore(db);
+  const replaced = (await feedLinkMadeAt(store, links, viewer.id)) !== null;
   const createdAt = new Date();
   // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
-  const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, caller.viewer.id, createdAt));
+  const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, viewer.id, createdAt));
   const url = feedLinkUrl(origin, token);
-  return {
-    ok: true as const,
-    data: { plan: planPayload(plan.data), link: { createdAt: createdAt.toISOString(), url, webcalUrl: webcalUrl(url) }, replaced },
-  };
+  return { link: { createdAt: createdAt.toISOString(), url, webcalUrl: webcalUrl(url) }, replaced };
 }
 
-export async function removeCalendarLink(caller: PlanApiCaller) {
+/** Turns the caller's calendar link off; false when there was none. */
+export async function removeCalendarLink({ db, viewer }: PlanApiCaller) {
+  return retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(prismaPlanStore(db), prismaFeedLinkStore(db), viewer.id));
+}
+
+export async function answerNewCalendarLink(caller: PlanApiCaller, origin: string) {
   const plan = await callersPlan(caller);
   if (!plan.ok) return plan;
-  await retryD1Write({ scope: "calendar_feed.revoke" }, () =>
-    revokeFeedLink(prismaPlanStore(caller.db), prismaFeedLinkStore(caller.db), caller.viewer.id));
+  return { ok: true as const, data: { plan: planPayload(plan.data), ...(await makeCalendarLink(caller, origin)) } };
+}
+
+export async function answerCalendarLinkOff(caller: PlanApiCaller) {
+  const plan = await callersPlan(caller);
+  if (!plan.ok) return plan;
+  await removeCalendarLink(caller);
   return { ok: true as const, data: { plan: planPayload(plan.data), link: null } };
 }

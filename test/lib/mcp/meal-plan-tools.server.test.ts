@@ -4,9 +4,9 @@ import { action as apiAction, loader as apiLoader } from "~/routes/api.$";
 import { getLocalDb } from "~/lib/db.server";
 import { authenticateApiToken, createApiCredential } from "~/lib/api-auth.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, type SpoonjoyMcpContext } from "~/lib/mcp/spoonjoy-tools.server";
-import { addEntry, prismaPlanStore } from "~/domains/planning";
+import { addEntry, planForFeedToken, prismaFeedLinkStore, prismaPlanStore } from "~/domains/planning";
 import { cleanupDatabase } from "../../helpers/cleanup";
-import { createTestRecipe, createTestUser } from "../../utils";
+import { createTestRecipe, createTestUser, getOrCreateIngredientRef, getOrCreateUnit } from "../../utils";
 
 const ENV: Record<string, string> = {};
 
@@ -177,6 +177,63 @@ describe("planning and removing meals by tool", () => {
   it("needs kitchen:write", async () => {
     const reader = await signedIn(["kitchen:read"]);
     await expect(write("plan_meal", { date: "2026-11-25", mealType: "dinner", title: "Out" }, reader)).rejects.toThrow("Missing required scope: kitchen:write");
+  });
+});
+
+describe("shopping for the plan and its calendar link by tool", () => {
+  beforeEach(async () => {
+    await cleanupDatabase();
+  });
+
+  afterEach(async () => {
+    await cleanupDatabase();
+  });
+
+  it("puts planned days on the shopping list at their servings, and adds nothing the second time", async () => {
+    const context = await signedIn(["kitchen:read", "kitchen:write", "shopping_list:write"]);
+    const soup = await context.db.recipe.create({ data: { ...createTestRecipe(context.userId), title: "Miso soup" } });
+    const [unit, miso] = [await getOrCreateUnit(context.db, "cup"), await getOrCreateIngredientRef(context.db, "miso")];
+    await context.db.recipeStep.create({
+      data: { recipeId: soup.id, stepNum: 1, description: "Stir", ingredients: { create: { quantity: 2, unitId: unit.id, ingredientRefId: miso.id } } },
+    });
+    await write("plan_meal", { date: "2026-11-25", mealType: "dinner", recipeId: soup.id, scaleFactor: 1.5 }, context);
+    const days = { from: "2026-11-23", to: "2026-11-29" };
+    expect(await write("add_meal_plan_to_shopping_list", days, context)).toEqual({ added: 1, missing: 0 });
+    expect(await write("add_meal_plan_to_shopping_list", days, context)).toEqual({ added: 0, missing: 0 });
+    const items = await context.db.shoppingListItem.findMany({ where: { shoppingList: { authorId: context.userId } } });
+    expect(items.map((item) => item.quantity)).toEqual([3]);
+    const { mealPlan } = await call("get_meal_plan", { week: "2026-11-25" }, context);
+    expect(mealPlan.days[2].meals[0]).toMatchObject({ onList: true });
+  });
+
+  it("says why it can't shop for some days, and needs both scopes", async () => {
+    const context = await signedIn(["kitchen:read", "shopping_list:write"]);
+    await expect(write("add_meal_plan_to_shopping_list", { from: "2026-11-23", to: "2026-11-30" }, context)).rejects.toMatchObject({ message: "from and to can span at most 7 days", status: 400 });
+    await expect(write("add_meal_plan_to_shopping_list", {}, context)).rejects.toMatchObject({ message: "from and to must each be a day, as YYYY-MM-DD", status: 400 });
+    await expect(write("add_meal_plan_to_shopping_list", {}, await signedIn(["kitchen:read"]))).rejects.toThrow("Missing required scope: shopping_list:write");
+  });
+
+  it("makes a calendar link, says when a plan has one, replaces it and turns it off", async () => {
+    const context = await signedIn(["kitchen:read", "kitchen:write"], { SPOONJOY_BASE_URL: "https://kitchen.example/" });
+    const madeAt = async () => (await call("get_meal_plan", {}, context)).mealPlan as unknown as { calendarLinkMadeAt: string | null };
+    const opens = (url: string) => planForFeedToken(prismaFeedLinkStore(context.db), url.split("/").at(-1)!.replace(".ics", ""));
+    expect((await madeAt()).calendarLinkMadeAt).toBeNull();
+
+    type Made = { link: { createdAt: string; url: string; webcalUrl: string }; replaced: boolean };
+    const first = (await write("make_meal_plan_calendar_link", {}, context)) as unknown as Made;
+    expect(first.replaced).toBe(false);
+    expect(first.link.url).toMatch(/^https:\/\/kitchen\.example\/calendar\/[\w-]{43}\.ics$/);
+    expect((await madeAt()).calendarLinkMadeAt).toBe(first.link.createdAt);
+    expect(await opens(first.link.url)).toMatchObject({ ownerId: context.userId });
+
+    const second = (await write("make_meal_plan_calendar_link", {}, { ...context, env: null })) as unknown as Made;
+    expect(second.replaced).toBe(true);
+    expect(second.link.webcalUrl).toMatch(/^webcal:\/\/spoonjoy\.app\/calendar\//);
+    expect(await opens(first.link.url)).toBeNull();
+
+    expect(await write("remove_meal_plan_calendar_link", {}, context)).toEqual({ removed: true });
+    expect(await write("remove_meal_plan_calendar_link", {}, context)).toEqual({ removed: false });
+    expect(await opens(second.link.url)).toBeNull();
   });
 });
 
