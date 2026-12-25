@@ -35,7 +35,9 @@ import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import { recipeOrganizersWithPrisma, smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
-import { addEntry, getWeek, isOnList, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
+import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
+import { makeCalendarLink, removeCalendarLink, shopForPlan, type PlanApiCaller } from "~/lib/api-v1-plan.server";
+import { recipeAdderOn } from "~/lib/shopping-list.server";
 import { listCookingNow } from "~/lib/cooking-now.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
@@ -3600,9 +3602,12 @@ const getMealPlanTool: SpoonjoyApiOperation = {
     const asked = optionalString(args.week);
     const week = asked === undefined ? null : parseLocalDate(asked);
     if (asked !== undefined && !week) throw new ApiAuthError("week must be a day as YYYY-MM-DD", 400);
-    const plan = await getWeek(prismaPlanStore(context.db), { cook: owner.id }, week);
+    const store = prismaPlanStore(context.db);
+    const plan = await getWeek(store, { cook: owner.id }, week);
+    const linkMadeAt = await feedLinkMadeAt(store, prismaFeedLinkStore(context.db), owner.id);
     return json({
       mealPlan: {
+        calendarLinkMadeAt: linkMadeAt?.toISOString() ?? null,
         weekStart: plan.start,
         today: plan.today,
         timeZone: plan.timeZone,
@@ -3749,6 +3754,42 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
     const store = prismaPlanStore(context.db);
     const removed = await retryD1Write({ scope: "plan_entry.remove.mcp" }, () => removeEntry(store, { cook: owner.id }, entryId));
     return json({ removed });
+  },
+};
+
+/** The caller whose own plan a tool changes, for the rules the plan's API v1 routes share. */
+async function planToolCaller(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<PlanApiCaller> {
+  const owner = await mealPlanner(args, context);
+  return { db: context.db, viewer: { id: owner.id }, planId: null, coverUrl: () => null };
+}
+
+const shopForMealPlanTool: SpoonjoyApiOperation = {
+  ...declaredOperation("add_meal_plan_to_shopping_list"),
+  requiredScopes: ["kitchen:read", "shopping_list:write"],
+  async handle(args, context) {
+    const caller = await planToolCaller(args, context);
+    const openList = () => recipeAdderOn(d1Binding(context.env?.DB), () => context.db, caller.viewer.id);
+    const shopped = await shopForPlan(caller, openList, args);
+    if (!shopped.ok) throw new ApiAuthError(shopped.message, 400);
+    return json({ added: shopped.data.added, missing: shopped.data.missing });
+  },
+};
+
+const makeMealPlanCalendarLinkTool: SpoonjoyApiOperation = {
+  ...declaredOperation("make_meal_plan_calendar_link"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const origin = new URL(context.env?.SPOONJOY_BASE_URL ?? "https://spoonjoy.app").origin;
+    const { link, replaced } = await makeCalendarLink(await planToolCaller(args, context), origin);
+    return json({ link, replaced });
+  },
+};
+
+const removeMealPlanCalendarLinkTool: SpoonjoyApiOperation = {
+  ...declaredOperation("remove_meal_plan_calendar_link"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    return json({ removed: await removeCalendarLink(await planToolCaller(args, context)) });
   },
 };
 
@@ -4321,6 +4362,9 @@ const tools: SpoonjoyApiOperation[] = [
   getMealPlanTool,
   planMealTool,
   removeMealPlanEntryTool,
+  shopForMealPlanTool,
+  makeMealPlanCalendarLinkTool,
+  removeMealPlanCalendarLinkTool,
   getCookingNowTool,
   getChefTool,
 ];
@@ -4380,6 +4424,9 @@ const TOOL_ANNOTATIONS = {
   get_meal_plan: declaredAnnotations("get_meal_plan"),
   plan_meal: declaredAnnotations("plan_meal"),
   remove_meal_plan_entry: declaredAnnotations("remove_meal_plan_entry"),
+  add_meal_plan_to_shopping_list: declaredAnnotations("add_meal_plan_to_shopping_list"),
+  make_meal_plan_calendar_link: declaredAnnotations("make_meal_plan_calendar_link"),
+  remove_meal_plan_calendar_link: declaredAnnotations("remove_meal_plan_calendar_link"),
   get_cooking_now: declaredAnnotations("get_cooking_now"),
   get_chef: declaredAnnotations("get_chef"),
 } satisfies Record<string, McpToolAnnotations>;

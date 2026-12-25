@@ -42,14 +42,14 @@ import { loadApiRecipeFromD1, loadApiRecipeWithPrisma } from "~/lib/api-recipe-r
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import {
   addPlanEntry,
-  makeCalendarLink,
+  answerCalendarLinkOff,
+  answerNewCalendarLink,
   movePlanEntry,
   PLAN_ENTRY_CREATE_FIELDS,
   PLAN_ENTRY_MOVE_FIELDS,
   PLAN_SHOPPING_FIELDS,
   readCalendarLink,
   readPlan,
-  removeCalendarLink,
   removePlanEntry,
   shopForPlan,
   syncPlan,
@@ -4131,9 +4131,9 @@ async function handlePlanShoppingList(args: ApiV1RouteArgs, requestId: string, p
 async function handlePlanCalendarFeed(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const caller = await planCaller(args, principal, await getRequestDb(args.context));
   if (args.request.method === "GET") return apiV1PrivateSuccess(requestId, planDataOrThrow(await readCalendarLink(caller)));
-  if (args.request.method === "DELETE") return apiV1PrivateSuccess(requestId, planDataOrThrow(await removeCalendarLink(caller)));
+  if (args.request.method === "DELETE") return apiV1PrivateSuccess(requestId, planDataOrThrow(await answerCalendarLinkOff(caller)));
   const origin = resolveIssuerOrigin(args.request.url, args.context.cloudflare?.env?.SPOONJOY_BASE_URL);
-  return apiV1PrivateSuccess(requestId, planDataOrThrow(await makeCalendarLink(caller, origin)), 201, TOKEN_RESPONSE_HEADERS);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await answerNewCalendarLink(caller, origin)), 201, TOKEN_RESPONSE_HEADERS);
 }
 
 function profileSyncPayload(origin: string, user: {
