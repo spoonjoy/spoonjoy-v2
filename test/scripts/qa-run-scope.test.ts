@@ -4,6 +4,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import {
@@ -2033,13 +2034,20 @@ describe("main and the CLI guard", () => {
     expect(isCliEntry("file:///repo/scripts/qa-run-scope.mjs", undefined)).toBe(false);
 
     expect(await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/b.mjs" })).toBe(false);
+    const exit = vi.fn();
     const runMain = vi.fn(async () => {});
-    expect(await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/a.mjs", runMain })).toBe(true);
+    expect(await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/a.mjs", runMain, exit })).toBe(true);
     expect(runMain).toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledOnce();
+    const realExit = vi.spyOn(process, "exit").mockReturnValue(undefined as never);
+    await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/a.mjs", runMain });
+    expect(realExit).toHaveBeenCalledExactlyOnceWith();
+    realExit.mockRestore();
 
     const onError = vi.fn();
-    await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/a.mjs", runMain: async () => Promise.reject(new Error("boom")), onError });
+    await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/a.mjs", runMain: async () => Promise.reject(new Error("boom")), onError, exit });
     expect(onError).toHaveBeenCalledWith(new Error("boom"));
+    expect(exit).toHaveBeenCalledTimes(2);
 
     const io = { error: vi.fn() };
     defaultCliErrorHandler(new Error("boom"), io);
@@ -2050,6 +2058,20 @@ describe("main and the CLI guard", () => {
     defaultCliErrorHandler(new Error("qa-run-scope-default-output"));
     expect(process.exitCode).toBe(1);
     process.exitCode = undefined;
+  });
+
+  it.each([
+    ["succeeds", "async () => {}", 0],
+    ["fails", "async () => { throw new Error('boom'); }", 1],
+  ])("exits as soon as a command %s, with a connection still open", (_label, runMain, status) => {
+    const moduleUrl = pathToFileURL(resolve("scripts/qa-run-scope.mjs")).href;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { createServer } from "node:net";
+      import { runCliIfEntry } from ${JSON.stringify(moduleUrl)};
+      createServer().listen(0);
+      await runCliIfEntry({ moduleUrl: "file:///a.mjs", argv1: "/a.mjs", runMain: ${runMain} });
+    `], { encoding: "utf8", timeout: 4_000 });
+    expect({ status: child.status, signal: child.signal }).toEqual({ status, signal: null });
   });
 
   it("falls back to the real process, filesystem and clock, and still refuses an unknown command", async () => {
