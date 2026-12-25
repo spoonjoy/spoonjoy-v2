@@ -4,6 +4,7 @@ import { claimRunDbDir, releaseRunDbDirOnExit, sweepStaleRunDbDirs } from "./tes
 
 const appDirectory = new URL("./app", import.meta.url).pathname;
 const componentsDirectory = new URL("./app/components", import.meta.url).pathname;
+const serverBuildStub = new URL("./test/workers/helpers/server-build-stub.ts", import.meta.url).pathname;
 const coverageInclude = [
   "app/entry.server.tsx",
   "app/lib/**/*.ts",
@@ -195,6 +196,9 @@ export default defineConfig({
     alias: {
       "~": appDirectory,
       "@": componentsDirectory,
+      // Only a build has this module. A coverage part (scripts/coverage-parts.mjs) reads workers/app.ts,
+      // which imports it, even when the test that mocks it runs in the other part.
+      "virtual:react-router/server-build": serverBuildStub,
     }
   }
 });
