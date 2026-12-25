@@ -368,9 +368,12 @@ test.describe("Cooking Lemon Herb Rice", () => {
       expect(Math.abs(after!.y - before!.y), "stopping the timer moved the steps on screen").toBeLessThanOrEqual(1);
 
       // Unchecking and rechecking starts nothing: checks start a step's timer once a cook. The account's save comes
-      // 300 ms after the recheck, past the 250 ms pause, so a start would show by then.
+      // 300 ms after the recheck, past the 250 ms pause, so a start would show by then. The uncheck is saved first: a
+      // recheck within those 300 ms leaves nothing changed, so the page rightly sends no save to wait for.
+      const unchecked = cookProgressSaved(page, LEMON_RICE_ID, (progress) => !progress.checkedIngredientIds.includes(CHICKEN_STOCK_ID));
       await stock.click();
       await expect(stock).toHaveAttribute("aria-checked", "false");
+      await unchecked;
       const rechecked = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.checkedIngredientIds.includes(CHICKEN_STOCK_ID));
       await stock.click();
       await rechecked;
