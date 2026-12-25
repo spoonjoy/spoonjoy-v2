@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { Card } from "~/components/ouro/card/card";
 import { InstallPrompt, type InstallPromptProps } from "~/components/ouro/install-prompt/install-prompt";
 import { act } from "~/lib/ouro/testing/act";
 
@@ -64,6 +65,21 @@ describe("InstallPrompt", () => {
     expect(part("install").textContent).toBe("Install");
     expect(part("dismiss").textContent).toBe("Not now");
     expect(part("install").compareDocumentPosition(part("dismiss")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    await userEvent.click(part("install"));
+  });
+
+  it("lines its words up with an ordinary card's with size=md, and is tighter without it", async () => {
+    const { host, part } = await render(
+      <>
+        <Card title="Account" />
+        <InstallPrompt title="Install" size="md" storageKey="md" />
+        <InstallPrompt title="Install tight" storageKey="sm" />
+      </>,
+    );
+    await act(async () => void offer());
+    const [account, install, tight] = [...host.querySelectorAll('[data-slot="card-title"]')].map((title) => title.getBoundingClientRect().left);
+    expect(install).toBe(account);
+    expect(tight).toBeLessThan(account!);
     await userEvent.click(part("install"));
   });
 
