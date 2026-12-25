@@ -241,6 +241,8 @@ ouro msg --to slugger "Done: Fixed all 21 ingredientRef test calls, all tests pa
 
 4. **Canonical domain**: Spoonjoy's canonical domain is `spoonjoy.app`; do not assume ownership of `spoonjoy.com`.
 
+5. **Whose account is it?** Look it up before you ask a person. The read-only [account lookup](docs/analytics-privacy.md#account-activity) says whether an account's address is on spoonjoy.app, and runs in CI if your machine has no Cloudflare sign-in.[^account-lookup]
+
 ## Key Files to Know
 
 - `app/lib/db.server.ts` — Database client setup
@@ -303,4 +305,5 @@ ouro msg --to slugger "Done: Fixed all 21 ingredientRef test calls, all tests pa
 [^claims-ci]: .github/workflows/ci.yml; scripts/claims-pr.mjs verify:fileLine(.github/workflows/ci.yml, /run: node scripts\/warning-gate\.ts -- pnpm run claims:check/) verify:fileLine(.github/workflows/ci.yml, /run: node scripts\/warning-gate\.ts -- pnpm run claims:pr/) verify:testExists(test/scripts/claims-pr.test.ts::main > runs the ratchet, the title and body lint and the full check against the base commit)
 [^actions]: test:test/lib/mcp/declared-actions.server.test.ts::Spoonjoy's declared actions (Ouro UI's one action model) > serves every MCP tool from its declaration, exactly verify:testExists(test/lib/mcp/declared-actions.server.test.ts::Spoonjoy's declared actions (Ouro UI's one action model) > serves every MCP tool from its declaration, exactly) verify:fileLine(package.json, /verify:clean:generated-contract.*pnpm run actions:check/)
 [^actions-refusal]: test:test/lib/mcp/declared-actions.server.test.ts::Spoonjoy's declared actions (Ouro UI's one action model) > lists no person-only action, and refuses a call to one with the declared refusal verify:testExists(test/lib/mcp/declared-actions.server.test.ts::Spoonjoy's declared actions (Ouro UI's one action model) > lists no person-only action, and refuses a call to one with the declared refusal)
+[^account-lookup]: scripts/account-activity.ts; .github/workflows/account-activity.yml verify:fileLine(scripts/account-activity.ts, /AS "ours"/) verify:fileLine(.github/workflows/account-activity.yml, /workflow_dispatch:/)
 [^flags]: app/domains/platform/flags/flags.ts verify:fileLine(wrangler.json, /"SPOONJOY_FLAGS": "all"/) verify:testExists(test/domains/platform/flags.test.tsx::feature flags > are all off when the environment names none, as in production) verify:testExists(test/domains/platform/flag-files.test.ts::flag files > declare exactly one flag each, named after the file)

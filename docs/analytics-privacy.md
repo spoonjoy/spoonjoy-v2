@@ -56,7 +56,7 @@ Current analytics events are intentionally limited to controlled product, API, O
 
 `User.lastSeenAt` records the last authenticated use (a current web session or an authenticated API v1 request), moved at most once an hour per account. `User.lastSignInAt` and `User.lastSignInMethod` record the last successful sign-in (`app/lib/account-activity.server.ts`, migration `0038_account_activity.sql`). They live in D1, not PostHog, and the writes leave `updatedAt` alone so native sync does not see a change.
 
-To answer "has this person signed in again?", run the read-only `pnpm exec tsx scripts/account-activity.ts <username or user id>`, or `--recent` for the latest sign-ins. It prints username, id, created, last sign-in with method, and last seen, without the email.
+To answer "is this account ours?" or "has this person signed in again?", run the read-only `pnpm exec tsx scripts/account-activity.ts <username or user id>`, or `--recent` for the latest sign-ins. It prints username, id, whether the address is on spoonjoy.app, created, last sign-in with method, and last seen, without the email. With no Cloudflare sign-in on your machine, run it in CI: `gh workflow run account-activity.yml -R spoonjoy/spoonjoy-v2 --ref main -f account=<username>`.
 
 ## Payload Review
 
