@@ -715,8 +715,7 @@ describe("seed-qa-kitchen", () => {
     );
   });
 
-  // main() hashes every password with real bcrypt, which takes over 5 s on a busy CI runner.
-  describe("main", { timeout: 30_000 }, () => {
+  describe("main", () => {
     it("writes the reset SQL to a temp file, runs wrangler, removes the temp dir, and writes+restricts credentials", () => {
       const execFile = vi.fn();
       const writeFile = vi.fn();
@@ -732,6 +731,7 @@ describe("seed-qa-kitchen", () => {
         mkdtemp,
         rm,
         chmod,
+        hash: fastHash,
         io,
       });
 
@@ -808,6 +808,7 @@ describe("seed-qa-kitchen", () => {
         mkdtemp,
         rm,
         chmod,
+        hash: fastHash,
         io,
         generateScratch,
         generateScratchPasswords: generateScratchPasswordsSpy,
@@ -838,6 +839,7 @@ describe("seed-qa-kitchen", () => {
         mkdtemp,
         rm,
         chmod,
+        hash: fastHash,
         io,
       });
 
@@ -854,7 +856,7 @@ describe("seed-qa-kitchen", () => {
       const mkdtemp = vi.fn(() => "/tmp/spoonjoy-qa-kitchen-noout");
       const io = { log: vi.fn() };
 
-      main(["--target-env", "qa"], { execFile, writeFile, mkdtemp, rm, chmod, io });
+      main(["--target-env", "qa"], { execFile, writeFile, mkdtemp, rm, chmod, hash: fastHash, io });
 
       expect(execFile).toHaveBeenCalledTimes(1);
       expect(rm).toHaveBeenCalledWith("/tmp/spoonjoy-qa-kitchen-noout", { recursive: true, force: true });
@@ -880,6 +882,7 @@ describe("seed-qa-kitchen", () => {
           mkdtemp,
           rm,
           chmod,
+          hash: fastHash,
           io,
         }),
       ).toThrow(wranglerError);
@@ -900,7 +903,7 @@ describe("seed-qa-kitchen", () => {
       const mkdtemp = vi.fn(() => "/tmp/spoonjoy-qa-kitchen-cleanupfail");
       const io = { log: vi.fn() };
 
-      expect(() => main(["--target-env", "qa"], { execFile, writeFile, mkdtemp, rm, chmod, io })).toThrow(
+      expect(() => main(["--target-env", "qa"], { execFile, writeFile, mkdtemp, rm, chmod, hash: fastHash, io })).toThrow(
         cleanupError,
       );
       expect(execFile).toHaveBeenCalledTimes(1);
@@ -925,7 +928,7 @@ describe("seed-qa-kitchen", () => {
 
       let thrown: unknown;
       try {
-        main(["--target-env", "qa"], { execFile, writeFile, mkdtemp, rm, chmod, io });
+        main(["--target-env", "qa"], { execFile, writeFile, mkdtemp, rm, chmod, hash: fastHash, io });
       } catch (error) {
         thrown = error;
       }
@@ -947,6 +950,7 @@ describe("seed-qa-kitchen", () => {
         mkdtemp,
         rm,
         chmod,
+        hash: fastHash,
         io: { log },
       });
 
@@ -967,7 +971,7 @@ describe("seed-qa-kitchen", () => {
       const generatePasswords = vi.fn(() => knownPasswords);
       const log = vi.fn();
 
-      main(["--target-env", "qa", "--dry-run"], { generatePasswords, io: { log } });
+      main(["--target-env", "qa", "--dry-run"], { generatePasswords, hash: fastHash, io: { log } });
 
       expect(generatePasswords).toHaveBeenCalledTimes(1);
       expect(log).toHaveBeenCalledTimes(1);
@@ -981,10 +985,14 @@ describe("seed-qa-kitchen", () => {
       const originalArgv = process.argv;
       process.argv = [originalArgv[0], originalArgv[1], "--target-env", "qa", "--dry-run"];
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const hashed = fastHash("pw");
+      const hashSync = vi.spyOn(bcrypt, "hashSync").mockReturnValue(hashed);
       try {
         main();
         expect(log).toHaveBeenCalledTimes(1);
+        expect(hashSync.mock.calls.map(([, cost]) => cost)).toEqual(Array(3 + SCRATCH_ACCOUNT_COUNT).fill(10));
       } finally {
+        hashSync.mockRestore();
         log.mockRestore();
         process.argv = originalArgv;
       }

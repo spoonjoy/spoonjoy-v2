@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { main, parseArgs } from "../../scripts/self-host-smoke-seed.mjs";
 import { KITCHEN, SCRATCH_USER_COUNT } from "../../scripts/seed-qa-kitchen.mjs";
 // @ts-expect-error -- plain ESM module shipped in the image, without types
@@ -66,7 +66,10 @@ describe("self-host-smoke-seed", () => {
 
   it("hashes with bcrypt's cost of 10 by default, like the QA seed", () => {
     const out = folder();
+    const hashSync = vi.spyOn(bcrypt, "hashSync").mockReturnValue("$2b$10$");
     main(["--sql-out", join(out, "kitchen.sql"), "--credentials-out", join(out, "credentials.json")]);
-    expect(readFileSync(join(out, "kitchen.sql"), "utf8")).toMatch(/\$2[aby]\$10\$/);
-  }, 30_000);
+    const costs = hashSync.mock.calls.map(([, cost]) => cost);
+    hashSync.mockRestore();
+    expect(costs).toEqual(Array(3 + SCRATCH_USER_COUNT * 2).fill(10));
+  });
 });

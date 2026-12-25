@@ -4,7 +4,6 @@
 // the credentials file the journeys read (SPOONJOY_QA_CREDENTIALS). The Self-host Image workflow
 // seeds the image with it before running the journeys' smoke set against it.
 import { chmodSync, writeFileSync } from "node:fs";
-import bcrypt from "bcryptjs";
 import {
   buildKitchenResetSql,
   buildScratchUsersSql,
@@ -12,6 +11,7 @@ import {
   generatePersonaPasswords,
   generateScratchPasswords,
   generateScratchUsers,
+  hashPassword,
   isCliEntry,
 } from "./seed-qa-kitchen.mjs";
 
@@ -31,7 +31,7 @@ function writePrivate(path, text) {
   chmodSync(path, 0o600);
 }
 
-export function main(argv, { hash = (password) => bcrypt.hashSync(password, 10) } = {}) {
+export function main(argv, { hash = hashPassword } = {}) {
   const { sqlOut, credentialsOut } = parseArgs(argv);
   const passwords = generatePersonaPasswords();
   const scratchUsers = generateScratchUsers();
