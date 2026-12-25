@@ -3,8 +3,8 @@
 // same screen (desk task spoonjoy/web-native-visual-parity, plan Task 4). The names match the native
 // ParityJourneys exactly.
 //
-// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, cook-step,
-// cookbook, chef, sign-in, kitchen-empty.
+// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, recipe-checked,
+// cook-step, cookbook, chef, sign-in, kitchen-empty.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
 // sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
 // native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
@@ -15,7 +15,8 @@
 //
 // Read-only: the chef's seeded kitchen and the newbie's empty one, opened in a fresh browser context
 // per device and scheme. Opening cook mode changes no saved progress (cooking.journey.ts's history
-// tests do the same as the chef). Desktop Chrome only, because each test builds its own devices, as
+// tests do the same as the chef). The two exceptions, recipe-checked and the cook journey, change cook
+// progress as a scratch cook (COOK_SCRATCH). Desktop Chrome only, because each test builds its own devices, as
 // cooking-now-postures.desktop.journey.ts does. The shots go up as the parity-shots artifact.
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
 import { waitForHydrationOnLoad } from "./support/app-ready";
@@ -26,7 +27,8 @@ import { personaStorageStatePath, scratchForProject, scratchStorageStateForProje
 
 const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
 const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
-// The cook journey changes cook progress, so it cooks the chef's recipe as scratch index 17, never as the chef.
+// The cook journey and recipe-checked change cook progress, so they cook the chef's recipe as scratch index 17, never
+// as the chef.
 const COOK_SCRATCH = 17;
 const WEEKNIGHT = "/cookbooks/qa-kitchen-cookbook-weeknight";
 const CHEF_PROFILE = "/users/qa_kitchen_chef";
@@ -678,3 +680,44 @@ function describeCookJourney(scheme: Scheme) {
 
 describeCookJourney("light");
 describeCookJourney("dark");
+
+// The recipe page with jasmine rice checked, the checked row both apps draw (spoonjoy-apple's
+// ParityCapture.recipeChecked brings the row into view, checks it and shoots). Checking changes cook progress, so it
+// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. This file's tests run
+// one after another, so the two never use the account at once.
+function describeRecipeChecked(device: Device, scheme: Scheme) {
+  test.describe(`Parity capture: the recipe with an ingredient checked, ${device.name}, ${scheme}`, () => {
+    test.use({ ...device.context, colorScheme: scheme, storageState: scratchStorageStateForProject(COOK_SCRATCH) });
+
+    test.beforeEach(async ({ page }, testInfo) => {
+      await resetCookProgress(page, LEMON_RICE_ID, scratchForProject(COOK_SCRATCH, testInfo.project.name).id);
+    });
+
+    test("checks jasmine rice on the recipe page @mutates", async ({ page, verifyAfterReload }, testInfo) => {
+      const rice = page.getByRole("checkbox", { name: "jasmine rice", exact: true });
+
+      await open(page, LEMON_RICE, "Lemon Herb Rice");
+      await rice.scrollIntoViewIfNeeded();
+      await rice.click();
+      await expect(rice).toHaveAttribute("aria-checked", "true");
+      await expect(page.getByTestId("clear-progress-button")).toBeVisible();
+      await expect(rice).toBeInViewport();
+      await shoot(page, testInfo, "recipe-checked", device, scheme);
+
+      await verifyAfterReload(async () => {
+        await expect(rice).toHaveAttribute("aria-checked", "true");
+      });
+    });
+  });
+}
+
+describeRecipeChecked(IPHONE, "light");
+describeRecipeChecked(IPHONE, "dark");
+describeRecipeChecked(DUO_OPEN, "light");
+describeRecipeChecked(DUO_OPEN, "dark");
+describeRecipeChecked(IPAD, "light");
+describeRecipeChecked(IPAD, "dark");
+describeRecipeChecked(IPAD_LANDSCAPE, "light");
+describeRecipeChecked(IPAD_LANDSCAPE, "dark");
+describeRecipeChecked(DESKTOP, "light");
+describeRecipeChecked(DESKTOP, "dark");
