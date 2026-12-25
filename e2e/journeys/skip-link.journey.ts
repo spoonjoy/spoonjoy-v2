@@ -68,3 +68,16 @@ test.describe("Skip to main content", () => {
     });
   });
 });
+
+test.describe("Opening a page from a link", () => {
+  test.use({ storageState: personaStorageStatePath("chef") });
+
+  test("moves keyboard focus to the new page and tells a screen reader which it is", async ({ page }) => {
+    await page.goto("/search?q=lemon");
+    await waitForHydration(page);
+    await page.getByRole("main").getByRole("link", { name: /^Lemon Herb Rice/ }).first().press("Enter");
+    await expect(page.getByRole("heading", { name: "Lemon Herb Rice", exact: true, level: 1 })).toBeVisible();
+    await expect(page.locator("main#main")).toBeFocused();
+    await expect(page.locator("[data-ouro-announcer]").filter({ hasText: "Lemon Herb Rice" })).toHaveCount(1);
+  });
+});
