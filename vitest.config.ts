@@ -136,6 +136,11 @@ export default defineConfig({
     globalSetup: ["./test/support/global-setup.ts"],
     maxWorkers: dbWorkers,
     fileParallelism: dbWorkers > 1,
+    // A test here can start a browser-like page, a database or a child process. On a loaded machine
+    // passing tests have run past Vitest's 5 s (and 10 s for hooks), which failed runs, the merge
+    // queue's among them (#861). A stuck test still fails, half a minute in.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     sequence: {
       shuffle: false,
     },
