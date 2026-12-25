@@ -5,6 +5,7 @@ import type { CSSProperties, HTMLAttributes, JSX, ReactNode, Ref } from "react";
 import { sizeFor } from "~/lib/ouro/appearance-hints";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
+import { firstCharacter } from "~/lib/ouro/first-character";
 import { forgetPicture, isPictureKnown, rememberPicture } from "~/lib/ouro/avatar-pictures";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Skeleton } from "~/components/ouro/skeleton/skeleton";
@@ -442,7 +443,6 @@ function useImageStatus(src: string | undefined): { status: "idle" | "loading" |
   return { status: "idle", onError };
 }
 
-/** The first letters of the first and last words, by code point so emoji stay whole. */
 // An agent with no icon or picture shows this neutral agent shape (a hexagon within a hexagon) in its hue, not an initial.
 // Never a sparkle: that says "AI" for every product alike. An app that has its agent's own mark passes it as `icon`.
 const AGENT_GLYPH: ReactNode = (
@@ -465,7 +465,7 @@ const AGENT_CORNER_GLYPHS = [agentCornerGlyph(false), agentCornerGlyph(true)] as
 
 function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
-  const first = (word: string | undefined) => (word ? Array.from(word)[0]!.toUpperCase() : "");
+  const first = (word: string | undefined) => firstCharacter(word ?? "").toUpperCase();
   return first(words[0]) + (words.length > 1 ? first(words.at(-1)) : "");
 }
 
@@ -495,7 +495,7 @@ function GroupSlice({ member, tint, quarter, singleMember }: { member: AvatarMem
       data-ouro-allow-why="The slices are one avatar cut apart by a hairline hole, so they sit closer than a gap by design."
       data-image={image}
       // Its initial is drawn from this element's own attribute, so an unloaded slice is one element, not two.
-      data-ouro-avatar-initials={loaded || iconShown ? undefined : Array.from(member.initials ?? initialsOf(member.name))[0]}
+      data-ouro-avatar-initials={loaded || iconShown ? undefined : firstCharacter(member.initials ?? initialsOf(member.name)) || undefined}
       className={cn(
         "relative flex min-h-0 min-w-0 items-center justify-center overflow-hidden",
         fill,

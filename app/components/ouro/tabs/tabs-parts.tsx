@@ -1,7 +1,7 @@
 "use client";
 
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import { createContext, memo, useContext, useEffect, useRef, type JSX, type ReactNode } from "react";
+import { Children, createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type JSX, type ReactNode } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
 import { Tooltip } from "~/components/ouro/tooltip/tooltip";
@@ -10,6 +10,7 @@ import { PageDirection } from "~/lib/ouro/page-direction";
 import { devThrow } from "~/lib/ouro/dev";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { oneText } from "~/lib/ouro/one-text";
+import { watchRowFade } from "~/lib/ouro/row-fade";
 import {
   indicatorClass,
   linkListClass,
@@ -17,6 +18,7 @@ import {
   ownLook,
   panelClass,
   rootClass,
+  rowFadeClass,
   stickyListClass,
   tabClass,
   tabFaceClass,
@@ -24,6 +26,20 @@ import {
 } from "~/components/ouro/tabs/tabs-styles";
 
 const TabsContext = createContext(false);
+
+/**
+ * Scrolls the row until `tab` is in view and clear of the fades,
+ * whose depth is the row's scroll padding. Nothing moves when it already shows,
+ * and a row that fits is left alone.
+ */
+function bringIntoRow(list: HTMLElement, tab: Element): void {
+  // Stryker disable next-line EqualityOperator: a row exactly as wide as its tabs has nowhere to scroll, so going on moves nothing.
+  if (list.scrollWidth <= list.clientWidth) return;
+  const fade = parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0;
+  const row = list.getBoundingClientRect();
+  const at = tab.getBoundingClientRect();
+  list.scrollLeft += Math.min(at.left - row.left - fade, 0) || Math.max(at.right - row.right + fade, 0);
+}
 
 /**
  * Base UI scrolls the highlighted tab into view whenever the tabs register, which reads the
@@ -43,9 +59,7 @@ function holdScrollOnMount(element: HTMLElement | null): void {
     // The observer reports once the row has been laid out, so reading its place never forces a layout.
     const watch = new ResizeObserver(() => {
       watch.disconnect();
-      const row = list.getBoundingClientRect();
-      const tab = element.getBoundingClientRect();
-      list.scrollLeft += Math.min(0, tab.left - row.left) + Math.max(0, tab.right - row.right);
+      bringIntoRow(list, element);
     });
     watch.observe(list);
   });
@@ -192,7 +206,8 @@ export type TabsListProps = Omit<BaseTabs.List.Props, "className"> & {
 /**
  * Part: the row (or column) of tabs. Name it with `aria-label` when the page has more than
  * one set of tabs. `activateOnFocus` selects a tab when the arrow keys focus it. A row that
- * overflows scrolls sideways, on a phone. A key that moves the
+ * overflows scrolls sideways, on a phone, and fades at an end that hides more tabs, except a sticky row, whose fill
+ * must cover the panel under it. A key that moves the
  * selection switches tabs without animation.
  */
 export function TabsList({ className, ref, onKeyDownCapture, sticky, ...props }: TabsListProps): JSX.Element {
@@ -200,6 +215,8 @@ export function TabsList({ className, ref, onKeyDownCapture, sticky, ...props }:
   usePartClassName("TabsList", className);
   const own = useRef<HTMLDivElement>(null);
   const merged = useMergedRef(ref, own);
+  const count = Children.count(props.children);
+  useLayoutEffect(() => (sticky ? undefined : watchRowFade(own.current!, own.current!.children)), [sticky, count]);
   // The tabs say when a key moved the selection (the root clears it on a pointer), so switching
   // by key doesn't animate the indicator or the panel.
   return (
@@ -211,7 +228,7 @@ export function TabsList({ className, ref, onKeyDownCapture, sticky, ...props }:
         event.currentTarget.closest('[data-ouro="tabs"]')!.toggleAttribute("data-ouro-keyboard", true);
         onKeyDownCapture?.(event);
       }}
-      className={cn(listClass, sticky && stickyListClass, className)}
+      className={({ orientation }) => cn(listClass, sticky ? stickyListClass : orientation === "horizontal" && rowFadeClass, className)}
     />
   );
 }
@@ -224,6 +241,8 @@ export function TabsList({ className, ref, onKeyDownCapture, sticky, ...props }:
  */
 export function TabsLinkList({ orientation, current, children }: { orientation: TabsOrientation; current: string | undefined; children: ReactNode }): JSX.Element {
   const own = useRef<HTMLUListElement>(null);
+  const count = Children.count(children);
+  useLayoutEffect(() => watchRowFade(own.current!, own.current!.children), [count]);
   // A row that scrolls, on a phone, brings the current page's link into view, as a row of tabs
   // brings the selected tab, without scrolling the page.
   useEffect(() => {
@@ -233,15 +252,13 @@ export function TabsLinkList({ orientation, current, children }: { orientation: 
     // Once the row has been laid out, so reading its place never forces a layout.
     const watch = new ResizeObserver(() => {
       watch.disconnect();
-      const [box, link] = [list.getBoundingClientRect(), here.getBoundingClientRect()];
-      // Back by what hides past the start, or on by what hides past the end; nothing when it shows.
-      list.scrollLeft += Math.min(link.left - box.left, 0) + Math.max(link.right - box.right, 0);
+      bringIntoRow(list, here);
     });
     watch.observe(list);
     return () => watch.disconnect();
   }, [current, orientation]);
   return (
-    <ul data-slot="tabs-list" ref={own} data-orientation={orientation} className={cn(listClass, linkListClass)}>
+    <ul data-slot="tabs-list" ref={own} data-orientation={orientation} className={cn(listClass, linkListClass, orientation === "horizontal" && rowFadeClass)}>
       {children}
     </ul>
   );

@@ -1066,6 +1066,86 @@ describe("Tabs as links", () => {
     expect(none.host.querySelector("ul")!.scrollLeft).toBe(0);
   });
 
+  it.each(["ltr", "rtl"] as const)("fades a row's end only while more links are cut off there, and keeps the current link clear of it, in %s", async (dir) => {
+    const many = Array.from({ length: 10 }, (_, index) => ({ value: `s${index}`, label: `Section ${index + 1}`, href: `/s/${index}` }));
+    const row = (width: number, path: string, node?: ReactNode) => (
+      <div dir={dir} style={{ width }}>{node ?? <Tabs label="Sections" items={many} currentPath={path} />}</div>
+    );
+    const { host } = await render(row(320, "/s/4"));
+    const list = host.querySelector<HTMLElement>("ul")!;
+    await expect.poll(() => Math.abs(list.scrollLeft)).toBeGreaterThan(0);
+    const [box, link] = [list.getBoundingClientRect(), host.querySelector('[aria-current="page"]')!.getBoundingClientRect()];
+    expect(link.left).toBeGreaterThanOrEqual(box.left + 47);
+    expect(link.right).toBeLessThanOrEqual(box.right - 47);
+    const fades = (of: HTMLElement) => ["data-before", "data-more"].map((name) => of.hasAttribute(name));
+    await expect.poll(() => fades(list)).toEqual([true, true]);
+    expect(getComputedStyle(list).maskImage).toContain("linear-gradient");
+    list.scrollLeft = 0;
+    await expect.poll(() => fades(list)).toEqual([false, true]);
+    list.scrollLeft = (dir === "rtl" ? -1 : 1) * list.scrollWidth;
+    await expect.poll(() => fades(list)).toEqual([true, false]);
+    const fits = await render(row(1600, "/s/0"));
+    expect(fades(fits.host.querySelector<HTMLElement>("ul")!)).toEqual([false, false]);
+    expect(getComputedStyle(fits.host.querySelector("ul")!).maskImage).toBe("none");
+  });
+
+  it("fades a row of tabs with panels too, but not a column or a sticky row", async () => {
+    // A column becomes a row on a phone.
+    await page.viewport(1280, 800);
+    const parts = (sticky: boolean, orientation: "horizontal" | "vertical" = "horizontal") => (
+      <TabsRoot defaultValue="a" orientation={orientation}>
+        <TabsList aria-label="Parts" sticky={sticky}>
+          <TabsTab value="a">Ingredients</TabsTab>
+        </TabsList>
+        <TabsPanel value="a">Rice</TabsPanel>
+      </TabsRoot>
+    );
+    const padding: string[] = [];
+    const pages = [{ value: "all", label: "All", href: "/all" }];
+    for (const node of [parts(false), parts(true), parts(false, "vertical"), <Tabs key="links" label="Pages" items={pages} currentPath="/all" orientation="vertical" />]) {
+      const { host } = await render(node);
+      padding.push(getComputedStyle(host.querySelector('[data-slot="tabs-list"]')!).scrollPaddingLeft);
+    }
+    expect(padding).toEqual(["48px", "auto", "auto", "auto"]);
+  });
+
+  it("brings a sticky row's selected tab right up to the row's edge, since it has no fade to clear", async () => {
+    const names = Array.from({ length: 10 }, (_, index) => `s${index}`);
+    const { host } = await render(
+      <div style={{ width: 320 }}>
+        <TabsRoot defaultValue="s5">
+          <TabsList aria-label="Parts" sticky>
+            {names.map((name, index) => <TabsTab key={name} value={name}>{`Section ${index + 1}`}</TabsTab>)}
+          </TabsList>
+          <TabsPanel value="s5">Rice</TabsPanel>
+        </TabsRoot>
+      </div>,
+    );
+    const list = host.querySelector<HTMLElement>('[role="tablist"]')!;
+    await expect.poll(() => list.scrollLeft).toBeGreaterThan(0);
+    const tab = host.querySelector('[role="tab"][aria-selected="true"]')!;
+    expect(Math.abs(tab.getBoundingClientRect().right - list.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
+  });
+
+  it.each(["links", "tabs"] as const)("marks a row's cut end when more %s are added to it", async (kind) => {
+    const names = Array.from({ length: 10 }, (_, index) => ({ value: `s${index}`, label: `Section ${index + 1}` }));
+    const row = (count: number) => (
+      <div style={{ width: 320 }}>
+        {kind === "links" ? (
+          <Tabs label="Sections" items={names.slice(0, count).map((name) => ({ ...name, href: `/s/${name.value}` }))} currentPath="/s/s0" />
+        ) : (
+          <Tabs label="Sections" items={names.slice(0, count).map((name) => ({ ...name, content: "Panel" }))} />
+        )}
+      </div>
+    );
+    const { host, rerender } = await render(row(1));
+    const list = host.querySelector<HTMLElement>('[data-slot="tabs-list"]')!;
+    await act(async () => new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame))));
+    expect(list.hasAttribute("data-more")).toBe(false);
+    await rerender(row(10));
+    await expect.poll(() => list.hasAttribute("data-more")).toBe(true);
+  });
+
   it("places a row of links once, and stops watching the row when the links go", async () => {
     const many = Array.from({ length: 10 }, (_, index) => ({ value: `s${index}`, label: `Section ${index + 1}`, href: `/s/${index}` }));
     const { host } = await render(<div style={{ width: 320 }}><Tabs label="Sections" items={many} currentPath="/s/9" /></div>);

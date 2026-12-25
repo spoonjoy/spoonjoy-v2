@@ -79,11 +79,13 @@ describe("Cover", () => {
     const { host } = await render(
       <>
         <Cover title="🍋 tart" />
+        <Cover title="🇮🇹 pasta night" />
         <Cover title="   " />
       </>,
     );
-    const [emoji, blank] = [...host.querySelectorAll<HTMLElement>('[data-ouro="cover"]')];
+    const [emoji, flag, blank] = [...host.querySelectorAll<HTMLElement>('[data-ouro="cover"]')];
     expect(emoji!.textContent).toBe("🍋");
+    expect(flag!.textContent).toBe("🇮🇹");
     expect(blank!.textContent).toBe("");
   });
 
