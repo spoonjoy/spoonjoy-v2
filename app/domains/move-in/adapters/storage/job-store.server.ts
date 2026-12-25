@@ -13,18 +13,18 @@ export const MOVE_IN_CLAIM_MS = 45_000;
 // The job fields the runner may change, and so the only columns updateJob writes.
 const PATCHABLE = ["sourceId", "status", "phase", "cursor", "archiveKey", "lastError", "attempt"] as const;
 
+/** Creates the job, unless one with this id is there already, and says whether this call created it. */
 export async function createMoveInJob(
   db: D1ReadDatabase,
-  { ownerId, kind, archiveKey, archiveName, now }: { ownerId: string; kind: string; archiveKey: string; archiveName: string; now: Date },
-): Promise<string> {
-  const id = `movein_${crypto.randomUUID()}`;
+  { id, ownerId, kind, archiveKey, archiveName, now }: { id: string; ownerId: string; kind: string; archiveKey: string; archiveName: string; now: Date },
+): Promise<boolean> {
   const stamp = d1Timestamp(now);
-  await d1WriteBatch(db, [[
+  const [{ changes }] = await d1WriteBatch(db, [[
     `INSERT INTO "ImportJob" ("id", "ownerId", "kind", "status", "phase", "archiveKey", "archiveName", "createdAt", "updatedAt")
-     VALUES (?, ?, ?, 'queued', 'inspect', ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, 'queued', 'inspect', ?, ?, ?, ?) ON CONFLICT ("id") DO NOTHING`,
     id, ownerId, kind, archiveKey, archiveName, stamp, stamp,
   ]]);
-  return id;
+  return changes > 0;
 }
 
 async function loadJob(db: D1ReadDatabase, id: string): Promise<MoveInJob | null> {

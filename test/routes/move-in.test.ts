@@ -140,7 +140,7 @@ describe("the Move in page", () => {
   });
 
   it("offers the upload form when nothing is moving in", async () => {
-    expect(await load("/move-in")).toEqual({ move: null, uploadMaxBytes: 2 * 1024 * 1024 * 1024 });
+    expect(await load("/move-in")).toEqual({ moveInToken: expect.stringMatching(/^[\w-]{36}$/), move: null, uploadMaxBytes: 2 * 1024 * 1024 * 1024 });
   });
 
   it("moves a backup in and shows what arrived", async () => {
@@ -163,6 +163,16 @@ describe("the Move in page", () => {
     expect(await db.recipe.count({ where: { chefId: ownerId } })).toBe(3);
     // Only the moved-in cover is left in storage: the backup is gone.
     expect(Object.keys(photos.objects)).toEqual([expect.stringMatching(/^covers\/import\/movein-/)]);
+  });
+
+  it("opens the move already running when the plain form sends the same backup again", async () => {
+    platform.ctx = false;
+    const { moveInToken } = await load("/move-in");
+    const send = async (file: UndiciFile) => ((await post({ app: "mealie", from: "backup", moveInToken, backup: file })) as Response).headers.get("Location");
+    const first = await send(backup());
+    expect(await send(backup())).toBe(first);
+    expect(await send(new UndiciFile([await backup().arrayBuffer()], "another.zip"))).not.toBe(first);
+    expect(Object.keys(photos.objects)).toHaveLength(2);
   });
 
   it("puts the backup's tags, categories and tools on the recipes, and counts them", async () => {
@@ -369,6 +379,57 @@ describe("the Move in page", () => {
       expect(limits.asked).toEqual([`ip:move-in:${ownerId}`, "ip:203.0.113.9"]);
       // The token is gone once the kitchen is in.
       expect(photos.objects).toEqual({});
+    });
+
+    /** The form as the page gave it, filled in: every press of Move in sends the same one. */
+    const opened = async (fields: Record<string, string> = {}) => ({ ...server, moveInToken: (await load("/move-in")).moveInToken as string, ...fields });
+    const jobs = () => d1.binding.prepare(`SELECT "id" FROM "ImportJob"`).all().then(({ results }) => (results as Array<{ id: string }>).map(({ id }) => `/move-in?job=${id}`));
+    const pressed = async (form: Record<string, string>) => ((await post(form)) as Response).headers.get("Location");
+
+    it("opens the move already running when the first answer was lost and Move in is pressed again", async () => {
+      platform.ctx = false;
+      vi.stubGlobal("fetch", recipeServer());
+      const form = await opened();
+      const lost = await pressed(form);
+      // The repeat needs neither the server nor a try: the move it asks for is there.
+      vi.stubGlobal("fetch", recipeServer({ down: true }));
+      limits.full = true;
+      for (let press = 2; press <= 5; press++) expect(await pressed(form)).toBe(lost);
+      expect(await jobs()).toEqual([lost]);
+      expect((await load(lost as string)).move).toMatchObject({ status: "queued", finished: false });
+    });
+
+    it("makes one move, and keeps one copy of the token, of two presses that arrive together", async () => {
+      platform.ctx = false;
+      vi.stubGlobal("fetch", recipeServer());
+      const form = await opened();
+      const [one, two] = await Promise.all([pressed(form), pressed(form)]);
+      expect(one).toBe(two);
+      expect(await jobs()).toEqual([one]);
+      expect(Object.keys(photos.objects)).toHaveLength(1);
+    });
+
+    it("starts another move for another address or token, or for a form opened later", async () => {
+      platform.ctx = false;
+      vi.stubGlobal("fetch", recipeServer());
+      const form = await opened();
+      const first = await pressed(form);
+      const others = [await pressed({ ...form, address: `${form.address}/` }), await pressed({ ...form, token: `${form.token} ` }), await pressed(await opened())];
+      expect(new Set([first, ...others]).size).toBe(4);
+      // A page from before the form had a token still moves in.
+      expect(await pressed(server)).toMatch(/^\/move-in\?job=movein_/);
+    });
+
+    it("brings each recipe in once when two moves of one kitchen run at the same time", async () => {
+      vi.stubGlobal("fetch", recipeServer());
+      const form = await opened();
+      const both = await Promise.all([pressed(form), pressed({ ...form, address: `${form.address}/` })]);
+      await Promise.all(waiting);
+      expect(both[0]).not.toBe(both[1]);
+      const recipes = await Promise.all(both.map(async (location) => (await load(location as string)).move));
+      expect(recipes.map((move) => move?.status)).toEqual(["done", "done"]);
+      expect(recipes.reduce((total, move) => total + (move?.recipes.created ?? 0), 0)).toBe(2);
+      expect(await db.recipe.count({ where: { chefId: ownerId } })).toBe(2);
     });
 
     it("says how to fix a token the server refuses, and keeps nothing", async () => {

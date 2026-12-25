@@ -40,9 +40,21 @@ beforeEach(() => {
 afterEach(() => database.close());
 
 const start = (bytes: Uint8Array, bucket = memoryBucket(), name = "mealie_2026.11.23.zip") =>
-  startMoveIn({ env: { DB: database.binding, PHOTOS: bucket } as never, ownerId: "chef-1", app: "mealie", file: { name, size: bytes.length, data: bytes }, now });
+  startMoveIn({ env: { DB: database.binding, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name, size: bytes.length, data: bytes }, now });
 
 describe("startMoveIn", () => {
+  it("keeps the first job of two starts with one id, and deletes the second's copy, or leaves it to the sweep", async () => {
+    const bucket = memoryBucket();
+    expect(await start(zip(), bucket)).toEqual({ ok: true, jobId: "movein_1" });
+    const [kept] = Object.keys(bucket.objects);
+    expect(await start(zip(), bucket)).toEqual({ ok: true, jobId: "movein_1" });
+    expect(Object.keys(bucket.objects)).toEqual([kept]);
+    bucket.delete = async () => { throw new Error("R2 is down"); };
+    expect(await start(zip(), bucket)).toEqual({ ok: true, jobId: "movein_1" });
+    expect(Object.keys(bucket.objects)).toHaveLength(2);
+    expect(database.sqlite.prepare(`SELECT "archiveKey" FROM "ImportJob"`).all()).toEqual([{ archiveKey: kept }]);
+  });
+
   it("keeps the backup where it is never served and queues its move-in", async () => {
     const bucket = memoryBucket();
     const result = await start(zip(), bucket);
@@ -73,7 +85,7 @@ describe("startMoveIn", () => {
   it("takes the upload as the form's file, without copying it first", async () => {
     const bucket = memoryBucket();
     const data = new Blob([zip()]);
-    expect(await startMoveIn({ env: { DB: database.binding, PHOTOS: bucket } as never, ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: data.size, data }, now }))
+    expect(await startMoveIn({ env: { DB: database.binding, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: data.size, data }, now }))
       .toEqual({ ok: true, jobId: expect.stringMatching(/^movein_/) });
     expect(Object.values(bucket.objects)).toEqual([zip()]);
   });
@@ -84,7 +96,7 @@ describe("startMoveIn", () => {
 
   it("passes on an outage rather than calling it a bad backup", async () => {
     const down = { prepare: database.binding.prepare, batch: () => Promise.reject(new Error("D1 is down")) };
-    await expect(startMoveIn({ env: { DB: down, PHOTOS: memoryBucket() } as never, ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
+    await expect(startMoveIn({ env: { DB: down, PHOTOS: memoryBucket() } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
       .rejects.toThrow("D1 is down");
   });
 
@@ -100,7 +112,7 @@ describe("startMoveIn", () => {
       batch: (statements: Array<{ sql: string }>) =>
         statements.some((statement) => statement.sql.includes(`INSERT INTO "ImportJob"`)) ? Promise.reject(new Error("D1 is down")) : database.binding.batch(statements as never),
     };
-    await expect(startMoveIn({ env: { DB: failing, PHOTOS: bucket } as never, ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
+    await expect(startMoveIn({ env: { DB: failing, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
       .rejects.toThrow("D1 is down");
   });
 
@@ -111,13 +123,13 @@ describe("startMoveIn", () => {
       batch: (statements: Array<{ sql: string }>) =>
         statements.some((statement) => statement.sql.includes(`INSERT INTO "ImportJob"`)) ? Promise.reject(new Error("D1 is down")) : database.binding.batch(statements as never),
     };
-    await expect(startMoveIn({ env: { DB: failing, PHOTOS: bucket } as never, ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
+    await expect(startMoveIn({ env: { DB: failing, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
       .rejects.toThrow("D1 is down");
     expect(bucket.objects).toEqual({});
   });
 
   it("refuses an app it can't read yet", async () => {
-    const result = await startMoveIn({ env: { DB: database.binding, PHOTOS: memoryBucket() } as never, ownerId: "chef-1", app: "paprika", file: { name: "x.zip", size: 1, data: zip() }, now });
+    const result = await startMoveIn({ env: { DB: database.binding, PHOTOS: memoryBucket() } as never, jobId: "movein_1", ownerId: "chef-1", app: "paprika", file: { name: "x.zip", size: 1, data: zip() }, now });
     expect(result).toEqual({ ok: false, code: "unknown-app" });
   });
 
@@ -142,6 +154,7 @@ describe("startServerMoveIn", () => {
   const startFrom = (options: { address?: string; token?: string; app?: string; fetch?: typeof globalThis.fetch; bucket?: ReturnType<typeof memoryBucket>; db?: unknown; home?: string } = {}) =>
     startServerMoveIn({
       env: { DB: options.db ?? database.binding, PHOTOS: options.bucket ?? memoryBucket(), SESSION_SECRET: SECRET, SPOONJOY_BASE_URL: options.home } as never,
+      jobId: "movein_1",
       ownerId: "chef-1",
       app: options.app ?? "mealie",
       address: options.address ?? "https://recipes.example.com/",

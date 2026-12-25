@@ -15,7 +15,7 @@ export { MOVE_IN_ERROR_MESSAGES, MoveInError, type MoveInErrorCode } from "./mod
 export { UNTITLED_RECIPE, type IngredientDraft, type RecipeDraft, type StepDraft } from "./model/recipe-draft";
 export { joinKey, normalizeGuid, tableRowKey } from "./model/source-key";
 export { timeLeft } from "./model/time-left";
-export { createMoveInJob, readMoveInProgress, type MoveInProgress } from "./adapters/storage/job-store.server";
+export { createMoveInJob, readMoveInPosition, readMoveInProgress, type MoveInProgress } from "./adapters/storage/job-store.server";
 export { readMoveInOrganizerCounts, type MoveInOrganizerCounts } from "./adapters/storage/organizer-writer.server";
 export { MOVE_IN_ARCHIVE_PREFIX, moveInEnv, moveInPorts, type MoveInEnv } from "./adapters/worker/move-in-ports.server";
 export { moveInAppOf, readsAServer } from "./adapters/worker/apps";

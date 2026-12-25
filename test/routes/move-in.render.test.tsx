@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestRoutesStub } from "../utils";
+import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import MoveIn, { meta, type MoveInView } from "~/routes/move-in";
 
 const UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -119,22 +120,60 @@ describe("the Move in page", () => {
     expect(screen.getByRole("textbox", { name: /^Server address/ }).getAttribute("placeholder")).toBe("https://spoonjoy.app");
   });
 
-  it("says it is checking a server on its way, and why the kitchen didn't move in", async () => {
+  it("says it is checking a server on its way, and why a move-in couldn't start", async () => {
     routerState.navigation = "submitting";
     routerState.actionData = { error: "Your recipe server didn't answer." };
     page(null);
     expect(await screen.findByRole("button", { name: "Checking your server…" })).toBeTruthy();
-    expect(screen.getByText("Your kitchen didn't move in")).toBeTruthy();
+    expect(screen.getByText("This didn't start a move-in")).toBeTruthy();
     expect(screen.getByText("Your recipe server didn't answer.")).toBeTruthy();
   });
 
-  it("says it is checking a backup on its way, and why one didn't move in", async () => {
+  it("says it is checking a backup on its way, and why one couldn't start", async () => {
     routerState.navigation = "submitting";
     routerState.actionData = { error: "That zip isn't a backup." };
     page(view({ status: "failed", finished: true, failure: "The backup is damaged." }));
     expect(await screen.findByRole("button", { name: "Checking the backup…" })).toBeTruthy();
-    expect(screen.getByText("That backup didn't move in")).toBeTruthy();
+    expect(screen.getByText("This didn't start a move-in")).toBeTruthy();
     expect(screen.getByText("That zip isn't a backup.")).toBeTruthy();
+  });
+
+  it("says a kitchen may be moving in, never that it didn't, when Move in got no answer", async () => {
+    routerState.actionData = { intent: null, error: NETWORK_FAILURE_MESSAGE, errorCode: "network_failure", retryable: true, resend: null };
+    page(null);
+    expect(await screen.findByText("No answer from Spoonjoy")).toBeTruthy();
+    expect(screen.getByText(/your kitchen may already be moving in\..* press Move in again to see\.$/)).toBeTruthy();
+    expect(screen.queryByText(/didn't move in/)).toBeNull();
+  });
+
+  it("sends one token with every press of a form, and another once its move-in failed", async () => {
+    let loads = 0;
+    let move: MoveInView | null = null;
+    const Stub = createTestRoutesStub([{
+      path: "/move-in",
+      Component: MoveIn,
+      loader: () => ({ move, uploadMaxBytes: UPLOAD_MAX_BYTES, moveInToken: `token-${++loads}` }),
+      action: () => ({ error: "Your recipe server didn't answer." }),
+    }]);
+    render(<Stub initialEntries={["/move-in"]} />);
+    const address = async () => (await screen.findByRole("textbox", { name: /^Server address/ })) as HTMLInputElement;
+    const token = async () => new FormData((await address()).form!).get("moveInToken");
+    const press = async () => {
+      const form = (await address()).form!;
+      form.noValidate = true;
+      for (const field of form.querySelectorAll("input")) field.required = false;
+      const before = loads;
+      await act(async () => {
+        fireEvent.submit(form);
+      });
+      await vi.waitFor(() => expect(loads).toBe(before + 1));
+    };
+    expect(await token()).toBe("token-1");
+    await press();
+    expect(await token()).toBe("token-1");
+    move = view({ status: "failed", finished: true, fromServer: true, failure: "The token stopped working." });
+    await press();
+    await vi.waitFor(async () => expect(await token()).toBe("token-3"));
   });
 
   /** Puts `file` in the backup field, as the picker would, and presses Move in. */
@@ -183,11 +222,21 @@ describe("the Move in page", () => {
     expect(moves).toEqual(["movein_9"]);
   });
 
-  it("says why a backup didn't move in, and offers the form again", async () => {
-    sent.run = async () => ({ ok: false, error: "The connection dropped after 84 MB of 512 MB was sent." });
+  it("says why a backup was turned away, and offers the form again", async () => {
+    sent.run = async () => ({ ok: false, error: "That zip isn't a backup." });
+    page(null);
+    await chooseAndSend(new File([new Uint8Array(8)], "mealie.zip"));
+    expect(await screen.findByText("That backup didn't move in")).toBeTruthy();
+    expect(screen.getByText("That zip isn't a backup.")).toBeTruthy();
+  });
+
+  it("says an upload got no answer, never that it didn't move in, and offers the form again", async () => {
+    sent.run = async () => ({ ok: false, unanswered: true, error: "The connection dropped after 84 MB of 512 MB was sent." });
     page(null);
     await chooseAndSend(new File([new Uint8Array(8)], "mealie.zip"));
     expect(await screen.findByText("The connection dropped after 84 MB of 512 MB was sent.")).toBeTruthy();
+    expect(screen.getByText("No answer from Spoonjoy")).toBeTruthy();
+    expect(screen.queryByText(/didn't move in/)).toBeNull();
     expect(screen.queryByText(/ sent$/)).toBeNull();
     expect((screen.getByRole("button", { name: "Move in" }) as HTMLButtonElement).disabled).toBe(false);
   });

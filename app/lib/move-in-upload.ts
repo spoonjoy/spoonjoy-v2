@@ -20,8 +20,12 @@ const STORAGE_PREFIX = "spoonjoy:move-in-upload:";
 /** Kept for a file in place of an upload id when its stopped upload may still be on the server: its next upload starts fresh. */
 const STOPPED_MARK = "stopped";
 
-/** `stopped` when the cook stopped the upload: the page goes back to the empty form, and the same file starts over. */
-export type UploadOutcome = { ok: true; jobId: string } | { ok: false; error: string; stopped?: true };
+/**
+ * `stopped` when the cook stopped the upload: the page goes back to the empty form, and the same file starts over.
+ * `unanswered` when a request got no answer: the finish, now or on an earlier press, may have started the move-in, which
+ * the same file then opens.
+ */
+export type UploadOutcome = { ok: true; jobId: string } | { ok: false; error: string; stopped?: true; unanswered?: true };
 
 export const UPLOAD_STOPPED_MESSAGE = "Nothing sent so far will be used. Choose a backup to start again.";
 
@@ -273,11 +277,12 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
       return { ok: false, error: UPLOAD_STOPPED_MESSAGE, stopped: true };
     }
     if (error instanceof Dropped && finishing) {
-      return { ok: false, error: "Every part arrived, but checking the backup didn't finish. Press Move in again with the same file to check it again." };
+      return { ok: false, unanswered: true, error: "Every part arrived, so your kitchen may already be moving in. Press Move in again with the same file to see." };
     }
     if (error instanceof Dropped) {
       return {
         ok: false,
+        unanswered: true,
         error: `The connection dropped after ${formatBytes(sent())} of ${formatBytes(file.size)} was sent. Press Move in again with the same file to carry on from there.`,
       };
     }

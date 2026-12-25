@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { organizersOnRecipe, prismaOrganizerStore } from "~/domains/kitchen";
 import { getDb, getLocalDb } from "~/lib/db.server";
-import { createMoveInJob } from "~/domains/move-in/adapters/storage/job-store.server";
 import { moveInEnv, moveInPorts, openMoveInSource, r2RangeSource } from "~/domains/move-in/adapters/worker/move-in-ports.server";
 import { runForAWhile } from "~/domains/move-in/application/run-move-in";
 import { MoveInError } from "~/domains/move-in/model/move-in-error";
@@ -13,6 +12,7 @@ import { makeZip } from "./support/make-zip";
 import { mealieDatabase } from "./support/mealie-database";
 import { recipeServer, SERVER_TOKEN } from "./support/recipe-server";
 import { sealServerConnection, serverConnectionSecret } from "~/domains/move-in/adapters/worker/server-connection.server";
+import { newMoveInJob } from "./support/new-move-in-job";
 
 const SECRET = "the deployment's session secret";
 
@@ -85,7 +85,7 @@ describe("moveInPorts", () => {
     ]);
     const archiveKey = "pending-uploads/move-in/chef-1/a.zip";
     const photos = memoryBucket({ [archiveKey]: zip });
-    const jobId = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "backup.zip", now });
+    const jobId = await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "backup.zip", now });
     const ports = moveInPorts({ DB: database.binding, PHOTOS: photos } as never, () => now);
     expect(await ports.ownerEmail("chef-1")).toBe("cook@example.com");
     expect(await ports.ownerEmail("nobody")).toBeNull();
@@ -114,7 +114,7 @@ describe("moveInPorts from a server", () => {
     const archiveKey = "pending-uploads/move-in/chef-1/a.json";
     const connection = await sealServerConnection(serverConnectionSecret(null), archiveKey, { address: "https://recipes.example.com", token: SERVER_TOKEN });
     const photos = memoryBucket({ [archiveKey]: connection });
-    const jobId = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey, archiveName: "recipes.example.com", now });
+    const jobId = await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey, archiveName: "recipes.example.com", now });
     const ports = moveInPorts({ DB: database.binding, PHOTOS: photos } as never, () => now);
     expect(await runForAWhile(jobId, ports, { budgetMs: 1000 })).toMatchObject({ status: "done" });
     expect(database.sqlite.prepare(`SELECT "title" FROM "Recipe" ORDER BY "title"`).all()).toEqual([{ title: "Soup" }, { title: "Toast" }]);
@@ -136,9 +136,9 @@ describe("moveInPorts from a server", () => {
     const recipes = [["pancakes", "Pancakes"], ["soup", "Soup"]].map(([slug, name]) => ({ id: keys[slug as "soup"], slug, name, image: null, createdAt: "2026-11-23T16:00:00Z" }));
     vi.stubGlobal("fetch", recipeServer({ kitchen: keys.group, recipes }));
     const ports = moveInPorts({ DB: database.binding, PHOTOS: photos } as never, () => now);
-    const server = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey: serverKey, archiveName: "recipes.example.com", now });
+    const server = await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey: serverKey, archiveName: "recipes.example.com", now });
     await runForAWhile(server, ports, { budgetMs: 1000 });
-    const backup = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey: backupKey, archiveName: "backup.zip", now });
+    const backup = await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey: backupKey, archiveName: "backup.zip", now });
     await runForAWhile(backup, ports, { budgetMs: 1000 });
     expect(database.sqlite.prepare(`SELECT "title" FROM "Recipe" ORDER BY "title"`).all()).toEqual([{ title: "Pancakes" }, { title: "Soup" }, { title: "Untitled recipe" }]);
     expect(database.sqlite.prepare(`SELECT "kind", "serverUrl" FROM "ImportSource"`).all()).toEqual([{ kind: "mealie-backup", serverUrl: "https://recipes.example.com" }]);
@@ -168,7 +168,7 @@ describe("moveInPorts from a server", () => {
     const photos = memoryBucket({ [key]: await sealServerConnection(SECRET, key, { address: "https://recipes.example.com", token: "a deleted token" }) });
     vi.stubGlobal("fetch", recipeServer());
     const ports = moveInPorts({ DB: database.binding, PHOTOS: photos, SESSION_SECRET: SECRET } as never, () => now);
-    const job = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey: key, archiveName: "recipes.example.com", now });
+    const job = await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey: key, archiveName: "recipes.example.com", now });
     expect(await runForAWhile(job, ports, { budgetMs: 1000 })).toMatchObject({ status: "failed", lastError: "server-token" });
     expect(photos.objects).toEqual({});
   });

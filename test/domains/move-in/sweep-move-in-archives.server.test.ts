@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMoveInJob, moveInJobStore, readMoveInProgress } from "~/domains/move-in/adapters/storage/job-store.server";
+import { moveInJobStore, readMoveInProgress } from "~/domains/move-in/adapters/storage/job-store.server";
 import {
   MOVE_IN_ABANDONED_MS,
   MOVE_IN_UPLOAD_BACKSTOP_MS,
@@ -12,6 +12,7 @@ import {
 import { MOVE_IN_UPLOAD_KEPT_MS } from "~/domains/move-in/adapters/worker/backup-upload.server";
 import type { Jobs } from "~/domains/platform";
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
+import { newMoveInJob } from "./support/new-move-in-job";
 
 let database: MigratedSqlite;
 const start = new Date("2026-11-23T12:00:00.000Z");
@@ -64,7 +65,7 @@ function upload(id: string, startedAt: Date, jobId: string | null = null) {
 const uploadIds = () => database.sqlite.prepare(`SELECT "id" FROM "ImportUpload" ORDER BY "id"`).all().map((row) => (row as { id: string }).id);
 
 const job = (archiveKey: string) =>
-  createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "backup.zip", now: start });
+  newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "backup.zip", now: start });
 
 beforeEach(() => {
   database = migratedSqliteD1();
@@ -103,7 +104,7 @@ describe("sweepMoveInArchives", () => {
 
   it("ends a server move-in that went a day without moving forward, and deletes its token", async () => {
     const key = "pending-uploads/move-in/chef-1/server.json";
-    await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey: key, archiveName: "recipes.example.com", now: start });
+    await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-api", archiveKey: key, archiveName: "recipes.example.com", now: start });
     const bucket = memoryBucket({ [key]: start });
     expect(await sweepMoveInArchives({ db: database.binding, bucket, now: at(MOVE_IN_ABANDONED_MS) })).toEqual({ deleted: 1, expired: 1 });
     expect(bucket.objects).toEqual({});

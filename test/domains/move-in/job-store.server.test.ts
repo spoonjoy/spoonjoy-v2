@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createMoveInJob, moveInJobStore, readMoveInProgress } from "~/domains/move-in/adapters/storage/job-store.server";
+import { moveInJobStore, readMoveInProgress } from "~/domains/move-in/adapters/storage/job-store.server";
 import { LostClaimError, type MoveInEvent } from "~/domains/move-in/application/run-move-in";
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
+import { newMoveInJob } from "./support/new-move-in-job";
 
 let database: MigratedSqlite;
 let clock = new Date("2026-11-23T12:00:00.000Z");
@@ -24,7 +25,7 @@ beforeEach(() => {
 afterEach(() => database.close());
 
 const create = () =>
-  createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey: "move-in/chef-1/a.zip", archiveName: "backup.zip", now: clock });
+  newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey: "move-in/chef-1/a.zip", archiveName: "backup.zip", now: clock });
 
 describe("the move-in job store", () => {
   it("creates a queued job that starts by inspecting its archive", async () => {

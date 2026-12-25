@@ -117,7 +117,7 @@ describe("beginning an upload", () => {
     expect(await begin(bytes, { ownerId: "chef-2", resume: first.uploadId })).toMatchObject({ ok: true, uploadId: expect.not.stringMatching(first.uploadId) });
     expect(await begin(bytes, { now: later(MOVE_IN_UPLOAD_KEPT_MS - 60 * 60 * 1000 + 1) })).toMatchObject({ ok: true, uploadId: expect.not.stringMatching(first.uploadId) });
     database.sqlite.prepare(`UPDATE "ImportUpload" SET "jobId" = 'movein_x'`).run();
-    expect(await begin(bytes, { resume: first.uploadId })).toMatchObject({ ok: true, uploadId: expect.not.stringMatching(first.uploadId) });
+    expect(await begin(bytes)).toMatchObject({ ok: true, uploadId: expect.not.stringMatching(first.uploadId) });
   });
 
   it("starts over when asked, discarding every unfinished upload of the same file and no other", async () => {
@@ -213,6 +213,17 @@ describe("finishing an upload", () => {
   it("answers a finish sent again with the same move-in, and starts it only once", async () => {
     const uploadId = await sendAll(backup());
     const first = await finish(uploadId);
+    expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId, started: false });
+    expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
+  });
+
+  it("carries on to the same move-in, sending nothing again, when the page still holds the upload because every finish's answer was lost", async () => {
+    const bytes = backup();
+    const uploadId = await sendAll(bytes);
+    const first = await finish(uploadId);
+    const again = await begin(bytes, { resume: uploadId });
+    expect(again).toMatchObject({ ok: true, uploadId });
+    expect(again.ok && again.done).toHaveLength(again.ok ? again.partCount : 0);
     expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId, started: false });
     expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
   });
