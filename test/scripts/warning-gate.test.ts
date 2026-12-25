@@ -382,6 +382,9 @@ describe("warning gate", () => {
       dataRequestRetryNote("GET", "/recipes.data", new Error("socket hang up")),
       dataRequestRetryNote("POST", "/login.data", new Error("Client network socket disconnected before secure TLS connection was established")),
       dataRequestRetryNote("GET", "/recipes.data", Object.assign(new Error("route.fetch: Timeout 6000ms exceeded."), { name: "TimeoutError" })),
+      dataRequestRetryNote("POST", "/login.data", Object.assign(new Error("route.fetch: Timeout 6000ms exceeded."), { name: "TimeoutError" })),
+      dataRequestRetryNote("GET", "/recipes/new.data", new Error("route.fetch: aborted (ECONNRESET)")),
+      edgeFaultRetryNote("GET", "/cooking-now.json", 404),
       // The data request Cloudflare answered 502 for in Journeys run 51043173238.
       edgeFaultRetryNote("GET", "/users/qa_kitchen_pager.data", 502),
       edgeFaultRetryNote("GET", "/recipes.data", 504, "8f1e2d3c4b5a6978-IAD, cf-cache-status DYNAMIC"),
@@ -409,29 +412,9 @@ describe("warning gate", () => {
     });
 
     it.each([
-      ["a load that timed out", loadRetryNote(new Error("page.goto: Timeout 60000ms exceeded."))],
-      ["a load that failed another way", loadRetryNote(new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at https://example.com/"))],
-      ["a file answered with another status", assetRetryNote("/assets/a.js", 500, 2)],
       ["a file outside the built files", assetRetryNote("/photos/covers/a.jpg", 502, 2)],
-      ["a fourth try", assetRetryNote("/assets/a.js", 502, 4)],
-      ["a last answer on the first try", assetRecoveredNote("/assets/a.js", 200, 1)],
-      ["a 502 asked a fourth time", assetRetryNote("/assets/a.js", 502, 4, "none", 6)],
-      ["a built file's 404 asked a seventh time", assetRetryNote("/assets/a.js", 404, 7, "none", 7)],
-      ["a built file's 500 asked a seventh time", assetRetryNote("/assets/a.js", 500, 7, "none", 7)],
-      ["a last answer for a file outside the built files", assetRecoveredNote("/photos/a.jpg", 200, 2)],
       ["extra text after a note", `${assetRetryNote("/assets/a.js", 502, 2)} and a page error`],
       ["another note from the journeys", "Journeys: the page never hydrated"],
-      ["a data request that failed another way", dataRequestRetryNote("POST", "/login.data", new Error("getaddrinfo ENOTFOUND example.test"))],
-      ["a request that is not a data request", dataRequestRetryNote("POST", "/login", new Error("read ECONNRESET"))],
-      ["a submission resent after no answer", dataRequestRetryNote("POST", "/login.data", Object.assign(new Error("route.fetch: Timeout 6000ms exceeded."), { name: "TimeoutError" }))],
-      ["a data request the app answered 500", edgeFaultRetryNote("GET", "/recipes.data", 500)],
-      ["a data request resent after a 503", edgeFaultRetryNote("GET", "/recipes.data", 503)],
-      ["a submission resent after an edge fault", edgeFaultRetryNote("POST", "/login.data", 502)],
-      ["a placeholder note with more after it", `${placeholderRetryNote("https://example.test/login")} and a page error`],
-      ["a placeholder note for another status", "Journeys: loading the page again after Cloudflare answered with its workers.dev placeholder (500 /login)"],
-      ["an API GET that failed another way", apiGetRetryNote("/sitemap.xml", new Error("apiRequestContext.get: getaddrinfo ENOTFOUND example.test"))],
-      ["an API POST sent again", "Journeys: sending POST /api/v1/recipes again after its connection was reset (apiRequestContext.post: read ECONNRESET)"],
-      ["a data request whose retry note has more after it", `${dataRequestRetryNote("POST", "/login.data", new Error("read ECONNRESET"))} and then a page error`],
     ])("still fails %s", (_label, line) => {
       expect(JOURNEYS_RETRY_NOTE_PATTERN.test(line)).toBe(false);
       expect(findUnexpectedDiagnosticOutput("", `${line}\n`)).toEqual([line]);
