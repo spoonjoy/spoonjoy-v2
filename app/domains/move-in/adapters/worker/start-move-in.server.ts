@@ -68,11 +68,22 @@ export async function admitStoredBackup({ env, ownerId, archiveKey, createJob, k
 }
 
 /**
+ * Creates the job, or finds the one a press of Move in sent at the same time created first, and deletes this press's
+ * copy of the archive then, since that job reads its own.
+ */
+async function createJobOnce(env: MoveInEnv, job: Parameters<typeof createMoveInJob>[1]): Promise<string> {
+  if (!(await createMoveInJob(env.DB, job))) await env.PHOTOS.delete(job.archiveKey).catch(() => undefined);
+  return job.id;
+}
+
+/**
+ * `jobId` is the submission's own (the route makes it), so the same form sent twice makes one job.
  * `file.data` is the upload as the form gave it. It goes to storage first and is checked there by range, so the
  * Worker never holds a second copy of it, and a backup that is turned away is deleted again.
  */
-export async function startMoveIn({ env, ownerId, app, file, now }: {
+export async function startMoveIn({ env, jobId, ownerId, app, file, now }: {
   env: MoveInEnv;
+  jobId: string;
   ownerId: string;
   app: string;
   file: { name: string; size: number; data: Blob | Uint8Array };
@@ -87,7 +98,7 @@ export async function startMoveIn({ env, ownerId, app, file, now }: {
     env,
     ownerId,
     archiveKey,
-    createJob: () => createMoveInJob(env.DB, { ownerId, kind, archiveKey, archiveName: file.name, now }),
+    createJob: () => createJobOnce(env, { id: jobId, ownerId, kind, archiveKey, archiveName: file.name, now }),
   });
 }
 
@@ -96,8 +107,9 @@ export async function startMoveIn({ env, ownerId, app, file, now }: {
  * wrong address or token is answered at once with its fix-it message. The address and token are kept sealed
  * (server-connection.server.ts) in storage that is never served, and deleted with the job, like a backup.
  */
-export async function startServerMoveIn({ env, ownerId, app, address, token, fetch, now }: {
+export async function startServerMoveIn({ env, jobId, ownerId, app, address, token, fetch, now }: {
   env: MoveInEnv;
+  jobId: string;
   ownerId: string;
   app: string;
   address: string;
@@ -131,8 +143,7 @@ export async function startServerMoveIn({ env, ownerId, app, address, token, fet
   const archiveKey = `${MOVE_IN_ARCHIVE_PREFIX}${ownerId}/${crypto.randomUUID()}.json`;
   await env.PHOTOS.put(archiveKey, await sealServerConnection(serverConnectionSecret(env), archiveKey, connection));
   try {
-    const jobId = await createMoveInJob(env.DB, { ownerId, kind: chosen.serverKind, archiveKey, archiveName: name, now });
-    return { ok: true, jobId };
+    return { ok: true, jobId: await createJobOnce(env, { id: jobId, ownerId, kind: chosen.serverKind, archiveKey, archiveName: name, now }) };
   } catch (error) {
     await env.PHOTOS.delete(archiveKey).catch(() => undefined);
     throw error;

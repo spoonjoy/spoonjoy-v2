@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMoveInJob, moveInJobStore, readMoveInPosition } from "~/domains/move-in/adapters/storage/job-store.server";
+import { moveInJobStore, readMoveInPosition } from "~/domains/move-in/adapters/storage/job-store.server";
 import {
   MOVE_IN_JOB,
   MOVE_IN_MAIL,
@@ -36,6 +36,7 @@ vi.mock("~/domains/move-in/application/run-move-in", async (original) => {
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
 import { makeZip } from "./support/make-zip";
 import { mealieDatabase } from "./support/mealie-database";
+import { newMoveInJob } from "./support/new-move-in-job";
 
 let database: MigratedSqlite;
 const now = new Date("2026-11-23T12:00:00.000Z");
@@ -87,7 +88,7 @@ function backup() {
 async function setUp({ jobs: wrap = (jobs: Jobs) => jobs, email, baseUrl }: { jobs?: (jobs: Jobs) => Jobs; email?: Email; baseUrl?: string } = {}) {
   const bucket = memoryBucket({ [archiveKey]: backup() });
   const env = { DB: database.binding, PHOTOS: bucket, SPOONJOY_BASE_URL: baseUrl } as never;
-  const jobId = await createMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "a.zip", now });
+  const jobId = await newMoveInJob(database.binding, { ownerId: "chef-1", kind: "mealie-backup", archiveKey, archiveName: "a.zip", now });
   const registry = jobRegistry();
   const jobs = memoryJobs(registry);
   // A budget of 0 stops each segment after one chunk of one recipe, so the move-in takes several.
@@ -314,7 +315,7 @@ describe("the mail when a move-in ends", () => {
     return jobs.drain();
   };
   const ended = async (at: Date, ownerId = "chef-1") => {
-    const id = await createMoveInJob(database.binding, { ownerId, kind: "mealie-backup", archiveKey: "gone", archiveName: "b.zip", now });
+    const id = await newMoveInJob(database.binding, { ownerId, kind: "mealie-backup", archiveKey: "gone", archiveName: "b.zip", now });
     database.sqlite.prepare(`UPDATE "ImportJob" SET "status" = 'done', "finishedAt" = ? WHERE "id" = ?`).run(at.toISOString(), id);
     return id;
   };

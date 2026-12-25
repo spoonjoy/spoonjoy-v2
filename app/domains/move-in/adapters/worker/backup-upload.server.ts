@@ -59,7 +59,8 @@ async function discard(env: MoveInEnv, upload: BackupUpload) {
  * Begins sending a backup of `size` bytes, or resumes this owner's unfinished upload of the same file: the one
  * `resume` names when it still fits, otherwise the newest of the same file: same name, size and `head`, the
  * SHA-256 of its first MiB. `fresh` starts over instead, discarding every unfinished upload of the same file: the
- * page asks for it after the cook stopped one whose abort may not have arrived.
+ * page asks for it after the cook stopped one whose abort may not have arrived. A `resume` that already became a
+ * move-in is one whose finish got no answer: nothing is left to send, and finishing it again answers with that move-in.
  */
 export async function beginBackupUpload({ env, ownerId, app, name, size, head, resume, fresh = false, now }: {
   env: MoveInEnv;
@@ -83,7 +84,7 @@ export async function beginBackupUpload({ env, ownerId, app, name, size, head, r
   } else {
     const since = new Date(now.getTime() - MOVE_IN_UPLOAD_KEPT_MS + RESUME_MARGIN_MS);
     const named = resume ? await loadUpload(env.DB, ownerId, resume) : null;
-    const fits = named && named.fingerprint === fingerprint && named.size === size && !named.jobId && named.startedAt >= since.toISOString();
+    const fits = named && named.fingerprint === fingerprint && named.size === size && named.startedAt >= since.toISOString();
     const existing = fits ? named : await findUnfinishedUpload(env.DB, { ownerId, fingerprint, size, since });
     if (existing) return { ok: true, ...(await plan(env, existing)) };
   }

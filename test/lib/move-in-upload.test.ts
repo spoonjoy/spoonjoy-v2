@@ -156,7 +156,7 @@ describe("uploadBackup", () => {
     api.next.set("PUT /move-in/uploads/upload_1/parts/3", Array(UPLOAD_ATTEMPTS).fill("drop"));
     const store = memoryStore();
     const outcome = await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: noWait, concurrency: 1 });
-    expect(outcome).toEqual({ ok: false, error: "The connection dropped after 0 MB of 0 MB was sent. Press Move in again with the same file to carry on from there." });
+    expect(outcome).toEqual({ ok: false, unanswered: true, error: "The connection dropped after 0 MB of 0 MB was sent. Press Move in again with the same file to carry on from there." });
     expect(store.values.get(keyFor(file))).toBe("upload_1");
     // One part at a time, so nothing after the part that didn't arrive was sent.
     expect(api.parts).toEqual(new Set([1, 2]));
@@ -218,7 +218,8 @@ describe("uploadBackup", () => {
     const store = memoryStore();
     expect(await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: noWait })).toEqual({
       ok: false,
-      error: "Every part arrived, but checking the backup didn't finish. Press Move in again with the same file to check it again.",
+      unanswered: true,
+      error: "Every part arrived, so your kitchen may already be moving in. Press Move in again with the same file to see.",
     });
     expect(store.values.get(keyFor(file))).toBe("upload_1");
   });
@@ -233,6 +234,7 @@ describe("uploadBackup", () => {
       });
     expect(await uploadBackup(file, { app: "mealie", fetch: stalled, storage: null, sleep: noWait, attempts: 2, requestMs: 5 })).toEqual({
       ok: false,
+      unanswered: true,
       error: "The connection dropped after 0 MB of 0 MB was sent. Press Move in again with the same file to carry on from there.",
     });
     expect(signals).toHaveLength(2);

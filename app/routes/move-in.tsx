@@ -28,6 +28,7 @@ import {
   moveInMailsLeft,
   nudgeMoveIn,
   readMoveInOrganizerCounts,
+  readMoveInPosition,
   readMoveInProgress,
   moveInAppOf,
   readsAServer,
@@ -39,10 +40,11 @@ import {
   type MoveInOrganizerCounts,
   type MoveInProgress,
 } from "~/domains/move-in";
+import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
 import { getDb } from "~/lib/db.server";
 import { keepRunning, reportMoveIn, signedInWithFlag, startQueuedMoveIn } from "~/lib/move-in-route.server";
 import { UPLOAD_STOPPED_MESSAGE, formatBytes, uploadBackup } from "~/lib/move-in-upload";
-import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
+import { isNetworkFailureResult, revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
 import { enforceRateLimit } from "~/lib/rate-limit.server";
 import { canSendAccountEmail } from "~/lib/transactional-email.server";
 import { CookbookPage } from "~/components/cookbook/page";
@@ -134,7 +136,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const jobId = new URL(request.url).searchParams.get("job");
   // The page's script sends a backup in parts, up to this; the plain form, without it, takes up to MOVE_IN_UPLOAD_MAX_BYTES.
   const uploadMaxBytes = MOVE_IN_BACKUP_MAX_BYTES;
-  if (!jobId) return { move: null, uploadMaxBytes };
+  // Made here rather than in the browser (useWriteToken), so the form has it without JavaScript too.
+  const moveInToken = crypto.randomUUID();
+  if (!jobId) return { move: null, uploadMaxBytes, moveInToken };
   const progress = await readMoveInProgress(env.DB, { ownerId: userId, jobId });
   if (!progress) throw new Response("Not found", { status: 404 });
   // Only a finished move-in shows them: what is on its recipes now, each counted once.
@@ -145,7 +149,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       : NO_ORGANIZERS;
   const now = new Date();
   const canMail = jobs !== null && !FINISHED.includes(job.status) && canSendAccountEmail(workerEnv) && (await moveInMailsLeft(env.DB, userId, now));
-  return { move: view(progress, organizers, jobs !== null, canMail, now), uploadMaxBytes };
+  return { move: view(progress, organizers, jobs !== null, canMail, now), uploadMaxBytes, moveInToken };
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -165,6 +169,15 @@ export async function action({ request, context }: Route.ActionArgs) {
     return { error: null };
   }
 
+  // Pressing Move in again, after an answer that was lost or while the first press is on its way, asks for the same move.
+  const jobId = await submissionJobId(form, userId);
+  const answer = async () => {
+    // Each of its messages is queued once however often it is asked for, so this also starts a move whose first press died before it could.
+    await startQueuedMoveIn(context, gate, jobId);
+    return redirect(`/move-in?job=${jobId}`);
+  };
+  if (await readMoveInPosition(env.DB, jobId)) return answer();
+
   const app = String(form.get("app") ?? "");
   const fromServer = form.get("from") === "server";
   // Checking a server asks the address the cook typed, so a cook, and a network, only get so many tries a minute.
@@ -172,6 +185,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const started = fromServer
     ? await startServerMoveIn({
       env,
+      jobId,
       ownerId: userId,
       app,
       address: String(form.get("address") ?? ""),
@@ -179,17 +193,28 @@ export async function action({ request, context }: Route.ActionArgs) {
       fetch: (input, init) => fetch(input, init),
       now: new Date(),
     })
-    : await startFromBackup(form.get("backup"), { env, ownerId: userId, app });
+    : await startFromBackup(form.get("backup"), { env, jobId, ownerId: userId, app });
   if (!started) return fail("no-file");
   if (!started.ok) return fail(started.code, started.code === "backup-too-large" ? 413 : 400);
-  await startQueuedMoveIn(context, gate, started.jobId);
-  return redirect(`/move-in?job=${started.jobId}`);
+  return answer();
+}
+
+/**
+ * The job a submission of the form makes: the same form sent again names the same job, and one with anything in it
+ * changed, such as the address or the token, names another. A form opened later has a new token, so a kitchen can
+ * always move in again. A form without one (a page from before it had one) names a job of its own each time.
+ */
+async function submissionJobId(form: FormData, userId: string): Promise<string> {
+  const token = formWriteToken(form.get("moveInToken"));
+  if (!token) return `movein_${crypto.randomUUID()}`;
+  const fields = [...form].map(([name, value]) => (typeof value === "string" ? [name, value] : [name, value.name, value.size]));
+  return `movein_${await idForWriteToken(`move-in:${JSON.stringify(fields)}`, userId, token)}`;
 }
 
 // A submission that got no answer no longer shows the error page: in Journeys run 45399041506 one unanswered
 // progress check replaced a running move-in with "That's on our side". A lost upload shows the no-answer
-// message on the form. A lost progress check shows nothing and isn't sent again here, since the page asks
-// again on its own a few seconds later.
+// message on the form, and pressing Move in again opens the move it may have started. A lost progress
+// check shows nothing and isn't sent again here, since the page asks again on its own a few seconds later.
 export async function clientAction({ serverAction }: Route.ClientActionArgs) {
   return submitOrReportLostRequest(serverAction, { intent: null, resend: null });
 }
@@ -206,9 +231,9 @@ async function mayAskAServer(request: Request, workerEnv: Env, userId: string): 
 }
 
 /** A move-in from an uploaded backup; null when no file came with the form. */
-function startFromBackup(file: FormDataEntryValue | null, { env, ownerId, app }: { env: MoveInEnv; ownerId: string; app: string }) {
+function startFromBackup(file: FormDataEntryValue | null, { env, jobId, ownerId, app }: { env: MoveInEnv; jobId: string; ownerId: string; app: string }) {
   if (!(file instanceof File) || file.size === 0) return null;
-  return startMoveIn({ env, ownerId, app, file: { name: file.name, size: file.size, data: file }, now: new Date() });
+  return startMoveIn({ env, jobId, ownerId, app, file: { name: file.name, size: file.size, data: file }, now: new Date() });
 }
 
 function plural(n: number, one: string, many = `${one}s`) {
@@ -247,7 +272,25 @@ const SERVER_WORDS = {
   },
 } as const;
 
-function UploadForm({ error, uploadMaxBytes, from: failedFrom, app: failedApp }: { error: string | null; uploadMaxBytes: number; from: "server" | "backup"; app: string }) {
+/** What the form says about the last try: that it got no answer, why it couldn't start, or why a move-in stopped. */
+type Notice = { title: string; description: string; tone: "warning" | "destructive" };
+
+/** A press that got no answer may have started the move, so this never says the kitchen didn't move in. */
+const noAnswer = (description: string): Notice => ({ title: "No answer from Spoonjoy", description, tone: "warning" });
+
+function noticeOf(actionData: { error: string | null } | undefined, move: MoveInView | null): Notice | null {
+  if (isNetworkFailureResult(actionData)) {
+    return noAnswer("The connection dropped, so your kitchen may already be moving in. Check your connection, then press Move in again to see.");
+  }
+  // Only this try: one before it, whose answer was lost, may be moving in.
+  if (actionData?.error) return { title: "This didn't start a move-in", description: actionData.error, tone: "destructive" };
+  if (!move?.failure) return null;
+  return { title: move.fromServer ? "Your kitchen didn't move in" : "That backup didn't move in", description: move.failure, tone: "destructive" };
+}
+
+function UploadForm({ notice, moveInToken, uploadMaxBytes, from: failedFrom, app: failedApp }: { notice: Notice | null; moveInToken: string; uploadMaxBytes: number; from: "server" | "backup"; app: string }) {
+  // Kept while the form is open, whatever the loader answers since, so every press of it carries the same one.
+  const [token] = useState(moveInToken);
   const submitting = useNavigation().state === "submitting";
   const [app, setApp] = useState<string>(failedApp);
   const [chosenFrom, setFrom] = useState<string>(failedFrom);
@@ -258,7 +301,7 @@ function UploadForm({ error, uploadMaxBytes, from: failedFrom, app: failedApp }:
   const words = SERVER_WORDS[fromSpoonjoy ? "spoonjoy" : "mealie"];
   const navigate = useNavigate();
   const [sending, setSending] = useState<Sending | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Notice | null>(null);
   const [stopped, setStopped] = useState(false);
   const [stopping, setStopping] = useState(false);
   const stopper = useRef<AbortController | null>(null);
@@ -299,13 +342,14 @@ function UploadForm({ error, uploadMaxBytes, from: failedFrom, app: failedApp }:
       setStopped(true);
       return;
     }
-    setFailure(outcome.error);
+    setFailure(outcome.unanswered ? noAnswer(outcome.error) : { title: "That backup didn't move in", description: outcome.error, tone: "destructive" });
   };
-  const shown = failure ?? (sending || stopped ? null : error);
+  const shown = failure ?? (sending || stopped ? null : notice);
   const busy = submitting || sending !== null;
   return (
     <Form method="post" render={<RouterForm encType="multipart/form-data" />} className="gap-6" onSubmit={send}>
-      {shown ? <Alert tone="destructive" title={server ? "Your kitchen didn't move in" : "That backup didn't move in"} description={shown} /> : null}
+      <input type="hidden" name="moveInToken" value={token} />
+      {shown ? <Alert {...shown} /> : null}
       {stopped ? <Alert ref={stoppedAlert} tabIndex={-1} title="Upload stopped" description={UPLOAD_STOPPED_MESSAGE} /> : null}
       <ChoiceCard legend="Where are you coming from?" name="app" value={app} onValueChange={setApp} required items={APPS} />
       {fromSpoonjoy ? (
@@ -520,7 +564,7 @@ function Finished({ move }: { move: MoveInView }) {
 }
 
 export default function MoveIn() {
-  const { move, uploadMaxBytes } = useLoaderData<typeof loader>();
+  const { move, uploadMaxBytes, moveInToken } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   return (
     // The app's layout owns the page's one main landmark; this is its content.
@@ -534,7 +578,10 @@ export default function MoveIn() {
         />
         {!move || move.status === "failed" ? (
           <UploadForm
-            error={actionData?.error ?? move?.failure ?? null}
+            // A move-in that failed opens a new form, so its next press is a new move.
+            key={move?.jobId}
+            notice={noticeOf(actionData, move)}
+            moveInToken={moveInToken}
             uploadMaxBytes={uploadMaxBytes}
             from={move && !move.fromServer ? "backup" : "server"}
             app={move?.app ?? "mealie"}

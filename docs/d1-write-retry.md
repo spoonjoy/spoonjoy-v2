@@ -21,7 +21,7 @@ Each write uses one of these shapes. `retryD1Write({ scope, applied }, write)` r
 | Shape | Use it for | Example |
 | --- | --- | --- |
 | Id chosen before the first try, with `applied` reading that id | Creating a row | `spoon.create`, `cover.create_from_spoon`, `recipe.create` |
-| Id derived from a form token or a client key (`idForWriteToken`) | A create that the user or a client may resubmit after a 503 or a lost answer | New cookbook, new step, fork, the cook dialog, MCP `create_spoon` with `idempotencyKey` |
+| Id derived from a form token or a client key (`idForWriteToken`) | A create that the user or a client may resubmit after a 503 or a lost answer | New cookbook, new step, fork, the cook dialog, Move in (its token comes from the loader, so it works without JavaScript, and its id covers every field), MCP `create_spoon` with `idempotencyKey` |
 | Set the target value, never flip it | Toggles and status changes | Check a shopping item, set the active cover |
 | Write-once claim in the same batch (`d1-write-once.server.ts`) | Writes that add up, such as quantities | Shopping adds on the web, API v1 and MCP |
 | API v1 idempotency reservation, recovered before a 503 | Every API v1 mutation with `clientMutationId` | Recipe, cookbook and spoon creates |
