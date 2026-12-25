@@ -42,11 +42,16 @@ import { loadApiRecipeFromD1, loadApiRecipeWithPrisma } from "~/lib/api-recipe-r
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import {
   addPlanEntry,
+  makeCalendarLink,
   movePlanEntry,
   PLAN_ENTRY_CREATE_FIELDS,
   PLAN_ENTRY_MOVE_FIELDS,
+  PLAN_SHOPPING_FIELDS,
+  readCalendarLink,
   readPlan,
+  removeCalendarLink,
   removePlanEntry,
+  shopForPlan,
   syncPlan,
   type PlanApiCaller,
   type PlanApiResult,
@@ -55,6 +60,7 @@ import { likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
+import { shoppingListRecipeAdder } from "~/lib/shopping-list.server";
 import { putShoppingListItemOnceOnD1, type D1ShoppingItemPut } from "~/lib/shopping-list-d1-actions.server";
 import type { AppLoadContext } from "react-router";
 import {
@@ -778,6 +784,14 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "plan.entries.move";
     case "DELETE plan-entry":
       return "plan.entries.delete";
+    case "POST plan-shopping-list":
+      return "plan.shopping-list";
+    case "GET plan-calendar-feed":
+      return "plan.calendar-feed.read";
+    case "POST plan-calendar-feed":
+      return "plan.calendar-feed.create";
+    case "DELETE plan-calendar-feed":
+      return "plan.calendar-feed.delete";
     case "GET tokens":
       return "tokens.list";
     case "POST tokens":
@@ -821,6 +835,7 @@ function defaultIdempotencyOutcome(operation: string | undefined, errorCode: Api
     !operation.startsWith("recipes.covers.") &&
     !operation.startsWith("cookbooks.") &&
     !operation.startsWith("plan.entries.") &&
+    operation !== "plan.shopping-list" &&
     !isIdempotentAccountOperation(operation)
   ) {
     return undefined;
@@ -4100,6 +4115,25 @@ async function handlePlanEntryDelete(args: ApiV1RouteArgs, requestId: string, pr
     const data = planDataOrThrow(await removePlanEntry(await planCaller(args, principal, db), entryId, baseVersion));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
+}
+
+async function handlePlanShoppingList(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, PLAN_SHOPPING_FIELDS);
+  const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
+  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.shopping-list", async (db) => {
+    const openList = () => shoppingListRecipeAdder(args.context, principal.id);
+    const data = planDataOrThrow(await shopForPlan(await planCaller(args, principal, db), openList, body));
+    return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
+  });
+}
+
+async function handlePlanCalendarFeed(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const caller = await planCaller(args, principal, await getRequestDb(args.context));
+  if (args.request.method === "GET") return apiV1PrivateSuccess(requestId, planDataOrThrow(await readCalendarLink(caller)));
+  if (args.request.method === "DELETE") return apiV1PrivateSuccess(requestId, planDataOrThrow(await removeCalendarLink(caller)));
+  const origin = resolveIssuerOrigin(args.request.url, args.context.cloudflare?.env?.SPOONJOY_BASE_URL);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await makeCalendarLink(caller, origin)), 201, TOKEN_RESPONSE_HEADERS);
 }
 
 function profileSyncPayload(origin: string, user: {
@@ -8636,6 +8670,18 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if (args.request.method === "DELETE" && segments[0] === "plan" && segments[1] === "entries" && segments.length === 3) {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handlePlanEntryDelete(args, requestId, principal, segments[2]);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "POST" && path === "plan/shopping-list") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanShoppingList(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (path === "plan/calendar-feed" && (args.request.method === "GET" || args.request.method === "POST" || args.request.method === "DELETE")) {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handlePlanCalendarFeed(args, requestId, principal);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 

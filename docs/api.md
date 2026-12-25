@@ -153,7 +153,7 @@ Supported entry points:
 
 - Native account settings and bootstrap sync: `GET /api/v1/me`, `GET /api/v1/me/sync`, `GET /api/v1/me/chefs`, `GET /api/v1/me/export`, `PATCH /api/v1/me`, `DELETE /api/v1/me`, `POST /api/v1/me/photo`, `DELETE /api/v1/me/photo`, `GET /api/v1/me/notification-preferences`, `PATCH /api/v1/me/notification-preferences`, `POST /api/v1/me/apns-devices`, `DELETE /api/v1/me/apns-devices/{deviceId}`, `GET /api/v1/me/connections`, and `DELETE /api/v1/me/connections/{connectionId}`
 - Cooking now, the recipes the signed-in cook has in progress: `GET /api/v1/cooking-now` (see Cooking now below)
-- The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH /api/v1/plan/entries/{entryId}`, and `DELETE /api/v1/plan/entries/{entryId}` (see Meal plan below)
+- The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH` and `DELETE /api/v1/plan/entries/{entryId}`, `POST /api/v1/plan/shopping-list`, and `GET`, `POST` and `DELETE /api/v1/plan/calendar-feed` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
 - Native Apple app sign-in: `POST /api/v1/auth/apple/native` and `POST /api/v1/auth/password/native`
 - Bearer credentials: `GET /api/v1/tokens`, `POST /api/v1/tokens`, and `DELETE /api/v1/tokens/{credentialId}`
@@ -549,6 +549,10 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/plan/entries` | Authenticated chef | `kitchen:write` |
 | `PATCH` | `/api/v1/plan/entries/{entryId}` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/plan/entries/{entryId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/plan/shopping-list` | Authenticated chef | `kitchen:read` and `shopping_list:write` |
+| `GET` | `/api/v1/plan/calendar-feed` | Authenticated chef | `kitchen:read` |
+| `POST` | `/api/v1/plan/calendar-feed` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/plan/calendar-feed` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
@@ -654,6 +658,10 @@ A cook's meal plan holds recipes and notes on calendar days. These routes let a 
 **Removing.** `DELETE /api/v1/plan/entries/{entryId}` takes `{ clientMutationId, baseVersion? }` as a JSON body, or both as query parameters. An entry that is already gone answers `removed: true`, whatever `baseVersion` says.
 
 **When someone else changed it first.** Send the `version` you last saw as `baseVersion`. If the entry has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details.entry`; a move of a removed entry answers `409 edit_conflict` with `entry: null`. A move that is already made is done, not a conflict. Moving one meal renumbers its neighbours, which show up in sync, but `version` leaves `position` out, so that doesn't make a queued change fail. For several queued changes to one entry, use the `version` from each answer as the next `baseVersion`.
+
+**Shopping for planned days.** `POST /api/v1/plan/shopping-list` takes `{ clientMutationId, from, to }`, at most 7 days, and adds what those meals need to the caller's shopping list. It answers `added`, how many meals went on the list, and `missing`, how many had a recipe that is gone. Each meal remembers how much of it is already on the list, so sending the same days again, or from two devices, adds only what isn't there yet. Those entries change to `onShoppingList: true`, which sync reports.
+
+**The calendar link.** A calendar app can follow the plan at a private address. `POST /api/v1/plan/calendar-feed` makes one and answers `201` with `link: { createdAt, url, webcalUrl }`; open `webcalUrl` to subscribe on the device. Anyone who has the address can read the plan. Spoonjoy keeps only a hash of it, so this is the one time it is shown, and making another turns off the one before (`replaced: true`). It takes no `clientMutationId`: if the answer gets lost, make another. `GET` answers `link: { createdAt }`, or `link: null` when there is none, and `DELETE` turns the link off.
 
 ## Reports and blocks
 

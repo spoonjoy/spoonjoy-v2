@@ -10,7 +10,7 @@ import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_MCP_ACCESS_TOKEN_TTL_SECONDS } fr
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, USERNAME_PATTERN_SOURCE } from "~/lib/username";
 import { SEARCH_SCOPES } from "~/lib/search.server";
 import { MAX_NOTE_LENGTH, MAX_SCALE_FACTOR, MAX_TITLE_LENGTH, MEAL_TYPES } from "~/domains/planning";
-import { MAX_PLAN_DAYS } from "~/lib/api-v1-plan.server";
+import { MAX_PLAN_DAYS, MAX_SHOPPING_DAYS } from "~/lib/api-v1-plan.server";
 import { NATIVE_FEATURES, NATIVE_KILL_SWITCH_REASON_MAX_LENGTH } from "~/lib/native-kill-switches.server";
 import { PRODUCT_ACTIVATION_PENDING_MESSAGE } from "~/lib/saved-recipe-cutover.server";
 
@@ -1815,11 +1815,38 @@ const schemas = {
   DeleteShoppingItemEnvelope: successEnvelope(ref("DeleteShoppingItemData")),
   AddRecipeIngredientsToShoppingListEnvelope: successEnvelope(ref("AddRecipeIngredientsToShoppingListData")),
   ClearShoppingItemsEnvelope: successEnvelope(ref("ClearShoppingItemsData")),
+  PlanShoppingListRequest: objectSchema(["clientMutationId", "from", "to"], {
+    clientMutationId: shortTextSchema,
+    from: localDateSchema,
+    to: { ...localDateSchema, description: `The last day to shop for, YYYY-MM-DD, at most ${MAX_SHOPPING_DAYS} days in all.` },
+  }),
+  PlanShoppingListData: objectSchema(["plan", "added", "missing", "mutation"], {
+    plan: ref("MealPlanSummary"),
+    added: { type: "integer", minimum: 0, description: "How many meals went on the list. Meals already on it don't count again." },
+    missing: { type: "integer", minimum: 0, description: "How many meals had a recipe that is gone, so nothing was added for them." },
+    mutation: ref("MutationMetadata"),
+  }),
+  PlanCalendarFeedData: objectSchema(["plan", "link"], {
+    plan: ref("MealPlanSummary"),
+    link: { anyOf: [objectSchema(["createdAt"], { createdAt: dateTimeSchema }), { type: "null" }], description: "Null when there is no link. The address itself is answered only when the link is made." },
+  }),
+  CreatePlanCalendarFeedData: objectSchema(["plan", "link", "replaced"], {
+    plan: ref("MealPlanSummary"),
+    link: objectSchema(["createdAt", "url", "webcalUrl"], {
+      createdAt: dateTimeSchema,
+      url: { type: "string", format: "uri", description: "Private: anyone who has it can read the plan. Shown this once." },
+      webcalUrl: { type: "string", format: "uri", description: "The same address at webcal://, which opens the device's calendar app." },
+    }),
+    replaced: { type: "boolean", description: "True when the plan had a link before, which has stopped working." },
+  }),
   PlanEnvelope: successEnvelope(ref("PlanData")),
   PlanSyncEnvelope: successEnvelope(ref("PlanSyncData")),
   CreatePlanEntryEnvelope: successEnvelope(ref("CreatePlanEntryData")),
   MovePlanEntryEnvelope: successEnvelope(ref("MovePlanEntryData")),
   DeletePlanEntryEnvelope: successEnvelope(ref("DeletePlanEntryData")),
+  PlanShoppingListEnvelope: successEnvelope(ref("PlanShoppingListData")),
+  PlanCalendarFeedEnvelope: successEnvelope(ref("PlanCalendarFeedData")),
+  CreatePlanCalendarFeedEnvelope: successEnvelope(ref("CreatePlanCalendarFeedData")),
 } satisfies Record<string, JsonSchema>;
 
 const pathParameters = {
@@ -2081,6 +2108,14 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   "/api/v1/plan/entries/{entryId}": {
     PATCH: { operationId: "patchApiV1PlanEntry", tags: ["Meal Plan"], summary: "Move a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MovePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.entryId, queryParameters.plan], requestBody: "MovePlanEntryRequest" },
     DELETE: { operationId: "deleteApiV1PlanEntry", tags: ["Meal Plan"], summary: "Remove a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "DeletePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.entryId), queryParameters.planBaseVersion, queryParameters.plan], requestBody: "DeletePlanEntryRequest", requestBodyRequired: false },
+  },
+  "/api/v1/plan/shopping-list": {
+    POST: { operationId: "postApiV1PlanShoppingList", tags: ["Meal Plan"], summary: "Add planned meals to the shopping list", auth: "bearer", scopes: ["kitchen:read", "shopping_list:write"], success: { 200: "PlanShoppingListEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan], requestBody: "PlanShoppingListRequest" },
+  },
+  "/api/v1/plan/calendar-feed": {
+    GET: { operationId: "getApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Say whether the plan has a calendar link", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
+    POST: { operationId: "postApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Make a calendar link, replacing any earlier one", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "CreatePlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
+    DELETE: { operationId: "deleteApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Turn the calendar link off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
   },
   "/api/v1/tokens": {
     GET: { operationId: "getApiV1Tokens", tags: ["Tokens"], summary: "List bearer credentials", auth: "bearer", scopes: ["tokens:read"], success: { 200: "TokenListEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
@@ -2565,6 +2600,17 @@ const responseExamples: Record<string, unknown> = {
   CreatePlanEntryEnvelope: { ok: true, requestId: "req_example", data: { created: true, removed: false, id: "entry_1", entry: examplePlanEntry, mutation: exampleMutation } },
   MovePlanEntryEnvelope: { ok: true, requestId: "req_example", data: { entry: examplePlanEntry, mutation: exampleMutation } },
   DeletePlanEntryEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "entry_1", mutation: exampleMutation } },
+  PlanShoppingListEnvelope: { ok: true, requestId: "req_example", data: { plan: examplePlan, added: 5, missing: 0, mutation: exampleMutation } },
+  PlanCalendarFeedEnvelope: { ok: true, requestId: "req_example", data: { plan: examplePlan, link: null } },
+  CreatePlanCalendarFeedEnvelope: {
+    ok: true,
+    requestId: "req_example",
+    data: {
+      plan: examplePlan,
+      link: { createdAt: exampleTimestamp, url: "https://spoonjoy.app/calendar/example-token.ics", webcalUrl: "webcal://spoonjoy.app/calendar/example-token.ics" },
+      replaced: false,
+    },
+  },
   OpenApiDocument: {
     openapi: "3.1.0",
     info: {
@@ -3147,6 +3193,7 @@ const requestExamples: Record<string, unknown> = {
   CreatePlanEntryRequest: { clientMutationId: "device-uuid-plan-add", kind: "recipe", date: "2026-06-02", mealType: "dinner", recipeId: "recipe_1", scaleFactor: 1 },
   MovePlanEntryRequest: { clientMutationId: "device-uuid-plan-move", date: "2026-06-03", mealType: "dinner", position: 0, baseVersion: "9f2c41d07ab35e18" },
   DeletePlanEntryRequest: { clientMutationId: "device-uuid-plan-remove", baseVersion: "9f2c41d07ab35e18" },
+  PlanShoppingListRequest: { clientMutationId: "device-uuid-plan-shop", from: "2026-06-01", to: "2026-06-07" },
   CreateRecipeRequest: {
     clientMutationId: "device-uuid-recipe-create",
     title: "Pasta",
@@ -3651,6 +3698,10 @@ function isIdempotentAccountMutation(path: ResourcePath, method: HttpMethod) {
     path === "/api/v1/me/apns-devices/{deviceId}";
 }
 
+function isIdempotentPlanMutation(path: ResourcePath) {
+  return path.startsWith("/api/v1/plan/entries") || path === "/api/v1/plan/shopping-list";
+}
+
 function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
   if (path === "/api/v1/tokens" && method === "POST") {
     return {
@@ -3663,6 +3714,7 @@ function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
   const isMutation = method === "POST" || method === "PATCH" || method === "DELETE";
   if (
     isIdempotentShoppingListMutation(path, method) ||
+    isIdempotentPlanMutation(path) ||
     isIdempotentCoverMutation(path, method) ||
 	    isIdempotentRecipeSpoonMutation(path, method) ||
 	    isIdempotentRecipeImportMutation(path, method) ||
@@ -4856,6 +4908,8 @@ const SDK_PATHS = new Set([
   "/api/v1/plan/sync",
   "/api/v1/plan/entries",
   "/api/v1/plan/entries/{entryId}",
+  "/api/v1/plan/shopping-list",
+  "/api/v1/plan/calendar-feed",
   "/api/v1/tokens",
   "/api/v1/tokens/{credentialId}",
 ]);

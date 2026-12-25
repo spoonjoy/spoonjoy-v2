@@ -5,8 +5,9 @@ import { action, loader } from "~/routes/api.v1.$";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { getLocalDb } from "~/lib/db.server";
 import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
+import { planForFeedToken, prismaFeedLinkStore } from "~/domains/planning";
 import { cleanupDatabase } from "../helpers/cleanup";
-import { createTestRecipe, createTestUser, shareHousehold } from "../utils";
+import { createTestRecipe, createTestUser, getOrCreateIngredientRef, getOrCreateUnit, shareHousehold } from "../utils";
 
 // A parsed answer, read by name in the checks below.
 type Json = ReturnType<typeof JSON.parse>;
@@ -339,5 +340,91 @@ describe("API v1 meal plan", () => {
     const { data } = await call("POST", "plan/entries", { clientMutationId: "own", kind: "recipe", date: "2026-12-29", mealType: "dinner", recipeId: (await db.recipe.create({ data: { ...createTestRecipe(cook.id), title: "Short-lived" } })).id });
     await db.recipe.delete({ where: { id: data.entry.recipe.id } });
     expect((await call("GET", "plan?from=2026-12-29&to=2026-12-29")).data.entries[0].recipe).toEqual({ id: null, title: "Short-lived", coverImageUrl: null, state: "deleted" });
+  });
+
+  it("puts planned days on the shopping list once, and says which recipes are gone", async () => {
+    const { cook, call } = await cookWithToken(["kitchen:read", "kitchen:write", "shopping_list:write"]);
+    const rice = await db.recipe.create({ data: { ...createTestRecipe(cook.id), title: "Rice" } });
+    await db.recipeStep.create({
+      data: {
+        recipeId: rice.id,
+        stepNum: 1,
+        description: "Boil",
+        ingredients: { create: { quantity: 2, unitId: (await getOrCreateUnit(db, "cup")).id, ingredientRefId: (await getOrCreateIngredientRef(db, "rice")).id } },
+      },
+    });
+    const gone = await db.recipe.create({ data: { ...createTestRecipe(cook.id), title: "Gone" } });
+    const plan = (date: string, recipeId: string, scaleFactor = 1) =>
+      call("POST", "plan/entries", { clientMutationId: `${date}-${recipeId}`, kind: "recipe", date, mealType: "dinner", recipeId, scaleFactor });
+    await plan("2026-12-28", rice.id, 2);
+    await plan("2026-12-29", gone.id);
+    await plan("2027-01-04", rice.id);
+    await db.recipe.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    const { syncCursor } = (await call("GET", "plan?from=2026-12-28&to=2026-12-28")).data;
+    await tick();
+
+    const week = { from: "2026-12-28", to: "2027-01-03" };
+    const shopped = await call("POST", "plan/shopping-list", { clientMutationId: "shop", ...week });
+    expect(shopped.status).toBe(200);
+    expect(shopped.data).toEqual({ plan: { id: expect.any(String), kind: "cook" }, added: 1, missing: 1, mutation: { clientMutationId: "shop", replayed: false } });
+    expect((await call("POST", "plan/shopping-list", { clientMutationId: "shop", ...week })).data).toMatchObject({ added: 1, mutation: { replayed: true } });
+    expect((await call("POST", "plan/shopping-list", { clientMutationId: "another-device", ...week })).data).toMatchObject({ added: 0, missing: 0 });
+
+    const items = await db.shoppingListItem.findMany({ where: { shoppingList: { authorId: cook.id }, deletedAt: null } });
+    expect(items.map((item) => item.quantity)).toEqual([4]);
+    const { changes } = await sync(call, syncCursor);
+    expect(changes.map((change: Json) => [change.entry.date, change.entry.onShoppingList])).toContainEqual(["2026-12-28", true]);
+  });
+
+  it("refuses to shop for days it can't read, more than a week, someone else's plan, or without both scopes", async () => {
+    const { call } = await cookWithToken(["kitchen:read", "shopping_list:write"]);
+    const shop = async (from: unknown, to: unknown, plan = "") =>
+      (await call("POST", `plan/shopping-list${plan}`, { clientMutationId: `${from}-${to}${plan}`, from, to })).error;
+    expect(await shop("2026-12-28", "2027-01-04")).toMatchObject({ code: "validation_error", message: "from and to can span at most 7 days" });
+    expect(await shop("Monday", "2026-12-29")).toMatchObject({ code: "validation_error" });
+    expect(await shop(20261228, "2026-12-29")).toMatchObject({ code: "validation_error" });
+    expect(await shop("2026-12-29", "2026-12-28")).toMatchObject({ code: "validation_error" });
+    expect(await shop("2026-12-28", "2026-12-28", "?plan=not-mine")).toMatchObject({ code: "not_found" });
+    for (const scopes of [["kitchen:read"], ["shopping_list:write"]]) {
+      const under = await cookWithToken(scopes);
+      const refused = await under.call("POST", "plan/shopping-list", { clientMutationId: "a", from: "2026-12-28", to: "2026-12-28" });
+      expect(refused.error).toMatchObject({ code: "insufficient_scope" });
+    }
+  });
+
+  it("makes a calendar link that works, shows it once, replaces it and turns it off", async () => {
+    const { cook, call } = await cookWithToken();
+    const links = prismaFeedLinkStore(db);
+    const opens = async (url: string) => (await planForFeedToken(links, url.split("/").at(-1)!.replace(".ics", "")))?.ownerId ?? null;
+    expect((await call("GET", "plan/calendar-feed")).data).toEqual({ plan: { id: expect.any(String), kind: "cook" }, link: null });
+
+    const first = await call("POST", "plan/calendar-feed");
+    expect(first.status).toBe(201);
+    expect(first.data).toMatchObject({ replaced: false, link: { url: expect.stringMatching(/^http.*\/calendar\/[\w-]{43}\.ics$/) } });
+    expect(first.data.link.webcalUrl).toBe(first.data.link.url.replace(/^https?:/, "webcal:"));
+    expect(await opens(first.data.link.url)).toBe(cook.id);
+    expect((await call("GET", "plan/calendar-feed")).data.link).toEqual({ createdAt: first.data.link.createdAt });
+
+    const second = await call("POST", "plan/calendar-feed");
+    expect(second.data.replaced).toBe(true);
+    expect([await opens(first.data.link.url), await opens(second.data.link.url)]).toEqual([null, cook.id]);
+
+    for (const again of [1, 2]) {
+      expect((await call("DELETE", "plan/calendar-feed")).data, `turned off, time ${again}`).toMatchObject({ link: null });
+    }
+    expect(await opens(second.data.link.url)).toBeNull();
+    // The link is a secret, so no recorded answer may hold it.
+    expect(await db.apiIdempotencyKey.count({ where: { userId: cook.id } })).toBe(0);
+  });
+
+  it("keeps the calendar link to its own cook's plan and scopes", async () => {
+    const { call } = await cookWithToken();
+    for (const method of ["GET", "POST", "DELETE"]) {
+      expect((await call(method, "plan/calendar-feed?plan=not-mine")).error).toMatchObject({ code: "not_found" });
+    }
+    const reader = await cookWithToken(["kitchen:read"]);
+    expect((await reader.call("GET", "plan/calendar-feed")).status).toBe(200);
+    expect((await reader.call("POST", "plan/calendar-feed")).error).toMatchObject({ code: "insufficient_scope" });
+    expect((await reader.call("DELETE", "plan/calendar-feed")).error).toMatchObject({ code: "insufficient_scope" });
   });
 });
