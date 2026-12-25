@@ -30,6 +30,7 @@ function seededCredentials(): string {
     mkdtemp: () => "/tmp/unused",
     rm: () => undefined,
     chmod: () => undefined,
+    hash: () => "$2b$10$",
     writeFile: (path: string, contents: string) => {
       if (path === "creds.json") credentials = contents;
     },
@@ -78,6 +79,5 @@ describe("Journeys workflow: seed step masks every seeded password", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-    // The seed hashes every password with real bcrypt, which takes over 5 s on a busy CI runner.
-  }, 30_000);
+  });
 });

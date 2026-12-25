@@ -330,13 +330,16 @@ export function generateScratchPasswords(count = SCRATCH_ACCOUNT_COUNT, random =
   return Array.from({ length: count }, () => random(24).toString("base64url"));
 }
 
+// The cost app/lib/auth.server.ts gives a real password.
+export const hashPassword = (password) => bcrypt.hashSync(password, 10);
+
 // Builds the scratch users' insert statements, kept separate from buildKitchenResetSql because
 // scratch users never own data and never need the kitchen personas' fork/cookbook/credential
 // reset logic — and so this can never collide with that reset's persona-scoped DELETEs, which
 // only ever match PERSONA_IDS. INSERT OR IGNORE (rather than a plain INSERT, matching the
 // Unit/IngredientRef inserts above) makes this idempotent if the same generated statement is
 // ever re-applied, for example after a retried `wrangler d1 execute` following a network flake.
-export function buildScratchUsersSql({ users, passwords, hash = (password) => bcrypt.hashSync(password, 10) }) {
+export function buildScratchUsersSql({ users, passwords, hash = hashPassword }) {
   if (users.length !== passwords.length) {
     throw new Error("buildScratchUsersSql requires exactly one password per scratch user.");
   }
@@ -369,7 +372,7 @@ export function buildScratchInvalidationSql() {
   return `UPDATE "User" SET hashedPassword = NULL, salt = NULL, sessionVersion = sessionVersion + 1 WHERE email LIKE 'codex-e2e-s%';`;
 }
 
-export function buildKitchenResetSql({ passwords, hash = (password) => bcrypt.hashSync(password, 10), now = Date.now }) {
+export function buildKitchenResetSql({ passwords, hash = hashPassword, now = Date.now }) {
   const statements = [];
   const sessionVersion = personaSessionVersion(now());
   const personaIds = sqlIdList(KITCHEN_USER_IDS);
@@ -579,6 +582,7 @@ export function main(argv = process.argv.slice(2), deps = {}) {
     generatePasswords = generatePersonaPasswords,
     generateScratch = generateScratchUsers,
     generateScratchPasswords: generateScratchPwds = generateScratchPasswords,
+    hash = hashPassword,
     io = console,
   } = deps;
 
@@ -591,8 +595,8 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   const scratchPasswords = options.rotate ? [] : generateScratchPwds(scratchUsers.length);
   const scratchSql = options.rotate
     ? buildScratchInvalidationSql()
-    : buildScratchUsersSql({ users: scratchUsers, passwords: scratchPasswords });
-  const sql = `${buildKitchenResetSql({ passwords })}\n${scratchSql}`;
+    : buildScratchUsersSql({ users: scratchUsers, passwords: scratchPasswords, hash });
+  const sql = `${buildKitchenResetSql({ passwords, hash })}\n${scratchSql}`;
 
   if (options.dryRun) {
     io.log(sql.replace(BCRYPT_HASH_PATTERN, "<hash>"));
