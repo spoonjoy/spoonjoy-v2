@@ -92,6 +92,7 @@ describe("dependency advisory refresh contract", () => {
     expect(existsSync(join(projectRoot, "patches/react-router@7.18.5.patch"))).toBe(true);
     const reactRouterPatch = readFileSync(join(projectRoot, "patches/react-router@7.18.5.patch"), "utf8");
     expect(reactRouterPatch.match(/\+\s+suppressHydrationWarning: true/g)).toHaveLength(6);
+    expect(reactRouterPatch.match(/^\+.*spoonjoy:reload-needed.*window\.location\.reload/gm)).toHaveLength(2);
     expect(packageJson.pnpm.patchedDependencies).not.toHaveProperty("react-router@7.18.2");
   });
 

@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { useUnsavedFormGuard } from "~/hooks/use-unsaved-form-guard";
+import { RELOAD_NEEDED_EVENT, useUnsavedFormGuard } from "~/hooks/use-unsaved-form-guard";
+
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/ouro/toast", () => ({ toast }));
 
 function Guarded({ children }: { children: React.ReactNode }) {
   useUnsavedFormGuard();
@@ -13,7 +16,15 @@ function unload(): BeforeUnloadEvent {
   return event;
 }
 
-afterEach(cleanup);
+/** Whether the page may reload by itself, as React Router asks when a page's code fails to load. */
+function mayReload(): boolean {
+  return window.dispatchEvent(new Event(RELOAD_NEEDED_EVENT, { cancelable: true }));
+}
+
+afterEach(() => {
+  cleanup();
+  toast.mockReset();
+});
 
 describe("useUnsavedFormGuard", () => {
   it("lets the page unload when nothing was typed", () => {
@@ -76,6 +87,32 @@ describe("useUnsavedFormGuard", () => {
     document.dispatchEvent(new Event("input", { bubbles: true }));
     fireEvent.input(document.querySelector("form")!);
     expect(unload().defaultPrevented).toBe(true);
+  });
+
+  it("lets the page reload by itself when nothing typed would be lost", () => {
+    const { getByRole, rerender } = render(<Guarded><form method="post"><input name="title" /></form></Guarded>);
+    expect(mayReload()).toBe(true);
+    fireEvent.input(getByRole("textbox"), { target: { value: "draft" } });
+    fireEvent.reset(document.querySelector("form")!);
+    expect(mayReload()).toBe(true);
+    fireEvent.input(getByRole("textbox"), { target: { value: "draft" } });
+    rerender(<Guarded><p>next page</p></Guarded>);
+    expect(mayReload()).toBe(true);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("offers the reload instead while a form holds what was typed, even just after it was sent", () => {
+    const { getByRole } = render(<Guarded><form method="post"><input name="title" /></form></Guarded>);
+    fireEvent.input(getByRole("textbox"), { target: { value: "draft" } });
+    expect(mayReload()).toBe(false);
+    fireEvent.submit(document.querySelector("form")!);
+    expect(mayReload()).toBe(false);
+    expect(toast).toHaveBeenLastCalledWith("Spoonjoy was updated", expect.objectContaining({ action: expect.objectContaining({ label: "Reload" }) }));
+
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    toast.mock.lastCall![1].action.onClick();
+    expect(reload).toHaveBeenCalledOnce();
+    reload.mockRestore();
   });
 
   it("stops listening when unmounted", () => {
