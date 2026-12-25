@@ -85,17 +85,28 @@ describe("useUrlSyncedInput", () => {
     expect(box.value).toBe("detached");
   });
 
+  it("resets the box from the commit that shows it, so a restore never comes too early", async () => {
+    let restored: string | undefined;
+    // This layout effect runs right after the box's own, before any passive effect.
+    function RestoreAtFirstCommit() {
+      useLayoutEffect(() => {
+        const box = document.querySelector<HTMLInputElement>('input[aria-label="Search box"]')!;
+        box.value = "typed";
+        firePageShow(true);
+        restored = box.value;
+      }, []);
+      return <SearchBox />;
+    }
+    const Stub = createTestRoutesStub([{ path: "/search", Component: RestoreAtFirstCommit, loader: () => ({ query: "lemon" }) }]);
+    render(<Stub initialEntries={["/search?q=lemon"]} />);
+
+    await screen.findByLabelText("Search box");
+    expect(restored).toBe("lemon");
+  });
+
   it("leaves typed text alone on an ordinary (not cached) page show", async () => {
     renderSearchBox("/search?q=lemon");
     const box = (await screen.findByLabelText("Search box")) as HTMLInputElement;
-    // The box can be on the page before its pageshow listener is; an event fired before then
-    // proves nothing. A cached-page restore resets the box once the listener is there.
-    await waitFor(() => {
-      fireEvent.change(box, { target: { value: "stale" } });
-      firePageShow(true);
-      expect(box.value).toBe("lemon");
-    });
-
     fireEvent.change(box, { target: { value: "half typed" } });
     firePageShow(false);
     expect(box.value).toBe("half typed");

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router";
 
 /**
@@ -26,7 +26,8 @@ export function useUrlSyncedInput(value: string) {
     inputRef.current!.value = value;
   }, [key, value]);
 
-  useEffect(() => {
+  // In the commit that shows the box, so no restore can come before the listener is there.
+  useLayoutEffect(() => {
     const resetAfterCacheRestore = (event: PageTransitionEvent) => {
       if (event.persisted) inputRef.current!.value = value;
     };
