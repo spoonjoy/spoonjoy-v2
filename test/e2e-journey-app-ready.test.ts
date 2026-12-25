@@ -473,6 +473,7 @@ describe("dataRequestPattern", () => {
     "https://spoonjoy-v2-qa-run-43057324617-1.mendelow-studio.workers.dev/recipes/6fd4f6b4/steps/new.data",
     "https://spoonjoy-v2-qa-run-43057324617-1.mendelow-studio.workers.dev/login.data?_routes=routes%2Flogin",
     "https://spoonjoy-v2-qa-run-43057324617-1.mendelow-studio.workers.dev/_root.data",
+    "https://spoonjoy-v2-qa-run-43057324617-1.mendelow-studio.workers.dev/cooking-now.json",
   ])("matches the app's data request %s", (url) => {
     expect(pattern.test(url)).toBe(true);
   });
@@ -572,7 +573,7 @@ describe("answerDataRequest", () => {
     expect(data.fulfill.mock.calls[0][0].response.status()).toBe(status);
   });
 
-  describe("when Cloudflare's edge answers a 502 or 504 of its own", () => {
+  describe("when Cloudflare's edge answers a 404, 502 or 504 of its own", () => {
     const pager = "https://spoonjoy-v2-qa-run-51043173238-1.mendelow-studio.workers.dev/users/qa_kitchen_pager.data?after=qa-kitchen-pager-recipe-37";
     const answer = (status: number, headers: Record<string, string> = {}) => ({ status: () => status, headers: () => headers });
     const app = { "content-security-policy": "default-src 'self'" };
@@ -591,7 +592,7 @@ describe("answerDataRequest", () => {
       };
     }
 
-    it.each([502, 504])("sends a GET it answered %s once more, a second later, and says so", async (status) => {
+    it.each([404, 502, 504])("sends a GET it answered %s once more, a second later, and says so", async (status) => {
       const request = data("GET", answer(status, { "cf-ray": "8f1e2d3c4b5a6978-IAD" }), answer(200, app));
       const wait = vi.fn(async () => undefined);
       expectConsoleWarning(`Journeys: sending GET /users/qa_kitchen_pager.data again after Cloudflare answered ${status} (cf-ray 8f1e2d3c4b5a6978-IAD)`);
@@ -614,6 +615,7 @@ describe("answerDataRequest", () => {
     });
 
     it.each([
+      ["the app's own 404", "GET", answer(404, app)],
       ["the app's own 502", "GET", answer(502, app)],
       ["the app's own 504 where its policy only reports", "GET", answer(504, { "content-security-policy-report-only": "default-src 'self'" })],
       ["a 500", "GET", answer(500)],
@@ -672,7 +674,7 @@ describe("answerDataRequest", () => {
     expect(data.abort).toHaveBeenCalledExactlyOnceWith("connectionreset");
   });
 
-  it.each(["GET", "HEAD"])("sends a %s once more after no answer in time", async (method) => {
+  it.each(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])("sends a %s once more after no answer in time", async (method) => {
     const data = routeFor(method, timeoutError(), 200);
     const onRetry = vi.fn();
 
@@ -683,23 +685,12 @@ describe("answerDataRequest", () => {
     expect(data.fulfill.mock.calls[0][0].response.status()).toBe(200);
   });
 
-  it("shows the page the reset when a GET has no answer twice, instead of trying a third time", async () => {
-    const data = routeFor("GET", timeoutError(), timeoutError(), 200);
+  it.each(["GET", "POST"])("shows the page the reset when a %s has no answer twice, instead of trying a third time", async (method) => {
+    const data = routeFor(method, timeoutError(), timeoutError(), 200);
 
     await answerDataRequest(data as never, async () => undefined, () => undefined);
 
     expect(data.fetch).toHaveBeenCalledTimes(2);
-    expect(data.abort).toHaveBeenCalledExactlyOnceWith("connectionreset");
-  });
-
-  it.each(["POST", "PUT", "PATCH", "DELETE"])("never sends a %s again after no answer in time, since it may be applying", async (method) => {
-    const data = routeFor(method, timeoutError(), 200);
-    const onRetry = vi.fn();
-
-    await answerDataRequest(data as never, async () => undefined, onRetry);
-
-    expect(data.fetch).toHaveBeenCalledTimes(1);
-    expect(onRetry).not.toHaveBeenCalled();
     expect(data.abort).toHaveBeenCalledExactlyOnceWith("connectionreset");
   });
 
