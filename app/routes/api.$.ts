@@ -78,6 +78,7 @@ const LEGACY_TOOL_OPERATION_NAMES = new Set(listSpoonjoyApiOperations().map((ope
 const LEGACY_CUTOVER_MEMBERSHIP_OPERATIONS = new Set([
   "add_recipe_to_cookbook",
   "remove_recipe_from_cookbook",
+  "delete_cookbook",
 ]);
 
 type LegacyApiTelemetryInput = {

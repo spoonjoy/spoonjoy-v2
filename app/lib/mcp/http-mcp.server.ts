@@ -128,7 +128,8 @@ export function isCookbookMembershipCutoverToolError(
 ): boolean {
   return (
     toolName === "add_recipe_to_cookbook" ||
-    toolName === "remove_recipe_from_cookbook"
+    toolName === "remove_recipe_from_cookbook" ||
+    toolName === "delete_cookbook"
   ) && isSavedRecipeCutoverPendingError(error);
 }
 

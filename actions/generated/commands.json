@@ -611,6 +611,49 @@
       }
     },
     {
+      "name": "rename-cookbook",
+      "summary": "Give a cookbook owned by the configured owner a new title. Its recipes stay in it.",
+      "effect": "private",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "cookbook-id": {
+          "type": "string",
+          "description": "The cookbook's id. Give this or its title."
+        },
+        "title": {
+          "type": "string",
+          "description": "The cookbook's exact title now, when you don't have its id."
+        },
+        "new-title": {
+          "type": "string",
+          "description": "The title it gets. The owner can't have another cookbook with the same title.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "delete-cookbook",
+      "summary": "Delete a cookbook owned by the configured owner, for good. The recipes in it are kept; only the cookbook goes.",
+      "effect": "others",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "cookbook-id": {
+          "type": "string",
+          "description": "The cookbook's id. Give this or its title."
+        },
+        "title": {
+          "type": "string",
+          "description": "The cookbook's exact title, when you don't have its id."
+        }
+      }
+    },
+    {
       "name": "create-spoon",
       "summary": "Log a cook of a recipe (a RecipeSpoon) as the signed-in chef. From ordinary talk such as \"made it last night, too salty, less salt next time\": how it went goes in note, what to change in nextTime, and when it was cooked in cookedAt. Call get_recipe first and tell the person who will be able to read the note (its notesReadableBy) before saving. The answer's readableBy says who can read it now: confirm what was saved and who can read it, and say so if that differs from what you told them.",
       "effect": "private",

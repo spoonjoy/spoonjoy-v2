@@ -135,6 +135,7 @@ import { shoppingRecipeSources } from "~/lib/shopping-recipe-sources";
 import {
   addRecipeToCookbook,
   asCompatibleCookbookD1Database,
+  deleteCookbookWithTombstone,
   removeRecipeFromCookbook,
 } from "~/lib/cookbook-membership-compat.server";
 import {
@@ -3400,6 +3401,57 @@ const removeRecipeFromCookbookTool: SpoonjoyApiOperation = {
   },
 };
 
+const renameCookbookTool: SpoonjoyApiOperation = {
+  ...declaredOperation("rename_cookbook"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const email = requireOwnerEmail(args, context);
+    const newTitle = requiredString(args, "newTitle");
+    assertAcceptableText(newTitle);
+
+    const owner = await getOrCreateOwner(context, email);
+    const cookbook = await findOwnerCookbook(context.db, owner.id, args);
+    if (!cookbook) throw new Error("Cookbook not found");
+    try {
+      // Sets a fixed title, so running it again ends the same.
+      await retryD1Write({ scope: "cookbook.rename" }, () =>
+        context.db.cookbook.update({ where: { id: cookbook.id }, data: { title: newTitle } }));
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "P2002") throw error;
+      throw new ApiAuthError("The owner already has a cookbook with that title. Choose another newTitle.", 409);
+    }
+    return json({ cookbook: await formatOwnCookbook(context, await reloadOwnerCookbook(context.db, owner.id, cookbook.id)) });
+  },
+};
+
+const deleteCookbookTool: SpoonjoyApiOperation = {
+  ...declaredOperation("delete_cookbook"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const email = requireOwnerEmail(args, context);
+    const owner = await getOrCreateOwner(context, email);
+    const cookbook = await findOwnerCookbook(context.db, owner.id, args);
+    if (cookbook) {
+      // The same delete as the web and REST: native apps drop the cookbook on their next sync.
+      await deleteCookbookWithTombstone({
+        database: context.db,
+        nativeDatabase: asCompatibleCookbookD1Database(context.env?.DB),
+        accountId: owner.id,
+        cookbookId: cookbook.id,
+        title: cookbook.title,
+      });
+      return json({ deleted: true, cookbook: { id: cookbook.id, title: cookbook.title } });
+    }
+    // A repeat after a lost answer finds what the first call left for native sync.
+    const cookbookId = optionalString(args.cookbookId);
+    const gone = cookbookId
+      ? await context.db.nativeSyncTombstone.findFirst({ where: { accountId: owner.id, resourceType: "cookbook", resourceId: cookbookId } })
+      : null;
+    if (!gone) throw new Error("Cookbook not found");
+    return json({ deleted: false, cookbook: { id: gone.resourceId, title: gone.title } });
+  },
+};
+
 /** The write-once token for a tool's add: the caller's idempotencyKey, or none (the request's own key). */
 function mcpWriteToken(idempotencyKey: string | null): string | null {
   return idempotencyKey ? `mcp:${idempotencyKey}` : null;
@@ -4313,6 +4365,8 @@ const tools: SpoonjoyApiOperation[] = [
   createCookbookTool,
   addRecipeToCookbookTool,
   removeRecipeFromCookbookTool,
+  renameCookbookTool,
+  deleteCookbookTool,
   addShoppingListItemTool,
   setShoppingListItemCheckedTool,
   removeShoppingListItemTool,
@@ -4372,6 +4426,8 @@ const TOOL_ANNOTATIONS = {
   create_cookbook: declaredAnnotations("create_cookbook"),
   add_recipe_to_cookbook: declaredAnnotations("add_recipe_to_cookbook"),
   remove_recipe_from_cookbook: declaredAnnotations("remove_recipe_from_cookbook"),
+  rename_cookbook: declaredAnnotations("rename_cookbook"),
+  delete_cookbook: declaredAnnotations("delete_cookbook"),
   add_shopping_list_item: declaredAnnotations("add_shopping_list_item"),
   set_shopping_list_item_checked: declaredAnnotations("set_shopping_list_item_checked"),
   remove_shopping_list_item: declaredAnnotations("remove_shopping_list_item"),
