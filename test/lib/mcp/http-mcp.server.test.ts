@@ -310,7 +310,7 @@ describe("handleMcpHttpRequest", () => {
       expect(toolResult(await searched.json()).recipes.map((recipe: { id: string }) => recipe.id)).toEqual([open.id]);
 
       expect(toolResult(await (await call("get_recipe", { id: open.id })).json()).recipe).toMatchObject({ title: "Signed Out Lentil Soup" });
-      expect(toolResult(await (await call("get_recipe", { id: closed.id })).json())).toEqual({ recipe: null });
+      expect(toolResult(await (await call("get_recipe", { id: closed.id })).json())).toEqual({ recipe: null, message: expect.stringContaining("search_recipes") });
 
       const status = toolResult(await (await call("auth_status")).json());
       expect(status).toMatchObject({ authenticated: false, writable: false });
@@ -346,7 +346,7 @@ describe("handleMcpHttpRequest", () => {
       const recipes = await db.recipe.count();
       const save = await call("create_recipe", { title: "Smoked Durian Pavlova", steps: [{ description: "Whip." }] });
       expect(save.status).toBe(401);
-      await expect(save.json()).resolves.toMatchObject({ message: "Connect Spoonjoy to use create_recipe: it needs your account. Nothing was saved." });
+      await expect(save.json()).resolves.toMatchObject({ message: "Connect Spoonjoy to use create_recipe: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account." });
       expect(await db.recipe.count()).toBe(recipes);
     });
 
@@ -359,16 +359,19 @@ describe("handleMcpHttpRequest", () => {
       );
       await expect(response.json()).resolves.toEqual({
         error: "unauthorized",
-        message: "Connect Spoonjoy to use create_cookbook: it needs your account. Nothing was saved.",
+        message: "Connect Spoonjoy to use create_cookbook: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account.",
       });
       expect(await db.cookbook.count()).toBe(0);
       expect(await db.user.count()).toBe(users);
 
-      // A call that names no known tool is challenged too, without echoing what it named.
-      for (const params of [{ name: "no_such_tool" }, {}, undefined]) {
-        const unknown = await handleMcpHttpRequest({ request: rpcRequest(init(21, "tools/call", params)), db });
-        expect(unknown.status).toBe(401);
-        await expect(unknown.json()).resolves.toMatchObject({ message: "Connect Spoonjoy to use this tool: it needs your account. Nothing was saved." });
+      // A call that names no tool is told so: signing in wouldn't help.
+      const unknown = await call("no_such_tool");
+      expect(unknown.status).toBe(200);
+      expect((await unknown.json()).error.message).toMatch(/Unknown Spoonjoy operation: no_such_tool\. Fix: call tools\/list/);
+      for (const params of [{}, undefined]) {
+        const nameless = await handleMcpHttpRequest({ request: rpcRequest(init(21, "tools/call", params)), db });
+        expect(nameless.status).toBe(200);
+        expect((await nameless.json()).error).toMatchObject({ code: -32602 });
       }
     });
 

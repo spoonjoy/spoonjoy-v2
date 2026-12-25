@@ -474,6 +474,22 @@ describe("Cloudflare worker app", () => {
     expect(response.headers.get("X-Spoonjoy-Worker-Version")).toBeNull();
   });
 
+  it("refuses an MCP client's GET in short JSON, and leaves the guide page to a browser", async () => {
+    requestHandler.mockClear();
+    const env = versionedEnvironment({ SPOONJOY_BASE_URL: "https://spoonjoy.app" });
+    const get = (accept: string) => worker.fetch(new Request("https://spoonjoy.app/mcp", { headers: { Accept: accept } }), env, context());
+
+    const refused = await get("text/event-stream");
+    expect(refused.status).toBe(405);
+    expect(refused.headers.get("Allow")).toContain("POST");
+    expect(refused.headers.get("Content-Type")).toContain("application/json");
+    await expect(refused.json()).resolves.toMatchObject({ error: "method_not_allowed" });
+    expect(requestHandler).not.toHaveBeenCalled();
+
+    requestHandler.mockResolvedValueOnce(new Response("guide"));
+    await expect((await get("text/html")).text()).resolves.toBe("guide");
+  });
+
   it("answers MCP POST requests as raw JSON before React Router renders the landing page", async () => {
     requestHandler.mockClear();
     mcpPostRoute.mockClear();

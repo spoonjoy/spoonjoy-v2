@@ -10,7 +10,7 @@
  * The endpoint is an OAuth-protected resource with a signed-out door. A request
  * that sends no `Authorization` header at all is a signed-out reader: it may
  * discover, initialize, list every tool and call the read tools in
- * MCP_SIGNED_OUT_TOOLS, which see only public recipes. Any other tool, signed
+ * MCP_SIGNED_OUT_TOOLS, which see only public recipes. Any other listed tool, signed
  * out, gets a 401 + `WWW-Authenticate` pointing at the protected-resource
  * metadata — the cue an OAuth-capable client (claude.ai) uses to run login +
  * consent — and saves nothing. A bearer that is present but malformed, expired
@@ -108,9 +108,9 @@ const MCP_SAFE_JSONRPC_METHODS = new Set([
  * public recipes, as on the web), and they write nothing.
  */
 export const MCP_SIGNED_OUT_TOOLS: ReadonlySet<string> = new Set(["search_recipes", "get_recipe", "print_recipe", "health", "auth_status"]);
-/** What a signed-out call to any other tool is told, with the 401 that starts the client's connect. */
-export function signedOutRefusal(toolName: string | undefined): string {
-  return `Connect Spoonjoy to use ${toolName ?? "this tool"}: it needs your account. Nothing was saved.`;
+/** What a signed-out call to a tool that needs an account is told, with the 401 that starts the client's connect. */
+export function signedOutRefusal(toolName: string): string {
+  return `Connect Spoonjoy to use ${toolName}: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account.`;
 }
 const MCP_TOOLS = listSpoonjoyMcpTools();
 const MCP_TOOL_NAMES = new Set(MCP_TOOLS.map((tool) => tool.name));
@@ -537,17 +537,15 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     else parsedError = parsed.error;
   }
   const jsonRpcTelemetry = mcpJsonRpcTelemetry(parsedMessage);
-  if (!principal && isRecord(parsedMessage) && parsedMessage.method === "tools/call") {
-    const name = isRecord(parsedMessage.params) ? parsedMessage.params.name : undefined;
-    if (typeof name !== "string" || !MCP_SIGNED_OUT_TOOLS.has(name)) {
-      return observeMcpResponse(params, {
-        response: noStore(authChallengeResponse(request, cloudflareEnv, signedOutRefusal(jsonRpcTelemetry.toolName))),
-        startedAt,
-        ...jsonRpcTelemetry,
-        errorCode: "authentication_required",
-        resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
-      });
-    }
+  // A name that is no tool goes on to the router, which says so: asking for sign-in would send the agent the wrong way.
+  if (!principal && jsonRpcTelemetry.toolName && !MCP_SIGNED_OUT_TOOLS.has(jsonRpcTelemetry.toolName)) {
+    return observeMcpResponse(params, {
+      response: noStore(authChallengeResponse(request, cloudflareEnv, signedOutRefusal(jsonRpcTelemetry.toolName))),
+      startedAt,
+      ...jsonRpcTelemetry,
+      errorCode: "authentication_required",
+      resourceMetadataUrl: authChallengeMetadataUrl(request, cloudflareEnv),
+    });
   }
   if (jsonRpcTelemetry.toolName && principal) {
     const grantedScopes = new Set(principal.scopes);

@@ -1029,6 +1029,15 @@ function formatRecipeSummary(recipe: RecipeWithDetails) {
 
 type RecipeSummaryBase = Omit<RecipeWithDetails, "steps">;
 
+/** The recipe's page, to give the person. */
+function recipePageUrl(context: SpoonjoyApiContext, recipeId: string): string {
+  return `${siteOrigin(context)}/recipes/${recipeId}`;
+}
+
+function siteOrigin(context: SpoonjoyApiContext): string {
+  return (context.env?.SPOONJOY_BASE_URL ?? "https://spoonjoy.app").replace(/\/+$/, "");
+}
+
 function recipeSummary(recipe: RecipeSummaryBase, stepCount: number, ingredientNames: Iterable<string>) {
   const coverFields = activeCoverDisplayFields(recipe, recipe.covers);
   return {
@@ -1643,7 +1652,7 @@ const searchRecipesTool: SpoonjoyApiOperation = {
     // API never configures one, so an anonymous web caller matches no email.
     const callerEmail = (context.principal ? context.principal.email : context.defaultOwnerEmail)?.toLowerCase();
     if (chefEmail && chefEmail !== callerEmail) {
-      return json({ recipes: [] });
+      return json({ recipes: [], hasMore: false });
     }
     const ownChef = chefEmail
       ? context.principal
@@ -1657,17 +1666,19 @@ const searchRecipesTool: SpoonjoyApiOperation = {
     const chef = chefEmail && chefUsername ? (ownChef && namedChef?.id === ownChef.id ? ownChef : null) : ownChef ?? namedChef;
 
     if ((chefEmail || chefUsername) && !chef) {
-      return json({ recipes: [] });
+      return json({ recipes: [], hasMore: false });
     }
 
     const viewer = await apiViewer(context);
-    const results = await searchSpoonjoy(context.db, {
+    // One more than asked for, to tell whether others match.
+    const found = await searchSpoonjoy(context.db, {
       query,
       scope: "recipes",
       ownerId: chef?.id,
       viewerId: viewer?.id ?? null,
-      limit,
+      limit: limit + 1,
     });
+    const results = found.slice(0, limit);
     const resultOrder = new Map(results.map((result, index) => [result.id, index]));
 
     const recipes = results.length
@@ -1696,8 +1707,9 @@ const searchRecipesTool: SpoonjoyApiOperation = {
     return json({
       recipes: recipes.map((recipe) => {
         const { stepCount, ingredientNames } = parts.get(recipe.id)!;
-        return { ...recipeSummary(recipe, stepCount, ingredientNames), ...counts.get(recipe.id) };
+        return { ...recipeSummary(recipe, stepCount, ingredientNames), url: recipePageUrl(context, recipe.id), ...counts.get(recipe.id) };
       }),
+      hasMore: found.length > limit,
     });
   },
 };
@@ -1824,16 +1836,22 @@ async function cookAndForkCounts(db: PrismaClientType, recipeIds: string[], view
   return counts;
 }
 
+/** One answer for a recipe that isn't there and one the caller can't read, so it never tells which. */
+const NO_SUCH_RECIPE = {
+  recipe: null,
+  message: "No recipe you can read has that id or exact title. Find recipes with search_recipes.",
+};
+
 const getRecipeTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_recipe"),
   requiredScopes: ["recipes:read"],
   async handle(args, context) {
     const viewer = await apiViewer(context);
     const recipe = await findRecipeByIdOrTitle(context.db, args, viewer);
-    if (!recipe) return json({ recipe: null });
+    if (!recipe) return json(NO_SUCH_RECIPE);
     // What the person blocked or reported reads as no recipe for them, as it does on the web and in the app.
     const hides = await loadViewerHides(context.db, viewer?.id);
-    if (hidesContent(hides, "recipe", recipe.id, recipe.chefId)) return json({ recipe: null });
+    if (hidesContent(hides, "recipe", recipe.id, recipe.chefId)) return json(NO_SUCH_RECIPE);
     const record = await recipeRecord(context.db, recipe, viewer, hides);
     // The earlier steps a step folds in, as the recipe page lists them with that step's ingredients.
     const uses = await context.db.stepOutputUse.findMany({
@@ -1845,6 +1863,7 @@ const getRecipeTool: SpoonjoyApiOperation = {
     return json({
       recipe: {
         ...formatted,
+        url: recipePageUrl(context, recipe.id),
         steps: formatted.steps.map((step) => ({
           ...step,
           usesSteps: uses
@@ -1915,7 +1934,7 @@ const printRecipeTool: SpoonjoyApiOperation = {
     const nextTimeNotes = spoons.flatMap((spoon) => spoon.nextTime?.trim() || []).slice(0, RECIPE_PAGE_MAX_NOTES);
     const source = recipe.sourceRecipe;
     const forkedFrom = source && canRead(viewer, source) ? { title: source.title, chefUsername: source.chef.username } : null;
-    const origin = (context.env?.SPOONJOY_BASE_URL ?? "https://spoonjoy.app").replace(/\/+$/, "");
+    const origin = siteOrigin(context);
     const input: RecipePageInput = {
       title: recipe.title,
       servings: recipe.servings,
@@ -4422,7 +4441,9 @@ function assertNoUnknownArguments(
           path === "delete_spoon" || path === "import_recipe_from_url" ||
           path === "fork_recipe";
         if (!(key in properties) && !(topLevelOwnerEmail && key === "ownerEmail")) {
-          throw new ApiAuthError(`${path}.${key} is not allowed`, 400);
+          const allowed = Object.keys(properties);
+          const fix = allowed.length > 0 ? `use only ${allowed.join(", ")}` : "leave it out";
+          throw new ApiAuthError(`${path}.${key} is not allowed. Fix: ${fix}.`, 400);
         }
       }
     }

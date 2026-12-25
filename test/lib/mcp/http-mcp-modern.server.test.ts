@@ -101,7 +101,7 @@ describe("modern MCP HTTP requests", () => {
     );
     await expect(write.json()).resolves.toEqual({
       error: "unauthorized",
-      message: "Connect Spoonjoy to use create_cookbook: it needs your account. Nothing was saved.",
+      message: "Connect Spoonjoy to use create_cookbook: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account.",
     });
     expect(await db.cookbook.count()).toBe(0);
   });
