@@ -76,6 +76,21 @@ export const removeShoppingListItem = defineAction({
   idempotent: true,
 });
 
+export const clearShoppingList = defineAction({
+  id: "clear_shopping_list",
+  consent: "write",
+  label: "Clear shopping list",
+  description: "Take the checked items, or everything, off your shopping list.",
+  agent: "Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.",
+  input: {
+    ownerEmail,
+    items: field.enum({ label: "Items", description: "checked takes off what is already ticked; all empties the list.", values: ["checked", "all"] }),
+  },
+  output: {},
+  destructive: true,
+  idempotent: true,
+});
+
 export const addRecipeToShoppingList = defineAction({
   id: "add_recipe_to_shopping_list",
   consent: "write",
@@ -90,4 +105,4 @@ export const addRecipeToShoppingList = defineAction({
   output: {},
 });
 
-export const shopping = [addShoppingListItem, getShoppingList, searchShoppingList, setShoppingListItemChecked, removeShoppingListItem, addRecipeToShoppingList];
+export const shopping = [addShoppingListItem, getShoppingList, searchShoppingList, setShoppingListItemChecked, removeShoppingListItem, clearShoppingList, addRecipeToShoppingList];
