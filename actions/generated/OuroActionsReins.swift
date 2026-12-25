@@ -204,6 +204,14 @@ extension GetCookingNowInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
 
+extension GetCookProgressInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
+}
+
+extension UpdateCookProgressInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "stepId": .string, "scaleFactor": .number], required: ["recipeId"]) }
+}
+
 extension GetChefInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["chefIdOrUsername": .string, "limit": .number], required: ["chefIdOrUsername"]) }
 }
@@ -461,6 +469,16 @@ extension ReinsAction {
     /// Cooking now: See the recipes you're in the middle of cooking.
     public static func getCookingNow() -> ReinsAction {
         ReinsAction("getCookingNow", "Cooking now", input: GetCookingNowInput.self) { input in _ = try await GetCookingNowAction.run(input) }
+    }
+
+    /// Cook progress: See where you are in cooking a recipe.
+    public static func getCookProgress() -> ReinsAction {
+        ReinsAction("getCookProgress", "Cook progress", input: GetCookProgressInput.self) { input in _ = try await GetCookProgressAction.run(input) }
+    }
+
+    /// Move a cook along: Turn to a step, check off ingredients or scale the recipe you're cooking.
+    public static func updateCookProgress() -> ReinsAction {
+        ReinsAction("updateCookProgress", "Move a cook along", input: UpdateCookProgressInput.self) { input in _ = try await UpdateCookProgressAction.run(input) }
     }
 
     /// Chef: See a chef's kitchen.

@@ -72,6 +72,8 @@ interface CloudflareEnvLike extends ImageGenEnv {
   POSTHOG_DISABLED?: string;
   SPOONJOY_FLAGS?: string;
   SPOONJOY_FLAG_USERS?: string;
+  COOK_SESSIONS?: unknown;
+  COOK_SESSION_PROTOCOL?: string;
 }
 
 /**
@@ -115,6 +117,9 @@ export function buildSpoonjoyApiContext(params: {
           // Feature flags, which gate tools such as the meal planner's.
           SPOONJOY_FLAGS: cloudflareEnv.SPOONJOY_FLAGS,
           SPOONJOY_FLAG_USERS: cloudflareEnv.SPOONJOY_FLAG_USERS,
+          // Where cook progress is kept (get_cook_progress, update_cook_progress).
+          COOK_SESSIONS: cloudflareEnv.COOK_SESSIONS,
+          COOK_SESSION_PROTOCOL: cloudflareEnv.COOK_SESSION_PROTOCOL,
         }
       : null,
     bucket: cloudflareEnv?.PHOTOS ?? undefined,

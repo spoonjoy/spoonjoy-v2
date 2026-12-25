@@ -81,6 +81,8 @@ public enum OuroActions {
         "make_meal_plan_calendar_link": .write,
         "remove_meal_plan_calendar_link": .write,
         "get_cooking_now": .read,
+        "get_cook_progress": .read,
+        "update_cook_progress": .write,
         "get_chef": .read,
         "approve_agent_connection": .personOnly,
     ]
@@ -4734,7 +4736,7 @@ public enum GetCookingNowAction {
 
 public struct GetCookingNowIntent: AppIntent {
     public static let title: LocalizedStringResource = "Cooking now"
-    public static let description = IntentDescription("List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.")
+    public static let description = IntentDescription("List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; see its steps and checklist with get_cook_progress.")
 
     public init() {}
 
@@ -4778,6 +4780,186 @@ public struct GetCookingNowButton<Label: View>: View {
 extension GetCookingNowButton where Label == Text {
     public init(_ input: GetCookingNowInput) {
         self.init(input) { Text(verbatim: "Cooking now") }
+    }
+}
+
+// MARK: get_cook_progress (read)
+
+public struct GetCookProgressInput: Codable, Sendable, Hashable {
+    public var recipeId: String
+    public var ownerEmail: String?
+    public init(recipeId: String, ownerEmail: String? = nil) {
+        self.recipeId = recipeId
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct GetCookProgressOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Cook progress: See where you are in cooking a recipe.
+@MainActor
+public enum GetCookProgressAction {
+    public static let id = "get_cook_progress"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (GetCookProgressInput) async throws -> GetCookProgressOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (GetCookProgressInput, Result<GetCookProgressOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: GetCookProgressInput) async throws -> GetCookProgressOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct GetCookProgressIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Cook progress"
+    public static let description = IntentDescription("Read one recipe's cook as cook mode shows it: currentStepId, scaleFactor, and each step's text and checklist, with what's checked and amounts at that scale. An earlierStep item is what an earlier step made. cooking is false when the person has no cook of this recipe under way.")
+
+    @Parameter(title: "Recipe", description: "The recipe's id, from get_cooking_now or search_recipes.")
+    public var recipeId: String
+
+    public init() {}
+
+    public init(_ input: GetCookProgressInput) {
+        self.init()
+        self.recipeId = input.recipeId
+    }
+
+    public var input: GetCookProgressInput {
+        GetCookProgressInput(recipeId: recipeId)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<GetCookProgressOutput, any Error>
+        do { result = .success(try await GetCookProgressAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = GetCookProgressAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for get_cook_progress: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct GetCookProgressButton<Label: View>: View {
+    public let input: GetCookProgressInput
+    let label: Label
+
+    public init(_ input: GetCookProgressInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: GetCookProgressIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See where you are in cooking a recipe."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension GetCookProgressButton where Label == Text {
+    public init(_ input: GetCookProgressInput) {
+        self.init(input) { Text(verbatim: "Cook progress") }
+    }
+}
+
+// MARK: update_cook_progress (write)
+
+public struct UpdateCookProgressInput: Codable, Sendable, Hashable {
+    public var recipeId: String
+    public var stepId: String?
+    public var scaleFactor: Double?
+    public var ownerEmail: String?
+    public init(recipeId: String, stepId: String? = nil, scaleFactor: Double? = nil, ownerEmail: String? = nil) {
+        self.recipeId = recipeId
+        self.stepId = stepId
+        self.scaleFactor = scaleFactor
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct UpdateCookProgressOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Move a cook along: Turn to a step, check off ingredients or scale the recipe you're cooking.
+@MainActor
+public enum UpdateCookProgressAction {
+    public static let id = "update_cook_progress"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (UpdateCookProgressInput) async throws -> UpdateCookProgressOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (UpdateCookProgressInput, Result<UpdateCookProgressOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: UpdateCookProgressInput) async throws -> UpdateCookProgressOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct UpdateCookProgressIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Move a cook along"
+    public static let description = IntentDescription("Move the person's cook of a recipe along, starting it if it isn't under way. Give what changes: the step to turn to, items to check or uncheck, or the scale. The rest stays, including what they check on their own phone meanwhile. A recipe page they have open shows the change when they next come back to it or reload it. Answers with the whole cook, like get_cook_progress. When they've finished cooking, log it with create_spoon.")
+
+    @Parameter(title: "Recipe", description: "The recipe's id, from get_cooking_now or search_recipes.")
+    public var recipeId: String
+    @Parameter(title: "Step", description: "The step to turn to: a stepId from get_cook_progress.")
+    public var stepId: String?
+    @Parameter(title: "Scale", description: "How much to make, as a multiple of the recipe: 2 doubles it.")
+    public var scaleFactor: Double?
+
+    public init() {}
+
+    public init(_ input: UpdateCookProgressInput) {
+        self.init()
+        self.recipeId = input.recipeId
+        self.stepId = input.stepId
+        self.scaleFactor = input.scaleFactor
+    }
+
+    public var input: UpdateCookProgressInput {
+        UpdateCookProgressInput(recipeId: recipeId, stepId: stepId, scaleFactor: scaleFactor)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<UpdateCookProgressOutput, any Error>
+        do { result = .success(try await UpdateCookProgressAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = UpdateCookProgressAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for update_cook_progress: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct UpdateCookProgressButton<Label: View>: View {
+    public let input: UpdateCookProgressInput
+    let label: Label
+
+    public init(_ input: UpdateCookProgressInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: UpdateCookProgressIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Turn to a step, check off ingredients or scale the recipe you're cooking."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension UpdateCookProgressButton where Label == Text {
+    public init(_ input: UpdateCookProgressInput) {
+        self.init(input) { Text(verbatim: "Move a cook along") }
     }
 }
 
