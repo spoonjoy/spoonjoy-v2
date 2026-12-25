@@ -39,6 +39,14 @@ describe("Self-host Image workflow", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
   });
 
+  // Publishing a port gives the container a network interface of its own, and Chromium drops the
+  // files it is loading when the machine's interfaces change (net::ERR_NETWORK_CHANGED, run 51729663750).
+  it("adds no published port in a step that then opens a browser", () => {
+    const steps = image.steps.filter((step) => step.run?.includes("playwright/test/cli.js"));
+    expect(steps.length).toBeGreaterThan(5);
+    expect(steps.filter((step) => /docker run -d [^\n]*-p \d/.test(step.run ?? "")).map((step) => step.name)).toEqual([]);
+  });
+
   it("builds and checks the image natively on amd64 and arm64", () => {
     expect(image.strategy?.matrix.include).toEqual([
       { arch: "amd64", runner: "ubuntu-24.04" },

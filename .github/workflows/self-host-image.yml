@@ -225,7 +225,7 @@ jobs:
       # server's screenshots survive.
       - name: Sign in through an OpenID Connect provider
         run: |
-          docker run -d --name dex -p 5556:5556 -v "$PWD/e2e/self-host/dex.yaml:/etc/dex/config.yaml:ro" \
+          docker run -d --name dex --network host -v "$PWD/e2e/self-host/dex.yaml:/etc/dex/config.yaml:ro" \
             ghcr.io/dexidp/dex@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab \
             dex serve /etc/dex/config.yaml
           for _ in $(seq 1 300); do
@@ -286,7 +286,7 @@ jobs:
         run: |
           docker stop sj
           docker rm sj
-          docker run -d --name sj -p 8080:8080 -v sj-data:/data -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=120 "$LOCAL_IMAGE"
+          docker run -d --name sj --network host -v sj-data:/data -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=120 "$LOCAL_IMAGE"
           for _ in $(seq 1 600); do
             [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/health/ready || true)" = "200" ] && break
             sleep 0.1
