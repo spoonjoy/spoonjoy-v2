@@ -5,7 +5,7 @@ import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 
-const LAST_UPDATED = "December 22, 2026";
+const LAST_UPDATED = "December 25, 2026";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
 export function meta({}: Route.MetaArgs) {
@@ -58,11 +58,16 @@ export default function Privacy() {
 
       <ReadingSection title="What others can see">
         <Text tone="muted">
-          Spoonjoy is a public cookbook. Every recipe you create, its covers and photos, your
+          Spoonjoy is a public cookbook. Your public recipes with their covers and photos, your
           cookbooks, the cooks you log (with their notes and photos), your username, and your
           profile photo can be seen by anyone, signed in or not, and can show up in search.
-          Other cooks can fork your recipes into their own kitchens and save them to their
-          cookbooks.
+          Other cooks can fork a recipe they can see into their own kitchens and save it to
+          their cookbooks.
+        </Text>
+        <Text tone="muted">
+          A new recipe is public unless you choose otherwise. You choose who can see it when you
+          make or edit it: anyone, only the people in your households, or only you. You can also
+          change what new recipes start as in account settings.
         </Text>
         <Text tone="muted">
           Your email address, shopping list, sign-in methods, and API tokens are private to you.
