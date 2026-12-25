@@ -173,6 +173,47 @@ describe("public/sw.js", () => {
     });
   });
 
+  describe("install event (the offline page)", () => {
+    const put = vi.fn(async (_url: string, _page: Response) => undefined);
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      put.mockClear();
+    });
+
+    async function install(page: Response) {
+      vi.stubGlobal("Request", class { constructor(readonly url: string, readonly init: RequestInit) {} });
+      vi.stubGlobal("fetch", vi.fn(async () => page));
+      vi.stubGlobal("caches", { open: vi.fn(async () => ({ put })) });
+      const scope = Object.assign(makeScope(), { skipWaiting: vi.fn() });
+      evaluateSw(scope);
+      let installed: Promise<unknown> | undefined;
+      (scope.__handlers.get("install") ?? [])[0]({ waitUntil: (work: Promise<unknown>) => (installed = work) });
+      await installed;
+    }
+
+    // Cloudflare redirects /offline.html to /offline. Chrome and WebKit refuse a redirected answer
+    // for a page load, so saving that answer as it came showed the browser's error instead (#1359).
+    it("saves a copy that isn't marked as redirected", async () => {
+      const page = new Response("<h1>You're offline</h1>", { headers: { "content-type": "text/html" } });
+      Object.defineProperty(page, "redirected", { value: true });
+
+      await install(page);
+
+      expect(fetch).toHaveBeenCalledExactlyOnceWith({ url: "/offline.html", init: { cache: "reload" } });
+      const [url, saved] = put.mock.calls[0];
+      expect(url).toBe("/offline.html");
+      expect(saved.redirected).toBe(false);
+      expect(saved.headers.get("content-type")).toBe("text/html");
+      expect(await saved.text()).toBe("<h1>You're offline</h1>");
+    });
+
+    it("fails the install, saving nothing, when the page can't be had", async () => {
+      await expect(install(new Response("", { status: 503 }))).rejects.toThrow("503");
+      expect(put).not.toHaveBeenCalled();
+    });
+  });
+
   // Regression guard for the OAuth-login P0. Spoonjoy's SW controls every client
   // via clients.claim(); a controlled client ABORTS a top-level navigation whose
   // response is a cross-origin redirect (net::ERR_ABORTED) — exactly what OAuth

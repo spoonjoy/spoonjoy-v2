@@ -6,9 +6,15 @@ var OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
-    caches.open(OFFLINE_CACHE).then(function (cache) {
-      // Bypass HTTP cache so deploys always fetch the latest offline page.
-      return cache.add(new Request(OFFLINE_URL, { cache: 'reload' }));
+    // Bypass HTTP cache so deploys always fetch the latest offline page.
+    fetch(new Request(OFFLINE_URL, { cache: 'reload' })).then(function (page) {
+      if (!page.ok) throw new Error('The offline page answered ' + page.status);
+      // Cloudflare redirects /offline.html to /offline, and a browser refuses a redirected answer
+      // for a page load, so keep a copy that isn't marked as redirected.
+      var copy = new Response(page.body, { headers: page.headers });
+      return caches.open(OFFLINE_CACHE).then(function (cache) {
+        return cache.put(OFFLINE_URL, copy);
+      });
     }),
   );
   self.skipWaiting();
