@@ -69,16 +69,12 @@ jobs:
 
       - name: 🎭 Run Playwright tests
         continue-on-error: true
-        run: pnpm exec playwright test e2e/screens.spec.ts -g 'signed-in' --reporter=list
+        timeout-minutes: 4
+        run: pnpm exec playwright test e2e/screens.spec.ts -g 'signed-in' --reporter=list 2>&1 | tee /dev/stderr | tail -40 >> "$GITHUB_STEP_SUMMARY"
 
-      - name: 🧹 Cleanup local disposable data
-        if: always()
-        run: node scripts/warning-gate.ts -- pnpm run cleanup:local:apply
-
-      # Full-page captures from e2e/screens.spec.ts, for reviewing a visual change from this build.
       - name: 📸 Upload screens
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: ${{ !cancelled() }}
+        if: always()
         with:
           name: screens
           path: screens/
