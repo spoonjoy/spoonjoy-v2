@@ -271,6 +271,16 @@ describe("Collapsible", () => {
     }
   });
 
+  it("hides the panel and drops aria-controls immediately when there is no closing transition", async () => {
+    const { panel, trigger } = await render(<Collapsible title="Nutrition facts" defaultOpen>{facts}</Collapsible>);
+    panel.style.transition = "none";
+    expect(trigger.getAttribute("aria-controls")).toBe(panel.id);
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.hasAttribute("hidden")).toBe(true);
+    expect(trigger.hasAttribute("aria-controls")).toBe(false);
+  });
+
   it("names a closing panel from its trigger until the panel leaves the page, and again from the frame it returns", async () => {
     const { host } = await render(<Collapsible title="Nutrition facts" defaultOpen>{facts}</Collapsible>);
     const trigger = host.querySelector<HTMLElement>("button[aria-expanded]")!;
