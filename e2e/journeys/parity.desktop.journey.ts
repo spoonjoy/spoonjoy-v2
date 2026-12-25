@@ -370,6 +370,7 @@ test.describe("Parity capture: the shopping list held like a book", () => {
     const lemonRice = sources.getByRole("link", { name: "Lemon Herb Rice", exact: true });
     const addFromRecipe = page.getByRole("button", { name: "Add ingredients", exact: true });
     const view = page.getByRole("radiogroup", { name: "View", exact: true });
+    await expect(sources, "For these recipes shows on the open Duo").toBeVisible();
     expect(await foldStraddlers(page, [["For these recipes", sources], ["Lemon Herb Rice", lemonRice]])).toEqual([]);
     const half = page.viewportSize()!.width / 2;
     const [sourcesBox, addBox, viewBox, produceBox] = await Promise.all([sources, addFromRecipe, view, page.getByRole("group", { name: "Produce", exact: true })].map((part) => part.boundingBox()));
