@@ -1060,6 +1060,34 @@
       "idempotent": true
     },
     {
+      "id": "clear_shopping_list",
+      "consent": "write",
+      "label": "Clear shopping list",
+      "description": "Take the checked items, or everything, off your shopping list.",
+      "agent": "Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        },
+        "items": {
+          "label": "Items",
+          "description": "checked takes off what is already ticked; all empties the list.",
+          "values": [
+            "checked",
+            "all"
+          ],
+          "kind": "enum"
+        }
+      },
+      "output": {},
+      "destructive": true,
+      "idempotent": true
+    },
+    {
       "id": "add_recipe_to_shopping_list",
       "consent": "write",
       "label": "Add recipe to shopping list",

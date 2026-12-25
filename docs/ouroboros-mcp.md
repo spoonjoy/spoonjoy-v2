@@ -53,6 +53,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `add_shopping_list_item` | Add or restore one manual shopping-list item. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
 | `set_shopping_list_item_checked` | Check or uncheck one active shopping-list item by id. |
 | `remove_shopping_list_item` | Soft-remove one shopping-list item by id. |
+| `clear_shopping_list` | Take the checked items, or all of them, off the owner's list. |
 | `get_shopping_list` | Fetch the owner shopping list. |
 
 Search is backed by the same self-hosted SQLite/D1 FTS5 index as the UI and ranked with BM25. Shopping-list results are private: `search_spoonjoy` includes them only when an authenticated token, `SPOONJOY_MCP_USER_EMAIL`, or `ownerEmail` identifies the owner, and `search_shopping_list` always requires that owner identity.

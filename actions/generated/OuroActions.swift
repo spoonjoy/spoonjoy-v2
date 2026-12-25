@@ -54,6 +54,7 @@ public enum OuroActions {
         "search_shopping_list": .read,
         "set_shopping_list_item_checked": .write,
         "remove_shopping_list_item": .write,
+        "clear_shopping_list": .write,
         "add_recipe_to_shopping_list": .write,
         "list_cookbooks": .read,
         "get_cookbook": .read,
@@ -2233,6 +2234,101 @@ public struct RemoveShoppingListItemButton<Label: View>: View {
 extension RemoveShoppingListItemButton where Label == Text {
     public init(_ input: RemoveShoppingListItemInput) {
         self.init(input) { Text(verbatim: "Remove shopping-list item") }
+    }
+}
+
+// MARK: clear_shopping_list (write)
+
+public enum ClearShoppingListItemsValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case checked = "checked"
+    case all = "all"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Items"
+    public static let caseDisplayRepresentations: [ClearShoppingListItemsValue: DisplayRepresentation] = [
+        .checked: "checked",
+        .all: "all",
+    ]
+}
+
+public struct ClearShoppingListInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var items: ClearShoppingListItemsValue
+    public init(ownerEmail: String? = nil, items: ClearShoppingListItemsValue) {
+        self.ownerEmail = ownerEmail
+        self.items = items
+    }
+}
+
+public struct ClearShoppingListOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Clear shopping list: Take the checked items, or everything, off your shopping list.
+@MainActor
+public enum ClearShoppingListAction {
+    public static let id = "clear_shopping_list"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ClearShoppingListInput) async throws -> ClearShoppingListOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ClearShoppingListInput, Result<ClearShoppingListOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ClearShoppingListInput) async throws -> ClearShoppingListOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ClearShoppingListIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Clear shopping list"
+    public static let description = IntentDescription("Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.")
+
+    @Parameter(title: "Items", description: "checked takes off what is already ticked; all empties the list.")
+    public var items: ClearShoppingListItemsValue
+
+    public init() {}
+
+    public init(_ input: ClearShoppingListInput) {
+        self.init()
+        self.items = input.items
+    }
+
+    public var input: ClearShoppingListInput {
+        ClearShoppingListInput(items: items)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ClearShoppingListOutput, any Error>
+        do { result = .success(try await ClearShoppingListAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ClearShoppingListAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for clear_shopping_list: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ClearShoppingListButton<Label: View>: View {
+    public let input: ClearShoppingListInput
+    let label: Label
+
+    public init(_ input: ClearShoppingListInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ClearShoppingListIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Take the checked items, or everything, off your shopping list."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ClearShoppingListButton where Label == Text {
+    public init(_ input: ClearShoppingListInput) {
+        self.init(input) { Text(verbatim: "Clear shopping list") }
     }
 }
 
