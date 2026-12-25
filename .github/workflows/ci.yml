@@ -129,16 +129,18 @@ jobs:
         run: |
           node scripts/warning-gate.ts -- pnpm run advisory:scan -- --scanner .cache/osv-scanner/osv-scanner --output .advisory/osv-results.json
 
-  # Coverage (about 18 minutes) runs in the merge queue, on main and on dispatches, not on pull
+  # Coverage runs in the merge queue, on main and on dispatches, not on pull
   # requests. On a pull request every step is skipped, so the job finishes in seconds and reports
   # the required `coverage` check as passed, and the pull request can enter the queue; the queue's
   # merge_group run of the exact commit that will land then runs it in full and gates the merge.
   # The skip is per step, not a job-level `if`, because GitHub does not evaluate this job's name
   # expression for a skipped job, so a skipped job would never report a check named `coverage`.
   # `unit-changed` below gives a pull request fast feedback from the tests its changes affect.
+  # The unit tests with coverage run in coverage-parts below; this job checks both parts passed, puts
+  # their reports together and holds the whole to 100%.
   coverage:
     name: ${{ github.event_name == 'workflow_dispatch' && 'report-only-coverage' || 'coverage' }}
-    needs: queue-tested
+    needs: [queue-tested, coverage-parts]
     if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -175,6 +177,10 @@ jobs:
       - name: 📥 Install dependencies
         if: github.event_name != 'pull_request'
         run: node scripts/warning-gate.ts -- pnpm install --frozen-lockfile
+
+      - name: 🧮 Every coverage part passed
+        if: github.event_name != 'pull_request'
+        run: test "${{ needs.coverage-parts.result }}" = "success"
 
       - name: 🔧 Generate Prisma client
         if: github.event_name != 'pull_request'
@@ -240,9 +246,17 @@ jobs:
         if: github.event_name != 'pull_request'
         run: node scripts/warning-gate.ts -- pnpm run claims:check
 
+      - name: 📥 Download the coverage parts' reports
+        if: github.event_name != 'pull_request'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: coverage-part-*
+          path: .vitest-reports
+          merge-multiple: true
+
       - name: 🧪 Test & Coverage
         if: github.event_name != 'pull_request'
-        run: pnpm run verify:clean:test:coverage
+        run: pnpm run verify:clean:test:coverage:merge
 
       - name: 🐍 Official Python MCP SDK conformance
         if: github.event_name != 'pull_request'
@@ -255,6 +269,67 @@ jobs:
       - name: 🧹 Cleanup local disposable data
         if: always() && github.event_name != 'pull_request'
         run: node scripts/warning-gate.ts -- pnpm run cleanup:local:apply
+
+  # Half the unit tests each, with coverage (scripts/coverage-parts.mjs), so the merge queue waits
+  # for the slower half instead of the whole (#635). `coverage` above needs both to pass.
+  coverage-parts:
+    name: coverage part ${{ matrix.part }}
+    needs: queue-tested
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.queue-tested.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ env.CI_SOURCE_SHA }}
+          persist-credentials: false
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+
+      - name: 🔐 Validate CI invocation
+        run: node scripts/warning-gate.ts -- node scripts/workflow-security.mjs validate-ci-invocation
+
+      - name: 📦 Activate pnpm
+        run: |
+          node scripts/warning-gate.ts -- corepack enable
+          node scripts/warning-gate.ts -- corepack prepare pnpm@10.28.1 --activate
+
+      - name: 📥 Install dependencies
+        run: node scripts/warning-gate.ts -- pnpm install --frozen-lockfile
+
+      - name: 🔧 Generate Prisma client
+        run: node scripts/warning-gate.ts -- pnpm prisma:generate
+
+      - name: 🗄️ Apply D1 migrations (local)
+        run: pnpm run verify:clean:migrations
+
+      - name: 🗄️ Apply Prisma schema to test database
+        run: DATABASE_URL="file:./test.db" node scripts/warning-gate.ts -- pnpm exec prisma db push --skip-generate
+
+      - name: 🌱 Seed local D1 database
+        run: node scripts/warning-gate.ts -- pnpm db:seed
+
+      - name: 🧪 Test one part
+        run: COVERAGE_PART=${{ matrix.part }} pnpm run verify:clean:test:coverage:part
+
+      - name: 📤 Upload the part's report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage-part-${{ matrix.part }}
+          path: .vitest-reports/
+          include-hidden-files: true
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
 
   # Pull requests only, and not a required check: typecheck and the generated API contract, then
   # the unit tests affected by the files this pull request changes (vitest --changed against the

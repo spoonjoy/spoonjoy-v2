@@ -39,6 +39,7 @@ Thumbs.db
 
 # Test artifacts
 coverage/
+.vitest-reports/
 test.db
 *.ts-e
 

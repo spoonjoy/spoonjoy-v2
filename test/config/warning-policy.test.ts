@@ -917,9 +917,11 @@ jobs:
     expect(packageJson.scripts?.["verify:clean:generated-contract"]).toBe(
       "node scripts/run-with-warning-policy.mjs -- sh -c 'pnpm run api:playground:generate && git diff --exit-code -- app/lib/generated/api-v1-playground.ts && pnpm run provenance:generate --check && node scripts/sync-sj-tokens.mjs --check && pnpm run actions:check'",
     );
-    expect(packageJson.scripts?.["verify:clean:test:coverage"]).toBe(
-      "node scripts/run-with-warning-policy.mjs -- pnpm run test:coverage",
-    );
+    for (const step of ["part", "merge"]) {
+      expect(packageJson.scripts?.[`verify:clean:test:coverage:${step}`]).toBe(
+        `node scripts/run-with-warning-policy.mjs -- pnpm run test:coverage:${step}`,
+      );
+    }
     expect(packageJson.scripts?.["verify:clean:test:workers:coverage"]).toBe(
       "node scripts/run-with-warning-policy.mjs -- pnpm run test:workers:coverage",
     );
@@ -936,7 +938,8 @@ jobs:
     expect(commands).toContain("pnpm run verify:clean:migrations");
     expect(commands).toContain("pnpm run verify:clean:migrations:qa");
     expect(commands).toContain("pnpm run verify:clean:generated-contract");
-    expect(commands).toContain("pnpm run verify:clean:test:coverage");
+    expect(commands).toContain("COVERAGE_PART=${{ matrix.part }} pnpm run verify:clean:test:coverage:part");
+    expect(commands).toContain("pnpm run verify:clean:test:coverage:merge");
     expect(commands).toContain("pnpm run verify:clean:test:workers:coverage");
     expect(commands).toContain("pnpm run verify:clean:test:e2e");
     expect(commands).not.toContain("pnpm run test:coverage");
