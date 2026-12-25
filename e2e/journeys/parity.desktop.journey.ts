@@ -379,8 +379,17 @@ test.describe("Parity capture: the shopping list held like a book", () => {
     expect(produceBox!.y, "the aisles start lower than the left page's view filter").toBeLessThanOrEqual(viewBox!.y);
     await expect(view).toBeVisible();
     await expect(addFromRecipe).toBeVisible();
-    await lemonRice.scrollIntoViewIfNeeded();
+    // The first recipe and the count under it show on the first screen, before any scroll, as on the app's open Duo.
+    const count = page.locator(`[id="${await lemonRice.getAttribute("aria-describedby")}"]`);
+    await expect(count).toHaveText(/^(\d+ to buy|\d+ to buy · \d+ in the basket|All in the basket)$/);
+    expect(await page.evaluate(() => window.scrollY), "the page scrolled before the check").toBe(0);
+    const firstScreen = page.viewportSize()!.height;
+    for (const [name, part] of [["Lemon Herb Rice", lemonRice], ["Its count", count]] as const) {
+      const box = (await part.boundingBox())!;
+      expect(Math.ceil(box.y + box.height), `${name} ends below the first screen's ${firstScreen}px`).toBeLessThanOrEqual(firstScreen);
+    }
     await expect(lemonRice).toBeInViewport({ ratio: 1 });
+    await expect(count).toBeInViewport({ ratio: 1 });
     await expect(lemonRice).toHaveAccessibleDescription(/^(\d+ to buy|\d+ to buy · \d+ in the basket|All in the basket)$/);
     await lemonRice.click();
     await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
@@ -561,6 +570,26 @@ for (const device of [DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
     });
   });
 }
+
+// Held like a book, Search, the chef profile and a cookbook keep their left page in place while the right one scrolls
+// (fold.css). A left page taller than the screen hides its end until the right page runs out: a long cookbook's cover
+// stayed cut off at the screen's edge (Journeys run 51726664889, parity-cookbook-duo-open).
+test.describe("Parity capture: a left page that stays put fits the open Duo's screen", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  for (const [path, heading] of [[SEARCH_LEMON, "Find the thing you meant to cook."], [CHEF_PROFILE, "qa_kitchen_chef"], [WEEKNIGHT, "Weeknight Dinners"]]) {
+    test(`${path} keeps its left page within the screen`, async ({ page }) => {
+      await open(page, path, heading);
+      await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+      const left = page.locator('[data-fold-book=""] > [data-fold-page="left"]');
+      const { height, room } = await left.evaluate((element) => ({
+        height: Math.ceil(element.getBoundingClientRect().height),
+        room: Math.floor(window.innerHeight - Number.parseFloat(getComputedStyle(element).top)),
+      }));
+      expect(height, `the left page is taller than the ${room}px below its sticky top`).toBeLessThanOrEqual(room);
+    });
+  }
+});
 
 // Held like a book, My Recipes and Saved set their tabs, header, search and filters on the left page and their recipes
 // down the right, as Search does. They ran one column straight across the fold, the search field and each recipe's row

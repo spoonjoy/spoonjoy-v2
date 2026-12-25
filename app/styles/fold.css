@@ -139,6 +139,15 @@
     top: 1.25rem;
   }
 
+  /* A left page taller than the screen scrolls on its own, as the app's pages do, instead of hiding its end until the
+     right page runs out. The inline padding, given back by the margin, keeps focus rings at its edges unclipped. */
+  :root[data-fold="vertical"] [data-fold-book]:not([data-fold-book="index"]) > [data-fold-page="left"] {
+    max-height: calc(100dvh - 2.5rem);
+    overflow-y: auto;
+    padding-inline: 0.375rem;
+    margin-inline: -0.375rem;
+  }
+
   :root[data-fold="vertical"] [data-fold-book] > :nth-child(2) {
     margin-top: 0;
   }
@@ -195,7 +204,22 @@
      as the Apple app shows them beside the list on the open Duo. A narrow page hides them (tailwind.css). */
   :root[data-fold="vertical"] .sj-page-frame:has(> [data-testid="shopping-list-checklist-board"]) > .sj-shopping-sources {
     display: block;
-    padding-top: 1.5rem;
+    padding-top: 1rem;
+  }
+
+  /* The first of those recipes and its count show on the first screen, as on the app's open Duo: the header, Add from
+     recipe and the recipes keep less space between them (Lemon Herb Rice ended at 683px of the screen's 669, Journeys
+     job 160007870369). */
+  :root[data-fold="vertical"] [data-testid="shopping-list-page-header"] {
+    padding-bottom: 1rem;
+  }
+
+  :root[data-fold="vertical"] .sj-shopping-add-recipe {
+    padding-bottom: 1rem;
+  }
+
+  :root[data-fold="vertical"] .sj-shopping-add-recipe > h2 {
+    margin-block: 0 1rem;
   }
 
   /* A meal plan's days, down the right page one under another: the page is half the screen. */
