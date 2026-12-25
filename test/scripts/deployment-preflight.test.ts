@@ -86,7 +86,7 @@ function secureProductionDeployWorkflow(
 const COVERAGE_JOB_NAME_LINE =
   "    name: ${{ github.event_name == 'workflow_dispatch' && 'report-only-coverage' || 'coverage' }}";
 const CANONICAL_CI_JOB_IF_LINE = "    if: ${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' }}";
-const COVERAGE_JOB_HEAD = `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: queue-tested\n${CANONICAL_CI_JOB_IF_LINE}\n`;
+const COVERAGE_JOB_HEAD = `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: [queue-tested, coverage-parts]\n${CANONICAL_CI_JOB_IF_LINE}\n`;
 // Every coverage step carries this condition, so the job reports `coverage` on a pull request
 // without running anything.
 const COVERAGE_STEP_IF = "        if: github.event_name != 'pull_request'\n";
@@ -321,6 +321,8 @@ function validInputs(): DeploymentPreflightInputs {
         typecheck: "react-router typegen && tsc",
         "typecheck:scripts": "tsc -p tsconfig.scripts.json",
         "test:coverage": "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then pnpm exec vitest run --coverage",
+        "test:coverage:part": "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then node scripts/coverage-parts.mjs run",
+        "test:coverage:merge": "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then node scripts/coverage-parts.mjs merge",
         "test:changed": "tsx scripts/warning-gate.ts -- pnpm run api:playground:generate --then node scripts/test-changed.mjs",
         "test:e2e": "env -u FORCE_COLOR -u NO_COLOR PLAYWRIGHT_FORCE_TTY=0 tsx scripts/warning-gate.ts -- pnpm exec playwright test --reporter=list,html",
         "smoke:api": "node scripts/smoke-api-live.mjs --target-env production",
@@ -3014,8 +3016,8 @@ describe("deployment preflight", () => {
     ],
     [
       "step SHELLOPTS",
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage`,
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage\n        env:\n          SHELLOPTS: xtrace`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge\n        env:\n          SHELLOPTS: xtrace`,
     ],
     [
       "custom default shell",
@@ -3024,8 +3026,8 @@ describe("deployment preflight", () => {
     ],
     [
       "step shell override",
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage`,
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage\n        shell: python`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge\n        shell: python`,
     ],
     [
       "unrecognized pinned action",
@@ -3072,17 +3074,17 @@ describe("deployment preflight", () => {
     [
       "job if false",
       `${COVERAGE_JOB_HEAD}    runs-on:`,
-      `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: queue-tested\n    if: false\n    runs-on:`,
+      `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: [queue-tested, coverage-parts]\n    if: false\n    runs-on:`,
     ],
     [
       "required step if false",
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage`,
-      `      - name: 🧪 Test & Coverage\n        if: false\n        run: pnpm run verify:clean:test:coverage`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge`,
+      `      - name: 🧪 Test & Coverage\n        if: false\n        run: pnpm run verify:clean:test:coverage:merge`,
     ],
     [
       "required step soft failure",
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage`,
-      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage\n        continue-on-error: true`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge`,
+      `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge\n        continue-on-error: true`,
     ],
     [
       "Python SDK conformance step if false",
@@ -3140,8 +3142,8 @@ describe("deployment preflight", () => {
       "step PATH injection",
       (workflow: string) => replaceRequired(
         workflow,
-        `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage`,
-        `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        env:\n          PATH: /tmp/attacker\n        run: pnpm run verify:clean:test:coverage`,
+        `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        run: pnpm run verify:clean:test:coverage:merge`,
+        `      - name: 🧪 Test & Coverage\n${COVERAGE_STEP_IF}        env:\n          PATH: /tmp/attacker\n        run: pnpm run verify:clean:test:coverage:merge`,
       ),
     ],
     // queue-tested comes first in ci.yml and is compared whole, so these target a canonical job's
@@ -3518,7 +3520,7 @@ describe("deployment preflight", () => {
     ["a coverage step skips in the merge queue", `      - name: 🏗️ Build\n${COVERAGE_STEP_IF}`, "      - name: 🏗️ Build\n        if: github.event_name != 'merge_group'\n"],
     ["a coverage step skips everywhere", `      - name: 🔍 Typecheck\n${COVERAGE_STEP_IF}`, "      - name: 🔍 Typecheck\n        if: github.event_name == 'pull_request'\n"],
     ["coverage's cleanup runs on pull requests", "        if: always() && github.event_name != 'pull_request'\n", "        if: always()\n"],
-    ["coverage is skipped as a whole job, which never reports the required check", COVERAGE_JOB_HEAD, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: queue-tested\n    if: \${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && github.event_name != 'pull_request' }}\n`],
+    ["coverage is skipped as a whole job, which never reports the required check", COVERAGE_JOB_HEAD, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: [queue-tested, coverage-parts]\n    if: \${{ !cancelled() && needs.queue-tested.outputs.tested != 'true' && github.event_name != 'pull_request' }}\n`],
     ["unit-changed runs outside pull requests", "    name: unit-changed\n    needs: queue-tested\n    if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n", "    name: unit-changed\n    needs: queue-tested\n    if: always()\n"],
     ["unit-changed is skipped whenever queue-tested is", "    name: unit-changed\n    needs: queue-tested\n    if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n", "    name: unit-changed\n    needs: queue-tested\n    if: github.event_name == 'pull_request'\n"],
     ["unit-changed drops its dependency on queue-tested", "    name: unit-changed\n    needs: queue-tested\n    if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n", "    name: unit-changed\n    if: ${{ !cancelled() && github.event_name == 'pull_request' }}\n"],
@@ -3540,9 +3542,15 @@ describe("deployment preflight", () => {
     ["queue-tested answers without looking", "        run: node scripts/workflow-security.mjs queue-tested-ci", "        run: echo tested=true >> \"$GITHUB_OUTPUT\""],
     ["queue-tested reads another workflow's result", "        run: node scripts/workflow-security.mjs queue-tested-ci", "        run: node scripts/workflow-security.mjs queue-tested-journeys"],
     ["queue-tested's output comes from elsewhere", "      tested: ${{ steps.lookup.outputs.tested }}", "      tested: 'true'"],
-    ["a canonical job skips whatever queue-tested says", `${COVERAGE_JOB_HEAD}`, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: queue-tested\n    if: \${{ needs.queue-tested.result == 'success' }}\n`],
+    ["a canonical job skips whatever queue-tested says", `${COVERAGE_JOB_HEAD}`, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: [queue-tested, coverage-parts]\n    if: \${{ needs.queue-tested.result == 'success' }}\n`],
     ["a canonical job drops its dependency on queue-tested", `${COVERAGE_JOB_HEAD}`, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n${CANONICAL_CI_JOB_IF_LINE}\n`],
     ["a canonical job depends on something else", `${COVERAGE_JOB_HEAD}`, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: advisory\n${CANONICAL_CI_JOB_IF_LINE}\n`],
+    ["coverage doesn't wait for its parts", COVERAGE_JOB_HEAD, `  coverage:\n${COVERAGE_JOB_NAME_LINE}\n    needs: queue-tested\n${CANONICAL_CI_JOB_IF_LINE}\n`],
+    ["coverage doesn't check that its parts passed", `run: test "\${{ needs.coverage-parts.result }}" = "success"`, "run: true"],
+    ["coverage takes any artifact as a part's report", "          pattern: coverage-part-*\n", "          pattern: '*'\n"],
+    ["a coverage part is left out", "        part: [1, 2]\n", "        part: [1]\n"],
+    ["a coverage part runs without the output gate", "pnpm run verify:clean:test:coverage:part", "pnpm run test:coverage:part"],
+    ["a coverage part uploads another folder", "          path: .vitest-reports/\n", "          path: .\n"],
     ["queue-tested is removed", "\n  queue-tested:\n", "\n  queue-tested-removed:\n"],
     [
       "a job gains a step that neither runs a command nor uses an action",

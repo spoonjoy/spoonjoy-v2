@@ -265,7 +265,7 @@ jobs:
     );
     expect(literalValue(property(appTestConfig, "exclude"))).not.toContain("test/workers/**");
     expect(appSource).toContain('"workers/app.ts"');
-    expect(runCommands(appCoverageJob)).toContain("pnpm run verify:clean:test:coverage");
+    expect(runCommands(appCoverageJob)).toContain("pnpm run verify:clean:test:coverage:merge");
     expect(runCommands(appCoverageJob)).not.toContain("pnpm run test:coverage");
     expect(runCommands(appCoverageJob)).not.toContain("pnpm run test:workers:coverage");
     expect(runCommands(workersCoverageJob)).toContain(
