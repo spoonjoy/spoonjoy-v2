@@ -88,6 +88,10 @@ extension RemoveShoppingListItemInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["listId": .string, "itemId": .string], required: ["itemId"]) }
 }
 
+extension ClearShoppingListInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["items": .oneOf(["checked", "all"])], required: ["items"]) }
+}
+
 extension AddRecipeToShoppingListInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
 }
@@ -364,6 +368,11 @@ extension ReinsAction {
     /// Remove shopping-list item: Take an item off your shopping list.
     public static func removeShoppingListItem() -> ReinsAction {
         ReinsAction("removeShoppingListItem", "Remove shopping-list item", input: RemoveShoppingListItemInput.self) { input in _ = try await RemoveShoppingListItemAction.run(input) }
+    }
+
+    /// Clear shopping list: Take the checked items, or everything, off your shopping list.
+    public static func clearShoppingList() -> ReinsAction {
+        ReinsAction("clearShoppingList", "Clear shopping list", input: ClearShoppingListInput.self) { input in _ = try await ClearShoppingListAction.run(input) }
     }
 
     /// Add recipe to shopping list: Add a recipe's ingredients to your shopping list.

@@ -170,6 +170,7 @@ describe("spoonjoy MCP tools", () => {
       "add_shopping_list_item",
       "set_shopping_list_item_checked",
       "remove_shopping_list_item",
+      "clear_shopping_list",
       "get_shopping_list",
       "create_spoon",
       "update_spoon",

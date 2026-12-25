@@ -485,6 +485,26 @@
       }
     },
     {
+      "name": "clear-shopping-list",
+      "summary": "Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.",
+      "effect": "private",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "items": {
+          "type": "enum",
+          "description": "checked takes off what is already ticked; all empties the list.",
+          "values": [
+            "checked",
+            "all"
+          ],
+          "required": true
+        }
+      }
+    },
+    {
       "name": "add-recipe-to-shopping-list",
       "summary": "Add all ingredients from a recipe to the configured owner shopping list. Each ingredient adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
       "effect": "private",
