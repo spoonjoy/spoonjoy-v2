@@ -239,6 +239,7 @@ function CookModePanel({
 
         <CookTimerTray timers={timers} currentStepNum={step.stepNum} onGoToStep={onGoToStepNum} />
 
+        {/* On a wide window the step's row grows with its text, so a long step starts at its first line and scrolls. */}
         <div
           ref={pagerRef}
           data-testid="cook-mode-pager"
@@ -246,7 +247,7 @@ function CookModePanel({
         >
           <article
             key={step.stepNum}
-            className="flex shrink-0 flex-col py-2 sm:py-6 lg:min-h-0 lg:shrink lg:justify-center lg:py-10"
+            className="flex shrink-0 flex-col py-2 sm:py-6 lg:justify-center lg:py-10"
           >
             <p className="font-sj-ui m-0 text-xs font-semibold uppercase tracking-[0.22em] text-[var(--sj-brass)]">
               {pageLabel}
@@ -270,7 +271,7 @@ function CookModePanel({
               cook-mode controls for the current step, not tangential "complementary"
               content, and root.tsx always wraps route content in a <main> landmark, so an
               <aside> here would violate landmark-complementary-is-top-level. */}
-          <div className="mx-auto flex w-full max-w-[38rem] shrink-0 flex-col justify-between gap-8 rounded-ouro-lg bg-[var(--sj-panel)] p-5 lg:min-h-0 lg:shrink lg:p-6">
+          <div className="mx-auto flex w-full max-w-[38rem] shrink-0 flex-col justify-between gap-8 rounded-ouro-lg bg-[var(--sj-panel)] p-5 lg:p-6">
             <div>
               {/* The step's own ingredients, as the Apple app heads them: "For this step · 0 of 2". */}
               <h3 className="font-sj-ui text-sm font-semibold text-[var(--sj-ink-soft)]">

@@ -64,7 +64,7 @@ describe('AuthLayout', () => {
       expect(screen.getByText('Kitchen sign-in')).toBeInTheDocument()
       expect(screen.getByRole('heading', { name: 'Keep the good recipes close.' })).toBeInTheDocument()
       expect(
-        screen.getByText(/Sign in to cook, fork, save, and remember/)
+        screen.getByText(/Sign in to save, fork, and remember/)
       ).toBeInTheDocument()
     })
 

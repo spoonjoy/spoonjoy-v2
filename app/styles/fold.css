@@ -94,7 +94,8 @@
   }
 
   :root[data-fold="vertical"] [data-testid="cook-mode-pager"] > article {
-    justify-content: center;
+    /* safe: a step longer than its page starts at the top, where centring would push it out of reach. */
+    justify-content: safe center;
   }
 
   /* Cook mode's pager turns pages as the app's spread does: Previous step at the foot of the left page, the steps and
@@ -316,7 +317,8 @@
   }
 
   :root[data-fold="horizontal"] [data-testid="cook-mode-pager"] > article {
-    justify-content: center;
+    /* safe: a step longer than its page starts at the top, where centring would push it out of reach. */
+    justify-content: safe center;
     border-top: 0;
   }
 }

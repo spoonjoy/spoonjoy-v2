@@ -25,7 +25,7 @@ export function AuthPage({
   formTitle,
   eyebrow = 'Kitchen sign-in',
   title = 'Keep the good recipes close.',
-  description = 'Sign in to cook, fork, save, and remember the recipes that actually make it to your table.',
+  description = 'Sign in to save, fork, and remember the recipes that actually make it to your table.',
 }: AuthLayoutProps) {
   // Wrap in <div>, not <main>: root.tsx already renders a single <main id="main">
   // around every page. Nesting another <main> here breaks landmark navigation.

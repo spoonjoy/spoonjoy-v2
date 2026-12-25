@@ -67,6 +67,9 @@
    --sj-on-photo-soft, whose overlapping icon strokes would show as seams. Its labels take the UI
    face, like every other control. */
 .sj-tab-bar {
+  /* HX's TabBar stacks at --ouro-layer too, and menus render inside <main>, before the bar, so at the same level the
+     bar would cover an open menu. It keeps z-50, below them. */
+  --ouro-layer: 50;
   font-family: var(--font-sj-ui);
   --popover: var(--sj-photo-charcoal);
   --foreground: var(--sj-on-photo);
