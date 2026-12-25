@@ -805,17 +805,22 @@
   .ouro-arrive {
     animation: ouro-composer-fade-in var(--ouro-duration-base) var(--ouro-ease-out) backwards;
   }
-  .ouro-arrive-rise {
-    animation-name: ouro-queue-rise;
-  }
   @media (prefers-reduced-motion: reduce) {
     .ouro-arrive {
       animation-duration: var(--ouro-duration-fast);
     }
-    .ouro-arrive-rise {
-      animation-name: ouro-composer-fade-in;
-    }
   }
+}
+/* shadcn places keyframes inside @theme. Tailwind keeps them when an animation shorthand names them. */
+@utility ouro-fade {
+  opacity: var(--ouro-fade);
+  animation: ouro-fade var(--ouro-duration-base) var(--ouro-ease-out) backwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: var(--ouro-duration-fast);
+  }
+}
+@utility ouro-rise {
+  animation: ouro-rise var(--ouro-duration-base) var(--ouro-ease-out) backwards;
 }
 /* Explicit hidden states pause before an observer runs, including reduced-motion pulses.
    The summary of closed details remains shown. Computed opacity and no-box states are marked
@@ -870,10 +875,21 @@
   }
 }
 
-/* A queued message's dock and rows arrive: the dock rises 8px while it fades in, a row only fades; reduced motion only fades. */
-@keyframes ouro-queue-rise {
+/* When a busy frame straddles the end of a composited fade, WebKit can show the first sample again.
+   A registered opacity keeps the dock's rise and each row's fade sampled through the last frame. */
+@property --ouro-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@keyframes ouro-fade {
   from {
-    opacity: 0;
+    --ouro-fade: 0;
+  }
+}
+@keyframes ouro-rise {
+  from {
+    --ouro-fade: 0;
     transform: translateY(0.5rem);
   }
 }

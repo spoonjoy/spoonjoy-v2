@@ -1,6 +1,6 @@
 {
-  "tag": "v1.3.1370",
-  "tagCommit": "cc19d6ad4f210fd95fe513e83313698d231990ef",
+  "tag": "v1.3.1372",
+  "tagCommit": "2dfd4181187ec28c06df556f7c79d2833cb62dc7",
   "files": {
     "app/components/ouro/alert/alert.stories.tsx": "ae487ed6a3febdafb1f95002120837ec1be5cdd3e5600b0cfaf27770be8fe36e",
     "app/components/ouro/alert/alert.test-d.ts": "f60fa946e10cc89dd3a53fc812f3cb458e8e903d034bd7a3e8d1965c62cd0ad4",
@@ -548,8 +548,8 @@
     "app/lib/ouro/css-panel.tsx": "c07c74a4534f3cec3a5b987f2e8749f6db678935fbd30f104ee56101959ff470",
     "app/lib/ouro/current-path.test.ts": "673a243110ddadee1ea715573546ea96c7ea09d213f1266e738673ec23b0316c",
     "app/lib/ouro/current-path.ts": "bbb63ed157c7458ddec1d11ccf615da1f0978a5f224eeffb7c8fe0ab7a2cc3f6",
-    "app/lib/ouro/dev.test.ts": "f785957d3898dd69ecc732304aee6985b0196b3754da98263bbcefe55fd4253b",
-    "app/lib/ouro/dev.ts": "8d7309437446567cdec7fb6664ce9370871ef1ed2324fcc312f81910954cb7ef",
+    "app/lib/ouro/dev.test.ts": "3c4e8f1c7d98d5bb389cb22e93a9330cea914938e42cb712faa9798415401429",
+    "app/lib/ouro/dev.ts": "248bf5f87d5985484611e6d70a94bb7112cb4f0ce3d10c7536cc25d783f69039",
     "app/lib/ouro/disabled-reason.tsx": "72737119caf8070444f18b17baacbc7b604368c692046e15e3ebd0236b31a3e0",
     "app/lib/ouro/env.d.ts": "b9b1f9fbff01e0acecd2452110007846804d4d30e159a302f56312d2771fe90c",
     "app/lib/ouro/exit-handoff.test.tsx": "f685a79767196a106cb956a2e1610a33c4c57595cec8fbfebb583669343f9c19",
@@ -708,7 +708,7 @@
     "app/lib/ouro/use-until-found.ts": "5a922672844a7ff93dcf653b2491ccbd06c55534cdd26aa42c7c00f857a32b45",
     "app/lib/ouro/visible-animation.test.ts": "0c60869e11e165d89901519bb1e8a0aaaf905e2de99cdc05101246d8a6eb46ca",
     "app/lib/ouro/visible-animation.ts": "d87aad1a6a9f1f2d2655543e2fc663775d5fc226741697f37411f02ac6d01734",
-    "app/styles/ouro/ouro-base.css": "c10d927884307336af0c85d625b09fa42e433a9f380935b13ddb80f5014921c4",
+    "app/styles/ouro/ouro-base.css": "9f47021081245d85ccf96d76312f01340dc20987113982fc75653c88393d8903",
     "e2e/ouro-census/census-axe-version.mjs": "ff44771ab93c60b047d14b06604b1f47f8f8a965ed6be36687e05d7cc7c9a3de",
     "e2e/ouro-census/census-collect.d.mts": "49a8bacdf386c980f4b9eff803bcb9f9d1e412653c81b1b062245e73c1898f52",
     "e2e/ouro-census/census-collect.mjs": "e3c783ea00f1a8d3522c164e27e4662248bf11df6ad0d26a7ddbe5d12a44c578",
@@ -804,6 +804,6 @@
     "e2e/ouro/tooltip.spec.ts": "0281a6131d5e145c3b421001270af27fd2b39c3c57e4b17a5d6061f211a79c5e",
     "scripts/ouro-source-rules.mjs": "4dd270eecaa9038e140516ae4556879b15287e62dc1180e28104e87675a74a97",
     "scripts/ouro/ax/xray.kit.mts": "17b8318c1a152a798bac5d1a691220c68611e6bf2aa4a6c56936a7948d2a580f",
-    "scripts/ouro/ax/xray.ts": "43a8ef648d8f92df5fd3fadebe2a978ead59e23ff05a19c60ff921153707f555"
+    "scripts/ouro/ax/xray.ts": "c00172d1adc26eaef916b4f5f24214006eea99ad856c8b9cc73252e715f89e1a"
   }
 }
