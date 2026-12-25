@@ -2,6 +2,15 @@ diff --git a/dist/development/chunk-6KYCQHYJ.mjs b/dist/development/chunk-6KYCQH
 index e835fa4..4e00d5a 100644
 --- a/dist/development/chunk-6KYCQHYJ.mjs
 +++ b/dist/development/chunk-6KYCQHYJ.mjs
+@@ -8837,7 +8837,7 @@ async function loadRouteModule(route, routeModulesCache) {
+     import.meta.hot) {
+       throw error;
+     }
+-    window.location.reload();
++    if (window.dispatchEvent(new Event("spoonjoy:reload-needed", { cancelable: true }))) window.location.reload();
+     return new Promise(() => {
+     });
+   }
 @@ -9847,7 +9847,8 @@ function Links({ nonce, crossOrigin }) {
        rel: "stylesheet",
        href: criticalCss.href,
@@ -36,6 +45,15 @@ diff --git a/dist/production/chunk-7RTFRKQW.mjs b/dist/production/chunk-7RTFRKQW
 index b35b61c..15fa4ed 100644
 --- a/dist/production/chunk-7RTFRKQW.mjs
 +++ b/dist/production/chunk-7RTFRKQW.mjs
+@@ -8837,7 +8837,7 @@ async function loadRouteModule(route, routeModulesCache) {
+     import.meta.hot) {
+       throw error;
+     }
+-    window.location.reload();
++    if (window.dispatchEvent(new Event("spoonjoy:reload-needed", { cancelable: true }))) window.location.reload();
+     return new Promise(() => {
+     });
+   }
 @@ -9847,7 +9847,8 @@ function Links({ nonce, crossOrigin }) {
        rel: "stylesheet",
        href: criticalCss.href,
