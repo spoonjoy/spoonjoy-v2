@@ -335,6 +335,8 @@ jobs:
       # reason and a mention in the description), the title and body, and every claim, with the
       # addresses this pull request adds fetched again (scripts/claims-pr.mjs).
       - name: 🧾 Claims in this pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/warning-gate.ts -- pnpm run claims:pr
 
       # The base is the merge commit's first parent, which is exactly what this pull request is
