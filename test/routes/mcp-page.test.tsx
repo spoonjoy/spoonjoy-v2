@@ -32,6 +32,9 @@ describe("/mcp landing page", () => {
     expect(pageText).toContain("POST");
     expect(pageText).toContain("JSON-RPC");
     expect(pageText).toContain("Authorization: Bearer");
+    // A client with no account may search and read public recipes, so the page must not ask for a token first.
+    expect(pageText).toContain("Without an account, a client can connect, list the tools, and search and read public recipes.");
+    expect(pageText).not.toContain("on every request");
     expect(pageText).toContain("claude mcp add");
     const command = screen.getByText(/claude mcp add/);
     const codeBlock = command.closest<HTMLElement>('[data-ouro="code-block"]');

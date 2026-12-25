@@ -80,7 +80,7 @@ const protocolFacts = [
   ["Endpoint", "POST /mcp"],
   ["Transport", "Streamable HTTP, stateless"],
   ["Payload", "JSON-RPC initialize, tools/list, tools/call"],
-  ["Auth", "Authorization: Bearer on every request"],
+  ["Auth", "none to read public recipes, Authorization: Bearer for the rest"],
   ["Streaming", "no SSE, no batching"],
 ] as const;
 
@@ -218,15 +218,15 @@ export default function McpPage() {
               <Badge variant="soft">Streamable HTTP</Badge>
             </div>
             <h2 className="font-sj-display mt-5 max-w-3xl text-3xl/9 font-semibold text-[var(--sj-ink)]">
-              The browser page is the guide. The protocol call is authenticated POST JSON-RPC.
+              The browser page is the guide. The protocol call is a JSON-RPC POST.
             </h2>
             <p className="mt-3 max-w-3xl text-base/7 text-[var(--sj-ink-soft)]">
               Visiting this URL shows setup help. MCP is not a better way to browse Spoonjoy; it is the bridge for
               agent work where reading, transforming, and writing structured kitchen data belong together. MCP clients
               send JSON-RPC to the same URL with{" "}
-              <code className="font-sj-ui font-semibold text-[var(--sj-ink)]">POST</code>; every request, including{" "}
-              <code className="font-sj-ui font-semibold text-[var(--sj-ink)]">initialize</code>, needs a valid bearer token
-              or an OAuth access token bound to this resource.
+              <code className="font-sj-ui font-semibold text-[var(--sj-ink)]">POST</code>. Without an account, a client
+              can connect, list the tools, and search and read public recipes. The other tools need a valid bearer token or
+              an OAuth access token bound to this resource.
             </p>
             <div className="mt-6">
               <CodeBlock code={endpoint} copyLabel="Copy the MCP endpoint" wrap />

@@ -22,14 +22,15 @@ describe("Privacy route", () => {
     expect(screen.getByText(/share it for advertising/i)).toBeInTheDocument();
   });
 
-  it("names the AI processors, says recipes are public, and explains export and deletion", async () => {
+  it("names the AI processors, says which recipes others can see, and explains export and deletion", async () => {
     const Stub = createTestRoutesStub([{ path: "/privacy", Component: Privacy }]);
     render(<Stub initialEntries={["/privacy"]} />);
 
     expect(await screen.findByText(/^Google Gemini:/)).toBeInTheDocument();
     expect(screen.getByText(/^OpenAI:/)).toBeInTheDocument();
     expect(screen.getByText(/^PostHog:/)).toBeInTheDocument();
-    expect(screen.getByText(/Spoonjoy is a public cookbook/)).toBeInTheDocument();
+    expect(screen.getByText(/Spoonjoy is a public cookbook\. Your public recipes/)).toBeInTheDocument();
+    expect(screen.getByText(/A new recipe is public unless you choose otherwise\..*only the people in your households, or only you/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Download your data" }).closest("section")).toHaveAttribute("id", "export");
     expect(screen.getByRole("heading", { name: "Deleting your account" }).closest("section")).toHaveAttribute("id", "deletion");
     expect(screen.getByText(/credited to a “Deleted chef”/)).toBeInTheDocument();
