@@ -2,7 +2,18 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { PassThrough, type Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
+
+/** The first whole line that starts a JSON object: a long answer arrives in several chunks. */
+async function firstJsonLine(stream: Readable): Promise<string> {
+  const lines = createInterface({ input: stream, signal: AbortSignal.timeout(10_000) });
+  for await (const line of lines) {
+    if (line.trim().startsWith("{")) return line;
+  }
+  throw new Error("no tools/list response within 10 seconds, or the server ended first");
+}
 
 async function listMcpToolsWithEnv(env: NodeJS.ProcessEnv): Promise<string[]> {
   const child = spawn("pnpm", ["exec", "tsx", "scripts/spoonjoy-mcp-server.ts"], {
@@ -11,11 +22,7 @@ async function listMcpToolsWithEnv(env: NodeJS.ProcessEnv): Promise<string[]> {
     stdio: ["pipe", "pipe", "pipe"],
   });
 
-  let stdout = "";
   let stderr = "";
-  child.stdout.on("data", (chunk) => {
-    stdout += chunk.toString();
-  });
   child.stderr.on("data", (chunk) => {
     stderr += chunk.toString();
   });
@@ -23,18 +30,8 @@ async function listMcpToolsWithEnv(env: NodeJS.ProcessEnv): Promise<string[]> {
   try {
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
 
-    const line = await new Promise<string>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        reject(new Error(`timed out waiting for tools/list response\nstderr:\n${stderr}`));
-      }, 10_000);
-
-      const interval = setInterval(() => {
-        const candidate = stdout.split(/\r?\n/).find((entry) => entry.trim().startsWith("{"));
-        if (!candidate) return;
-        clearTimeout(timeout);
-        clearInterval(interval);
-        resolve(candidate);
-      }, 25);
+    const line = await firstJsonLine(child.stdout).catch((error: Error) => {
+      throw new Error(`${error.message}\nstderr:\n${stderr}`);
     });
 
     const response = JSON.parse(line) as {
@@ -49,6 +46,15 @@ async function listMcpToolsWithEnv(env: NodeJS.ProcessEnv): Promise<string[]> {
 }
 
 describe("spoonjoy MCP stdio server", () => {
+  it("waits for the end of an answer that arrives in two chunks", async () => {
+    const stdout = new PassThrough();
+    const line = firstJsonLine(stdout);
+    stdout.write('starting\n{"id":1,');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stdout.end('"result":{}}\n');
+    expect(JSON.parse(await line)).toEqual({ id: 1, result: {} });
+  });
+
   it("lists tools in local mode when the cached token is stale", async () => {
     const home = await mkdtemp(join(tmpdir(), "spoonjoy-mcp-home-"));
     const tokenFile = join(home, ".config/spoonjoy/mcp-token");
