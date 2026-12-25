@@ -132,11 +132,17 @@
     grid-column: 2;
   }
 
+  /* A left page taller than the screen scrolls on its own, as the app's pages do, instead of hiding its end until the
+     right page runs out. The inline padding, given back by the margin, keeps focus rings at its edges unclipped. */
   :root[data-fold="vertical"] [data-fold-book] > [data-fold-page="left"] {
     grid-column: 1;
     grid-row: 1 / -1;
     position: sticky;
     top: 1.25rem;
+    max-height: calc(100dvh - 2.5rem);
+    overflow-y: auto;
+    padding-inline: 0.375rem;
+    margin-inline: -0.375rem;
   }
 
   :root[data-fold="vertical"] [data-fold-book] > :nth-child(2) {
@@ -150,6 +156,10 @@
     grid-column: 1;
     grid-row: auto;
     position: static;
+    max-height: none;
+    overflow-y: visible;
+    padding-inline: 0;
+    margin-inline: 0;
   }
 
   :root[data-fold="vertical"] [data-fold-book="index"] > [data-fold-page="right"] {
