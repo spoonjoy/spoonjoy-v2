@@ -378,8 +378,16 @@ export async function answerDataRequest(
       return;
     }
   }
-  await route.fulfill({ response });
+  try {
+    await route.fulfill({ response });
+  } catch (error) {
+    // The test ended while a page's background poll was being answered, so the answer has nowhere to go
+    // (Journeys run 51724340932). Any other error still fails the test.
+    if (!TEST_ENDED.test(String(error))) throw error;
+  }
 }
+
+const TEST_ENDED = /Fetch response has been disposed|Target page, context or browser has been closed/;
 
 export function dataRequestRetryNote(method: string, path: string, error: Error): string {
   const why = isFetchTimeout(error) ? "it had no answer" : "its connection was reset";
