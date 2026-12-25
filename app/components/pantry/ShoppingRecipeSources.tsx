@@ -8,7 +8,8 @@ import { shoppingRecipeSourceSummary, type ShoppingRecipeSource } from "~/lib/sh
 
 /**
  * The chef's recipes that call for what is on the shopping list, beside the list on a wide window, as spoonjoy-apple's
- * ShoppingRecipeSourcesPane shows them. app/styles/tailwind.css shows it only on a wide, unfolded page.
+ * ShoppingRecipeSourcesPane shows them. app/styles/tailwind.css shows it on a wide page, and fold.css under Add from
+ * recipe on a page folded in two.
  */
 export function ShoppingRecipeSources({ sources }: { sources: ShoppingRecipeSource[] }) {
   const id = useId();
