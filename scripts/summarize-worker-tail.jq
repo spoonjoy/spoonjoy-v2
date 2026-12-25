@@ -386,11 +386,13 @@ def stalled: (.cpuTime | type) == "number" and (.wallTime | type) == "number" an
   # Requests the Workers runtime canceled because the Worker's code "had hung and would never
   # generate a response" (a 500 with Error 1101 to the browser), whatever the outcome.
   hungInvocations: ([.[] | select(any((.exceptions // [])[]; (.message // "") | tostring | test("code had hung|would never generate a response")))] | length),
-  # Page submissions the Worker received and still held when the journeys stopped waiting for them
-  # (ROUTED_FETCH_TIMEOUT_MS in e2e/journeys/support/app-ready.ts, 6 s). The journeys send such a
-  # submission again, so the workflow fails the run here instead. /move-in.data has a longer wait.
-  heldSubmissions: [.[] | invocation | select(.outcome == "canceled" and .method == "POST" and (.path | endswith(".data"))
-    and .path != "/move-in.data" and (.wallTime // 0) >= 5500 and .wallTime < 6500)],
+  # Requests the Worker received and still held when the browser's side stopped waiting: a page
+  # submission after 6 s (ROUTED_FETCH_TIMEOUT_MS in e2e/journeys/support/app-ready.ts) and a page
+  # load after WebKit's 10 s. The journeys send both again, so the workflow fails the run here
+  # instead. /move-in.data has a longer wait.
+  heldRequests: [.[] | invocation | select(.outcome == "canceled" and (
+    (.method == "POST" and (.path | endswith(".data")) and .path != "/move-in.data" and (.wallTime // 0) >= 5500 and .wallTime < 6500)
+    or (.method == "GET" and (.path | test("^/(api|mcp)(/|$)|\\.[a-z0-9]+$") | not) and (.wallTime // 0) >= 9500 and .wallTime < 10500)))],
   # Requests that waited over 2 s on under 5 ms of CPU: stuck on a promise or on I/O, not working.
   stalledInvocations: ([.[] | select(stalled)] | length),
   # The first 20 of them, each with where it ran and the calls it reported waiting on, so a stall

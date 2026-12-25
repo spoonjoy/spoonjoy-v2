@@ -27,10 +27,13 @@ async function waitForHydrationIfApp(page: Page): Promise<void> {
 // and a timeout, are not transport failures. Playwright itself crashes with "Cannot read properties
 // of null (reading 'valid_from')" when the connection drops before the TLS peer certificate arrives
 // (valid_from is a certificate field the app never reads; #666, Journeys runs 43057324617 and
-// 43081308988), so that is a cut connection too.
+// 43081308988), so that is a cut connection too. WebKit gives up on a connection that stays silent for
+// 10 s with "Operation was cancelled" (#1124: Journeys run 49785352333, whose Worker never saw the
+// load). A Worker that did hold a page that long fails the run (heldRequests in
+// scripts/summarize-worker-tail.jq), so loading again hides no slow Worker.
 const CERTIFICATE_LOST = String.raw`Cannot read properties of null \(reading 'valid_from'\)`;
 const TRANSPORT_FAILURE = new RegExp(
-  String.raw`Connection reset by peer|Peer failed to perform TLS handshake|net::ERR_(?:CONNECTION_(?:RESET|CLOSED)|SSL_PROTOCOL_ERROR)\b|` + CERTIFICATE_LOST,
+  String.raw`Connection reset by peer|Operation was cancelled; maybe frame was detached\?|Peer failed to perform TLS handshake|net::ERR_(?:CONNECTION_(?:RESET|CLOSED)|SSL_PROTOCOL_ERROR)\b|` + CERTIFICATE_LOST,
 );
 
 /**
@@ -332,7 +335,7 @@ export function isSlowSubmission(request: { method(): string; headers(): Record<
  * twice. One with no answer within ROUTED_FETCH_TIMEOUT_MS is sent once more too: the network loses
  * some without a reset, and none of the five submissions lost that way since 2026-12-14 (#614) is in
  * its run's complete Worker log. A submission the Worker did receive and held that long fails the run
- * (heldSubmissions in scripts/summarize-worker-tail.jq), so sending it again hides no slow Worker, and
+ * (heldRequests in scripts/summarize-worker-tail.jq), so sending it again hides no slow Worker, and
  * a journey checks what the page shows next, so a submission applied twice still fails it. A slow one (isSlowSubmission) is left to the
  * browser and never sent again: a second copy would make a second recipe, photo or move-in, and WebKit leaves a file's
  * bytes out of the body it shows Playwright, so sending it from here posts an empty file (Journeys run 51734985786).
