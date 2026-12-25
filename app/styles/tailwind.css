@@ -572,8 +572,9 @@ body:has(#cook) .sj-site-footer {
 }
 
 /* The shopping list's recipes (components/pantry/ShoppingRecipeSources.tsx) sit beside the list on a wide page, as
-   spoonjoy-apple's ShoppingWithRecipeSources does on an iPad. A narrow page, and a page folded in two (fold.css),
-   show the list alone. The header and the list keep their 40rem column; the recipes run down the second from the top. */
+   spoonjoy-apple's ShoppingWithRecipeSources does on an iPad. A narrow page shows the list alone, and a page folded in
+   two shows them under Add from recipe (fold.css). The header and the list keep their 40rem column; the recipes run
+   down the second from the top. */
 .sj-shopping-sources {
   display: none;
 }

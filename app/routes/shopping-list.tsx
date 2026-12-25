@@ -545,7 +545,8 @@ export default function ShoppingList() {
 
       </div>
 
-      {/* Beside the list on a wide, unfolded page (app/styles/tailwind.css), as on the Apple app's iPad. */}
+      {/* Beside the list on a wide page (app/styles/tailwind.css), as on the Apple app's iPad, and under Add from recipe
+          on a page folded in two (fold.css), as on its open Duo. */}
       {displayItems.length > 0 ? <ShoppingRecipeSources sources={recipeSources} /> : null}
     </CookbookPage>
   );

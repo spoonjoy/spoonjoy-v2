@@ -191,6 +191,13 @@
     margin-top: 0;
   }
 
+  /* The recipes the list is for (components/pantry/ShoppingRecipeSources.tsx), under Add from recipe on the left page,
+     as the Apple app shows them beside the list on the open Duo. A narrow page hides them (tailwind.css). */
+  :root[data-fold="vertical"] .sj-page-frame:has(> [data-testid="shopping-list-checklist-board"]) > .sj-shopping-sources {
+    display: block;
+    padding-top: 1.5rem;
+  }
+
   /* A meal plan's days, down the right page one under another: the page is half the screen. */
   :root[data-fold="vertical"] [data-fold-page="right"] .sj-week-days {
     grid-template-columns: minmax(0, 1fr);
