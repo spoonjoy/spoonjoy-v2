@@ -1,8 +1,9 @@
 name: Account Activity
 
-# Read-only answer to "has this person got back in?": one account's last sign-in (time and method) and when
-# it was last seen, or the 20 most recent sign-ins, from production D1 (scripts/account-activity.ts). It
-# prints no email address and writes nothing.
+# Read-only answer to "is this account ours?" and "has this person got back in?": whether one account's
+# address is on spoonjoy.app, its last sign-in (time and method) and when it was last seen, or the same for
+# the 20 most recent sign-ins, from production D1 (scripts/account-activity.ts). It prints no email address
+# and writes nothing.
 
 on:
   workflow_dispatch:

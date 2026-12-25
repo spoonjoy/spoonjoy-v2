@@ -1,5 +1,6 @@
-// Read-only answer to "has this person got back in?": an account's last sign-in (time and method)
-// and when it was last seen, from production D1. Never prints an email address.
+// Read-only answer to "is this account ours?" and "has this person got back in?": whether an account's
+// address is on spoonjoy.app, its last sign-in (time and method) and when it was last seen, from
+// production D1. Never prints an email address.
 //
 //   pnpm exec tsx scripts/account-activity.ts <username or user id>
 //   pnpm exec tsx scripts/account-activity.ts --recent   (the 20 most recent sign-ins)
@@ -9,7 +10,7 @@
 import { createWranglerRunner, wranglerEnv, type WranglerRunner } from "./production-image-key";
 
 const ACCOUNT_REF = /^[A-Za-z0-9_.-]{1,64}$/;
-const COLUMNS = `"id", "username", "createdAt", "lastSignInAt", "lastSignInMethod", "lastSeenAt"`;
+const COLUMNS = `"id", "username", "createdAt", "lastSignInAt", "lastSignInMethod", "lastSeenAt", "email" LIKE '%@spoonjoy.app' AS "ours"`;
 
 export interface AccountActivityRow {
   id: string;
@@ -18,6 +19,8 @@ export interface AccountActivityRow {
   lastSignInAt: string | null;
   lastSignInMethod: string | null;
   lastSeenAt: string | null;
+  /** Whether the account's address is on spoonjoy.app. */
+  ours: boolean;
 }
 
 /** The SELECT for one account (by exact username or id), or for the most recent sign-ins. */
@@ -49,6 +52,7 @@ export function accountActivityRows(payload: string): AccountActivityRow[] {
     lastSignInAt: text(row.lastSignInAt),
     lastSignInMethod: text(row.lastSignInMethod),
     lastSeenAt: text(row.lastSeenAt),
+    ours: row.ours === 1,
   }));
 }
 
@@ -56,6 +60,7 @@ export function formatAccountActivity(rows: readonly AccountActivityRow[]): stri
   if (rows.length === 0) return ["No matching account."];
   return rows.map((row) => [
     `${row.username} (${row.id})`,
+    `  our address   ${row.ours ? "yes, on spoonjoy.app" : "no"}`,
     `  created       ${row.createdAt ?? "unknown"}`,
     `  last sign-in  ${row.lastSignInAt ? `${row.lastSignInAt} via ${row.lastSignInMethod ?? "unknown"}` : "none recorded"}`,
     `  last seen     ${row.lastSeenAt ?? "none recorded"}`,
