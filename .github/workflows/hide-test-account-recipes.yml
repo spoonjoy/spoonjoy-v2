@@ -1,0 +1,102 @@
+name: Hide Test Account Recipes
+
+# Makes the recipes of Spoonjoy's own test account private, or public again (scripts/hide-test-account-recipes.mjs,
+# #1384). It touches that one account and deletes nothing.
+#
+# - pull requests that change it: QA, report only, which proves it against real data.
+# - workflow_dispatch on main: QA, then production; reports, applies or undoes, as chosen.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: report changes nothing; apply makes them private; undo makes them public again
+        required: true
+        default: report
+        type: choice
+        options: [report, apply, undo]
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/hide-test-account-recipes.mjs
+      - .github/workflows/hide-test-account-recipes.yml
+
+concurrency:
+  group: hide-test-account-recipes-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+  PRISMA_HIDE_UPDATE_MESSAGE: "1"
+  WRITE_ARGS: ${{ inputs.action == 'apply' && '--apply' || inputs.action == 'undo' && '--undo' || '' }}
+
+jobs:
+  qa:
+    name: qa
+    # Fork pull requests get no secrets; this only runs where it can reach QA.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Activate pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Hide the test account's recipes in QA
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/hide-test-account-recipes.mjs --target-env qa $WRITE_ARGS
+
+  production:
+    name: production
+    needs: qa
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Activate pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Hide the test account's recipes in production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/hide-test-account-recipes.mjs --target-env production $WRITE_ARGS
