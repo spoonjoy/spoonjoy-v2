@@ -9,6 +9,7 @@ export {
   ownLook,
   panelClass,
   rootClass,
+  rowFadeClass,
   stickyListClass,
   tabClass,
   tabFaceClass,
@@ -70,6 +71,13 @@ const listClass =
   "data-[orientation=horizontal]:shadow-[inset_0_-1px_0_0_var(--border)] " +
   "data-[orientation=vertical]:flex-col data-[orientation=vertical]:shadow-[inset_-1px_0_0_0_var(--border)] " +
   "rtl:data-[orientation=vertical]:shadow-[inset_1px_0_0_0_var(--border)]";
+
+/**
+ * A row's fade over an end that hides more tabs, which `watchRowFade` marks. A sticky row is left unfaded: its fill would fade with it and show the panel beneath.
+ *
+ * @internal
+ */
+const rowFadeClass = "ouro-fade-scroll";
 
 /**
  * A sticky row, filled with the surface it sits on (the page's background, a card's, a sheet's) so the panel scrolls under

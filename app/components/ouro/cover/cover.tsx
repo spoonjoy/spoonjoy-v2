@@ -3,6 +3,7 @@
 import { useState, type HTMLAttributes, type JSX, type Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
+import { firstCharacter } from "~/lib/ouro/first-character";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 
 /** The props Cover adds to the `<div>` attributes it passes through. */
@@ -108,8 +109,7 @@ export function Cover(props: CoverProps): JSX.Element {
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
   const picture = Boolean(src) && failed !== src;
-  // Array.from splits by code point, so an emoji keeps both halves of its surrogate pair.
-  const initial = Array.from(title.trim())[0]?.toLocaleUpperCase() ?? "";
+  const initial = firstCharacter(title.trim()).toLocaleUpperCase();
   return (
     <div
       data-slot="cover"
