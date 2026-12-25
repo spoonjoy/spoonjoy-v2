@@ -137,7 +137,7 @@ jobs:
   # (SPOONJOY_QA_RUN_PART names a later part's stack), because in one job it had grown to 25 to 38
   # minutes against the 40-minute timeout, and in two it still took a median of 27 (#635). Part 1
   # runs the HX census and about a tenth of the other journeys; parts 2 and 3 run the personas
-  # setup and about half the rest each (Playwright's --shard, weighted in "Run test suite"); part 2
+  # setup and the rest (Playwright's --shard, weighted in "Run test suite"); part 2 takes fewer, as it
   # also runs the Move in journeys. The affected specs of a pull request and the
   # explore suite still run as one part. A pull request's full suite runs part 1 only, unless
   # `changes` says parts=2 (a changed journey spec or the `journeys-full` label); the merge queue, main and the schedule run all three. The required `journeys` check is the `journeys-result`
@@ -398,9 +398,9 @@ jobs:
           PART: ${{ matrix.part }}
           # The full suite is always split in three, even when a pull request runs only part 1.
           PARTS: 3
-          # How Playwright shares the journeys out: part 1 also runs the census, which takes as long as
-          # a third of them, so it gets a tenth and the parts end close together (#635).
-          PWTEST_SHARD_WEIGHTS: "10:45:45"
+          # How Playwright shares the journeys out: part 1 also runs the census and part 2 the Move in
+          # journeys, which slow its own, so part 3 takes the most and the parts end close together (#635).
+          PWTEST_SHARD_WEIGHTS: "10:35:55"
           # Only the daily and hand-started runs time the 500-recipe move-in (tag @move-in-timed): its
           # 461 photos take the cleanup about 15 minutes to delete, too long for every pull request.
           TIME_LARGE_MOVE_IN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
