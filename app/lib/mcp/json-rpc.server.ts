@@ -186,6 +186,9 @@ export async function handleJsonRpcMessage(
             capabilities: { tools: {} },
           },
         };
+      // A client may ping at any time to see that the connection still answers; the result is empty.
+      case "ping":
+        return { jsonrpc: "2.0", id, result: {} };
       case "tools/list":
         return {
           jsonrpc: "2.0",

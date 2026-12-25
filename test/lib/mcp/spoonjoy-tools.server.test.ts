@@ -3468,6 +3468,20 @@ describe("spoonjoy MCP tools", () => {
     });
   });
 
+  it("says that every word must match when a search of several words finds nothing", async () => {
+    await callSpoonjoyMcpTool("create_recipe", { title: "Lemon Tart" }, context);
+    const search = async (query: string) => parseJson(await callSpoonjoyMcpTool("search_recipes", { query }, context));
+
+    expect(await search("lemon zyzzyva")).toEqual({
+      recipes: [],
+      hasMore: false,
+      hint: "No recipe matches all of those words. Fix: try fewer words, or put commas between them to match any.",
+    });
+    expect((await search("lemon, zyzzyva")).recipes).toHaveLength(1);
+    expect(await search("zyzzyva")).toEqual({ recipes: [], hasMore: false });
+    expect(await search("lemon tart")).not.toHaveProperty("hint");
+  });
+
   it("normalizes search limits", async () => {
     await callSpoonjoyMcpTool("create_recipe", { title: "Limit One" }, context);
     await callSpoonjoyMcpTool("create_recipe", { title: "Limit Two" }, context);

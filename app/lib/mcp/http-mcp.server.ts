@@ -100,6 +100,7 @@ const MCP_SAFE_JSONRPC_METHODS = new Set([
   "server/discover",
   "initialize",
   "notifications/initialized",
+  "ping",
   "tools/call",
   "tools/list",
 ]);
