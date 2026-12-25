@@ -19,22 +19,30 @@
 // and `d1 migrations apply` skips the migrations it already applied.
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 export const CLOUDFLARE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
 
+// Cloudflare saying that a request failed on its own side: "An unknown error has occurred" (codes
+// 10002 and 10013) or "We encountered an internal error. Please try again" (code 10001).
+export const CLOUDFLARE_OWN_ERROR_PATTERN = /A request to the Cloudflare API \(([^)]*)\) failed\.\s+(?:An unknown error has occurred|We encountered an internal error)\.[^\n]*\[code: (\d+)\]/;
+
+// What a failed command said, without the colour codes wrangler prints in CI, even inside a
+// sentence, so that a pattern reads the words.
 export function errorText(error) {
-  return [
+  return stripVTControlCharacters([
     typeof error === "string" ? error : "",
     error instanceof Error ? error.message : "",
     typeof error?.stdout === "string" ? error.stdout : "",
     typeof error?.stderr === "string" ? error.stderr : "",
-  ].join("\n");
+  ].join("\n"));
 }
 
 export function isTransientCloudflareApiError(error) {
   const text = errorText(error);
   return /internal error; reference = [\w-]+/.test(text)
     || /A request to the Cloudflare API \([^)]*\) failed\.[\s\S]*?\[code: (?:7429|10042|10500|429|5\d\d)\]/.test(text)
+    || CLOUDFLARE_OWN_ERROR_PATTERN.test(text)
     || /Received a malformed response from the API[\s\S]*?-> (?:429|5\d\d)\b/.test(text)
     || /A fetch request failed, likely due to a connectivity issue/.test(text);
 }
