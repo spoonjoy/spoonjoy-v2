@@ -8,7 +8,6 @@ import {
   CLIENT_ASSETS_DIR,
   DATA_REQUEST_RETRY_DELAY_MS,
   ROUTED_FETCH_TIMEOUT_MS,
-  UPLOAD_FETCH_TIMEOUT_MS,
   isSlowSubmission,
   STATIC_ASSET_RETRY_DELAYS_MS,
   TRANSPORT_RETRY_DELAY_MS,
@@ -557,6 +556,7 @@ describe("answerDataRequest", () => {
         return { status: () => next };
       }),
       fulfill: vi.fn(async (_options: { response: { status(): number } }) => undefined),
+      continue: vi.fn(async () => undefined),
       abort: vi.fn(async (_code?: string) => undefined),
       request: () => ({ url: () => url, method: () => method, headers: () => ({ "content-type": contentType }), postDataBuffer: () => body }),
     };
@@ -712,28 +712,21 @@ describe("answerDataRequest", () => {
     expect(data.abort).toHaveBeenCalledExactlyOnceWith("connectionreset");
   });
 
-  it("gives a form with a file UPLOAD_FETCH_TIMEOUT_MS to be answered, since the Worker reads all of it first", async () => {
+  it("leaves a form with a file to the browser, since WebKit hides the file's bytes from Playwright", async () => {
     const data = upload(302);
 
     await answerDataRequest(data as never, async () => undefined, () => undefined);
 
-    expect(data.fetch).toHaveBeenCalledExactlyOnceWith({ maxRedirects: 0, timeout: UPLOAD_FETCH_TIMEOUT_MS });
-    expect(UPLOAD_FETCH_TIMEOUT_MS).toBe(60_000);
-    expect(data.fulfill.mock.calls[0][0].response.status()).toBe(302);
+    expect(data.continue).toHaveBeenCalledExactlyOnceWith();
+    expect(data.fetch).not.toHaveBeenCalled();
+    expect(data.fulfill).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["no answer in time", timeoutError()],
-    ["its connection dropped", new Error("read ECONNRESET")],
-  ])("never sends a form with a file again after %s, since a second copy could start a second move-in", async (_why, error) => {
-    const data = upload(error, 302);
-    const onRetry = vi.fn();
+  it("lets a form with a file go once the test has ended", async () => {
+    const data = upload(302);
+    data.continue.mockRejectedValueOnce(new Error("route.continue: Target page, context or browser has been closed"));
 
-    await answerDataRequest(data as never, async () => undefined, onRetry);
-
-    expect(data.fetch).toHaveBeenCalledTimes(1);
-    expect(onRetry).not.toHaveBeenCalled();
-    expect(data.abort).toHaveBeenCalledExactlyOnceWith("connectionreset");
+    await expect(answerDataRequest(data as never)).resolves.toBeUndefined();
   });
 
   it("says in the test's output when a request is sent again for want of an answer", async () => {
