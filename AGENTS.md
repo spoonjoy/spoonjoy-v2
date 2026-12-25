@@ -220,7 +220,7 @@ test: add coverage for cookbook CRUD operations
 
 ## When You're Done
 
-Tell Slugger (the Ouroboros agent) when you're finished:
+Tell Slugger (the Ouroboros agent):
 
 ```bash
 ouro msg --to slugger "Done: [brief summary of what was accomplished]"
@@ -238,7 +238,7 @@ Include this only after the Final Response Gate is satisfied.
 
 4. **Canonical domain**: Spoonjoy's canonical domain is `spoonjoy.app`; do not assume ownership of `spoonjoy.com`.
 
-5. **Whose account is it?** Run the read-only [account lookup](docs/analytics-privacy.md#account-activity) before you ask a person.
+5. **Whose account is it?** Run the [account lookup](docs/analytics-privacy.md#account-activity) before you ask a person.
 
 ## Key Files to Know
 
