@@ -60,7 +60,7 @@ async function discard(env: MoveInEnv, upload: BackupUpload) {
  * `resume` names when it still fits, otherwise the newest of the same file: same name, size and `head`, the
  * SHA-256 of its first MiB. `fresh` starts over instead, discarding every unfinished upload of the same file: the
  * page asks for it after the cook stopped one whose abort may not have arrived. A `resume` that already became a
- * move-in is one whose finish got no answer: nothing is left to send, and finishing it again answers with that move-in.
+ * move-in is one whose finish got no answer: nothing is left to send, and finishing it again answers with that move-in, `fresh` or not.
  */
 export async function beginBackupUpload({ env, ownerId, app, name, size, head, resume, fresh = false, now }: {
   env: MoveInEnv;
@@ -77,14 +77,14 @@ export async function beginBackupUpload({ env, ownerId, app, name, size, head, r
   if (!Number.isSafeInteger(size) || size <= 0) return { ok: false, code: "no-file" };
   if (size > MOVE_IN_BACKUP_MAX_BYTES) return { ok: false, code: "backup-too-large" };
   const fingerprint = uploadFingerprint(name, size, head);
-  if (fresh) {
+  const since = new Date(now.getTime() - MOVE_IN_UPLOAD_KEPT_MS + RESUME_MARGIN_MS);
+  const named = resume ? await loadUpload(env.DB, ownerId, resume) : null;
+  const fits = named && named.fingerprint === fingerprint && named.size === size && named.startedAt >= since.toISOString();
+  if (fresh && !(fits && named.jobId)) {
     for (const same of await unfinishedUploads(env.DB, ownerId)) {
       if (same.fingerprint === fingerprint && same.size === size) await discard(env, same);
     }
   } else {
-    const since = new Date(now.getTime() - MOVE_IN_UPLOAD_KEPT_MS + RESUME_MARGIN_MS);
-    const named = resume ? await loadUpload(env.DB, ownerId, resume) : null;
-    const fits = named && named.fingerprint === fingerprint && named.size === size && named.startedAt >= since.toISOString();
     const existing = fits ? named : await findUnfinishedUpload(env.DB, { ownerId, fingerprint, size, since });
     if (existing) return { ok: true, ...(await plan(env, existing)) };
   }

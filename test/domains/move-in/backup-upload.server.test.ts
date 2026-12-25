@@ -224,6 +224,8 @@ describe("finishing an upload", () => {
     const again = await begin(bytes, { resume: uploadId });
     expect(again).toMatchObject({ ok: true, uploadId });
     expect(again.ok && again.done).toHaveLength(again.ok ? again.partCount : 0);
+    // So does a page that was told to stop, but whose stop never arrived.
+    expect(await begin(bytes, { resume: uploadId, fresh: true })).toEqual(again);
     expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId });
     expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
   });
@@ -232,7 +234,6 @@ describe("finishing an upload", () => {
     const uploadId = await sendAll(backup());
     const [one, two] = await Promise.all([finish(uploadId), finish(uploadId)]);
     expect(one.ok && two.ok && one.jobId === two.jobId).toBe(true);
-    // Only the finish that created the move-in starts it.
     expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
   });
 

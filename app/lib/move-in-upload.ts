@@ -17,8 +17,8 @@ export const UPLOAD_REQUEST_MS = 120_000;
 export const ABORT_ATTEMPTS = 3;
 export const ABORT_REQUEST_MS = 15_000;
 const STORAGE_PREFIX = "spoonjoy:move-in-upload:";
-/** Kept for a file in place of an upload id when its stopped upload may still be on the server: its next upload starts fresh. */
-const STOPPED_MARK = "stopped";
+/** Kept for a file in place of an upload id when its stopped upload may still be on the server: its next upload starts fresh. The id follows it. */
+const STOPPED_MARK = "stopped:";
 
 /**
  * `stopped` when the cook stopped the upload: the page goes back to the empty form, and the same file starts over.
@@ -252,12 +252,15 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
     }
   }
 
-  const keptId = kept.read();
+  const stored = kept.read();
+  const wasStopped = Boolean(stored?.startsWith(STOPPED_MARK));
+  // Sent even after a stop: that upload may have become a move-in on a press whose answer was lost.
+  const keptId = (wasStopped ? stored!.slice(STOPPED_MARK.length) : stored) || null;
   const mayBeMoving: UploadOutcome = { ok: false, unanswered: true, error: "Every part arrived, so your kitchen may already be moving in. Press Move in again with the same file to see." };
   try {
     let jobId: string;
     try {
-      jobId = keptId === STOPPED_MARK ? await once(null, true) : await once(keptId);
+      jobId = await once(keptId, wasStopped);
     } catch (error) {
       // Gone before every part arrived: the upload was swept or stopped, so send it afresh. Gone at the finish may be a
       // backup the server turned away whose answer was lost, so that one isn't sent again unasked.
@@ -274,11 +277,14 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
       // its next upload asks the server to discard what it has. Stopped before any begin was sent, there is nothing new
       // to abort, and what the file had kept stays.
       // An upload that became a move-in on an earlier press, whose answer was lost, can't be stopped, and says so.
-      const known = begunId ?? (keptId === STOPPED_MARK || !begins ? null : keptId);
+      const known = begunId ?? (begins ? keptId : null);
       const aborted = known && (await abort(known));
       if (aborted === "finished") return mayBeMoving;
       if (begunId && aborted === "gone") kept.forget();
-      else if (begins > 0) kept.keep(STOPPED_MARK);
+      else if (begins > 0) kept.keep(`${STOPPED_MARK}${known ?? ""}`);
+      if (aborted === "unsure" && known === keptId) {
+        return { ok: false, unanswered: true, error: "The stop didn't reach Spoonjoy, so a backup that had all arrived before may already be moving in. Press Move in again with the same file to see." };
+      }
       return { ok: false, error: UPLOAD_STOPPED_MESSAGE, stopped: true };
     }
     if (error instanceof Dropped && finishing) return mayBeMoving;
