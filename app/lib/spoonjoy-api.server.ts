@@ -32,11 +32,31 @@ import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.s
 import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
 import { changeCookProgress, readCookProgress, readRecipeView, type CookProgressEnv } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
+import {
+  addToSharedList,
+  checkOnSharedList,
+  deleteSharedList,
+  householdCaller,
+  householdPlanScope,
+  inviteLink,
+  joinByLink,
+  makeSharedList,
+  nameHousehold,
+  readHouseholds,
+  readSharedList,
+  removeFromSharedList,
+  removeMember,
+  setRole,
+  sharedListForPlan,
+  startHousehold,
+  turnOffInvite,
+  type HouseholdCaller,
+} from "~/lib/household-tools.server";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import { recipeOrganizersWithPrisma, smartCookbookListWithPrisma, smartCookbookPageWithPrisma } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
-import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
-import { makeCalendarLink, removeCalendarLink, shopForPlan, type PlanApiCaller } from "~/lib/api-v1-plan.server";
+import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, prismaPlanStore, removeEntry, type PlanEntry, type PlanScope } from "~/domains/planning";
+import { makeCalendarLink, removeCalendarLink, shopForDays, type PlanApiCaller } from "~/lib/api-v1-plan.server";
 import { recipeAdderOn } from "~/lib/shopping-list.server";
 import { listCookingNow } from "~/lib/cooking-now.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
@@ -3431,6 +3451,11 @@ const addShoppingListItemTool: SpoonjoyApiOperation = {
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
 
     const owner = await getOrCreateOwner(context, email);
+    const listId = optionalString(args.listId);
+    if (listId) {
+      const added = await addToSharedList(householdCallerOf(context, owner.id), listId, { name, quantity, unit: unitName, key: idempotencyKey });
+      return json({ shoppingList: added });
+    }
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
     const ingredientRef = await getOrCreateIngredientRef(context.db, name);
     const unit = unitName ? await getOrCreateUnit(context.db, unitName) : null;
@@ -3473,6 +3498,8 @@ const setShoppingListItemCheckedTool: SpoonjoyApiOperation = {
     const checked = requiredBoolean(args, "checked");
 
     const owner = await getOrCreateOwner(context, email);
+    const listId = optionalString(args.listId);
+    if (listId) return json({ shoppingList: await checkOnSharedList(householdCallerOf(context, owner.id), listId, itemId, checked) });
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
     const item = await context.db.shoppingListItem.findFirst({
       where: { id: itemId, shoppingListId: shoppingList.id, deletedAt: null },
@@ -3506,6 +3533,8 @@ const removeShoppingListItemTool: SpoonjoyApiOperation = {
     const itemId = requiredString(args, "itemId");
 
     const owner = await getOrCreateOwner(context, email);
+    const listId = optionalString(args.listId);
+    if (listId) return json({ shoppingList: await removeFromSharedList(householdCallerOf(context, owner.id), listId, itemId) });
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
     const item = await context.db.shoppingListItem.findFirst({
       where: { id: itemId, shoppingListId: shoppingList.id },
@@ -3534,6 +3563,8 @@ const getShoppingListTool: SpoonjoyApiOperation = {
     const email = requireOwnerEmail(args, context);
     const owner = await readOwner(context, email);
     if (!owner) return json({ shoppingList: null });
+    const listId = optionalString(args.listId);
+    if (listId) return json({ shoppingList: await readSharedList(householdCallerOf(context, owner.id), listId) });
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
     const reloaded = await reloadShoppingList(context.db, shoppingList.id);
     const formatted = formatShoppingList(reloaded);
@@ -3580,6 +3611,12 @@ async function mealPlanner(args: Record<string, unknown>, context: SpoonjoyApiCo
   return getOrCreateOwner(context, requireOwnerEmail(args, context));
 }
 
+/** The person's own plan, or the household's that `householdId` names. */
+async function planScopeOf(args: Record<string, unknown>, context: SpoonjoyApiContext, userId: string, use: "read" | "edit-shared"): Promise<PlanScope> {
+  const householdId = optionalString(args.householdId);
+  return householdId ? householdPlanScope(householdCallerOf(context, userId), householdId, use) : { cook: userId };
+}
+
 function formatPlannedMeal(entry: PlanEntry) {
   return {
     id: entry.id,
@@ -3603,8 +3640,10 @@ const getMealPlanTool: SpoonjoyApiOperation = {
     const week = asked === undefined ? null : parseLocalDate(asked);
     if (asked !== undefined && !week) throw new ApiAuthError("week must be a day as YYYY-MM-DD", 400);
     const store = prismaPlanStore(context.db);
-    const plan = await getWeek(store, { cook: owner.id }, week);
-    const linkMadeAt = await feedLinkMadeAt(store, prismaFeedLinkStore(context.db), owner.id);
+    const scope = await planScopeOf(args, context, owner.id, "read");
+    const plan = await getWeek(store, scope, week);
+    // Only a person's own plan has a calendar link.
+    const linkMadeAt = "cook" in scope ? await feedLinkMadeAt(store, prismaFeedLinkStore(context.db), owner.id) : null;
     return json({
       mealPlan: {
         calendarLinkMadeAt: linkMadeAt?.toISOString() ?? null,
@@ -3655,6 +3694,50 @@ const getCookingNowTool: SpoonjoyApiOperation = {
     });
   },
 };
+
+/** The person as a household tool acts for them. */
+function householdCallerOf(context: SpoonjoyApiContext, userId: string): HouseholdCaller {
+  return householdCaller(context.env?.DB, userId, siteOrigin(context));
+}
+
+const listHouseholdsTool: SpoonjoyApiOperation = {
+  ...declaredOperation("list_households"),
+  requiredScopes: ["kitchen:read", "shopping_list:read"],
+  async handle(args, context) {
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    return json({ households: owner ? await readHouseholds(householdCallerOf(context, owner.id)) : [] });
+  },
+};
+
+/** A tool that changes a household the person is in; `run` answers what the tool does. */
+function householdWrite(name: string, scope: string, run: (caller: HouseholdCaller, args: Record<string, unknown>) => Promise<unknown>): SpoonjoyApiOperation {
+  return {
+    ...declaredOperation(name),
+    requiredScopes: [scope],
+    async handle(args, context) {
+      const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+      return json(await run(householdCallerOf(context, owner.id), args));
+    },
+  };
+}
+
+const householdWriteTools = [
+  householdWrite("create_household", "kitchen:write", async (caller, args) => ({ household: await startHousehold(caller, args.name) })),
+  householdWrite("rename_household", "kitchen:write", async (caller, args) => ({ household: await nameHousehold(caller, requiredString(args, "householdId"), args.name) })),
+  householdWrite("invite_to_household", "kitchen:write", async (caller, args) => ({ invite: await inviteLink(caller, requiredString(args, "householdId"), optionalString(args.role)) })),
+  householdWrite("turn_off_household_invite", "kitchen:write", async (caller, args) => ({ household: await turnOffInvite(caller, requiredString(args, "householdId"), requiredString(args, "inviteId")) })),
+  householdWrite("join_household", "kitchen:write", (caller, args) => joinByLink(caller, requiredString(args, "inviteUrl"))),
+  householdWrite("set_household_role", "kitchen:write", async (caller, args) => ({ household: await setRole(caller, requiredString(args, "householdId"), requiredString(args, "userId"), args.role) })),
+  householdWrite("remove_household_member", "kitchen:write", async (caller, args) => {
+    const left = await removeMember(caller, requiredString(args, "householdId"), requiredString(args, "userId"));
+    return { removed: true, household: left };
+  }),
+  householdWrite("create_household_list", "shopping_list:write", async (caller, args) => ({ shoppingList: await makeSharedList(caller, requiredString(args, "householdId"), args.name) })),
+  householdWrite("delete_household_list", "shopping_list:write", async (caller, args) => {
+    await deleteSharedList(caller, requiredString(args, "listId"));
+    return { deleted: true };
+  }),
+];
 
 /** The recipe a cook tool names, when the person can read it and hasn't blocked or reported it; else 404. */
 async function cookedRecipe(args: Record<string, unknown>, context: SpoonjoyApiContext, userId: string | undefined) {
@@ -3786,7 +3869,8 @@ const planMealTool: SpoonjoyApiOperation = {
       scaleFactor: args.scaleFactor,
     };
     const store = prismaPlanStore(context.db);
-    const planned = await retryD1Write({ scope: "plan_entry.add.mcp" }, () => addEntry(store, { cook: owner.id }, entryId, input));
+    const scope = await planScopeOf(args, context, owner.id, "edit-shared");
+    const planned = await retryD1Write({ scope: "plan_entry.add.mcp" }, () => addEntry(store, scope, entryId, input));
     if (!planned.ok) throw new ApiAuthError(planned.error, 400);
     return json({ meal: formatPlannedMeal(planned.value) });
   },
@@ -3799,7 +3883,8 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
     const owner = await mealPlanner(args, context);
     const entryId = requiredString(args, "entryId");
     const store = prismaPlanStore(context.db);
-    const removed = await retryD1Write({ scope: "plan_entry.remove.mcp" }, () => removeEntry(store, { cook: owner.id }, entryId));
+    const scope = await planScopeOf(args, context, owner.id, "edit-shared");
+    const removed = await retryD1Write({ scope: "plan_entry.remove.mcp" }, () => removeEntry(store, scope, entryId));
     return json({ removed });
   },
 };
@@ -3814,11 +3899,16 @@ const shopForMealPlanTool: SpoonjoyApiOperation = {
   ...declaredOperation("add_meal_plan_to_shopping_list"),
   requiredScopes: ["kitchen:read", "shopping_list:write"],
   async handle(args, context) {
-    const caller = await planToolCaller(args, context);
-    const openList = () => recipeAdderOn(d1Binding(context.env?.DB), () => context.db, caller.viewer.id);
-    const shopped = await shopForPlan(caller, openList, args);
+    const owner = await mealPlanner(args, context);
+    const householdId = optionalString(args.householdId);
+    const listId = optionalString(args.listId);
+    if (listId && !householdId) throw new ApiAuthError("listId goes with householdId: a household's plan is shopped for onto its own list", 400);
+    const openList = householdId
+      ? () => sharedListForPlan(householdCallerOf(context, owner.id), householdId, listId)
+      : () => recipeAdderOn(d1Binding(context.env?.DB), () => context.db, owner.id);
+    const shopped = await shopForDays(context.db, await planScopeOf(args, context, owner.id, "edit-shared"), openList, args);
     if (!shopped.ok) throw new ApiAuthError(shopped.message, 400);
-    return json({ added: shopped.data.added, missing: shopped.data.missing });
+    return json(shopped.data);
   },
 };
 
@@ -4415,6 +4505,8 @@ const tools: SpoonjoyApiOperation[] = [
   getCookingNowTool,
   getCookProgressTool,
   updateCookProgressTool,
+  listHouseholdsTool,
+  ...householdWriteTools,
   getChefTool,
 ];
 
@@ -4479,6 +4571,16 @@ const TOOL_ANNOTATIONS = {
   get_cooking_now: declaredAnnotations("get_cooking_now"),
   get_cook_progress: declaredAnnotations("get_cook_progress"),
   update_cook_progress: declaredAnnotations("update_cook_progress"),
+  list_households: declaredAnnotations("list_households"),
+  create_household: declaredAnnotations("create_household"),
+  rename_household: declaredAnnotations("rename_household"),
+  invite_to_household: declaredAnnotations("invite_to_household"),
+  turn_off_household_invite: declaredAnnotations("turn_off_household_invite"),
+  join_household: declaredAnnotations("join_household"),
+  set_household_role: declaredAnnotations("set_household_role"),
+  remove_household_member: declaredAnnotations("remove_household_member"),
+  create_household_list: declaredAnnotations("create_household_list"),
+  delete_household_list: declaredAnnotations("delete_household_list"),
   get_chef: declaredAnnotations("get_chef"),
 } satisfies Record<string, McpToolAnnotations>;
 

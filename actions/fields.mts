@@ -23,6 +23,20 @@ export const searchQuery = field.string({
 /** How many results a search returns, 1 to 25. */
 export const searchLimit = field.number({ label: "Limit", description: "The most results to return, 1 to 25.", optional: true, min: 1, max: 25 });
 
+/** A shared list in place of the person's own. */
+export const sharedListId = field.string({
+  label: "Shared list",
+  description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+  optional: true,
+});
+
+/** A household's plan in place of the person's own. */
+export const planHouseholdId = field.string({
+  label: "Household",
+  description: "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.",
+  optional: true,
+});
+
 /** A page of a list: how many, and from where. */
 export const pageLimit = (description: string) => field.number({ label: "Limit", description, optional: true });
 export const pageOffset = field.number({ label: "Offset", description: "Zero-based pagination offset.", optional: true });
