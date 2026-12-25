@@ -27,6 +27,8 @@ export interface InstallPromptProps {
   onInstall?: ((outcome: "accepted" | "dismissed") => void) | undefined;
   /** The title's heading level. @default 2 */
   headingLevel?: ComponentProps<typeof Card>["headingLevel"];
+  /** The card's size. Use `md` between ordinary cards, so its text lines up with theirs. @default "sm" */
+  size?: ComponentProps<typeof Card>["size"];
   /** Layout only: margins, width (`mt-6`, `max-w-md`). Appearance classes warn in development. */
   className?: string | undefined;
 
@@ -79,6 +81,7 @@ export function InstallPrompt(props: InstallPromptProps): JSX.Element | null {
     storageKey,
     onInstall,
     headingLevel = 2,
+    size = "sm",
     className,
     open,
     onAccept,
@@ -132,7 +135,7 @@ export function InstallPrompt(props: InstallPromptProps): JSX.Element | null {
         description={description}
         media={media}
         headingLevel={headingLevel}
-        size="sm"
+        size={size}
         footer={
           <div data-slot="install-prompt-actions" className="flex flex-wrap justify-end gap-2">
             <Button data-ouro-control="install-prompt" data-ouro-part="dismiss" variant="plain" tone="secondary" onClick={dismiss}>
