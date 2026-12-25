@@ -13,6 +13,11 @@
       "match": "^app/lib/llms-txt\\.server\\.ts$|^app/routes/(test-kitchen\\.tsx|ouro-provenance\\[\\.\\]json\\.ts)$|^app/lib/(test-kitchen/[\\w-]+|ouro-provenance(\\.server)?)\\.ts$",
       "exclude": "\\.test\\.",
       "mode": "copy"
+    },
+    {
+      "match": "^app/(routes|components)/.*\\.tsx?$",
+      "exclude": "\\.test\\.|\\.stories\\.|^app/components/ouro/|^app/routes/(developers|test-kitchen|ouro-provenance)",
+      "mode": "copy"
     }
   ],
   "notLinted": [],
@@ -28,6 +33,581 @@
       "file": "app/lib/test-kitchen/content.ts",
       "sentence": "Spread the yogurt in two bowls, pile the hot chickpeas on top, then finish with lemon juice and flaky salt.",
       "reason": "a step of the Test Kitchen's recipe: a cooking instruction, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/auth/AddPasskeyButton.tsx",
+      "sentence": "This browser doesn't support passkeys.",
+      "reason": "a message for a state this page detected and is showing (an unsupported browser feature, an expired link, a disallowed option), so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/cook/RecipeCookView.tsx",
+      "sentence": "No steps added yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/cook/RecipeCookView.tsx",
+      "sentence": "No checklist items",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/cook/RecipeCookView.tsx",
+      "sentence": "No ingredients to check on this step.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/cookbook/KitchenHome.tsx",
+      "sentence": "Everything you cook lives here.",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/cookbook/KitchenHome.tsx",
+      "sentence": "No recipes yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/cookbook/KitchenHome.tsx",
+      "sentence": "No public recipes yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/cookbook/KitchenHome.tsx",
+      "sentence": "No public cookbooks yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/moderation/ReportOrBlockButton.tsx",
+      "sentence": "Spoonjoy didn't record that and sent back no reason.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/components/moderation/ReportOrBlockButton.tsx",
+      "sentence": "Spoonjoy reviews every report within 24 hours, and you won't see this again.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/components/notifications-section.tsx",
+      "sentence": "Notifications can't be switched on yet: Spoonjoy's server has no push key set up.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/components/notifications-section.tsx",
+      "sentence": "Not supported on this browser (§).",
+      "reason": "a message for a state this page detected and is showing (an unsupported browser feature, an expired link, a disallowed option), so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/notifications-section.tsx",
+      "sentence": "Notifications didn't switch on, and the browser gave no reason.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/components/oauth.tsx",
+      "sentence": "No Spoonjoy account uses this Apple ID yet.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/components/oauth.tsx",
+      "sentence": "That OAuth callback method is not supported.",
+      "reason": "a message for a state this page detected and is showing (an unsupported browser feature, an expired link, a disallowed option), so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "No tags yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "No recipes with this tag",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "All tags",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "No categories yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "No recipes in this category",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "All categories",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "No tools yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "No recipes use this tool",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "All tools",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/organizers/organizer-kinds.ts",
+      "sentence": "1 recipe",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/pantry/RecipeGrid.tsx",
+      "sentence": "No recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/plan/calendar-feed.tsx",
+      "sentence": "There was no calendar link to turn off.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/components/plan/week-plan.tsx",
+      "sentence": "Every meal planned this week is on the list.",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/IngredientParseInput.tsx",
+      "sentence": "No response",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/ParsedIngredientList.tsx",
+      "sentence": "No ingredients parsed yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeBuilder.tsx",
+      "sentence": "e.g., 4 servings",
+      "reason": "a placeholder's example of what to type, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No editorial made",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No new image made",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No image made",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No cover",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No saved covers yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No image",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No image was made.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "No usable image variants.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeCoverHistory.tsx",
+      "sentence": "Archive and set no cover",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeLayoutDialog.tsx",
+      "sentence": "Saved for every recipe",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/RecipeNotFound.tsx",
+      "sentence": "Search for something like it, or browse every public recipe.",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/SpoonsStrip.tsx",
+      "sentence": "No cooks yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/StepEditorCard.tsx",
+      "sentence": "No ingredients added yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/StepList.tsx",
+      "sentence": "No steps yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/components/recipe/use-recipe-view.ts",
+      "sentence": "Your layout wasn't saved: Spoonjoy sent no answer to the save.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/$.tsx",
+      "sentence": "There's no page at this address on Spoonjoy.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.server-settings.tsx",
+      "sentence": "This server has no backups.",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.server-settings.tsx",
+      "sentence": "No AI",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.server-settings.tsx",
+      "sentence": "No backups yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.settings.tsx",
+      "sentence": "No token made",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.settings.tsx",
+      "sentence": "No scopes",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.settings.tsx",
+      "sentence": "No active bearer credentials.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.settings.tsx",
+      "sentence": "No active OAuth app connections.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.settings.tsx",
+      "sentence": "Sign out everywhere",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/account.settings.tsx",
+      "sentence": "Confirm sign out everywhere",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/agent.connect.$requestId.tsx",
+      "sentence": "1 minute ago",
+      "reason": "a relative time label for how long ago the request was made, worked out from its timestamp, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/agent.connect.$requestId.tsx",
+      "sentence": "The client should never ask for your Spoonjoy password, and you can revoke the token in account settings.",
+      "reason": "guidance for client authors (what their client should do), not a property of Spoonjoy"
+    },
+    {
+      "file": "app/routes/android.tsx",
+      "sentence": "No Android app yet | Spoonjoy",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/android.tsx",
+      "sentence": "No Android app yet",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/chefs.tsx",
+      "sentence": "No fellow chefs yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/chefs.tsx",
+      "sentence": "No one has used your recipes yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/chefs.tsx",
+      "sentence": "No chef activity yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/cookbooks.$id.tsx",
+      "sentence": "No recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/cookbooks._index.tsx",
+      "sentence": "No matching cookbooks",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/cookbooks._index.tsx",
+      "sentence": "No cookbooks yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/cookbooks.smart.$id.tsx",
+      "sentence": "Tags, categories or tools every recipe has",
+      "reason": "a placeholder's example of what to type, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/cookbooks.smart.$id.tsx",
+      "sentence": "No recipes match yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/cookbooks.smart.new.tsx",
+      "sentence": "Tags, categories or tools every recipe has",
+      "reason": "a placeholder's example of what to type, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households.$id.lists.$listId.tsx",
+      "sentence": "2 litres milk",
+      "reason": "a placeholder's example of what to type, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households.$id.lists._index.tsx",
+      "sentence": "1 item",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households.$id.lists._index.tsx",
+      "sentence": "No shared lists yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/households.$id.tsx",
+      "sentence": "← All households",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households.$id.tsx",
+      "sentence": "1 person",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households.$id.tsx",
+      "sentence": "1 invite",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households._index.tsx",
+      "sentence": "1 person",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/households._index.tsx",
+      "sentence": "No households yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/moderation.tsx",
+      "sentence": "No open reports",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/move-in.tsx",
+      "sentence": "No answer from Spoonjoy",
+      "reason": "a message for a request that just failed or found nothing, shown only then, so it describes that answer, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/move-in.tsx",
+      "sentence": "All of it arrived.",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/move-in.tsx",
+      "sentence": "Everything was already here",
+      "reason": "the outcome of what the person just did, worked out from that answer, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/my-recipes.tsx",
+      "sentence": "No matching recipes",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/my-recipes.tsx",
+      "sentence": "No recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/privacy.tsx",
+      "sentence": "We never ask an assistant for your Spoonjoy password.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/routes/privacy.tsx",
+      "sentence": "Spoonjoy is not directed to children under 13, and we do not knowingly collect personal information from them.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/routes/recipes.$id.edit.tsx",
+      "sentence": "No steps yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes.$id.steps.$stepId.edit.tsx",
+      "sentence": "There are no ingredients to add.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes.$id.steps.$stepId.edit.tsx",
+      "sentence": "No previous steps available",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes.$id.steps.$stepId.edit.tsx",
+      "sentence": "No ingredients added yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes.$id.steps.new.tsx",
+      "sentence": "No previous steps available",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes.$id.steps.new.tsx",
+      "sentence": "No ingredients added yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes.$id.tsx",
+      "sentence": "No cookbooks yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes._index.tsx",
+      "sentence": "All public recipes",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes._index.tsx",
+      "sentence": "No matching recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes._index.tsx",
+      "sentence": "That's every recipe",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes._index.tsx",
+      "sentence": "No public recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/recipes._index.tsx",
+      "sentence": "Back to the newest",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/roadmap.tsx",
+      "sentence": "A person reads every message.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/routes/saved-recipes.tsx",
+      "sentence": "No matching saved recipes",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/saved-recipes.tsx",
+      "sentence": "No saved recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/search.tsx",
+      "sentence": "No matches yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/self-host.tsx",
+      "sentence": "Every setting, backups from the command line, and how it's checked are in the §.",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/support.tsx",
+      "sentence": "Support | Spoonjoy",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/support.tsx",
+      "sentence": "A person reads every message, usually within a day.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/routes/terms.tsx",
+      "sentence": "Spoonjoy has zero tolerance for objectionable content and abusive users.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/routes/terms.tsx",
+      "sentence": "We review every report within 24 hours.",
+      "reason": "a commitment of Spoonjoy's legal policy, which the operator owns and approves as policy text; it is not a property of the code a check could read"
+    },
+    {
+      "file": "app/routes/terms.tsx",
+      "sentence": "Support",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/users.$identifier.kitchen-visitors.tsx",
+      "sentence": "No one has cooked, forked, or saved your recipes yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/users.$identifier.kitchen-visitors.tsx",
+      "sentence": "No one has cooked, forked, or saved @${profileUsername}'s recipes yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/users.$identifier.tsx",
+      "sentence": "That's every recipe",
+      "reason": "a control's or a section's label, naming what it does or shows, not a claim about Spoonjoy"
+    },
+    {
+      "file": "app/routes/users.$identifier.tsx",
+      "sentence": "No recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/users.$identifier.tsx",
+      "sentence": "No public recipes yet",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/users.$identifier.tsx",
+      "sentence": "No cookbooks yet.",
+      "reason": "an empty state: the page shows it only while the list or field it names is empty, so it describes what is on screen, not Spoonjoy"
+    },
+    {
+      "file": "app/routes/self-host.tsx",
+      "sentence": "use; docs/self-hosting.md lists every setting.",
+      "reason": "a comment inside the compose file the page shows, which test/routes/self-host.test.tsx keeps the same as self-host/compose.yaml; it points at the guide"
+    },
+    {
+      "file": "app/routes/_index.tsx",
+      "sentence": ", then cook it with notes from everyone who made it before you",
+      "reason": "the landing page's invitation: \"everyone\" is the cooks who left notes on that recipe, not a count a check could read"
     }
   ],
   "requiredTests": [

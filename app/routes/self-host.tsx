@@ -6,6 +6,7 @@ import { Link } from "~/components/ouro/link/link";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { SectionHeader } from "~/components/ouro/section-header/section-header";
 import { Text } from "~/components/ouro/text/text";
+import { claim } from "~/lib/ouro/claims";
 
 const PAGE_URL = "https://spoonjoy.app/self-host";
 const GUIDE_URL = "https://github.com/spoonjoy/spoonjoy-v2/blob/main/docs/self-hosting.md";
@@ -86,11 +87,11 @@ export default function SelfHost() {
         <Section id="self-host-first-account" title="What the first account gets">
           <Text>The first account you make is the server's admin. In Server settings, the admin:</Text>
           <ul className="flex list-disc flex-col gap-2 pl-5">
-            <li><Text as="span">decides who else can join: the server is invite-only after the first account, and each invite link signs up one person;</Text></li>
-            <li><Text as="span">picks the AI, OpenAI or Gemini with their own key, or no AI at all;</Text></li>
-            <li><Text as="span">looks after backups: the server backs itself up every day and keeps the last 7, and the admin can back up, download or restore from there.</Text></li>
+            <li><Text as="span">{claim("decides who else can join: the server is invite-only after the first account, and each invite link signs up one person;", { source: { test: "test/lib/server-access.server.test.ts::server access > on a self-hosted server > is invite-only once it has its first account" }, verify: [{ testExists: "test/lib/server-access.server.test.ts::server access > on a self-hosted server > is invite-only once it has its first account" }, { testExists: "test/lib/server-access.server.test.ts::server access > invite links > let one person sign up while the server is invite-only, once" }] })}</Text></li>
+            <li><Text as="span">{claim("picks the AI, OpenAI or Gemini with their own key, or no AI at all;", { source: { test: "test/routes/account.server-settings.test.tsx::/account/server > AI > shows the AI in use and saves the admin's pick, refusing one without a key" }, verify: [{ testExists: "test/routes/account.server-settings.test.tsx::/account/server > AI > shows the AI in use and saves the admin's pick, refusing one without a key" }, { testExists: "test/lib/server-ai.server.test.ts::setServerAi > needs a key for a new provider, keeps the saved one when left empty, and forgets it when AI is turned off" }] })}</Text></li>
+            <li><Text as="span">{claim("looks after backups: the server backs itself up every day and keeps the last 7, and the admin can back up, download or restore from there.", { source: { test: "test/self-host/config.test.ts::backupSettings > backs up every day at 03:17 UTC into the data folder, keeping seven, unless told otherwise" }, verify: [{ testExists: "test/self-host/config.test.ts::backupSettings > backs up every day at 03:17 UTC into the data folder, keeping seven, unless told otherwise" }, { testExists: "test/routes/account.server-settings.test.tsx::/account/server > backups > shows the schedule and each backup with its kind, time and size, to download or restore" }, { testExists: "test/routes/account.server-settings.test.tsx::/account/server > backups > backs up now and restores a backup through the server" }] })}</Text></li>
           </ul>
-          <Text>Everyone signs in with a password or a passkey, and with Sign in with Apple in the Spoonjoy apps. You can add your own sign-in provider too.</Text>
+          <Text>{claim("Everyone signs in with a password or a passkey, and with Sign in with Apple in the Spoonjoy apps.", { source: { test: "test/workflows/self-host-image.test.ts::Self-host Image workflow > signs in on the fresh server, with a password, a passkey and the apps' Sign in with Apple, before seeding" }, verify: [{ testExists: "test/workflows/self-host-image.test.ts::Self-host Image workflow > signs in on the fresh server, with a password, a passkey and the apps' Sign in with Apple, before seeding" }] })} You can add your own sign-in provider too.</Text>
         </Section>
 
         <Section id="self-host-update" title="Update it">

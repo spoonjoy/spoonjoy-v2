@@ -27,6 +27,7 @@ import {
 import { getRequestDb } from "~/lib/route-platform.server";
 import { requireUserId } from "~/lib/session.server";
 import { isServerAdmin } from "~/lib/server-access.server";
+import { claim } from "~/lib/ouro/claims";
 
 // Reports and blocks post here from the recipe, chef and settings pages. Moderators (the
 // SPOONJOY_MODERATOR_USERNAMES chefs, and a self-hosted server's admin) also read the open reports here and act on each one; to
@@ -146,7 +147,7 @@ function ReportRow({ report }: { report: QueueItem }) {
           <ConfirmDialog
             trigger={<Button type="button" variant="outline" tone="destructive" disabled={busy}>Eject @{report.chef}</Button>}
             title={`Eject @${report.chef}?`}
-            description="Their account and everything in it is deleted, and every open report about them closes. You can't undo this."
+            description={claim("Their account and everything in it is deleted, and every open report about them closes. You can't undo this.", { source: { test: "test/lib/moderation.server.test.ts::moderation > ejects a reported chef and closes every report about them" }, verify: [{ testExists: "test/lib/moderation.server.test.ts::moderation > ejects a reported chef and closes every report about them" }] })}
             confirmLabel="Eject"
             tone="destructive"
             onConfirm={() => act("eject")}

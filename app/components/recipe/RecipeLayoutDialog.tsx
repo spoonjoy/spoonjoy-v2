@@ -8,6 +8,7 @@ import { Text } from "~/components/ouro/text/text";
 import { RECIPE_VIEW_CHOICE_LABELS, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
 import type { RecipeViewSaveStatus } from "~/components/recipe/use-recipe-view";
 import { RecipePageSurface, type RecipePageSurfaceProps } from "~/components/recipe/RecipePrintPage";
+import { claim } from "~/lib/ouro/claims";
 
 export interface RecipeLayoutDialogProps {
   open: boolean;
@@ -42,7 +43,7 @@ function SaveStatus({ status, failure, onRetry, signInHref }: Pick<RecipeLayoutD
       </div>
     );
   }
-  return <Text tone="muted" size="sm">Your layout is kept for every recipe you cook or print.</Text>;
+  return <Text tone="muted" size="sm">{claim("Your layout is kept for every recipe you cook or print.", { source: { test: "test/lib/recipe-detail-print.server.test.ts::saving the view from the recipe page > keeps the posted choices for every recipe and answers with them, on D1" }, verify: [{ testExists: "test/lib/recipe-detail-print.server.test.ts::saving the view from the recipe page > keeps the posted choices for every recipe and answers with them, on D1" }] })}</Text>;
 }
 
 /**

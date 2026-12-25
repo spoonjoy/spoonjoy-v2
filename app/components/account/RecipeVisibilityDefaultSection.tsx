@@ -5,6 +5,7 @@ import { Button } from '~/components/ouro/button/button'
 import { Text } from '~/components/ouro/text/text'
 import { RecipeVisibilityField } from '~/components/recipe/RecipeVisibilityField'
 import type { RecipeVisibility } from '~/domains/kitchen'
+import { claim } from '~/lib/ouro/claims'
 
 export interface RecipeVisibilityDefaultSectionProps {
   /** The cook's default for new recipes. */
@@ -28,7 +29,7 @@ export function RecipeVisibilityDefaultSection({ value }: RecipeVisibilityDefaul
           onChange={setVisibility}
           disabled={saving}
         />
-        <Text tone="muted">You can still change it on each recipe.</Text>
+        <Text tone="muted">{claim("You can still change it on each recipe.", { source: { file: "app/components/recipe/RecipeBuilder.tsx" }, verify: [{ fileLine: "app/components/recipe/RecipeBuilder.tsx", pattern: "<RecipeVisibilityField value=\\{visibility\\} onChange=\\{setVisibility\\}" }] })}</Text>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
           {answer ? (

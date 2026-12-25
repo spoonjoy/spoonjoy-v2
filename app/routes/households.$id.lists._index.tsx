@@ -17,6 +17,7 @@ import { CookbookPage } from "~/components/cookbook/page";
 import { householdsRequest } from "~/domains/households-and-identity";
 import { createHouseholdList, d1HouseholdListStore, listHouseholdLists } from "~/domains/pantry-and-shopping";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { claim } from "~/lib/ouro/claims";
 
 export function meta({ data: loaded }: Route.MetaArgs) {
   return [{ title: loaded ? `Shopping lists - ${loaded.household.name} - Spoonjoy` : "Shopping lists - Spoonjoy" }];
@@ -78,7 +79,7 @@ export default function HouseholdListsPage() {
             className="mt-6"
             icon={<ListChecks aria-hidden="true" />}
             title="No shared lists yet"
-            description="Lists here are shared with everyone in the household. Your own shopping list stays yours."
+            description={claim("Lists here are shared with everyone in the household. Your own shopping list stays yours.", { source: { test: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > gives a household several lists that its members and owners make and everyone in it reads" }, verify: [{ testExists: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > gives a household several lists that its members and owners make and everyone in it reads" }] })}
           />
         )}
 

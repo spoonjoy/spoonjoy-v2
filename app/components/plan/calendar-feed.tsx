@@ -11,6 +11,7 @@ import { LocalDate } from "~/components/ouro/local-date/local-date";
 import { Sheet } from "~/components/ouro/sheet/sheet";
 import { Text } from "~/components/ouro/text/text";
 import { TextField } from "~/components/ouro/text-field/text-field";
+import { claim } from "~/lib/ouro/claims";
 
 const MAKE = "make-feed-link";
 const REVOKE = "revoke-feed-link";
@@ -68,7 +69,7 @@ export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
         open={open}
         onOpenChange={close}
         title="Add your meal plan to a calendar"
-        description="A private link lets your calendar app show the meals you plan, from four weeks back to thirteen weeks ahead. Anyone with the link can see your plan, so give it only to your calendar."
+        description={claim("A private link lets your calendar app show the meals you plan, from four weeks back to thirteen weeks ahead. Anyone with the link can see your plan, so give it only to your calendar.", { source: { test: "test/domains/planning/feed-link.server.test.ts::the calendar feed behind a link > gives the owner and the plan's live entries from four weeks back to thirteen weeks on, with each recipe's servings" }, verify: [{ testExists: "test/domains/planning/feed-link.server.test.ts::the calendar feed behind a link > gives the owner and the plan's live entries from four weeks back to thirteen weeks on, with each recipe's servings" }] })}
         className="mx-auto max-w-lg"
       >
         {/* The link is a secret: analytics never records a click or an address inside this sheet. */}

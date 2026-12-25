@@ -105,6 +105,7 @@ import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { countLabel } from "~/lib/count-label";
 import { recipeListMeta } from "~/lib/recipe-list-structured-data";
+import { claim } from "~/lib/ouro/claims";
 
 export function meta({ data }: Route.MetaArgs) {
   if (!data) {
@@ -500,7 +501,7 @@ export default function CookbookDetail() {
               submit({ intent: "delete" }, { method: "post" });
             }}
             title="Delete this cookbook?"
-            description="This will permanently delete the cookbook and remove all recipe associations. The recipes themselves will not be deleted."
+            description={claim("This will permanently delete the cookbook and remove all recipe associations. The recipes themselves will not be deleted.", { source: { test: "test/models/cookbook.test.ts::Cookbook Model > delete > should cascade delete recipe relations when cookbook is deleted" }, verify: [{ testExists: "test/models/cookbook.test.ts::Cookbook Model > delete > should cascade delete recipe relations when cookbook is deleted" }] })}
             confirmLabel="Delete it"
             cancelLabel="Keep it"
             tone="destructive"

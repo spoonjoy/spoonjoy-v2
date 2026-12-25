@@ -17,6 +17,7 @@ import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { useFormErrors } from "~/hooks/use-form-errors";
+import { claim } from "~/lib/ouro/claims";
 
 type LoaderData = { state: "form"; token: string } | { state: "invalid" };
 
@@ -74,7 +75,7 @@ export default function ResetPassword() {
           <Alert
             tone="success"
             title="Your password has been reset."
-            description="You've been signed out everywhere, and apps, agents and API tokens have been disconnected. Log in with your new password."
+            description={claim("You've been signed out everywhere, and apps, agents and API tokens have been disconnected. Log in with your new password.", { source: { test: "test/lib/password-reset.server.test.ts::password reset > sets the password, verifies the address and revokes every session and credential, once" }, verify: [{ testExists: "test/lib/password-reset.server.test.ts::password reset > sets the password, verifies the address and revokes every session and credential, once" }] })}
           />
           <Button href="/login" className="mt-6 w-full">
             Log in
@@ -91,7 +92,7 @@ export default function ResetPassword() {
           <Alert
             tone="warning"
             title="This reset link has expired or was already used."
-            description="Each link works once, for 30 minutes. Ask for a new one."
+            description={claim("Each link works once, for 30 minutes. Ask for a new one.", { source: { test: "test/routes/reset-password.test.tsx::reset-password route > resets the password once, and refuses the link afterwards" }, verify: [{ testExists: "test/routes/reset-password.test.tsx::reset-password route > resets the password once, and refuses the link afterwards" }, { testExists: "test/lib/password-reset.server.test.ts::password reset > refuses an empty, unknown, expired, other-purpose or re-addressed token" }, { fileLine: "app/lib/password-reset.server.ts", pattern: "30 \\* 60" }] })}
           />
           <Button href="/forgot-password" className="mt-6 w-full">
             Send a new link

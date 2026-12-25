@@ -136,7 +136,7 @@ export default function Roadmap() {
         title="Roadmap"
         size="lg"
         divider
-        description="What's live, what's on the stove and what's coming, in plain words. Every change we ship updates this page."
+        description="What's live, what's on the stove and what's coming, in plain words. We update it as things ship."
       />
 
       <nav aria-label="Roadmap groups" className="mt-6 flex flex-wrap gap-x-5 gap-y-2 font-sj-ui text-sm">

@@ -43,6 +43,7 @@ import {
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
 import { cloudflarePlatform, type CloudflarePlatformEnv } from "~/domains/platform/index.server";
 import { canSendAccountEmail } from "~/lib/transactional-email.server";
+import { claim } from "~/lib/ouro/claims";
 
 const INVITE_ROLE_OPTIONS = [
   { value: "member", label: "Member: adds to the shared lists" },
@@ -279,14 +280,14 @@ export default function HouseholdPage() {
             <Item
               href={`/households/${household.id}/lists`}
               title="Shopping lists"
-              description="Lists everyone in the household shops from"
+              description={claim("Lists everyone in the household shops from", { source: { test: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > gives a household several lists that its members and owners make and everyone in it reads" }, verify: [{ testExists: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > gives a household several lists that its members and owners make and everyone in it reads" }, { testExists: "test/domains/pantry-and-shopping/household-lists.server.test.ts::household shopping lists > shares items: a member adds and checks them off, and everyone sees the same list" }] })}
               media={<ListChecks aria-hidden="true" />}
               mediaSize="icon"
             />
             <Item
               href={`/households/${household.id}/plan`}
               title="Meal plan"
-              description="The week's meals everyone in the household cooks from"
+              description={claim("The week's meals everyone in the household cooks from", { source: { test: "test/domains/planning/plan.server.test.ts::planning a week, stored > keeps a household's plan apart from its cooks' own: one plan per household, and its entries only there" }, verify: [{ testExists: "test/domains/planning/plan.server.test.ts::planning a week, stored > keeps a household's plan apart from its cooks' own: one plan per household, and its entries only there" }] })}
               media={<CalendarDays aria-hidden="true" />}
               mediaSize="icon"
             />

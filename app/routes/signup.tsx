@@ -22,6 +22,7 @@ import { Alert } from "~/components/ouro/alert/alert";
 import { useFormErrors } from "~/hooks/use-form-errors";
 import { useRedirectToWithHash } from "~/hooks/use-redirect-hash";
 import { gateAccountCreation, isSelfHosted, signupDoor } from "~/lib/server-access.server";
+import { claim } from "~/lib/ouro/claims";
 
 interface ActionData {
   errors?: {
@@ -115,7 +116,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 
   if (!password || password.length < 8) {
-    errors.password = "Password must be at least 8 characters";
+    errors.password = claim("Password must be at least 8 characters", { source: { test: "test/routes/signup.test.tsx::Signup Route > action > refuses a 7-character password and creates the account with an 8-character one" }, verify: [{ testExists: "test/routes/signup.test.tsx::Signup Route > action > refuses a 7-character password and creates the account with an 8-character one" }] });
   }
 
   if (password !== confirmPassword) {
@@ -247,7 +248,7 @@ export default function Signup() {
             name="password"
             autoComplete="new-password"
             required
-            description="At least 8 characters."
+            description={claim("At least 8 characters.", { source: { test: "test/routes/signup.test.tsx::Signup Route > action > refuses a 7-character password and creates the account with an 8-character one" }, verify: [{ testExists: "test/routes/signup.test.tsx::Signup Route > action > refuses a 7-character password and creates the account with an 8-character one" }, { testExists: "test/routes/signup.test.tsx::Signup Route > form hints for people and password managers > shows the username and password rules before the first submit, and names each field for autofill" }] })}
           />
           <TextField
             label="Confirm password"
