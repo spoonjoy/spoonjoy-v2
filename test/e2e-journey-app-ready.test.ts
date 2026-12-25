@@ -49,6 +49,8 @@ describe("isTransportFailure", () => {
     // (#666: Journeys runs 43057324617 and 43081308988).
     "page.reload: Cannot read properties of null (reading 'valid_from')",
     "TypeError: Cannot read properties of null (reading 'valid_from')",
+    // WebKit's words after 10 s without an answer (#1124: Journeys run 49785352333).
+    "page.goto: Operation was cancelled; maybe frame was detached?",
   ])("is a load whose connection was cut: %s", (message) => {
     expect(isTransportFailure(new Error(message))).toBe(true);
   });

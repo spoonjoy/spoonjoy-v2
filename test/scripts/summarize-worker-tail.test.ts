@@ -94,7 +94,7 @@ describe("summarize-worker-tail.jq", () => {
       "d1TransientErrors",
       "firstEventTimestamp",
       "firstExceptions",
-      "heldSubmissions",
+      "heldRequests",
       "hungInvocations",
       "isolates",
       "lastEventTimestamp",
@@ -974,14 +974,14 @@ describe("Journeys workflow tail wiring", () => {
     );
   });
 
-  it("fails the run when the Worker received a submission and held it until the journeys stopped waiting", () => {
+  it("fails the run when the Worker received a request and held it until the journeys stopped waiting", () => {
     const canceled = (path: string, wallTime: number, method = "POST") => ({
       outcome: "canceled", wallTime, eventTimestamp: 1, event: { request: { url: `https://qa.example${path}`, method } },
     });
-    const { run, if: condition } = step("Fail on a submission the Worker held without answering");
+    const { run, if: condition } = step("Fail on a request the Worker held without answering");
     expect(condition).toContain("always()");
     const check = (events: TailEvent[] | undefined) => {
-      const directory = mkdtempSync(join(tmpdir(), "held-submissions-"));
+      const directory = mkdtempSync(join(tmpdir(), "held-requests-"));
       mkdirSync(join(directory, "test-results"));
       if (events) writeFileSync(join(directory, "test-results/worker-tail-summary.json"), summarize(events).raw);
       const { status, stdout, stderr } = spawnSync("bash", ["-eo", "pipefail", "-c", run!], { cwd: directory, encoding: "utf8" });
@@ -989,17 +989,19 @@ describe("Journeys workflow tail wiring", () => {
       return { status, printed: (stdout + stderr).trim() };
     };
 
-    expect(check([canceled("/login.data?index", 5_989), canceled("/recipes/new.data", 6_001)])).toEqual({
+    expect(check([canceled("/login.data?index", 5_989), canceled("/recipes/new.data", 6_001), canceled("/plan?week=1", 10_004, "GET")])).toEqual({
       status: 1,
-      printed: "::error::The Worker received 2 form submission(s) and had not answered after 6 s: /login.data, /recipes/new.data",
+      printed: "::error::The Worker received 3 request(s) and had not answered when the browser stopped waiting: /login.data, /plan, /recipes/new.data",
     });
-    // Left early by its page, a read, an API call, and the move-in form, which has a longer wait.
+    // Left early by its page, a read, a page left sooner, an API stream, an API call, and the move-in form, which has a longer wait.
     expect(check([
       canceled("/login.data", 300),
       canceled("/recipes.data", 5_989, "GET"),
+      canceled("/plan", 5_989, "GET"),
+      canceled("/mcp", 10_004, "GET"),
       canceled("/api/cook-sessions/1/start", 5_989),
       canceled("/move-in.data", 5_989),
-    ])).toEqual({ status: 0, printed: "The Worker held no submission without answering." });
+    ])).toEqual({ status: 0, printed: "The Worker held no request without answering." });
     expect(check(undefined).status).toBe(0);
   });
 

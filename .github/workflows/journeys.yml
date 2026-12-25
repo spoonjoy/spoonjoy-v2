@@ -599,14 +599,14 @@ jobs:
             | "::warning::CPU budget: \(.path | gsub("[^A-Za-z0-9/._:~-]"; "?")) has p95 CPU \(.cpuTime.p95) ms (max \(.cpuTime.max) ms over \(.count) requests), over the \($budget) ms budget."' \
             test-results/worker-tail-summary.json || true
 
-      # A submission with no answer is sent again (answerDataRequest in e2e/journeys/support/app-ready.ts),
-      # so a Worker that really held one fails the run here.
-      - name: Fail on a submission the Worker held without answering
+      # A submission or page load with no answer is sent again (e2e/journeys/support/app-ready.ts), so a
+      # Worker that really held one fails the run here.
+      - name: Fail on a request the Worker held without answering
         if: always() && steps.qa-run.outcome == 'success'
         run: |
           # Without a summary there is nothing to read, and the step above has warned of it.
           if [ ! -s test-results/worker-tail-summary.json ]; then exit 0; fi
-          jq -r '.heldSubmissions | if length == 0 then "The Worker held no submission without answering." else "::error::The Worker received \(length) form submission(s) and had not answered after 6 s: \(map(.path) | unique | join(", "))\n" | halt_error(1) end' \
+          jq -r '.heldRequests | if length == 0 then "The Worker held no request without answering." else "::error::The Worker received \(length) request(s) and had not answered when the browser stopped waiting: \(map(.path) | unique | join(", "))\n" | halt_error(1) end' \
             test-results/worker-tail-summary.json
 
       # The report and traces can contain this run's persona and scratch-user passwords, so
