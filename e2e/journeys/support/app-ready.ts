@@ -148,11 +148,11 @@ export function placeholderRetryNote(url: string): string {
 // nothing. Other statuses, and the last try's answer, reach the page unchanged.
 const RETRYABLE_ASSET_STATUSES = new Set([502, 503, 504]);
 export const STATIC_ASSET_RETRY_DELAYS_MS: readonly number[] = [250, 1_000];
-// A built file's 404 has lasted about a minute (#668, run 43071931597 attempt 2: 18:03:06Z to
-// 18:04:00Z), so it is asked again for longer, about 50 s in all. A CI ruling recorded on #668.
 // What Cloudflare's file serving has answered for a file that was live moments before: 404 (#668),
 // 500 (#1031) and 409 (Journeys runs 48648839817, 48657400916, 49577658114 and 50075934976).
 const BUILT_FILE_FAULTS = new Set([404, 409, 500]);
+// A built file's 404 has lasted about a minute (#668, run 43071931597 attempt 2: 18:03:06Z to
+// 18:04:00Z), so it is asked again for longer, about 50 s in all. A CI ruling recorded on #668.
 export const BUILT_FILE_404_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 4_000, 15_000, 30_000];
 
 // It has also answered 404 for a built file it had served a minute before: in Journeys run
