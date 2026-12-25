@@ -28,6 +28,7 @@ Start with the workflow run linked in the issue body. The summary tells which ch
 2. Read the job summary before downloading artifacts.
 3. Download the canary artifact only if the summary is insufficient. The scheduled canary uploads `mcp-oauth-canary-artifacts`; a Production Deploy attempt uploads `mcp-oauth-canary-artifacts-attempt-<n>`, so after a rerun take the highest `<n>`.
 4. Inspect `mcp-oauth-canary-results.json`.
+   - `restarts` lists each time the canary started over because another Worker version answered a request pinned to the candidate. It runs again from the start with a new disposable account, at most three attempts in all, and passes only on a complete attempt the candidate alone answered. A failure of the candidate's own is never tried again.
 5. Check whether cleanup succeeded. If cleanup failed, look for `codex-mcp-canary-*` data before rerunning.
 6. Compare the failed check against the likely surface:
    - `protected-resource metadata`: `/.well-known/oauth-protected-resource/mcp`

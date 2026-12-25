@@ -28,6 +28,7 @@ import {
   parseD1RowsOutput,
   parseMcpCanaryArgs,
   readGitMetadata,
+  runCanaryAttempts,
   serializeSanitizedMcpCanaryReport,
   waitForWorkerChannelsReady,
 } from "./smoke-live-helpers.mjs";
@@ -608,8 +609,8 @@ async function cleanupCanary({ email, clientId, connectionKey, targetEnv }) {
   return { target: `${targetEnv} D1`, remaining, stdout: cleanup.stdout, stderr: cleanup.stderr };
 }
 
-async function main() {
-  const { baseUrl, includeLegacyDbProbe, outDir, shouldCleanup, target, targetEnv, workerVersionId } = parseMcpCanaryArgs();
+// One complete run of the canary with its own disposable account, client and browser.
+async function runCanaryAttempt({ baseUrl, includeLegacyDbProbe, outDir, shouldCleanup, target, targetEnv, workerVersionId }) {
   const stamp = Date.now().toString(36);
   const email = `codex-mcp-canary-${stamp}@example.com`;
   const username = `codex_mcp_${stamp}`;
@@ -649,7 +650,6 @@ async function main() {
   let connectionKey = `mcp_canary_connection_${stamp}`;
   let canaryMutationStarted = false;
   let failure = null;
-  mkdirSync(outDir, { recursive: true });
 
   const check = async (name, fn) => {
     const startedAt = Date.now();
@@ -820,9 +820,20 @@ async function main() {
     } else {
       report.cleanup = { skipped: true, reason: "candidate Worker was not ready; no canary mutation started" };
     }
-
-    writeFileSync(join(outDir, "mcp-oauth-canary-results.json"), serializeSanitizedMcpCanaryReport(report));
   }
+
+  return { report, failure, sawOtherVersion: responseTracker?.sawOtherVersion() ?? false };
+}
+
+async function main() {
+  const options = parseMcpCanaryArgs();
+  const { outDir, shouldCleanup } = options;
+  mkdirSync(outDir, { recursive: true });
+  const { report, failure } = await runCanaryAttempts({
+    runAttempt: () => runCanaryAttempt(options),
+    onRestart: ({ message }) => console.warn(`MCP OAuth canary starting over with a new disposable account: ${message}`),
+  });
+  writeFileSync(join(outDir, "mcp-oauth-canary-results.json"), serializeSanitizedMcpCanaryReport(report));
 
   if (failure) {
     console.error(`MCP OAuth canary failed: ${failure instanceof Error ? failure.message : String(failure)}`);
