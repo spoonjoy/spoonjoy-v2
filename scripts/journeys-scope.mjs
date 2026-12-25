@@ -10,9 +10,9 @@
 //     control change and an author should see that before the queue.
 //   - full: anything else (app-wide files such as app/root.tsx, app/routes.ts and app/styles/,
 //     dependencies, config, migrations, scripts, the journeys harness, any unknown path), the `visual` label, too many affected specs, or any doubt.
-// The full suite runs in two parts. A pull request's full run runs part 1 only (`parts` 1); the
-// merge queue runs both before anything merges. A full run that changes a journey spec, or has the
-// `journeys-full` label, runs both parts here too.
+// The full suite runs in three parts. A pull request's full run runs part 1 only (`parts` 1); the
+// merge queue runs all three (`parts` 2 means every part) before anything merges. A full run that changes a journey spec, or has the
+// `journeys-full` label, runs every part here too.
 //
 // Run in the Journeys workflow's `changes` job from the base branch's copy of this file, so a pull
 // request cannot change the rules for its own run. It reads the pull request's files and labels
@@ -28,7 +28,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 export const FORCE_LABEL = "visual";
-// Runs both parts of the full suite on the pull request, as the merge queue does.
+// Runs every part of the full suite on the pull request, as the merge queue does.
 export const BOTH_PARTS_LABEL = "journeys-full";
 // GitHub lists at most 3,000 files for a pull request; at that size the list may be incomplete.
 export const MAX_LISTED_FILES = 3000;
@@ -89,7 +89,7 @@ export function relatedSpecs(files, specs) {
   return specs.filter((spec) => words(path.posix.basename(spec, ".journey.ts")).some((word) => changedWords.has(word)));
 }
 
-// Only part 2 runs the Move in journeys, so a full run that changes what only they use runs both parts; otherwise
+// Only part 2 runs the Move in journeys, so a full run that changes what only they use runs every part; otherwise
 // a broken stand-in server (workers/move-in-stand-in) or Move in helper first fails in the merge queue (#1058).
 export const MOVE_IN_ONLY_PATHS = Object.freeze([/^workers\/move-in-stand-in\//, /^e2e\/journeys\/support\/(?:recipe-server|move-in[a-z-]*)\.ts$/]);
 
@@ -99,16 +99,16 @@ const fullSuite = (why, parts = 1) => ({ journeys: true, mode: "full", census: t
 // specs, or is null when they could not be read.
 export function decide({ files, labels, specs = null }) {
   if (labels.includes(BOTH_PARTS_LABEL)) {
-    return fullSuite(`The pull request has the \`${BOTH_PARTS_LABEL}\` label, so both parts of the full suite run.`, 2);
+    return fullSuite(`The pull request has the \`${BOTH_PARTS_LABEL}\` label, so every part of the full suite runs.`, 2);
   }
-  // Either part may hold a changed journey spec (Playwright splits the specs by file), so a full run
-  // that changes one runs both parts; otherwise it can first fail in the merge queue (#1058).
+  // Any part may hold a changed journey spec (Playwright splits the specs by file), so a full run
+  // that changes one runs every part; otherwise it can first fail in the merge queue (#1058).
   const changedSpec = files.find((file) => SPEC_FILE.test(file));
   const changedMoveIn = files.find((file) => MOVE_IN_ONLY_PATHS.some((pattern) => pattern.test(file)));
   const full = (why) => changedSpec
-    ? fullSuite(`${why} \`${changedSpec}\` is a changed journey spec, so both parts of the full suite run.`, 2)
+    ? fullSuite(`${why} \`${changedSpec}\` is a changed journey spec, so every part of the full suite runs.`, 2)
     : changedMoveIn
-      ? fullSuite(`${why} \`${changedMoveIn}\` is used only by the Move in journeys, which part 2 runs, so both parts of the full suite run.`, 2)
+      ? fullSuite(`${why} \`${changedMoveIn}\` is used only by the Move in journeys, which part 2 runs, so every part of the full suite runs.`, 2)
       : fullSuite(why);
   if (labels.includes(FORCE_LABEL)) return full(`The pull request has the \`${FORCE_LABEL}\` label.`);
   if (files.length === 0) return full("GitHub listed no changed files, so the full suite runs.");
