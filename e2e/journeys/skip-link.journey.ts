@@ -7,7 +7,7 @@
 // Read-only.
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/journey";
-import { waitForHydration } from "./support/navigation";
+import { seededRecipeLink, waitForHydration } from "./support/navigation";
 import { personaStorageStatePath } from "./support/personas";
 
 // A long page, so there is room to scroll.
@@ -75,7 +75,8 @@ test.describe("Opening a page from a link", () => {
   test("moves keyboard focus to the new page and tells a screen reader which it is", async ({ page }) => {
     await page.goto("/search?q=lemon");
     await waitForHydration(page);
-    await page.getByRole("main").getByRole("link", { name: /^Lemon Herb Rice/ }).first().press("Enter");
+    const results = page.getByRole("region", { name: "Search results" });
+    await seededRecipeLink(results, "Lemon Herb Rice", "/recipes/qa-kitchen-recipe-lemon-rice").press("Enter");
     await expect(page.getByRole("heading", { name: "Lemon Herb Rice", exact: true, level: 1 })).toBeVisible();
     await expect(page.locator("main#main")).toBeFocused();
     await expect(page.locator("[data-ouro-announcer]").filter({ hasText: "Lemon Herb Rice" })).toHaveCount(1);
