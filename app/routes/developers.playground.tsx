@@ -47,8 +47,6 @@ type PlaygroundResponse = {
 type MultipartValues = Record<string, string>;
 type MultipartField = NonNullable<ApiV1PlaygroundOperation["requestBody"]>["fields"][number];
 
-export const PLAYGROUND_OPERATIONS: readonly ApiV1PlaygroundOperation[] = API_V1_PLAYGROUND_MANIFEST.operations;
-
 const PLAYGROUND_OG_CARD = PAGE_OG_CARDS["api-playground"];
 const PLAYGROUND_CANONICAL_PATH = "/api/playground";
 const PLAYGROUND_OG_PATH = pageOgPath("api-playground");
@@ -402,7 +400,7 @@ export function playgroundNetworkError(error: unknown): PlaygroundResponse {
   };
 }
 
-export function playgroundOperationGroups(operations: readonly ApiV1PlaygroundOperation[] = PLAYGROUND_OPERATIONS) {
+export function playgroundOperationGroups(operations: readonly ApiV1PlaygroundOperation[]) {
   const groups: Array<{ tag: string; operations: ApiV1PlaygroundOperation[] }> = [];
   for (const operation of operations) {
     let group = groups.find((candidate) => candidate.tag === operation.tag);
@@ -481,6 +479,7 @@ export async function loader(args?: { request?: Request; context?: { cloudflare?
     : null;
 
   return {
+    // Read here alone: used in the page itself, the whole manifest would be in its JavaScript as well.
     manifest: API_V1_PLAYGROUND_MANIFEST,
     canonicalUrl: absoluteUrlFromPreferredBase({ requestUrl, baseUrl, path: PLAYGROUND_CANONICAL_PATH }),
     ogImageUrl: absoluteUrlFromPreferredBase({ requestUrl, baseUrl, path: PLAYGROUND_OG_PATH }),

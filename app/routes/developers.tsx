@@ -83,6 +83,8 @@ type DevelopersLoaderData = {
   sdkOpenapiUrl: string;
   connectorOpenapiUrl: string;
   scopes: readonly string[];
+  operationCount: number;
+  clientScenarioCount: number;
   authFlows: ApiV1PlaygroundManifest["authFlows"];
   oauthScopeMap: Record<string, readonly string[]>;
   currentCapabilities: ApiV1PlaygroundManifest["currentCapabilities"];
@@ -502,6 +504,9 @@ export function loader(args?: { request?: Request; context?: { cloudflare?: { en
     sdkOpenapiUrl: "/api/v1/openapi.sdk.json",
     connectorOpenapiUrl: "/api/v1/openapi.connector.json",
     scopes: [...DEVELOPER_SCOPES],
+    // The manifest is large, so the page gets the counts and not the lists.
+    operationCount: API_V1_PLAYGROUND_MANIFEST.operations.length,
+    clientScenarioCount: API_V1_PLAYGROUND_MANIFEST.clientScenarios.length,
     authFlows: API_V1_PLAYGROUND_MANIFEST.authFlows,
     oauthScopeMap: API_V1_PLAYGROUND_MANIFEST.oauthScopeMap,
     currentCapabilities: API_V1_PLAYGROUND_MANIFEST.currentCapabilities,
@@ -536,7 +541,7 @@ function scopeTone(scope: string) {
 }
 
 export default function Developers() {
-  const { resources, scopeRequirements, errorStatus, openapiUrl, sdkOpenapiUrl, connectorOpenapiUrl, scopes, authFlows, oauthScopeMap, currentCapabilities } = useLoaderData<DevelopersLoaderData>();
+  const { resources, scopeRequirements, errorStatus, openapiUrl, sdkOpenapiUrl, connectorOpenapiUrl, scopes, operationCount, clientScenarioCount, authFlows, oauthScopeMap, currentCapabilities } = useLoaderData<DevelopersLoaderData>();
   const posthog = usePostHog();
   const docsViewTelemetrySent = useRef(false);
 
@@ -545,11 +550,11 @@ export default function Developers() {
     docsViewTelemetrySent.current = true;
     captureSafeClientEvent(posthog, "spoonjoy.developer.docs.viewed", {
       page: "api_docs",
-      operation_count: API_V1_PLAYGROUND_MANIFEST.operations.length,
+      operation_count: operationCount,
       auth_flow_count: authFlows.length,
-      client_scenario_count: API_V1_PLAYGROUND_MANIFEST.clientScenarios.length,
+      client_scenario_count: clientScenarioCount,
     });
-  }, [authFlows.length, posthog]);
+  }, [authFlows.length, clientScenarioCount, operationCount, posthog]);
 
   return (
     <CookbookPage className="sj-developer-page">

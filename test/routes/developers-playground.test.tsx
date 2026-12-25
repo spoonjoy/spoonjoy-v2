@@ -15,10 +15,9 @@ import DeveloperPlayground, {
   playgroundBodyError,
   playgroundResponseFromFetchResult,
   playgroundRequestId,
-  PLAYGROUND_OPERATIONS,
 } from "~/routes/developers.playground";
 import { API_V1_SCOPE_REQUIREMENTS } from "~/lib/api-v1-contract.server";
-import { API_V1_PLAYGROUND_MANIFEST } from "~/lib/generated/api-v1-playground";
+import { API_V1_PLAYGROUND_MANIFEST, type ApiV1PlaygroundOperation } from "~/lib/generated/api-v1-playground";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { createTestRoutesStub } from "../utils";
 import { ensureSessionUser } from "../helpers/session-user";
@@ -30,6 +29,8 @@ const { posthogCapture } = vi.hoisted(() => ({
 vi.mock("@posthog/react", () => ({
   usePostHog: () => ({ capture: posthogCapture }),
 }));
+
+const PLAYGROUND_OPERATIONS = API_V1_PLAYGROUND_MANIFEST.operations as readonly ApiV1PlaygroundOperation[];
 
 type PlaygroundLoaderData = Awaited<ReturnType<typeof loader>>;
 
@@ -244,7 +245,7 @@ describe("/developers/playground", () => {
   });
 
   it("groups generated operations by OpenAPI tag", () => {
-    expect(playgroundOperationGroups().map((group) => group.tag)).toEqual([
+    expect(playgroundOperationGroups(PLAYGROUND_OPERATIONS).map((group) => group.tag)).toEqual([
       "Discovery",
       "Auth",
       "Native",
