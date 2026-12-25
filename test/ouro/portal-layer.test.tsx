@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
+import { Button } from "~/components/ouro/button/button";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Menu, MenuItem } from "~/components/ouro/menu/menu";
 import { Sheet } from "~/components/ouro/sheet/sheet";
@@ -83,7 +84,7 @@ it("opens a menu above the phone tab bar, though it renders inside <main>, befor
   await render(
     <OuroProvider portalContainer={{ current: main }}>
       <TabBar label="Spoonjoy navigation" currentPath="/" hideFrom="never" className="sj-tab-bar" items={[{ label: "Home", href: "/", icon: <svg /> }]} />
-      <Menu label="More" defaultOpen>
+      <Menu trigger={<Button>More</Button>} defaultOpen>
         <MenuItem onClick={noop}>Print and layout</MenuItem>
       </Menu>
     </OuroProvider>,
