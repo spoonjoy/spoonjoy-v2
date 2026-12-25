@@ -1,7 +1,7 @@
 // The recipes' actions and Spoonjoy's search, each declared once with Ouro UI's action model. The MCP tools keep the
 // names and inputs agents already call.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { idempotencyKey, ownerEmail, PHOTO_UPLOAD_STEPS, photoFilename, photoImageBase64, photoMimeType, photoUploadId, searchLimit } from "./fields.mts";
+import { idempotencyKey, organizerList, ownerEmail, PHOTO_UPLOAD_STEPS, photoFilename, photoImageBase64, photoMimeType, photoUploadId, searchLimit } from "./fields.mts";
 
 const query = field.string({ label: "Search", description: "The words to search for. Every word must match; commas separate alternatives, any of which may match.", optional: true });
 const recipeId = field.string({ label: "Recipe", description: "The recipe's id." });
@@ -21,12 +21,22 @@ const stepFields = {
   duration: field.number({ label: "Duration", description: "How long the step takes, in minutes.", optional: true }),
   ingredients: field.list({ label: "Ingredients", description: "The ingredients this step uses.", optional: true, of: ingredient }),
 };
+const outputStepNums = (description: string) => field.list({
+  label: "Uses output of",
+  description,
+  optional: true,
+  of: field.integer({ label: "Step number", description: "An earlier step's number, from 1.", min: 1 }),
+});
 const newSteps = field.list({
   label: "Steps",
   description: "The recipe's steps, in order, each with its ingredients.",
   optional: true,
   protocolOnly: true,
-  of: field.group({ label: "Step", description: "One step.", fields: stepFields }),
+  of: field.group({
+    label: "Step",
+    description: "One step.",
+    fields: { ...stepFields, outputStepNums: outputStepNums("Earlier step numbers whose output this step uses, such as [1] when it folds in the rice step 1 cooks.") },
+  }),
 });
 const updatedSteps = field.list({
   label: "Steps",
@@ -39,12 +49,7 @@ const updatedSteps = field.list({
     fields: {
       id: field.string({ label: "Step", description: "The id of the step this one updates.", optional: true }),
       ...stepFields,
-      outputStepNums: field.list({
-        label: "Uses output of",
-        description: "Earlier step numbers, in this list's order, whose output this step uses.",
-        optional: true,
-        of: field.integer({ label: "Step number", description: "An earlier step's number, from 1.", min: 1 }),
-      }),
+      outputStepNums: outputStepNums("Earlier step numbers, in this list's order, whose output this step uses."),
     },
   }),
 });
@@ -62,6 +67,7 @@ const stepPatches = field.list({
       title: field.string({ label: "Title", description: "The step's new short title, or null to clear it.", optional: true, nullable: true }),
       description: field.string({ label: "Description", description: "The step's new text: what to do in this step.", optional: true }),
       duration: field.number({ label: "Duration", description: "How long the step takes, in minutes, or null to clear it.", optional: true, nullable: true }),
+      outputStepNums: outputStepNums("The earlier step numbers whose output this step uses, in place of the ones it uses now; an empty list clears them."),
     },
   }),
 });
@@ -87,14 +93,46 @@ export const searchRecipes = defineAction({
   consent: "read",
   label: "Search recipes",
   description: "Find recipes.",
-  agent: "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.",
+  agent: "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. To find the person's own recipes by their tags, categories and tools, give with or without; the query then matches as one phrase. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.",
   input: {
     query,
     chefUsername: field.string({ label: "Chef", description: "Only recipes by the chef with this username.", optional: true }),
     chefEmail: field.string({ label: "Your email", description: "Only your own recipes: must be your own email. Any other address returns no recipes.", optional: true, protocolOnly: true }),
+    with: organizerList("With", "Only the person's own recipes that have all of these."),
+    without: organizerList("Without", "Only the person's own recipes that have none of these."),
     limit: searchLimit,
   },
   output: {},
+});
+
+const organizerNames = (label: string) => field.list({
+  label,
+  description: `The recipe's ${label.toLowerCase()}, by name, in place of the ones it has. An empty list takes them all off; leave this out to keep them.`,
+  optional: true,
+  protocolOnly: true,
+  of: field.string({ label: "Name", description: "A name of up to 60 characters.", maxLength: 60 }),
+});
+
+export const listRecipeOrganizers = defineAction({
+  id: "list_recipe_organizers",
+  consent: "read",
+  label: "List tags, categories and tools",
+  description: "See the tags, categories and tools you sort your recipes by.",
+  agent: "List the tags, categories and tools the person sorts their recipes by, each with how many recipes have it (recipeCount) and the page that lists them. To find those recipes, give one to search_recipes in with.",
+  input: { ownerEmail },
+  output: {},
+});
+
+export const organizeRecipe = defineAction({
+  id: "organize_recipe",
+  consent: "write",
+  label: "Organize recipe",
+  description: "Set the tags, categories and tools on one of your recipes.",
+  agent: "Set the tags, categories and tools on one of the person's own recipes. A list you give becomes all the recipe has of that kind, so to add one, send the ones it has too (get_recipe's organizers). A name the person has no tag, category or tool for is made. Reuse the ones they have when one fits (list_recipe_organizers).",
+  input: { ownerEmail, recipeId, tags: organizerNames("Tags"), categories: organizerNames("Categories"), tools: organizerNames("Tools") },
+  output: {},
+  destructive: true,
+  idempotent: true,
 });
 
 export const getRecipe = defineAction({
@@ -134,7 +172,7 @@ export const createRecipe = defineAction({
   consent: "write",
   label: "Create recipe",
   description: "Add a new recipe to your kitchen.",
-  agent: "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
+  agent: "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
   input: {
     ownerEmail,
     title: field.string({ label: "Title", description: "The recipe's title." }),
@@ -152,7 +190,7 @@ export const updateRecipe = defineAction({
   consent: "write",
   label: "Update recipe",
   description: "Change one of your recipes.",
-  agent: "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration); the other steps, every ingredient and every output link stay as they are. Pass steps or stepPatches, not both.",
+  agent: "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.",
   input: {
     ownerEmail,
     id: recipeId,
@@ -210,4 +248,4 @@ export const forkRecipe = defineAction({
   output: {},
 });
 
-export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe];
+export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe, listRecipeOrganizers, organizeRecipe];

@@ -183,7 +183,7 @@ describe("update_recipe updates steps in place", () => {
         "black beans is in steps[0] and steps[1]; a recipe lists each ingredient once"],
       ["an ingredient twice in one step", () => [{ ...SOUP[0], ingredients: [...SOUP[0]!.ingredients, ...SOUP[0]!.ingredients] }],
         "steps[0] lists black beans more than once"],
-      ["a link to a later step", () => [{ ...SOUP[0], outputStepNums: [2] }, SOUP[1]], "steps[0].outputStepNums may only name earlier steps (1 to 0)"],
+      ["a link to a later step", () => [{ ...SOUP[0], outputStepNums: [2] }, SOUP[1]], "steps[0].outputStepNums must be empty: the first step has no earlier step to use"],
       ["a move that puts a step before the output it uses", (ids: string[]) => [{ ...SOUP[2], id: ids[2] }, { ...SOUP[0], id: ids[0] }, { ...SOUP[1], id: ids[1] }],
         "steps[0] uses the output of a step that would now come after it; give its outputStepNums"],
       ["outputStepNums that are not step numbers", () => [{ ...SOUP[0], outputStepNums: ["1"] }], "steps[0].outputStepNums must be an array of step numbers"],
@@ -268,6 +268,15 @@ describe("update_recipe updates steps in place", () => {
     expect(batch.filter((statement) => statement.sql.startsWith("SELECT json(")).length).toBe(2);
     expect(batch.filter((statement) => statement.sql.startsWith('UPDATE "RecipeStep"'))).toHaveLength(1);
     expect(batch.some((statement) => /^(DELETE|INSERT)/.test(statement.sql))).toBe(false);
+  });
+
+  it("creates a recipe with its steps' uses of earlier ones in the same D1 batch", async () => {
+    const created = await callSpoonjoyApiOperation("create_recipe", {
+      title: "Linked soup",
+      steps: [{ description: "Soak the beans" }, { description: "Simmer", outputStepNums: [1] }],
+    }, context(d1.binding)) as { recipe: { id: string } };
+    await expect(db.stepOutputUse.findMany({ where: { recipeId: created.recipe.id }, select: { inputStepNum: true, outputStepNum: true } }))
+      .resolves.toEqual([{ inputStepNum: 2, outputStepNum: 1 }]);
   });
 
   it("writes the D1 update as one batch that starts by re-checking the steps", async () => {

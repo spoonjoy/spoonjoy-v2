@@ -34,8 +34,11 @@ import { readRecipeView } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import {
+  findOrganizedRecipes,
   findSmartCookbook,
+  listOrganizersWithPrisma,
   makeSmartCookbook,
+  organizeRecipeWithPrisma,
   recipeOrganizersWithPrisma,
   removeSmartCookbook,
   retitleSmartCookbook,
@@ -63,6 +66,7 @@ import {
   loadCurrentRecipeSteps,
   planRecipeStepPatches,
   planRecipeStepsUpdate,
+  earlierSteps,
   type StepPatch,
   type StepUpdate,
 } from "~/lib/recipe-steps-update.server";
@@ -1230,7 +1234,25 @@ function parseStep(value: unknown, index: number) {
     description,
     duration: optionalPositiveNumber(raw.duration),
     ingredients: rawIngredients.map((ingredient, ingredientIndex) => parseIngredient(ingredient, ingredientIndex)),
+    outputStepNums: parseOutputStepNums(raw.outputStepNums, `steps[${index}]`),
   };
+}
+
+/** The numbers of the steps a step uses the output of, as sent; undefined when the call doesn't say. */
+function parseOutputStepNums(value: unknown, at: string): number[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every((num) => Number.isInteger(num))) {
+    throw new Error(`${at}.outputStepNums must be an array of step numbers`);
+  }
+  return value as number[];
+}
+
+/** create_recipe's steps: each may use the output of the steps before it. */
+function parseNewSteps(value: unknown) {
+  return parseSteps(value).map((step, index) => ({
+    ...step,
+    outputStepNums: earlierSteps(`steps[${index}]`, index + 1, step.outputStepNums ?? []),
+  }));
 }
 
 function parseSteps(value: unknown) {
@@ -1336,7 +1358,7 @@ function normalizeCreateApiTokenScopes(value: unknown, principal: ApiPrincipal |
   return storedScopes;
 }
 
-async function replaceRecipeSteps(db: PrismaClientType, recipeId: string, steps: ReturnType<typeof parseSteps>) {
+async function replaceRecipeSteps(db: PrismaClientType, recipeId: string, steps: ReturnType<typeof parseNewSteps>) {
   // Pre-resolve all unit + ingredientRef ids OUTSIDE the swap. They're
   // idempotent getOrCreates and don't need to be atomic with the recipe's
   // step replacement; they just need their ids ready.
@@ -1394,6 +1416,9 @@ async function replaceRecipeSteps(db: PrismaClientType, recipeId: string, steps:
       );
     }
   }
+  // After every step is in: a use names both its steps.
+  ops.push(...steps.flatMap((step, index) => step.outputStepNums.map((outputStepNum) =>
+    db.stepOutputUse.create({ data: { recipeId, inputStepNum: index + 1, outputStepNum } }))));
   await db.$transaction(ops);
 }
 
@@ -1408,12 +1433,13 @@ function normalizedReplacementSteps(steps: ReturnType<typeof parseSteps>): Repla
       quantity: ingredient.quantity,
       unit: normalizeName(ingredient.unit),
     })),
+    outputStepNums: step.outputStepNums,
   }));
 }
 
 /**
  * update_recipe's steps: each is a create_recipe step plus the optional `id` of the step it
- * updates and the optional step numbers whose output it uses.
+ * updates.
  */
 function parseStepUpdates(value: unknown): StepUpdate[] {
   const steps = parseSteps(value);
@@ -1421,12 +1447,6 @@ function parseStepUpdates(value: unknown): StepUpdate[] {
     const raw = (value as Array<Record<string, unknown>>)[index]!;
     const update: StepUpdate = { ...step };
     if (raw.id !== undefined) update.id = requiredString(raw, "id");
-    if (raw.outputStepNums !== undefined) {
-      if (!Array.isArray(raw.outputStepNums) || !raw.outputStepNums.every((num) => Number.isInteger(num))) {
-        throw new Error(`steps[${index}].outputStepNums must be an array of step numbers`);
-      }
-      update.outputStepNums = raw.outputStepNums as number[];
-    }
     return update;
   });
 }
@@ -1453,8 +1473,9 @@ function parseStepPatches(value: unknown): StepPatch[] {
       if (entry.duration === null) patch.duration = null;
       else if ((patch.duration = optionalPositiveNumber(entry.duration)) === undefined) throw new Error(`${at}.duration must be a number of minutes above 0, or null to clear it`);
     }
-    if (patch.title === undefined && patch.description === undefined && patch.duration === undefined) {
-      throw new Error(`${at} changes nothing: give title, description or duration`);
+    if (hasArgument(entry, "outputStepNums")) patch.outputStepNums = parseOutputStepNums(entry.outputStepNums, at);
+    if (patch.title === undefined && patch.description === undefined && patch.duration === undefined && patch.outputStepNums === undefined) {
+      throw new Error(`${at} changes nothing: give title, description, duration or outputStepNums`);
     }
     assertAcceptableText(patch.title ?? undefined, patch.description);
     return patch;
@@ -1684,21 +1705,35 @@ const searchRecipesTool: SpoonjoyApiOperation = {
     }
 
     const viewer = await apiViewer(context);
-    // One more than asked for, to tell whether others match.
-    const found = await searchSpoonjoy(context.db, {
-      query,
-      scope: "recipes",
-      ownerId: chef?.id,
-      viewerId: viewer?.id ?? null,
-      limit: limit + 1,
-    });
-    const results = found.slice(0, limit);
-    const resultOrder = new Map(results.map((result, index) => [result.id, index]));
+    let ids: string[];
+    let hasMore: boolean;
+    const byOrganizer = args.with !== undefined || args.without !== undefined;
+    if (byOrganizer) {
+      // Tags, categories and tools are the reader's own, on their own recipes.
+      if (!viewer) throw new ApiAuthError("with and without look through the signed-in person's own recipes, so connect Spoonjoy first", 401);
+      if (chef && chef.id !== viewer.id) return json({ recipes: [], hasMore: false });
+      const organized = await findOrganizedRecipes(context.db, viewer.id, { with: args.with, without: args.without, query, limit });
+      if (!organized.ok) throw new ApiAuthError(organized.message, organized.status);
+      ids = organized.recipeIds;
+      hasMore = organized.hasMore;
+    } else {
+      // One more than asked for, to tell whether others match.
+      const found = await searchSpoonjoy(context.db, {
+        query,
+        scope: "recipes",
+        ownerId: chef?.id,
+        viewerId: viewer?.id ?? null,
+        limit: limit + 1,
+      });
+      ids = found.slice(0, limit).map((result) => result.id);
+      hasMore = found.length > limit;
+    }
+    const resultOrder = new Map(ids.map((id, index) => [id, index]));
 
-    const recipes = results.length
+    const recipes = ids.length
       ? await context.db.recipe.findMany({
           where: {
-            id: { in: results.map((result) => result.id) },
+            id: { in: ids },
             deletedAt: null,
             ...readableRecipeWhere(viewer),
           },
@@ -1723,9 +1758,34 @@ const searchRecipesTool: SpoonjoyApiOperation = {
         const { stepCount, ingredientNames } = parts.get(recipe.id)!;
         return { ...recipeSummary(recipe, stepCount, ingredientNames), url: recipePageUrl(context, recipe.id), ...counts.get(recipe.id) };
       }),
-      hasMore: found.length > limit,
-      ...(!found.length && query?.split(",").some((part) => /\S\s+\S/.test(part)) ? { hint: ALL_WORDS_HINT } : {}),
+      hasMore,
+      ...(!byOrganizer && !ids.length && query?.split(",").some((part) => /\S\s+\S/.test(part)) ? { hint: ALL_WORDS_HINT } : {}),
     });
+  },
+};
+
+const listRecipeOrganizersTool: SpoonjoyApiOperation = {
+  ...declaredOperation("list_recipe_organizers"),
+  requiredScopes: ["recipes:read"],
+  async handle(args, context) {
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    return json(owner ? await listOrganizersWithPrisma(context.db, owner.id) : { tags: [], categories: [], tools: [] });
+  },
+};
+
+const organizeRecipeTool: SpoonjoyApiOperation = {
+  ...declaredOperation("organize_recipe"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const recipeId = requiredString(args, "recipeId");
+    const { tags, categories, tools } = args;
+    // Sets fixed lists, so running it again ends the same.
+    const organized = await retryD1Write({ scope: "recipe.organize.mcp" }, () =>
+      organizeRecipeWithPrisma(context.db, owner.id, recipeId, { tags, categories, tools }));
+    if (!organized) throw new Error("Recipe not found");
+    if (!organized.ok) throw new ApiAuthError(organized.message, organized.status);
+    return json({ recipeId, url: recipePageUrl(context, recipeId), organizers: organized.organizers });
   },
 };
 
@@ -2654,7 +2714,7 @@ const createRecipeTool: SpoonjoyApiOperation = {
       const title = requiredString(args, "title");
       assertAcceptableText(optionalString(args.description));
       const imageUrl = optionalString(args.imageUrl);
-      const steps = parseSteps(args.steps);
+      const steps = parseNewSteps(args.steps);
 
       const owner = await getOrCreateOwner(context, email);
       const titleUniqueness = await validateActiveRecipeTitleUnique(context.db, {
@@ -4420,6 +4480,8 @@ const tools: SpoonjoyApiOperation[] = [
   uploadSpoonPhotoTool,
   importRecipeFromUrlTool,
   forkRecipeTool,
+  listRecipeOrganizersTool,
+  organizeRecipeTool,
   addRecipeToShoppingListTool,
   listCookbooksTool,
   getCookbookTool,
@@ -4483,6 +4545,8 @@ const TOOL_ANNOTATIONS = {
   upload_spoon_photo: declaredAnnotations("upload_spoon_photo"),
   import_recipe_from_url: { title: "Import recipe from URL", readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   fork_recipe: declaredAnnotations("fork_recipe"),
+  list_recipe_organizers: declaredAnnotations("list_recipe_organizers"),
+  organize_recipe: declaredAnnotations("organize_recipe"),
   add_recipe_to_shopping_list: declaredAnnotations("add_recipe_to_shopping_list"),
   list_cookbooks: declaredAnnotations("list_cookbooks"),
   get_cookbook: declaredAnnotations("get_cookbook"),

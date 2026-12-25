@@ -13,6 +13,7 @@ import {
   organizersOnRecipe,
   renameOrganizerById,
   setRecipeOrganizers,
+  type OrganizerStore,
 } from "../application/organizers";
 import { ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, normalizeOrganizerName, type Organizer, type OrganizerKind } from "../model/organizer";
 import { organizerNamesFromForm, organizersRequest } from "./organizers-route.server";
@@ -57,11 +58,16 @@ export async function organizerPageLoader(kind: OrganizerKind, { request, contex
 
 const SEGMENT: Record<OrganizerKind, string> = { tag: "tags", category: "categories", tool: "tools" };
 
+/** The page that lists an organizer's recipes. */
+export function organizerHref({ kind, slug }: Pick<Organizer, "kind" | "slug">): string {
+  return `/${SEGMENT[kind]}/${slug}`;
+}
+
 /** A recipe's tags, categories and tools as its Organize page shows them, each with the page that lists its recipes. */
 export async function recipeOrganizersWithPrisma(db: PrismaClient, recipeId: string) {
   const store = prismaOrganizerStore(db);
   const [tags, categories, tools] = await Promise.all(ORGANIZER_KINDS.map((kind) => organizersOnRecipe(store, recipeId, kind)));
-  const linked = (organizers: Organizer[]) => organizers.map(({ kind, name, slug }) => ({ name, href: `/${SEGMENT[kind]}/${slug}` }));
+  const linked = (organizers: Organizer[]) => organizers.map((organizer) => ({ name: organizer.name, href: organizerHref(organizer) }));
   return { tags: linked(tags), categories: linked(categories), tools: linked(tools) };
 }
 
@@ -137,17 +143,24 @@ export async function recipeOrganizeAction({ request, context, recipeId }: Args 
     const typed = organizerNamesFromForm(form, ORGANIZE_FIELDS[kind]);
     return typed ? [[kind, typed] as const] : [];
   });
-  if (names.some(([, typed]) => typed.some((name) => containsObjectionableContent(name)))) {
-    return data({ error: OBJECTIONABLE_CONTENT_MESSAGE }, { status: 400 });
-  }
+  const refused = await saveRecipeOrganizers(store, userId, recipeId, names);
+  return refused ? data({ error: refused }, { status: 400 }) : { saved: true as const };
+}
+
+/** Sets each kind given on a recipe of the owner's, or answers why a name is refused and sets none. */
+export async function saveRecipeOrganizers(
+  store: OrganizerStore,
+  ownerId: string,
+  recipeId: string,
+  names: readonly (readonly [OrganizerKind, readonly string[]])[],
+): Promise<string | null> {
+  if (names.some(([, typed]) => typed.some((name) => containsObjectionableContent(name)))) return OBJECTIONABLE_CONTENT_MESSAGE;
   // A name the model refuses though it has text is too long; empty entries between commas are skipped.
   const tooLong = names.find(([, typed]) => typed.some((name) => name.trim() !== "" && normalizeOrganizerName(name) === null));
-  if (tooLong) {
-    return data({ error: `Keep each ${KIND_WORD[tooLong[0]]} to ${ORGANIZER_NAME_MAX_LENGTH} characters or fewer.` }, { status: 400 });
-  }
+  if (tooLong) return `Keep each ${KIND_WORD[tooLong[0]]} to ${ORGANIZER_NAME_MAX_LENGTH} characters or fewer.`;
   for (const [kind, typed] of names) {
-    // Ownership is checked above; a recipe deleted since then is left alone.
-    await setRecipeOrganizers(store, userId, recipeId, kind, typed);
+    // The caller checked whose recipe it is; one deleted since then is left alone.
+    await setRecipeOrganizers(store, ownerId, recipeId, kind, typed);
   }
-  return { saved: true as const };
+  return null;
 }

@@ -336,6 +336,8 @@ export interface ReplacementStep {
   description: string;
   duration?: number | null;
   ingredients: ReadonlyArray<{ name: string; quantity: number; unit: string }>;
+  /** Earlier step numbers whose output this step uses, each once. */
+  outputStepNums?: readonly number[];
 }
 
 /**
@@ -371,5 +373,6 @@ export function recipeStepsReplaceStatements(
       now,
     })),
     ...ingredients.map(namedIngredientInsertStatement),
+    ...steps.flatMap((step, index) => (step.outputStepNums ?? []).map((outputStepNum) => stepOutputUseInsertStatement(recipeId, index + 1, outputStepNum, now))),
   ];
 }

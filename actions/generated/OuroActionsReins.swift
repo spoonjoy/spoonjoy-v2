@@ -68,6 +68,14 @@ extension ForkRecipeInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["sourceRecipeId": .string, "title": .string], required: ["sourceRecipeId"]) }
 }
 
+extension ListRecipeOrganizersInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension OrganizeRecipeInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
+}
+
 extension AddShoppingListItemInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["name": .string, "quantity": .number, "unit": .string], required: ["name"]) }
 }
@@ -295,6 +303,16 @@ extension ReinsAction {
     /// Fork recipe: Make your own copy of a recipe.
     public static func forkRecipe() -> ReinsAction {
         ReinsAction("forkRecipe", "Fork recipe", input: ForkRecipeInput.self) { input in _ = try await ForkRecipeAction.run(input) }
+    }
+
+    /// List tags, categories and tools: See the tags, categories and tools you sort your recipes by.
+    public static func listRecipeOrganizers() -> ReinsAction {
+        ReinsAction("listRecipeOrganizers", "List tags, categories and tools", input: ListRecipeOrganizersInput.self) { input in _ = try await ListRecipeOrganizersAction.run(input) }
+    }
+
+    /// Organize recipe: Set the tags, categories and tools on one of your recipes.
+    public static func organizeRecipe() -> ReinsAction {
+        ReinsAction("organizeRecipe", "Organize recipe", input: OrganizeRecipeInput.self) { input in _ = try await OrganizeRecipeAction.run(input) }
     }
 
     /// Add to list: Add an item to your shopping list.
