@@ -208,19 +208,19 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
     if (failure) throw failure;
   }
 
-  /** Aborts the stopped upload on the server, a few times if need be; true once it is gone there. */
-  async function abort(uploadId: string) {
+  /** Aborts the stopped upload on the server, a few times if need be; "finished" when it had become a move-in. */
+  async function abort(uploadId: string): Promise<"gone" | "finished" | "unsure"> {
     for (let attempt = 1; attempt <= ABORT_ATTEMPTS; attempt++) {
       const response = await fetcher(`/move-in/uploads/${encodeURIComponent(uploadId)}`, {
         method: "DELETE",
         credentials: "same-origin",
         signal: AbortSignal.timeout(ABORT_REQUEST_MS),
       }).catch(() => null);
-      if (response && (response.ok || response.status === 404)) return true;
-      if (response && !retriable(response.status)) return false;
+      if (response && (response.ok || response.status === 404)) return "gone";
+      if (response && !retriable(response.status)) return response.status === 409 ? "finished" : "unsure";
       if (attempt < ABORT_ATTEMPTS) await sleep(1000 * 2 ** (attempt - 1));
     }
-    return false;
+    return "unsure";
   }
 
   let begins = 0;
@@ -252,10 +252,11 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
     }
   }
 
+  const keptId = kept.read();
+  const mayBeMoving: UploadOutcome = { ok: false, unanswered: true, error: "Every part arrived, so your kitchen may already be moving in. Press Move in again with the same file to see." };
   try {
     let jobId: string;
     try {
-      const keptId = kept.read();
       jobId = keptId === STOPPED_MARK ? await once(null, true) : await once(keptId);
     } catch (error) {
       // Gone before every part arrived: the upload was swept or stopped, so send it afresh. Gone at the finish may be a
@@ -272,13 +273,15 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
       // isn't certain (the abort didn't arrive, or a begin was sent whose answer never came), the file is marked so
       // its next upload asks the server to discard what it has. Stopped before any begin was sent, there is nothing new
       // to abort, and what the file had kept stays.
-      if (begunId && (await abort(begunId))) kept.forget();
+      // An upload that became a move-in on an earlier press, whose answer was lost, can't be stopped, and says so.
+      const known = begunId ?? (keptId === STOPPED_MARK || !begins ? null : keptId);
+      const aborted = known && (await abort(known));
+      if (aborted === "finished") return mayBeMoving;
+      if (begunId && aborted === "gone") kept.forget();
       else if (begins > 0) kept.keep(STOPPED_MARK);
       return { ok: false, error: UPLOAD_STOPPED_MESSAGE, stopped: true };
     }
-    if (error instanceof Dropped && finishing) {
-      return { ok: false, unanswered: true, error: "Every part arrived, so your kitchen may already be moving in. Press Move in again with the same file to see." };
-    }
+    if (error instanceof Dropped && finishing) return mayBeMoving;
     if (error instanceof Dropped) {
       return {
         ok: false,
@@ -286,9 +289,10 @@ export async function uploadBackup(file: File, options: UploadOptions): Promise<
         error: `The connection dropped after ${formatBytes(sent())} of ${formatBytes(file.size)} was sent. Press Move in again with the same file to carry on from there.`,
       };
     }
-    // A refused backup was deleted on the server, so the next try starts afresh.
-    kept.forget();
+    // What the file has kept stays when the server only refused this try, as when the sign-in ran out: the upload may be
+    // a move-in already. Where the server deleted a refused backup too, its next begin starts afresh.
     if (error instanceof Refused) return { ok: false, error: error.message };
+    kept.forget();
     return { ok: false, error: "That upload isn't on the server any more. Press Move in to send the backup again from the start." };
   }
 }

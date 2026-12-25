@@ -201,7 +201,7 @@ describe("finishing an upload", () => {
     const bytes = backup();
     const uploadId = await sendAll(bytes);
     const finished = await finish(uploadId);
-    expect(finished).toEqual({ ok: true, jobId: expect.stringMatching(/^movein_/), started: true });
+    expect(finished).toEqual({ ok: true, jobId: expect.stringMatching(/^movein_/) });
     const [upload] = [...bucket.uploads.values()];
     expect(bucket.objects[upload.key]).toEqual(bytes);
     expect(rows(`SELECT "id", "kind", "status", "archiveKey", "archiveName" FROM "ImportJob"`)).toEqual([
@@ -213,7 +213,7 @@ describe("finishing an upload", () => {
   it("answers a finish sent again with the same move-in, and starts it only once", async () => {
     const uploadId = await sendAll(backup());
     const first = await finish(uploadId);
-    expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId, started: false });
+    expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId });
     expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
   });
 
@@ -224,7 +224,7 @@ describe("finishing an upload", () => {
     const again = await begin(bytes, { resume: uploadId });
     expect(again).toMatchObject({ ok: true, uploadId });
     expect(again.ok && again.done).toHaveLength(again.ok ? again.partCount : 0);
-    expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId, started: false });
+    expect(await finish(uploadId)).toEqual({ ok: true, jobId: first.ok && first.jobId });
     expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
   });
 
@@ -233,7 +233,6 @@ describe("finishing an upload", () => {
     const [one, two] = await Promise.all([finish(uploadId), finish(uploadId)]);
     expect(one.ok && two.ok && one.jobId === two.jobId).toBe(true);
     // Only the finish that created the move-in starts it.
-    expect([one, two].map((finished) => finished.ok && finished.started).sort()).toEqual([false, true]);
     expect(rows(`SELECT COUNT(*) AS n FROM "ImportJob"`)).toEqual([{ n: 1 }]);
   });
 
@@ -246,7 +245,7 @@ describe("finishing an upload", () => {
     // The backup stays for the finish sent again; the archive sweep deletes it if none comes.
     expect(Object.keys(bucket.objects)).toHaveLength(1);
     database.binding.batch = batch;
-    expect(await finish(uploadId)).toEqual({ ok: true, jobId: expect.stringMatching(/^movein_/), started: true });
+    expect(await finish(uploadId)).toEqual({ ok: true, jobId: expect.stringMatching(/^movein_/) });
   });
 
   it("forgets an upload storage won't put together, so the page sends the backup afresh", async () => {

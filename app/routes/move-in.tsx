@@ -171,17 +171,21 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   // Pressing Move in again, after an answer that was lost or while the first press is on its way, asks for the same move.
   const jobId = await submissionJobId(form, userId);
-  const answer = async () => {
-    // Each of its messages is queued once however often it is asked for, so this also starts a move whose first press died before it could.
-    await startQueuedMoveIn(context, gate, jobId);
+  const openIfStarted = async () => {
+    const job = await readMoveInPosition(env.DB, jobId);
+    if (!job) return null;
+    if (!FINISHED.includes(job.status)) await startQueuedMoveIn(context, gate, jobId);
     return redirect(`/move-in?job=${jobId}`);
   };
-  if (await readMoveInPosition(env.DB, jobId)) return answer();
+  // A press that is turned away opens the move an earlier one made meanwhile, rather than say none started.
+  const refuse = async (...refusal: Parameters<typeof fail>) => (await openIfStarted()) ?? fail(...refusal);
+  const opened = await openIfStarted();
+  if (opened) return opened;
 
   const app = String(form.get("app") ?? "");
   const fromServer = form.get("from") === "server";
   // Checking a server asks the address the cook typed, so a cook, and a network, only get so many tries a minute.
-  if (fromServer && !(await mayAskAServer(request, workerEnv, userId))) return fail("too-many-tries", 429);
+  if (fromServer && !(await mayAskAServer(request, workerEnv, userId))) return refuse("too-many-tries", 429);
   const started = fromServer
     ? await startServerMoveIn({
       env,
@@ -195,8 +199,9 @@ export async function action({ request, context }: Route.ActionArgs) {
     })
     : await startFromBackup(form.get("backup"), { env, jobId, ownerId: userId, app });
   if (!started) return fail("no-file");
-  if (!started.ok) return fail(started.code, started.code === "backup-too-large" ? 413 : 400);
-  return answer();
+  if (!started.ok) return refuse(started.code, started.code === "backup-too-large" ? 413 : 400);
+  await startQueuedMoveIn(context, gate, jobId);
+  return redirect(`/move-in?job=${jobId}`);
 }
 
 /**
@@ -278,12 +283,14 @@ type Notice = { title: string; description: string; tone: "warning" | "destructi
 /** A press that got no answer may have started the move, so this never says the kitchen didn't move in. */
 const noAnswer = (description: string): Notice => ({ title: "No answer from Spoonjoy", description, tone: "warning" });
 
+/** Says only that this press started nothing: one before it, whose answer was lost, may be moving in. */
+const turnedAway = (description: string): Notice => ({ title: "This didn't start a move-in", description, tone: "destructive" });
+
 function noticeOf(actionData: { error: string | null } | undefined, move: MoveInView | null): Notice | null {
   if (isNetworkFailureResult(actionData)) {
     return noAnswer("The connection dropped, so your kitchen may already be moving in. Check your connection, then press Move in again to see.");
   }
-  // Only this try: one before it, whose answer was lost, may be moving in.
-  if (actionData?.error) return { title: "This didn't start a move-in", description: actionData.error, tone: "destructive" };
+  if (actionData?.error) return turnedAway(actionData.error);
   if (!move?.failure) return null;
   return { title: move.fromServer ? "Your kitchen didn't move in" : "That backup didn't move in", description: move.failure, tone: "destructive" };
 }
@@ -342,7 +349,7 @@ function UploadForm({ notice, moveInToken, uploadMaxBytes, from: failedFrom, app
       setStopped(true);
       return;
     }
-    setFailure(outcome.unanswered ? noAnswer(outcome.error) : { title: "That backup didn't move in", description: outcome.error, tone: "destructive" });
+    setFailure(outcome.unanswered ? noAnswer(outcome.error) : turnedAway(outcome.error));
   };
   const shown = failure ?? (sending || stopped ? null : notice);
   const busy = submitting || sending !== null;

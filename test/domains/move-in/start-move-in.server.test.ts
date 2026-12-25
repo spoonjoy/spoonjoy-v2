@@ -105,27 +105,19 @@ describe("startMoveIn", () => {
     expect(await start(new TextEncoder().encode("not a zip"), bucket)).toEqual({ ok: false, code: "broken-zip" });
   });
 
-  it("still passes on a failed save when deleting the backup fails", async () => {
-    const bucket = { ...memoryBucket(), delete: async () => Promise.reject(new Error("R2 is down")) };
-    const failing = {
-      prepare: database.binding.prepare,
-      batch: (statements: Array<{ sql: string }>) =>
-        statements.some((statement) => statement.sql.includes(`INSERT INTO "ImportJob"`)) ? Promise.reject(new Error("D1 is down")) : database.binding.batch(statements as never),
-    };
-    await expect(startMoveIn({ env: { DB: failing, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
-      .rejects.toThrow("D1 is down");
-  });
-
-  it("deletes the backup again when the job can't be saved", async () => {
+  it("keeps the backup when the save got no answer, since the job it may have made needs it", async () => {
     const bucket = memoryBucket();
-    const failing = {
+    const committedThenLost = {
       prepare: database.binding.prepare,
-      batch: (statements: Array<{ sql: string }>) =>
-        statements.some((statement) => statement.sql.includes(`INSERT INTO "ImportJob"`)) ? Promise.reject(new Error("D1 is down")) : database.binding.batch(statements as never),
+      batch: async (statements: Array<{ sql: string }>) => {
+        const results = await database.binding.batch(statements as never);
+        if (statements.some((statement) => statement.sql.includes(`INSERT INTO "ImportJob"`))) throw new Error("Network connection lost.");
+        return results;
+      },
     };
-    await expect(startMoveIn({ env: { DB: failing, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
-      .rejects.toThrow("D1 is down");
-    expect(bucket.objects).toEqual({});
+    await expect(startMoveIn({ env: { DB: committedThenLost, PHOTOS: bucket } as never, jobId: "movein_1", ownerId: "chef-1", app: "mealie", file: { name: "x.zip", size: 1, data: zip() }, now }))
+      .rejects.toThrow("Network connection lost.");
+    expect(database.sqlite.prepare(`SELECT "archiveKey" FROM "ImportJob"`).all()).toEqual(Object.keys(bucket.objects).map((archiveKey) => ({ archiveKey })));
   });
 
   it("refuses an app it can't read yet", async () => {
@@ -231,7 +223,7 @@ describe("startServerMoveIn", () => {
     expect(moveInKind("spoonjoy")).toBeNull();
   });
 
-  it("passes on a storage failure, and deletes the token again when the job can't be saved", async () => {
+  it("passes on a storage failure, and keeps the sealed token for the job the save may have made", async () => {
     const garbled: typeof globalThis.fetch = async (input, init) =>
       String(input).endsWith("/users/self") ? new Response("{") : recipeServer()(input, init);
     // An answer the server garbles is a wrong address, not a crash.
@@ -243,9 +235,6 @@ describe("startServerMoveIn", () => {
         statements.some((statement) => statement.sql.includes(`INSERT INTO "ImportJob"`)) ? Promise.reject(new Error("D1 is down")) : database.binding.batch(statements as never),
     };
     await expect(startFrom({ bucket, db: failing })).rejects.toThrow("D1 is down");
-    expect(bucket.objects).toEqual({});
-    // A delete that fails too leaves the token for the sweep, and the cook sees the first failure.
-    const stuck = { ...memoryBucket(), delete: () => Promise.reject(new Error("R2 is down")) };
-    await expect(startFrom({ bucket: stuck as never, db: failing })).rejects.toThrow("D1 is down");
+    expect(Object.keys(bucket.objects)).toHaveLength(1);
   });
 });

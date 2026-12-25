@@ -139,7 +139,7 @@ export async function putBackupPart({ env, ownerId, uploadId, partNumber, conten
 /**
  * Puts the parts together once every one has arrived, checks the backup in storage, and creates its move-in job.
  * A backup that is turned away is deleted, with its upload, and answered with the form's fix-it message. A finish
- * sent again answers with the same job; `started` says whether this finish created it, so only that one queues it.
+ * sent again answers with the same job.
  */
 export async function finishBackupUpload({ env, ownerId, uploadId, app, now }: {
   env: MoveInEnv;
@@ -147,12 +147,12 @@ export async function finishBackupUpload({ env, ownerId, uploadId, app, now }: {
   uploadId: string;
   app: string;
   now: Date;
-}): Promise<UploadResult<{ jobId: string; started: boolean }>> {
+}): Promise<UploadResult<{ jobId: string }>> {
   const kind = moveInKind(app);
   if (!kind) return { ok: false, code: "unknown-app" };
   const upload = await loadUpload(env.DB, ownerId, uploadId);
   if (!upload) return { ok: false, code: "upload-gone" };
-  if (upload.jobId) return { ok: true, jobId: upload.jobId, started: false };
+  if (upload.jobId) return { ok: true, jobId: upload.jobId };
   const parts = await arrivedParts(env, upload);
   const arrived = new Set(parts.map((part) => part.partNumber));
   const missing = Array.from({ length: partCount(upload.size, upload.partSize) }, (_, index) => index + 1).filter((n) => !arrived.has(n));
@@ -173,23 +173,16 @@ export async function finishBackupUpload({ env, ownerId, uploadId, app, now }: {
       return { ok: false, code: "upload-gone" };
     }
   }
-  let started = false;
   const admitted = await admitStoredBackup({
     env,
     ownerId,
     archiveKey: upload.archiveKey,
-    keepOnSaveFailure: true,
-    createJob: async () => {
-      const job = await createUploadJob(env.DB, upload, { kind, now });
-      started = job.created;
-      return job.jobId;
-    },
+    createJob: () => createUploadJob(env.DB, upload, { kind, now }),
   });
   if (!admitted.ok) {
     await deleteUpload(env.DB, upload.id);
-    return admitted;
   }
-  return { ok: true, jobId: admitted.jobId, started };
+  return admitted;
 }
 
 /** Stops an unfinished upload: storage drops its parts, or the backup they made, and the upload is forgotten. */

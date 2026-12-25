@@ -31,40 +31,29 @@ export function moveInKind(app: string): string | null {
 
 /**
  * Checks a backup already at `archiveKey` by range, so the Worker never holds it whole, and creates its job.
- * A backup that is turned away is deleted again, and so is one whose job can't be saved, unless
- * `keepOnSaveFailure`, for an upload whose finish is sent again (the archive sweep deletes it if not).
+ * A backup that is turned away is deleted again. One whose job couldn't be saved stays, since a save that got no
+ * answer may have made a job that needs it; the archive sweep deletes it if none did.
  * `createJob` makes the job; the form makes a new one, an upload in parts the one its finishes share.
  */
-export async function admitStoredBackup({ env, ownerId, archiveKey, createJob, keepOnSaveFailure = false }: {
+export async function admitStoredBackup({ env, ownerId, archiveKey, createJob }: {
   env: MoveInEnv;
   ownerId: string;
   archiveKey: string;
   createJob: () => Promise<string>;
-  keepOnSaveFailure?: boolean;
 }): Promise<StartMoveInResult> {
-  const drop = () => env.PHOTOS.delete(archiveKey).catch(() => undefined);
   let refused: MoveInErrorCode | null = null;
   try {
     const backup = await openMealieBackup(await r2RangeSource(env.PHOTOS, archiveKey));
     if (!chooseGroup(backup.database, await ownerEmail(env.DB, ownerId))) refused = "pick-a-group";
   } catch (error) {
-    if (error instanceof MoveInError) {
-      await drop();
-      return { ok: false, code: error.code };
-    }
-    if (!keepOnSaveFailure) await drop();
-    throw error;
+    if (!(error instanceof MoveInError)) throw error;
+    refused = error.code;
   }
   if (refused) {
-    await drop();
+    await env.PHOTOS.delete(archiveKey).catch(() => undefined);
     return { ok: false, code: refused };
   }
-  try {
-    return { ok: true, jobId: await createJob() };
-  } catch (error) {
-    if (!keepOnSaveFailure) await drop();
-    throw error;
-  }
+  return { ok: true, jobId: await createJob() };
 }
 
 /**
@@ -142,10 +131,5 @@ export async function startServerMoveIn({ env, jobId, ownerId, app, address, tok
   }
   const archiveKey = `${MOVE_IN_ARCHIVE_PREFIX}${ownerId}/${crypto.randomUUID()}.json`;
   await env.PHOTOS.put(archiveKey, await sealServerConnection(serverConnectionSecret(env), archiveKey, connection));
-  try {
-    return { ok: true, jobId: await createJobOnce(env, { id: jobId, ownerId, kind: chosen.serverKind, archiveKey, archiveName: name, now }) };
-  } catch (error) {
-    await env.PHOTOS.delete(archiveKey).catch(() => undefined);
-    throw error;
-  }
+  return { ok: true, jobId: await createJobOnce(env, { id: jobId, ownerId, kind: chosen.serverKind, archiveKey, archiveName: name, now }) };
 }

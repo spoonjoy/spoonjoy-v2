@@ -82,14 +82,14 @@ export async function recordPart(db: D1ReadDatabase, id: string, part: UploadedP
 
 /**
  * Creates the upload's move-in job, unless a finish before this one already did, and returns the job
- * the upload became, with whether this call created it. The job and its record on the upload are
+ * the upload became. The job and its record on the upload are
  * written in one transaction, so two finishes at once make one job.
  */
 export async function createUploadJob(
   db: D1ReadDatabase,
   upload: Pick<BackupUpload, "id" | "ownerId" | "archiveKey" | "name">,
   { kind, now }: { kind: string; now: Date },
-): Promise<{ jobId: string; created: boolean }> {
+): Promise<string> {
   const id = `movein_${crypto.randomUUID()}`;
   const stamp = d1Timestamp(now);
   const unclaimed = `EXISTS (SELECT 1 FROM "ImportUpload" WHERE "id" = ? AND "jobId" IS NULL)`;
@@ -103,7 +103,7 @@ export async function createUploadJob(
     [`SELECT "jobId" FROM "ImportUpload" WHERE "id" = ?`, upload.id],
   ])).map((result) => result.rows);
   if (!row) throw new Error(`The move-in upload ${upload.id} is gone`);
-  return { jobId: String(row.jobId), created: row.jobId === id };
+  return String(row.jobId);
 }
 
 export async function deleteUpload(db: D1ReadDatabase, id: string): Promise<void> {
