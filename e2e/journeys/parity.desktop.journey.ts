@@ -536,6 +536,26 @@ for (const device of [DUO_OPEN, IPAD, IPAD_LANDSCAPE, DESKTOP]) {
   });
 }
 
+// Held like a book, Search, the chef profile and a cookbook keep their left page in place while the right one scrolls
+// (fold.css). A left page taller than the screen hides its end until the right page runs out: a long cookbook's cover
+// stayed cut off at the screen's edge (Journeys run 51726664889, parity-cookbook-duo-open).
+test.describe("Parity capture: a left page that stays put fits the open Duo's screen", () => {
+  test.use({ ...DUO_OPEN.context, storageState: personaStorageStatePath("chef") });
+
+  for (const [path, heading] of [[SEARCH_LEMON, "Find the thing you meant to cook."], [CHEF_PROFILE, "qa_kitchen_chef"], [WEEKNIGHT, "Weeknight Dinners"]]) {
+    test(`${path} keeps its left page within the screen`, async ({ page }) => {
+      await open(page, path, heading);
+      await expect(page.locator("html")).toHaveAttribute("data-fold", "vertical");
+      const left = page.locator('[data-fold-book=""] > [data-fold-page="left"]');
+      const { height, room } = await left.evaluate((element) => ({
+        height: Math.ceil(element.getBoundingClientRect().height),
+        room: Math.floor(window.innerHeight - Number.parseFloat(getComputedStyle(element).top)),
+      }));
+      expect(height, `the left page is taller than the ${room}px below its sticky top`).toBeLessThanOrEqual(room);
+    });
+  }
+});
+
 // Held like a book, My Recipes and Saved set their tabs, header, search and filters on the left page and their recipes
 // down the right, as Search does. They ran one column straight across the fold, the search field and each recipe's row
 // with it (Journeys run 51467785965, parity-recipes-duo-open).
