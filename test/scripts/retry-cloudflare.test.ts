@@ -76,6 +76,8 @@ describe("retry-cloudflare", () => {
     ["a token without R2 rights", "A request to the Cloudflare API (/accounts/x/r2/buckets/b/lifecycle) failed.\n  Authentication error [code: 10000]", false],
     ["an SQL error", "A request to the Cloudflare API (/accounts/x/d1/database/d/query) failed.\n  no such table [code: 7500]", false],
     ["a lost connection", { stderr: "▲ [WARNING] A fetch request failed, likely due to a connectivity issue.\n\n✘ [ERROR] fetch failed" }, true],
+    ["Cloudflare's own error in wrangler's colours", { stderr: "\u001b[1mA request to the Cloudflare API (/accounts/x/r2/buckets/b) failed.\u001b[0m\n\n  We encountered an internal error. Please try again. [code: 10001]" }, true],
+    ["a refusal with the same code", { stderr: "A request to the Cloudflare API (/accounts/x/r2/buckets/b) failed.\n  Forbidden [code: 10001]" }, false],
     ["another failed fetch", new Error("fetch failed"), false],
     ["nothing", undefined, false],
   ])("classifies %s", (_label, error, transient) => {

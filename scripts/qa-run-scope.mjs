@@ -85,7 +85,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { promisify, stripVTControlCharacters } from "node:util";
+import { CLOUDFLARE_OWN_ERROR_PATTERN } from "./retry-cloudflare.mjs";
 import { QA_BASE_URL, QA_D1_DATABASE_ID, QA_D1_DATABASE_NAME } from "./script-environment.mjs";
 
 export const CANONICAL_WORKER_NAME = "spoonjoy-v2-qa";
@@ -169,18 +170,11 @@ export const MAX_RUN_WORKERS = 100;
 // uploaded are skipped), so the deploy is retried after these delays. The same bound applies
 // to the exact internal authentication server error seen during run 39088149235, not other
 // authentication or permission failures, to a lost API connection or an API server error, and to
-// the "unknown error" (code 10013) Cloudflare answered while enabling the new script's workers.dev
-// subdomain on merge-queue runs 45145294626, 45163811444 and 45176389392, and while attaching it
-// to its queue as a consumer on #971's run 45350953066, and while listing the account's queues to
-// find the run's queue on #1037's run 45487087615; only those three requests' 10013 is retried,
-// since the script is uploaded by then. The "unknown error" (code 10002) on the script upload
-// itself (#971's run 45350953066, attempt 2) is retried too: uploading again is idempotent.
+// an error Cloudflare calls its own (CLOUDFLARE_OWN_ERROR_PATTERN), whichever request met it: the
+// assets' upload session (#727), the bucket lookup (#802), the script's upload, its subdomain or
+// its queue.
 export const DEPLOY_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
-const SCRIPT_UPLOAD_UNKNOWN_ERROR_PATTERN = /\/workers\/scripts\/[^/\s)]+\) failed\.\s+An unknown error has occurred\.[^\n]*\[code: 10002\]/;
 const SCRIPT_NOT_FOUND_PATTERN = /\[code: 10007\]/;
-const SUBDOMAIN_UNKNOWN_ERROR_PATTERN = /\/workers\/scripts\/[^/\s)]+\/subdomain\) failed\.\s+An unknown error has occurred\.[^\n]*\[code: 10013\]/;
-const QUEUE_CONSUMER_UNKNOWN_ERROR_PATTERN = /\/queues\/[^/\s)]+\/consumers\) failed\.\s+An unknown error has occurred\.[^\n]*\[code: 10013\]/;
-const QUEUE_LOOKUP_UNKNOWN_ERROR_PATTERN = /\/accounts\/[^/\s)]+\/queues\) failed\.\s+An unknown error has occurred\.[^\n]*\[code: 10013\]/;
 const INTERNAL_AUTH_SERVER_ERROR_PATTERN = /Internal authentication error: internal server error\s+\[code: 10500\]/;
 // The connection to Cloudflare's API failed before any answer (undici's "fetch failed" and the
 // socket errors under it), or the API answered a server error with a page instead of JSON, which
@@ -693,8 +687,9 @@ export async function prepare({ env, fs, api, now, log, secrets }) {
   return state;
 }
 
+// Without the colour codes wrangler prints in CI, so that the patterns above read the words.
 function outputOf(error) {
-  return `${error?.stdout ?? ""}${error?.stderr ?? ""}`;
+  return stripVTControlCharacters(`${error?.stdout ?? ""}${error?.stderr ?? ""}`);
 }
 
 export async function deploy({ env, exec, fs, sleep, log }) {
@@ -716,18 +711,13 @@ async function deployWithRetries({ exec, sleep, log, workerName, args }) {
       const output = outputOf(error);
       log(output);
       const serverErrorPage = API_SERVER_ERROR_PAGE_PATTERN.exec(output);
+      const ownError = CLOUDFLARE_OWN_ERROR_PATTERN.exec(output);
       const reason = SCRIPT_NOT_FOUND_PATTERN.test(output)
         ? `Cloudflare did not yet know ${workerName} (code 10007)`
         : INTERNAL_AUTH_SERVER_ERROR_PATTERN.test(output)
           ? `Cloudflare reported an internal authentication server error (code 10500) while deploying ${workerName}`
-          : SUBDOMAIN_UNKNOWN_ERROR_PATTERN.test(output)
-            ? `Cloudflare answered an unknown error (code 10013) while enabling ${workerName}'s workers.dev subdomain`
-          : QUEUE_CONSUMER_UNKNOWN_ERROR_PATTERN.test(output)
-            ? `Cloudflare answered an unknown error (code 10013) while attaching ${workerName} to its queue`
-          : QUEUE_LOOKUP_UNKNOWN_ERROR_PATTERN.test(output)
-            ? `Cloudflare answered an unknown error (code 10013) while looking up ${workerName}'s queue`
-          : SCRIPT_UPLOAD_UNKNOWN_ERROR_PATTERN.test(output)
-            ? `Cloudflare answered an unknown error (code 10002) while uploading ${workerName}`
+          : ownError
+            ? `Cloudflare answered an error of its own (code ${ownError[2]}) on ${ownError[1]} while deploying ${workerName}`
           : scriptMayExist && MIGRATION_TAG_LAG_PATTERN.test(output)
             ? `Cloudflare had not yet caught up with ${workerName}'s Durable Object migrations (code 10079)`
           : scriptMayExist && MIGRATION_TAG_READ_FAILURE_PATTERN.test(output)
@@ -737,7 +727,7 @@ async function deployWithRetries({ exec, sleep, log, workerName, args }) {
               : API_CONNECTION_FAILURE_PATTERN.test(output)
                 ? `The connection to Cloudflare's API failed while deploying ${workerName}`
                 : undefined;
-      if (SCRIPT_NOT_FOUND_PATTERN.test(output) || SUBDOMAIN_UNKNOWN_ERROR_PATTERN.test(output) || QUEUE_CONSUMER_UNKNOWN_ERROR_PATTERN.test(output) || QUEUE_LOOKUP_UNKNOWN_ERROR_PATTERN.test(output) || SCRIPT_UPLOAD_UNKNOWN_ERROR_PATTERN.test(output) || serverErrorPage || API_CONNECTION_FAILURE_PATTERN.test(output)) scriptMayExist = true;
+      if (SCRIPT_NOT_FOUND_PATTERN.test(output) || ownError || serverErrorPage || API_CONNECTION_FAILURE_PATTERN.test(output)) scriptMayExist = true;
       if (!reason || attempt >= DEPLOY_RETRY_DELAYS_MS.length) throw error;
       const delay = DEPLOY_RETRY_DELAYS_MS[attempt];
       log(`::warning::${reason}; deploying again in ${delay / 1000} s.`);
