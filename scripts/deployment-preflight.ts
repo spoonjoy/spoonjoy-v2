@@ -701,6 +701,9 @@ const CI_OSV_SCANNER_ENV = Object.freeze({
   GITHUB_TOKEN: "${{ github.token }}",
 });
 
+// Reads the pull request's title and body as they are now (scripts/claims-pr.mjs).
+const CI_CLAIMS_PR_ENV = Object.freeze({ GH_TOKEN: "${{ github.token }}" });
+
 function requiredDispatchStringInput(value: unknown): boolean {
   const input = objectRecord(value);
   return input.required === true &&
@@ -861,18 +864,23 @@ function parsedCiWorkflowIsCanonical(workflow: string): boolean {
       const commands = runCommandLines(step.run as string);
       const isOsvInstallStep = jobName === "advisory" &&
         commands.includes(`${WARNING_GATE_COMMAND_PREFIX}mkdir -p .cache/osv-scanner`);
+      const stepEnv = isOsvInstallStep
+        ? CI_OSV_SCANNER_ENV
+        : commands.length === 1 && commands[0] === CI_CLAIMS_PR_COMMAND
+          ? CI_CLAIMS_PR_ENV
+          : null;
       const isDisposableCleanupStep =
         commands.length === 1 && commands[0] === CI_DISPOSABLE_CLEANUP_COMMAND;
       if (
         !exactObjectKeys(
           step,
-          isOsvInstallStep
+          stepEnv
             ? ["name", "env", "run"]
             : isDisposableCleanupStep
               ? ["name", "if", "run"]
               : ["name", "run"],
         ) ||
-        (isOsvInstallStep && !exactWorkflowRecord(step.env, CI_OSV_SCANNER_ENV)) ||
+        (stepEnv && !exactWorkflowRecord(step.env, stepEnv)) ||
         (isDisposableCleanupStep && (
           step.name !== "🧹 Cleanup local disposable data" || step.if !== "always()"
         )) ||

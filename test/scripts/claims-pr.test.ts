@@ -4,28 +4,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expectConsoleError } from "../warning-policy";
 import packageJson from "../../package.json";
-import { CHECKER, TEXT_FIX, defaultDeps, isCliEntry, main, pullRequestText, runCliIfEntry } from "../../scripts/claims-pr.mjs";
+import { CHECKER, TEXT_FIX, defaultDeps, isCliEntry, main, pullRequestText, pullRequestUrl, runCliIfEntry } from "../../scripts/claims-pr.mjs";
 
-const event = { pull_request: { title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]", user: { login: "arimendelow" } } };
+const url = "https://api.github.com/repos/spoonjoy/spoonjoy-v2/pulls/7";
+const event = { pull_request: { url, title: "The old title", body: "The old text.", user: { login: "arimendelow" } } };
+const live = { title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]", user: { login: "arimendelow" } };
+const answered = (pullRequest: object) => ({ status: 0, stdout: JSON.stringify(pullRequest), stderr: "" });
 
 function setup(overrides: Record<string, unknown> = {}) {
   const io = { error: vi.fn() };
   const run = vi.fn().mockReturnValue({ status: 0 });
   const readFile = vi.fn().mockReturnValue(JSON.stringify(event));
   const revParse = vi.fn().mockReturnValue({ status: 0, stdout: "abc123\n", stderr: "" });
+  const readPullRequest = vi.fn().mockReturnValue(answered(live));
   const env = { GITHUB_EVENT_PATH: "/event.json", PATH: "/bin" };
-  return { io, run, readFile, revParse, env, ...overrides };
+  return { io, run, readFile, readPullRequest, revParse, env, ...overrides };
 }
 
-describe("pullRequestText", () => {
-  it("reads the title, body and author of a pull_request event, and empty text when they are missing", () => {
-    expect(pullRequestText(event)).toEqual({ title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]", author: "arimendelow" });
-    expect(pullRequestText({ pull_request: {} })).toEqual({ title: "", body: "", author: "" });
+describe("the pull request", () => {
+  it("reads the title, body and author of a pull request, and empty text when they are missing", () => {
+    expect(pullRequestText(live)).toEqual({ title: "Adopt Ouro HX v1.2.0", body: "It installs 3 items.[^n]", author: "arimendelow" });
+    expect(pullRequestText({})).toEqual({ title: "", body: "", author: "" });
   });
 
   it("refuses an event that is not a pull request's", () => {
-    expect(() => pullRequestText({ merge_group: {} })).toThrow("holds no pull_request event");
-    expect(() => pullRequestText(null)).toThrow("holds no pull_request event");
+    expect(() => pullRequestUrl({ merge_group: {} })).toThrow("holds no pull_request event");
+    expect(() => pullRequestUrl(null)).toThrow("holds no pull_request event");
   });
 });
 
@@ -34,6 +38,7 @@ describe("main", () => {
     const deps = setup();
     expect(main(deps)).toBe(0);
     expect(deps.readFile).toHaveBeenCalledWith("/event.json");
+    expect(deps.readPullRequest).toHaveBeenCalledWith(url);
     expect(deps.run.mock.calls.map(([command, args]) => [command, args])).toEqual([
       [process.execPath, ["app/lib/ouro/claims-check.mjs", "ratchet"]],
       [process.execPath, ["app/lib/ouro/claims-check.mjs", "lint", "--pr"]],
@@ -71,6 +76,17 @@ describe("main", () => {
     expect(deps.run).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["GitHub refuses", { status: 1, stderr: "gh: Not Found (HTTP 404)\n" }, "claims-pr: cannot read the pull request: gh: Not Found (HTTP 404)"],
+    ["gh is missing", { status: null, error: new Error("spawnSync gh ENOENT") }, "claims-pr: cannot read the pull request: spawnSync gh ENOENT"],
+    ["gh says nothing", { status: 1 }, "claims-pr: cannot read the pull request:"],
+  ])("fails, rather than lint old text, when %s", (_label, answer, message) => {
+    const deps = setup({ readPullRequest: vi.fn().mockReturnValue(answer) });
+    expect(main(deps)).toBe(2);
+    expect(deps.io.error).toHaveBeenCalledWith(message);
+    expect(deps.run).not.toHaveBeenCalled();
+  });
+
   it("needs the base commit", () => {
     const deps = setup({ revParse: vi.fn().mockReturnValue({ status: 128, stdout: "", stderr: "fatal: no HEAD^1\n" }) });
     expect(main(deps)).toBe(2);
@@ -88,6 +104,7 @@ describe("defaults", () => {
     expect(JSON.parse(defaultDeps.readFile(join(dir, "event.json")))).toEqual(event);
     expect(defaultDeps.run(process.execPath, ["-e", "process.exit(3)"], {}).status).toBe(3);
     expect(typeof defaultDeps.revParse().status).toBe("number");
+    expect(typeof defaultDeps.readPullRequest("--help")).toBe("object");
     expect(defaultDeps.io).toBe(console);
     expect(defaultDeps.env).toBe(process.env);
   });
@@ -97,7 +114,7 @@ describe("defaults", () => {
     const dir = mkdtempSync(join(tmpdir(), "claims-pr-"));
     writeFileSync(join(dir, "event.json"), JSON.stringify(event));
     const revParse = vi.fn().mockReturnValue({ status: 0, stdout: "base\n" });
-    expect(main({ env: { GITHUB_EVENT_PATH: join(dir, "event.json") }, run, revParse })).toBe(0);
+    expect(main({ env: { GITHUB_EVENT_PATH: join(dir, "event.json") }, run, readPullRequest: () => answered(live), revParse })).toBe(0);
     expect(run).toHaveBeenCalledTimes(3);
   });
 });

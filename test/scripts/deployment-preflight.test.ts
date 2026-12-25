@@ -2646,6 +2646,18 @@ describe("deployment preflight", () => {
     }
   });
 
+  it("gives the pull request claims step the read-only token and nothing else", () => {
+    const step = "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: node scripts/warning-gate.ts -- pnpm run claims:pr\n";
+    for (const changed of [
+      step.replace("github.token", "secrets.CLOUDFLARE_API_TOKEN"),
+      step.replace("        run:", "          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n        run:"),
+      step.replace(/^.*\n.*\n/, ""),
+    ]) {
+      const { checks } = validateDeploymentConfig({ ...validInputs(), ciWorkflow: replaceRequired(validCiWorkflow(), step, changed) });
+      expect(checks.find((check) => check.name === "CI workflow")?.ok).toBe(false);
+    }
+  });
+
   it("requires warning-clean CI workflow setup", () => {
     const valid = validateDeploymentConfig(validInputs());
     const missingGitConfig = validateDeploymentConfig({
