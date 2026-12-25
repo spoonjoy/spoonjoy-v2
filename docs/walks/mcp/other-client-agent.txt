@@ -1,0 +1,110 @@
+Strict MCP client walk of https://spoonjoy.app/mcp, 2026-12-25, unauthenticated, read only. 17 requests.
+POSTs send content-type: application/json, accept: application/json, text/event-stream; after initialize also mcp-protocol-version: 2025-06-18.
+Security, CDN and date headers omitted. N in [cut] is content-length (bytes) minus what is shown, so approximate.
+
+=== WHY: see whether a server stream is offered
+REQUEST: GET /mcp, accept: text/event-stream
+RESPONSE: content-type: application/json; allow: GET, POST, OPTIONS
+{"error":"method_not_allowed","message":"The MCP endpoint accepts POST."}
+HTTP 405
+
+=== WHY: initialize
+REQUEST: POST {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"strict-client","version":"1.0"}}}
+RESPONSE: content-type: application/json; no mcp-session-id
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"spoonjoy","title":"Spoonjoy","version":"1.0.0","websiteUrl":"https://spoonjoy.app","icons":[{"src":"https://spoonjoy.app/favicon.svg","mimeType":"image/svg+xml","sizes":["any"]},{"src":"https://spoonjoy.app/icons/sj-192.png","mimeType":"image/png","sizes":["192x192"]},{"src":"https://spoonjoy.app/icons/sj-512.png","mimeType":"image/png","sizes":["512x512"]}]},"capabilities":{"tools":{}}}}
+HTTP 200
+
+=== WHY: finish the handshake
+REQUEST: POST {"jsonrpc":"2.0","method":"notifications/initialized"}
+RESPONSE: content-length: 0
+HTTP 202
+
+=== WHY: liveness check
+REQUEST: POST {"jsonrpc":"2.0","id":2,"method":"ping"}
+RESPONSE: content-type: application/json
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found: ping"}}
+HTTP 200
+
+=== WHY: discover tools
+REQUEST: POST {"jsonrpc":"2.0","id":3,"method":"tools/list"}
+RESPONSE: content-type: application/json; content-length: 53377
+{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"health","title":"Health check","description":"Check Spoonjoy API readiness and whether the caller can use owner-scoped write operations.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"annotations":{"title":"Health check","readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}},{"name":"auth_status","title":"Authentication status","description":"Report the current Spoonjoy MCP authentication state and how an agent shoul [cut: about 52800 more characters]
+(48 tools. Most carry a top-level "requiredScopes", including search_recipes and get_recipe: ["recipes:read"].)
+HTTP 200
+
+=== WHY: see how a private tool asks for sign-in
+REQUEST: POST {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_shopping_list","arguments":{}}}
+RESPONSE: www-authenticate: Bearer resource_metadata="https://spoonjoy.app/.well-known/oauth-protected-resource/mcp"
+{"error":"unauthorized","message":"Connect Spoonjoy to use get_shopping_list: it needs your account. Nothing was saved. Fix: call auth_status for how to connect and what works without an account."}
+HTTP 401
+
+=== WHY: check version negotiation
+REQUEST: POST {"jsonrpc":"2.0","id":9,"method":"initialize","params":{"protocolVersion":"1999-01-01",...}}
+RESPONSE:
+{"jsonrpc":"2.0","id":9,"result":{"protocolVersion":"2025-06-18", [rest as the first initialize]
+HTTP 200
+
+=== WHY: the job, find public lemon recipes
+REQUEST: POST {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon","limit":25}}}
+RESPONSE: content-type: application/json; content-length: 43140
+{"jsonrpc":"2.0","id":5,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [\n    {\n      \"id\": \"cleoueo3f000il7087jjo3o3r\",\n      \"title\": \"Snapple Iced Tea Lemon\",\n      \"description\": null,\n      \"servings\": null,\n      \"imageUrl\": \"/photos/legacy-cloudinary/cleoueo3f000il7087jjo3o3r-a3f9c73eef9c3c7c.jpg\",\n      \"coverImageUrl\": \"/photos/legacy-cloudinary/cleoueo3f000il7087jjo3o3r-a3f9c73eef9c3c7c.jpg\",\n      \"coverProvenanceLabel\": \"Original photo\", [cut: about 42500 more characters]
+HTTP 200
+
+=== WHY: same search again, parsed to list cooks (first parse failed on my side)
+REQUEST: same as above
+RESPONSE: (my summary) result keys: content only; 25 recipes; "hasMore": true; no cursor.
+HTTP not captured
+
+=== WHY: find the sign-in server
+REQUEST: GET /.well-known/oauth-protected-resource/mcp
+RESPONSE: content-type: application/json
+{"resource":"https://spoonjoy.app/mcp","authorization_servers":["https://spoonjoy.app"],"scopes_supported":["account:read","account:write","cookbooks:read","kitchen:read","kitchen:write","public:read","recipes:read","shopping_list:read","shopping_list:write"],"revocation_endpoint":"https://spoonjoy.app/oauth/revoke"}
+HTTP 200
+
+=== WHY: read authorization server metadata
+REQUEST: GET /.well-known/oauth-authorization-server
+RESPONSE: content-type: application/json
+{"issuer":"https://spoonjoy.app","authorization_endpoint":"https://spoonjoy.app/oauth/authorize","token_endpoint":"https://spoonjoy.app/oauth/token","revocation_endpoint":"https://spoonjoy.app/oauth/revoke","registration_endpoint":"https://spoonjoy.app/oauth/register","authorization_response_iss_parameter_supported":true,"scopes_supported":["account:read","account:write","cookbooks:read","kitchen:read","kitchen:write","public:read","recipes:read","shopping_list:read","shopping_list:write"],"response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"], [cut: about 90 more characters]
+HTTP 200
+
+=== WHY: the 401 said to call auth_status
+REQUEST: POST {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"auth_status","arguments":{}}}
+RESPONSE: content-type: application/json; content-length: 887
+{"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"{\n  \"authenticated\": false,\n  \"principal\": null,\n  \"defaultOwnerEmail\": null,\n  \"defaultOwner\": null,\n  \"writable\": false,\n  \"standards\": [\n    \"Custom Spoonjoy delegated approval link\",\n    \"MCP OAuth authorization\"\n  ],\n  \"guidance\": \"Without an account you can search_recipes, get_recipe and print_recipe for public recipes. [cut: about 430 more characters]
+(Rest of guidance: "... To save anything, connect Spoonjoy: call the tool that saves it, and the refusal asks your MCP client to connect, where the person signs in and allows it. Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection for an approval link. Never ask for their password.")
+HTTP 200
+
+=== WHY: the job, get one recipe's steps
+REQUEST: POST {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_recipe","arguments":{"id":"clgoc6vu80001mc08wpodue8x"}}}
+RESPONSE: content-length: 4621
+{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\n  \"recipe\": {\n    \"id\": \"clgoc6vu80001mc08wpodue8x\",\n    \"title\": \"Lemon Curd\",\n    \"description\": \"Delicious creamy lemony goodness!\",\n    \"servings\": null,\n    \"sourceUrl\": null,\n    \"sourceRecipeId\": null,\n    \"imageUrl\": \"/photos/legacy-cloudinary/clgoc6vu80001mc08wpodue8x-578db4da8cf91719.png\", [cut: about 4000 more characters]
+HTTP 200
+
+=== WHY: results were capped; check for pagination in the schema
+REQUEST: POST {"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}
+RESPONSE: (my summary) no nextCursor. search_recipes properties: query, chefUsername, chefEmail, limit ("minimum": 1, "maximum": 25).
+HTTP not captured
+
+=== WHY: try to get page two
+REQUEST: POST {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon","limit":25,"offset":25}}}
+RESPONSE:
+{"jsonrpc":"2.0","id":10,"error":{"code":-32602,"message":"search_recipes.offset is not allowed. Fix: use only query, chefUsername, chefEmail, limit."}}
+HTTP 200
+
+=== WHY: try a larger limit
+REQUEST: POST {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"search_recipes","arguments":{"query":"lemon","limit":100}}}
+RESPONSE:
+{"jsonrpc":"2.0","id":11,"result":{"content":[{"type":"text","text":"{\n  \"recipes\": [\n    {\n      \"id\": \"cleoueo3f000il7087jjo3o3r\", [cut: many more characters; length not captured]
+HTTP not captured
+
+=== WHY: count what limit 100 returned
+REQUEST: POST same with "id":12
+RESPONSE: (my summary) 25 recipes, hasMore true. No error for exceeding "maximum": 25.
+HTTP not captured
+
+=== RESULT:
+Cooks with public lemon matches among the first 25 results (list is incomplete, hasMore true): [seven usernames].
+Lemon Curd by [a cook], https://spoonjoy.app/recipes/clgoc6vu80001mc08wpodue8x
+1. Prepare saucepan for DIY double boiler: "Fill 1-2 inches of water into saucepan. Place on high until it boils, and then reduce to low to keep it simmering." (1 c water)
+2. Cook curd: "Put a glass heat-safe bowl on top of your saucepan - it should fit without falling in. Place yolks, sugar, lemon zest, lemon juice, and salt into the bowl, whisking until blended. Whisk and cook until the mixture thickens up, ~10 mins. If it's not thickening, turn up the heat. Whatever you do, don't stop whisking." (4 egg yolks, 134 g granulated sugar, zest of 1 lemon, 0.3 c lemon juice, 1 dash salt)
+3. Remove from heat, add butter: "Butter should be softened. With your curd removed from the heat, whisk the butter into the curd. Add plastic wrap that touches the top of the curd to prevent a skin from forming. Let cool." (86 g unsalted butter)

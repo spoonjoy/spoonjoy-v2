@@ -1,0 +1,57 @@
+{
+  "walks": [
+    {
+      "surface": "site",
+      "flow": "find a recipe and cook it, signed out",
+      "seats": {
+        "a new person on a phone": "Found a recipe and cooked it without an account. The bottom tab bar covered the recipe's More menu, and a second quick tick landed on another ingredient because ticked ones sink. The menu now opens above the bar; sinking stays, because it keeps what is left to add on top.",
+        "someone on a keyboard at a desktop": "Reached every step with the arrow keys, but a long step began above the window, where scrolling could not reach. A step now starts at its first line.",
+        "someone at twice the usual text size on a phone": "Next step ran off the side of the screen, and ingredient names broke into single letters. Both now wrap.",
+        "someone who wants to save a recipe": "Sign-in said an account was needed to cook, though cooking works without one. It now names saving, forking and remembering."
+      },
+      "copy": [
+        {
+          "where": "the home page's line under the title, signed out",
+          "candidates": ["Cook any recipe one step at a time.", "Save recipes from anywhere. Cook them step by step.", "Your recipes in one place, without the life stories.", "Turn any recipe link into simple steps you can cook from."],
+          "chosen": "Cook any recipe one step at a time."
+        }
+      ],
+      "walked": ["docs/walks/site/phone-menu.jpg", "docs/walks/site/desktop-long-step.jpg", "docs/walks/site/phone-large-text.jpg", "docs/walks/site/phone-sign-in.jpg"]
+    },
+    {
+      "surface": "email",
+      "flow": "be invited to a household, and hear how a move-in went",
+      "seats": {
+        "someone invited who has never heard of Spoonjoy": "The invitation did not say what Spoonjoy is, or that a newcomer signs up first. It now says both.",
+        "someone who moved a kitchen in": "The mail said \"of them\" about a single recipe that was already there. It now says the recipe was already here and was updated.",
+        "someone whose move-in ran out of time, reading in dark mode": "The reason was about accounts and tokens. It now says Spoonjoy deleted its copy to keep it safe.",
+        "someone at twice the usual text size on a phone": "Each mail reads top to bottom with nothing cut off."
+      },
+      "copy": [
+        {
+          "where": "the invitation's first line",
+          "candidates": ["ann_cooks invited you to share shopping lists in The Lee kitchen, on Spoonjoy.", "ann_cooks invited you to share shopping lists in The Lee kitchen, on Spoonjoy, an app for recipes and shopping lists.", "ann_cooks wants to share a shopping list with you on Spoonjoy, a recipe app."],
+          "chosen": "ann_cooks invited you to share shopping lists in The Lee kitchen, on Spoonjoy, an app for recipes and shopping lists."
+        }
+      ],
+      "walked": ["docs/walks/email/invite-phone.jpg", "docs/walks/email/invite-large-text-phone.jpg", "docs/walks/email/move-in-done-phone.jpg", "docs/walks/email/move-in-expired-dark-phone.jpg"]
+    },
+    {
+      "surface": "mcp",
+      "flow": "find dinner, read it, and put it on the shopping list, with no account",
+      "seats": {
+        "the calling agent": "Found a recipe, printed it and wrote it up. The shopping list was refused with what to do next, and nothing was saved.",
+        "a confused agent": "Guessed a tool, an argument and an id, and each refusal named the fix. An empty search gave no next step; it now suggests fewer words or commas.",
+        "an agent on another, stricter client": "The handshake and sign-in discovery worked. A ping was refused, which a client may read as a dead server; it is now answered."
+      },
+      "copy": [
+        {
+          "where": "the end of the refusal a signed-out agent gets when it tries to save",
+          "candidates": ["Fix: call auth_status for how to connect and what works without an account.", "Fix: sign in to Spoonjoy.", "Fix: ask the person to connect Spoonjoy, then try again."],
+          "chosen": "Fix: call auth_status for how to connect and what works without an account."
+        }
+      ],
+      "walked": ["docs/walks/mcp/calling-agent.txt", "docs/walks/mcp/confused-agent.txt", "docs/walks/mcp/other-client-agent.txt"]
+    }
+  ]
+}
