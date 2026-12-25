@@ -326,10 +326,10 @@ describe("uploadBackup", () => {
       };
       expect(await uploadBackup(file, { app: "mealie", fetch: fetcher, storage: store, sleep: noWait, concurrency: 1, signal: stop.signal })).toEqual(STOPPED);
       expect(api.calls.filter((call) => call.startsWith("DELETE"))).toHaveLength(3);
-      expect(store.values.get(keyFor(file))).toBe("stopped");
+      expect(store.values.get(keyFor(file))).toBe("stopped:upload_1");
 
       expect(await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: noWait })).toEqual({ ok: true, jobId: "movein_1" });
-      expect(api.begins.at(-1)).toMatchObject({ resume: null, fresh: true });
+      expect(api.begins.at(-1)).toMatchObject({ resume: "upload_1", fresh: true });
       expect(store.values.size).toBe(0);
     });
 
@@ -350,6 +350,24 @@ describe("uploadBackup", () => {
       expect(store.values.get(keyFor(file))).toBe("upload_1");
     });
 
+    it("says the kitchen may be moving in when the stop of an earlier press's upload got no answer, and names that upload next time", async () => {
+      const file = backupFile();
+      const api = server(file.size);
+      api.next.set("POST /move-in/uploads", ["drop"]);
+      api.next.set("DELETE /move-in/uploads/upload_1", ["drop", "drop", "drop"]);
+      const store = memoryStore();
+      store.setItem(keyFor(file), "upload_1");
+      const stop = new AbortController();
+      const pause = async () => stop.abort();
+      expect(await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: pause, signal: stop.signal })).toEqual({
+        ok: false,
+        unanswered: true,
+        error: "The stop didn't reach Spoonjoy, so a backup that had all arrived before may already be moving in. Press Move in again with the same file to see.",
+      });
+      await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: noWait });
+      expect(api.begins.at(-1)).toMatchObject({ resume: "upload_1", fresh: true });
+    });
+
     it("marks the file at once when the server won't abort the upload", async () => {
       const file = backupFile();
       const api = server(file.size);
@@ -362,7 +380,7 @@ describe("uploadBackup", () => {
       };
       expect(await uploadBackup(file, { app: "mealie", fetch: fetcher, storage: store, sleep: noWait, concurrency: 1, signal: stop.signal })).toEqual(STOPPED);
       expect(api.calls.filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
-      expect(store.values.get(keyFor(file))).toBe("stopped");
+      expect(store.values.get(keyFor(file))).toBe("stopped:upload_1");
     });
 
     it("counts an upload the server no longer has as aborted", async () => {
@@ -390,7 +408,7 @@ describe("uploadBackup", () => {
       };
       expect(await uploadBackup(file, { app: "mealie", fetch: api.fetch, storage: store, sleep: pause, signal: stop.signal })).toEqual(STOPPED);
       expect(api.calls).toEqual(["POST /move-in/uploads"]);
-      expect(store.values.get(keyFor(file))).toBe("stopped");
+      expect(store.values.get(keyFor(file))).toBe("stopped:");
     });
 
     it("sends nothing and leaves what the file had kept when stopped before anything was sent", async () => {
