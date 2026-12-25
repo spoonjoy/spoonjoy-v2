@@ -79,6 +79,15 @@ it.each(overlays)("lifts Ouro UI's $name portal to z-60, above the phone tab bar
   expect(rendered!.contains(atBottom())).toBe(true);
 });
 
+it.each(overlays)("keeps Spoonjoy's toasts above Ouro UI's $name", async ({ portal, node }) => {
+  await render(node);
+  document.body.append(fixedStrip("toast", 80));
+
+  expect(document.querySelector(`[data-ouro="${portal}"]`)).not.toBeNull();
+  expect(atBottom()?.id).toBe("toast");
+});
+
+// Last, because it clicks: after a press, Ouro UI warns about a dialog that mounts already open, as the ones above do.
 it("opens a menu above the phone tab bar, though it renders inside <main>, before the bar (app/root.tsx)", async () => {
   const main = document.createElement("main");
   document.body.append(main);
@@ -99,12 +108,4 @@ it("opens a menu above the phone tab bar, though it renders inside <main>, befor
   const bar = [...document.querySelectorAll(".sj-tab-bar, .sj-tab-bar *")].find((element) => getComputedStyle(element).position === "fixed")!;
   expect(layer(bar)).toBe(50);
   expect(layer(portal)).toBe(60);
-});
-
-it.each(overlays)("keeps Spoonjoy's toasts above Ouro UI's $name", async ({ portal, node }) => {
-  await render(node);
-  document.body.append(fixedStrip("toast", 80));
-
-  expect(document.querySelector(`[data-ouro="${portal}"]`)).not.toBeNull();
-  expect(atBottom()?.id).toBe("toast");
 });
