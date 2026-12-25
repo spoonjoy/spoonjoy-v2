@@ -15,6 +15,11 @@ export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
       return row ? (row.role as HouseholdRole) : null;
     },
 
+    async householdOf(listId) {
+      const [row] = await read(`SELECT "householdId" FROM "HouseholdList" WHERE "id" = ?`, listId);
+      return row ? String(row.householdId) : null;
+    },
+
     async lists(householdId) {
       const rows = await read(
         `SELECT l."id", l."name", COUNT(i."id") AS "itemCount", COUNT(i."id") - COALESCE(SUM(i."checked"), 0) AS "openCount"
@@ -62,7 +67,8 @@ export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
       const at = d1Timestamp(now);
       await write(
         `INSERT INTO "HouseholdListItem" ("id", "listId", "text", "addedById", "sortIndex", "createdAt", "updatedAt")
-         SELECT ?, ?, ?, ?, COALESCE(MAX("sortIndex") + 1, 0), ?, ? FROM "HouseholdListItem" WHERE "listId" = ?`,
+         SELECT ?, ?, ?, ?, COALESCE(MAX("sortIndex") + 1, 0), ?, ? FROM "HouseholdListItem" WHERE "listId" = ?
+         ON CONFLICT ("id") DO NOTHING`,
         id, listId, text, addedById, at, at, listId,
       );
     },

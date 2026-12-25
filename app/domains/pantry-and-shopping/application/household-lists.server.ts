@@ -78,15 +78,16 @@ export async function getHouseholdList(
   };
 }
 
+/** Adds an item. A caller that may send the same item twice gives its `id`, and it is added once. */
 export async function addHouseholdListItem(
   store: HouseholdListStore,
-  input: OnList & { text: unknown; now: Date },
+  input: OnList & { id?: string; text: unknown; now: Date },
 ): Promise<Checked<{ id: string }>> {
   const allowed = await editableList(store, input);
   if (!allowed.ok) return allowed;
   const text = validateHouseholdListItem(input.text);
   if (!text.ok) return text;
-  const id = crypto.randomUUID();
+  const id = input.id ?? crypto.randomUUID();
   await store.insertItem({ id, listId: input.listId, text: text.value, addedById: input.userId, now: input.now });
   return { ok: true, value: { id } };
 }

@@ -1,7 +1,7 @@
 // The meal plan's actions, each declared once with Ouro UI's action model. Behind the meal-planner flag: a call from
 // someone it is off for is refused as not found.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { idempotencyKey, ownerEmail } from "./fields.mts";
+import { idempotencyKey, ownerEmail, planHouseholdId } from "./fields.mts";
 
 export const getMealPlan = defineAction({
   id: "get_meal_plan",
@@ -11,6 +11,7 @@ export const getMealPlan = defineAction({
   agent: "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order, and calendarLinkMadeAt, when the plan's private calendar link was made (null when it has none). A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.",
   input: {
     ownerEmail,
+    householdId: planHouseholdId,
     week: field.string({ label: "Week", description: "Optional. Any day of the week to fetch, as YYYY-MM-DD.", optional: true, format: "date" }),
   },
   output: {},
@@ -24,6 +25,7 @@ export const planMeal = defineAction({
   agent: "Plan one meal on the person's meal plan: a recipe (give recipeId, from search_recipes or get_recipe, of any recipe they can see) or a note (give title, such as Eating out). It goes after the meals already planned for that day and meal type.",
   input: {
     ownerEmail,
+    householdId: planHouseholdId,
     date: field.string({ label: "Day", description: "The day, as YYYY-MM-DD.", format: "date" }),
     mealType: field.string({ label: "Meal", description: "The meal type: breakfast, lunch, dinner, side, snack, drink or dessert." }),
     recipeId: field.string({ label: "Recipe", description: "Optional. The recipe to plan; leave it out to plan a note.", optional: true }),
@@ -43,6 +45,7 @@ export const removeMealPlanEntry = defineAction({
   agent: "Remove one planned meal from the person's meal plan by its id, from get_meal_plan. Removing it again answers removed: false.",
   input: {
     ownerEmail,
+    householdId: planHouseholdId,
     entryId: field.string({ label: "Meal", description: "The planned meal's id, from get_meal_plan." }),
   },
   output: {},
@@ -58,6 +61,8 @@ export const shopForMealPlan = defineAction({
   agent: "Add the ingredients of the recipes planned from one day to another, at most 7 days, to the person's shopping list, each at its planned servings. Use this for a planned week instead of add_recipe_to_shopping_list: each meal remembers what is already on the list, so calling it again adds only what isn't there yet. Answers added, how many meals went on the list, and missing, how many had a recipe that is gone.",
   input: {
     ownerEmail,
+    householdId: planHouseholdId,
+    listId: field.string({ label: "Shared list", description: "The household's shopping list to add to, by its id from list_households. Required with householdId.", optional: true }),
     from: field.string({ label: "First day", description: "The first day to shop for, as YYYY-MM-DD.", format: "date" }),
     to: field.string({ label: "Last day", description: "The last day to shop for, as YYYY-MM-DD; the same day as from, or up to 6 days later.", format: "date" }),
   },
