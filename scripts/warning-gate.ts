@@ -20,21 +20,15 @@ export const PNPM_TRANSIENT_FETCH_RETRY_PATTERN =
 export const PNPM_SLOW_TARBALL_PATTERN =
   /^WARN(?:  | {2})Tarball download average speed \d+(?:\.\d+)? [KM]iB\/s \(size \d+(?:\.\d+)? [KM]iB\) is below \d+ [KM]iB\/s: https:\/\/registry\.npmjs\.org\/[A-Za-z0-9@%._~\/+-]+ \(GET\)$/;
 
-// The journeys note on stderr each page load they make again after its connection was reset, and
-// each built file they ask for again after Cloudflare answered 502, 503 or 504
-// (e2e/journeys/support/app-ready.ts):
-//   Journeys: loading the page again after its connection was reset (page.goto: net::ERR_CONNECTION_RESET at https://…/login)
-//   Journeys: static file /assets/heading-BIJmUf4w.js answered 502; asking again (try 2 of 3, cf-ray 8f1e2d3c4b5a6978-IAD)
+// The journeys note on stderr each request they make again after the network or Cloudflare's edge
+// lost it, and how a built file's last try was answered:
+//   Journeys: sending POST /login.data again after it had no answer (route.fetch: Timeout 6000ms exceeded.)
 //   Journeys: static file /assets/heading-BIJmUf4w.js answered 200 on try 2 of 3 (cf-ray 8f1e2d3c4b5a6979-IAD)
-//   Journeys: static file /assets/useControlled-C35sufZN.js answered 500; asking again (try 2 of 6, cf-ray 8f1e2d3c4b5a6979-IAD)
-//   Journeys: sending POST /recipes/…/steps/new.data again after its connection was reset (read ECONNRESET)
-//   Journeys: sending GET /sitemap.xml again after its connection was reset (apiRequestContext.get: read ECONNRESET)
-//   Journeys: loading the page again after Cloudflare answered with its workers.dev placeholder (404 /login)
-// A retry that worked must not fail the step (Journeys run 40634883359's gate rejected the first
-// note). Only those shapes, for a reset connection and those statuses, are tolerated; a retry that
-// fails again fails its test anyway.
+// A retry that worked must not fail the step. Which requests may be made again is decided, and tested,
+// where they are (e2e/journeys/support/app-ready.ts). Repeating those rules here failed a run whose
+// tests all passed, over an error worded "aborted (ECONNRESET)" (#1035).
 export const JOURNEYS_RETRY_NOTE_PATTERN =
-  /^Journeys: (?:loading the page again after Cloudflare answered with its workers\.dev placeholder \(404 \/\S*\)|loading the page again after its connection was reset \(page\.(?:goto|reload): .*?(?:Connection reset by peer|Peer failed to perform TLS handshake|net::ERR_(?:CONNECTION_(?:RESET|CLOSED)|SSL_PROTOCOL_ERROR)\b).*\)|static file \/assets\/\S+ (?:answered (?:50[234]; asking again \(try [23] of 3|404; asking again \(try (?:[23] of 3|[2-6] of 6)|500; asking again \(try [2-6] of 6), cf-ray [\w-]+(?:, cf-cache-status [A-Z/]+)?(?:, age \d+)?\)|answered \d{3} on try (?:[23] of 3|[2-6] of 6) \(cf-ray [\w-]+(?:, cf-cache-status [A-Z/]+)?(?:, age \d+)?\))|sending (?:GET|POST|PUT|PATCH|DELETE) \/\S*\.data again after its connection was reset \((?:[^)]*?)(?:\b(?:ECONNRESET|EPIPE)\b|socket hang up|Client network socket disconnected before secure TLS connection was established)[^)]*\)|sending (?:GET|HEAD) \/\S*\.data again after it had no answer \(route\.fetch: Timeout \d+ms exceeded\.\)|sending (?:GET|HEAD) \/\S*\.data again after Cloudflare answered 50[24] \(cf-ray [\w-]+(?:, cf-cache-status [A-Z/]+)?(?:, age \d+)?\)|sending GET \/\S* again after its connection was reset \(apiRequestContext\.get: [^)]*?(?:\b(?:ECONNRESET|EPIPE)\b|socket hang up|Client network socket disconnected before secure TLS connection was established)[^)]*\))$/;
+  /^Journeys: (?:(?:loading the page|sending [A-Z]+ \/\S*) again after |static file \/assets\/\S+ answered \d{3}(?:; asking again| on try) ).+\)$/;
 
 // Ouro HX's touch test kit (app/lib/ouro/testing/commands.ts) reports a touch command that
 // succeeded but took longer than a second on stderr, with what it waited for, so a slow CI frame
