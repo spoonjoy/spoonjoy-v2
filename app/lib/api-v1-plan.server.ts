@@ -24,6 +24,7 @@ import {
   type LocalDate,
   type PlanEntryDetails,
   type PlannedRecipe,
+  type PlanScope,
   type PlanSettings,
   type ShoppingListPort,
 } from "~/domains/planning";
@@ -249,13 +250,19 @@ export async function removePlanEntry(caller: PlanApiCaller, entryId: string, ba
 
 export const PLAN_SHOPPING_FIELDS = ["clientMutationId", "from", "to"] as const;
 
-export async function shopForPlan(caller: PlanApiCaller, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
+/** Puts the meals planned on these days, on any plan the caller may use, on the list `openList` opens. */
+export async function shopForDays(db: PlanApiCaller["db"], scope: PlanScope, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
   const days = daysOf(body, MAX_SHOPPING_DAYS);
   if (!days.ok) return days;
+  const { meals, missing } = await addPlannedMealsToList(prismaPlanStore(db), await openList(), scope, days.data);
+  return { ok: true as const, data: { added: meals, missing } };
+}
+
+export async function shopForPlan(caller: PlanApiCaller, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
   const plan = await callersPlan(caller);
   if (!plan.ok) return plan;
-  const { meals, missing } = await addPlannedMealsToList(prismaPlanStore(caller.db), await openList(), plan.data.scope, days.data);
-  return { ok: true as const, data: { plan: planPayload(plan.data), added: meals, missing } };
+  const shopped = await shopForDays(caller.db, plan.data.scope, openList, body);
+  return shopped.ok ? { ok: true as const, data: { plan: planPayload(plan.data), ...shopped.data } } : shopped;
 }
 
 export async function readCalendarLink(caller: PlanApiCaller) {

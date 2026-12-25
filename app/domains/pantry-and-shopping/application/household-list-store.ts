@@ -6,6 +6,8 @@ import type { HouseholdListItem, HouseholdListSummary } from "../model/household
 export interface HouseholdListStore {
   /** The person's role in the household, or null when they aren't in it. */
   roleIn(householdId: string, userId: string): Promise<HouseholdRole | null>;
+  /** The household a list belongs to, or null when there is no such list. */
+  householdOf(listId: string): Promise<string | null>;
   /** Oldest first. */
   lists(householdId: string): Promise<HouseholdListSummary[]>;
   /** The list when it belongs to this household, otherwise null. `createdById` is null once its maker's account is gone. */
@@ -13,7 +15,7 @@ export interface HouseholdListStore {
   /** In the order they were added. */
   items(listId: string): Promise<HouseholdListItem[]>;
   insertList(row: { id: string; householdId: string; name: string; createdById: string; now: Date }): Promise<void>;
-  /** Adds the item at the end of the list. */
+  /** Adds the item at the end of the list; an id the list has already changes nothing. */
   insertItem(row: { id: string; listId: string; text: string; addedById: string; now: Date }): Promise<void>;
   setChecked(listId: string, itemId: string, checked: boolean, now: Date): Promise<void>;
   deleteItem(listId: string, itemId: string): Promise<void>;
