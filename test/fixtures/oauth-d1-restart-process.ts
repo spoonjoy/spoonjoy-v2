@@ -12,12 +12,8 @@ const REDIRECT_URI = "https://example.com/callback";
 const NOW = new Date("2026-08-29T19:00:00.000Z");
 const RESULT_PREFIX = "OAUTH_D1_RESTART_RESULT=";
 
-interface LocalD1Statement {
-  run(): Promise<unknown>;
-}
-
 interface LocalD1Database {
-  prepare(sql: string): LocalD1Statement;
+  exec(sql: string): Promise<unknown>;
 }
 
 function splitMigrationStatements(sql: string): string[] {
@@ -47,9 +43,9 @@ async function applyRepositoryMigrations(database: LocalD1Database) {
     .sort();
   for (const filename of filenames) {
     const sql = await readFile(resolve(migrationDirectory, filename), "utf8");
-    for (const statement of splitMigrationStatements(sql)) {
-      await database.prepare(statement).run();
-    }
+    // Each call to the local database blocks this process on a worker thread's answer, and now and then an answer is
+    // missed and the process dies (#944). So a file is one call, which takes one statement a line.
+    await database.exec(splitMigrationStatements(sql).map((statement) => statement.replace(/\s*\n\s*/g, " ")).join("\n"));
   }
 }
 
