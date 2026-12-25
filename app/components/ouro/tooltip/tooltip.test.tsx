@@ -870,6 +870,44 @@ describe("Tooltip delay group", () => {
     expect(watched()).toEqual({ most: 1, left: ["delay"] });
   });
 
+  it("stays open when the pointer returns, before the close a leave asked for, to one that had not shown", async () => {
+    await render(<Neighbours />);
+    const [one, two] = [...document.querySelectorAll<HTMLElement>('[data-ouro="button"]')];
+    // The last tooltip closes as if long ago, so the second's first hover waits out the usual delay.
+    await userEvent.hover(one!);
+    await shown();
+    const now = performance.now.bind(performance);
+    const ago = vi.spyOn(performance, "now").mockImplementation(() => now() - 10_000);
+    await userEvent.unhover(one!);
+    await expect.poll(() => tooltip()).toBeNull();
+    ago.mockRestore();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Each event commits before the next line, and nothing polls: a poll would move the held clock on, and the usual delay
+      // could then open the second and clear the pending close itself.
+      const pointer = (type: "pointerover" | "pointerout") =>
+        act(async () => two!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" })));
+      // On and off the second before its tooltip opens, so only the close its leave asked for is pending.
+      await pointer("pointerover");
+      await pointer("pointerout");
+      expect(two!.hasAttribute("data-popup-open")).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
+      // The first shows by keyboard, so the second opens at once as the pointer returns.
+      await pressTab();
+      expect(one!.hasAttribute("data-popup-open")).toBe(true);
+      await pointer("pointerover");
+      expect(two!.hasAttribute("data-popup-open")).toBe(true);
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(two!.hasAttribute("data-popup-open")).toBe(true);
+      // A real leave still closes it.
+      await pointer("pointerout");
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(two!.hasAttribute("data-popup-open")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes one shown by keyboard focus as the pointer opens a neighbour's", async () => {
     await render(<Neighbours />);
     const [, two] = [...document.querySelectorAll<HTMLElement>('[data-ouro="button"]')];
