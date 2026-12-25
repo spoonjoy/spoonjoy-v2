@@ -5,7 +5,7 @@
 // in first (the same tag typed in two tabs) counts as written.
 import type { PrismaClient } from "@prisma/client";
 import type { OrganizerStore } from "../application/organizers";
-import { parseOrganizerKind, type Organizer, type OrganizerKind } from "../model/organizer";
+import { parseOrganizerKind, type Organizer, type OrganizerKind, type OrganizerLink } from "../model/organizer";
 
 type OrganizerDb = Pick<PrismaClient, "organizer" | "recipeOrganizer" | "recipe">;
 
@@ -28,6 +28,15 @@ async function insertOnce(insert: () => Promise<unknown>): Promise<void> {
 }
 
 const LIVE_RECIPE = { recipe: { deletedAt: null } } as const;
+
+/** Which of the owner's live recipes carry which of their organizers, in a settled order. */
+export async function organizerLinksOf(db: OrganizerDb, ownerId: string): Promise<OrganizerLink[]> {
+  return db.recipeOrganizer.findMany({
+    where: { organizer: { ownerId }, recipe: { chefId: ownerId, deletedAt: null } },
+    orderBy: [{ recipeId: "asc" }, { organizerId: "asc" }],
+    select: { recipeId: true, organizerId: true },
+  });
+}
 
 export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
   return {
