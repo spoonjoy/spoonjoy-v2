@@ -204,9 +204,10 @@ export default function Search() {
                   <li key={kind} className="border-b border-[color-mix(in_srgb,var(--sj-border)_65%,transparent)] text-base">
                     {/* A kind with results narrows the search to it, as its scope tab does; one without has none to show.
                         No underline, as on the chef page's counts: over the panel's ruled background the contrast audit
-                        reads the underline as the text's background (3.89:1 in dark, Journeys job 159624536859). */}
+                        reads the underline as the text's background (3.89:1 in dark, Journeys job 159624536859). A whole
+                        row on a touch screen too, where a link that stands alone shrinks to its words. */}
                     {count > 0 ? (
-                      <Link href={scopeHref(kind)} inline={false} tone="secondary" className="flex min-h-11 items-center justify-between gap-4 py-2.5 no-underline">{row}</Link>
+                      <Link href={scopeHref(kind)} inline={false} tone="secondary" className="flex min-h-11 items-center justify-between gap-4 py-2.5 no-underline pointer-coarse:flex">{row}</Link>
                     ) : (
                       <span className="flex justify-between gap-4 py-2.5">{row}</span>
                     )}
