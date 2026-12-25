@@ -31,7 +31,8 @@ describe("a tool called without its required arguments", () => {
   });
 
   it("is refused with an error that names a missing argument", async () => {
-    const chef = await db.user.create({ data: createTestUser() });
+    // A signed-in chef, as the X-ray's synthetic one is: the server looks the email up in lower case.
+    const chef = await db.user.create({ data: { ...createTestUser(), email: "bad-call-chef@example.test" } });
     const context = { db, principal: await principalFromUserEmail(db, chef.email), defaultOwnerEmail: chef.email, env: {} };
     const untaught: string[] = [];
     for (const tool of declared) {
