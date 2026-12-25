@@ -34,6 +34,8 @@ describe("moveInFinishedEmail", () => {
   it("says what a move-in that brought nothing new did", () => {
     const finished = "Your move-in to Spoonjoy is finished";
     expect(words("done", { updated: 1, unchanged: 1 })).toEqual([finished, "1 recipe updated", "2 recipes were already here, and 1 of them was updated."]);
+    expect(words("done", { updated: 1 })).toEqual([finished, "1 recipe updated", "1 recipe was already here and was updated."]);
+    expect(words("done", { updated: 3 })).toEqual([finished, "3 recipes updated", "3 recipes were already here and were updated."]);
     expect(words("done", { unchanged: 4 })).toEqual([finished, "Everything was already here", "4 recipes were already here."]);
     expect(words("done", null)).toEqual([finished, "Nothing new moved in"]);
     expect(words("done-with-issues", { unchanged: 1, skipped: 2 })).toEqual([finished, "Nothing new moved in", "1 recipe was already here.", "2 recipes were left out.", lookOver]);

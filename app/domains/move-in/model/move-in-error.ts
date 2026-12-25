@@ -6,7 +6,7 @@ export const MOVE_IN_ERROR_MESSAGES = {
   "backup-too-large": "That backup is larger than move-in can read yet. Try a backup without old restore copies, or move in from your server address instead.",
   "pick-a-group": "That backup holds more than one kitchen, and none of them has a member with your Spoonjoy email. Give yourself the same email in both apps, then drop the backup here again.",
   stuck: "The move-in tried five times in a row without moving forward, so it has stopped. Move in again to carry on: recipes already in stay, and nothing comes in twice.",
-  expired: "This move-in went a day without moving forward, so it stopped, and what it kept to reach your kitchen was deleted: a backup holds the other app's accounts, and a token opens them. Move in again to carry on: recipes already in stay, and nothing comes in twice.",
+  expired: "This move-in went a day without moving forward, so it stopped, and Spoonjoy deleted its copy of your backup or token to keep it safe. Move in again to carry on: recipes already in stay, and nothing comes in twice.",
   "no-file": "Choose your backup's .zip file first, then press Move in.",
   "server-address": "That address doesn't answer like a recipe server. Copy the address you open your recipe app at, starting with https://, and paste it here again.",
   "server-token": "Your recipe server didn't accept that token. In your recipe app, make a new API token under your profile, then paste it here again.",

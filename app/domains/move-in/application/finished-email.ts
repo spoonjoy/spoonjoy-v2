@@ -43,6 +43,7 @@ export function moveInFinishedEmail({ status, recipes, failure, link }: MoveInEn
         : already && !skipped
           ? "Everything was already here"
           : "Nothing new moved in";
+  const updatedToo = !updated ? "" : updated === already ? ` and ${were(updated)} updated` : `, and ${updated} of them ${were(updated)} updated`;
   const subject = failed
     ? `${recipesIn(failed)} didn't move in to Spoonjoy`
     : created
@@ -55,7 +56,7 @@ export function moveInFinishedEmail({ status, recipes, failure, link }: MoveInEn
       heading,
       body: [
         ...(created ? ["What moved in is in your Spoonjoy kitchen, ready to cook from."] : []),
-        ...(already ? [`${recipesIn(already)} ${were(already)} already here${updated ? `, and ${updated} of them ${were(updated)} updated` : ""}.`] : []),
+        ...(already ? [`${recipesIn(already)} ${were(already)} already here${updatedToo}.`] : []),
         ...(skipped ? [`${recipesIn(skipped)} ${were(skipped)} left out.`] : []),
         ...(status === "done-with-issues" ? ["The move-in's page lists what to look over."] : []),
       ],
