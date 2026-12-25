@@ -10,6 +10,8 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
+# Compile those with the Node headers this image already has, instead of downloading them from nodejs.org.
+ENV npm_config_nodedir=/usr/local
 RUN corepack enable && corepack prepare pnpm@10.28.1 --activate
 COPY . .
 # No PostHog key, and the client build is told analytics are off, as in the published image.
