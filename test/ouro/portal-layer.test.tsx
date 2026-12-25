@@ -2,7 +2,10 @@ import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { Dialog } from "~/components/ouro/dialog/dialog";
+import { Menu, MenuItem } from "~/components/ouro/menu/menu";
 import { Sheet } from "~/components/ouro/sheet/sheet";
+import { TabBar } from "~/components/ouro/tab-bar/tab-bar";
+import { OuroProvider } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
 
 // Ouro UI's dialogs and sheets render into <body> inside a portal that stacks at --ouro-layer, 50 by
@@ -72,6 +75,25 @@ it.each(overlays)("lifts Ouro UI's $name portal to z-60, above the phone tab bar
   expect(getComputedStyle(rendered!).zIndex).toBe("60");
   expect(getComputedStyle(rendered!).position).toBe("relative");
   expect(rendered!.contains(atBottom())).toBe(true);
+});
+
+it("opens a menu above the phone tab bar, though it renders inside <main>, before the bar (app/root.tsx)", async () => {
+  const main = document.createElement("main");
+  document.body.append(main);
+  await render(
+    <OuroProvider portalContainer={{ current: main }}>
+      <TabBar label="Spoonjoy navigation" currentPath="/" hideFrom="never" className="sj-tab-bar" items={[{ label: "Home", href: "/", icon: <svg /> }]} />
+      <Menu label="More" defaultOpen>
+        <MenuItem onClick={noop}>Print and layout</MenuItem>
+      </Menu>
+    </OuroProvider>,
+  );
+
+  const layer = (element: Element) => Number(getComputedStyle(element).zIndex);
+  const portal = main.querySelector('[data-ouro="menu-portal"]')!;
+  const bar = [...document.querySelectorAll(".sj-tab-bar, .sj-tab-bar *")].find((element) => getComputedStyle(element).position === "fixed")!;
+  expect(layer(bar)).toBe(50);
+  expect(layer(portal)).toBe(60);
 });
 
 it.each(overlays)("keeps Spoonjoy's toasts above Ouro UI's $name", async ({ portal, node }) => {
