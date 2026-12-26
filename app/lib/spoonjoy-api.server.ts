@@ -3905,10 +3905,15 @@ const listHouseholdsTool: SpoonjoyApiOperation = {
 
 /** A tool that changes a household the person is in; `run` answers what the tool does. */
 function householdWrite(name: string, scope: string, run: (caller: HouseholdCaller, args: Record<string, unknown>) => Promise<unknown>): SpoonjoyApiOperation {
+  const operation = declaredOperation(name);
   return {
-    ...declaredOperation(name),
+    ...operation,
     requiredScopes: [scope],
     async handle(args, context) {
+      // An argument left out is named first, whatever else would refuse the call.
+      for (const key of operation.inputSchema.required as string[]) {
+        if (args[key] === undefined || args[key] === null) throw new ApiAuthError(`${key} is required`, 400);
+      }
       const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
       return json(await run(householdCallerOf(context, owner.id), args));
     },
