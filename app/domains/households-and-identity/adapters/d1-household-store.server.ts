@@ -57,8 +57,13 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
     async insertHousehold({ id, name, ownerId, now }) {
       const at = d1Timestamp(now);
       await d1WriteBatch(db, [
-        [`INSERT INTO "Household" ("id", "name", "createdById", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?)`, id, name, ownerId, at, at],
-        [`INSERT INTO "HouseholdMember" ("householdId", "userId", "role", "joinedAt") VALUES (?, ?, 'owner', ?)`, id, ownerId, at],
+        // The owner goes in only with a new household: someone who has left theirs isn't put back by a late resend.
+        [`INSERT INTO "Household" ("id", "name", "createdById", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?) ON CONFLICT ("id") DO NOTHING`, id, name, ownerId, at, at],
+        [
+          `INSERT INTO "HouseholdMember" ("householdId", "userId", "role", "joinedAt")
+           SELECT ?, ?, 'owner', ? WHERE NOT EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ?)`,
+          id, ownerId, at, id,
+        ],
       ]);
     },
 
