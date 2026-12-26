@@ -11,6 +11,8 @@ import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, USERNAME_PATTERN_SOURCE } fro
 import { SEARCH_SCOPES } from "~/lib/search.server";
 import { MAX_NOTE_LENGTH, MAX_SCALE_FACTOR, MAX_TITLE_LENGTH, MEAL_TYPES } from "~/domains/planning";
 import { ORGANIZER_FILTER_MAX, ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, SMART_COOKBOOK_SIDES, SMART_COOKBOOK_TITLE_MAX_LENGTH } from "~/domains/kitchen";
+import { HOUSEHOLD_ROLES, MAX_HOUSEHOLD_NAME_LENGTH } from "~/domains/households-and-identity";
+import { MAX_HOUSEHOLD_LIST_ITEM_LENGTH, MAX_HOUSEHOLD_LIST_NAME_LENGTH } from "~/domains/pantry-and-shopping";
 import { MAX_ORGANIZERS_PER_REQUEST, NO_ORGANIZERS_VERSION } from "~/lib/api-v1-organizers.server";
 import { MAX_PLAN_DAYS, MAX_SHOPPING_DAYS } from "~/lib/api-v1-plan.server";
 import { NATIVE_FEATURES, NATIVE_KILL_SWITCH_REASON_MAX_LENGTH } from "~/lib/native-kill-switches.server";
@@ -125,6 +127,8 @@ const redirectUriSchema = {
 const localDateSchema = { type: "string", format: "date", description: "A calendar day, YYYY-MM-DD, with no time zone." };
 const mealTypeSchema = { type: "string", enum: MEAL_TYPES.map(({ id }) => id) };
 const baseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the entry's version as the client last saw it. If the entry has changed since, it stays as it is and the answer is 409 edit_conflict with the current entry in error.details.entry." };
+const householdNameSchema = { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_NAME_LENGTH };
+const householdInviteRoleSchema = { type: "string", enum: ["member", "viewer"] };
 const organizerNameSchema = { type: "string", minLength: 1, maxLength: ORGANIZER_NAME_MAX_LENGTH };
 const organizerNamesSchema = { type: "array", items: organizerNameSchema, maxItems: MAX_ORGANIZERS_PER_REQUEST };
 const organizerBaseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the version as the client last saw it. If it has changed since, it stays as it is and the answer is 409 edit_conflict with the current one in error.details." };
@@ -1844,6 +1848,86 @@ const schemas = {
     }),
     replaced: { type: "boolean", description: "True when the plan had a link before, which has stopped working." },
   }),
+  HouseholdMember: objectSchema(["userId", "version", "username", "photoUrl", "role"], {
+    userId: idSchema,
+    version: { type: "string", description: "Changes with their role; send it back as baseVersion." },
+    username: { type: "string" },
+    photoUrl: { type: ["string", "null"] },
+    role: { type: "string", enum: [...HOUSEHOLD_ROLES], description: "viewer reads what the household shares and changes nothing." },
+  }),
+  HouseholdInvite: objectSchema(["id", "role", "email", "expiresAt"], {
+    id: idSchema,
+    role: householdInviteRoleSchema,
+    email: { type: ["string", "null"], description: "Set for an invite mailed to one address, which only that account can use." },
+    expiresAt: { type: "string", format: "date-time" },
+  }),
+  HouseholdListItem: objectSchema(["id", "text", "checked", "addedBy"], {
+    id: idSchema,
+    text: { type: "string" },
+    checked: { type: "boolean" },
+    addedBy: { type: ["string", "null"], description: "Username of whoever added it; null once their account is gone." },
+  }),
+  HouseholdList: objectSchema(["id", "version", "name", "canDelete", "items"], {
+    id: idSchema,
+    version: { type: "string", description: "Changes with the list's items; send it back as baseVersion to delete the list only as you saw it." },
+    name: { type: "string" },
+    canDelete: { type: "boolean", description: "Whether the caller may delete the whole list: its maker and the household's owners may." },
+    items: { type: "array", items: ref("HouseholdListItem") },
+  }),
+  Household: objectSchema(["id", "version", "name", "myRole", "members", "invites", "lists"], {
+    id: idSchema,
+    version: { type: "string", description: "Changes with the household's name; send it back as baseVersion." },
+    name: { type: "string" },
+    myRole: { type: "string", enum: [...HOUSEHOLD_ROLES] },
+    members: { type: "array", items: ref("HouseholdMember"), description: "In the order they joined." },
+    invites: { type: "array", items: ref("HouseholdInvite"), description: "The invites that still work, for an owner; empty for everyone else." },
+    lists: { type: "array", items: ref("HouseholdList") },
+  }),
+  HouseholdsData: objectSchema(["changed", "version"], {
+    changed: { type: "boolean", description: "False when nothing changed since the version asked about; households is then left out." },
+    version: { type: "string", description: "Send it back as ?version= to ask whether anything changed." },
+    households: { type: "array", items: ref("Household") },
+  }),
+  HouseholdData: objectSchema(["household", "mutation"], { household: ref("Household"), mutation: ref("MutationMetadata") }),
+  CreateHouseholdData: objectSchema(["created", "household", "mutation"], { created: { const: true }, household: ref("Household"), mutation: ref("MutationMetadata") }),
+  HouseholdRemovedData: objectSchema(["removed", "id", "household", "mutation"], {
+    removed: { const: true },
+    id: idSchema,
+    household: { anyOf: [ref("Household"), { type: "null" }], description: "The household as it is now, or null when the caller has left it." },
+    mutation: ref("MutationMetadata"),
+  }),
+  HouseholdInviteData: objectSchema(["created", "invite", "household", "mutation"], {
+    created: { const: true },
+    invite: objectSchema(["id", "url", "role", "expiresAt"], {
+      id: idSchema,
+      url: { type: ["string", "null"], description: "The link to share. Only the first answer holds it: a resend answers null, so make another invite." },
+      role: householdInviteRoleSchema,
+      expiresAt: { type: "string", format: "date-time" },
+    }),
+    household: ref("Household"),
+    mutation: ref("MutationMetadata"),
+  }),
+  JoinHouseholdData: objectSchema(["joined", "household", "mutation"], {
+    joined: { type: "boolean", description: "False when the caller was in it already." },
+    household: ref("Household"),
+    mutation: ref("MutationMetadata"),
+  }),
+  CreateHouseholdListData: objectSchema(["created", "listId", "household", "mutation"], { created: { const: true }, listId: idSchema, household: ref("Household"), mutation: ref("MutationMetadata") }),
+  CreateHouseholdListItemData: objectSchema(["created", "itemId", "household", "mutation"], { created: { const: true }, itemId: idSchema, household: ref("Household"), mutation: ref("MutationMetadata") }),
+  CreateHouseholdRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: householdNameSchema }),
+  RenameHouseholdRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: householdNameSchema, baseVersion: organizerBaseVersionSchema }),
+  SetHouseholdRoleRequest: objectSchema(["clientMutationId", "role"], {
+    clientMutationId: shortTextSchema,
+    role: { type: "string", enum: [...HOUSEHOLD_ROLES] },
+    baseVersion: organizerBaseVersionSchema,
+  }),
+  InviteToHouseholdRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, role: { ...householdInviteRoleSchema, default: "member" } }),
+  JoinHouseholdRequest: objectSchema(["clientMutationId", "inviteUrl"], { clientMutationId: shortTextSchema, inviteUrl: { type: "string", minLength: 1, description: "The whole invite link, or its last part." } }),
+  CreateHouseholdListRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_NAME_LENGTH } }),
+  DeleteHouseholdListRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, baseVersion: organizerBaseVersionSchema }),
+  CreateHouseholdListItemRequest: objectSchema(["clientMutationId", "text"], { clientMutationId: shortTextSchema, text: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_ITEM_LENGTH, description: "What to buy, as someone would write it." } }),
+  CheckHouseholdListItemRequest: objectSchema(["clientMutationId", "checked"], { clientMutationId: shortTextSchema, checked: { type: "boolean" } }),
+  HouseholdDeleteRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
   Organizer: objectSchema(["id", "version", "kind", "name", "slug"], {
     id: idSchema,
     version: { type: "string", description: "Changes when it is renamed; send it back as baseVersion." },
@@ -1911,6 +1995,14 @@ const schemas = {
     smartCookbook: ref("SmartCookbook"),
     mutation: ref("MutationMetadata"),
   }),
+  HouseholdsEnvelope: successEnvelope(ref("HouseholdsData")),
+  HouseholdEnvelope: successEnvelope(ref("HouseholdData")),
+  CreateHouseholdEnvelope: successEnvelope(ref("CreateHouseholdData")),
+  HouseholdRemovedEnvelope: successEnvelope(ref("HouseholdRemovedData")),
+  HouseholdInviteEnvelope: successEnvelope(ref("HouseholdInviteData")),
+  JoinHouseholdEnvelope: successEnvelope(ref("JoinHouseholdData")),
+  CreateHouseholdListEnvelope: successEnvelope(ref("CreateHouseholdListData")),
+  CreateHouseholdListItemEnvelope: successEnvelope(ref("CreateHouseholdListItemData")),
   OrganizersEnvelope: successEnvelope(ref("OrganizersData")),
   RecipeOrganizersEnvelope: successEnvelope(ref("RecipeOrganizersData")),
   OrganizerEnvelope: successEnvelope(ref("OrganizerData")),
@@ -1938,6 +2030,11 @@ const pathParameters = {
   ingredientId: { name: "ingredientId", in: "path", required: true, description: "Recipe step ingredient id from the recipe detail response.", schema: idSchema },
   itemId: { name: "itemId", in: "path", required: true, description: "Shopping-list item id from GET /api/v1/shopping-list or /sync.", schema: idSchema },
   entryId: { name: "entryId", in: "path", required: true, description: "Meal plan entry id from GET /api/v1/plan or /sync.", schema: idSchema },
+  householdId: { name: "householdId", in: "path", required: true, description: "Household id from GET /api/v1/households.", schema: idSchema },
+  householdMemberId: { name: "userId", in: "path", required: true, description: "The person's userId from the household's members; the caller's own to leave.", schema: idSchema },
+  householdInviteId: { name: "inviteId", in: "path", required: true, description: "Invite id from the household's invites.", schema: idSchema },
+  householdListId: { name: "listId", in: "path", required: true, description: "List id from the household's lists.", schema: idSchema },
+  householdListItemId: { name: "itemId", in: "path", required: true, description: "Item id from the list's items.", schema: idSchema },
   organizerId: { name: "organizerId", in: "path", required: true, description: "Id of a tag, category or tool from GET /api/v1/organizers.", schema: idSchema },
   smartCookbookId: { name: "smartCookbookId", in: "path", required: true, description: "Smart cookbook id from GET /api/v1/organizers.", schema: idSchema },
   credentialId: { name: "credentialId", in: "path", required: true, description: "Bearer credential id from GET /api/v1/tokens.", schema: idSchema },
@@ -1974,6 +2071,8 @@ const queryParameters = {
   planFrom: { name: "from", in: "query", required: true, description: "The first day to read, YYYY-MM-DD.", schema: { type: "string", format: "date" } },
   planTo: { name: "to", in: "query", required: true, description: `The last day to read, YYYY-MM-DD, at most ${MAX_PLAN_DAYS} days in all.`, schema: { type: "string", format: "date" } },
   planCursor: { name: "cursor", in: "query", required: false, description: "syncCursor from GET /api/v1/plan or nextCursor from the last sync. The whole plan from its first change when left out.", schema: { type: "string" } },
+  householdsVersion: { name: "version", in: "query", required: false, description: "The version from the last read. An answer with changed: false means nothing is different.", schema: { type: "string", minLength: 1 } },
+  householdListBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   organizersVersion: { name: "version", in: "query", required: false, description: "The version from the last read. An answer with changed: false means nothing is different.", schema: { type: "string" } },
   organizerBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   planBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
@@ -2199,6 +2298,39 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
     GET: { operationId: "getApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Say whether the plan has a calendar link", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
     POST: { operationId: "postApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Make a calendar link, replacing any earlier one", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "CreatePlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
     DELETE: { operationId: "deleteApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Turn the calendar link off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
+  },
+  "/api/v1/households": {
+    GET: { operationId: "getApiV1Households", tags: ["Households"], summary: "Read the households, their people and shared shopping lists", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "HouseholdsEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.householdsVersion] },
+    POST: { operationId: "postApiV1Households", tags: ["Households"], summary: "Start a household", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "CreateHouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "CreateHouseholdRequest" },
+  },
+  "/api/v1/households/{householdId}": {
+    PATCH: { operationId: "patchApiV1Household", tags: ["Households"], summary: "Rename a household", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "edit_conflict", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.householdId], requestBody: "RenameHouseholdRequest" },
+  },
+  "/api/v1/households/{householdId}/members/{userId}": {
+    PATCH: { operationId: "patchApiV1HouseholdMember", tags: ["Households"], summary: "Change someone's role", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "edit_conflict", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.householdId, pathParameters.householdMemberId], requestBody: "SetHouseholdRoleRequest" },
+    DELETE: { operationId: "deleteApiV1HouseholdMember", tags: ["Households"], summary: "Take someone out, or leave", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.householdId, pathParameters.householdMemberId)], requestBody: "HouseholdDeleteRequest", requestBodyRequired: false },
+  },
+  "/api/v1/households/{householdId}/invites": {
+    POST: { operationId: "postApiV1HouseholdInvites", tags: ["Households"], summary: "Make an invite link", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "HouseholdInviteEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.householdId], requestBody: "InviteToHouseholdRequest" },
+  },
+  "/api/v1/households/{householdId}/invites/{inviteId}": {
+    DELETE: { operationId: "deleteApiV1HouseholdInvite", tags: ["Households"], summary: "Turn an invite off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.householdId, pathParameters.householdInviteId)], requestBody: "HouseholdDeleteRequest", requestBodyRequired: false },
+  },
+  "/api/v1/household-invites/accept": {
+    POST: { operationId: "postApiV1HouseholdInviteAccept", tags: ["Households"], summary: "Join a household with an invite link", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "JoinHouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "JoinHouseholdRequest" },
+  },
+  "/api/v1/households/{householdId}/lists": {
+    POST: { operationId: "postApiV1HouseholdLists", tags: ["Households"], summary: "Make a shared shopping list", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "CreateHouseholdListEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.householdId], requestBody: "CreateHouseholdListRequest" },
+  },
+  "/api/v1/households/{householdId}/lists/{listId}": {
+    DELETE: { operationId: "deleteApiV1HouseholdList", tags: ["Households"], summary: "Delete a shared shopping list", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "edit_conflict", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.householdId, pathParameters.householdListId), queryParameters.householdListBaseVersion], requestBody: "DeleteHouseholdListRequest", requestBodyRequired: false },
+  },
+  "/api/v1/households/{householdId}/lists/{listId}/items": {
+    POST: { operationId: "postApiV1HouseholdListItems", tags: ["Households"], summary: "Add an item to a shared shopping list", auth: "bearer", scopes: ["kitchen:write"], success: { 201: "CreateHouseholdListItemEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.householdId, pathParameters.householdListId], requestBody: "CreateHouseholdListItemRequest" },
+  },
+  "/api/v1/households/{householdId}/lists/{listId}/items/{itemId}": {
+    PATCH: { operationId: "patchApiV1HouseholdListItem", tags: ["Households"], summary: "Check an item on or off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.householdId, pathParameters.householdListId, pathParameters.householdListItemId], requestBody: "CheckHouseholdListItemRequest" },
+    DELETE: { operationId: "deleteApiV1HouseholdListItem", tags: ["Households"], summary: "Take an item off a shared shopping list", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.householdId, pathParameters.householdListId, pathParameters.householdListItemId)], requestBody: "HouseholdDeleteRequest", requestBodyRequired: false },
   },
   "/api/v1/organizers": {
     GET: { operationId: "getApiV1Organizers", tags: ["Organizers"], summary: "Read tags, categories, tools and smart cookbooks", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "OrganizersEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.organizersVersion] },
@@ -2681,11 +2813,28 @@ const examplePlanEntry = {
 };
 const examplePlanCursor = "v1.eyJ1cGRhdGVkQXQiOiIyMDI2LTA2LTAxVDAwOjAwOjAwLjAwMFoiLCJpZCI6ImVudHJ5XzEifQ";
 
+const exampleHousehold = {
+  id: "household_1",
+  version: "d07ab35e189f2c41",
+  name: "Home",
+  myRole: "owner",
+  members: [{ userId: "chef_1", version: "b35e189f2c41d07a", username: "demo_chef", photoUrl: null, role: "owner" }],
+  invites: [],
+  lists: [{ id: "list_1", version: "9f2c41d07ab35e18", name: "Groceries", canDelete: true, items: [{ id: "item_1", text: "2 lemons", checked: false, addedBy: "demo_chef" }] }],
+};
 const exampleOrganizer = { id: "organizer_1", version: "41d07ab35e189f2c", kind: "tag", name: "Weeknight", slug: "weeknight" };
 const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41d0", organizerIds: ["organizer_1"] };
 const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab3", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] };
 
 const responseExamples: Record<string, unknown> = {
+  HouseholdsEnvelope: { ok: true, requestId: "req_example", data: { changed: true, version: "2c41d07ab35e189f", households: [exampleHousehold] } },
+  HouseholdEnvelope: { ok: true, requestId: "req_example", data: { household: exampleHousehold, mutation: exampleMutation } },
+  CreateHouseholdEnvelope: { ok: true, requestId: "req_example", data: { created: true, household: exampleHousehold, mutation: exampleMutation } },
+  HouseholdRemovedEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "item_2", household: exampleHousehold, mutation: exampleMutation } },
+  HouseholdInviteEnvelope: { ok: true, requestId: "req_example", data: { created: true, invite: { id: "invite_1", url: "https://spoonjoy.app/join/EXAMPLE", role: "member", expiresAt: "2027-01-09T12:00:00.000Z" }, household: exampleHousehold, mutation: exampleMutation } },
+  JoinHouseholdEnvelope: { ok: true, requestId: "req_example", data: { joined: true, household: exampleHousehold, mutation: exampleMutation } },
+  CreateHouseholdListEnvelope: { ok: true, requestId: "req_example", data: { created: true, listId: "list_1", household: exampleHousehold, mutation: exampleMutation } },
+  CreateHouseholdListItemEnvelope: { ok: true, requestId: "req_example", data: { created: true, itemId: "item_1", household: exampleHousehold, mutation: exampleMutation } },
   OrganizersEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -3308,6 +3457,16 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
+  CreateHouseholdRequest: { clientMutationId: "device-uuid-household", name: "Home" },
+  RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },
+  SetHouseholdRoleRequest: { clientMutationId: "device-uuid-household-role", role: "member", baseVersion: "b35e189f2c41d07a" },
+  InviteToHouseholdRequest: { clientMutationId: "device-uuid-household-invite", role: "member" },
+  JoinHouseholdRequest: { clientMutationId: "device-uuid-household-join", inviteUrl: "https://spoonjoy.app/join/EXAMPLE" },
+  CreateHouseholdListRequest: { clientMutationId: "device-uuid-household-list", name: "Groceries" },
+  DeleteHouseholdListRequest: { clientMutationId: "device-uuid-household-list-delete", baseVersion: "9f2c41d07ab35e18" },
+  CreateHouseholdListItemRequest: { clientMutationId: "device-uuid-household-item", text: "2 lemons" },
+  CheckHouseholdListItemRequest: { clientMutationId: "device-uuid-household-check", checked: true },
+  HouseholdDeleteRequest: { clientMutationId: "device-uuid-household-delete" },
   SetRecipeOrganizersRequest: { clientMutationId: "device-uuid-organize", tags: ["Weeknight"], tools: ["Stand mixer"], baseVersion: "7ab35e189f2c41d0" },
   RenameOrganizerRequest: { clientMutationId: "device-uuid-organizer-rename", name: "Weeknights", baseVersion: "41d07ab35e189f2c" },
   MergeOrganizersRequest: { clientMutationId: "device-uuid-organizer-merge", organizerIds: ["organizer_2"] },
@@ -3594,6 +3753,7 @@ const errorMessages: Record<ApiV1ErrorCode, string> = {
   invalid_token: "Invalid API token",
   insufficient_scope: "Missing required scope",
   email_change_requires_web: "Your email can only be changed in Account settings on the Spoonjoy website.",
+  not_allowed: "The household's rules don't let this person do that",
   not_found: "Resource not found",
   method_not_allowed: "Method not allowed",
   idempotency_conflict: "Idempotency key was already used for a different request",
