@@ -101,6 +101,13 @@ describe("launch watch", () => {
     expect(issues[0].body).toContain("This is a test");
   });
 
+  it("never takes a test for trouble with the build", async () => {
+    await recordLaunch(env, { ...crash, test: true }, deps);
+    await openMissedIssues(env, deps);
+    expect(issues.map(({ title }) => title.startsWith("Test: "))).toEqual([true]);
+    expect(await launchesPage(env, deps)).not.toContain("can't open");
+  });
+
   it("tries again later when GitHub doesn't take the issue", async () => {
     down = true;
     await expect(recordLaunch(env, crash, deps)).rejects.toThrow("returned 502");

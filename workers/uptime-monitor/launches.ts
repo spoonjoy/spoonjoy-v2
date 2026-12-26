@@ -22,7 +22,8 @@ export interface LaunchWatchEnv {
 
 type Platform = "ios" | "macos";
 type Release = { platform: Platform; build: string; sent: string };
-export type Launches = { opened?: string; trouble?: { at: string; version: string }; issue?: number; testIssue?: number };
+type Trouble = { at: string; version: string };
+export type Launches = { opened?: string; trouble?: Trouble; issue?: number; testIssue?: number };
 type Deps = { fetchImpl?: typeof fetch; now?: () => number; log?: (...args: unknown[]) => void };
 
 export const RELEASES_KEY = "released-builds";
@@ -30,7 +31,7 @@ export const RELEASES_KEY = "released-builds";
 export const RELEASES_FRESH_MS = 60_000;
 
 const NAMES: Record<Platform, string> = { ios: "iPhone and iPad", macos: "Mac" };
-const launchKey = ({ platform, build }: { platform: Platform; build: string }) => `launches:${platform}:${build}`;
+const launchKey = ({ platform, build }: { platform: Platform; build: string }) => `app-launches:${platform}:${build}`;
 
 async function readJson<T>(env: LaunchWatchEnv, key: string): Promise<T | null> {
   const raw = await env.STATE.get(key);
@@ -54,14 +55,15 @@ async function releases(env: LaunchWatchEnv, { fetchImpl = fetch, now = Date.now
   return builds;
 }
 
-async function openIssue(env: LaunchWatchEnv, build: { platform: Platform; build: string }, launches: Launches, test: boolean, fetchImpl: typeof fetch) {
-  if (!env.GITHUB_TOKEN || !launches.trouble) return;
-  const name = `Spoonjoy ${launches.trouble.version} (${build.build}) for ${NAMES[build.platform]}`;
+/** Opens the issue and remembers its number. A test's trouble is never kept: `openMissedIssues` would take it for a real one. */
+async function openIssue(env: LaunchWatchEnv, build: { platform: Platform; build: string }, launches: Launches, trouble: Trouble, test: boolean, fetchImpl: typeof fetch) {
+  if (!env.GITHUB_TOKEN) return;
+  const name = `Spoonjoy ${trouble.version} (${build.build}) for ${NAMES[build.platform]}`;
   const issue = await new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl).request("POST", "/issues", {
     title: `${test ? "Test: " : ""}${name} can't open on some devices`,
     body: [
       ...(test ? ["This is a test of the alert. The report was made up, and nothing is wrong with the app.", ""] : []),
-      `${name} crashed several times in a row before it finished opening, on at least one device. It then opened in its safe mode, which sent this report at ${launches.trouble.at}.`,
+      `${name} crashed several times in a row before it finished opening, on at least one device. It then opened in its safe mode, which sent this report at ${trouble.at}.`,
       "",
       `Has this build opened anywhere? ${launches.opened ? "Yes." : "Not yet, as far as we've heard."}`,
       "",
@@ -71,8 +73,7 @@ async function openIssue(env: LaunchWatchEnv, build: { platform: Platform; build
     ].join("\n"),
     ...(env.ALERT_ASSIGNEE ? { assignees: [env.ALERT_ASSIGNEE] } : {}),
   });
-  launches[test ? "testIssue" : "issue"] = Number(issue?.number);
-  await env.STATE.put(launchKey(build), JSON.stringify(launches));
+  await env.STATE.put(launchKey(build), JSON.stringify({ ...launches, [test ? "testIssue" : "issue"]: Number(issue?.number) }));
 }
 
 /** One start of the app, as the app Worker passes it on (`AppLaunch`). */
@@ -98,13 +99,13 @@ export async function recordLaunch(env: LaunchWatchEnv, report: unknown, deps: D
   if (test) {
     // The newest build only, so that nobody can fill the issues with tests.
     if (builds.find((release) => release.platform === platform)?.build !== build) return "ignored";
-    await openIssue(env, which, { ...launches, trouble: { at, version } }, true, fetchImpl);
+    await openIssue(env, which, launches, { at, version }, true, fetchImpl);
     return "trouble";
   }
   // Kept first: if GitHub can't take the issue now, `openMissedIssues` tries again.
   launches.trouble = { at, version };
   await env.STATE.put(launchKey(which), JSON.stringify(launches));
-  await openIssue(env, which, launches, false, fetchImpl);
+  await openIssue(env, which, launches, launches.trouble, false, fetchImpl);
   return "trouble";
 }
 
@@ -113,7 +114,7 @@ export async function openMissedIssues(env: LaunchWatchEnv, deps: Deps = {}) {
   const builds = await releases(env, deps, () => true);
   for (const release of builds) {
     const launches = await readJson<Launches>(env, launchKey(release));
-    if (launches?.trouble && !launches.issue) await openIssue(env, release, launches, false, deps.fetchImpl ?? fetch);
+    if (launches?.trouble && !launches.issue) await openIssue(env, release, launches, launches.trouble, false, deps.fetchImpl ?? fetch);
   }
 }
 
