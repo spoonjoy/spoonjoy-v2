@@ -240,6 +240,9 @@ describe("API v1 organizers and smart cookbooks", () => {
     expect(await write("PATCH", path, { title: "Late", baseVersion: book.version })).toMatchObject(conflict);
     expect(await write("DELETE", path, { baseVersion: book.version })).toMatchObject(conflict);
     expect((await write("PATCH", path, { title: "Slow dinners", rules, baseVersion: book.version })).data.smartCookbook).toEqual(changed.data.smartCookbook);
+    // A title on its own leaves the rules as they are.
+    expect((await write("PATCH", path, { title: "Slower dinners" })).data.smartCookbook).toMatchObject({ title: "Slower dinners", rules });
+    expect((await write("PATCH", path, { title: "Slow dinners" })).data.smartCookbook).toEqual(changed.data.smartCookbook);
     expect((await write("PATCH", path, { title: "Taken", rules: [rules[0]] })).error).toMatchObject({ code: "name_taken" });
     expect((await read()).smartCookbooks).toContainEqual(changed.data.smartCookbook);
     for (const body of [{}, { title: " " }, { rules: "none" }, { rules: [] }, { title: "Ok", baseVersion: "" }]) {
