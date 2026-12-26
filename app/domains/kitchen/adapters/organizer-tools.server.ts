@@ -87,6 +87,7 @@ export async function organizeRecipeWithPrisma(db: PrismaClient, ownerId: string
     const list = given[field];
     if (list === undefined) continue;
     if (!Array.isArray(list) || !list.every((name) => typeof name === "string")) return refuse(`${field} must be a list of names`);
+    if (list.some((name: string) => !name.trim())) return refuse(`A name in ${field} is blank. Nothing changed. Send an empty list to take every one off.`);
     names.push([kind, list as string[]]);
   }
   if (!names.length) return refuse("Give tags, categories or tools to set");

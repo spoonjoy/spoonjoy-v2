@@ -59,7 +59,9 @@ async function snapshot(recipeId: string) {
     steps: steps.map((step) => ({
       id: step.id,
       stepNum: step.stepNum,
+      title: step.stepTitle,
       description: step.description,
+      duration: step.duration,
       ingredients: Object.fromEntries(step.ingredients.map((ingredient) => [
         ingredient.ingredientRef.name,
         { id: ingredient.id, amount: `${ingredient.quantity} ${ingredient.unit.name}` },
@@ -147,6 +149,33 @@ describe("update_recipe updates steps in place", () => {
       await expect(db.ingredient.count({ where: { recipeId } })).resolves.toBe(4);
     });
 
+    it("keeps the title, duration and ingredients a step is sent without, and clears them when told to", async () => {
+      const { recipeId, before } = await seedSoup();
+      const update = (steps: unknown) => callSpoonjoyApiOperation("update_recipe", { id: recipeId, steps }, context(binding()));
+
+      // By id, with the steps swapped, and by position.
+      const [soak, chop, simmer] = before.steps;
+      await update([{ id: chop!.id, description: "Dice the onion" }, { id: soak!.id, description: "Soak them overnight" }, { description: "Simmer" }]);
+      const kept = await snapshot(recipeId);
+      expect(kept.steps).toEqual([
+        { ...chop, stepNum: 1, description: "Dice the onion" },
+        { ...soak, stepNum: 2, description: "Soak them overnight" },
+        { ...simmer, description: "Simmer" },
+      ]);
+      expect(kept.steps[1]).toMatchObject({ title: "Soak", duration: 60 });
+
+      // An ingredient another step lists moves there; the rest of its old step's stay.
+      await update([
+        { description: "Dice the onion" },
+        { description: "Soak them", title: null, duration: null, ingredients: [] },
+        { description: "Simmer", ingredients: [{ name: "Garlic", quantity: 3, unit: "clove" }] },
+        { description: "Serve" },
+      ]);
+      const changed = await snapshot(recipeId);
+      expect(changed.steps.map((step) => Object.keys(step.ingredients))).toEqual([["onion"], [], ["garlic"], []]);
+      expect(changed.steps[1]).toMatchObject({ title: null, duration: null });
+    });
+
     it("sets output links from outputStepNums, and clears them with an empty list", async () => {
       const { recipeId } = await seedSoup();
       const relinked = [SOUP[0], { ...SOUP[1], outputStepNums: [1] }, { ...SOUP[2], outputStepNums: [2, 2] }];
@@ -186,6 +215,8 @@ describe("update_recipe updates steps in place", () => {
       ["a link to a later step", () => [{ ...SOUP[0], outputStepNums: [2] }, SOUP[1]], "steps[0].outputStepNums must be empty: the first step has no earlier step to use"],
       ["a move that puts a step before the output it uses", (ids: string[]) => [{ ...SOUP[2], id: ids[2] }, { ...SOUP[0], id: ids[0] }, { ...SOUP[1], id: ids[1] }],
         "steps[0] uses the output of a step that would now come after it; give its outputStepNums"],
+      ["ingredients that are not a list", () => [{ ...SOUP[0], ingredients: "beans" }], "steps[0].ingredients must be a list"],
+      ["a duration that is not minutes", () => [{ ...SOUP[0], duration: "an hour" }], "steps[0].duration must be a number of minutes above 0, or null to clear it"],
       ["outputStepNums that are not step numbers", () => [{ ...SOUP[0], outputStepNums: ["1"] }], "steps[0].outputStepNums must be an array of step numbers"],
     ])("rejects %s and changes nothing", async (_case, steps, message) => {
       const { recipeId, before } = await seedSoup();

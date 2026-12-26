@@ -56,12 +56,14 @@ Then `claude mcp list` shows `spoonjoy`, and the Spoonjoy tools become available
 # authenticated tools/list
 curl -s -X POST https://spoonjoy.app/mcp \
   -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -H 'Authorization: Bearer sj_your_token_here' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools | length'
 
 # an owner-scoped call (needs the token)
 curl -s -X POST https://spoonjoy.app/mcp \
   -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -H 'Authorization: Bearer sj_your_token_here' \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_shopping_list","arguments":{}}}'
 ```

@@ -49,7 +49,10 @@ const updatedSteps = field.list({
     fields: {
       id: field.string({ label: "Step", description: "The id of the step this one updates.", optional: true }),
       ...stepFields,
-      outputStepNums: outputStepNums("Earlier step numbers, in this list's order, whose output this step uses."),
+      title: field.string({ label: "Title", description: "The step's short title. Left out, an updated step keeps its title; null clears it.", optional: true, nullable: true }),
+      duration: field.number({ label: "Duration", description: "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.", optional: true, nullable: true }),
+      ingredients: field.list({ label: "Ingredients", description: "The ingredients this step uses, in place of the ones it has. Left out, an updated step keeps its ingredients; an empty list clears them.", optional: true, of: ingredient }),
+      outputStepNums: outputStepNums("Earlier step numbers, in this list's order, whose output this step uses. Left out, an updated step keeps the ones it uses; an empty list clears them."),
     },
   }),
 });
@@ -190,7 +193,7 @@ export const updateRecipe = defineAction({
   consent: "write",
   label: "Update recipe",
   description: "Change one of your recipes.",
-  agent: "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.",
+  agent: "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.",
   input: {
     ownerEmail,
     id: recipeId,

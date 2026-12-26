@@ -114,6 +114,22 @@ describe("smart cookbook tools", () => {
     expect((await db.smartCookbook.findMany()).map((cookbook) => cookbook.title)).toEqual(["Sundays"]);
   });
 
+  it("asks for the id when an ordinary cookbook and a smart one share the title", async () => {
+    const { call, userId } = await withOrganizers();
+    const picked = await db.cookbook.create({ data: { title: "Weeknights", authorId: userId } });
+    const { smartCookbook } = await call("create_smart_cookbook", { title: "Weeknights", with: [{ kind: "tag", name: "Quick" }] });
+    for (const change of [() => call("delete_cookbook", { title: "Weeknights" }), () => call("rename_cookbook", { title: "Weeknights", newTitle: "Sundays" })]) {
+      await expect(change()).rejects.toMatchObject({
+        message: `Two cookbooks have the title "Weeknights": ${picked.id}, which they add recipes to, and ${smartCookbook.id}, a smart cookbook that fills itself. Nothing changed. Ask again with the cookbookId of the one you mean.`,
+        status: 409,
+      });
+    }
+    expect([await db.cookbook.count({ where: { title: "Weeknights" } }), await db.smartCookbook.count({ where: { title: "Weeknights" } })]).toEqual([1, 1]);
+
+    expect(await call("delete_cookbook", { cookbookId: picked.id })).toMatchObject({ deleted: true, cookbook: { id: picked.id } });
+    expect(await call("delete_cookbook", { title: "Weeknights" })).toMatchObject({ deleted: true, cookbook: { id: smartCookbook.id } });
+  });
+
   it("says so when the cookbook goes while it is being changed", async () => {
     const { call, userId } = await withOrganizers();
     const { smartCookbook } = await call("create_smart_cookbook", { title: "Weeknights", with: [{ kind: "tag", name: "Quick" }] });

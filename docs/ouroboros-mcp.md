@@ -24,7 +24,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `get_recipe` | Fetch a recipe by id or title with ordered steps and ingredients, its `cooks` (count, the latest, up to five recent notes), its `forks` (count, and `forkedFrom` when you can read the original) and `notesReadableBy`. |
 | `print_recipe` | Get a recipe as the one page a person prints: `text` (mise en place, each step with its own amounts, the reader's own next-time notes), the `layout` it follows, and a `printUrl` that opens it ready to print at the asked `scale` and `unitSystem`. |
 | `create_recipe` | Create a recipe for the configured owner, including steps and ingredients; also when a search finds nothing that fits, written from the person's own past cooks and notes. |
-| `update_recipe` | Update an owner-scoped recipe's title, optional metadata, and optionally replace its steps and ingredients (`steps`) or change single steps' title, text, duration or used steps (`stepPatches`, by `stepId` or `stepNum`), leaving the other steps as they are. |
+| `update_recipe` | Update an owner-scoped recipe's title, optional metadata, and optionally replace its steps and ingredients (`steps`) or change single steps' title, text, duration or used steps (`stepPatches`, by `stepId` or `stepNum`), leaving the other steps as they are. A step updated by `steps` keeps the title, duration, ingredients and used steps the call leaves out. |
 | `delete_recipe` | Soft-delete an owner-scoped recipe so agent-created drafts and test recipes can be cleaned up. |
 | `start_photo_upload` | Get a signed, single-use upload link (`putUrl`) for one JPG/PNG/WebP photo, so a photo file can be sent with `curl -T` instead of as base64. |
 | `upload_recipe_image` | Store a JPG/PNG/WebP photo, from an `uploadId` or base64 bytes, and receive a Spoonjoy image URL for recipe cover assignment. |
@@ -35,8 +35,8 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `create_cookbook` | Create or return an existing owner-scoped cookbook by exact title. |
 | `add_recipe_to_cookbook` | Idempotently add an active recipe to an owner-scoped cookbook. |
 | `remove_recipe_from_cookbook` | Idempotently remove a recipe from an owner-scoped cookbook. |
-| `rename_cookbook` | Give an owner-scoped cookbook, by `cookbookId` or `title`, a `newTitle`. |
-| `delete_cookbook` | Delete an owner-scoped cookbook by `cookbookId` or `title`. Its recipes are kept. |
+| `rename_cookbook` | Give an owner-scoped cookbook, by `cookbookId` or `title`, a `newTitle`. A title an ordinary and a smart cookbook share is refused, with both ids. |
+| `delete_cookbook` | Delete an owner-scoped cookbook by `cookbookId` or `title`. Its recipes are kept. A title an ordinary and a smart cookbook share is refused, with both ids. |
 | `list_recipe_organizers` | List the owner's tags, categories and tools, each with how many recipes have it. `search_recipes` finds those recipes by `with` and `without`. |
 | `organize_recipe` | Set the tags, categories and tools on one of the owner's recipes. A kind left out stays as it is. |
 | `create_smart_cookbook` | Make a cookbook that fills itself with the owner's recipes that carry the tags, categories and tools in `with` and not those in `without`. |

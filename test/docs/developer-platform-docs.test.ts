@@ -23,6 +23,12 @@ const uniqueScopes = Array.from(
 ).sort();
 
 describe("developer platform docs drift", () => {
+  it("sends the Accept header the MCP endpoint requires in each of the connector guide's curl examples", () => {
+    const examples = claudeConnectorDocs.split("curl -s -X POST https://spoonjoy.app/mcp").slice(1).map((rest) => rest.split("-d '")[0]);
+    expect(examples).toHaveLength(2);
+    for (const example of examples) expect(example).toContain("-H 'Accept: application/json, text/event-stream'");
+  });
+
   it("keeps docs/api.md aligned with the public API v1 contract", () => {
     expect(apiDocs).toContain("/developers");
     expect(apiDocs).toContain(API_V1_DISCOVERY_DATA.openapiUrl);

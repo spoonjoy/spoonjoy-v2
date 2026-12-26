@@ -14,7 +14,8 @@ import {
 // output of step N" link, which the operation cannot express. Now each submitted step is matched
 // to a step the recipe has, by `id` when given and otherwise by position, and only what changed is
 // written: matched steps keep their id, ingredients keep their id when their name is still in the
-// same matched step, and output links follow their steps through a reorder.
+// same matched step, and output links follow their steps through a reorder. A matched step keeps
+// its title, duration and ingredients too when the call leaves them out.
 
 export interface StepUpdateIngredient {
   /** Normalized (trimmed, lower-case) ingredient name. */
@@ -27,10 +28,16 @@ export interface StepUpdateIngredient {
 export interface StepUpdate {
   /** The id of the recipe step this one updates; when absent, the step at the same position. */
   id?: string;
+  /** When absent, a matched step keeps its title; null clears it. */
   title?: string | null;
   description: string;
+  /** When absent, a matched step keeps its duration; null clears it. */
   duration?: number | null;
-  ingredients: readonly StepUpdateIngredient[];
+  /**
+   * When absent, a matched step keeps its ingredients, except one another submitted step lists,
+   * which moves there; an empty list clears them.
+   */
+  ingredients?: readonly StepUpdateIngredient[];
   /**
    * The step numbers, in the submitted order, whose output this step uses. When absent, a
    * matched step keeps its links (renumbered with their steps) and a new step has none.
@@ -154,7 +161,7 @@ export function planRecipeStepsUpdate(
 
   const seenNames = new Map<string, number>();
   for (const [index, update] of updates.entries()) {
-    for (const ingredient of update.ingredients) {
+    for (const ingredient of update.ingredients ?? []) {
       const first = seenNames.get(ingredient.name);
       if (first !== undefined) {
         throw new StepUpdateError(
@@ -209,7 +216,8 @@ export function planRecipeStepsUpdate(
     }
   }
 
-  // Ingredients: one already in the matched step under the same name keeps its row (and id).
+  // Ingredients: one already in the matched step under the same name keeps its row (and id), and
+  // so do those of a step sent without ingredients, unless another step now lists them.
   const keptIngredient = new Map<string, string>();
   const ingredientDeletes: string[] = [];
   for (const ingredient of current.ingredients) {
@@ -217,6 +225,10 @@ export function planRecipeStepsUpdate(
     if (newStepNum === undefined) continue; // Its step is removed, and the ingredient with it.
     const update = updates[newStepNum - 1]!;
     const key = `${newStepNum}\u0000${ingredient.name}`;
+    if (update.ingredients === undefined) {
+      if (seenNames.has(ingredient.name)) ingredientDeletes.push(ingredient.id);
+      continue;
+    }
     if (update.ingredients.some((wanted) => wanted.name === ingredient.name) && !keptIngredient.has(key)) {
       keptIngredient.set(key, ingredient.id);
     } else {
@@ -225,7 +237,7 @@ export function planRecipeStepsUpdate(
   }
 
   const stamp = d1Timestamp(now);
-  const allIngredients = updates.flatMap((update, index) => update.ingredients.map((ingredient) => ({
+  const allIngredients = updates.flatMap((update, index) => (update.ingredients ?? []).map((ingredient) => ({
     stepNum: index + 1,
     ...ingredient,
   })));
@@ -257,15 +269,20 @@ export function planRecipeStepsUpdate(
     ...kept
       .filter(({ step, stepNum }) => step.stepNum !== stepNum)
       .map(({ step, stepNum }): D1Query => [`UPDATE "RecipeStep" SET "stepNum" = ? WHERE "id" = ?`, -stepNum, step.id]),
-    ...kept.map(({ step, stepNum, update }): D1Query => [
-      `UPDATE "RecipeStep" SET "stepNum" = ?, "stepTitle" = ?, "description" = ?, "duration" = ?, "updatedAt" = ? WHERE "id" = ?`,
-      stepNum,
-      update.title ?? null,
-      update.description,
-      update.duration ?? null,
-      stamp,
-      step.id,
-    ]),
+    ...kept.map(({ step, stepNum, update }): D1Query => {
+      const columns = ([
+        ["stepNum", stepNum],
+        ["stepTitle", update.title],
+        ["description", update.description],
+        ["duration", update.duration],
+        ["updatedAt", stamp],
+      ] as const).filter(([, value]) => value !== undefined);
+      return [
+        `UPDATE "RecipeStep" SET ${columns.map(([column]) => `"${column}" = ?`).join(", ")} WHERE "id" = ?`,
+        ...columns.map(([, value]) => value),
+        step.id,
+      ];
+    }),
     ...updates.flatMap((update, index) => matched[index]
       ? []
       : [stepInsertStatement({
