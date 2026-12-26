@@ -128,8 +128,10 @@ describe("Ouro UI's theme mapping onto Spoonjoy's palette", () => {
     });
   });
 
-  it("rebinds the phone tab bar alone to charcoal under photo-white text", () => {
+  it("rebinds the phone tab bar alone to charcoal under photo-white text, below open menus", () => {
     expect(TAB_BAR).toEqual({
+      // Below the menus that open over it (test/ouro/portal-layer.test.tsx).
+      "--ouro-layer": "50",
       "--popover": "var(--sj-photo-charcoal)",
       "--foreground": "var(--sj-on-photo)",
       "--muted-foreground": "color-mix(in srgb, var(--sj-on-photo) 62%, var(--sj-photo-charcoal))",
