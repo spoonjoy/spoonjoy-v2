@@ -7,7 +7,7 @@ const [check, shots, want] = process.argv.slice(2);
 const { findFirstRunIssues } = await import(pathToFileURL(resolve(check)).href);
 mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch();
-let found = 0, seen = 0;
+let found = 0, seen = 0, broken = 0;
 for (const path of ["/", "/recipes", "/search", "/cookbooks"]) {
   const page = await (await browser.newContext({ ...devices["Pixel 7"], serviceWorkers: "block", baseURL: "http://localhost:5199" })).newPage();
   const answer = await page.goto(path, { waitUntil: "networkidle" });
@@ -19,9 +19,9 @@ for (const path of ["/", "/recipes", "/search", "/cookbooks"]) {
   const issues = (await page.evaluate(findFirstRunIssues, { nothingPressed: true })).filter((i: { rule: string }) => i.rule === "opens-unasked");
   await page.screenshot({ path: `${shots}/${path.slice(1) || "home"}.png` });
   console.log(`- ${path} (${answer?.status()}, now ${new URL(page.url()).pathname}): install card ${card ? "shown" : "not shown"}; opens-unasked ${issues.length ? "FOUND " + JSON.stringify(issues) : "found nothing"}`);
-  seen += card; found += issues.length;
+  seen += card; found += issues.length; broken += answer?.status() === 200 ? 0 : 1;
 }
 await browser.close();
-const right = want === "found" ? found > 0 && seen > 0 : found === 0;
-console.log(`\n**${right ? "As expected" : "NOT as expected"}:** wanted ${want}, card shown on ${seen} pages, ${found} issues.`);
+const right = broken === 0 && (want === "found" ? found > 0 && seen > 0 : found === 0);
+console.log(`\n**${right ? "As expected" : "NOT as expected"}:** wanted ${want}, card shown on ${seen} pages, ${found} issues, ${broken} pages that did not load.`);
 process.exit(right ? 0 : 1);
