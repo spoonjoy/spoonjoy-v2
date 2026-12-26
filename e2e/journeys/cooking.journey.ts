@@ -428,7 +428,10 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await page.getByRole("checkbox", { name: "jasmine rice", exact: true }).click();
       const onLastStep = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.activeStepIndex === 2);
       await page.getByRole("link", { name: "Cook mode", exact: true }).click();
-      await panel.getByRole("button", { name: "Step 3", exact: true }).click();
+      // A phone's pager has no numbered steps, so both devices go on one at a time.
+      await panel.getByRole("button", { name: "Next step" }).click();
+      await expect(panel).toContainText("Step 2 of 3");
+      await panel.getByRole("button", { name: "Next step" }).click();
       await onLastStep;
       await expect(panel.getByRole("button", { name: "Finish cooking", exact: true })).toBeInViewport();
       await expectAccessible();

@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "~/components/ouro/button/button";
 import { NumberField } from "~/components/ouro/number-field/number-field";
 import { Pagination } from "~/components/ouro/pagination/pagination";
@@ -11,7 +11,6 @@ import { StepsSectionHeading } from "~/components/recipe/StepsSectionHeading";
 import { UnitSystemControl } from "~/components/recipe/UnitSystemControl";
 import type { CookTimer } from "~/lib/cook-timers";
 import { useViewportTopVar } from "~/hooks/use-viewport-top-var";
-import { toast } from "~/lib/ouro/toast";
 import {
   SCALE_RANGE,
   clampStepIndex,
@@ -62,21 +61,6 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
   // The step the cook is on, marked once they have started.
   const hasCookProgress = progressChecked > 0 || activeStepIndex > 0;
 
-  // Undo puts back the cook that was finished, so it goes once there is a newer one to overwrite or another page.
-  const finishedToast = useRef<string | null>(null);
-  const dropUndo = useCallback(() => {
-    if (finishedToast.current !== null) toast.dismiss(finishedToast.current);
-    finishedToast.current = null;
-  }, []);
-  useEffect(() => dropUndo, [recipe.id, dropUndo]);
-  useEffect(() => {
-    if (hasCookProgress) dropUndo();
-  }, [hasCookProgress, dropUndo]);
-  const finish = () => {
-    const undo = controller.finishCooking();
-    finishedToast.current = toast("Finished cooking", { action: { label: "Undo", onClick: undo } });
-  };
-
   if (controller.cookMode) {
     const step = recipe.steps[activeStepIndex];
     return (
@@ -97,7 +81,7 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
         onScaleChange={controller.setScale}
         onStepSelect={(index) => controller.goToStep(clampStepIndex(index, recipe.steps.length))}
         onExit={controller.exitCookMode}
-        onFinish={finish}
+        onFinish={controller.finishCooking}
         timers={controller.timers}
         onGoToStepNum={(stepNum) => {
           // The tray only lists this recipe's steps, so the step is always found.

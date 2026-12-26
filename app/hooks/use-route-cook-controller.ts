@@ -5,6 +5,7 @@ import { clampStepIndex, stepIngredients, stepOutputUses, toggledId } from "~/co
 import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimerScope, cookTimers } from "~/lib/cook-timers";
 import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
+import { useFinishCooking } from "~/lib/cook/finish-cooking";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -540,7 +541,8 @@ export function useRouteCookController(
 
   const cookMode = isCookMode && steps.length > 0;
 
-  const finishCooking = () => {
+  const cooking = !nothingInProgress(activeCookStepIndex, checkedIngredients.size + checkedStepOutputs.size);
+  const finishCooking = useFinishCooking(recipe.id, cooking, () => {
     const finished = { checkedIngredients, checkedStepOutputs, activeCookStepIndex };
     clearProgress();
     tabOwnsStep.current = false;
@@ -552,7 +554,7 @@ export function useRouteCookController(
       tabOwnsStep.current = true;
       setActiveCookStepIndex(finished.activeCookStepIndex);
     };
-  };
+  });
 
   useEffect(() => {
     if (loadedCookProgressRecipeId !== recipe.id || !restoreCookMode.current) return;

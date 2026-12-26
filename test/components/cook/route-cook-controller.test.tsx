@@ -317,6 +317,8 @@ describe("each tab's own cooking state", () => {
       const saves = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
       expect(saves.length > 0).toBe(step !== 0);
       unmount();
+      // A page that closes keeps sending what is unsaved for up to 10 s, which has to end before the fake server goes.
+      await vi.advanceTimersByTimeAsync(11_000);
     } finally {
       vi.useRealTimers();
       fetchMock.mockRestore();

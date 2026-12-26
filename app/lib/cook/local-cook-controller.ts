@@ -3,6 +3,7 @@ import type { CookController, CookRecipe } from "~/components/cook/cook-controll
 import { clampStepIndex, toggledId } from "~/components/cook/cook-controller";
 import { cookTimers } from "~/lib/cook-timers";
 import { type CookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
+import { useFinishCooking } from "~/lib/cook/finish-cooking";
 
 /** A cook's progress through one recipe, as a page without an account keeps it. */
 export interface CookProgress {
@@ -90,6 +91,18 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     autoStart.startOver();
   };
 
+  const cooking = checkedIngredientIds.size + checkedStepOutputIds.size > 0 || activeStepIndex > 0;
+  const finishCooking = useFinishCooking(recipe.id, cooking, () => {
+    clearProgress();
+    setActiveStepIndex(0);
+    setCookModeOpen(false);
+    return () => {
+      setCheckedIngredientIds(checkedIngredientIds);
+      setCheckedStepOutputIds(checkedStepOutputIds);
+      setActiveStepIndex(activeStepIndex);
+    };
+  });
+
   return {
     recipe,
     checkedIngredientIds,
@@ -109,15 +122,6 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     enterCookMode: () => setCookModeOpen(true),
     exitCookMode: () => setCookModeOpen(false),
     clearProgress,
-    finishCooking: () => {
-      clearProgress();
-      setActiveStepIndex(0);
-      setCookModeOpen(false);
-      return () => {
-        setCheckedIngredientIds(checkedIngredientIds);
-        setCheckedStepOutputIds(checkedStepOutputIds);
-        setActiveStepIndex(activeStepIndex);
-      };
-    },
+    finishCooking,
   };
 }
