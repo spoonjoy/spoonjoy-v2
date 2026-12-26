@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "~/components/ouro/button/button";
 import { NumberField } from "~/components/ouro/number-field/number-field";
 import { Pagination } from "~/components/ouro/pagination/pagination";
@@ -11,6 +11,7 @@ import { StepsSectionHeading } from "~/components/recipe/StepsSectionHeading";
 import { UnitSystemControl } from "~/components/recipe/UnitSystemControl";
 import type { CookTimer } from "~/lib/cook-timers";
 import { useViewportTopVar } from "~/hooks/use-viewport-top-var";
+import { toast } from "~/lib/ouro/toast";
 import {
   SCALE_RANGE,
   clampStepIndex,
@@ -61,6 +62,21 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
   // The step the cook is on, marked once they have started.
   const hasCookProgress = progressChecked > 0 || activeStepIndex > 0;
 
+  // Undo puts back the cook that was finished, so it goes once there is a newer one to overwrite or another page.
+  const finishedToast = useRef<string | null>(null);
+  const dropUndo = useCallback(() => {
+    if (finishedToast.current !== null) toast.dismiss(finishedToast.current);
+    finishedToast.current = null;
+  }, []);
+  useEffect(() => dropUndo, [recipe.id, dropUndo]);
+  useEffect(() => {
+    if (hasCookProgress) dropUndo();
+  }, [hasCookProgress, dropUndo]);
+  const finish = () => {
+    const undo = controller.finishCooking();
+    finishedToast.current = toast("Finished cooking", { action: { label: "Undo", onClick: undo } });
+  };
+
   if (controller.cookMode) {
     const step = recipe.steps[activeStepIndex];
     return (
@@ -81,6 +97,7 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
         onScaleChange={controller.setScale}
         onStepSelect={(index) => controller.goToStep(clampStepIndex(index, recipe.steps.length))}
         onExit={controller.exitCookMode}
+        onFinish={finish}
         timers={controller.timers}
         onGoToStepNum={(stepNum) => {
           // The tray only lists this recipe's steps, so the step is always found.
@@ -147,6 +164,7 @@ function CookModePanel({
   onScaleChange,
   onStepSelect,
   onExit,
+  onFinish,
   timers,
   onGoToStepNum,
   headerAction,
@@ -167,6 +185,7 @@ function CookModePanel({
   onScaleChange: (value: number) => void;
   onStepSelect: (index: number) => void;
   onExit: () => void;
+  onFinish: () => void;
   timers: readonly CookTimer[];
   onGoToStepNum: (stepNum: number) => void;
   headerAction: ReactNode;
@@ -319,6 +338,12 @@ function CookModePanel({
         </div>
 
         <footer className="z-10 shrink-0 border-t border-[var(--sj-border)] bg-[var(--sj-page)] py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {/* Above the pager, so it isn't where Next step was. At the end of its row, it stays on a foldable's right page. */}
+          {activeStepIndex === stepCount - 1 ? (
+            <div className="mb-3 flex justify-end">
+              <Button className="w-full sm:w-auto" onClick={onFinish}>Finish cooking</Button>
+            </div>
+          ) : null}
           <Pagination
             label="Cook steps"
             page={activeStepIndex + 1}
