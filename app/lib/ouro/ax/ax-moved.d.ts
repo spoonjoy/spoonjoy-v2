@@ -1,10 +1,8 @@
 declare module "#ouro-ax/command.ts" {
   // An import of a file that moved fails here, and the error names the new path. Apps delete the old file, so the import resolves to these declarations.
-  export const AGENT_FLAG: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export const argUsage: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export const BUILTIN_FLAGS: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export const checkInput: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
-  export const checkOwner: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export const commandWords: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export const defineCli: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export const defineCommand: { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
@@ -32,7 +30,6 @@ declare module "#ouro-ax/command.ts" {
   export type Parsed = { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export type PersonOnly = { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
   export type RunContext = { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never };
-  export type SelfScope<C = unknown> = { "Moved: import from #ouro-ax/ax-command.ts (#2757)": never; readonly context?: C };
 }
 
 declare module "#ouro-ax/claims.ts" {
