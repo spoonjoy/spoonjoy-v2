@@ -1,10 +1,5 @@
-import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { publicRecipeHrefByTitle, publicRecipeLinks } from '../support/recipes';
-
-function recipeDetailLinks(page: Page) {
-  return publicRecipeLinks(page);
-}
 
 test.describe('Recipe Flow', () => {
   test('recipes page shows recipe cards', async ({ page }) => {
@@ -15,26 +10,17 @@ test.describe('Recipe Flow', () => {
     await expect(page.getByRole('heading', { name: /recipes worth opening/i })).toBeVisible();
 
     // Should show recipe rows/cards (links to recipe detail pages, excluding /recipes/new)
-    const recipeLinks = recipeDetailLinks(page);
+    const recipeLinks = publicRecipeLinks(page);
     await expect(recipeLinks.first()).toBeVisible();
   });
 
   test('clicking recipe card navigates to recipe detail', async ({ page }) => {
-    await page.goto('/recipes');
-    
-    // Find a recipe card - should be a clickable link
-    // Exclude /recipes/new (create button) - match any recipe UUID links
-    const recipeCard = recipeDetailLinks(page).first();
-    
-    // CRITICAL: This will FAIL if recipe cards are not clickable
-    await expect(recipeCard).toBeVisible({ timeout: 5000 });
-    
-    // Click the recipe card
-    await recipeCard.click();
-    
-    // Should navigate to recipe detail page
-    await expect(page).toHaveURL(/\/recipes\/(?!new$)[^/]+$/);
-    
+    // A seeded recipe, not the first in the list: that can be another test's own, deleted mid-click.
+    const href = await publicRecipeHrefByTitle(page, 'Classic Margherita Pizza');
+    await publicRecipeLinks(page).and(page.locator(`[href="${href}"]`)).first().click();
+
+    await expect(page).toHaveURL(href);
+
     // Recipe detail should show title
     const recipeTitle = page.getByRole('heading', { level: 1 }).or(
       page.getByRole('heading').first()
