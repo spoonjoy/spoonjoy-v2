@@ -32,8 +32,12 @@ export async function submitPasswordLogin(page: Page, emailAddress: string, pass
     if (!emailVisible) return;
 
     const hasFeedback = await page.getByText(/invalid|error|incorrect|required/i).first().isVisible().catch(() => false);
-    const emailValue = await emailInput.inputValue().catch(() => emailAddress);
-    if (emailValue || hasFeedback) return;
+    // evaluateAll reads what is there now. inputValue() would wait for the field, and once sign-in
+    // has moved the page on, that lasts until the whole test times out.
+    const emailValues = await emailInput
+      .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))
+      .catch((): string[] => []);
+    if (emailValues[0] !== '' || hasFeedback) return;
   }
 }
 
