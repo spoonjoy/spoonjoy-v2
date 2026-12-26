@@ -508,7 +508,8 @@ describe("/api/v1 shell", () => {
 
   it("has no tenant, admin, inventory, meal-plan, unit, webhook, batch or recipe-export endpoints, published or hidden", async () => {
     const published = Object.keys(buildApiV1OpenApiDocument().paths);
-    expect(published.filter((path) => /tenant|admin|employee|org|inventory|meal|unit|densit|webhook|hook|subscription|batch/i.test(path))).toEqual([]);
+    // "org" is a company's; organizers are a cook's own tags, categories and tools.
+    expect(published.filter((path) => /tenant|admin|employee|org(?!anizer)|inventory|meal|unit|densit|webhook|hook|subscription|batch/i.test(path))).toEqual([]);
     expect(published.filter((path) => /export/i.test(path))).toEqual(["/api/v1/me/export"]);
 
     const futurePaths = [
