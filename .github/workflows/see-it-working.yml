@@ -15,7 +15,7 @@ jobs:
       contents: read
       issues: write
       pull-requests: read
-    uses: ourostack/.github/.github/workflows/see-it-working-reusable.yml@9b99b26c799973f3aa4946dd6cb38b731b5d726c # v3
+    uses: ourostack/.github/.github/workflows/see-it-working-reusable.yml@9b99b26c799973f3aa4946dd6cb38b731b5d726c # v4
     with:
       from: 2026-12-25T22:36Z
       ships: |
