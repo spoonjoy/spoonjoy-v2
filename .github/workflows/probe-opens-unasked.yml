@@ -40,11 +40,11 @@ jobs:
       - name: Look at the pages on a phone, with the browser offering the install
         working-directory: site
         run: |
-          up() { (setsid pnpm dev --port 5199 >> ../dev.log 2>&1 &); for i in $(seq 60); do curl -s -m 60 -o /dev/null http://localhost:5199/ && break; sleep 2; done; }
-          # The first start prepares packages and can lose its connection doing it; the second finds them ready.
-          up; for path in recipes search cookbooks; do curl -s -m 60 -o /dev/null "http://localhost:5199/$path" || true; done; sleep 10
-          pkill -f "react-router dev" || true; sleep 3; echo "=== second start" >> ../dev.log; up
-          curl -s -m 60 -o /dev/null -w "home answers %{http_code}\n" http://localhost:5199/
+          # As ouro-check.yml starts it.
+          pnpm run build
+          (pnpm exec wrangler dev --local --port 5199 --persist-to .wrangler/state --var NODE_ENV:development --var SPOONJOY_BASE_URL:http://localhost:5199 --var "SESSION_SECRET:$(openssl rand -hex 32)" > ../dev.log 2>&1 &)
+          for i in $(seq 60); do curl -sf -m 30 -o /dev/null http://localhost:5199/ && break; sleep 2; done
+          curl -s -m 60 -w "\nhome answers %{http_code}\n" http://localhost:5199/ | tail -c 600
           cp ../probe/probe/look.mts ./probe-look.mts
           node --experimental-strip-types probe-look.mts ../ouro-ui/registry/ouro/check/first-run-check.ts ../shots ${{ matrix.want }} | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
