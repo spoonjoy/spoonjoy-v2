@@ -313,12 +313,22 @@ interface ShoppingListWrites {
  * sent again adds nothing more on D1, as with the page's own forms.
  */
 export async function shoppingListRecipeAdder(context: ShoppingListRouteArgs["context"], userId: string) {
-  const d1 = requestD1(context);
-  const writes = d1 ? await d1ShoppingListWrites(d1, userId) : await prismaShoppingListWrites(await getRequestDb(context), userId);
+  return recipeAdderOn(requestD1(context), () => getRequestDb(context), userId);
+}
+
+/** The same recipe adder for a caller that has its databases rather than a route's context, such as an agent tool. */
+export async function recipeAdderOn(d1: D1ReadDatabase | null, database: () => PrismaClient | Promise<PrismaClient>, userId: string) {
+  const writes = d1 ? await d1ShoppingListWrites(d1, userId) : await prismaShoppingListWrites(await database(), userId);
   return {
     addRecipe: (recipeId: string, scaleFactor: number, writeKey: string) =>
       writes.addRecipe(recipeId, scaleFactor, { token: writeKey, request: { recipeId, scaleFactor } }),
   };
+}
+
+/** Clears the chef's list as its page does: the checked items, or everything. */
+export async function clearShoppingListOf(d1: D1ReadDatabase | null, database: PrismaClient, userId: string, items: "checked" | "all") {
+  const writes = d1 ? await d1ShoppingListWrites(d1, userId) : await prismaShoppingListWrites(database, userId);
+  await (items === "all" ? writes.clearAll() : writes.clearCompleted());
 }
 
 async function d1ShoppingListWrites(d1: D1ReadDatabase, userId: string): Promise<ShoppingListWrites> {

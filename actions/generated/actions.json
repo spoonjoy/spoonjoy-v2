@@ -336,7 +336,7 @@
       "consent": "read",
       "label": "Get recipe",
       "description": "Open a recipe.",
-      "agent": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
+      "agent": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
       "input": {
         "id": {
           "label": "Recipe",
@@ -897,6 +897,12 @@
           "min": 0,
           "kind": "number"
         },
+        "listId": {
+          "label": "Shared list",
+          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "optional": true,
+          "kind": "string"
+        },
         "unit": {
           "label": "Unit",
           "description": "The unit for the quantity, such as grams, cups or cans. Leave it out for a plain count.",
@@ -940,13 +946,19 @@
       "consent": "read",
       "label": "Get shopping list",
       "description": "See your shopping list.",
-      "agent": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs.",
+      "agent": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
           "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
           "optional": true,
           "protocolOnly": true,
+          "kind": "string"
+        },
+        "listId": {
+          "label": "Shared list",
+          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "optional": true,
           "kind": "string"
         }
       },
@@ -997,6 +1009,12 @@
           "protocolOnly": true,
           "kind": "string"
         },
+        "listId": {
+          "label": "Shared list",
+          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "optional": true,
+          "kind": "string"
+        },
         "itemId": {
           "label": "Item",
           "description": "The item's id, from get_shopping_list.",
@@ -1025,10 +1043,44 @@
           "protocolOnly": true,
           "kind": "string"
         },
+        "listId": {
+          "label": "Shared list",
+          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "optional": true,
+          "kind": "string"
+        },
         "itemId": {
           "label": "Item",
           "description": "The item's id, from get_shopping_list.",
           "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true,
+      "idempotent": true
+    },
+    {
+      "id": "clear_shopping_list",
+      "consent": "write",
+      "label": "Clear shopping list",
+      "description": "Take the checked items, or everything, off your shopping list.",
+      "agent": "Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        },
+        "items": {
+          "label": "Items",
+          "description": "checked takes off what is already ticked; all empties the list.",
+          "values": [
+            "checked",
+            "all"
+          ],
+          "kind": "enum"
         }
       },
       "output": {},
@@ -2095,13 +2147,19 @@
       "consent": "read",
       "label": "Get meal plan",
       "description": "See a week of your meal plan.",
-      "agent": "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order. A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.",
+      "agent": "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order, and calendarLinkMadeAt, when the plan's private calendar link was made (null when it has none). A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
           "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
           "optional": true,
           "protocolOnly": true,
+          "kind": "string"
+        },
+        "householdId": {
+          "label": "Household",
+          "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.",
+          "optional": true,
           "kind": "string"
         },
         "week": {
@@ -2126,6 +2184,12 @@
           "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
           "optional": true,
           "protocolOnly": true,
+          "kind": "string"
+        },
+        "householdId": {
+          "label": "Household",
+          "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.",
+          "optional": true,
           "kind": "string"
         },
         "date": {
@@ -2192,9 +2256,94 @@
           "protocolOnly": true,
           "kind": "string"
         },
+        "householdId": {
+          "label": "Household",
+          "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.",
+          "optional": true,
+          "kind": "string"
+        },
         "entryId": {
           "label": "Meal",
           "description": "The planned meal's id, from get_meal_plan.",
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true,
+      "idempotent": true
+    },
+    {
+      "id": "add_meal_plan_to_shopping_list",
+      "consent": "write",
+      "label": "Shop for planned meals",
+      "description": "Put what your planned meals need on your shopping list.",
+      "agent": "Add the ingredients of the recipes planned from one day to another, at most 7 days, to the person's shopping list, each at its planned servings. Use this for a planned week instead of add_recipe_to_shopping_list: each meal remembers what is already on the list, so calling it again adds only what isn't there yet. Answers added, how many meals went on the list, and missing, how many had a recipe that is gone.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        },
+        "householdId": {
+          "label": "Household",
+          "description": "Optional. A household whose shared meal plan to use, by its id from list_households. Leave it out for the person's own plan.",
+          "optional": true,
+          "kind": "string"
+        },
+        "listId": {
+          "label": "Shared list",
+          "description": "The household's shopping list to add to, by its id from list_households. Required with householdId.",
+          "optional": true,
+          "kind": "string"
+        },
+        "from": {
+          "label": "First day",
+          "description": "The first day to shop for, as YYYY-MM-DD.",
+          "format": "date",
+          "kind": "string"
+        },
+        "to": {
+          "label": "Last day",
+          "description": "The last day to shop for, as YYYY-MM-DD; the same day as from, or up to 6 days later.",
+          "format": "date",
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "make_meal_plan_calendar_link",
+      "consent": "write",
+      "label": "Make calendar link",
+      "description": "Make a private link that shows your meal plan in a calendar app.",
+      "agent": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true
+    },
+    {
+      "id": "remove_meal_plan_calendar_link",
+      "consent": "write",
+      "label": "Turn off calendar link",
+      "description": "Stop your meal plan's calendar link from working.",
+      "agent": "Turn off the meal plan's calendar link, so calendars that follow it stop getting the plan. Turning it off again changes nothing.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
           "kind": "string"
         }
       },
@@ -2207,7 +2356,7 @@
       "consent": "read",
       "label": "Cooking now",
       "description": "See the recipes you're in the middle of cooking.",
-      "agent": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; open a recipe with get_recipe.",
+      "agent": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; see its steps and checklist with get_cook_progress.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -2218,6 +2367,359 @@
         }
       },
       "output": {}
+    },
+    {
+      "id": "get_cook_progress",
+      "consent": "read",
+      "label": "Cook progress",
+      "description": "See where you are in cooking a recipe.",
+      "agent": "Read one recipe's cook as cook mode shows it: currentStepId, scaleFactor, and each step's text and checklist, with what's checked and amounts at that scale. An earlierStep item is what an earlier step made. cooking is false when the person has no cook of this recipe under way.",
+      "input": {
+        "recipeId": {
+          "label": "Recipe",
+          "description": "The recipe's id, from get_cooking_now or search_recipes.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "update_cook_progress",
+      "consent": "write",
+      "label": "Move a cook along",
+      "description": "Turn to a step, check off ingredients or scale the recipe you're cooking.",
+      "agent": "Move the person's cook of a recipe along, starting it if it isn't under way. Give what changes: the step to turn to, items to check or uncheck, or the scale. The rest stays, including what they check on their own phone meanwhile. A recipe page they have open shows the change when they next come back to it or reload it. Answers with the whole cook, like get_cook_progress. When they've finished cooking, log it with create_spoon.",
+      "input": {
+        "recipeId": {
+          "label": "Recipe",
+          "description": "The recipe's id, from get_cooking_now or search_recipes.",
+          "kind": "string"
+        },
+        "stepId": {
+          "label": "Step",
+          "description": "The step to turn to: a stepId from get_cook_progress.",
+          "optional": true,
+          "kind": "string"
+        },
+        "scaleFactor": {
+          "label": "Scale",
+          "description": "How much to make, as a multiple of the recipe: 2 doubles it.",
+          "optional": true,
+          "min": 0.25,
+          "max": 50,
+          "kind": "number"
+        },
+        "check": {
+          "label": "Check",
+          "description": "The checklist items to check.",
+          "optional": true,
+          "protocolOnly": true,
+          "of": {
+            "label": "Item",
+            "description": "A checklist item's itemId, from get_cook_progress.",
+            "kind": "string"
+          },
+          "kind": "list"
+        },
+        "uncheck": {
+          "label": "Uncheck",
+          "description": "The checklist items to uncheck.",
+          "optional": true,
+          "protocolOnly": true,
+          "of": {
+            "label": "Item",
+            "description": "A checklist item's itemId, from get_cook_progress.",
+            "kind": "string"
+          },
+          "kind": "list"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "list_households",
+      "consent": "read",
+      "label": "Households",
+      "description": "See the households you share with the people you cook with.",
+      "agent": "List the person's households: each one's people and their roles, its shared shopping lists, and, when the person owns it, the invites still waiting to be used. An owner manages people, a member changes the shared lists and meal plan, and a viewer reads them. Read a shared list with get_shopping_list's listId, and the shared meal plan with get_meal_plan's householdId.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "create_household",
+      "consent": "write",
+      "label": "Start a household",
+      "description": "Start a household to share shopping lists and a meal plan.",
+      "agent": "Start a household with the person as its owner. Bring others in with invite_to_household.",
+      "input": {
+        "name": {
+          "label": "Name",
+          "description": "The household's name, up to 80 characters.",
+          "maxLength": 80,
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "rename_household",
+      "consent": "write",
+      "label": "Rename household",
+      "description": "Rename a household you own.",
+      "agent": "Rename a household the person owns.",
+      "input": {
+        "householdId": {
+          "label": "Household",
+          "description": "The household's id, from list_households.",
+          "kind": "string"
+        },
+        "name": {
+          "label": "Name",
+          "description": "The household's name, up to 80 characters.",
+          "maxLength": 80,
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "invite_to_household",
+      "consent": "write",
+      "label": "Invite to household",
+      "description": "Make a link that lets one person join your household.",
+      "agent": "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. Whoever has the link can use it, and from then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
+      "input": {
+        "householdId": {
+          "label": "Household",
+          "description": "The household's id, from list_households.",
+          "kind": "string"
+        },
+        "role": {
+          "label": "Role",
+          "description": "What the person who joins may do: a member changes the shared lists and plan (the default), a viewer reads them.",
+          "values": [
+            "member",
+            "viewer"
+          ],
+          "optional": true,
+          "kind": "enum"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "turn_off_household_invite",
+      "consent": "write",
+      "label": "Turn off invite",
+      "description": "Stop a household invite from working.",
+      "agent": "Turn off an invite that hasn't been used yet, by its id from list_households.",
+      "input": {
+        "householdId": {
+          "label": "Household",
+          "description": "The household's id, from list_households.",
+          "kind": "string"
+        },
+        "inviteId": {
+          "label": "Invite",
+          "description": "The invite's id, from list_households.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true,
+      "idempotent": true
+    },
+    {
+      "id": "join_household",
+      "consent": "write",
+      "label": "Join a household",
+      "description": "Join a household with an invite link someone sent you.",
+      "agent": "Join the household an invite link is for. The people in it can then see the recipes the person shares with their household. Use it only when the person gives you the link and asks to join.",
+      "input": {
+        "inviteUrl": {
+          "label": "Invite link",
+          "description": "The link they were sent, such as https://spoonjoy.app/join/…",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "set_household_role",
+      "consent": "write",
+      "label": "Change role",
+      "description": "Change what someone in your household may do.",
+      "agent": "Change the role of someone else in a household the person owns.",
+      "input": {
+        "householdId": {
+          "label": "Household",
+          "description": "The household's id, from list_households.",
+          "kind": "string"
+        },
+        "userId": {
+          "label": "Person",
+          "description": "Whose role to change: their userId, from list_households.",
+          "kind": "string"
+        },
+        "role": {
+          "label": "Role",
+          "description": "owner manages the household, member changes its lists and plan, viewer reads them.",
+          "values": [
+            "owner",
+            "member",
+            "viewer"
+          ],
+          "kind": "enum"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "remove_household_member",
+      "consent": "write",
+      "label": "Remove from household",
+      "description": "Take someone out of your household, or leave it yourself.",
+      "agent": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "input": {
+        "householdId": {
+          "label": "Household",
+          "description": "The household's id, from list_households.",
+          "kind": "string"
+        },
+        "userId": {
+          "label": "Person",
+          "description": "Who goes: their userId, from list_households. The person's own userId leaves the household.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true
+    },
+    {
+      "id": "create_household_list",
+      "consent": "write",
+      "label": "New shared list",
+      "description": "Make a shopping list your household shares.",
+      "agent": "Make a shopping list for a household. Add to it with add_shopping_list_item's listId.",
+      "input": {
+        "householdId": {
+          "label": "Household",
+          "description": "The household's id, from list_households.",
+          "kind": "string"
+        },
+        "name": {
+          "label": "Name",
+          "description": "The list's name, up to 80 characters.",
+          "maxLength": 80,
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "delete_household_list",
+      "consent": "write",
+      "label": "Delete shared list",
+      "description": "Delete a shopping list your household shares.",
+      "agent": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "input": {
+        "listId": {
+          "label": "List",
+          "description": "The list's id, from list_households.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true
     },
     {
       "id": "get_chef",
@@ -2241,6 +2743,94 @@
         }
       },
       "output": {}
+    },
+    {
+      "id": "get_chef_activity",
+      "consent": "read",
+      "label": "Chef activity",
+      "description": "See who cooked, forked or saved your recipes, and whose you did.",
+      "agent": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
+      "input": {
+        "limit": {
+          "label": "Limit",
+          "description": "The most results to return, 1 to 25.",
+          "optional": true,
+          "min": 1,
+          "max": 25,
+          "kind": "number"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "list_blocked_chefs",
+      "consent": "read",
+      "label": "Blocked chefs",
+      "description": "See the chefs you have blocked.",
+      "agent": "List the chefs the person has blocked, newest first. A blocked chef's kitchen, recipes and activity are left out of what the other tools answer.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "block_chef",
+      "consent": "write",
+      "label": "Block chef",
+      "description": "Stop seeing a chef anywhere in Spoonjoy.",
+      "agent": "Block one chef for the person, who then stops seeing that chef's recipes, kitchen and activity. The chef isn't told, and unblock_chef undoes it. Use it only when the person asks to block this exact chef, never on your own judgement. It isn't a report: to tell Spoonjoy's moderators about something, the person opens its page on Spoonjoy and picks Report there.",
+      "input": {
+        "chefId": {
+          "label": "Chef",
+          "description": "The chef's id, from get_chef.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "unblock_chef",
+      "consent": "write",
+      "label": "Unblock chef",
+      "description": "See a chef you blocked again.",
+      "agent": "Unblock one chef, only when the person asks to unblock this exact chef.",
+      "input": {
+        "chefId": {
+          "label": "Chef",
+          "description": "The chef's id, from list_blocked_chefs.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
     },
     {
       "id": "approve_agent_connection",

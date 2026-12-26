@@ -1,7 +1,7 @@
 // The shopping list's actions, each declared once with Ouro UI's action model. The MCP tools keep the names and inputs
 // agents already call.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { idempotencyKey, ownerEmail, searchLimit, searchQuery } from "./fields.mts";
+import { idempotencyKey, ownerEmail, searchLimit, searchQuery, sharedListId } from "./fields.mts";
 
 /** The person's quick add on the shopping list, and the MCP tool agents already call by this name. */
 export const addShoppingListItem = defineAction({
@@ -13,6 +13,7 @@ export const addShoppingListItem = defineAction({
   input: {
     name: field.string({ label: "Item", description: "What to buy, such as eggs or flour.", arg: true, ask: "What should I add to your shopping list?" }),
     quantity: field.number({ label: "Quantity", description: "How many or how much, as a number above 0. Leave it out when it doesn't matter.", optional: true, min: 0 }),
+    listId: sharedListId,
     unit: field.string({ label: "Unit", description: "The unit for the quantity, such as grams, cups or cans. Leave it out for a plain count.", optional: true }),
     categoryKey: field.string({ label: "Category", description: "Optional. The aisle's category key, such as produce or pantry.", optional: true, protocolOnly: true }),
     iconKey: field.string({ label: "Icon", description: "Optional. The item's icon key, such as wheat or package.", optional: true, protocolOnly: true }),
@@ -28,8 +29,8 @@ export const getShoppingList = defineAction({
   consent: "read",
   label: "Get shopping list",
   description: "See your shopping list.",
-  agent: "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs.",
-  input: { ownerEmail },
+  agent: "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
+  input: { ownerEmail, listId: sharedListId },
   output: {},
 });
 
@@ -51,6 +52,7 @@ export const setShoppingListItemChecked = defineAction({
   agent: "Set checked state for one active item on the configured owner shopping list.",
   input: {
     ownerEmail,
+    listId: sharedListId,
     itemId: field.string({ label: "Item", description: "The item's id, from get_shopping_list." }),
     checked: field.boolean({ label: "Checked", description: "True to check the item off, false to uncheck it." }),
   },
@@ -66,7 +68,23 @@ export const removeShoppingListItem = defineAction({
   agent: "Soft-remove one item from the configured owner shopping list.",
   input: {
     ownerEmail,
+    listId: sharedListId,
     itemId: field.string({ label: "Item", description: "The item's id, from get_shopping_list." }),
+  },
+  output: {},
+  destructive: true,
+  idempotent: true,
+});
+
+export const clearShoppingList = defineAction({
+  id: "clear_shopping_list",
+  consent: "write",
+  label: "Clear shopping list",
+  description: "Take the checked items, or everything, off your shopping list.",
+  agent: "Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.",
+  input: {
+    ownerEmail,
+    items: field.enum({ label: "Items", description: "checked takes off what is already ticked; all empties the list.", values: ["checked", "all"] }),
   },
   output: {},
   destructive: true,
@@ -87,4 +105,4 @@ export const addRecipeToShoppingList = defineAction({
   output: {},
 });
 
-export const shopping = [addShoppingListItem, getShoppingList, searchShoppingList, setShoppingListItemChecked, removeShoppingListItem, addRecipeToShoppingList];
+export const shopping = [addShoppingListItem, getShoppingList, searchShoppingList, setShoppingListItemChecked, removeShoppingListItem, clearShoppingList, addRecipeToShoppingList];

@@ -77,11 +77,11 @@ extension OrganizeRecipeInput: ReinsInput {
 }
 
 extension AddShoppingListItemInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["name": .string, "quantity": .number, "unit": .string], required: ["name"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["name": .string, "quantity": .number, "listId": .string, "unit": .string], required: ["name"]) }
 }
 
 extension GetShoppingListInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["listId": .string], required: []) }
 }
 
 extension SearchShoppingListInput: ReinsInput {
@@ -89,11 +89,15 @@ extension SearchShoppingListInput: ReinsInput {
 }
 
 extension SetShoppingListItemCheckedInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["itemId": .string, "checked": .boolean], required: ["itemId", "checked"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["listId": .string, "itemId": .string, "checked": .boolean], required: ["itemId", "checked"]) }
 }
 
 extension RemoveShoppingListItemInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["itemId": .string], required: ["itemId"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["listId": .string, "itemId": .string], required: ["itemId"]) }
+}
+
+extension ClearShoppingListInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["items": .oneOf(["checked", "all"])], required: ["items"]) }
 }
 
 extension AddRecipeToShoppingListInput: ReinsInput {
@@ -201,23 +205,99 @@ extension ArchiveRecipeCoverInput: ReinsInput {
 }
 
 extension GetMealPlanInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["week": .string], required: []) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "week": .string], required: []) }
 }
 
 extension PlanMealInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["date": .string, "mealType": .string, "recipeId": .string, "title": .string, "note": .string, "scaleFactor": .number], required: ["date", "mealType"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "date": .string, "mealType": .string, "recipeId": .string, "title": .string, "note": .string, "scaleFactor": .number], required: ["date", "mealType"]) }
 }
 
 extension RemoveMealPlanEntryInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["entryId": .string], required: ["entryId"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "entryId": .string], required: ["entryId"]) }
+}
+
+extension AddMealPlanToShoppingListInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "listId": .string, "from": .string, "to": .string], required: ["from", "to"]) }
+}
+
+extension MakeMealPlanCalendarLinkInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension RemoveMealPlanCalendarLinkInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
 
 extension GetCookingNowInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
 
+extension GetCookProgressInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
+}
+
+extension UpdateCookProgressInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "stepId": .string, "scaleFactor": .number], required: ["recipeId"]) }
+}
+
+extension ListHouseholdsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension CreateHouseholdInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["name": .string], required: ["name"]) }
+}
+
+extension RenameHouseholdInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "name": .string], required: ["householdId", "name"]) }
+}
+
+extension InviteToHouseholdInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "role": .oneOf(["member", "viewer"])], required: ["householdId"]) }
+}
+
+extension TurnOffHouseholdInviteInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "inviteId": .string], required: ["householdId", "inviteId"]) }
+}
+
+extension JoinHouseholdInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["inviteUrl": .string], required: ["inviteUrl"]) }
+}
+
+extension SetHouseholdRoleInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "userId": .string, "role": .oneOf(["owner", "member", "viewer"])], required: ["householdId", "userId", "role"]) }
+}
+
+extension RemoveHouseholdMemberInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "userId": .string], required: ["householdId", "userId"]) }
+}
+
+extension CreateHouseholdListInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "name": .string], required: ["householdId", "name"]) }
+}
+
+extension DeleteHouseholdListInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["listId": .string], required: ["listId"]) }
+}
+
 extension GetChefInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["chefIdOrUsername": .string, "limit": .number], required: ["chefIdOrUsername"]) }
+}
+
+extension GetChefActivityInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["limit": .number], required: []) }
+}
+
+extension ListBlockedChefsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension BlockChefInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["chefId": .string], required: ["chefId"]) }
+}
+
+extension UnblockChefInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["chefId": .string], required: ["chefId"]) }
 }
 
 extension ApproveAgentConnectionInput: ReinsInput {
@@ -338,6 +418,11 @@ extension ReinsAction {
     /// Remove shopping-list item: Take an item off your shopping list.
     public static func removeShoppingListItem() -> ReinsAction {
         ReinsAction("removeShoppingListItem", "Remove shopping-list item", input: RemoveShoppingListItemInput.self) { input in _ = try await RemoveShoppingListItemAction.run(input) }
+    }
+
+    /// Clear shopping list: Take the checked items, or everything, off your shopping list.
+    public static func clearShoppingList() -> ReinsAction {
+        ReinsAction("clearShoppingList", "Clear shopping list", input: ClearShoppingListInput.self) { input in _ = try await ClearShoppingListAction.run(input) }
     }
 
     /// Add recipe to shopping list: Add a recipe's ingredients to your shopping list.
@@ -485,14 +570,109 @@ extension ReinsAction {
         ReinsAction("removeMealPlanEntry", "Remove planned meal", input: RemoveMealPlanEntryInput.self) { input in _ = try await RemoveMealPlanEntryAction.run(input) }
     }
 
+    /// Shop for planned meals: Put what your planned meals need on your shopping list.
+    public static func addMealPlanToShoppingList() -> ReinsAction {
+        ReinsAction("addMealPlanToShoppingList", "Shop for planned meals", input: AddMealPlanToShoppingListInput.self) { input in _ = try await AddMealPlanToShoppingListAction.run(input) }
+    }
+
+    /// Make calendar link: Make a private link that shows your meal plan in a calendar app.
+    public static func makeMealPlanCalendarLink() -> ReinsAction {
+        ReinsAction("makeMealPlanCalendarLink", "Make calendar link", input: MakeMealPlanCalendarLinkInput.self) { input in _ = try await MakeMealPlanCalendarLinkAction.run(input) }
+    }
+
+    /// Turn off calendar link: Stop your meal plan's calendar link from working.
+    public static func removeMealPlanCalendarLink() -> ReinsAction {
+        ReinsAction("removeMealPlanCalendarLink", "Turn off calendar link", input: RemoveMealPlanCalendarLinkInput.self) { input in _ = try await RemoveMealPlanCalendarLinkAction.run(input) }
+    }
+
     /// Cooking now: See the recipes you're in the middle of cooking.
     public static func getCookingNow() -> ReinsAction {
         ReinsAction("getCookingNow", "Cooking now", input: GetCookingNowInput.self) { input in _ = try await GetCookingNowAction.run(input) }
     }
 
+    /// Cook progress: See where you are in cooking a recipe.
+    public static func getCookProgress() -> ReinsAction {
+        ReinsAction("getCookProgress", "Cook progress", input: GetCookProgressInput.self) { input in _ = try await GetCookProgressAction.run(input) }
+    }
+
+    /// Move a cook along: Turn to a step, check off ingredients or scale the recipe you're cooking.
+    public static func updateCookProgress() -> ReinsAction {
+        ReinsAction("updateCookProgress", "Move a cook along", input: UpdateCookProgressInput.self) { input in _ = try await UpdateCookProgressAction.run(input) }
+    }
+
+    /// Households: See the households you share with the people you cook with.
+    public static func listHouseholds() -> ReinsAction {
+        ReinsAction("listHouseholds", "Households", input: ListHouseholdsInput.self) { input in _ = try await ListHouseholdsAction.run(input) }
+    }
+
+    /// Start a household: Start a household to share shopping lists and a meal plan.
+    public static func createHousehold() -> ReinsAction {
+        ReinsAction("createHousehold", "Start a household", input: CreateHouseholdInput.self) { input in _ = try await CreateHouseholdAction.run(input) }
+    }
+
+    /// Rename household: Rename a household you own.
+    public static func renameHousehold() -> ReinsAction {
+        ReinsAction("renameHousehold", "Rename household", input: RenameHouseholdInput.self) { input in _ = try await RenameHouseholdAction.run(input) }
+    }
+
+    /// Invite to household: Make a link that lets one person join your household.
+    public static func inviteToHousehold() -> ReinsAction {
+        ReinsAction("inviteToHousehold", "Invite to household", input: InviteToHouseholdInput.self) { input in _ = try await InviteToHouseholdAction.run(input) }
+    }
+
+    /// Turn off invite: Stop a household invite from working.
+    public static func turnOffHouseholdInvite() -> ReinsAction {
+        ReinsAction("turnOffHouseholdInvite", "Turn off invite", input: TurnOffHouseholdInviteInput.self) { input in _ = try await TurnOffHouseholdInviteAction.run(input) }
+    }
+
+    /// Join a household: Join a household with an invite link someone sent you.
+    public static func joinHousehold() -> ReinsAction {
+        ReinsAction("joinHousehold", "Join a household", input: JoinHouseholdInput.self) { input in _ = try await JoinHouseholdAction.run(input) }
+    }
+
+    /// Change role: Change what someone in your household may do.
+    public static func setHouseholdRole() -> ReinsAction {
+        ReinsAction("setHouseholdRole", "Change role", input: SetHouseholdRoleInput.self) { input in _ = try await SetHouseholdRoleAction.run(input) }
+    }
+
+    /// Remove from household: Take someone out of your household, or leave it yourself.
+    public static func removeHouseholdMember() -> ReinsAction {
+        ReinsAction("removeHouseholdMember", "Remove from household", input: RemoveHouseholdMemberInput.self) { input in _ = try await RemoveHouseholdMemberAction.run(input) }
+    }
+
+    /// New shared list: Make a shopping list your household shares.
+    public static func createHouseholdList() -> ReinsAction {
+        ReinsAction("createHouseholdList", "New shared list", input: CreateHouseholdListInput.self) { input in _ = try await CreateHouseholdListAction.run(input) }
+    }
+
+    /// Delete shared list: Delete a shopping list your household shares.
+    public static func deleteHouseholdList() -> ReinsAction {
+        ReinsAction("deleteHouseholdList", "Delete shared list", input: DeleteHouseholdListInput.self) { input in _ = try await DeleteHouseholdListAction.run(input) }
+    }
+
     /// Chef: See a chef's kitchen.
     public static func getChef() -> ReinsAction {
         ReinsAction("getChef", "Chef", input: GetChefInput.self) { input in _ = try await GetChefAction.run(input) }
+    }
+
+    /// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+    public static func getChefActivity() -> ReinsAction {
+        ReinsAction("getChefActivity", "Chef activity", input: GetChefActivityInput.self) { input in _ = try await GetChefActivityAction.run(input) }
+    }
+
+    /// Blocked chefs: See the chefs you have blocked.
+    public static func listBlockedChefs() -> ReinsAction {
+        ReinsAction("listBlockedChefs", "Blocked chefs", input: ListBlockedChefsInput.self) { input in _ = try await ListBlockedChefsAction.run(input) }
+    }
+
+    /// Block chef: Stop seeing a chef anywhere in Spoonjoy.
+    public static func blockChef() -> ReinsAction {
+        ReinsAction("blockChef", "Block chef", input: BlockChefInput.self) { input in _ = try await BlockChefAction.run(input) }
+    }
+
+    /// Unblock chef: See a chef you blocked again.
+    public static func unblockChef() -> ReinsAction {
+        ReinsAction("unblockChef", "Unblock chef", input: UnblockChefInput.self) { input in _ = try await UnblockChefAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.
