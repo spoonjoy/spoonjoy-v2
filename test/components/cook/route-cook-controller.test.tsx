@@ -2,7 +2,7 @@ import { act, render, renderHook, screen, within } from "@testing-library/react"
 import type { ReactElement, ReactNode } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { COOK_TAB_STORAGE_KEY, readCookTab, writeCookTab } from "~/lib/cook-tab";
 import { COOKING_NOW_LOCAL_STORAGE_KEY, readLocalCookingNow } from "~/lib/cooking-now";
 import { useLocation } from "react-router";
@@ -32,6 +32,14 @@ function inRecipeRoute(view: ReactElement, entry = RECIPE_PATH): ReactElement {
 function RouteCookView({ loaderData = LOADER_DATA }: { loaderData?: RecipeDetailLoaderData }) {
   return <RecipeCookView controller={useRouteCookController(loaderData)} />;
 }
+
+// A closed page keeps sending a signed-in cook's unsaved progress for up to 10 s, which outlives a test's own
+// fake server. Those late sends fail here instead of going out to a real address.
+beforeAll(() => {
+  globalThis.fetch = async () => {
+    throw new TypeError("offline");
+  };
+});
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -317,8 +325,6 @@ describe("each tab's own cooking state", () => {
       const saves = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
       expect(saves.length > 0).toBe(step !== 0);
       unmount();
-      // A page that closes keeps sending what is unsaved for up to 10 s, which has to end before the fake server goes.
-      await vi.advanceTimersByTimeAsync(11_000);
     } finally {
       vi.useRealTimers();
       fetchMock.mockRestore();
