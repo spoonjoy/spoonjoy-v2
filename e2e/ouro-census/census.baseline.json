@@ -8227,15 +8227,15 @@
           "count": 1
         },
         {
+          "identity": "link \"All\" [tabs/link] in navigation \"Search scope\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Books\" [tabs/link] in navigation \"Search scope\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Chefs\" [tabs/link] in navigation \"Search scope\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"Cookbooks\" [tabs/link] in navigation \"Search scope\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"Everything\" [tabs/link] in navigation \"Search scope\"",
           "count": 1
         },
         {
@@ -8243,7 +8243,7 @@
           "count": 1
         },
         {
-          "identity": "link \"Shopping List\" [tabs/link] in navigation \"Search scope\"",
+          "identity": "link \"Shopping\" [tabs/link] in navigation \"Search scope\"",
           "count": 1
         },
         {
@@ -8263,19 +8263,19 @@
           "count": 1
         },
         {
+          "identity": "link \"All\" [tabs/link] in navigation \"Search scope\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Books\" [tabs/link] in navigation \"Search scope\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Chefs\" [tabs/link] in navigation \"Search scope\"",
           "count": 1
         },
         {
           "identity": "link \"Cookbook Weeknight Dinners Cookbook by qa_kitchen_chef\" [item/link] in region \"Search results\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"Cookbooks\" [tabs/link] in navigation \"Search scope\"",
-          "count": 1
-        },
-        {
-          "identity": "link \"Everything\" [tabs/link] in navigation \"Search scope\"",
           "count": 1
         },
         {
@@ -8291,7 +8291,7 @@
           "count": 1
         },
         {
-          "identity": "link \"Shopping List\" [tabs/link] in navigation \"Search scope\"",
+          "identity": "link \"Shopping\" [tabs/link] in navigation \"Search scope\"",
           "count": 1
         },
         {

@@ -37,6 +37,16 @@ const SCOPE_LABELS: Record<SearchScope, string> = {
   "shopping-list": "Shopping List",
 };
 
+// The app's scope bar labels, for the row the scopes make below lg: at a phone's or a Duo page's width the full names ran
+// the last scope past the row's edge, where only a swipe found it. The column beside the results keeps the full names.
+const SCOPE_ROW_LABELS: Record<SearchScope, string> = {
+  all: "All",
+  recipes: "Recipes",
+  cookbooks: "Books",
+  chefs: "Chefs",
+  "shopping-list": "Shopping",
+};
+
 const SCOPE_DESCRIPTIONS: Record<SearchScope, string> = {
   all: "Recipes, cookbooks, chefs, and your private list when signed in.",
   recipes: "Dishes, ingredients, steps, and source notes.",
@@ -233,7 +243,7 @@ export default function Search() {
               items={SEARCH_SCOPES.map((searchScope) => ({
                 value: searchScope,
                 href: scopeHref(searchScope),
-                label: SCOPE_LABELS[searchScope],
+                label: (scopesBesideResults ? SCOPE_LABELS : SCOPE_ROW_LABELS)[searchScope],
               }))}
             />
             <p className="text-base/6 text-[var(--sj-ink-soft)] font-sj-ui mt-5 hidden text-xs/5 uppercase tracking-[0.14em] sm:block">

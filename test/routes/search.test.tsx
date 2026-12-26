@@ -190,6 +190,8 @@ describe("Search Route", () => {
 
         const scopeNav = await screen.findByRole("navigation", { name: "Search scope" });
         expect(scopeNav.closest('[data-slot="tabs"]')).toHaveAttribute("data-orientation", "horizontal");
+        // The row takes the app's scope bar labels, so all five fit a phone's width or a Duo's page.
+        expect(within(scopeNav).getAllByRole("link").map((link) => link.textContent)).toEqual(["All", "Recipes", "Books", "Chefs", "Shopping"]);
       } finally {
         vi.unstubAllGlobals();
       }
