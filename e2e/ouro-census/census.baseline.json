@@ -1121,6 +1121,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change a smart cookbook's title or rules\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Check API health\" [choice-card/input] in group \"Discovery\"",
           "count": 1
         },
@@ -1173,7 +1177,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Delete a smart cookbook\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Delete a step ingredient\" [choice-card/input] in group \"Recipe Steps\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Delete a tag, category or tool\" [choice-card/input] in group \"Organizers\"",
           "count": 1
         },
         {
@@ -1265,6 +1277,14 @@
           "count": 1
         },
         {
+          "identity": "radio \"Make a smart cookbook\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Merge others of its kind into a tag, category or tool\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Move a planned meal\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
@@ -1294,6 +1314,10 @@
         },
         {
           "identity": "radio \"Read one public recipe\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Read tags, categories, tools and smart cookbooks\" [choice-card/input] in group \"Organizers\"",
           "count": 1
         },
         {
@@ -1349,6 +1373,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Rename a tag, category or tool\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Rename an owned cookbook\" [choice-card/input] in group \"Cookbooks\"",
           "count": 1
         },
@@ -1398,6 +1426,10 @@
         },
         {
           "identity": "radio \"Session\" [segmented-control/segment] in main",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Set a recipe's tags, categories and tools\" [choice-card/input] in group \"Organizers\"",
           "count": 1
         },
         {
@@ -5793,6 +5825,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change a smart cookbook's title or rules\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Check API health\" [choice-card/input] in group \"Discovery\"",
           "count": 1
         },
@@ -5845,7 +5881,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Delete a smart cookbook\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Delete a step ingredient\" [choice-card/input] in group \"Recipe Steps\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Delete a tag, category or tool\" [choice-card/input] in group \"Organizers\"",
           "count": 1
         },
         {
@@ -5937,6 +5981,14 @@
           "count": 1
         },
         {
+          "identity": "radio \"Make a smart cookbook\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Merge others of its kind into a tag, category or tool\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Move a planned meal\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
@@ -5966,6 +6018,10 @@
         },
         {
           "identity": "radio \"Read one public recipe\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Read tags, categories, tools and smart cookbooks\" [choice-card/input] in group \"Organizers\"",
           "count": 1
         },
         {
@@ -6021,6 +6077,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Rename a tag, category or tool\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Rename an owned cookbook\" [choice-card/input] in group \"Cookbooks\"",
           "count": 1
         },
@@ -6070,6 +6130,10 @@
         },
         {
           "identity": "radio \"Session\" [segmented-control/segment] in main",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Set a recipe's tags, categories and tools\" [choice-card/input] in group \"Organizers\"",
           "count": 1
         },
         {
