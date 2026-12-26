@@ -642,7 +642,6 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm db:seed`),
     commandStepSignature('printf \'SESSION_SECRET=%s\\nNODE_ENV=development\\n\' "$SESSION_SECRET" > .dev.vars'),
     commandStepSignature("pnpm run verify:clean:test:e2e"),
-    commandStepSignature(CI_DISPOSABLE_CLEANUP_COMMAND),
     actionStepSignature(PINNED_UPLOAD_ARTIFACT_ACTION),
     actionStepSignature(PINNED_UPLOAD_ARTIFACT_ACTION),
   ]],

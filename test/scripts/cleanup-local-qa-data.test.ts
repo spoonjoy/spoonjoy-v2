@@ -26,16 +26,27 @@ function wranglerJson(results: unknown[] = []) {
   return JSON.stringify([{ success: true, results }]);
 }
 
+/** How many read-only statements one command carries; each starts with WITH. */
+function readStatementCount(args: string[]) {
+  return args.at(-1)!.match(/^WITH\b/gm)?.length ?? 1;
+}
+
 /**
  * A fake Wrangler for a migrated local D1: it answers the schema preflight with the User table and
- * hands every other command to `impl`.
+ * hands every other command to `impl`. Like Wrangler, it answers one result set per statement, so
+ * `impl`'s single set is followed by an empty one for each other statement in the command.
  */
 function migratedD1(impl: (cmd: string, args: string[]) => Promise<{ stdout?: string; stderr?: string }>) {
-  return vi.fn(async (cmd: string, args: string[]) => (
-    args.join(" ").includes(cleanup.buildSchemaPresentSql())
-      ? { stdout: wranglerJson([{ name: "User" }]), stderr: "" }
-      : impl(cmd, args)
-  ));
+  return vi.fn(async (cmd: string, args: string[]) => {
+    if (args.join(" ").includes(cleanup.buildSchemaPresentSql())) {
+      return { stdout: wranglerJson([{ name: "User" }]), stderr: "" };
+    }
+    const answer = await impl(cmd, args);
+    const others = readStatementCount(args) - 1;
+    if (others === 0 || !answer.stdout) return answer;
+    const empty = Array.from({ length: others }, () => ({ success: true, results: [] }));
+    return { ...answer, stdout: JSON.stringify([...JSON.parse(answer.stdout), ...empty]) };
+  });
 }
 
 function expectInOrder(text: string, fragments: string[]) {
@@ -588,6 +599,44 @@ describe("cleanup-local-qa-data", () => {
       ["exec", "wrangler", "d1", "execute", "DB", "--local", "--command", cleanup.buildScratchCleanupSql()],
       expect.objectContaining({ encoding: "utf8" }),
     );
+  });
+
+  it("asks a local database each kind of question in one Wrangler process, and QA in one per statement", async () => {
+    async function readCommands(targetEnv: string) {
+      const runCommand = migratedD1(async () => ({ stdout: wranglerJson(), stderr: "" }));
+      await cleanup.runCleanupCli({
+        argv: ["--target-env", targetEnv, "--apply"],
+        runCommand,
+        stdout: writableBuffer().stream,
+        stderr: writableBuffer().stream,
+      });
+      return runCommand.mock.calls.map((call) => call[1]).filter((args) => /^WITH\b/.test(args.at(-1)!));
+    }
+
+    const local = await readCommands("local");
+    const qa = await readCommands("qa");
+
+    expect(local).toHaveLength(2);
+    expect(qa.length).toBeGreaterThan(10);
+    expect(qa.map(readStatementCount)).toEqual(qa.map(() => 1));
+    // The same statements in the same order, however many processes carry them.
+    const statements = (commands: string[][]) => commands.map((args) => args.at(-1)).join("\n").replace(/[;\s]+/g, " ");
+    expect(statements(local)).toBe(statements(qa));
+  });
+
+  it("refuses a local cleanup when Wrangler answers fewer result sets than it was asked for", async () => {
+    const runCommand = vi.fn(async (_cmd: string, args: string[]) => ({
+      stdout: wranglerJson(args.at(-1) === cleanup.buildSchemaPresentSql() ? [{ name: "User" }] : []),
+      stderr: "",
+    }));
+
+    await expect(cleanup.runCleanupCli({
+      argv: ["--target-env", "local", "--apply"],
+      runCommand,
+      stdout: writableBuffer().stream,
+      stderr: writableBuffer().stream,
+    })).rejects.toThrow(/R2 candidate preflight did not return one Wrangler result set per statement/);
+    expect(runCommand.mock.calls.map((call) => call[1].at(-1))).not.toContain(buildApplySql());
   });
 
   it("skips local apply with one info line when the local D1 database was never migrated", async () => {
@@ -1761,7 +1810,7 @@ describe("cleanup-local-qa-data", () => {
   it.each([
     ["non-JSON output", "wrangler completed without a result envelope", /valid Wrangler JSON/i],
     ["malformed JSON", "[not-json]", /valid Wrangler JSON/i],
-    ["zero result sets", "[]", /exactly one Wrangler result set/i],
+    ["zero result sets", "[]", /one Wrangler result set per statement/i],
   ])("fails closed when a preflight returns %s", async (_case, preflightOutput, errorPattern) => {
     const stdout = writableBuffer();
     const stderr = writableBuffer();
