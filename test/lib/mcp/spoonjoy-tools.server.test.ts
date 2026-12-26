@@ -163,6 +163,8 @@ describe("spoonjoy MCP tools", () => {
       "fork_recipe",
       "list_recipe_organizers",
       "organize_recipe",
+      "list_saved_recipes",
+      "save_recipe",
       "add_recipe_to_shopping_list",
       "list_cookbooks",
       "get_cookbook",

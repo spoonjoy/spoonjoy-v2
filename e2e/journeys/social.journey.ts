@@ -20,6 +20,7 @@ import { scratchStorageStateForProject } from "./support/personas";
 // qa_kitchen_friend's seeded recipe.
 const RISOTTO = "/recipes/qa-kitchen-recipe-risotto";
 const RISOTTO_TITLE = "Saffron Risotto";
+const SALMON = "/recipes/qa-kitchen-recipe-salmon";
 const FRIEND = "qa_kitchen_friend";
 
 // A recipe page, not /recipes/new.
@@ -109,7 +110,7 @@ test.describe("Social", () => {
     expectAccessible,
   }, testInfo) => {
     const cookbook = `Journey Saved ${runSuffix(testInfo)}`;
-    const saveDialog = page.getByRole("dialog", { name: "Save to cookbook" });
+    const saveDialog = page.getByRole("dialog", { name: "Save recipe" });
     const cookbookToggle = saveDialog.getByRole("button", { name: cookbook, exact: true });
 
     await openRisotto(page);
@@ -146,6 +147,50 @@ test.describe("Social", () => {
 
     await verifyAfterReload(async () => {
       await expect(savedRow).toContainText(`By ${FRIEND} - ${cookbook}`);
+    });
+  });
+
+  test("the friend's Miso Glazed Salmon saved without a cookbook is in Saved Recipes until it is taken out @mutates", async ({
+    page,
+    verifyAfterReload,
+    expectAccessible,
+  }) => {
+    const saveDialog = page.getByRole("dialog", { name: "Save recipe" });
+    const savedToggle = saveDialog.getByRole("button", { name: "Saved recipes", exact: true });
+    const savedPage = page.getByRole("heading", { level: 1, name: "Saved Recipes", exact: true });
+    const salmonLink = page.getByRole("main").locator(`a[href="${SALMON}"]`);
+    const openDialog = async () => {
+      await page.goto(SALMON);
+      await waitForHydration(page);
+      await page.getByTestId("recipe-header-save-action").click();
+      await expect(saveDialog).toBeVisible();
+    };
+    const saved = () => page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `${SALMON}.data` && response.request().method() === "POST");
+
+    await openDialog();
+    await expect(savedToggle).toHaveAttribute("aria-pressed", "false");
+    await expectAccessible();
+    const kept = saved();
+    await savedToggle.click();
+    expect((await kept).ok()).toBe(true);
+    await expect(savedToggle).toHaveAttribute("aria-pressed", "true");
+
+    await page.goto("/saved-recipes");
+    await verifyAfterReload(async () => {
+      await expect(savedPage).toBeVisible();
+      await expect(salmonLink).toBeVisible();
+    });
+
+    await openDialog();
+    await expect(savedToggle).toHaveAttribute("aria-pressed", "true");
+    const takenOut = saved();
+    await savedToggle.click();
+    expect((await takenOut).ok()).toBe(true);
+    await page.goto("/saved-recipes");
+    await verifyAfterReload(async () => {
+      await expect(savedPage).toBeVisible();
+      await expect(salmonLink).toHaveCount(0);
     });
   });
 

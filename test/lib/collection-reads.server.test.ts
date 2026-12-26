@@ -193,6 +193,30 @@ describe("collection reads", () => {
     await expect(readSavedRecipesFromD1(d1.binding, stranger.id)).resolves.toEqual([]);
   });
 
+  it("lists recipes kept in Saved without a cookbook too, last saved first, on D1 as on Prisma", async () => {
+    const { chef, stranger, risotto } = await seedCollections();
+    const keep = (userId: string, recipeId: string, savedAt: string) => db.savedRecipe.create({ data: { userId, recipeId, savedAt: new Date(savedAt) } });
+    const bread = await db.recipe.create({ data: { title: "Kept Bread", chefId: chef.id } });
+    const secret = await db.recipe.create({ data: { title: "Kept Secret", chefId: chef.id, visibility: "private" } });
+    const trashed = await db.recipe.create({ data: { title: "Kept Trash", chefId: chef.id, deletedAt: new Date("2026-01-01") } });
+    await keep(stranger.id, bread.id, "2099-01-01");
+    await keep(stranger.id, risotto.id, "2099-01-02");
+    for (const hidden of [secret, trashed]) await keep(stranger.id, hidden.id, "2099-01-03");
+    // Kept in Saved and in cookbooks: one entry, still naming the cookbooks.
+    await keep(chef.id, risotto.id, "2099-01-01");
+
+    const strangers = await readSavedRecipesFromD1(d1.binding, stranger.id);
+    expect(strangers).toEqual(await readSavedRecipesWithPrisma(db, stranger.id));
+    expect(strangers.map((recipe) => [recipe.id, recipe.savedCookbookTitles])).toEqual([[risotto.id, []], [bread.id, []]]);
+    const own = await readSavedRecipesFromD1(d1.binding, chef.id);
+    expect(own).toEqual(await readSavedRecipesWithPrisma(db, chef.id));
+    expect(own[0]).toMatchObject({ id: risotto.id, savedCookbookTitles: ["Favourites", "Weeknight"] });
+
+    // Two saved at the same moment come in the same order from both.
+    await db.savedRecipe.updateMany({ data: { savedAt: new Date("2099-02-01") } });
+    expect(await readSavedRecipesFromD1(d1.binding, stranger.id)).toEqual(await readSavedRecipesWithPrisma(db, stranger.id));
+  });
+
   it("reads the cookbook list as Prisma does, previewing the newest four recipes that are not deleted", async () => {
     const { chef, friend, stranger } = await seedCollections();
     for (const userId of [chef.id, friend.id, stranger.id]) {

@@ -306,6 +306,7 @@ beforeAll(async () => {
   // and by running `pnpm prisma:push` locally (see README / DEPLOY.md).
   await db.notificationPreference.deleteMany({});
   await db.recipeView.deleteMany({});
+  await db.savedRecipe.deleteMany({});
   await db.notificationEvent.deleteMany({});
   await db.nativePushDevice.deleteMany({});
   await db.pushSubscription.deleteMany({});

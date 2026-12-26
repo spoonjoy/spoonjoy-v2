@@ -42,14 +42,17 @@ import {
   recipeOrganizersWithPrisma,
   removeSmartCookbook,
   retitleSmartCookbook,
+  saveRecipe,
   setSmartCookbookRules,
   smartCookbookListWithPrisma,
   smartCookbookPageWithPrisma,
+  unsaveRecipe,
   type SmartCookbookView,
 } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
 import { addEntry, getWeek, isOnList, parseLocalDate, prismaPlanStore, removeEntry, type PlanEntry } from "~/domains/planning";
 import { listCookingNow } from "~/lib/cooking-now.server";
+import { matchesSavedRecipeQuery, readSavedRecipesWithPrisma } from "~/lib/collection-reads.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";

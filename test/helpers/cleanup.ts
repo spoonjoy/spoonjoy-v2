@@ -95,6 +95,7 @@ export async function cleanupDatabase() {
   await db.nativePushDevice.deleteMany({});
   await db.notificationPreference.deleteMany({});
   await db.recipeView.deleteMany({});
+  await db.savedRecipe.deleteMany({});
   await db.notificationEvent.deleteMany({});
   await db.pushSubscription.deleteMany({});
   await db.imageGenLedger.deleteMany({});

@@ -187,6 +187,7 @@
   "isOwner": false,
   "cookbooks": [],
   "savedInCookbookIds": [],
+  "isSaved": false,
   "hasIngredientsInShoppingList": false,
   "spoons": [],
   "coverHistory": [],
