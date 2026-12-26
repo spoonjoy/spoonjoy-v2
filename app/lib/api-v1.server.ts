@@ -73,7 +73,7 @@ import {
   SMART_COOKBOOK_UPDATE_FIELDS,
   type OrganizerCaller,
 } from "~/lib/api-v1-organizers.server";
-import { likeContainsSearch } from "~/domains/platform";
+import { appLaunchFrom, likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
@@ -7951,11 +7951,16 @@ async function handleNativeTelemetryRequest(args: ApiV1RouteArgs, requestId: str
       distinctId: nativeDistinctId(authenticated, installId),
       properties: payload,
     });
+    const launch = appLaunchFrom(payload);
+    const watch = launch ? args.context.cloudflare?.env?.LAUNCH_WATCH : undefined;
+    const told = watch
+      ?.fetch("https://launch-watch/launches", { method: "POST", body: JSON.stringify(launch) })
+      .catch((error: unknown) => console.error("launch watch didn't answer", error));
     const waitUntil = apiV1WaitUntilFor(args);
     if (waitUntil) {
-      waitUntil(task);
+      waitUntil(Promise.all([task, told]));
     } else {
-      await task;
+      await Promise.all([task, told]);
     }
   }
 

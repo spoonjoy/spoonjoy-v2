@@ -47,6 +47,13 @@
     }
   ],
 
+  "services": [
+    {
+      "binding": "LAUNCH_WATCH",
+      "service": "spoonjoy-uptime-monitor"
+    }
+  ],
+
   "ratelimits": [
     {
       "name": "API_TOKEN_RATE_LIMITER",

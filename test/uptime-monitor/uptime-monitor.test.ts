@@ -35,6 +35,7 @@ function fakeFetch(outage: () => Outage) {
     if (url.startsWith("https://api.github.com/")) {
       github.push({ method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (url.endsWith("/dispatches")) return new Response(null, { status: 204 });
+      if (url.includes("/deployments?")) return Response.json([]);
       return Response.json({ number: ++issueCounter }, { status: 201 });
     }
     const path = new URL(url).pathname;
@@ -58,6 +59,7 @@ function env(kv: UptimeEnv["STATE"], token: string | null = "test-token"): Uptim
     TARGET_BASE_URL: "https://spoonjoy.app",
     RECIPE_PATH: "/recipes/r1",
     GITHUB_REPOSITORY: "spoonjoy/spoonjoy-v2",
+    APP_REPOSITORY: "spoonjoy/spoonjoy-apple",
     ALERT_ASSIGNEE: "arimendelow",
     GITHUB_TOKEN: token ?? undefined,
     STATE: kv,
@@ -195,9 +197,9 @@ describe("uptime monitor", () => {
     const waitUntil = vi.fn();
     try {
       for (const cron of Object.keys(WORKFLOW_CRONS)) await monitor.scheduled({ cron }, env(kv), { waitUntil });
-      expect(waitUntil).toHaveBeenCalledTimes(2);
+      expect(waitUntil).toHaveBeenCalledTimes(4);
       await Promise.all(waitUntil.mock.calls.map(([dispatch]) => dispatch));
-      expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
+      expect(fetchSpy.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/dispatches"))).toEqual([
         "https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/mcp-oauth-canary.yml/dispatches",
         "https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/mcp-oauth-d1-audit.yml/dispatches",
       ]);
