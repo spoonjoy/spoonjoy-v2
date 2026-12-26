@@ -90,6 +90,8 @@ describe("household tools", () => {
   it("lets an owner rename it, change a role, turn off an invite and take someone out, and refuses a member", async () => {
     const { owner, guest, householdId } = await sharedHome();
     expect((await owner.call("rename_household", { householdId, name: "Cabin" })).household.name).toBe("Cabin");
+    await expect(owner.call("rename_household", { householdId })).rejects.toMatchObject({ message: "name is required", status: 400 });
+    await expect(owner.call("rename_household", { householdId, name: null })).rejects.toMatchObject({ message: "name is required", status: 400 });
     await expect(owner.call("rename_household", { householdId, name: "" })).rejects.toMatchObject({ message: "Give the household a name.", status: 400 });
     await expect(owner.call("rename_household", { householdId, name: "Porn" })).rejects.toMatchObject({ status: 400 });
     for (const [name, args] of [
