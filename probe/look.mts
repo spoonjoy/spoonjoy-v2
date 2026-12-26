@@ -1,0 +1,27 @@
+import { mkdirSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { chromium, devices } from "@playwright/test";
+
+const [check, shots, want] = process.argv.slice(2);
+const { findFirstRunIssues } = await import(pathToFileURL(resolve(check)).href);
+mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch();
+let found = 0, seen = 0;
+for (const path of ["/", "/recipes", "/search", "/cookbooks"]) {
+  const page = await (await browser.newContext({ ...devices["Pixel 7"], serviceWorkers: "block", baseURL: "http://localhost:5199" })).newPage();
+  const answer = await page.goto(path, { waitUntil: "networkidle" });
+  // What Chrome does by itself once a site can be installed. Nothing on the page is pressed.
+  await page.waitForTimeout(3000);
+  await page.evaluate(() => window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome: "dismissed" }) })));
+  await page.waitForTimeout(1500);
+  const card = await page.getByRole("heading", { name: "Install Spoonjoy" }).count();
+  const issues = (await page.evaluate(findFirstRunIssues, { nothingPressed: true })).filter((i: { rule: string }) => i.rule === "opens-unasked");
+  await page.screenshot({ path: `${shots}/${path.slice(1) || "home"}.png` });
+  console.log(`- ${path} (${answer?.status()}, now ${new URL(page.url()).pathname}): install card ${card ? "shown" : "not shown"}; opens-unasked ${issues.length ? "FOUND " + JSON.stringify(issues) : "found nothing"}`);
+  seen += card; found += issues.length;
+}
+await browser.close();
+const right = want === "found" ? found > 0 && seen > 0 : found === 0;
+console.log(`\n**${right ? "As expected" : "NOT as expected"}:** wanted ${want}, card shown on ${seen} pages, ${found} issues.`);
+process.exit(right ? 0 : 1);
