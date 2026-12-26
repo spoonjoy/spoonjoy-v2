@@ -6,6 +6,7 @@ import { captureEvent } from "~/lib/analytics-server";
 import { getLocalDb } from "~/lib/db.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { createTestUser } from "../utils";
+import { expectConsoleError } from "../warning-policy";
 
 vi.mock("~/lib/analytics-server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/lib/analytics-server")>()),
@@ -643,8 +644,8 @@ describe("API v1 native telemetry", () => {
     expect(fetch).not.toHaveBeenCalled();
 
     // The report is still taken when the watch is down.
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    await send({ event: "launch_completed" }, vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(logged).toHaveBeenCalledOnce();
+    const down = new Error("down");
+    expectConsoleError("launch watch didn't answer", down);
+    await send({ event: "launch_completed" }, vi.fn(async () => Promise.reject(down)));
   });
 });
