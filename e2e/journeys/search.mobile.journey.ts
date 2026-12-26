@@ -28,6 +28,20 @@ test.describe("Search on a phone", () => {
     await expectAccessible();
   });
 
+  // The app's scope bar shows all five scopes at once on an iPhone. The web's row scrolled, and its last scope sat past the
+  // window's edge behind the row's fade, so a phone showed four.
+  test("every scope shows in the row without scrolling it, as the app's scope bar does", async ({ page }) => {
+    await page.goto("/search?q=lemon");
+    await waitForHydration(page);
+    const scopes = page.getByRole("main").getByRole("navigation", { name: "Search scope" });
+    await scopes.scrollIntoViewIfNeeded();
+    const links = scopes.getByRole("link");
+    await expect(links).toHaveCount(5);
+    for (const index of [0, 1, 2, 3, 4]) {
+      await expect(links.nth(index), `scope ${index + 1} of 5 shows whole in its row`).toBeInViewport({ ratio: 1 });
+    }
+  });
+
   // The app shows a search's results under its field and scope bar. In Safari's window on a phone the web showed none
   // on the first screen: the hero, a full-width Search button, two rules and the scope's description came first.
   test("a search shows its first result without scrolling, clear of the tab bar", async ({ page }) => {
