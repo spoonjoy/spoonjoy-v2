@@ -1236,7 +1236,7 @@ public enum UpdateRecipeAction {
 
 public struct UpdateRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Update recipe"
-    public static let description = IntentDescription("Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. Updated steps keep their ids, their ingredients keep theirs, and a step keeps the steps whose output it uses unless outputStepNums says otherwise. Each ingredient appears in one step only. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.")
+    public static let description = IntentDescription("Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.")
 
     @Parameter(title: "Recipe", description: "The recipe's id.")
     public var id: String
@@ -2794,7 +2794,7 @@ public struct RenameCookbookIntent: AppIntent {
     public var cookbookId: String?
     @Parameter(title: "Title", description: "The cookbook's exact title now, when you don't have its id.")
     public var title: String?
-    @Parameter(title: "New title", description: "The title it gets. The owner can't have another cookbook with the same title.")
+    @Parameter(title: "New title", description: "The title it gets. Two cookbooks the owner adds recipes to can't share a title, and neither can two smart cookbooks; one of each can.")
     public var newTitle: String
 
     public init() {}
@@ -2884,7 +2884,7 @@ public enum DeleteCookbookAction {
 
 public struct DeleteCookbookIntent: AppIntent {
     public static let title: LocalizedStringResource = "Delete cookbook"
-    public static let description = IntentDescription("Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes.")
+    public static let description = IntentDescription("Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes. When an ordinary and a smart cookbook share the title, it asks for the id.")
 
     @Parameter(title: "Cookbook", description: "The cookbook's id. Give this or its title.")
     public var cookbookId: String?

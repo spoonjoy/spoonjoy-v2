@@ -44,6 +44,10 @@ describe("tags, categories and tools by tool", () => {
       tools: [],
     });
     expect((await call("organize_recipe", { recipeId: soup.id, tags: ["quick"], tools: ["Dutch oven"] })).organizers.tags).toEqual([{ name: "Quick", href: "/tags/quick" }]);
+    // A blank name is refused and takes nothing off.
+    for (const name of ["", "  "]) {
+      await expect(call("organize_recipe", { recipeId: rice.id, categories: ["Lunch"], tags: ["Quick", name] })).rejects.toMatchObject({ message: expect.stringContaining("A name in tags is blank. Nothing changed."), status: 400 });
+    }
     // A kind left out stays; an empty list clears it.
     expect((await call("organize_recipe", { recipeId: rice.id, tags: [] })).organizers).toMatchObject({ tags: [], categories: [{ name: "Dinner" }] });
     expect(await call("list_recipe_organizers")).toEqual({

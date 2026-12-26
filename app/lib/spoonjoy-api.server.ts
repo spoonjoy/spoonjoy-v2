@@ -1224,7 +1224,8 @@ function parseStep(value: unknown, index: number) {
   }
 
   const raw = value as Record<string, unknown>;
-  const rawIngredients = Array.isArray(raw.ingredients) ? raw.ingredients : [];
+  const rawIngredients = raw.ingredients ?? [];
+  if (!Array.isArray(rawIngredients)) throw new Error(`steps[${index}].ingredients must be a list`);
 
   const title = optionalString(raw.title);
   const description = requiredString(raw, "description");
@@ -1291,6 +1292,21 @@ async function findOwnerCookbook(db: Database, ownerId: string, args: Record<str
     },
     include: cookbookRecipeInclude,
   });
+}
+
+/**
+ * The owner's ordinary cookbook the call names, to rename or delete, or null when it names none. A title that a smart
+ * cookbook has too is refused, so the change never lands on the one the caller didn't mean.
+ */
+async function ownerCookbookToChange(context: SpoonjoyApiContext, ownerId: string, args: Record<string, unknown>) {
+  const cookbook = await findOwnerCookbook(context.db, ownerId, args);
+  if (!cookbook || optionalString(args.cookbookId)) return cookbook;
+  const smart = await findSmartCookbook(smartCookbookDatabases(context), ownerId, { title: cookbook.title });
+  if (!smart) return cookbook;
+  throw new ApiAuthError(
+    `Two cookbooks have the title "${cookbook.title}": ${cookbook.id}, which they add recipes to, and ${smart.id}, a smart cookbook that fills itself. Nothing changed. Ask again with the cookbookId of the one you mean.`,
+    409,
+  );
 }
 
 async function reloadOwnerCookbook(db: Database, ownerId: string, cookbookId: string) {
@@ -1439,16 +1455,28 @@ function normalizedReplacementSteps(steps: ReturnType<typeof parseSteps>): Repla
 
 /**
  * update_recipe's steps: each is a create_recipe step plus the optional `id` of the step it
- * updates.
+ * updates. A title, duration or ingredients left out stays out, so the step keeps its own; null
+ * clears it, and so does an empty list of ingredients.
  */
 function parseStepUpdates(value: unknown): StepUpdate[] {
   const steps = parseSteps(value);
   return normalizedReplacementSteps(steps).map((step, index) => {
     const raw = (value as Array<Record<string, unknown>>)[index]!;
     const update: StepUpdate = { ...step };
+    if (raw.ingredients === undefined) delete update.ingredients;
+    update.title = optionalNullableStringArgument(raw, "title");
+    if (hasArgument(raw, "duration")) update.duration = clearableMinutes(raw.duration, `steps[${index}]`);
     if (raw.id !== undefined) update.id = requiredString(raw, "id");
     return update;
   });
+}
+
+/** A step's new duration in minutes, or null to clear it. */
+function clearableMinutes(value: unknown, at: string): number | null {
+  if (value === null) return null;
+  const minutes = optionalPositiveNumber(value);
+  if (minutes === undefined) throw new Error(`${at}.duration must be a number of minutes above 0, or null to clear it`);
+  return minutes;
 }
 
 /**
@@ -1469,10 +1497,7 @@ function parseStepPatches(value: unknown): StepPatch[] {
     else throw new Error(`${at}.stepNum must be a step number, from 1`);
     if (hasArgument(entry, "title")) patch.title = optionalNullableStringArgument(entry, "title") ?? null;
     if (hasArgument(entry, "description")) patch.description = requiredString(entry, "description");
-    if (hasArgument(entry, "duration")) {
-      if (entry.duration === null) patch.duration = null;
-      else if ((patch.duration = optionalPositiveNumber(entry.duration)) === undefined) throw new Error(`${at}.duration must be a number of minutes above 0, or null to clear it`);
-    }
+    if (hasArgument(entry, "duration")) patch.duration = clearableMinutes(entry.duration, at);
     if (hasArgument(entry, "outputStepNums")) patch.outputStepNums = parseOutputStepNums(entry.outputStepNums, at);
     if (patch.title === undefined && patch.description === undefined && patch.duration === undefined && patch.outputStepNums === undefined) {
       throw new Error(`${at} changes nothing: give title, description, duration or outputStepNums`);
@@ -3525,7 +3550,7 @@ const renameCookbookTool: SpoonjoyApiOperation = {
     assertAcceptableText(newTitle);
 
     const owner = await getOrCreateOwner(context, email);
-    const cookbook = await findOwnerCookbook(context.db, owner.id, args);
+    const cookbook = await ownerCookbookToChange(context, owner.id, args);
     if (!cookbook) {
       const renamed = await retitleSmartCookbook(smartCookbookDatabases(context), await requireSmartCookbook(context, owner.id, args), newTitle);
       if (!renamed.ok) throw new ApiAuthError(renamed.message, renamed.status);
@@ -3549,7 +3574,7 @@ const deleteCookbookTool: SpoonjoyApiOperation = {
   async handle(args, context) {
     const email = requireOwnerEmail(args, context);
     const owner = await getOrCreateOwner(context, email);
-    const cookbook = await findOwnerCookbook(context.db, owner.id, args);
+    const cookbook = await ownerCookbookToChange(context, owner.id, args);
     if (cookbook) {
       // The same delete as the web and REST: native apps drop the cookbook on their next sync.
       await deleteCookbookWithTombstone({
