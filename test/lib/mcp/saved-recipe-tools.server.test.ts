@@ -49,6 +49,10 @@ describe("a person's Saved by tool", () => {
     expect(await me.call("save_recipe", { recipeId: rice.id, saved: false })).toMatchObject({ saved: false });
     await me.call("save_recipe", { recipeId: soup.id, saved: false });
     expect((await me.call("list_saved_recipes")).recipes.map((found) => found.title)).toEqual(["Lemon rice"]);
+
+    // A chef they block leaves the list, as they leave the Saved page.
+    await db.chefBlock.create({ data: { blockerId: me.user.id, blockedId: friend.user.id } });
+    expect(await me.call("list_saved_recipes")).toEqual({ recipes: [], hasMore: false });
   });
 
   it("lists nothing for an owner Spoonjoy doesn't know yet", async () => {
