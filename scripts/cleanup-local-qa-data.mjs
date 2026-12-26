@@ -626,7 +626,7 @@ WHERE recipientId NOT IN (SELECT id FROM disposable_users)
   ];
 }
 
-function parseWranglerRows(stdout, label) {
+function parseWranglerRows(stdout, label, statementCount = 1) {
   if (typeof stdout !== "string" || stdout.trim() === "") {
     throw new Error(`Refusing cleanup because ${label} did not return valid Wrangler JSON.`);
   }
@@ -641,16 +641,35 @@ function parseWranglerRows(stdout, label) {
   } catch {
     throw new Error(`Refusing cleanup because ${label} did not return valid Wrangler JSON.`);
   }
-  if (parsed.length !== 1) {
-    throw new Error(`Refusing cleanup because ${label} did not return exactly one Wrangler result set.`);
+  if (parsed.length !== statementCount) {
+    throw new Error(`Refusing cleanup because ${label} did not return one Wrangler result set per statement.`);
   }
-  if (!Array.isArray(parsed[0]?.results)) {
+  if (!parsed.every((set) => Array.isArray(set?.results))) {
     throw new Error(`Refusing cleanup because ${label} did not return a results array.`);
   }
-  if (parsed[0].success !== true) {
+  if (!parsed.every((set) => set.success === true)) {
     throw new Error(`Refusing cleanup because ${label} did not report Wrangler success.`);
   }
-  return parsed[0].results;
+  return parsed.flatMap((set) => set.results);
+}
+
+/**
+ * Runs read-only statements that each start with WITH, and returns all their rows. Each wrangler
+ * process takes a second or two to start, so a local database gets them all in one; QA gets one
+ * each, so that no single D1 request carries every scan of a large database.
+ */
+async function queryD1(sql, { dbName, target, runCommand, label }) {
+  const statements = sql.split(/;\s*(?=WITH\b)/);
+  const commands = target.targetEnv === "local" ? [sql] : statements;
+  const rows = [];
+  for (const command of commands) {
+    const result = await runCommand("pnpm", wranglerD1Args(dbName, command, target), {
+      encoding: "utf8",
+      maxBuffer: MAX_WRANGLER_BUFFER,
+    });
+    rows.push(...parseWranglerRows(result.stdout, label, statements.length / commands.length));
+  }
+  return rows;
 }
 
 function requireWranglerRowShape(rows, label, isValid) {
@@ -764,23 +783,15 @@ async function collectExistingSearchTables({ dbName, target, runCommand }) {
 
 async function collectR2Candidates({ dbName, target, runCommand, existingSearchTables, createdBefore }) {
   const targetLabel = target.targetEnv === "local" ? "local" : "QA";
-  const rows = [];
-  const candidateStatements = buildQaR2CandidateSql({ createdBefore }).split(/;\s*(?=WITH\b)/);
-  for (const statement of candidateStatements) {
-    const result = await runCommand("pnpm", wranglerD1Args(dbName, statement, target), {
-      encoding: "utf8",
-      maxBuffer: MAX_WRANGLER_BUFFER,
-    });
-    rows.push(...requireWranglerRowShape(
-      parseWranglerRows(result.stdout, "R2 candidate preflight"),
-      "R2 candidate preflight",
-      (row) =>
-        (row?.action === "delete" || row?.action === "retain") &&
-        typeof row.key === "string" &&
-        row.key !== "" &&
-        (row.reason == null || typeof row.reason === "string"),
-    ));
-  }
+  const rows = requireWranglerRowShape(
+    await queryD1(buildQaR2CandidateSql({ createdBefore }), { dbName, target, runCommand, label: "R2 candidate preflight" }),
+    "R2 candidate preflight",
+    (row) =>
+      (row?.action === "delete" || row?.action === "retain") &&
+      typeof row.key === "string" &&
+      row.key !== "" &&
+      (row.reason == null || typeof row.reason === "string"),
+  );
   assertNoR2Blockers(rows, targetLabel);
   const deleteKeys = unique(rows.filter((row) => row.action === "delete").map((row) => row.key));
   const retainedKeys = unique(rows.filter((row) => row.action === "retain").map((row) => row.key));
@@ -1435,19 +1446,11 @@ function cleanupResultMessage(options) {
 }
 
 async function assertNoCleanupBlockers({ dbName, target, runCommand, createdBefore }) {
-  const blockers = [];
-  const blockerStatements = buildBlockerReportSql({ createdBefore }).split(/;\s*(?=WITH\b)/);
-  for (const statement of blockerStatements) {
-    const result = await runCommand("pnpm", wranglerD1Args(dbName, statement, target), {
-      encoding: "utf8",
-      maxBuffer: MAX_WRANGLER_BUFFER,
-    });
-    blockers.push(...requireWranglerRowShape(
-      parseWranglerRows(result.stdout, "D1 cleanup blocker preflight"),
-      "D1 cleanup blocker preflight",
-      (row) => typeof row?.blocker === "string" && row.blocker !== "" && typeof row.rowId === "string" && row.rowId !== "",
-    ));
-  }
+  const blockers = requireWranglerRowShape(
+    await queryD1(buildBlockerReportSql({ createdBefore }), { dbName, target, runCommand, label: "D1 cleanup blocker preflight" }),
+    "D1 cleanup blocker preflight",
+    (row) => typeof row?.blocker === "string" && row.blocker !== "" && typeof row.rowId === "string" && row.rowId !== "",
+  );
   if (blockers.length === 0) return;
   const details = blockers.map((row) => `${row.blocker}:${row.rowId}`).join(", ");
   throw new Error(`Refusing cleanup because non-disposable rows still reference disposable targets: ${details}`);
