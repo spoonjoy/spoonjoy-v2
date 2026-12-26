@@ -21,6 +21,7 @@
     "TARGET_BASE_URL": "https://spoonjoy.app",
     "RECIPE_PATH": "/recipes/cmuj0xz010001u70n41b6lwrr",
     "GITHUB_REPOSITORY": "spoonjoy/spoonjoy-v2",
+    "APP_REPOSITORY": "spoonjoy/spoonjoy-apple",
     "ALERT_ASSIGNEE": "arimendelow"
   }
 }

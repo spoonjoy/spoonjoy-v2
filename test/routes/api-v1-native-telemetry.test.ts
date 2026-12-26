@@ -608,4 +608,43 @@ describe("API v1 native telemetry", () => {
       properties: { native_event: "settings_refresh_failed", server_request_id: "req_native_telemetry_scope" },
     });
   });
+
+  it("tells the launch watch when a released app opens or can't, and nothing else", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response());
+    const send = async (body: Record<string, unknown>, watch = fetch) => {
+      const request = nativeTelemetryRequest(null, "req_native_launch", {
+        environment: "production",
+        platform: "ios",
+        appVersion: "1.3.4",
+        buildNumber: "270",
+        ...body,
+      });
+      const { args, scheduled } = routeArgs(request, "native/telemetry", { POSTHOG_KEY: "ph_test", LAUNCH_WATCH: { fetch: watch } });
+      expect((await action(args)).status).toBe(202);
+      await Promise.all(scheduled);
+    };
+    await send({ event: "launch_completed" });
+    await send({ event: "bootstrap_failed", errorType: "launch_crash_loop", platform: "macos" });
+    await send({ event: "bootstrap_failed", errorType: "launch_crash_loop_test" });
+    const build = { platform: "ios", version: "1.3.4", build: "270", test: false };
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)))).toEqual([
+      { ...build, outcome: "opened" },
+      { ...build, outcome: "crash_loop", platform: "macos" },
+      { ...build, outcome: "crash_loop", test: true },
+    ]);
+
+    fetch.mockClear();
+    await send({ event: "bootstrap_failed", errorType: "URLError" });
+    await send({ event: "search_started" });
+    await send({ event: "launch_completed", environment: "local" });
+    await send({ event: "launch_completed", buildNumber: null });
+    await send({ event: "launch_completed", appVersion: null });
+    await send({ event: "launch_completed", platform: null });
+    expect(fetch).not.toHaveBeenCalled();
+
+    // The report is still taken when the watch is down.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await send({ event: "launch_completed" }, vi.fn(async () => Promise.reject(new Error("down"))));
+    expect(logged).toHaveBeenCalledOnce();
+  });
 });

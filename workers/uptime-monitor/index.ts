@@ -6,13 +6,16 @@
  * opens one GitHub issue assigned to the operator; when every probe passes
  * again it comments and closes that issue. Once an hour it also dispatches each
  * workflow in WORKFLOW_CRONS, because GitHub's own `schedule:` trigger dropped
- * about 80% of their hourly runs.
+ * about 80% of their hourly runs. It also hears when a released Apple app can't open (launches.ts).
  *
  * It is deliberately independent of the app Worker and of GitHub Actions
  * scheduling, so neither an app outage nor a skipped GitHub cron can silence it.
  */
 
-export interface UptimeEnv {
+import { GitHub } from "./github";
+import { launchesPage, openMissedIssues, recordLaunch, type LaunchWatchEnv } from "./launches";
+
+export interface UptimeEnv extends LaunchWatchEnv {
   /** Origin to probe, e.g. https://spoonjoy.app */
   TARGET_BASE_URL: string;
   /** A public recipe page path that must render, e.g. /recipes/<id> */
@@ -21,12 +24,8 @@ export interface UptimeEnv {
   GITHUB_REPOSITORY: string;
   /** GitHub login assigned to alert issues so they notify someone. */
   ALERT_ASSIGNEE?: string;
-  /** Fine-grained token: Issues read/write and Actions read/write on GITHUB_REPOSITORY only. */
+  /** Fine-grained token: Issues read/write and Actions read/write on GITHUB_REPOSITORY only. It reads any public repo. */
   GITHUB_TOKEN?: string;
-  STATE: {
-    get(key: string): Promise<string | null>;
-    put(key: string, value: string): Promise<void>;
-  };
 }
 
 /** Minimal Cron Trigger types; this Worker does not share the app's d.ts. */
@@ -111,34 +110,6 @@ export async function runProbe(
       ? `no response in ${timeoutMs} ms`
       : `request failed: ${error instanceof Error ? error.message : String(error)}`;
     return { name: spec.name, url, ok: false, status: null, ms: now() - started, detail };
-  }
-}
-
-class GitHub {
-  constructor(
-    private readonly repository: string,
-    private readonly token: string,
-    private readonly fetchImpl: Fetch,
-  ) {}
-
-  async request(method: string, path: string, body?: unknown) {
-    // Called on its own, not as this.fetchImpl(...): Workers' fetch throws "Illegal invocation" as a method.
-    const { fetchImpl } = this;
-    const response = await fetchImpl(`https://api.github.com/repos/${this.repository}${path}`, {
-      method,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${this.token}`,
-        "User-Agent": "spoonjoy-uptime-monitor",
-        "X-GitHub-Api-Version": "2022-11-28",
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!response.ok) {
-      throw new Error(`GitHub ${method} ${path} returned ${response.status}`);
-    }
-    return response.status === 204 ? null : ((await response.json()) as Record<string, unknown>);
   }
 }
 
@@ -245,12 +216,18 @@ export default {
     const workflow = WORKFLOW_CRONS[controller.cron];
     if (workflow) {
       ctx.waitUntil(dispatchWorkflow(env, workflow));
+      ctx.waitUntil(openMissedIssues(env));
       return;
     }
     await runUptimeCheck(env);
   },
 
-  async fetch() {
+  async fetch(request: Request, env: UptimeEnv) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/launches" && request.method === "POST") {
+      return Response.json({ result: await recordLaunch(env, await request.json()) });
+    }
+    if (pathname === "/launches") return new Response(await launchesPage(env), { headers: { "content-type": "text/plain" } });
     return new Response("spoonjoy uptime monitor\n", { headers: { "content-type": "text/plain" } });
   },
 };
