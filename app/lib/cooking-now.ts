@@ -121,9 +121,9 @@ function live(row: LocalCookingNowRow, now: number) {
 }
 
 /**
- * The rows after one write, by the server's rules: checking something lists the recipe, going
- * from some checked to none (Clear progress) unlists it, and moving to another step lists it
- * again. A write that changes neither the step nor the checked items is not a touch.
+ * The rows after one write, by the server's rules: checking something lists the recipe, nothing
+ * checked at the first step (Finish cooking) or going from some checked to none (Clear progress)
+ * unlists it, and moving to another step lists it again. A write that changes neither the step nor the checked items is not a touch.
  */
 export function applyLocalCookingNowWrite(rows: LocalCookingNowRows, write: LocalCookingNowWrite): LocalCookingNowRows {
   const { recipe, now } = write;
@@ -148,7 +148,7 @@ export function applyLocalCookingNowWrite(rows: LocalCookingNowRows, write: Loca
   );
   const listed = checkedCount > 0
     ? true
-    : previous === undefined
+    : previous === undefined || write.activeStepIndex === 0
       ? write.activeStepIndex > 0
       : previous.checkedCount > 0
         ? false

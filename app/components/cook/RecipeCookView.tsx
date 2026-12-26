@@ -81,6 +81,7 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
         onScaleChange={controller.setScale}
         onStepSelect={(index) => controller.goToStep(clampStepIndex(index, recipe.steps.length))}
         onExit={controller.exitCookMode}
+        onFinish={controller.finishCooking}
         timers={controller.timers}
         onGoToStepNum={(stepNum) => {
           // The tray only lists this recipe's steps, so the step is always found.
@@ -147,6 +148,7 @@ function CookModePanel({
   onScaleChange,
   onStepSelect,
   onExit,
+  onFinish,
   timers,
   onGoToStepNum,
   headerAction,
@@ -167,6 +169,7 @@ function CookModePanel({
   onScaleChange: (value: number) => void;
   onStepSelect: (index: number) => void;
   onExit: () => void;
+  onFinish: () => void;
   timers: readonly CookTimer[];
   onGoToStepNum: (stepNum: number) => void;
   headerAction: ReactNode;
@@ -319,6 +322,12 @@ function CookModePanel({
         </div>
 
         <footer className="z-10 shrink-0 border-t border-[var(--sj-border)] bg-[var(--sj-page)] py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {/* Above the pager, so it isn't where Next step was. At the end of its row, it stays on a foldable's right page. */}
+          {activeStepIndex === stepCount - 1 ? (
+            <div className="mb-3 flex justify-end">
+              <Button className="w-full sm:w-auto" onClick={onFinish}>Finish cooking</Button>
+            </div>
+          ) : null}
           <Pagination
             label="Cook steps"
             page={activeStepIndex + 1}

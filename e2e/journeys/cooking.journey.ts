@@ -419,6 +419,47 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expectAccessible();
     });
 
+    test("Finish cooking ends the cook, takes the recipe out of Cooking now, and can be undone @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {
+      const panel = page.getByTestId("cook-mode-panel");
+      const checkedRows = page.locator('[role="checkbox"][aria-checked="true"]');
+      const lemonCard = page.getByRole("region", { name: "Cooking now" }).getByRole("article", { name: "Lemon Herb Rice" });
+
+      await openLemonRiceDirectly(page);
+      await page.getByRole("checkbox", { name: "jasmine rice", exact: true }).click();
+      const onLastStep = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.activeStepIndex === 2);
+      await page.getByRole("link", { name: "Cook mode", exact: true }).click();
+      // A phone's pager has no numbered steps, so both devices go on one at a time.
+      await panel.getByRole("button", { name: "Next step" }).click();
+      await expect(panel).toContainText("Step 2 of 3");
+      await panel.getByRole("button", { name: "Next step" }).click();
+      await onLastStep;
+      await expect(panel.getByRole("button", { name: "Finish cooking", exact: true })).toBeInViewport();
+      await expectAccessible();
+      await savePageScreenshot(page, testInfo, "cook-mode-last-step");
+
+      await panel.getByRole("button", { name: "Finish cooking", exact: true }).click();
+      await expect(panel).toBeHidden();
+      await expect(checkedRows).toHaveCount(0);
+      await savePageScreenshot(page, testInfo, "finished-cooking");
+      const putBack = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.activeStepIndex === 2 && progress.checkedIngredientIds.length === 1);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(checkedRows).toHaveCount(1);
+      await putBack;
+
+      const finished = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.activeStepIndex === 0 && progress.checkedIngredientIds.length === 0);
+      await page.getByRole("link", { name: "Cook mode", exact: true }).click();
+      await panel.getByRole("button", { name: "Finish cooking", exact: true }).click();
+      await finished;
+      await page.goto("/");
+      await waitForHydration(page);
+      await expect(lemonCard).toBeHidden();
+      await verifyAfterReload(async () => {
+        await waitForHydration(page);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect(lemonCard).toBeHidden();
+      });
+    });
+
     // A phone on kitchen wifi: the save reaches the server, then the connection drops before the
     // answer comes back. The page sends the same save again; the server answers it with the saved
     // progress instead of a conflict, and the check is still there after a reload. The drop is made

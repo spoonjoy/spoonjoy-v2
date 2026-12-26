@@ -129,12 +129,23 @@ describe("the signed-out list's rules", () => {
     expect(applyLocalCookingNowWrite(cleared, write({ now: NOW + 2, checkedIds: ["i2"] })).r1.listed).toBe(true);
   });
 
+  it("unlists a finished cook, though nothing was ever checked", () => {
+    const stepped = applyLocalCookingNowWrite({}, write({ checkedIds: [], activeStepId: "s2", activeStepIndex: 1 }));
+    expect(stepped.r1.listed).toBe(true);
+    expect(applyLocalCookingNowWrite(stepped, write({ checkedIds: [], activeStepId: "s1", activeStepIndex: 0, now: NOW + 1 })).r1.listed).toBe(false);
+  });
+
   it("does not count naming a step for the first time, or forgetting its id, as moving to it", () => {
     const opened = applyLocalCookingNowWrite({}, write({ checkedIds: ["gone"], totalCount: 0, activeStepId: null }));
     const named = applyLocalCookingNowWrite(opened, write({ checkedIds: [], totalCount: 0, activeStepId: "s1", now: NOW + 1 }));
     expect(named.r1.listed).toBe(false);
     expect(applyLocalCookingNowWrite(named, write({ checkedIds: ["x"], totalCount: 0, activeStepId: null, now: NOW + 2 })).r1.listed).toBe(false);
-    expect(applyLocalCookingNowWrite(named, write({ checkedIds: [], totalCount: 0, activeStepId: "s9", now: NOW + 2 })).r1.listed).toBe(true);
+    const cleared = applyLocalCookingNowWrite(
+      applyLocalCookingNowWrite({}, write({ activeStepId: "s2", activeStepIndex: 1 })),
+      write({ checkedIds: [], activeStepId: "s2", activeStepIndex: 1, now: NOW + 1 }),
+    );
+    expect(cleared.r1.listed).toBe(false);
+    expect(applyLocalCookingNowWrite(cleared, write({ checkedIds: [], activeStepId: "s9", activeStepIndex: 1, now: NOW + 2 })).r1.listed).toBe(true);
   });
 
   it("leaves the listing as it was for a change that is neither a check nor a step", () => {

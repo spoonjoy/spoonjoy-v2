@@ -39,6 +39,7 @@ function longStep(): CookController {
     enterCookMode: noop,
     exitCookMode: noop,
     clearProgress: noop,
+    finishCooking: noop,
   } as unknown as CookController;
 }
 

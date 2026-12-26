@@ -5,6 +5,7 @@ import { clampStepIndex, stepIngredients, stepOutputUses, toggledId } from "~/co
 import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimerScope, cookTimers } from "~/lib/cook-timers";
 import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
+import { useFinishCooking } from "~/lib/cook/finish-cooking";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -80,6 +81,11 @@ interface CookProgressState {
   scaleFactor: number;
   checkedIngredientIds: Set<string>;
   checkedStepOutputIds: Set<string>;
+}
+
+/** At the first step with nothing checked: a cook that was finished, cleared or never begun. */
+function nothingInProgress(activeStepIndex: number, checkedCount: number): boolean {
+  return activeStepIndex === 0 && checkedCount === 0;
 }
 
 // History state marking the `#cook` entry cook mode pushed (so Exit can pop it).
@@ -311,7 +317,21 @@ export function useRouteCookController(
     checkedIngredientIds: Array.from(checkedIngredients),
     checkedStepOutputIds: Array.from(checkedStepOutputs),
   }), [activeCookStepIndex, steps, scaleFactor, checkedIngredients, checkedStepOutputs]);
+  // What this tab shows, for progress arriving from the account.
+  const shown = useRef({ anyChecked: false, cookMode: false });
+  useEffect(() => {
+    shown.current = { anyChecked: checkedIngredients.size + checkedStepOutputs.size > 0, cookMode: isCookMode };
+  }, [checkedIngredients, checkedStepOutputs, isCookMode]);
   const applyRemoteCookProgress = useCallback((progress: CookProgressValue) => {
+    // The cook was finished or cleared somewhere else: this tab's own step belonged to it, and sending it again would
+    // put the recipe back in Cooking now. A tab in cook mode with nothing checked can't tell that from another device
+    // turning back to the first step, so it stays where the cook is reading.
+    if (
+      nothingInProgress(progress.activeStepIndex, progress.checkedIngredientIds.length + progress.checkedStepOutputIds.length) &&
+      (shown.current.anyChecked || !shown.current.cookMode)
+    ) {
+      tabOwnsStep.current = false;
+    }
     setScaleFactor(progress.scaleFactor);
     setCheckedIngredients(new Set(progress.checkedIngredientIds));
     setCheckedStepOutputs(new Set(progress.checkedStepOutputIds));
@@ -407,9 +427,12 @@ export function useRouteCookController(
     }
     if (plannedScale !== null) setScaleFactor(plannedScale);
 
-    // This tab's own step wins over the one shared by every tab and device.
+    // This tab's own step wins over the one shared by every tab and device, unless the cook was finished in another
+    // tab since this one last had cook mode open.
     const tab = readCookTab(recipe.id);
-    const tabStepIndex = tab ? cookTabStepIndex(tab, cookProgressBounds.stepIds) : null;
+    const finishedElsewhere = tab?.mode === "read" && storedProgress !== null &&
+      nothingInProgress(storedProgress.activeStepIndex, storedProgress.checkedIngredientIds.size + storedProgress.checkedStepOutputIds.size);
+    const tabStepIndex = tab && !finishedElsewhere ? cookTabStepIndex(tab, cookProgressBounds.stepIds) : null;
     tabOwnsStep.current = tabStepIndex !== null;
     if (tabStepIndex !== null) setActiveCookStepIndex(tabStepIndex);
     restoreCookMode.current = tab?.mode === "cook";
@@ -518,6 +541,21 @@ export function useRouteCookController(
 
   const cookMode = isCookMode && steps.length > 0;
 
+  const cooking = !nothingInProgress(activeCookStepIndex, checkedIngredients.size + checkedStepOutputs.size);
+  const finishCooking = useFinishCooking(recipe.id, cooking, () => {
+    const finished = { checkedIngredients, checkedStepOutputs, activeCookStepIndex };
+    clearProgress();
+    tabOwnsStep.current = false;
+    setActiveCookStepIndex(0);
+    exitCookMode();
+    return () => {
+      setCheckedIngredients(finished.checkedIngredients);
+      setCheckedStepOutputs(finished.checkedStepOutputs);
+      tabOwnsStep.current = true;
+      setActiveCookStepIndex(finished.activeCookStepIndex);
+    };
+  });
+
   useEffect(() => {
     if (loadedCookProgressRecipeId !== recipe.id || !restoreCookMode.current) return;
     restoreCookMode.current = false;
@@ -587,5 +625,6 @@ export function useRouteCookController(
     enterCookMode,
     exitCookMode,
     clearProgress,
+    finishCooking,
   };
 }

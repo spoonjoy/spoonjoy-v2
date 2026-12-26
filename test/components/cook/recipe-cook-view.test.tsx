@@ -68,6 +68,7 @@ function fakeController(recipe: CookRecipe, overrides: Partial<CookController> =
     enterCookMode: vi.fn(),
     exitCookMode: vi.fn(),
     clearProgress: vi.fn(),
+    finishCooking: vi.fn(),
     ...overrides,
   };
 }

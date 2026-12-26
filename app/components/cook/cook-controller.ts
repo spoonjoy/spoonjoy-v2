@@ -44,6 +44,11 @@ export interface CookController {
   enterCookMode(): void;
   exitCookMode(): void;
   clearProgress(): void;
+  /**
+   * Ends this cook: nothing checked, back at the first step, cook mode closed. The scale stays, as it does for Clear
+   * progress. A message offers Undo, which puts the checks and the step back.
+   */
+  finishCooking(): void;
 }
 
 /** How far a cook can scale a recipe, and by how much each step of the scale moves. */

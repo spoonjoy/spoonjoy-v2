@@ -3972,6 +3972,26 @@ describe("Recipes $id Route", () => {
         expect(await screen.findByRole("heading", { name: "Home page" })).toBeInTheDocument();
       });
 
+      it("keeps Finish cooking's Undo when cook mode closes, and it puts the check back", async () => {
+        const user = userEvent.setup();
+        const [step] = historyRecipeData.recipe.steps;
+        const pan = { id: "pan", quantity: 1, unit: { name: "whole" }, ingredientRef: { name: "onion" } };
+        render(<Toaster />);
+        renderRecipeFromHome(undefined, () => ({
+          ...historyRecipeData,
+          recipe: { ...historyRecipeData.recipe, steps: [{ ...step, ingredients: [pan] }] },
+        }));
+        await user.click(await screen.findByRole("checkbox", { name: "onion" }));
+        await user.click(screen.getByRole("link", { name: "Cook mode" }));
+        await user.click(within(await screen.findByTestId("cook-mode-panel")).getByRole("button", { name: "Finish cooking" }));
+
+        await waitFor(() => expect(probeLocation()).toHaveTextContent(/^\/recipes\/recipe-1$/));
+        await settleBrowserTasks();
+        expect(screen.getByRole("checkbox", { name: "onion" })).toHaveAttribute("aria-checked", "false");
+        await user.click(screen.getByRole("button", { name: "Undo" }));
+        expect(screen.getByRole("checkbox", { name: "onion" })).toHaveAttribute("aria-checked", "true");
+      });
+
       it("closes cook mode on browser Back and a second Back leaves the recipe", async () => {
         const user = userEvent.setup();
         renderRecipeFromHome();

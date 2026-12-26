@@ -2,7 +2,7 @@ import { act, render, renderHook, screen, within } from "@testing-library/react"
 import type { ReactElement, ReactNode } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { COOK_TAB_STORAGE_KEY, readCookTab, writeCookTab } from "~/lib/cook-tab";
 import { COOKING_NOW_LOCAL_STORAGE_KEY, readLocalCookingNow } from "~/lib/cooking-now";
 import { useLocation } from "react-router";
@@ -14,6 +14,7 @@ import {
   type RecipeDetailLoaderData,
 } from "~/hooks/use-route-cook-controller";
 import { resetTimer, restoreTimer } from "~/lib/ouro/use-timer";
+import { writeSyncedCookCache } from "~/lib/cook-session-sync";
 import { createTestRoutesStub } from "../../utils";
 import loaderFixture from "../../fixtures/cook/recipe-detail-loader.json";
 import { contractLoaderData, describeCookAutoTimer } from "./cook-auto-timer.contract";
@@ -31,6 +32,14 @@ function inRecipeRoute(view: ReactElement, entry = RECIPE_PATH): ReactElement {
 function RouteCookView({ loaderData = LOADER_DATA }: { loaderData?: RecipeDetailLoaderData }) {
   return <RecipeCookView controller={useRouteCookController(loaderData)} />;
 }
+
+// A closed page keeps sending a signed-in cook's unsaved progress for up to 10 s, which outlives a test's own
+// fake server. Those late sends fail here instead of going out to a real address.
+beforeAll(() => {
+  globalThis.fetch = async () => {
+    throw new TypeError("offline");
+  };
+});
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -288,6 +297,46 @@ describe("each tab's own cooking state", () => {
     } finally {
       fetchMock.mockRestore();
     }
+  });
+
+  it.each([
+    { when: "with something checked", mode: "read", checked: [rinse.ingredients[0].id], step: 0 },
+    { when: "in cook mode with something checked", mode: "cook", checked: [rinse.ingredients[0].id], step: 0 },
+    { when: "with nothing checked", mode: "read", checked: [], step: 0 },
+    // Nothing says whether the other device finished or only turned back, and someone is reading this step.
+    { when: "in cook mode with nothing checked", mode: "cook", checked: [], step: 2 },
+  ] as const)("a cook finished on another device leaves a tab $when at step $step", async ({ mode, checked, step }) => {
+    const attemptId = "11111111-1111-4111-8111-111111111111";
+    const cooking = { activeStepIndex: 2, activeStepId: fluff.id, scaleFactor: 1, checkedIngredientIds: [...checked], checkedStepOutputIds: [] };
+    const finished = { ...cooking, activeStepIndex: 0, activeStepId: rinse.id, checkedIngredientIds: [] };
+    writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode, activeStepIndex: 2, activeStepId: fluff.id });
+    writeSyncedCookCache("user-1", LOADER_DATA.recipe.id, { progress: cooking, server: { attemptId, revision: 3, progress: cooking } });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      state: { attemptId, revision: 4, progress: finished },
+    })));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result, unmount } = renderHook(() => useRouteCookController({ ...LOADER_DATA, cookSessionUserId: "user-1" }), { wrapper });
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+      expect(result.current.activeStepIndex).toBe(step);
+      expect([...result.current.checkedIngredientIds]).toEqual([]);
+      // A tab that sent its old step again would list the recipe as cooking.
+      const saves = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
+      expect(saves.length > 0).toBe(step !== 0);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("starts at the first step again in a tab whose cook was finished in another tab", async () => {
+    saveSharedStep(0);
+    writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode: "read", activeStepIndex: 2, activeStepId: fluff.id });
+    const { result } = renderHook(() => useRouteCookController(LOADER_DATA), { wrapper });
+    await act(async () => undefined);
+    expect(result.current.activeStepIndex).toBe(0);
   });
 
   it("takes another device's step in a tab with no step of its own", async () => {
