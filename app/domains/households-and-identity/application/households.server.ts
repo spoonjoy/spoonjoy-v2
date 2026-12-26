@@ -49,13 +49,13 @@ export async function hashInviteToken(token: string): Promise<string> {
   return Buffer.from(digest).toString("hex");
 }
 
+/** Starts a household. A caller that may send the same one twice gives its `id`, and it is started once. */
 export async function createHousehold(
   store: HouseholdStore,
-  { userId, name, now }: { userId: string; name: unknown; now: Date },
+  { id = crypto.randomUUID(), userId, name, now }: { id?: string; userId: string; name: unknown; now: Date },
 ): Promise<Validated<{ id: string; name: string }>> {
   const checked = validateHouseholdName(name);
   if (!checked.ok) return checked;
-  const id = crypto.randomUUID();
   await store.insertHousehold({ id, name: checked.value, ownerId: userId, now });
   return { ok: true, value: { id, name: checked.value } };
 }

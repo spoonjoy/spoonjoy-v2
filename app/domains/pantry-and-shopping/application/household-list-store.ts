@@ -1,7 +1,7 @@
 // The port the household list use cases store through. adapters/d1-household-list-store.server.ts is the D1 adapter.
 
 import type { HouseholdRole } from "~/domains/households-and-identity";
-import type { HouseholdListItem, HouseholdListSummary } from "../model/household-list";
+import type { HouseholdListInFull, HouseholdListItem, HouseholdListSummary } from "../model/household-list";
 
 export interface HouseholdListStore {
   /** The person's role in the household, or null when they aren't in it. */
@@ -10,10 +10,13 @@ export interface HouseholdListStore {
   householdOf(listId: string): Promise<string | null>;
   /** Oldest first. */
   lists(householdId: string): Promise<HouseholdListSummary[]>;
+  /** The same lists with their items, in one read. */
+  listsInFull(householdId: string): Promise<HouseholdListInFull[]>;
   /** The list when it belongs to this household, otherwise null. `createdById` is null once its maker's account is gone. */
   list(householdId: string, listId: string): Promise<{ id: string; name: string; createdById: string | null } | null>;
   /** In the order they were added. */
   items(listId: string): Promise<HouseholdListItem[]>;
+  /** Adds the list; an id that is there already changes nothing. */
   insertList(row: { id: string; householdId: string; name: string; createdById: string; now: Date }): Promise<void>;
   /** Adds the item at the end of the list; an id the list has already changes nothing. */
   insertItem(row: { id: string; listId: string; text: string; addedById: string; now: Date }): Promise<void>;
