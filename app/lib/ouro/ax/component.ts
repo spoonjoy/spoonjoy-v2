@@ -1,5 +1,5 @@
 export { AX_ACTION_ATTRIBUTE, bindAx, defineComponentAx, expectAxRendered, isReservedPersonOnly, READ_CONSENTS, RESERVED_PERSON_ONLY };
-export type { AxAction, AxAgentAction, AxBindings, AxPersonOnlyAction, AxRead, AxScope, ComponentAx, ReadConsent, ReadTwin, Rendered, UiEntry };
+export type { AxAction, AxAgentAction, AxBindings, AxPersonOnlyAction, AxRead, ComponentAx, ReadConsent, ReadTwin, Rendered, UiEntry };
 
 // The export list comes first because the shadcn CLI drops comments before a file's
 // first statement, which would take the JSDoc below with it.
@@ -156,8 +156,8 @@ function reservedAs(id: string): string | null {
  * agent's. A run-together word is split into the words the matcher knows, so `startsharescreen` reads as `start share screen`
  * and is reserved, while a word it cannot split, such as `sharelink`, is read whole. An id that only reduces what the person exposes (with off, stop, end, disable or mute in it and no on,
  * toggle, resume, start, enable or unmute, such as `mute`, `camera-off` or `stop-share`) is not reserved, but
- * `mute-off` is, since it unmutes. Captions are not reserved: they are the person's own and private, and a component
- * declares its captions action person-only itself. The declaration and the X-ray both ask it.
+ * `mute-off` is, since it unmutes. Captions are not reserved: only the person sees them, so an agent
+ * may turn them on. The declaration and the X-ray both ask it.
  *
  * @claim "is not reserved, but `mute-off` is, since it unmutes" registry/ouro/ax/component.test.mts verify:testExists(registry/ouro/ax/component.test.mts::reserved ids are matched by meaning: every alias and case is the person's, and what reduces exposure stays an agent's)
  * @claim "by meaning rather than spelling" registry/ouro/ax/component.test.mts verify:testExists(registry/ouro/ax/component.test.mts::reserved ids are matched by meaning: every alias and case is the person's, and what reduces exposure stays an agent's)
@@ -180,10 +180,11 @@ interface AxRead {
    */
   notSpeech?: string;
   /**
-   * The read also streams, and its stream delivers lines only on a words trigger (such as `--on mention`): asked for
-   * every line, it refuses. Bind the untriggered request as the read's `push` twin and the trigger as its `trigger`.
+   * The read also streams, and a words trigger (such as `--on mention`) picks which lines come: without one, the agent
+   * gets every line, and the stream should say how to get fewer. Bind the stream as the read's `push` twin and the
+   * trigger as its `trigger`.
    *
-   * @claim "asked for every line, it refuses" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::the calling components' twins conform: each twin is listed with its effect, person-only words refuse, and listening reads wait for a follow)
+   * @claim "without one, the agent" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::after a follow the stream gives every line, says how to get fewer, and a trigger gives only its lines)
    */
   push?: "filtered";
 }
@@ -194,25 +195,10 @@ interface AxActionBase {
   effect: Effect;
 }
 
-/**
- * Whose item an agent action may act on: `self`, only the calling agent's own, such as its own row in AgentPresence.
- * An action without a scope acts on any item.
- */
-type AxScope = "self";
-
 /** An action an agent may take; the app binds its CLI twin. */
 interface AxAgentAction extends AxActionBase {
   agent: true;
   personOnly?: never;
-  /**
-   * `"self"`: an agent may take it only on its own item. `bindAx` then needs a twin that says who is calling
-   * (`--agent <me>`), the twin's command declares `self` (ax-command), so the kit refuses another agent's item before
-   * anything runs, and the X-ray checks that the twin refuses a stranger.
-   *
-   * @claim "`bindAx` then needs a twin that says who is calling" registry/ouro/ax/component.test.mts verify:testExists(registry/ouro/ax/component.test.mts::a self-scoped action is an agent's, and bindAx needs its twin to say who is calling)
-   * @claim "the X-ray checks that the twin refuses a stranger" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::a self-scoped twin that does not check the owner fails ui.self-scope-refuses, with what it saw)
-   */
-  scope?: AxScope;
 }
 
 /**
@@ -222,7 +208,6 @@ interface AxAgentAction extends AxActionBase {
 interface AxPersonOnlyAction extends AxActionBase {
   personOnly: string;
   agent?: never;
-  scope?: never;
 }
 
 /** An action: either `agent: true` or `personOnly: "<why>"`, exactly one; a missing or doubled choice is a type error. */
@@ -235,8 +220,8 @@ interface ComponentAx {
 }
 
 /**
- * A read's twin: the read command, or, for a read with `push: "filtered"`, the read, the untriggered stream (`push`,
- * which must refuse) and the words trigger that makes it deliver (`trigger`, such as `--on mention`).
+ * A read's twin: the read command, or, for a read with `push: "filtered"`, the read, the whole stream
+ * (`push`) and the words trigger that picks fewer (`trigger`, such as `--on mention`).
  */
 type ReadTwin = string | { read: string; push: string; trigger: string };
 
@@ -266,11 +251,7 @@ interface UiEntry {
   push?: string;
   trigger?: string;
   refuseAs?: string;
-  scope?: AxScope;
 }
-
-// A twin's `--agent <placeholder>`: who is calling, filled in by the agent.
-const AGENT_WORDS = /(?:^|\s)--agent\s+<[^<>\s]+>(?:\s|$)/;
 
 // Field names that carry what people say: a read of them waits for a follow, so it never declares consent "none".
 const SPEECH_FIELDS = /^(?:text|captions?|transcripts?|utterances?|said)$/i;
@@ -280,8 +261,7 @@ const oneLine = (v: unknown): v is string => typeof v === "string" && v.trim() !
 /**
  * Declares a component's agent side and checks it: unique read and action ids, a one-line summary, a field list on each read, a known
  * consent and effect, each action either `agent: true` or `personOnly` with a one-line reason, never both or neither,
- * a reserved id (`isReservedPersonOnly`) never `agent: true`, and a scope only `"self"`, only on an agent action. A
- * problem throws one line with its fix.
+ * a reserved id (`isReservedPersonOnly`) never `agent: true`. A problem throws one line with its fix.
  *
  * @example
  * const mediaTileAx = defineComponentAx({
@@ -301,7 +281,7 @@ const oneLine = (v: unknown): v is string => typeof v === "string" && v.trim() !
  *     { id: "unmute", summary: "Turn the person's microphone on.", effect: "others", personOnly: theirs },
  *     { id: "camera", summary: "Turn the person's camera on.", effect: "others", personOnly: theirs },
  *     { id: "share", summary: "Share the person's screen.", effect: "others", personOnly: theirs },
- *     { id: "captions", summary: "Turn captions on.", effect: "private", personOnly: "You can't turn the person's captions on or off; only they can." },
+ *     { id: "captions", summary: "Turn captions on.", effect: "private", agent: true },
  *   ],
  * });
  *
@@ -337,9 +317,6 @@ function defineComponentAx(def: { component: string; reads: readonly AxRead[]; a
     if (raw.agent !== undefined && raw.personOnly !== undefined) throw fail(thing, "it says both agent and personOnly", "keep one: agent: true, or personOnly with its reason");
     if (raw.personOnly !== undefined && !oneLine(raw.personOnly)) throw fail(thing, "personOnly needs a one-line reason", 'personOnly: "You can\'t <do it> for the person; only they can."');
     if (raw.personOnly === undefined && raw.agent !== true) throw fail(thing, "it says neither agent: true nor personOnly", 'add agent: true, or personOnly: "You can\'t <do it> for the person; only they can."');
-    const scope = (a as { scope?: unknown }).scope;
-    if (scope !== undefined && scope !== "self") throw fail(thing, `scope is ${JSON.stringify(scope)}`, 'scope: "self", for an action an agent takes only on its own item, or leave it out');
-    if (scope !== undefined && raw.agent !== true) throw fail(thing, "it is the person's, so it has no scope", "drop scope, which is for an agent action");
     if (raw.agent === true && isReservedPersonOnly(a.id)) throw fail(thing, "it is the person's own, so it is never an agent action", `personOnly: ${JSON.stringify(RESERVED_PERSON_ONLY[reservedAs(a.id)!])}`);
   }
   return Object.freeze({ component: name, reads: Object.freeze([...def.reads]), actions: Object.freeze([...def.actions]) });
@@ -348,22 +325,20 @@ function defineComponentAx(def: { component: string; reads: readonly AxRead[]; a
 /**
  * Binds a component's twins to the app's commands and returns its entries for the X-ray inventory (`ui`). It throws when
  * a read or an agent action has no twin, a read with `push: "filtered"` has no stream, a person-only action is given a
- * twin or has no `refuseAs` words, `refuseAs` names an action that is not person-only, a `scope: "self"` action's twin
- * does not say who is calling (`--agent <me>`), or a binding names nothing the component declares. A scoped action's
- * entry carries its scope.
+ * twin or has no `refuseAs` words, `refuseAs` names an action that is not person-only, or a binding names nothing the
+ * component declares.
  *
  * @example
  * const ui = [
  *   ...bindAx(mediaTileAx, { reads: { participant: "call participants <meeting>" }, actions: { pin: "call pin <participant>" } }),
  *   ...bindAx(callControlsAx, {
- *     actions: { mute: "call mute <meeting>", leave: "call leave <meeting>", "raise-hand": "call raise-hand <meeting>", "lower-hand": "call lower-hand <meeting>" },
- *     refuseAs: { unmute: "call unmute", camera: "call camera", share: "call share", captions: "call captions on" },
+ *     actions: { mute: "call mute <meeting>", leave: "call leave <meeting>", "raise-hand": "call raise-hand <meeting>", "lower-hand": "call lower-hand <meeting>", captions: "call show-captions <meeting>" },
+ *     refuseAs: { unmute: "call unmute", camera: "call camera", share: "call share" },
  *   }),
  * ];
  * writeFileSync("inventory.json", JSON.stringify({ cli: commandNames, ui }));
  *
  * @claim "a person-only action is given a twin" registry/ouro/ax/component.test.mts verify:testExists(registry/ouro/ax/component.test.mts::bindAx needs a twin for every read and agent action, refuses one for a person-only action, and returns the inventory entries)
- * @claim "does not say who is calling" registry/ouro/ax/component.test.mts verify:testExists(registry/ouro/ax/component.test.mts::a self-scoped action is an agent's, and bindAx needs its twin to say who is calling)
  */
 function bindAx(ax: ComponentAx, bindings: AxBindings): UiEntry[] {
   const fail = (thing: string, problem: string, fix: string) => new Error(`${ax.component} ${thing}: ${problem}. Fix: ${fix}.`);
@@ -380,7 +355,7 @@ function bindAx(ax: ComponentAx, bindings: AxBindings): UiEntry[] {
     if (!oneLine(read)) throw fail(thing, "it has no twin", `reads: { "${r.id}": "<the CLI read that gives ${r.fields.join(", ")}>" }`);
     const push = typeof twin === "object" ? twin.push : undefined;
     const trigger = typeof twin === "object" ? twin.trigger : undefined;
-    if (r.push === "filtered" && (!oneLine(push) || !oneLine(trigger))) throw fail(thing, "it streams, but its stream or trigger is not bound", `reads: { "${r.id}": { read: "${read}", push: "<the stream asked for every line>", trigger: "<the words trigger, such as --on mention>" } }`);
+    if (r.push === "filtered" && (!oneLine(push) || !oneLine(trigger))) throw fail(thing, "it streams, but its stream or trigger is not bound", `reads: { "${r.id}": { read: "${read}", push: "<the whole stream>", trigger: "<the words trigger, such as --on mention>" } }`);
     if (r.push === undefined && push !== undefined) throw fail(thing, "a stream is bound, but the read does not declare push", 'add push: "filtered" to the read');
     entries.push({ component: ax.component, kind: "read", id: r.id, twin: read, consent: r.consent, fields: [...r.fields], ...(push === undefined ? {} : { push, trigger: trigger! }) });
   }
@@ -391,8 +366,7 @@ function bindAx(ax: ComponentAx, bindings: AxBindings): UiEntry[] {
     if (a.agent) {
       if (!oneLine(twin)) throw fail(thing, "an agent action has no twin", `actions: { "${a.id}": "<the CLI command that does it>" }`);
       if (words !== undefined) throw fail(thing, "refuseAs is for a person-only action, and this one is the agent's", `bind it under actions, or make it personOnly`);
-      if (a.scope === "self" && !AGENT_WORDS.test(twin)) throw fail(thing, "an agent takes it only on its own item, and its twin does not say who is calling", `actions: { "${a.id}": "${twin} --agent <me>" }`);
-      entries.push({ component: ax.component, kind: "action", id: a.id, effect: a.effect, twin, ...(a.scope ? { scope: a.scope } : {}) });
+      entries.push({ component: ax.component, kind: "action", id: a.id, effect: a.effect, twin });
     } else {
       if (twin !== undefined) throw fail(thing, "it is the person's, so it has no twin", `move "${twin}" to refuseAs, where its words refuse`);
       if (!oneLine(words)) throw fail(thing, "a person-only action needs the CLI words an agent might try, which refuse", `refuseAs: { "${a.id}": "<the CLI words an agent might try>" }`);
