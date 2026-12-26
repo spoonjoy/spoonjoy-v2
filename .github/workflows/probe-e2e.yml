@@ -18,10 +18,10 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
-        workers: [1, 2]
-        rep: [1, 2, 3, 4]
+        workers: [2]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     # Runs in Playwright's image, at the version package.json pins, by digest
     # (test/workflows/playwright-image.test.ts): its browsers and their system packages are in it, so
     # the job installs nothing from Ubuntu's mirror, whose downloads can stall for the whole job. The
@@ -40,7 +40,7 @@ jobs:
 
     steps:
       - name: Stand in for the slow container pull
-        if: matrix.rep == 4
+        if: matrix.rep >= 11
         run: sleep 150
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
@@ -94,7 +94,6 @@ jobs:
       # and coverage already run the clean-up for real (#1421).
       - name: 🎭 Run Playwright tests
         run: |
-          sed -i "s/workers: process.env.CI ? 1/workers: process.env.CI ? ${{ matrix.workers }}/" playwright.config.ts
           grep workers: playwright.config.ts
           pnpm run verify:clean:test:e2e
 
