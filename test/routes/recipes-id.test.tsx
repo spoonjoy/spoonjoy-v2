@@ -2824,7 +2824,7 @@ describe("Recipes $id Route", () => {
       await screen.findByRole("heading", { name: "Save Modal Recipe" });
 
       await openSaveModalFromHeader();
-      const dialog = await screen.findByRole("dialog", { name: "Save to cookbook" });
+      const dialog = await screen.findByRole("dialog", { name: "Save recipe" });
       await settleBrowserTasks();
 
       // Ouro UI's Dialog brings the Close button; on a touch screen it has a 44 px target.
@@ -2833,9 +2833,63 @@ describe("Recipes $id Route", () => {
 
       await user.click(closeButton);
       await waitFor(() => {
-        expect(screen.queryByRole("dialog", { name: "Save to cookbook" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("dialog", { name: "Save recipe" })).not.toBeInTheDocument();
       });
       await settleBrowserTasks();
+    });
+
+    it("keeps someone else's recipe in Saved without a cookbook, and goes back with a message when it wasn't kept", async () => {
+      const user = userEvent.setup();
+      const intents: Array<string | null> = [];
+      let saved = false;
+      let answer: object = { success: true };
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id",
+          Component: RecipeDetail,
+          loader: () => ({
+            recipe: {
+              id: "recipe-1",
+              title: "Friend's Soup",
+              description: null,
+              servings: null,
+              coverImageUrl: null,
+              chef: { id: "user-2", username: "friend" },
+              steps: [],
+            },
+            isOwner: false,
+            cookbooks: [],
+            savedInCookbookIds: [],
+            isSaved: saved,
+          }),
+          action: async ({ request }) => {
+            const intent = (await request.formData()).get("intent") as string | null;
+            intents.push(intent);
+            if ("success" in answer) saved = intent === "saveRecipe";
+            return answer;
+          },
+        },
+      ]);
+
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      await screen.findByRole("heading", { name: "Friend's Soup" });
+      await openSaveModalFromHeader();
+      const dialog = await screen.findByRole("dialog", { name: "Save recipe" });
+      const toggle = within(dialog).getByRole("button", { name: "Saved recipes" });
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(intents).toEqual(["saveRecipe"]));
+      await settleBrowserTasks();
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+      answer = { error: "That didn't save. Try again." };
+      await user.click(toggle);
+      expect(await screen.findByText("That didn't save. Try again.")).toBeInTheDocument();
+      expect(intents).toEqual(["saveRecipe", "unsaveRecipe"]);
+      await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+      await closeSaveModal(user);
     });
 
     it("shows a failed Create & Save's error in the save modal and clears it when the title changes", async () => {

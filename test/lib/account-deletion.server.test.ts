@@ -110,6 +110,7 @@ function notification(id: string, recipientId: string, payload: string) {
  * - forked: Ada's recipe that Grace forked (grace-fork).
  * - saved: Ada's recipe in Grace's cookbook.
  * - spooned: Ada's recipe Grace logged a cook of.
+ * - kept: Ada's recipe Grace keeps in Saved, in no cookbook.
  * - private: nobody else touched it.
  * - own-fork: Ada's fork of her own private recipe.
  * - chain-root <- chain-mid (Ada's fork) <- grace-chain (Grace's fork of chain-mid).
@@ -118,7 +119,7 @@ function notification(id: string, recipientId: string, payload: string) {
 function arrangeKitchen() {
   user("ada", "/photos/profiles/ada/me.jpg");
   user("grace");
-  for (const id of ["forked", "saved", "spooned", "private", "chain-root"]) recipe(id, "ada");
+  for (const id of ["forked", "saved", "kept", "spooned", "private", "chain-root"]) recipe(id, "ada");
   recipe("own-fork", "ada", "private");
   recipe("chain-mid", "ada", "chain-root");
   recipe("grace-fork", "grace", "forked");
@@ -133,6 +134,7 @@ function arrangeKitchen() {
 
   cookbook("grace-book", "grace");
   save("grace-book", "saved", "grace");
+  run(`INSERT INTO "SavedRecipe" ("userId", "recipeId") VALUES ('grace', 'kept'), ('ada', 'private'), ('ada', 'grace-dish')`);
   cookbook("ada-book", "ada");
   save("ada-book", "private", "ada");
   save("ada-book", "grace-dish", "ada");
@@ -174,10 +176,10 @@ describe("deleteAccount", () => {
 
     const result = await deleteAccount(database.binding as never, "ada", { now: NOW });
 
-    // forked, saved, spooned are engaged; chain-mid is forked by Grace. The rest is deleted.
-    expect(result).toEqual({ reassignedRecipes: 4, deletedRecipes: 3 });
+    // forked, saved, kept, spooned are engaged; chain-mid is forked by Grace. The rest is deleted.
+    expect(result).toEqual({ reassignedRecipes: 5, deletedRecipes: 3 });
     expect(ids("User")).toEqual([DELETED_CHEF_ID, "grace"]);
-    expect(ids("Recipe", `"chefId" = ?`, DELETED_CHEF_ID)).toEqual(["chain-mid", "forked", "saved", "spooned"]);
+    expect(ids("Recipe", `"chefId" = ?`, DELETED_CHEF_ID)).toEqual(["chain-mid", "forked", "kept", "saved", "spooned"]);
     expect(ids("Recipe", `"chefId" = 'grace'`)).toEqual(["grace-chain", "grace-dish", "grace-fork"]);
 
     // Forks stay their forker's and keep their source; chain-mid's own source was deleted.
@@ -202,6 +204,7 @@ describe("deleteAccount", () => {
     expect(ids("RecipeSpoon")).toEqual(["grace-spoon"]);
     expect(ids("Cookbook")).toEqual(["grace-book"]);
     expect(ids("RecipeInCookbook")).toEqual(["grace-book-saved"]);
+    expect(all(`SELECT "userId", "recipeId" FROM "SavedRecipe"`)).toEqual([{ userId: "grace", recipeId: "kept" }]);
     expect(ids("ShoppingList")).toEqual([]);
 
     // Every way to act as Ada is gone; Grace's connection is untouched.

@@ -204,6 +204,7 @@ describe("recipe detail reads", () => {
     const empty = {
       recipe: null,
       userCookbooks: [],
+      isSaved: false,
       shoppingListItems: [],
       spoons: [],
       isOriginCookCandidate: false,
@@ -218,6 +219,15 @@ describe("recipe detail reads", () => {
     await db.recipe.update({ where: { id: recipe.id }, data: { deletedAt: at(50) } });
     await expect(readRecipeDetailFromD1(d1.binding, { recipeId: recipe.id, userId: owner.id })).resolves.toEqual(empty);
     await expect(readRecipeDetailWithPrisma(db, { recipeId: recipe.id, userId: owner.id })).resolves.toEqual(empty);
+  });
+
+  it("says whether the viewer keeps the recipe in Saved, from D1 and Prisma alike", async () => {
+    const { friend, stranger, recipe } = await seedRecipe();
+    await db.savedRecipe.create({ data: { userId: friend.id, recipeId: recipe.id } });
+    for (const [userId, isSaved] of [[friend.id, true], [stranger.id, false], [null, false]] as const) {
+      expect((await readRecipeDetailFromD1(d1.binding, { recipeId: recipe.id, userId })).isSaved, String(userId)).toBe(isSaved);
+      expect((await readRecipeDetailWithPrisma(db, { recipeId: recipe.id, userId })).isSaved, String(userId)).toBe(isSaved);
+    }
   });
 
   it("returns a private recipe only to its cook, from D1 and Prisma alike", async () => {

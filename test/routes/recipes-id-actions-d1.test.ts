@@ -84,6 +84,23 @@ describe("recipes.$id action on a D1 binding", () => {
     expect(platform.getRequestDb).not.toHaveBeenCalled();
   });
 
+  it("keeps a recipe in Saved and takes it out without a Prisma client, and answers 404 for one that is gone", async () => {
+    expect(await post({ intent: "saveRecipe" })).toEqual({ success: true, intent: "saveRecipe" });
+    expect(await post({ intent: "saveRecipe" })).toEqual({ success: true, intent: "saveRecipe" });
+    expect(await db.savedRecipe.findMany({ select: { userId: true, recipeId: true } })).toEqual([{ userId: chefId, recipeId }]);
+
+    expect(await post({ intent: "unsaveRecipe" })).toEqual({ success: true, intent: "unsaveRecipe" });
+    expect(await db.savedRecipe.count()).toBe(0);
+    await expect(post({ intent: "saveRecipe" }, d1.binding, "no-such-recipe")).rejects.toMatchObject({ status: 404 });
+    expect(platform.getRequestDb).not.toHaveBeenCalled();
+  });
+
+  it("keeps a recipe in Saved through Prisma when there is no binding", async () => {
+    platform.getRequestDb.mockResolvedValue(db);
+    expect(await post({ intent: "saveRecipe" }, null)).toEqual({ success: true, intent: "saveRecipe" });
+    expect(await db.savedRecipe.count({ where: { userId: chefId, recipeId } })).toBe(1);
+  });
+
   it("makes a cookbook from the Save dialog, and answers its errors in the dialog", async () => {
     const created = await post({ intent: "createCookbookAndSave", title: "  Breads  " });
     expect(created).toEqual({ success: true, newCookbook: { id: expect.any(String), title: "Breads" } });

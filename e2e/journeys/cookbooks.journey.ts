@@ -98,7 +98,7 @@ test.describe("Cookbooks", () => {
     // Save the friend's recipe into the new cookbook from the recipe's Save dialog, opened by the
     // masthead's Save on a phone and on desktop alike.
     const saveButton = page.getByTestId("recipe-header-save-action");
-    const saveDialog = page.getByRole("dialog", { name: "Save to cookbook" });
+    const saveDialog = page.getByRole("dialog", { name: "Save recipe" });
     const cookbookToggle = saveDialog.getByRole("button", { name: title, exact: true });
 
     await page.goto(SALMON);

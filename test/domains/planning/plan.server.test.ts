@@ -175,6 +175,15 @@ describe("planning a week, stored", () => {
   });
 
   describe("the recipes a cook can plan", () => {
+    it("lists a recipe they keep in Saved, in no cookbook", async () => {
+      const chef = await cook();
+      const friend = await cook();
+      const kept = await db.recipe.create({ data: { ...createTestRecipe(friend.id), title: "Kept Soup", visibility: "public" } });
+      await db.recipe.create({ data: { ...createTestRecipe(friend.id), title: "Not Kept", visibility: "public" } });
+      await db.savedRecipe.create({ data: { userId: chef.id, recipeId: kept.id } });
+      expect((await plannableRecipes(store, { cook: chef.id }, null)).recipes).toEqual([{ id: kept.id, title: "Kept Soup" }]);
+    });
+
     it("lists a household's recipes on its plan too: its cooks' recipes the acting cook can read, and lets them be planned", async () => {
       const chef = await cook();
       const partner = await cook();

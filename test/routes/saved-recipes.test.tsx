@@ -203,6 +203,14 @@ describe("Saved Recipes drawer route", () => {
               chef: { id: "chef-2", username: "lin" },
               savedCookbookTitles: ["Breakfast Shelf"],
             },
+            {
+              id: "recipe-3",
+              title: "Saved Soup",
+              description: null,
+              servings: null,
+              chef: { id: "chef-2", username: "ada" },
+              savedCookbookTitles: [],
+            },
           ],
         }),
       },
@@ -214,6 +222,8 @@ describe("Saved Recipes drawer route", () => {
     expect(screen.getByRole("link", { name: /saved toast/i })).toHaveAttribute("href", "/recipes/recipe-2");
     expect(screen.getByText("By maria - Dinner Shelf, Weeknight Shelf")).toBeInTheDocument();
     expect(screen.getByText("By lin - Breakfast Shelf")).toBeInTheDocument();
+    // Kept in Saved, in no cookbook.
+    expect(screen.getByText("By ada")).toBeInTheDocument();
     expect(screen.getByText("Serves 2")).toBeInTheDocument();
   });
 
