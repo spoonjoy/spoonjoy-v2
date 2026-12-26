@@ -261,7 +261,7 @@ export async function readSavedRecipesWithPrisma(database: PrismaClient, userId:
     ...memberships.map((row) => ({ ...row, savedAt: row.updatedAt })),
     ...saves.map((row) => ({ ...row, id: row.recipeId, cookbook: null })),
   ];
-  return savedRecipesFrom(rows.sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime() || (a.id < b.id ? 1 : -1)));
+  return savedRecipesFrom(rows.sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime() || Number(a.id < b.id) - Number(a.id > b.id)));
 }
 
 const SAVED_MEMBERSHIP_COLUMNS: ColumnSpec<{
