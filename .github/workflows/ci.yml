@@ -525,7 +525,7 @@ jobs:
           printf 'SESSION_SECRET=%s\nNODE_ENV=development\n' "$SESSION_SECRET" > .dev.vars
 
       # No clean-up step follows: this machine and its database are thrown away, and unit-changed
-      # and coverage already run the clean-up for real (#1421).
+      # and coverage already run the clean-up on seeded data (#1421).
       - name: 🎭 Run Playwright tests
         run: pnpm run verify:clean:test:e2e
 

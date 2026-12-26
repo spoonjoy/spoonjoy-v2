@@ -639,6 +639,34 @@ describe("cleanup-local-qa-data", () => {
     expect(runCommand.mock.calls.map((call) => call[1].at(-1))).not.toContain(buildApplySql());
   });
 
+  it.each([
+    ["a blocker", (sets: unknown[]) => [...sets.slice(0, -1), { success: true, results: [{ blocker: "blocker_notification_payload", rowId: "event-1" }] }], /blocker_notification_payload:event-1/],
+    ["a failure", (sets: unknown[]) => [...sets.slice(0, -1), { success: false, results: [] }], /did not report Wrangler success/],
+    ["no results", (sets: unknown[]) => [...sets.slice(0, -1), { success: true }], /did not return a results array/],
+    ["one set too many", (sets: unknown[]) => [...sets, { success: true, results: [] }], /one Wrangler result set per statement/],
+  ])("deletes nothing locally when the last answer of a shared process is %s", async (_case, change, refusal) => {
+    const answer = migratedD1(async (_cmd: string, args: string[]) => ({
+      stdout: wranglerJson(args.at(-1)!.includes("candidate_r2_keys") ? [{ action: "delete", key: "covers/seed/photo.jpg" }] : []),
+      stderr: "",
+    }));
+    const runCommand = vi.fn(async (cmd: string, args: string[]) => {
+      const result = await answer(cmd, args);
+      if (!args.at(-1)!.includes("AS blocker,")) return result;
+      return { ...result, stdout: JSON.stringify(change(JSON.parse(result.stdout!))) };
+    });
+
+    await expect(cleanup.runCleanupCli({
+      argv: ["--target-env", "local", "--apply"],
+      runCommand,
+      stdout: writableBuffer().stream,
+      stderr: writableBuffer().stream,
+    })).rejects.toThrow(refusal);
+
+    const commands = runCommand.mock.calls.map((call) => call[1].join(" "));
+    expect(commands.filter((command) => command.includes("AS blocker,"))).toHaveLength(1);
+    expect(commands.filter((command) => command.includes("r2 object") || command.includes(buildApplySql()))).toEqual([]);
+  });
+
   it("skips local apply with one info line when the local D1 database was never migrated", async () => {
     const stdout = writableBuffer();
     const stderr = writableBuffer();
