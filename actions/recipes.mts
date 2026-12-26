@@ -138,6 +138,31 @@ export const organizeRecipe = defineAction({
   idempotent: true,
 });
 
+export const listSavedRecipes = defineAction({
+  id: "list_saved_recipes",
+  consent: "read",
+  label: "List saved recipes",
+  description: "See the recipes you saved.",
+  agent: "List the recipes the person saved, last saved first, as their Saved page shows them: each with its cook, its url and the person's cookbooks it is in (none when they only keep it in Saved). hasMore says others match too: narrow the query, or raise limit.",
+  input: {
+    ownerEmail,
+    query: field.string({ label: "Search", description: "Only recipes whose title, description, cook or cookbook has these words.", optional: true }),
+    limit: searchLimit,
+  },
+  output: {},
+});
+
+export const saveRecipe = defineAction({
+  id: "save_recipe",
+  consent: "write",
+  label: "Save recipe",
+  description: "Keep a recipe in your Saved, or take it out.",
+  agent: "Keep someone's recipe in the person's Saved without choosing a cookbook, or take it out with saved: false. Only the person sees it, and its cook isn't told. To file it in a cookbook, use add_recipe_to_cookbook instead; a recipe taken out of Saved stays in the cookbooks it is in.",
+  input: { ownerEmail, recipeId, saved: field.boolean({ label: "Saved", description: "false takes it out of Saved. Left out, it is saved.", optional: true }) },
+  output: {},
+  idempotent: true,
+});
+
 export const getRecipe = defineAction({
   id: "get_recipe",
   consent: "read",
@@ -251,4 +276,4 @@ export const forkRecipe = defineAction({
   output: {},
 });
 
-export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe, listRecipeOrganizers, organizeRecipe];
+export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe, listRecipeOrganizers, organizeRecipe, listSavedRecipes, saveRecipe];

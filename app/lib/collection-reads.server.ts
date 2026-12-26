@@ -189,7 +189,7 @@ export async function readPublicRecipesFromD1(
 }
 
 // ---------------------------------------------------------------------------------------
-// `/saved-recipes`: recipes (not deleted) in the signed-in user's cookbooks.
+// `/saved-recipes`: recipes (not deleted) the signed-in user keeps in Saved or has in their cookbooks.
 
 export interface SavedRecipe {
   id: string;
@@ -197,23 +197,39 @@ export interface SavedRecipe {
   description: string | null;
   servings: string | null;
   chef: { id: string; username: string };
+  /** The user's cookbooks it is in; empty when they only keep it in Saved. */
   savedCookbookTitles: string[];
+}
+
+/** Whether a saved recipe has these words in its title, description, servings, cook or cookbooks. */
+export function matchesSavedRecipeQuery(recipe: SavedRecipe, query: string) {
+  if (!query) return true;
+  const needle = query.toLowerCase();
+  return [
+    recipe.title,
+    recipe.description,
+    recipe.servings,
+    recipe.chef.username,
+    ...recipe.savedCookbookTitles,
+  ].some((value) => value?.toLowerCase().includes(needle));
 }
 
 interface SavedMembership {
   recipeId: string;
-  cookbook: { title: string };
+  // Null for the row that keeps it in Saved itself.
+  cookbook: { title: string } | null;
   recipe: Omit<SavedRecipe, "savedCookbookTitles">;
 }
 
-// One entry per recipe, in the order of its most recently updated membership, listing
+// One entry per recipe, in the order it was last saved anywhere, listing
 // every cookbook it is saved in.
 function savedRecipesFrom(memberships: SavedMembership[]): SavedRecipe[] {
   const byRecipeId = new Map<string, SavedRecipe>();
   for (const membership of memberships) {
+    const titles = membership.cookbook ? [membership.cookbook.title] : [];
     const existing = byRecipeId.get(membership.recipeId);
     if (existing) {
-      existing.savedCookbookTitles.push(membership.cookbook.title);
+      existing.savedCookbookTitles.push(...titles);
       continue;
     }
 
@@ -223,7 +239,7 @@ function savedRecipesFrom(memberships: SavedMembership[]): SavedRecipe[] {
       description: membership.recipe.description,
       servings: membership.recipe.servings,
       chef: membership.recipe.chef,
-      savedCookbookTitles: [membership.cookbook.title],
+      savedCookbookTitles: titles,
     });
   }
   return Array.from(byRecipeId.values());
@@ -231,32 +247,26 @@ function savedRecipesFrom(memberships: SavedMembership[]): SavedRecipe[] {
 
 export async function readSavedRecipesWithPrisma(database: PrismaClient, userId: string): Promise<SavedRecipe[]> {
   const viewer = await recipeViewerFor(userId, { db: database });
-  const memberships = await database.recipeInCookbook.findMany({
-    where: {
-      cookbook: { authorId: userId },
-      // A recipe its cook has since made private leaves the saver's lists.
-      recipe: { deletedAt: null, ...readableRecipeWhere(viewer) },
-    },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    include: {
-      cookbook: {
-        select: { title: true },
-      },
-      recipe: {
-        include: {
-          chef: {
-            select: { id: true, username: true },
-          },
-        },
-      },
-    },
-  });
-  return savedRecipesFrom(memberships);
+  // A recipe its cook has since made private leaves the saver's lists.
+  const recipe = { deletedAt: null, ...readableRecipeWhere(viewer) };
+  const withChef = { include: { chef: { select: { id: true, username: true } } } } as const;
+  const [memberships, saves] = await Promise.all([
+    database.recipeInCookbook.findMany({
+      where: { cookbook: { authorId: userId }, recipe },
+      include: { cookbook: { select: { title: true } }, recipe: withChef },
+    }),
+    database.savedRecipe.findMany({ where: { userId, recipe }, include: { recipe: withChef } }),
+  ]);
+  const rows = [
+    ...memberships.map((row) => ({ ...row, savedAt: row.updatedAt })),
+    ...saves.map((row) => ({ ...row, id: row.recipeId, cookbook: null })),
+  ];
+  return savedRecipesFrom(rows.sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime() || (a.id < b.id ? 1 : -1)));
 }
 
 const SAVED_MEMBERSHIP_COLUMNS: ColumnSpec<{
   recipeId: string;
-  cookbookTitle: string;
+  cookbookTitle: string | null;
   title: string;
   description: string | null;
   servings: string | null;
@@ -264,7 +274,7 @@ const SAVED_MEMBERSHIP_COLUMNS: ColumnSpec<{
   chefUsername: string;
 }> = {
   recipeId: "string",
-  cookbookTitle: "string",
+  cookbookTitle: "string?",
   title: "string",
   description: "string?",
   servings: "string?",
@@ -272,19 +282,24 @@ const SAVED_MEMBERSHIP_COLUMNS: ColumnSpec<{
   chefUsername: "string",
 };
 
-/** `/saved-recipes` on D1: one statement, filtered by the signed-in user's cookbooks. */
+/** `/saved-recipes` on D1: one statement, of what the signed-in user keeps in Saved and in their cookbooks. */
 export async function readSavedRecipesFromD1(db: D1ReadDatabase, userId: string): Promise<SavedRecipe[]> {
   const readable = readableRecipeSqlForViewerId("r", userId);
   const [rows] = await d1ReadBatch(db, [
     [
-      `SELECT ric."recipeId", c."title" AS "cookbookTitle", r."title", r."description", r."servings",
+      `SELECT saved."recipeId", saved."cookbookTitle", r."title", r."description", r."servings",
          u."id" AS "chefId", u."username" AS "chefUsername"
-       FROM "RecipeInCookbook" ric
-       JOIN "Cookbook" c ON c."id" = ric."cookbookId"
-       JOIN "Recipe" r ON r."id" = ric."recipeId"
+       FROM (
+         SELECT ric."recipeId", c."title" AS "cookbookTitle", ric."updatedAt" AS "savedAt", ric."id" AS "id"
+         FROM "RecipeInCookbook" ric JOIN "Cookbook" c ON c."id" = ric."cookbookId" WHERE c."authorId" = ?
+         UNION ALL
+         SELECT "recipeId", NULL, "savedAt", "recipeId" FROM "SavedRecipe" WHERE "userId" = ?
+       ) saved
+       JOIN "Recipe" r ON r."id" = saved."recipeId"
        JOIN "User" u ON u."id" = r."chefId"
-       WHERE c."authorId" = ? AND r."deletedAt" IS NULL AND ${readable.sql}
-       ORDER BY ric."updatedAt" DESC, ric."id" DESC`,
+       WHERE r."deletedAt" IS NULL AND ${readable.sql}
+       ORDER BY saved."savedAt" DESC, saved."id" DESC`,
+      userId,
       userId,
       ...readable.params,
     ],
@@ -293,7 +308,7 @@ export async function readSavedRecipesFromD1(db: D1ReadDatabase, userId: string)
     const membership = mapModel(SAVED_MEMBERSHIP_COLUMNS, row);
     return {
       recipeId: membership.recipeId,
-      cookbook: { title: membership.cookbookTitle },
+      cookbook: membership.cookbookTitle === null ? null : { title: membership.cookbookTitle },
       recipe: {
         id: membership.recipeId,
         title: membership.title,

@@ -11,9 +11,9 @@ import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import {
+  matchesSavedRecipeQuery,
   readSavedRecipesFromD1,
   readSavedRecipesWithPrisma,
-  type SavedRecipe,
 } from "~/lib/collection-reads.server";
 import { requireUserId } from "~/lib/session.server";
 import { loadRequestViewerHides, withoutHidden } from "~/lib/moderation.server";
@@ -23,18 +23,6 @@ import { formatServingsLabel } from "~/domains/food-knowledge";
 
 function normalizedQuery(request: Request) {
   return (new URL(request.url).searchParams.get("q") ?? "").trim();
-}
-
-function matchesSavedRecipeQuery(recipe: SavedRecipe, query: string) {
-  if (!query) return true;
-  const needle = query.toLowerCase();
-  return [
-    recipe.title,
-    recipe.description,
-    recipe.servings,
-    recipe.chef.username,
-    ...recipe.savedCookbookTitles,
-  ].some((value) => value?.toLowerCase().includes(needle));
 }
 
 export function meta({}: Route.MetaArgs) {
@@ -78,7 +66,7 @@ export default function SavedRecipes() {
             title="Saved Recipes"
             size="lg"
             divider
-            description="Recipes you saved into your cookbooks."
+            description="Recipes you saved, in a cookbook or not."
           />
 
           <DrawerSearch label="Search saved recipes" query={query} placeholder="cookbook, chef, ingredient" />
@@ -92,7 +80,7 @@ export default function SavedRecipes() {
                   key={recipe.id}
                   href={`/recipes/${recipe.id}`}
                   title={recipe.title}
-                  description={`By ${chefDisplayName(recipe.chef.username)} - ${recipe.savedCookbookTitles.join(", ")}`}
+                  description={[`By ${chefDisplayName(recipe.chef.username)}`, recipe.savedCookbookTitles.join(", ")].filter(Boolean).join(" - ")}
                   actions={recipe.servings ? <Text size="sm" tone="muted">{formatServingsLabel(recipe.servings)}</Text> : undefined}
                 />
               ))}
@@ -102,7 +90,7 @@ export default function SavedRecipes() {
               <Text tone="muted">
                 {query
                   ? "Try a different cookbook, chef, or recipe term."
-                  : "Save recipes by adding them to one of your cookbooks."}
+                  : "Open a recipe you like and tap Save."}
               </Text>
             </>}
               title={query ? "No matching saved recipes" : "No saved recipes yet"}

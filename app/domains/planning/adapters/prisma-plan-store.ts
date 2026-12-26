@@ -47,7 +47,7 @@ export function prismaPlanStore(db: PlanDb): PlanStore {
         where: {
           deletedAt: null,
           ...readableRecipeWhere(viewer),
-          AND: [{ OR: [{ chefId: { in: authors } }, { cookbooks: { some: { cookbook: { authorId: viewer.id } } } }] }],
+          AND: [{ OR: [{ chefId: { in: authors } }, { cookbooks: { some: { cookbook: { authorId: viewer.id } } } }, { savedBy: { some: { userId: viewer.id } } }] }],
         },
         select: { id: true, title: true },
         orderBy: [{ title: "asc" }, { id: "asc" }],

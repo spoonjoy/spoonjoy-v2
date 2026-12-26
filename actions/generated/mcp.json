@@ -868,6 +868,69 @@
       }
     },
     {
+      "name": "list_saved_recipes",
+      "title": "List saved recipes",
+      "description": "List the recipes the person saved, last saved first, as their Saved page shows them: each with its cook, its url and the person's cookbooks it is in (none when they only keep it in Saved). hasMore says others match too: narrow the query, or raise limit.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "query": {
+            "type": "string",
+            "description": "Only recipes whose title, description, cook or cookbook has these words."
+          },
+          "limit": {
+            "type": "number",
+            "description": "The most results to return, 1 to 25.",
+            "minimum": 1,
+            "maximum": 25
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "save_recipe",
+      "title": "Save recipe",
+      "description": "Keep someone's recipe in the person's Saved without choosing a cookbook, or take it out with saved: false. Only the person sees it, and its cook isn't told. To file it in a cookbook, use add_recipe_to_cookbook instead; a recipe taken out of Saved stays in the cookbooks it is in.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          },
+          "recipeId": {
+            "type": "string",
+            "description": "The recipe's id."
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "false takes it out of Saved. Left out, it is saved."
+          }
+        },
+        "required": [
+          "recipeId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
       "name": "add_shopping_list_item",
       "title": "Add to list",
       "description": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",

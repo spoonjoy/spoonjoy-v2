@@ -1165,6 +1165,10 @@ WHERE userId IN (SELECT id FROM disposable_users);
 DELETE FROM RecipeView
 WHERE userId IN (SELECT id FROM disposable_users);
 
+DELETE FROM SavedRecipe
+WHERE userId IN (SELECT id FROM disposable_users)
+   OR recipeId IN (SELECT id FROM Recipe WHERE chefId IN (SELECT id FROM disposable_users));
+
 DELETE FROM ImageGenLedger
 WHERE userId IN (SELECT id FROM disposable_users);
 

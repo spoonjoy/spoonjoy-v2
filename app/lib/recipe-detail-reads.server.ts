@@ -62,6 +62,8 @@ export interface RecipeDetailReads {
   recipe: RecipeDetailRecipe | null;
   // The viewer's cookbooks by title, each with the viewer's membership for this recipe.
   userCookbooks: Array<{ id: string; title: string; recipes: Array<{ id: string }> }>;
+  // Whether the viewer keeps the recipe in Saved, whatever cookbooks it is in.
+  isSaved: boolean;
   // The viewer's shopping-list items (not deleted) for this recipe's ingredients.
   shoppingListItems: Array<{ ingredientRefId: string; unitId: string | null }>;
   spoons: SpoonWithChef[];
@@ -85,6 +87,7 @@ const SPOON_LIST_LIMIT = 10;
 
 const NO_READS: Omit<RecipeDetailReads, "recipe"> = {
   userCookbooks: [],
+  isSaved: false,
   shoppingListItems: [],
   spoons: [],
   isOriginCookCandidate: false,
@@ -157,6 +160,7 @@ export async function readRecipeDetailWithPrisma(
   return {
     recipe,
     userCookbooks,
+    isSaved: userId ? (await database.savedRecipe.count({ where: { userId, recipeId } })) > 0 : false,
     shoppingListItems: shoppingList?.items ?? [],
     spoons,
     isOriginCookCandidate: originCookCandidate,
@@ -250,6 +254,7 @@ export async function readRecipeDetailFromD1(
     hideRows,
     householdRows,
     recipeViewRows,
+    savedRows,
   ] = await d1ReadBatch(db, [
     [
       `SELECT ${selectColumns(RECIPE_COLUMNS, "r")},
@@ -359,6 +364,7 @@ export async function readRecipeDetailFromD1(
     userId ? viewerHidesQuery(userId) : NO_ROWS,
     recipeViewerD1Query(userId),
     userId ? ['SELECT "run" FROM "RecipeView" WHERE "userId" = ? LIMIT 1', userId] : NO_ROWS,
+    userId ? ['SELECT "recipeId" FROM "SavedRecipe" WHERE "userId" = ? AND "recipeId" = ?', userId, recipeId] : NO_ROWS,
   ]);
 
   const viewer = recipeViewerFromD1Rows(userId, householdRows!);
@@ -413,6 +419,7 @@ export async function readRecipeDetailFromD1(
       const { id, title, membershipId } = mapModel(USER_COOKBOOK_COLUMNS, row);
       return { id, title, recipes: membershipId === null ? [] : [{ id: membershipId }] };
     }),
+    isSaved: savedRows!.length > 0,
     shoppingListItems: shoppingRows.map((row) => mapModel(SHOPPING_ITEM_COLUMNS, row)),
     spoons: spoonRows.map((row) => ({
       ...mapModel(RECIPE_SPOON_COLUMNS, row),

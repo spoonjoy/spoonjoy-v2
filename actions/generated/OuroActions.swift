@@ -49,6 +49,8 @@ public enum OuroActions {
         "fork_recipe": .write,
         "list_recipe_organizers": .read,
         "organize_recipe": .write,
+        "list_saved_recipes": .read,
+        "save_recipe": .write,
         "add_shopping_list_item": .write,
         "get_shopping_list": .read,
         "search_shopping_list": .read,
@@ -1752,6 +1754,186 @@ public struct OrganizeRecipeButton<Label: View>: View {
 extension OrganizeRecipeButton where Label == Text {
     public init(_ input: OrganizeRecipeInput) {
         self.init(input) { Text(verbatim: "Organize recipe") }
+    }
+}
+
+// MARK: list_saved_recipes (read)
+
+public struct ListSavedRecipesInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var query: String?
+    public var limit: Double?
+    public init(ownerEmail: String? = nil, query: String? = nil, limit: Double? = nil) {
+        self.ownerEmail = ownerEmail
+        self.query = query
+        self.limit = limit
+    }
+}
+
+public struct ListSavedRecipesOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// List saved recipes: See the recipes you saved.
+@MainActor
+public enum ListSavedRecipesAction {
+    public static let id = "list_saved_recipes"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ListSavedRecipesInput) async throws -> ListSavedRecipesOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ListSavedRecipesInput, Result<ListSavedRecipesOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ListSavedRecipesInput) async throws -> ListSavedRecipesOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ListSavedRecipesIntent: AppIntent {
+    public static let title: LocalizedStringResource = "List saved recipes"
+    public static let description = IntentDescription("List the recipes the person saved, last saved first, as their Saved page shows them: each with its cook, its url and the person's cookbooks it is in (none when they only keep it in Saved). hasMore says others match too: narrow the query, or raise limit.")
+
+    @Parameter(title: "Search", description: "Only recipes whose title, description, cook or cookbook has these words.")
+    public var query: String?
+    @Parameter(title: "Limit", description: "The most results to return, 1 to 25.")
+    public var limit: Double?
+
+    public init() {}
+
+    public init(_ input: ListSavedRecipesInput) {
+        self.init()
+        self.query = input.query
+        self.limit = input.limit
+    }
+
+    public var input: ListSavedRecipesInput {
+        ListSavedRecipesInput(query: query, limit: limit)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ListSavedRecipesOutput, any Error>
+        do { result = .success(try await ListSavedRecipesAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ListSavedRecipesAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for list_saved_recipes: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ListSavedRecipesButton<Label: View>: View {
+    public let input: ListSavedRecipesInput
+    let label: Label
+
+    public init(_ input: ListSavedRecipesInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ListSavedRecipesIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See the recipes you saved."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ListSavedRecipesButton where Label == Text {
+    public init(_ input: ListSavedRecipesInput) {
+        self.init(input) { Text(verbatim: "List saved recipes") }
+    }
+}
+
+// MARK: save_recipe (write)
+
+public struct SaveRecipeInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var recipeId: String
+    public var saved: Bool?
+    public init(ownerEmail: String? = nil, recipeId: String, saved: Bool? = nil) {
+        self.ownerEmail = ownerEmail
+        self.recipeId = recipeId
+        self.saved = saved
+    }
+}
+
+public struct SaveRecipeOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Save recipe: Keep a recipe in your Saved, or take it out.
+@MainActor
+public enum SaveRecipeAction {
+    public static let id = "save_recipe"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SaveRecipeInput) async throws -> SaveRecipeOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SaveRecipeInput, Result<SaveRecipeOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SaveRecipeInput) async throws -> SaveRecipeOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SaveRecipeIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Save recipe"
+    public static let description = IntentDescription("Keep someone's recipe in the person's Saved without choosing a cookbook, or take it out with saved: false. Only the person sees it, and its cook isn't told. To file it in a cookbook, use add_recipe_to_cookbook instead; a recipe taken out of Saved stays in the cookbooks it is in.")
+
+    @Parameter(title: "Recipe", description: "The recipe's id.")
+    public var recipeId: String
+    @Parameter(title: "Saved", description: "false takes it out of Saved. Left out, it is saved.")
+    public var saved: Bool?
+
+    public init() {}
+
+    public init(_ input: SaveRecipeInput) {
+        self.init()
+        self.recipeId = input.recipeId
+        self.saved = input.saved
+    }
+
+    public var input: SaveRecipeInput {
+        SaveRecipeInput(recipeId: recipeId, saved: saved)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SaveRecipeOutput, any Error>
+        do { result = .success(try await SaveRecipeAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SaveRecipeAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for save_recipe: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SaveRecipeButton<Label: View>: View {
+    public let input: SaveRecipeInput
+    let label: Label
+
+    public init(_ input: SaveRecipeInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SaveRecipeIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Keep a recipe in your Saved, or take it out."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SaveRecipeButton where Label == Text {
+    public init(_ input: SaveRecipeInput) {
+        self.init(input) { Text(verbatim: "Save recipe") }
     }
 }
 

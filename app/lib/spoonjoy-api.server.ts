@@ -1814,6 +1814,42 @@ const organizeRecipeTool: SpoonjoyApiOperation = {
   },
 };
 
+const listSavedRecipesTool: SpoonjoyApiOperation = {
+  ...declaredOperation("list_saved_recipes"),
+  requiredScopes: ["kitchen:read"],
+  async handle(args, context) {
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    if (!owner) return json({ recipes: [], hasMore: false });
+    const limit = normalizeLimit(args.limit);
+    const query = optionalString(args.query) ?? "";
+    const hides = await loadViewerHides(context.db, owner.id);
+    const found = withoutHidden(hides, await readSavedRecipesWithPrisma(context.db, owner.id), (recipe) => ({ type: "recipe", id: recipe.id, chefId: recipe.chef.id }))
+      .filter((recipe) => matchesSavedRecipeQuery(recipe, query));
+    return json({
+      recipes: found.slice(0, limit).map(({ savedCookbookTitles, ...recipe }) => ({
+        ...recipe,
+        chef: recipe.chef.username,
+        cookbooks: savedCookbookTitles,
+        url: recipePageUrl(context, recipe.id),
+      })),
+      hasMore: found.length > limit,
+    });
+  },
+};
+
+const saveRecipeTool: SpoonjoyApiOperation = {
+  ...declaredOperation("save_recipe"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const recipeId = requiredString(args, "recipeId");
+    const saved = args.saved !== false;
+    if (!saved) await unsaveRecipe(context.db, { userId: owner.id, recipeId });
+    else if (!await saveRecipe(context.db, { userId: owner.id, recipeId })) throw new Error("Recipe not found");
+    return json({ recipeId, saved, url: recipePageUrl(context, recipeId) });
+  },
+};
+
 const searchSpoonjoyTool: SpoonjoyApiOperation = {
   ...declaredOperation("search_spoonjoy"),
   requiredScopes: ["recipes:read", "cookbooks:read", "shopping_list:read"],
@@ -4507,6 +4543,8 @@ const tools: SpoonjoyApiOperation[] = [
   forkRecipeTool,
   listRecipeOrganizersTool,
   organizeRecipeTool,
+  listSavedRecipesTool,
+  saveRecipeTool,
   addRecipeToShoppingListTool,
   listCookbooksTool,
   getCookbookTool,
@@ -4572,6 +4610,8 @@ const TOOL_ANNOTATIONS = {
   fork_recipe: declaredAnnotations("fork_recipe"),
   list_recipe_organizers: declaredAnnotations("list_recipe_organizers"),
   organize_recipe: declaredAnnotations("organize_recipe"),
+  list_saved_recipes: declaredAnnotations("list_saved_recipes"),
+  save_recipe: declaredAnnotations("save_recipe"),
   add_recipe_to_shopping_list: declaredAnnotations("add_recipe_to_shopping_list"),
   list_cookbooks: declaredAnnotations("list_cookbooks"),
   get_cookbook: declaredAnnotations("get_cookbook"),
