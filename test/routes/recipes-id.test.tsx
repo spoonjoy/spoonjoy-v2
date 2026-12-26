@@ -2871,7 +2871,7 @@ describe("Recipes $id Route", () => {
         },
       ]);
 
-      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
       await screen.findByRole("heading", { name: "Friend's Soup" });
       await openSaveModalFromHeader();
       const dialog = await screen.findByRole("dialog", { name: "Save recipe" });
