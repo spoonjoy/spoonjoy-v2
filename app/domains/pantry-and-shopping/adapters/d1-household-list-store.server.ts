@@ -4,6 +4,16 @@ import type { HouseholdRole } from "~/domains/households-and-identity";
 import { d1Boolean, d1Count, d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import type { HouseholdListStore } from "../application/household-list-store";
+import type { HouseholdListInFull, HouseholdListItem } from "../model/household-list";
+
+function item(row: D1Row): HouseholdListItem {
+  return {
+    id: String(row.id),
+    text: String(row.text),
+    checked: d1Boolean(row.checked, "checked"),
+    addedBy: row.addedBy === null ? null : String(row.addedBy),
+  };
+}
 
 export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
   const read = async (sql: string, ...values: unknown[]) => (await d1ReadBatch(db, [[sql, ...values]]))[0] as D1Row[];
@@ -35,6 +45,24 @@ export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
       }));
     },
 
+    async listsInFull(householdId) {
+      const rows = await read(
+        `SELECT l."id" AS "listId", l."name", l."createdById", i."id", i."text", i."checked", u."username" AS "addedBy"
+         FROM "HouseholdList" l
+         LEFT JOIN "HouseholdListItem" i ON i."listId" = l."id" LEFT JOIN "User" u ON u."id" = i."addedById"
+         WHERE l."householdId" = ? ORDER BY l."createdAt", l.rowid, i."sortIndex", i.rowid`,
+        householdId,
+      );
+      const lists = new Map<string, HouseholdListInFull>();
+      for (const row of rows) {
+        const id = String(row.listId);
+        const list = lists.get(id) ?? { id, name: String(row.name), createdById: row.createdById === null ? null : String(row.createdById), items: [] };
+        lists.set(id, list);
+        if (row.id !== null) list.items.push(item(row));
+      }
+      return [...lists.values()];
+    },
+
     async list(householdId, listId) {
       const [row] = await read(`SELECT "id", "name", "createdById" FROM "HouseholdList" WHERE "id" = ? AND "householdId" = ?`, listId, householdId);
       return row ? { id: String(row.id), name: String(row.name), createdById: row.createdById == null ? null : String(row.createdById) } : null;
@@ -47,18 +75,14 @@ export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
          WHERE i."listId" = ? ORDER BY i."sortIndex", i.rowid`,
         listId,
       );
-      return rows.map((row) => ({
-        id: String(row.id),
-        text: String(row.text),
-        checked: d1Boolean(row.checked, "checked"),
-        addedBy: row.addedBy === null ? null : String(row.addedBy),
-      }));
+      return rows.map(item);
     },
 
     async insertList({ id, householdId, name, createdById, now }) {
       const at = d1Timestamp(now);
       await write(
-        `INSERT INTO "HouseholdList" ("id", "householdId", "name", "createdById", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO "HouseholdList" ("id", "householdId", "name", "createdById", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT ("id") DO NOTHING`,
         id, householdId, name, createdById, at, at,
       );
     },
