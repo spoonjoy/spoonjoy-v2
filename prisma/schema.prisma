@@ -73,6 +73,7 @@ model User {
   notificationEvents     NotificationEvent[]
   notificationPreference NotificationPreference?
   recipeView             RecipeView?
+  savedRecipes           SavedRecipe[]
 
   importSources ImportSource[]
   importJobs    ImportJob[]
@@ -487,6 +488,7 @@ model Recipe {
   deletedAt            DateTime?
   steps                RecipeStep[]
   cookbooks            RecipeInCookbook[]
+  savedBy              SavedRecipe[]
   spoons               RecipeSpoon[]
   covers               RecipeCover[]        @relation("RecipeCoverHistory")
   cookingNow           CookingNow[]
@@ -1041,6 +1043,19 @@ model RecipeView {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   run       String
   updatedAt DateTime @default(now()) @updatedAt
+}
+
+// A recipe a person keeps in Saved without a cookbook (app/domains/kitchen/adapters/saved-recipe-store.server.ts). Only
+// they see it.
+model SavedRecipe {
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipeId String
+  recipe   Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  savedAt  DateTime @default(now())
+
+  @@id([userId, recipeId])
+  @@index([recipeId])
 }
 
 // One stored photo (an R2 key) that no live row references any more. The photo sweep

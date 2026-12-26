@@ -101,6 +101,7 @@ function createCleanupDatabase(path = ":memory:") {
     CREATE TABLE PushSubscription (userId TEXT NOT NULL);
     CREATE TABLE NotificationPreference (userId TEXT NOT NULL);
     CREATE TABLE RecipeView (userId TEXT NOT NULL);
+    CREATE TABLE SavedRecipe (userId TEXT NOT NULL, recipeId TEXT NOT NULL);
     CREATE TABLE ImageGenLedger (userId TEXT NOT NULL);
     CREATE TABLE Unit (id TEXT PRIMARY KEY);
     CREATE TABLE IngredientRef (id TEXT PRIMARY KEY);

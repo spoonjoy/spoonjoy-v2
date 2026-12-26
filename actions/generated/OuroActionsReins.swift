@@ -76,6 +76,14 @@ extension OrganizeRecipeInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
 }
 
+extension ListSavedRecipesInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["query": .string, "limit": .number], required: []) }
+}
+
+extension SaveRecipeInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "saved": .boolean], required: ["recipeId"]) }
+}
+
 extension AddShoppingListItemInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["name": .string, "quantity": .number, "unit": .string], required: ["name"]) }
 }
@@ -313,6 +321,16 @@ extension ReinsAction {
     /// Organize recipe: Set the tags, categories and tools on one of your recipes.
     public static func organizeRecipe() -> ReinsAction {
         ReinsAction("organizeRecipe", "Organize recipe", input: OrganizeRecipeInput.self) { input in _ = try await OrganizeRecipeAction.run(input) }
+    }
+
+    /// List saved recipes: See the recipes you saved.
+    public static func listSavedRecipes() -> ReinsAction {
+        ReinsAction("listSavedRecipes", "List saved recipes", input: ListSavedRecipesInput.self) { input in _ = try await ListSavedRecipesAction.run(input) }
+    }
+
+    /// Save recipe: Keep a recipe in your Saved, or take it out.
+    public static func saveRecipe() -> ReinsAction {
+        ReinsAction("saveRecipe", "Save recipe", input: SaveRecipeInput.self) { input in _ = try await SaveRecipeAction.run(input) }
     }
 
     /// Add to list: Add an item to your shopping list.

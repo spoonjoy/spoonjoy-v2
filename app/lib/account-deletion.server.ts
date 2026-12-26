@@ -44,7 +44,7 @@ export class AccountDeletionError extends Error {
 }
 
 // A recipe of the account (`r`, whose "chefId" is bound first) that another cook engaged with.
-// Bound values: the account id three times. The UPDATE that uses it sees the table as it was when
+// Bound values: the account id four times. The UPDATE that uses it sees the table as it was when
 // the statement started, so a chain of the account's own forks is judged by their original owner.
 const ENGAGED_BY_ANOTHER_COOK = `(
   EXISTS (SELECT 1 FROM "Recipe" AS "fork" WHERE "fork"."sourceRecipeId" = "r"."id" AND "fork"."chefId" != ?)
@@ -53,6 +53,7 @@ const ENGAGED_BY_ANOTHER_COOK = `(
     JOIN "Cookbook" AS "cookbook" ON "cookbook"."id" = "saved"."cookbookId"
     WHERE "saved"."recipeId" = "r"."id" AND "cookbook"."authorId" != ?
   )
+  OR EXISTS (SELECT 1 FROM "SavedRecipe" AS "kept" WHERE "kept"."recipeId" = "r"."id" AND "kept"."userId" != ?)
   OR EXISTS (
     SELECT 1 FROM "RecipeSpoon" AS "spoon"
     WHERE "spoon"."recipeId" = "r"."id" AND "spoon"."chefId" != ? AND "spoon"."deletedAt" IS NULL
@@ -111,6 +112,7 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
        RETURNING "id"`,
       DELETED_CHEF_ID,
       at,
+      id,
       id,
       id,
       id,

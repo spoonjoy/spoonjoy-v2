@@ -291,6 +291,15 @@ function RecipeDetail() {
 
   const [availableCookbooks, setAvailableCookbooks] = useState(() => cookbooks);
 
+  // Kept in Saved without a cookbook. The tap shows at once and goes back if it wasn't kept.
+  const saveFetcher = useFetcher<typeof action>();
+  const savingIntent = saveFetcher.formData?.get("intent");
+  const isSaved = savingIntent ? savingIntent === "saveRecipe" : loaderData.isSaved === true;
+  useEffect(() => {
+    const result = saveFetcher.data as { error?: unknown } | undefined;
+    if (typeof result?.error === "string") toast(result.error, { tone: "destructive" });
+  }, [saveFetcher.data]);
+
   // Track which cookbooks this recipe is saved in (optimistic UI)
   const [savedCookbookIds, setSavedCookbookIds] = useState<Set<string>>(
     () => new Set(savedInCookbookIds)
@@ -767,11 +776,11 @@ function RecipeDetail() {
 
       {layoutDialog}
 
-      {/* Save to Cookbook: Ouro UI's Dialog, a bottom sheet on phones and centred from 640px up. It
+      {/* Save: Ouro UI's Dialog, a bottom sheet on phones and centred from 640px up. It
           brings its own title, Close button, focus handling and scrolling body; tapping a cookbook
           toggles it and leaves the dialog open. */}
       <OuroDialog
-        title="Save to cookbook"
+        title={isOwner ? "Save to cookbook" : "Save recipe"}
         open={isSaveModalOpen}
         onOpenChange={setIsSaveModalOpen}
         footer={
@@ -815,7 +824,23 @@ function RecipeDetail() {
         }
       >
         <div data-testid="save-modal">
-          <div data-testid="save-modal-body">
+          <div data-testid="save-modal-body" className="space-y-4">
+            {/* The cook's own recipes are already in their kitchen, so theirs go only into cookbooks. */}
+            {isOwner ? null : (
+              <div className="space-y-2">
+                <Toggle
+                  label="Saved recipes"
+                  variant="outline"
+                  pressed={isSaved}
+                  onPressedChange={(pressed) => {
+                    void saveFetcher.submit({ intent: pressed ? "saveRecipe" : "unsaveRecipe" }, { method: "post" });
+                  }}
+                  className="w-full justify-start"
+                  data-testid="save-recipe-toggle"
+                />
+                <Text size="sm" tone="muted">Only you see this. Add it to a cookbook too, if you like.</Text>
+              </div>
+            )}
             {availableCookbooks.length > 0 ? (
               <div className="space-y-2">
                 {availableCookbooks.map((cookbook) => {

@@ -1,6 +1,7 @@
 import { parseUnitSystem, unitSystemFromCookie } from "~/domains/food-knowledge";
 import { RECIPE_VIEW_CHOICES, recipeViewFromStored, type RecipeViewChoices } from "~/domains/cooking";
 import { saveRecipeView } from "~/domains/cooking/index.server";
+import { saveRecipe, unsaveRecipe } from "~/domains/kitchen/index.server";
 import type { AppLoadContext } from "react-router";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { data, redirect } from "react-router";
@@ -406,6 +407,7 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
     isOwner,
     cookbooks,
     savedInCookbookIds,
+    isSaved: reads.isSaved,
     hasIngredientsInShoppingList,
     spoons,
     coverHistory: isOwner
@@ -1568,6 +1570,12 @@ async function handleRecipeDetailIntent(
   // With a D1 binding, the everyday actions run as one D1 batch each and never build a Prisma
   // client (a request's Prisma client can hang in a poisoned isolate).
   const d1 = requestD1(context);
+  if (intent === "saveRecipe" || intent === "unsaveRecipe") {
+    const db = d1 ?? await getRequestDb(context);
+    if (intent === "unsaveRecipe") await unsaveRecipe(db, { userId, recipeId: id });
+    else if (!await saveRecipe(db, { userId, recipeId: id })) throw new Response("Recipe not found", { status: 404 });
+    return { success: true, intent };
+  }
   if (d1 && intent === "createSpoon") {
     return handleCreateSpoonOnD1(d1, userId, id, formData, context);
   }
