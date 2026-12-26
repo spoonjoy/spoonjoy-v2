@@ -1,6 +1,6 @@
-// Search on a phone (read-only, as the chef): below the sm breakpoint Ouro UI's Tabs puts Search's scopes in one row
-// that scrolls sideways, with no heading or description above it, as the app's scope bar. The page has to keep that row
-// inside the window, so the last scope is reached by scrolling the row.
+// Search on a phone (read-only, as the chef): below the sm breakpoint Ouro UI's Tabs puts Search's scopes in one row,
+// with no heading or description above it, as the app's scope bar. With the app's short labels all five fit a phone's
+// width, and the page keeps the row inside the window.
 import { test, expect } from "./support/journey";
 import { waitForHydration } from "./support/navigation";
 import { personaStorageStatePath } from "./support/personas";
@@ -10,7 +10,7 @@ test.describe("Search on a phone", () => {
   // credentials file, which `playwright test --list` must not need.
   test.use({ storageState: personaStorageStatePath("chef") });
 
-  test("the scope row scrolls inside the window and keeps Shopping List in view once chosen", async ({ page, expectAccessible }) => {
+  test("the scope row fits the window and keeps Shopping in view once chosen", async ({ page, expectAccessible }) => {
     await page.goto("/search?q=lemon");
     await waitForHydration(page);
     const main = page.getByRole("main");
@@ -19,12 +19,12 @@ test.describe("Search on a phone", () => {
     await scopes.scrollIntoViewIfNeeded();
     await expect(scopes, "the scope row fits the window").toBeInViewport({ ratio: 1 });
 
-    await scopes.getByRole("link", { name: "Shopping List", exact: true }).click();
+    await scopes.getByRole("link", { name: "Shopping", exact: true }).click();
     await expect(page).toHaveURL(/[?&]scope=shopping-list(?:&|$)/);
-    await expect(scopes.getByRole("link", { name: "Shopping List", exact: true }), "the chosen scope").toHaveAttribute("aria-current", "page");
+    await expect(scopes.getByRole("link", { name: "Shopping", exact: true }), "the chosen scope").toHaveAttribute("aria-current", "page");
     await scopes.scrollIntoViewIfNeeded();
     // The row scrolls by whole pixels, so up to a pixel of the chosen link can sit past its end (iPhone run 50745193443: 0.9992).
-    await expect(scopes.getByRole("link", { name: "Shopping List", exact: true }), "the chosen scope shows in its row").toBeInViewport({ ratio: 0.99 });
+    await expect(scopes.getByRole("link", { name: "Shopping", exact: true }), "the chosen scope shows in its row").toBeInViewport({ ratio: 0.99 });
     await expectAccessible();
   });
 

@@ -95,9 +95,11 @@ test.describe("Search", () => {
     await expect(results.getByRole("link", { name: /^Cookbook / })).toHaveCount(0);
     await expectAccessible();
 
-    await main.getByRole("link", { name: "Cookbooks", exact: true }).click();
+    // A phone's row of scopes uses the app's short label, Books; the column beside the results says Cookbooks.
+    const cookbooksScope = main.getByRole("navigation", { name: "Search scope" }).getByRole("link", { name: /^(?:Cookbooks|Books)$/ });
+    await cookbooksScope.click();
     await expect(page).toHaveURL(/[?&]scope=cookbooks(?:&|$)/);
-    await expect(main.getByRole("navigation", { name: "Search scope" }).getByRole("link", { name: "Cookbooks", exact: true }), "the chosen scope").toHaveAttribute("aria-current", "page");
+    await expect(cookbooksScope, "the chosen scope").toHaveAttribute("aria-current", "page");
     await expect(seededCookbookLink(results, "Weeknight Dinners", WEEKNIGHT)).toBeVisible();
     await expect(results.getByRole("link", { name: /^Recipe / })).toHaveCount(0);
     await expectAccessible();
