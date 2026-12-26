@@ -20,8 +20,8 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        workers: [1]
-        rep: [1, 2, 3, 4, 5, 6, 7, 8]
+        workers: [2]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     # Runs in Playwright's image, at the version package.json pins, by digest
     # (test/workflows/playwright-image.test.ts): its browsers and their system packages are in it, so
     # the job installs nothing from Ubuntu's mirror, whose downloads can stall for the whole job. The
@@ -40,7 +40,7 @@ jobs:
 
     steps:
       - name: Stand in for the slow container pull
-        if: matrix.rep >= 1
+        if: matrix.rep >= 7
         run: sleep 150
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
@@ -89,6 +89,16 @@ jobs:
       - name: 🔐 Configure local Worker secrets
         run: |
           printf 'SESSION_SECRET=%s\nNODE_ENV=development\n' "$SESSION_SECRET" > .dev.vars
+
+      - name: Force the sign-in race
+        if: matrix.rep == 1
+        run: |
+          pnpm exec playwright test -c probe-race.config.ts
+          rm e2e/probe-race.spec.ts
+
+      - name: Leave the forced race out of the suite
+        if: matrix.rep != 1
+        run: rm e2e/probe-race.spec.ts
 
       # No clean-up step follows: this machine and its database are thrown away, and unit-changed
       # and coverage already run the clean-up for real (#1421).
