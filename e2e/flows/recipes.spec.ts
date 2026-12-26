@@ -20,12 +20,7 @@ test.describe('Recipe Flow', () => {
     await publicRecipeLinks(page).and(page.locator(`[href="${href}"]`)).first().click();
 
     await expect(page).toHaveURL(href);
-
-    // Recipe detail should show title
-    const recipeTitle = page.getByRole('heading', { level: 1 }).or(
-      page.getByRole('heading').first()
-    );
-    await expect(recipeTitle).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Classic Margherita Pizza' }).first()).toBeVisible();
   });
 
   test('recipe detail shows steps and ingredients', async ({ page }) => {
