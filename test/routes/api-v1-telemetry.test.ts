@@ -558,6 +558,18 @@ describe("API v1 mutation and validation telemetry", () => {
     { method: "PATCH", splat: "plan/entries/private-entry-id", template: "/api/v1/plan/entries/{entryId}", operation: "plan.entries.move" },
     { method: "DELETE", splat: "plan/entries/private-entry-id", template: "/api/v1/plan/entries/{entryId}", operation: "plan.entries.delete" },
     { method: "POST", splat: "plan/shopping-list", template: "/api/v1/plan/shopping-list", operation: "plan.shopping-list" },
+    { method: "POST", splat: "households", template: "/api/v1/households", operation: "households.create" },
+    { method: "PATCH", splat: "households/private-entry-id", template: "/api/v1/households/{householdId}", operation: "households.rename" },
+    { method: "PATCH", splat: "households/private-entry-id/members/private-entry-id", template: "/api/v1/households/{householdId}/members/{userId}", operation: "households.set-role" },
+    { method: "DELETE", splat: "households/private-entry-id/members/private-entry-id", template: "/api/v1/households/{householdId}/members/{userId}", operation: "households.remove-member" },
+    { method: "POST", splat: "households/private-entry-id/invites", template: "/api/v1/households/{householdId}/invites", operation: "households.invite" },
+    { method: "DELETE", splat: "households/private-entry-id/invites/private-entry-id", template: "/api/v1/households/{householdId}/invites/{inviteId}", operation: "households.revoke-invite" },
+    { method: "POST", splat: "household-invites/accept", template: "/api/v1/household-invites/accept", operation: "households.join" },
+    { method: "POST", splat: "households/private-entry-id/lists", template: "/api/v1/households/{householdId}/lists", operation: "household-lists.create" },
+    { method: "DELETE", splat: "households/private-entry-id/lists/private-entry-id", template: "/api/v1/households/{householdId}/lists/{listId}", operation: "household-lists.delete" },
+    { method: "POST", splat: "households/private-entry-id/lists/private-entry-id/items", template: "/api/v1/households/{householdId}/lists/{listId}/items", operation: "household-lists.add-item" },
+    { method: "PATCH", splat: "households/private-entry-id/lists/private-entry-id/items/private-entry-id", template: "/api/v1/households/{householdId}/lists/{listId}/items/{itemId}", operation: "household-lists.check-item" },
+    { method: "DELETE", splat: "households/private-entry-id/lists/private-entry-id/items/private-entry-id", template: "/api/v1/households/{householdId}/lists/{listId}/items/{itemId}", operation: "household-lists.remove-item" },
     { method: "PUT", splat: "recipes/private-entry-id/organizers", template: "/api/v1/recipes/{id}/organizers", operation: "organizers.set-on-recipe" },
     { method: "PATCH", splat: "organizers/private-entry-id", template: "/api/v1/organizers/{organizerId}", operation: "organizers.rename" },
     { method: "DELETE", splat: "organizers/private-entry-id", template: "/api/v1/organizers/{organizerId}", operation: "organizers.delete" },
@@ -1523,7 +1535,7 @@ describe("API v1 mutation and validation telemetry", () => {
     expect((await action(routeArgs(unblock.request, `blocks/${otherChef.id}`).args)).status).toBe(200);
     expectAccountOperation({ routeTemplate: "/api/v1/blocks/{chefId}", requestId: "req_account_operation_unblock", operation: "moderation.block.delete", status: 200, forbidden: [cookie, otherChef.id] });
 
-    for (const [path, operation] of [["plan", "plan.read"], ["plan/sync", "plan.sync"], ["organizers", "organizers.read"]] as const) {
+    for (const [path, operation] of [["plan", "plan.read"], ["plan/sync", "plan.sync"], ["organizers", "organizers.read"], ["households", "households.read"]] as const) {
       const requestId = `req_account_operation_${operation}`;
       const read = await loader(routeArgs(apiRequest(`http://localhost/api/v1/${path}?from=2026-12-28&to=2026-12-28`, requestId, { Cookie: cookie }), path).args);
       expect(read.status).toBe(200);

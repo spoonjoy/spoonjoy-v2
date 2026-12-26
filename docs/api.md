@@ -153,6 +153,7 @@ Supported entry points:
 
 - Native account settings and bootstrap sync: `GET /api/v1/me`, `GET /api/v1/me/sync`, `GET /api/v1/me/chefs`, `GET /api/v1/me/export`, `PATCH /api/v1/me`, `DELETE /api/v1/me`, `POST /api/v1/me/photo`, `DELETE /api/v1/me/photo`, `GET /api/v1/me/notification-preferences`, `PATCH /api/v1/me/notification-preferences`, `POST /api/v1/me/apns-devices`, `DELETE /api/v1/me/apns-devices/{deviceId}`, `GET /api/v1/me/connections`, and `DELETE /api/v1/me/connections/{connectionId}`
 - Cooking now, the recipes the signed-in cook has in progress: `GET /api/v1/cooking-now` (see Cooking now below)
+- Households: `GET` and `POST /api/v1/households`, and the writes to their people, invites and shared shopping lists (see Households below)
 - Tags, categories, tools and smart cookbooks: `GET /api/v1/organizers`, `PATCH` and `DELETE /api/v1/organizers/{organizerId}`, `POST /api/v1/organizers/{organizerId}/merge`, `PUT /api/v1/recipes/{id}/organizers`, `POST /api/v1/smart-cookbooks`, and `PATCH` and `DELETE /api/v1/smart-cookbooks/{smartCookbookId}` (see their section below)
 - The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH` and `DELETE /api/v1/plan/entries/{entryId}`, `POST /api/v1/plan/shopping-list`, and `GET`, `POST` and `DELETE /api/v1/plan/calendar-feed` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
@@ -562,6 +563,19 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/smart-cookbooks` | Authenticated chef | `kitchen:write` |
 | `PATCH` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
+| `GET` | `/api/v1/households` | Authenticated chef | `kitchen:read` |
+| `POST` | `/api/v1/households` | Authenticated chef | `kitchen:write` |
+| `PATCH` | `/api/v1/households/{householdId}` | Authenticated chef | `kitchen:write` |
+| `PATCH` | `/api/v1/households/{householdId}/members/{userId}` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/households/{householdId}/members/{userId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/households/{householdId}/invites` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/households/{householdId}/invites/{inviteId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/household-invites/accept` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/households/{householdId}/lists` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/households/{householdId}/lists/{listId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/households/{householdId}/lists/{listId}/items` | Authenticated chef | `kitchen:write` |
+| `PATCH` | `/api/v1/households/{householdId}/lists/{listId}/items/{itemId}` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/households/{householdId}/lists/{listId}/items/{itemId}` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
@@ -706,6 +720,57 @@ A cook sorts their own recipes with tags, categories and tools. The API calls al
 
 **When something else changed it first.** Send the `version` you last saw as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details`. A change that is already made is done, not a conflict, and deleting what is already gone answers `removed: true`. Both deletes take `clientMutationId` and `baseVersion` in a JSON body or in the address.
 
+## Households
+
+A household is people who cook together and share shopping lists. `GET /api/v1/households` answers every household the cook is in at once, by the rules the website uses:
+
+```json
+{
+  "ok": true,
+  "requestId": "req_...",
+  "data": {
+    "changed": true,
+    "version": "2c41d07ab35e189f",
+    "households": [{
+      "id": "household_1",
+      "version": "d07ab35e189f2c41",
+      "name": "Home",
+      "myRole": "owner",
+      "members": [{ "userId": "chef_1", "version": "b35e189f2c41d07a", "username": "demo_chef", "photoUrl": null, "role": "owner" }],
+      "invites": [{ "id": "invite_1", "role": "member", "email": null, "expiresAt": "2027-01-09T12:00:00.000Z" }],
+      "lists": [{ "id": "list_1", "version": "9f2c41d07ab35e18", "name": "Groceries", "canDelete": true, "items": [{ "id": "item_1", "text": "2 lemons", "checked": false, "addedBy": "demo_chef" }] }]
+    }]
+  }
+}
+```
+
+- An `owner` does everything. A `member` changes the shared lists. A `viewer` only reads. A write the caller's role doesn't allow answers `403 not_allowed` with the reason to show them.
+- `invites` holds the ones that still work, for an owner; it is empty for everyone else.
+- A household the caller isn't in answers `404`, whether or not it exists.
+
+**Keeping a copy.** Send the last `version` back as `GET /api/v1/households?version=...`. If nothing changed the answer is only `{ "changed": false, "version" }`. Otherwise replace the copy with the new answer: a household, person, list or item missing from it is gone.
+
+**Changing things.** Each write takes a `clientMutationId` and answers with the `household` as it is now, so the app can replace its copy of that household. Sending a write again doesn't make a second household, list or item, and removing what is already gone answers `removed: true`. The deletes take their fields in a JSON body or in the address.
+
+| Request | Takes | Does |
+| --- | --- | --- |
+| `POST /api/v1/households` | `name` | Starts a household with the caller as its owner |
+| `PATCH /api/v1/households/{householdId}` | `name`, `baseVersion?` | Renames it |
+| `PATCH .../members/{userId}` | `role`, `baseVersion?` | Changes someone's role |
+| `DELETE .../members/{userId}` | | Takes someone out. With the caller's own id, leaves, and `household` is `null`. The last owner can't leave while others are in it |
+| `POST .../invites` | `role?` (`member` or `viewer`) | Makes a link that lets one person in, for 14 days |
+| `DELETE .../invites/{inviteId}` | | Turns the link off |
+| `POST /api/v1/household-invites/accept` | `inviteUrl` | Joins with a link; `joined` is `false` when the caller was in it already |
+| `POST .../lists` | `name` | Makes a shared list; its id is `listId` |
+| `DELETE .../lists/{listId}` | `baseVersion?` | Deletes the list and its items |
+| `POST .../lists/{listId}/items` | `text` | Adds an item; its id is `itemId` |
+| `PATCH .../lists/{listId}/items/{itemId}` | `checked` | Checks it on or off |
+| `DELETE .../lists/{listId}/items/{itemId}` | | Takes it off the list |
+
+**An invite's link is shown once.** `invite.url` is only in the first answer, and Spoonjoy doesn't store it. If that answer was lost, a resend has `url: null`: turn that invite off and make another with a new `clientMutationId`.
+
+**When someone else changed it first.** Send the `version` you last saw of the household, person or list as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the household in `error.details`. A list's version changes with its items, so a delete can't take away something added since. Checking an item sets it to the value sent, so it needs no version.
+
 ## Reports and blocks
 
 Chefs report objectionable content to Spoonjoy's moderators and block chefs. Both hide content from the caller at once: every public read the caller makes (search, recipe and cookbook lists and pages, cook logs, profiles and chef lists) leaves out what they reported and everything by a chef they blocked or reported, and a hidden recipe, cookbook or profile answers `not_found`. A blocked chef's forks, saves and cooks no longer notify the blocker.
@@ -724,7 +789,7 @@ Chefs report objectionable content to Spoonjoy's moderators and block chefs. Bot
 
 Store the returned `nextCursor` for a page only after applying every item in that response durably. Use `limit` from 1 to 50 for small payloads; `hasMore: true` means continue immediately with that checkpoint to drain the backlog. It is okay for crash-prone clients to checkpoint after each fully applied page, as long as local apply is idempotent and no cursor is persisted before all rows in that page are durable. Poll conservatively because webhooks, REST Hooks, SSE, and event subscriptions are not in v1 yet.
 
-Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, organizer and smart cookbook writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
+Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, organizer and smart cookbook writes, household writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
 
 Any operation can return `503 temporarily_unavailable` with `Retry-After: 1` and `error.details.retryAfterSeconds` when Spoonjoy's database stops answering for a moment and the server's own retries run out. Wait at least `Retry-After` seconds, then send the same request again; for a write, keep the same `clientMutationId` and body. Changing the mutation id on retry can apply the write twice. The legacy tools API (`/api/*`) returns the same status, header and `error.code`, and MCP tool calls return a JSON-RPC error `-32002` whose `data` is `{ "code": "temporarily_unavailable", "status": 503, "retryable": true, "retryAfterSeconds": 1 }`, with a `Retry-After` header on the HTTP 200 response. The tools API and MCP have no mutation id, so they answer this only when a second call cannot apply a write twice: the tool reads only or is idempotent, or Spoonjoy's own retries showed the write did not apply. Otherwise the call fails as an internal error, and you should read the current state before calling it again.
 

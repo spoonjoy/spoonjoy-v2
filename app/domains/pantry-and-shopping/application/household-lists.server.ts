@@ -49,15 +49,26 @@ export async function listHouseholdLists(
   return { canEdit: allows(householdId, userId, role), lists: await store.lists(householdId) };
 }
 
+/** Every list of the household with its items, as `userId` sees them; none when they aren't in it. */
+export async function householdListsInFull(
+  store: HouseholdListStore,
+  { householdId, userId }: InHousehold,
+): Promise<{ id: string; name: string; canDelete: boolean; items: HouseholdListItem[] }[]> {
+  const [role, lists] = await Promise.all([store.roleIn(householdId, userId), store.listsInFull(householdId)]);
+  if (!role) return [];
+  return lists.map((list) => ({ id: list.id, name: list.name, canDelete: mayDelete(householdId, userId, role, list), items: list.items }));
+}
+
+/** Makes a list. A caller that may send the same list twice gives its `id`, and it is made once. */
 export async function createHouseholdList(
   store: HouseholdListStore,
-  input: InHousehold & { name: unknown; now: Date },
+  input: InHousehold & { id?: string; name: unknown; now: Date },
 ): Promise<Checked<{ id: string; name: string }>> {
   const allowed = await editable(store, input);
   if (!allowed.ok) return allowed;
   const name = validateHouseholdListName(input.name);
   if (!name.ok) return name;
-  const id = crypto.randomUUID();
+  const id = input.id ?? crypto.randomUUID();
   await store.insertList({ id, householdId: input.householdId, name: name.value, createdById: input.userId, now: input.now });
   return { ok: true, value: { id, name: name.value } };
 }

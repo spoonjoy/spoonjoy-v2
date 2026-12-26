@@ -9,6 +9,9 @@ export type Checked<T> = { ok: true; value: T } | { ok: false; error: string; fo
 
 export type HouseholdListSummary = { id: string; name: string; itemCount: number; openCount: number };
 
+/** A list with everything on it. `createdById` is null once its maker's account is gone. */
+export type HouseholdListInFull = { id: string; name: string; createdById: string | null; items: HouseholdListItem[] };
+
 export type HouseholdListItem = { id: string; text: string; checked: boolean; addedBy: string | null };
 
 /** A list name from input, trimmed, or the reason it can't be used. */

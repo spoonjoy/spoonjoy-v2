@@ -513,6 +513,7 @@ describe("/api/v1 shell", () => {
       invalid_token: 401,
       insufficient_scope: 403,
       email_change_requires_web: 403,
+      not_allowed: 403,
       not_found: 404,
       method_not_allowed: 405,
       idempotency_conflict: 409,

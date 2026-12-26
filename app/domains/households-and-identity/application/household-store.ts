@@ -10,6 +10,7 @@ export type HouseholdMemberView = HouseholdMember & { username: string; photoUrl
 export type StoredInvite = HouseholdInvite & { createdAt: Date };
 
 export interface HouseholdStore {
+  /** Adds the household with its owner; an id that is there already changes nothing. */
   insertHousehold(row: { id: string; name: string; ownerId: string; now: Date }): Promise<void>;
   householdsFor(userId: string): Promise<HouseholdSummary[]>;
   household(id: string): Promise<{ id: string; name: string } | null>;

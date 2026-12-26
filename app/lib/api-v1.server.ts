@@ -57,6 +57,32 @@ import {
   type PlanApiResult,
 } from "~/lib/api-v1-plan.server";
 import {
+  acceptHouseholdInvite,
+  addHouseholdItem,
+  addHouseholdList,
+  changeHouseholdName,
+  changeHouseholdRole,
+  checkHouseholdItem,
+  HOUSEHOLD_ACCEPT_FIELDS,
+  HOUSEHOLD_CREATE_FIELDS,
+  HOUSEHOLD_DELETE_FIELDS,
+  HOUSEHOLD_INVITE_FIELDS,
+  HOUSEHOLD_ITEM_CHECK_FIELDS,
+  HOUSEHOLD_ITEM_FIELDS,
+  HOUSEHOLD_LIST_DELETE_FIELDS,
+  HOUSEHOLD_LIST_FIELDS,
+  HOUSEHOLD_RENAME_FIELDS,
+  HOUSEHOLD_ROLE_FIELDS,
+  inviteToHousehold,
+  readHouseholdsInFull,
+  removeHouseholdItem,
+  removeHouseholdList,
+  removeHouseholdMember,
+  startHousehold,
+  turnOffHouseholdInvite,
+  type HouseholdApiCaller,
+} from "~/lib/api-v1-households.server";
+import {
   addSmartCookbook,
   changeSmartCookbook,
   mergeIntoOrganizer,
@@ -809,6 +835,32 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "plan.calendar-feed.create";
     case "DELETE plan-calendar-feed":
       return "plan.calendar-feed.delete";
+    case "GET households":
+      return "households.read";
+    case "POST households":
+      return "households.create";
+    case "PATCH household":
+      return "households.rename";
+    case "PATCH household-member":
+      return "households.set-role";
+    case "DELETE household-member":
+      return "households.remove-member";
+    case "POST household-invites":
+      return "households.invite";
+    case "DELETE household-invite":
+      return "households.revoke-invite";
+    case "POST household-invite-accept":
+      return "households.join";
+    case "POST household-lists":
+      return "household-lists.create";
+    case "DELETE household-list":
+      return "household-lists.delete";
+    case "POST household-list-items":
+      return "household-lists.add-item";
+    case "PATCH household-list-item":
+      return "household-lists.check-item";
+    case "DELETE household-list-item":
+      return "household-lists.remove-item";
     case "GET organizers":
       return "organizers.read";
     case "PATCH organizer":
@@ -846,6 +898,21 @@ const IDEMPOTENT_ACCOUNT_OPERATIONS = new Set([
   "account.apns.revoke",
 ]);
 
+const IDEMPOTENT_HOUSEHOLD_OPERATIONS = new Set([
+  "households.create",
+  "households.rename",
+  "households.set-role",
+  "households.remove-member",
+  "households.invite",
+  "households.revoke-invite",
+  "households.join",
+  "household-lists.create",
+  "household-lists.delete",
+  "household-lists.add-item",
+  "household-lists.check-item",
+  "household-lists.remove-item",
+]);
+
 const IDEMPOTENT_ORGANIZER_OPERATIONS = new Set([
   "organizers.rename",
   "organizers.delete",
@@ -879,6 +946,7 @@ function defaultIdempotencyOutcome(operation: string | undefined, errorCode: Api
     !operation.startsWith("cookbooks.") &&
     !operation.startsWith("plan.entries.") &&
     operation !== "plan.shopping-list" &&
+    !IDEMPOTENT_HOUSEHOLD_OPERATIONS.has(operation) &&
     !IDEMPOTENT_ORGANIZER_OPERATIONS.has(operation) &&
     !isIdempotentAccountOperation(operation)
   ) {
@@ -4219,7 +4287,8 @@ function organizerWriteFor(method: string, segments: string[]): OrganizerWrite |
   return null;
 }
 
-async function handleOrganizerWrite(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, { operation, fields, write }: OrganizerWrite) {
+/** A write's body and its clientMutationId. */
+async function mutationBody(args: ApiV1RouteArgs, fields: readonly string[]) {
   const sent = await parseApiV1JsonBody(args.request);
   assertKnownFields(sent, fields);
   // A client that can't put a body on a DELETE sends these two in the address, as the other deletes take them.
@@ -4227,9 +4296,81 @@ async function handleOrganizerWrite(args: ApiV1RouteArgs, requestId: string, pri
   const inAddress = args.request.method === "DELETE" ? Object.fromEntries([...searchParams].filter(([name]) => fields.includes(name))) : {};
   const body: Record<string, unknown> = { ...inAddress, ...sent };
   const clientMutationId = nonblankString(body.clientMutationId ?? args.request.headers.get("X-Client-Mutation-Id"), "clientMutationId");
+  return { body, clientMutationId };
+}
+
+async function handleOrganizerWrite(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, { operation, fields, write }: OrganizerWrite) {
+  const { body, clientMutationId } = await mutationBody(args, fields);
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, operation, async (db) => {
     const data = planDataOrThrow(await write({ db, ownerId: principal.id }, body));
     return { status: "created" in data && data.created ? 201 : 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
+  });
+}
+
+function householdApiCaller(args: ApiV1RouteArgs, principal: ApiPrincipal): HouseholdApiCaller {
+  const d1 = requestD1(args.context);
+  if (!d1) throw new ApiV1Error("temporarily_unavailable", "This server has no households");
+  const origin = publicContentOrigin(args);
+  return { d1, userId: principal.id, origin, photoUrl: (stored) => publicAssetUrl(origin, stored) };
+}
+
+async function handleHouseholdsRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const caller = householdApiCaller(args, principal);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await readHouseholdsInFull(caller, new URL(args.request.url).searchParams.get("version"))));
+}
+
+type HouseholdWrite = {
+  operation: string;
+  fields: readonly string[];
+  write: (caller: HouseholdApiCaller, body: Record<string, unknown>, clientMutationId: string) => Promise<PlanApiResult<object>>;
+};
+
+/** What a write to one of the caller's households does, or null when the request is not one. */
+function householdWriteFor(method: string, segments: string[]): HouseholdWrite | null {
+  const [first, id, part, partId, more, itemId] = segments;
+  if (first === "household-invites" && id === "accept" && segments.length === 2 && method === "POST") {
+    return { operation: "households.join", fields: HOUSEHOLD_ACCEPT_FIELDS, write: acceptHouseholdInvite };
+  }
+  if (first !== "households") return null;
+  switch ([method, ...[part, more].filter(Boolean), segments.length].join(" ")) {
+    case "POST 1":
+      return { operation: "households.create", fields: HOUSEHOLD_CREATE_FIELDS, write: startHousehold };
+    case "PATCH 2":
+      return { operation: "households.rename", fields: HOUSEHOLD_RENAME_FIELDS, write: (caller, body) => changeHouseholdName(caller, id, body) };
+    case "PATCH members 4":
+      return { operation: "households.set-role", fields: HOUSEHOLD_ROLE_FIELDS, write: (caller, body) => changeHouseholdRole(caller, id, partId, body) };
+    case "DELETE members 4":
+      return { operation: "households.remove-member", fields: HOUSEHOLD_DELETE_FIELDS, write: (caller) => removeHouseholdMember(caller, id, partId) };
+    case "POST invites 3":
+      return { operation: "households.invite", fields: HOUSEHOLD_INVITE_FIELDS, write: (caller, body) => inviteToHousehold(caller, id, body) };
+    case "DELETE invites 4":
+      return { operation: "households.revoke-invite", fields: HOUSEHOLD_DELETE_FIELDS, write: (caller) => turnOffHouseholdInvite(caller, id, partId) };
+    case "POST lists 3":
+      return { operation: "household-lists.create", fields: HOUSEHOLD_LIST_FIELDS, write: (caller, body, key) => addHouseholdList(caller, id, body, key) };
+    case "DELETE lists 4":
+      return { operation: "household-lists.delete", fields: HOUSEHOLD_LIST_DELETE_FIELDS, write: (caller, body) => removeHouseholdList(caller, id, partId, body) };
+    case "POST lists items 5":
+      return { operation: "household-lists.add-item", fields: HOUSEHOLD_ITEM_FIELDS, write: (caller, body, key) => addHouseholdItem(caller, id, partId, body, key) };
+    case "PATCH lists items 6":
+      return { operation: "household-lists.check-item", fields: HOUSEHOLD_ITEM_CHECK_FIELDS, write: (caller, body) => checkHouseholdItem(caller, id, partId, itemId, body) };
+    case "DELETE lists items 6":
+      return { operation: "household-lists.remove-item", fields: HOUSEHOLD_DELETE_FIELDS, write: (caller) => removeHouseholdItem(caller, id, partId, itemId) };
+    default:
+      return null;
+  }
+}
+
+async function handleHouseholdWrite(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, { operation, fields, write }: HouseholdWrite) {
+  const caller = householdApiCaller(args, principal);
+  const { body, clientMutationId } = await mutationBody(args, fields);
+  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, operation, async () => {
+    const data = { ...planDataOrThrow(await write(caller, body, clientMutationId)), mutation: { clientMutationId, replayed: false } };
+    return {
+      status: "created" in data ? 201 : 200,
+      data,
+      // An invite's link lets anyone in, so the saved answer leaves it out and a resend can't show it again.
+      ...("invite" in data ? { savedData: { ...data, invite: { ...(data.invite as object), url: null } } } : {}),
+    };
   });
 }
 
@@ -4478,7 +4619,8 @@ function idempotentMutationBody(
 
 const IDEMPOTENCY_RECOVERY_TIMESTAMP_TOLERANCE_MS = 1_000;
 
-type ApiV1IdempotentMutationResult = { status: number; data: Record<string, unknown> };
+/** `savedData` is what a resend is answered with, for an answer whose own data holds a secret that must not be stored. */
+type ApiV1IdempotentMutationResult = { status: number; data: Record<string, unknown>; savedData?: Record<string, unknown> };
 type ApiV1IdempotentRecovery = (
   db: ApiV1WriteDb,
   reservation: ApiIdempotencyKey,
@@ -4685,7 +4827,7 @@ export async function runIdempotentApiV1Mutation(
   // The write has committed: answer it as committed even if its response cannot be saved.
   const completionFailure = await completeCommittedIdempotencyKey(db, reservation.record.id, {
     status: result.status,
-    body: responseBody,
+    body: result.savedData ? idempotentMutationBody(requestId, result.savedData) : responseBody,
   });
   if (completionFailure) reportIdempotencyCompletionFailure(args, requestId, operation, completionFailure);
 
@@ -8785,6 +8927,19 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if (args.request.method === "GET" && path === "organizers") {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handleOrganizersRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "GET" && path === "households") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleHouseholdsRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    const householdWrite = householdWriteFor(args.request.method, segments);
+    if (householdWrite) {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleHouseholdWrite(args, requestId, principal, householdWrite);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 
