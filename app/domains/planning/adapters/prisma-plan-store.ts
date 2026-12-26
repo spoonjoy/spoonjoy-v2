@@ -10,7 +10,7 @@ type PlanDb = Pick<PrismaClient, "mealPlan" | "planEntry" | "householdPlan" | "h
 
 const PLAN_SELECT = { id: true, firstDayOfWeek: true, timeZone: true } as const;
 
-function isHousehold(plan: PlanSettings): boolean {
+export function isHousehold(plan: PlanSettings): boolean {
   return "household" in plan.scope;
 }
 

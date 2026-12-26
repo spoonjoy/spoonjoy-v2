@@ -1677,7 +1677,11 @@ const schemas = {
     item: ref("ShoppingItem"),
     mutation: ref("MutationMetadata"),
   }),
-  MealPlanSummary: objectSchema(["id", "kind"], { id: idSchema, kind: { const: "cook" } }),
+  MealPlanSummary: objectSchema(["id", "kind"], {
+    id: idSchema,
+    kind: { type: "string", enum: ["cook", "household"] },
+    householdId: { ...idSchema, description: "Whose plan it is, on a household's." },
+  }),
   PlannedRecipe: objectSchema(["id", "title", "coverImageUrl", "state"], {
     id: { ...nullableStringSchema, description: "Null once the recipe went with its cook's account." },
     title: { type: "string", description: "The recipe's title now, or the one it was planned with when state isn't available." },
@@ -1828,6 +1832,7 @@ const schemas = {
     clientMutationId: shortTextSchema,
     from: localDateSchema,
     to: { ...localDateSchema, description: `The last day to shop for, YYYY-MM-DD, at most ${MAX_SHOPPING_DAYS} days in all.` },
+    listId: { ...idSchema, description: "Which of the household's shopping lists, for a household's plan. The caller's own plan goes on their own list." },
   }),
   PlanShoppingListData: objectSchema(["plan", "added", "missing", "mutation"], {
     plan: ref("MealPlanSummary"),
@@ -2068,6 +2073,7 @@ const queryParameters = {
   cursor: { name: "cursor", in: "query", required: false, description: "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.", schema: { type: "string" }, examples: { catalog: { value: "v1.cursor_from_nextCursor" }, sync: { value: "v1.cursor_or_iso_bootstrap" } } },
   limit: { name: "limit", in: "query", required: false, description: "Page size from 1 to 50. Defaults to 20.", schema: { type: "integer", minimum: 1, maximum: 50, default: 20 } },
   plan: { name: "plan", in: "query", required: false, description: "Which plan, by its id. The caller's own when left out.", schema: idSchema },
+  planHousehold: { name: "household", in: "query", required: false, description: "Use this household's plan, by the household's id, instead of the caller's own.", schema: idSchema },
   planFrom: { name: "from", in: "query", required: true, description: "The first day to read, YYYY-MM-DD.", schema: { type: "string", format: "date" } },
   planTo: { name: "to", in: "query", required: true, description: `The last day to read, YYYY-MM-DD, at most ${MAX_PLAN_DAYS} days in all.`, schema: { type: "string", format: "date" } },
   planCursor: { name: "cursor", in: "query", required: false, description: "syncCursor from GET /api/v1/plan or nextCursor from the last sync. The whole plan from its first change when left out.", schema: { type: "string" } },
@@ -2279,20 +2285,20 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
     POST: { operationId: "postApiV1ShoppingListClearAll", tags: ["Shopping List"], summary: "Clear all shopping-list items", auth: "bearer", scopes: ["shopping_list:write"], success: { 200: "ClearShoppingItemsEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], requestBody: "ClearShoppingListRequest" },
   },
   "/api/v1/plan": {
-    GET: { operationId: "getApiV1Plan", tags: ["Meal Plan"], summary: "Read the days of the meal plan", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.planFrom, queryParameters.planTo, queryParameters.plan] },
+    GET: { operationId: "getApiV1Plan", tags: ["Meal Plan"], summary: "Read the days of the meal plan", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.planFrom, queryParameters.planTo, queryParameters.plan, queryParameters.planHousehold] },
   },
   "/api/v1/plan/sync": {
-    GET: { operationId: "getApiV1PlanSync", tags: ["Meal Plan"], summary: "Sync meal plan changes", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanSyncEnvelope" }, errors: ["invalid_cursor", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.planCursor, queryParameters.limit, queryParameters.plan] },
+    GET: { operationId: "getApiV1PlanSync", tags: ["Meal Plan"], summary: "Sync meal plan changes", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanSyncEnvelope" }, errors: ["invalid_cursor", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.planCursor, queryParameters.limit, queryParameters.plan, queryParameters.planHousehold] },
   },
   "/api/v1/plan/entries": {
-    POST: { operationId: "postApiV1PlanEntries", tags: ["Meal Plan"], summary: "Plan a recipe or a note", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "CreatePlanEntryEnvelope", 201: "CreatePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "recipe_unavailable", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan], requestBody: "CreatePlanEntryRequest" },
+    POST: { operationId: "postApiV1PlanEntries", tags: ["Meal Plan"], summary: "Plan a recipe or a note", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "CreatePlanEntryEnvelope", 201: "CreatePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "recipe_unavailable", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.plan, queryParameters.planHousehold], requestBody: "CreatePlanEntryRequest" },
   },
   "/api/v1/plan/entries/{entryId}": {
-    PATCH: { operationId: "patchApiV1PlanEntry", tags: ["Meal Plan"], summary: "Move a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MovePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.entryId, queryParameters.plan], requestBody: "MovePlanEntryRequest" },
-    DELETE: { operationId: "deleteApiV1PlanEntry", tags: ["Meal Plan"], summary: "Remove a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "DeletePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.entryId), queryParameters.planBaseVersion, queryParameters.plan], requestBody: "DeletePlanEntryRequest", requestBodyRequired: false },
+    PATCH: { operationId: "patchApiV1PlanEntry", tags: ["Meal Plan"], summary: "Move a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MovePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.entryId, queryParameters.plan, queryParameters.planHousehold], requestBody: "MovePlanEntryRequest" },
+    DELETE: { operationId: "deleteApiV1PlanEntry", tags: ["Meal Plan"], summary: "Remove a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "DeletePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.entryId), queryParameters.planBaseVersion, queryParameters.plan, queryParameters.planHousehold], requestBody: "DeletePlanEntryRequest", requestBodyRequired: false },
   },
   "/api/v1/plan/shopping-list": {
-    POST: { operationId: "postApiV1PlanShoppingList", tags: ["Meal Plan"], summary: "Add planned meals to the shopping list", auth: "bearer", scopes: ["kitchen:read", "shopping_list:write"], success: { 200: "PlanShoppingListEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan], requestBody: "PlanShoppingListRequest" },
+    POST: { operationId: "postApiV1PlanShoppingList", tags: ["Meal Plan"], summary: "Add planned meals to the shopping list", auth: "bearer", scopes: ["kitchen:read", "shopping_list:write"], success: { 200: "PlanShoppingListEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.plan, queryParameters.planHousehold], requestBody: "PlanShoppingListRequest" },
   },
   "/api/v1/plan/calendar-feed": {
     GET: { operationId: "getApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Say whether the plan has a calendar link", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
