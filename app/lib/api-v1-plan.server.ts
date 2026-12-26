@@ -39,11 +39,12 @@ export const MAX_SHOPPING_DAYS = 7;
 
 export type PlanApiResult<T> = { ok: true; data: T } | { ok: false; code: ApiV1ErrorCode; message: string; details?: unknown };
 
-/** Who is asking, which plan they named (none is their own) and how a recipe's cover becomes a URL. */
+/** Who is asking, which plan they named (none is their own), the household whose plan it is, if any, and how a recipe's cover becomes a URL. */
 export type PlanApiCaller = {
   db: PrismaClient;
   viewer: { id: string; householdChefIds?: ReadonlySet<string> };
   planId: string | null;
+  household: { id: string; canEdit: boolean } | null;
   coverUrl: (cover: NonNullable<PlannedRecipe["cover"]>) => string | null;
 };
 
@@ -57,14 +58,26 @@ function invalid(message: string) {
   return refused("validation_error", message);
 }
 
-async function callersPlan({ db, viewer, planId }: PlanApiCaller): Promise<PlanApiResult<PlanSettings>> {
-  const plan = await prismaPlanStore(db).planFor({ cook: viewer.id });
+async function callersPlan({ db, viewer, planId, household }: PlanApiCaller, use: "read" | "change"): Promise<PlanApiResult<PlanSettings>> {
+  if (use === "change" && household && !household.canEdit) {
+    return refused("not_allowed", "View-only members read the household's plan but can't change it.");
+  }
+  const plan = await prismaPlanStore(db).planFor(
+    household ? { household: household.id, actingCook: viewer.id, householdChefIds: viewer.householdChefIds } : { cook: viewer.id },
+  );
   if (planId !== null && planId !== plan.id) return refused("not_found", "That meal plan isn't yours to open", { resource: "plan", planId });
   return { ok: true, data: plan };
 }
 
+/** The caller's own plan: a household's has no calendar link. */
+async function planWithLink(caller: PlanApiCaller): Promise<PlanApiResult<PlanSettings>> {
+  return caller.household ? invalid("A household's plan has no calendar link") : callersPlan(caller, "read");
+}
+
 function planPayload(plan: PlanSettings) {
-  return { id: plan.id, kind: "cook" as const };
+  return "household" in plan.scope
+    ? { id: plan.id, kind: "household" as const, householdId: plan.scope.household }
+    : { id: plan.id, kind: "cook" as const };
 }
 
 async function entryPayload({ entry, recipe, addedBy, changedAt }: PlanEntryDetails, coverUrl: PlanApiCaller["coverUrl"]) {
@@ -102,7 +115,7 @@ function daysOf(range: { from?: unknown; to?: unknown }, most: number): PlanApiR
 export async function readPlan(caller: PlanApiCaller, range: { from: string | null; to: string | null }) {
   const days = daysOf(range, MAX_PLAN_DAYS);
   if (!days.ok) return days;
-  const plan = await callersPlan(caller);
+  const plan = await callersPlan(caller, "read");
   if (!plan.ok) return plan;
   const reads = prismaPlanReads(caller.db);
   // The last change is read before the entries, so a change made in between is synced again rather than missed.
@@ -121,7 +134,7 @@ export async function readPlan(caller: PlanApiCaller, range: { from: string | nu
 }
 
 export async function syncPlan(caller: PlanApiCaller, since: SyncPoint | null, limit: number) {
-  const plan = await callersPlan(caller);
+  const plan = await callersPlan(caller, "read");
   if (!plan.ok) return plan;
   const reads = prismaPlanReads(caller.db);
   const waiting = (await reads.changes(plan.data)).filter(({ id, changedAt }) => {
@@ -168,10 +181,10 @@ export async function addPlanEntry(caller: PlanApiCaller, clientMutationId: stri
     if (value !== undefined && typeof value !== "string") return invalid(`${field} must be a string`);
     if (containsObjectionableContent(value)) return invalid(`${field}: ${OBJECTIONABLE_CONTENT_MESSAGE}`);
   }
-  const plan = await callersPlan(caller);
+  const plan = await callersPlan(caller, "change");
   if (!plan.ok) return plan;
   // The id comes from the cook and the clientMutationId, so the same add finds its entry however late it is sent again.
-  const entryId = await idForWriteToken("plan-entry", caller.viewer.id, clientMutationId);
+  const entryId = await idForWriteToken("plan-entry", caller.viewer.id, caller.household ? `${caller.household.id}:${clientMutationId}` : clientMutationId);
   const planned = await retryD1Write({ scope: "plan_entry.add" }, () =>
     planMeal(prismaPlanStore(caller.db), plan.data.scope, entryId, body, position.data));
   if (planned.status === "invalid") return invalid(planned.error);
@@ -226,7 +239,7 @@ export async function movePlanEntry(caller: PlanApiCaller, entryId: string, body
   if (Object.values(to).every((value) => value === undefined)) return invalid("Send where the meal goes: date, mealType or position");
   const baseVersion = baseVersionOf(body.baseVersion);
   if (!baseVersion.ok) return baseVersion;
-  const plan = await callersPlan(caller);
+  const plan = await callersPlan(caller, "change");
   if (!plan.ok) return plan;
   const moved = await retryD1Write({ scope: "plan_entry.move" }, () =>
     moveEntryIfUnchanged(prismaPlanStore(caller.db), plan.data.scope, entryId, to, baseVersion.data));
@@ -239,7 +252,7 @@ export async function movePlanEntry(caller: PlanApiCaller, entryId: string, body
 export async function removePlanEntry(caller: PlanApiCaller, entryId: string, base: unknown) {
   const baseVersion = baseVersionOf(base);
   if (!baseVersion.ok) return baseVersion;
-  const plan = await callersPlan(caller);
+  const plan = await callersPlan(caller, "change");
   if (!plan.ok) return plan;
   const removed = await retryD1Write({ scope: "plan_entry.remove" }, () =>
     removeEntryIfUnchanged(prismaPlanStore(caller.db), plan.data.scope, entryId, baseVersion.data));
@@ -248,7 +261,7 @@ export async function removePlanEntry(caller: PlanApiCaller, entryId: string, ba
   return { ok: true as const, data: { removed: true, id: entryId } };
 }
 
-export const PLAN_SHOPPING_FIELDS = ["clientMutationId", "from", "to"] as const;
+export const PLAN_SHOPPING_FIELDS = ["clientMutationId", "from", "to", "listId"] as const;
 
 /** Puts the meals planned on these days, on any plan the caller may use, on the list `openList` opens. */
 export async function shopForDays(db: PlanApiCaller["db"], scope: PlanScope, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
@@ -258,15 +271,29 @@ export async function shopForDays(db: PlanApiCaller["db"], scope: PlanScope, ope
   return { ok: true as const, data: { added: meals, missing } };
 }
 
-export async function shopForPlan(caller: PlanApiCaller, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
-  const plan = await callersPlan(caller);
+/**
+ * A cook's own plan goes on their own list, which `openOwnList` opens. A household's goes on the one of its lists the
+ * request names, which `openSharedList` finds.
+ */
+export async function shopForPlan(
+  caller: PlanApiCaller,
+  openOwnList: () => Promise<ShoppingListPort>,
+  openSharedList: (householdId: string, listId: string) => Promise<ShoppingListPort | null>,
+  body: Record<string, unknown>,
+) {
+  const { household } = caller;
+  if (!household && body.listId !== undefined) return invalid("listId is only for a household's plan");
+  if (household && (typeof body.listId !== "string" || !body.listId)) return invalid("listId must be one of the household's shopping lists");
+  const plan = await callersPlan(caller, "change");
   if (!plan.ok) return plan;
-  const shopped = await shopForDays(caller.db, plan.data.scope, openList, body);
+  const shared = household && await openSharedList(household.id, body.listId as string);
+  if (household && !shared) return refused("not_found", "That list isn't in this household.", { resource: "household_list", id: body.listId });
+  const shopped = await shopForDays(caller.db, plan.data.scope, shared ? async () => shared : openOwnList, body);
   return shopped.ok ? { ok: true as const, data: { plan: planPayload(plan.data), ...shopped.data } } : shopped;
 }
 
 export async function readCalendarLink(caller: PlanApiCaller) {
-  const plan = await callersPlan(caller);
+  const plan = await planWithLink(caller);
   if (!plan.ok) return plan;
   const madeAt = await feedLinkMadeAt(prismaPlanStore(caller.db), prismaFeedLinkStore(caller.db), caller.viewer.id);
   return { ok: true as const, data: { plan: planPayload(plan.data), link: madeAt && { createdAt: madeAt.toISOString() } } };
@@ -293,13 +320,13 @@ export async function removeCalendarLink({ db, viewer }: PlanApiCaller) {
 }
 
 export async function answerNewCalendarLink(caller: PlanApiCaller, origin: string) {
-  const plan = await callersPlan(caller);
+  const plan = await planWithLink(caller);
   if (!plan.ok) return plan;
   return { ok: true as const, data: { plan: planPayload(plan.data), ...(await makeCalendarLink(caller, origin)) } };
 }
 
 export async function answerCalendarLinkOff(caller: PlanApiCaller) {
-  const plan = await callersPlan(caller);
+  const plan = await planWithLink(caller);
   if (!plan.ok) return plan;
   await removeCalendarLink(caller);
   return { ok: true as const, data: { plan: planPayload(plan.data), link: null } };

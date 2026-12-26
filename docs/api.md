@@ -670,7 +670,8 @@ A cook's meal plan holds recipes and notes on calendar days. These routes let a 
 
 - `date` is a day with no time zone. `mealType` is `breakfast`, `lunch`, `dinner`, `side`, `snack`, `drink` or `dessert`. A `note` entry has `recipe: null` and says what it says in `title` and `note`.
 - `recipe.state` is `available`, `deleted`, or `unavailable` when its cook no longer shares it with the caller. For the last two, `title` is the one it was planned with and `coverImageUrl` is null. `recipe.id` is null once the recipe went with its cook's account.
-- Each route takes an optional `plan` query parameter, a plan's `id`. Leave it out for the caller's own plan, which is the one these routes open today; another id is `not_found`.
+- Each route takes an optional `plan` query parameter, a plan's `id`. Leave it out for the caller's own plan; another id is `not_found`.
+- A household has a plan too. Add `household={householdId}` to any of these routes but the calendar link's to use it: `plan` is then `{ "id", "kind": "household", "householdId" }`. Everyone in the household reads it. A view-only member's change answers `403 not_allowed`, and a household the caller isn't in answers `404`.
 
 **Keeping a copy.** `GET /api/v1/plan/sync?cursor=...&limit=20` answers what changed anywhere in the plan since the cursor, oldest first: `changes: [{ action: "upsert" | "delete", id, changedAt, entry }]`, `nextCursor` and `hasMore`. Start from the `syncCursor` of your first `GET /api/v1/plan`, and keep that cursor when you read more days later, so changes to the days you already have aren't missed. A recipe that is renamed, deleted, made private or given a new cover changes the entries that use it. Leaving a household can also make a recipe `unavailable`, and sync does not report that; reading the days again shows it. Cursors and `limit` follow the same rules as `GET /api/v1/shopping-list/sync`, `invalid_cursor` included.
 
@@ -682,7 +683,7 @@ A cook's meal plan holds recipes and notes on calendar days. These routes let a 
 
 **When someone else changed it first.** Send the `version` you last saw as `baseVersion`. If the entry has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details.entry`; a move of a removed entry answers `409 edit_conflict` with `entry: null`. A move that is already made is done, not a conflict. Moving one meal renumbers its neighbours, which show up in sync, but `version` leaves `position` out, so that doesn't make a queued change fail. For several queued changes to one entry, use the `version` from each answer as the next `baseVersion`.
 
-**Shopping for planned days.** `POST /api/v1/plan/shopping-list` takes `{ clientMutationId, from, to }`, at most 7 days, and adds what those meals need to the caller's shopping list. It answers `added`, how many meals went on the list, and `missing`, how many had a recipe that is gone. Each meal remembers how much of it is already on the list, so sending the same days again, or from two devices, adds only what isn't there yet. Those entries change to `onShoppingList: true`, which sync reports.
+**Shopping for planned days.** `POST /api/v1/plan/shopping-list` takes `{ clientMutationId, from, to }`, at most 7 days, and adds what those meals need to the caller's shopping list. It answers `added`, how many meals went on the list, and `missing`, how many had a recipe that is gone. Each meal remembers how much of it is already on the list, so sending the same days again, or from two devices, adds only what isn't there yet. Those entries change to `onShoppingList: true`, which sync reports. A household's plan goes on one of the household's shared lists instead: send its `listId`.
 
 **The calendar link.** A calendar app can follow the plan at a private address. `POST /api/v1/plan/calendar-feed` makes one and answers `201` with `link: { createdAt, url, webcalUrl }`; open `webcalUrl` to subscribe on the device. Anyone who has the address can read the plan. Spoonjoy keeps only a hash of it, so this is the one time it is shown, and making another turns off the one before (`replaced: true`). It takes no `clientMutationId`: if the answer gets lost, make another. `GET` answers `link: { createdAt }`, or `link: null` when there is none, and `DELETE` turns the link off.
 
@@ -768,6 +769,8 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `DELETE .../lists/{listId}/items/{itemId}` | | Takes it off the list |
 
 **An invite's link is shown once.** `invite.url` is only in the first answer, and Spoonjoy doesn't store it. If that answer was lost, a resend has `url: null`: turn that invite off and make another with a new `clientMutationId`.
+
+**The meal plan.** The routes under Meal plan work on the household's plan when their address has `household={householdId}`.
 
 **When someone else changed it first.** Send the `version` you last saw of the household, person or list as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the household in `error.details`. A list's version changes with its items, so a delete can't take away something added since. Checking an item sets it to the value sent, so it needs no version.
 

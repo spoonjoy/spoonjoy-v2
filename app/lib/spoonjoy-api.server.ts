@@ -3970,7 +3970,7 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
 /** The caller whose own plan a tool changes, for the rules the plan's API v1 routes share. */
 async function planToolCaller(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<PlanApiCaller> {
   const owner = await mealPlanner(args, context);
-  return { db: context.db, viewer: { id: owner.id }, planId: null, coverUrl: () => null };
+  return { db: context.db, viewer: { id: owner.id }, planId: null, household: null, coverUrl: () => null };
 }
 
 const shopForMealPlanTool: SpoonjoyApiOperation = {
