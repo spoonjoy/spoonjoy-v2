@@ -15,8 +15,9 @@ import { retryD1Write } from "~/lib/d1-write-retry.server";
 // A recipe is on the list while it has progress: something checked, or a current step past the
 // first. It leaves the list when:
 //
-// - the cook clears progress (a write that takes the checked count from some to none), until the
-//   cook checks something again or moves to another step;
+// - the cook finishes (a write that leaves nothing checked at the first step) or clears progress (a
+//   write that takes the checked count from some to none), until the cook checks something again or
+//   moves to another step;
 // - the cook logs a cook of it (a cook logged after the row's last touch hides it; a later
 //   cook-session write lists it again);
 // - everything has been checked for COOKING_NOW_DONE_MS;
@@ -52,8 +53,9 @@ export interface CookingNowWrite {
 // one order can reach D1 in the other; the older one then changes nothing. The same revision
 // applies again so a retry, or a start that resumed the session, still touches the row.
 //
-// `listed`: checking something lists the recipe; going from some checked to none (Clear progress)
-// unlists it; moving to another step lists it again; anything else leaves it as it was. A step id
+// `listed`: checking something lists the recipe; nothing checked at the first step (Finish cooking)
+// unlists it, and so does going from some checked to none (Clear progress); moving to another step
+// lists it again; anything else leaves it as it was. A step id
 // appearing or disappearing at the same position is not a move: a new session has no step id, and
 // the page's first write names the step it is on. A new row is listed when it has any progress.
 const UPSERT_SQL = `INSERT INTO "CookingNow" (
@@ -76,6 +78,7 @@ const UPSERT_SQL = `INSERT INTO "CookingNow" (
   ON CONFLICT ("userId", "recipeId") DO UPDATE SET
     "listed" = CASE
       WHEN excluded."checkedCount" > 0 THEN 1
+      WHEN excluded."activeStepIndex" = 0 THEN 0
       WHEN "CookingNow"."checkedCount" > 0 THEN 0
       WHEN excluded."activeStepIndex" <> "CookingNow"."activeStepIndex"
         OR excluded."activeStepId" <> "CookingNow"."activeStepId" THEN 1

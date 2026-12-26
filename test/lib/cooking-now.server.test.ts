@@ -194,6 +194,19 @@ describe("recording a cook-session write", () => {
   });
 });
 
+describe("Finish cooking", () => {
+  it.each([["something was checked", 2], ["only the step had moved", 0]])("takes the recipe off the list when %s", async (_when, checkedCount) => {
+    await recordCookingNow(d1.binding, write({ revision: 1, checkedCount, activeStepIndex: 2, activeStepId: stepIds[2] }));
+    expect(await listed()).toEqual([recipeId]);
+    await recordCookingNow(d1.binding, write({ revision: 2, checkedCount: 0 }));
+    expect(await listed()).toEqual([]);
+
+    // The next cook of it lists it again.
+    await recordCookingNow(d1.binding, write({ revision: 3, checkedCount: 1 }));
+    expect(await listed()).toEqual([recipeId]);
+  });
+});
+
 describe("Clear progress", () => {
   it("takes the recipe off the list when the checks go from some to none", async () => {
     await recordCookingNow(d1.binding, write({ revision: 1, checkedCount: 2, activeStepIndex: 1, activeStepId: stepIds[1] }));

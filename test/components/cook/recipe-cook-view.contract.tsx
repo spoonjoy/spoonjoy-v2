@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
@@ -6,6 +6,8 @@ import { renderToString } from "react-dom/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { CookController } from "~/components/cook/cook-controller";
 import { RecipeCookView } from "~/components/cook/RecipeCookView";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { toast } from "~/lib/ouro/toast";
 
 /**
  * How one controller is driven through the shared cook-view contract. `useController` is called
@@ -40,7 +42,7 @@ export function describeCookView(name: string, makeController: () => CookViewHar
       function Harness() {
         const value = harness.useController();
         latest = value;
-        return <RecipeCookView controller={value} />;
+        return <><RecipeCookView controller={value} /><Toaster /></>;
       }
       const view = <Harness />;
       return harness.wrap ? harness.wrap(view) : view;
@@ -62,6 +64,7 @@ export function describeCookView(name: string, makeController: () => CookViewHar
     }
 
     afterEach(() => {
+      act(() => toast.dismiss());
       cleanup();
       latest = undefined;
     });
@@ -104,6 +107,44 @@ export function describeCookView(name: string, makeController: () => CookViewHar
       await user.click(within(panel).getByRole("checkbox", { name: "Step 1: Rinse the rice" }));
       expect(within(panel).getByRole("checkbox", { name: "Step 1: Rinse the rice" })).toHaveAttribute("aria-checked", "false");
       expect(within(panel).getByText(`1 of ${CHECKLIST_TOTAL} checked`)).toBeInTheDocument();
+    });
+
+    it("offers Finish cooking on the last step, which ends the cook and can be undone", async () => {
+      const user = userEvent.setup();
+      await renderView();
+      const panel = await openCookMode();
+      const finish = () => within(panel).queryByRole("button", { name: "Finish cooking" });
+      expect(finish()).not.toBeInTheDocument();
+      await user.click(within(panel).getByRole("checkbox", { name: "jasmine rice" }));
+      await user.click(within(panel).getByRole("button", { name: "Next step" }));
+      await user.click(within(panel).getByRole("checkbox", { name: "Step 1: Rinse the rice" }));
+      expect(finish()).not.toBeInTheDocument();
+      await user.click(within(panel).getByRole("button", { name: "Next step" }));
+
+      await user.click(finish()!);
+      await screen.findByRole("heading", { level: 2, name: "Steps" });
+      expect(screen.queryByTestId("cook-mode-panel")).not.toBeInTheDocument();
+      expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
+      expect(controller().activeStepIndex).toBe(0);
+      expect(await screen.findByText("Finished cooking")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+      expect(controller().activeStepIndex).toBe(2);
+      await waitFor(() => expect(screen.queryByText("Finished cooking")).not.toBeInTheDocument());
+    });
+
+    it("drops the Undo once another cook of the recipe has begun", async () => {
+      const user = userEvent.setup();
+      await renderView();
+      const panel = await openCookMode();
+      await user.click(within(panel).getByRole("button", { name: "Step 3" }));
+      await user.click(within(panel).getByRole("button", { name: "Finish cooking" }));
+      expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+
+      await user.click(await screen.findByRole("checkbox", { name: "jasmine rice" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument());
+      expect(controller().checkedIngredientIds.has(ingredientId(0))).toBe(true);
     });
 
     it("opens cook mode on step 1", async () => {

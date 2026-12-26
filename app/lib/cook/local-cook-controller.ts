@@ -82,6 +82,14 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
   }), []);
   const autoStart = useCookAutoStart(recipe, timers, checkedIngredientIds, autoStartMemory);
 
+  const clearProgress = () => {
+    setCheckedIngredientIds(new Set());
+    setCheckedStepOutputIds(new Set());
+    autoStarted.current = new Set();
+    setAutoStartedStepIds(autoStarted.current);
+    autoStart.startOver();
+  };
+
   return {
     recipe,
     checkedIngredientIds,
@@ -100,12 +108,16 @@ export function useLocalCookController(recipe: CookRecipe, storage?: CookProgres
     goToStep: (index) => setActiveStepIndex(clampStepIndex(index, stepCount)),
     enterCookMode: () => setCookModeOpen(true),
     exitCookMode: () => setCookModeOpen(false),
-    clearProgress: () => {
-      setCheckedIngredientIds(new Set());
-      setCheckedStepOutputIds(new Set());
-      autoStarted.current = new Set();
-      setAutoStartedStepIds(autoStarted.current);
-      autoStart.startOver();
+    clearProgress,
+    finishCooking: () => {
+      clearProgress();
+      setActiveStepIndex(0);
+      setCookModeOpen(false);
+      return () => {
+        setCheckedIngredientIds(checkedIngredientIds);
+        setCheckedStepOutputIds(checkedStepOutputIds);
+        setActiveStepIndex(activeStepIndex);
+      };
     },
   };
 }
