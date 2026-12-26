@@ -1240,7 +1240,7 @@ describe("atomic recipe writes on Wrangler D1", () => {
       const args = {
         id: "atomic-mcp-update",
         title: "Atomic MCP Title",
-        steps: [{ title: "Only", description: "One step now", ingredients: [{ name: "Atomic Salt", quantity: 1, unit: "atomic tbsp" }] }],
+        steps: [{ title: "Only", description: "One step now", duration: null, ingredients: [{ name: "Atomic Salt", quantity: 1, unit: "atomic tbsp" }] }],
       };
       await failOn("INSERT", "Ingredient", `NEW."recipeId" = 'atomic-mcp-update'`);
 
