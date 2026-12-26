@@ -840,6 +840,7 @@ export default function AccountSettings() {
         title="Install Spoonjoy"
         description="Add Spoonjoy to your home screen for faster access and a more native feel."
         storageKey="spoonjoy.pwa-install.dismissed-at"
+        size="md"
         className="my-4"
       />
 
