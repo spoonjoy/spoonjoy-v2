@@ -73,11 +73,13 @@ import {
   HOUSEHOLD_LIST_FIELDS,
   HOUSEHOLD_RENAME_FIELDS,
   HOUSEHOLD_ROLE_FIELDS,
+  householdForPlan,
   inviteToHousehold,
   readHouseholdsInFull,
   removeHouseholdItem,
   removeHouseholdList,
   removeHouseholdMember,
+  sharedListForPlanDays,
   startHousehold,
   turnOffHouseholdInvite,
   type HouseholdApiCaller,
@@ -4162,12 +4164,22 @@ async function handleShoppingListSync(args: ApiV1RouteArgs, requestId: string, p
 
 async function planCaller(args: ApiV1RouteArgs, principal: ApiPrincipal, db: ApiV1WriteDb): Promise<PlanApiCaller> {
   const origin = publicContentOrigin(args);
+  const { searchParams } = new URL(args.request.url);
+  const householdId = searchParams.get("household");
+  const household = householdId === null ? null : planDataOrThrow(await householdForPlan(householdApiCaller(args, principal), householdId));
   return {
     db,
+    household,
     viewer: { id: principal.id, householdChefIds: (await apiReader(principal, { db }))?.householdChefIds },
-    planId: new URL(args.request.url).searchParams.get("plan"),
+    planId: searchParams.get("plan"),
     coverUrl: (cover) => recipeCoverApiFields(cover, origin).coverImageUrl,
   };
+}
+
+/** What a plan write's saved answer is kept for: the same change to another plan, named in the address, is another change. */
+function planMutationBody(args: ApiV1RouteArgs, body: Record<string, unknown>): Record<string, unknown> {
+  const household = new URL(args.request.url).searchParams.get("household");
+  return household === null ? body : { ...body, household };
 }
 
 function planDataOrThrow<T>(result: PlanApiResult<T>): T {
@@ -4197,7 +4209,7 @@ async function handlePlanEntryCreate(args: ApiV1RouteArgs, requestId: string, pr
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, PLAN_ENTRY_CREATE_FIELDS);
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.entries.create", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.entries.create", async (db) => {
     const data = planDataOrThrow(await addPlanEntry(await planCaller(args, principal, db), clientMutationId, body));
     return { status: data.created ? 201 : 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
@@ -4207,7 +4219,7 @@ async function handlePlanEntryMove(args: ApiV1RouteArgs, requestId: string, prin
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, PLAN_ENTRY_MOVE_FIELDS);
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.entries.move", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.entries.move", async (db) => {
     const data = planDataOrThrow(await movePlanEntry(await planCaller(args, principal, db), entryId, body));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
@@ -4223,7 +4235,7 @@ async function handlePlanEntryDelete(args: ApiV1RouteArgs, requestId: string, pr
   );
   const baseVersion = body.baseVersion ?? searchParams.get("baseVersion") ?? undefined;
   const idempotencyBody = { clientMutationId, ...(baseVersion === undefined ? {} : { baseVersion }) };
-  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "plan.entries.delete", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, idempotencyBody), clientMutationId, "plan.entries.delete", async (db) => {
     const data = planDataOrThrow(await removePlanEntry(await planCaller(args, principal, db), entryId, baseVersion));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
@@ -4233,9 +4245,10 @@ async function handlePlanShoppingList(args: ApiV1RouteArgs, requestId: string, p
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, PLAN_SHOPPING_FIELDS);
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.shopping-list", async (db) => {
-    const openList = () => shoppingListRecipeAdder(args.context, principal.id);
-    const data = planDataOrThrow(await shopForPlan(await planCaller(args, principal, db), openList, body));
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.shopping-list", async (db) => {
+    const openOwnList = () => shoppingListRecipeAdder(args.context, principal.id);
+    const openSharedList = (householdId: string, listId: string) => sharedListForPlanDays(householdApiCaller(args, principal), householdId, listId);
+    const data = planDataOrThrow(await shopForPlan(await planCaller(args, principal, db), openOwnList, openSharedList, body));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
 }

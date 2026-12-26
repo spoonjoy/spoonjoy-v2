@@ -4,6 +4,7 @@
 // works offline needs. api-v1.server.ts routes to it, authorizes the caller and makes each write safe to send again.
 import {
   acceptInvite,
+  can,
   changeMemberRole,
   createHousehold,
   createInvite,
@@ -20,6 +21,7 @@ import {
 import {
   addHouseholdListItem,
   createHouseholdList,
+  d1HouseholdListRecipes,
   d1HouseholdListStore,
   deleteHouseholdList,
   householdListsInFull,
@@ -27,6 +29,7 @@ import {
   setHouseholdListItemChecked,
   type HouseholdListStore,
 } from "~/domains/pantry-and-shopping";
+import type { ShoppingListPort } from "~/domains/planning";
 import { contentVersion } from "~/domains/platform";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
 import type { PlanApiResult as ApiResult } from "~/lib/api-v1-plan.server";
@@ -271,4 +274,15 @@ export function removeHouseholdItem(caller: HouseholdApiCaller, householdId: str
       removeHouseholdListItem(stores(caller).lists, { householdId, listId, itemId, userId: caller.userId }));
     return gone.ok ? answer(caller, householdId, { removed: true as const, id: itemId }) : refusal(gone);
   });
+}
+
+/** The household whose meal plan the caller names, and whether they may change it. Everyone in it reads the plan. */
+export function householdForPlan(caller: HouseholdApiCaller, householdId: string) {
+  return inHousehold(caller, householdId, async ({ id, me }) => ({ ok: true as const, data: { id, canEdit: can(me, "edit-shared") } }));
+}
+
+/** One of the household's lists, for its planned meals to go on, or null when it has no such list. */
+export async function sharedListForPlanDays(caller: HouseholdApiCaller, householdId: string, listId: string): Promise<ShoppingListPort | null> {
+  const list = await stores(caller).lists.list(householdId, listId);
+  return list && d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId, now: new Date() });
 }
