@@ -276,7 +276,7 @@ export async function readCalendarLink(caller: PlanApiCaller) {
  * Makes the caller's calendar link. Only this answer ever holds it: the plan keeps the token's hash, so the answer is
  * not recorded for replay.
  */
-export async function makeCalendarLink({ db, viewer }: PlanApiCaller, origin: string) {
+export async function makeCalendarLink({ db, viewer }: Pick<PlanApiCaller, "db" | "viewer">, origin: string) {
   const links = prismaFeedLinkStore(db);
   const store = prismaPlanStore(db);
   const replaced = (await feedLinkMadeAt(store, links, viewer.id)) !== null;
@@ -288,7 +288,7 @@ export async function makeCalendarLink({ db, viewer }: PlanApiCaller, origin: st
 }
 
 /** Turns the caller's calendar link off; false when there was none. */
-export async function removeCalendarLink({ db, viewer }: PlanApiCaller) {
+export async function removeCalendarLink({ db, viewer }: Pick<PlanApiCaller, "db" | "viewer">) {
   return retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(prismaPlanStore(db), prismaFeedLinkStore(db), viewer.id));
 }
 

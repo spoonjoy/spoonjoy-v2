@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Households by tool: the people, the invite links, the shopping lists they share and their meal plan, by the pages' rules.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticateApiToken, createApiCredential } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, type SpoonjoyMcpContext } from "~/lib/mcp/spoonjoy-tools.server";
@@ -195,6 +195,18 @@ describe("household tools", () => {
     ] as const) {
       await expect(guest.call(name, args), name).rejects.toMatchObject({ status: 403 });
     }
+  });
+
+  it("doesn't find a household someone was taken out of while it was being read", async () => {
+    const { guest, householdId } = await sharedHome();
+    const prepare = d1.binding.prepare;
+    vi.spyOn(d1.binding, "prepare").mockImplementation((sql) => {
+      if (sql.includes('FROM "Household" WHERE "id" = ?')) {
+        void prepare(`DELETE FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" = ?`).bind(householdId, guest.user.id).run();
+      }
+      return prepare(sql);
+    });
+    await expect(guest.call("list_households")).rejects.toMatchObject({ message: "Household not found", status: 404 });
   });
 
   it("answers no households for an owner email with no account, and says when the server has none", async () => {
