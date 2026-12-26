@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json.schemastore.org/wrangler",
+  "name": "spoonjoy-v2",
+  "main": "./workers/app.ts",
+  "compatibility_date": "2024-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./build/client"
+  },
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "placement": {
+    "mode": "smart"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "COOK_SESSIONS",
+        "class_name": "CookSession"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1_cook_session",
+      "new_sqlite_classes": ["CookSession"]
+    }
+  ],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "spoonjoy",
+      "database_id": "32cb0e04-c45b-4cd2-a798-556556ae288d"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "PHOTOS",
+      "bucket_name": "spoonjoy-photos"
+    }
+  ],
+
+  "services": [
+    {
+      "binding": "LAUNCH_WATCH",
+      "service": "spoonjoy-uptime-monitor"
+    }
+  ],
+
+  "ratelimits": [
+    {
+      "name": "API_TOKEN_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "API_IP_RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 60, "period": 60 }
+    },
+    {
+      "name": "AUTH_IP_RATE_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "INGREDIENT_PARSE_RATE_LIMITER",
+      "namespace_id": "1004",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
+
+  "vars": {
+    "NODE_ENV": "production",
+    "SPOONJOY_BASE_URL": "https://spoonjoy.app",
+    "SPOONJOY_EMAIL_FROM": "donotreply@mail.spoonjoy.app",
+    "SPOONJOY_MODERATOR_USERNAMES": "arimendelow",
+    "COOK_SESSION_PROTOCOL": "v1",
+    "SPOONJOY_CSP_MODE": "enforce",
+    "VITE_POSTHOG_HOST": "https://us.i.posthog.com",
+    "SPOONJOY_AI_DAILY_GENERATION_BUDGET": "200",
+    "PHOTO_SWEEP_MODE": "dry-run",
+    "SPOONJOY_API_EVENT_SAMPLE_RATE": "0.1"
+  },
+
+  "triggers": {
+    "crons": ["23 */6 * * *"]
+  },
+
+  "env": {
+    "qa": {
+      "services": [],
+      "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "COOK_SESSIONS",
+            "class_name": "CookSession"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1_cook_session",
+          "new_sqlite_classes": ["CookSession"]
+        }
+      ],
+      "version_metadata": {
+        "binding": "CF_VERSION_METADATA"
+      },
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
+      "placement": {
+        "mode": "smart"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "spoonjoy-qa-2",
+          "database_id": "e29dc64f-e5ee-47a4-b17f-f68dbee5a1c1"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "PHOTOS",
+          "bucket_name": "spoonjoy-photos-qa"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "JOBS",
+            "queue": "spoonjoy-jobs-qa"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "spoonjoy-jobs-qa",
+            "max_batch_size": 1,
+            "max_retries": 100
+          }
+        ]
+      },
+      "ratelimits": [
+        {
+          "name": "API_TOKEN_RATE_LIMITER",
+          "namespace_id": "2001",
+          "simple": { "limit": 120, "period": 60 }
+        },
+        {
+          "name": "API_IP_RATE_LIMITER",
+          "namespace_id": "2002",
+          "simple": { "limit": 60, "period": 60 }
+        },
+        {
+          "name": "AUTH_IP_RATE_LIMITER",
+          "namespace_id": "2003",
+          "simple": { "limit": 100, "period": 60 }
+        },
+        {
+          "name": "INGREDIENT_PARSE_RATE_LIMITER",
+          "namespace_id": "2004",
+          "simple": { "limit": 20, "period": 60 }
+        }
+      ],
+      "vars": {
+        "NODE_ENV": "production",
+        "SPOONJOY_AI_DAILY_GENERATION_BUDGET": "1000",
+        "IMAGE_PROVIDER_PRIMARY": "sample",
+        "SPOONJOY_API_EVENT_SAMPLE_RATE": "1",
+        "SPOONJOY_BASE_URL": "https://spoonjoy-v2-qa.mendelow-studio.workers.dev",
+        "SPOONJOY_MODERATOR_USERNAMES": "arimendelow",
+        "COOK_SESSION_BOOTSTRAP_MODE": "1",
+        "COOK_SESSION_PROTOCOL": "v1",
+        "SPOONJOY_CSP_MODE": "enforce",
+        "SPOONJOY_EMAIL_MODE": "capture",
+        "SPOONJOY_EMAIL_FROM": "donotreply@mail.spoonjoy.app",
+        "SPOONJOY_FLAGS": "all",
+        "VITE_POSTHOG_HOST": "https://us.i.posthog.com",
+        "PHOTO_SWEEP_MODE": "dry-run"
+      },
+      "triggers": {
+        "crons": ["23 */6 * * *"]
+      }
+    }
+  }
+}
