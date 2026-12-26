@@ -1077,6 +1077,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Add planned meals to the shopping list\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Add recipe ingredients to the shopping list\" [choice-card/input] in group \"Shopping List\"",
           "count": 1
         },
@@ -1257,7 +1261,19 @@
           "count": 1
         },
         {
+          "identity": "radio \"Make a calendar link, replacing any earlier one\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Move a planned meal\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Permanently delete the authenticated account after re-authentication\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Plan a recipe or a note\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
@@ -1289,6 +1305,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Read the days of the meal plan\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Read the signed-in chef's fellow chefs, kitchen visitors, and recent chef activity\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -1310,6 +1330,10 @@
         },
         {
           "identity": "radio \"Register or refresh a native APNs device\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Remove a planned meal\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
@@ -1357,6 +1381,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Say whether the plan has a calendar link\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Search public cookbooks\" [choice-card/input] in group \"Cookbooks\"",
           "count": 1
         },
@@ -1393,7 +1421,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Sync meal plan changes\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Sync shopping-list changes\" [choice-card/input] in group \"Shopping List\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Turn the calendar link off\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
@@ -5713,6 +5749,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Add planned meals to the shopping list\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Add recipe ingredients to the shopping list\" [choice-card/input] in group \"Shopping List\"",
           "count": 1
         },
@@ -5893,7 +5933,19 @@
           "count": 1
         },
         {
+          "identity": "radio \"Make a calendar link, replacing any earlier one\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Move a planned meal\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Permanently delete the authenticated account after re-authentication\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Plan a recipe or a note\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
@@ -5925,6 +5977,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Read the days of the meal plan\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Read the signed-in chef's fellow chefs, kitchen visitors, and recent chef activity\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -5946,6 +6002,10 @@
         },
         {
           "identity": "radio \"Register or refresh a native APNs device\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Remove a planned meal\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
@@ -5993,6 +6053,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Say whether the plan has a calendar link\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Search public cookbooks\" [choice-card/input] in group \"Cookbooks\"",
           "count": 1
         },
@@ -6029,7 +6093,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Sync meal plan changes\" [choice-card/input] in group \"Meal Plan\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Sync shopping-list changes\" [choice-card/input] in group \"Shopping List\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Turn the calendar link off\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
