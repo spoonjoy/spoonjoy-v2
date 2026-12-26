@@ -1,0 +1,120 @@
+name: Probe e2e
+on:
+  push:
+    branches: [probe/e2e-1421]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+  PRISMA_HIDE_UPDATE_MESSAGE: "1"
+jobs:
+  e2e:
+    name: probe w${{ matrix.workers }} r${{ matrix.rep }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        workers: [1, 2]
+        rep: [1, 2, 3, 4]
+    # Runs in Playwright's image, at the version package.json pins, by digest
+    # (test/workflows/playwright-image.test.ts): its browsers and their system packages are in it, so
+    # the job installs nothing from Ubuntu's mirror, whose downloads can stall for the whole job. The
+    # image ships zstd; the runner's own is mounted over it, as ourostack/ouro-ui#170 does, so an
+    # actions/cache step added here would compress exactly as the runner does (none uses one today).
+    # The runner's zstd needs the image's Ubuntu (24.04), so the job names that runner. setup-node's
+    # package cache is off: its path differs inside the container.
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe # v1.65.0-noble
+      options: --user 1001 -v /usr/bin/zstd:/usr/bin/zstd:ro
+    timeout-minutes: 10
+    env:
+      NODE_ENV: development
+      SESSION_SECRET: ci-e2e-session-secret
+
+    steps:
+      - name: Stand in for the slow container pull
+        if: matrix.rep == 4
+        run: sleep 150
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: ""
+
+      - name: 🔐 Validate CI invocation
+        run: 'true'
+
+      - name: 📦 Activate pnpm
+        run: |
+          node scripts/warning-gate.ts -- corepack enable
+          node scripts/warning-gate.ts -- corepack prepare pnpm@10.28.1 --activate
+
+      # Without install scripts: the only one allowed (pnpm-workspace.yaml) builds better-sqlite3
+      # from source, which needs make and a C++ compiler the image lacks, and only the unit tests
+      # use it. The root postinstall is "prisma generate", which the next step runs.
+      - name: 📥 Install dependencies
+        run: node scripts/warning-gate.ts -- pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: 🔧 Generate Prisma client
+        run: node scripts/warning-gate.ts -- pnpm prisma:generate
+
+      # The install skipped postinstall, so write the provenance manifest the app imports; Git
+      # ignores it (scripts/generate-ouro-provenance.mjs).
+      - name: 🔧 Generate the provenance manifest
+        run: node scripts/warning-gate.ts -- pnpm provenance:generate
+
+      - name: 🔒 Verify blake3 override resolution
+        run: |
+          node scripts/warning-gate.ts -- pnpm why blake3-wasm
+          node scripts/warning-gate.ts -- pnpm why @c4312/blake3-internal
+
+      - name: 🗄️ Apply D1 migrations
+        run: pnpm run verify:clean:migrations
+
+      - name: 🌱 Seed local D1 database
+        run: node scripts/warning-gate.ts -- pnpm db:seed
+
+      - name: 🔐 Configure local Worker secrets
+        run: |
+          printf 'SESSION_SECRET=%s\nNODE_ENV=development\n' "$SESSION_SECRET" > .dev.vars
+
+      # No clean-up step follows: this machine and its database are thrown away, and unit-changed
+      # and coverage already run the clean-up for real (#1421).
+      - name: 🎭 Run Playwright tests
+        run: |
+          sed -i "s/workers: process.env.CI ? 1/workers: process.env.CI ? ${{ matrix.workers }}/" playwright.config.ts
+          grep workers: playwright.config.ts
+          pnpm run verify:clean:test:e2e
+
+      - name: Clean-up on the seeded database
+        if: ${{ !cancelled() && matrix.rep == 1 }}
+        run: node scripts/warning-gate.ts -- pnpm run cleanup:local:apply
+
+      - name: 📤 Upload Playwright Report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-w${{ matrix.workers }}-r${{ matrix.rep }}
+          path: playwright-report/
+          retention-days: 30
+
+      # Full-page captures from e2e/screens.spec.ts, for reviewing a visual change from this build.
+      - name: 📸 Upload screens
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screens-w${{ matrix.workers }}-r${{ matrix.rep }}
+          path: screens/
+          retention-days: 30
