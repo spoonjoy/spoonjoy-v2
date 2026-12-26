@@ -11,7 +11,7 @@ Spoonjoy v2 deploys to Cloudflare Workers with D1 for data and R2 for uploaded p
 | `DB` | D1 database | Prisma-backed application data |
 | `COOK_SESSIONS` | Durable Object namespace | SQLite-backed cook sessions: one object per signed-in cook and recipe holds that cook's checklist, scale, and current step (protocol v1); bootstrap releases expose only the bounded verification probe |
 | `PHOTOS` | R2 bucket | Profile and recipe image uploads served through `/photos/*` |
-| `LAUNCH_WATCH` | Service (`spoonjoy-uptime-monitor`) | Hears when a released Apple app opens or can't, and opens one GitHub issue for each build that can't (`workers/uptime-monitor/launches.ts`). Production only |
+| `LAUNCH_WATCH` | Service (`spoonjoy-uptime-monitor`) | Hears when a released Apple app opens or can't, and opens one GitHub issue for each build that can't (`workers/uptime-monitor/launches.ts`). QA is bound to it because Wrangler wants the same bindings in both; only reports marked `production` are passed on |
 
 The top-level and QA `migrations` arrays must retain the `v1_cook_session` tag with `new_sqlite_classes: ["CookSession"]`. The bootstrap release enabled its public probe only long enough to verify the new namespace; the product-activation release removed `COOK_SESSION_BOOTSTRAP_MODE` from production, so that public route now answers 404 there while the binding and migration stay in place. Bootstrap requests require an empty body, a Cloudflare client IP, and the configured auth IP rate limiter.
 

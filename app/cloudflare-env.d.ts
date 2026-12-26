@@ -201,7 +201,7 @@ declare global {
     POSTHOG_KEY?: string;
     POSTHOG_HOST?: string;
     POSTHOG_DISABLED?: string;
-    /** The launch watch (workers/uptime-monitor/launches.ts), on spoonjoy.app only. */
+    /** The launch watch (workers/uptime-monitor/launches.ts). A self-hosted server has none. */
     LAUNCH_WATCH?: { fetch(url: string, init: RequestInit): Promise<Response> };
   }
 

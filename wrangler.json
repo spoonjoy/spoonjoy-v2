@@ -96,7 +96,12 @@
 
   "env": {
     "qa": {
-      "services": [],
+      "services": [
+        {
+          "binding": "LAUNCH_WATCH",
+          "service": "spoonjoy-uptime-monitor"
+        }
+      ],
       "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
       "durable_objects": {
         "bindings": [
