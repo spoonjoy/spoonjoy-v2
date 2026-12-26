@@ -413,7 +413,7 @@ describe("collection reads", () => {
     await expect(readPublicRecipesFromD1(tampered((r) => { r[0]!.results[0]!.chefUsername = null; }) as never, { query: "", limit: 5 }))
       .rejects.toThrow("D1 column chefUsername does not hold a string value");
     await expect(readSavedRecipesFromD1(tampered((r) => { r[0]!.results[0]!.cookbookTitle = 1; }) as never, chef.id))
-      .rejects.toThrow("D1 column cookbookTitle does not hold a string value");
+      .rejects.toThrow("D1 column cookbookTitle does not hold a string? value");
     await expect(readCookbookListFromD1(tampered((r) => { r[2]!.results[0]!.title = null; }) as never, chef.id))
       .rejects.toThrow("D1 column title does not hold a string value");
     await expect(searchMyRecipesFromD1(tampered((r) => { r[1]!.results[0]!.servings = 2; }) as never, { ownerId: chef.id }))

@@ -60,7 +60,7 @@
       "legacy-sarah-user-id"
     ],
     "reason": "Environment-gated cleanup must name each legacy identity exactly, including the one retired seed-qa.mjs account being swept from QA's D1 by its exact id and email; the pinned digest makes any expansion or unrelated source use review-visible.",
-    "sha256": "e8fa8315a66959abe1cc20a01c6dc42cc1cfb59e7e4a9159ae88c2f267219d9f"
+    "sha256": "db0621fc85f9c1ec054b2d708f0e5f50d98a90e769caefd277e1fe318a62730d"
   },
   {
     "path": "test/scripts/migration-0024-remove-legacy-demo-identities.test.ts",

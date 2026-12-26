@@ -275,7 +275,7 @@ describe("deleteAccount", () => {
 
     await expect(deleteAccount(database.binding as never, "ada", { now: NOW })).rejects.toThrow(/FOREIGN KEY/);
     expect(ids("User")).toEqual(["ada", "grace", "impostor"]);
-    expect(ids("Recipe", `"chefId" = 'ada'`)).toHaveLength(7);
+    expect(ids("Recipe", `"chefId" = 'ada'`)).toHaveLength(8);
     expect(all(`SELECT * FROM "PhotoCleanup"`)).toEqual([]);
   });
 

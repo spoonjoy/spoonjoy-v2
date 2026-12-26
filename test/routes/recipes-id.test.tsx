@@ -2886,7 +2886,8 @@ describe("Recipes $id Route", () => {
 
       answer = { error: "That didn't save. Try again." };
       await user.click(toggle);
-      expect(await screen.findByText("That didn't save. Try again.")).toBeInTheDocument();
+      // One toast; its screen-reader announcement carries the same words.
+      expect(await screen.findByText("That didn't save. Try again.", { selector: "[data-slot='toaster-title']" })).toBeInTheDocument();
       expect(intents).toEqual(["saveRecipe", "unsaveRecipe"]);
       await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
       await closeSaveModal(user);
