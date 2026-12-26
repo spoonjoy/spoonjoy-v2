@@ -7,7 +7,7 @@ import { db } from "~/lib/db.server";
 import { OBJECTIONABLE_TERMS } from "~/lib/objectionable-terms";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
-import { createTestUser } from "../utils";
+import { createTestUser, getOrCreateIngredientRef, getOrCreateUnit } from "../utils";
 
 // The fake D1 holds the dates Prisma's own SQLite engine wrote, which its D1 adapter can't read. So Prisma reads the
 // test database itself, and the households' own D1 statements run on the fake.
@@ -38,9 +38,9 @@ describe("API v1 households", () => {
     await cleanupDatabase();
   });
 
-  async function signedIn(user: { photoUrl?: string } = {}) {
+  async function signedIn(user: { photoUrl?: string } = {}, scopes = ["kitchen:read", "kitchen:write", "shopping_list:write"]) {
     const cook = await db.user.create({ data: { ...createTestUser(), ...user } });
-    const { token } = await createApiCredential(db, cook.id, "Home app", { scopes: ["kitchen:read", "kitchen:write"] });
+    const { token } = await createApiCredential(db, cook.id, "Home app", { scopes });
     const raw = async (method: string, path: string, body?: Json, env: unknown = { DB: d1.binding }) => {
       const request = new UndiciRequest(`http://localhost/api/v1/${path}`, {
         method,
@@ -356,6 +356,80 @@ describe("API v1 households", () => {
     ] as const) {
       expect(await guest.write(method, path, body), `${method} ${path}`).toMatchObject({ status: 403, error: { code: "not_allowed" } });
     }
+  });
+
+  it("plans meals on the household's plan, apart from each cook's own", async () => {
+    const { owner, guest, id } = await sharedHome();
+    const recipe = await db.recipe.create({ data: { title: "Lemon rice", chefId: owner.cook.id, visibility: "household" } });
+    const days = "from=2026-11-23&to=2026-11-29";
+    const on = `household=${id}`;
+    const meal = { kind: "recipe", date: "2026-11-25", mealType: "dinner", recipeId: recipe.id, clientMutationId: "dinner" };
+
+    // The owner's household recipe, planned by someone else in the household.
+    const added = await guest.raw("POST", `plan/entries?${on}`, meal);
+    expect(added).toMatchObject({ status: 201, data: { created: true, entry: { recipe: { title: "Lemon rice", state: "available" }, addedBy: { id: guest.cook.id } } } });
+    // The same clientMutationId on another plan is another change, not a resend.
+    expect(await guest.raw("POST", "plan/entries", meal)).toMatchObject({ status: 409, error: { code: "idempotency_conflict" } });
+
+    const { data: plan } = await owner.raw("GET", `plan?${on}&${days}`);
+    expect(plan.plan).toEqual({ id: expect.any(String), kind: "household", householdId: id });
+    expect(plan.entries).toEqual([added.data.entry]);
+    expect((await guest.raw("GET", `plan?${days}`)).data).toMatchObject({ plan: { kind: "cook" }, entries: [] });
+
+    const entry = `plan/entries/${added.data.id}?${on}`;
+    const moved = await owner.write("PATCH", entry, { mealType: "lunch", baseVersion: added.data.entry.version });
+    expect(moved.data.entry.mealType).toBe("lunch");
+    expect((await guest.raw("GET", `plan/sync?${on}&cursor=${plan.syncCursor}`)).data).toMatchObject({ changes: [{ action: "upsert", entry: { mealType: "lunch" } }], hasMore: false });
+    expect(await guest.write("DELETE", entry, { baseVersion: added.data.entry.version })).toMatchObject({ status: 409, error: { code: "edit_conflict" } });
+    expect((await guest.write("DELETE", entry)).data.removed).toBe(true);
+    expect((await owner.raw("GET", `plan?${on}&${days}`)).data.entries).toEqual([]);
+    expect((await owner.raw("GET", `plan/sync?${on}`)).data.changes).toMatchObject([{ action: "delete", id: added.data.id }]);
+  });
+
+  it("shops for the household's plan onto the shared list it names", async () => {
+    const { owner, id, listId } = await sharedHome();
+    const unit = await getOrCreateUnit(db, "whole");
+    const lime = await getOrCreateIngredientRef(db, "lime");
+    const recipe = await db.recipe.create({ data: { title: "Lime rice", chefId: owner.cook.id } });
+    await db.recipeStep.create({ data: { recipeId: recipe.id, stepNum: 1, description: "Squeeze" } });
+    await db.ingredient.create({ data: { recipeId: recipe.id, stepNum: 1, quantity: 2, unitId: unit.id, ingredientRefId: lime.id } });
+    const day = "2026-11-25";
+    const shop = `plan/shopping-list?household=${id}`;
+    await owner.write("POST", `plan/entries?household=${id}`, { kind: "recipe", date: day, mealType: "dinner", recipeId: recipe.id });
+
+    expect((await owner.write("POST", shop, { from: day, to: day, listId })).data).toMatchObject({ plan: { kind: "household" }, added: 1, missing: 0 });
+    expect((await owner.write("POST", shop, { from: day, to: day, listId })).data).toMatchObject({ added: 0 });
+    expect((await owner.read()).households[0].lists[0].items.map((item: Json) => item.text)).toEqual(["2 lemons", "2 whole lime"]);
+
+    expect(await owner.write("POST", shop, { from: day, to: "soon", listId })).toMatchObject({ status: 400 });
+    expect(await owner.write("POST", shop, { from: day, to: day })).toMatchObject({ status: 400, error: { message: "listId must be one of the household's shopping lists" } });
+    expect(await owner.write("POST", shop, { from: day, to: day, listId: "gone" })).toMatchObject({ status: 404 });
+    expect(await owner.write("POST", "plan/shopping-list", { from: day, to: day, listId })).toMatchObject({ status: 400, error: { message: "listId is only for a household's plan" } });
+  });
+
+  it("keeps a token for the cook's own shopping list off a household's", async () => {
+    const shopper = await signedIn({}, ["kitchen:read", "shopping_list:write"]);
+    const { id, listId } = await sharedHome();
+    await db.householdMember.create({ data: { householdId: id, userId: shopper.cook.id, role: "member" } });
+    const days = { from: "2026-11-25", to: "2026-11-25" };
+    expect(await shopper.write("POST", `plan/shopping-list?household=${id}`, { ...days, listId })).toMatchObject({ status: 403, error: { code: "insufficient_scope" } });
+    expect((await shopper.write("POST", "plan/shopping-list", days)).status).toBe(200);
+  });
+
+  it("lets a view-only person read the household's plan, and nobody outside it", async () => {
+    const { owner, guest, id, listId } = await sharedHome("viewer");
+    const days = "from=2026-11-23&to=2026-11-29";
+    const note = { kind: "note", date: "2026-11-25", mealType: "dinner", title: "Leftovers" };
+    await owner.write("POST", `plan/entries?household=${id}`, note);
+    expect((await guest.raw("GET", `plan?household=${id}&${days}`)).data.entries).toMatchObject([{ title: "Leftovers" }]);
+    expect(await guest.write("POST", `plan/entries?household=${id}`, note)).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect(await (await signedIn()).raw("GET", `plan?household=${id}&${days}`)).toMatchObject({ status: 404, error: { code: "not_found" } });
+    const { data: { entries: [{ id: entryId }] } } = await owner.raw("GET", `plan?household=${id}&${days}`);
+    expect(await guest.write("PATCH", `plan/entries/${entryId}?household=${id}`, { mealType: "lunch" })).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect(await guest.write("DELETE", `plan/entries/${entryId}?household=${id}`)).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect(await guest.write("POST", `plan/shopping-list?household=${id}`, { from: note.date, to: note.date, listId })).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect((await owner.raw("GET", `plan?household=${id}&${days}`)).data.entries).toMatchObject([{ title: "Leftovers", mealType: "dinner" }]);
+    expect(await owner.raw("GET", `plan/calendar-feed?household=${id}`)).toMatchObject({ status: 400, error: { message: "A household's plan has no calendar link" } });
   });
 
   it("answers 405 for a method a household path doesn't take", async () => {
