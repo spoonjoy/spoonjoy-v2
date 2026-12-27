@@ -761,6 +761,8 @@ function describeCookFinish(device: Device, scheme: Scheme) {
     test("turns to the last step, where Finish cooking is @mutates", async ({ page, verifyAfterReload }, testInfo) => {
       const panel = page.getByTestId("cook-mode-panel");
       const finish = panel.getByRole("button", { name: "Finish cooking", exact: true });
+      // Held like a book, Finish cooking sits on the right page, where Next step was (RecipeCookView's footer).
+      const onTheRightPage: Array<[string, Locator]> = device.name === "duo-open" ? [["Finish cooking", finish]] : [];
 
       await open(page, LEMON_RICE, "Lemon Herb Rice");
       await page.getByRole("link", { name: "Cook mode", exact: true }).click();
@@ -772,6 +774,7 @@ function describeCookFinish(device: Device, scheme: Scheme) {
       await onLastStep;
       await expect(panel).toContainText("Step 3 of 3");
       await expect(finish).toBeInViewport({ ratio: 1 });
+      expect(await rightPageClashes(page, onTheRightPage)).toEqual([]);
       await shoot(page, testInfo, "cook-finish", device, scheme);
 
       await verifyAfterReload(async () => {
