@@ -12,7 +12,7 @@ import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { useKeyboardScrollable } from "~/lib/ouro/use-keyboard-scrollable";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
 import { springEasing } from "~/lib/ouro/spring-easing";
-import { PortalScope } from "~/lib/ouro/portal-container";
+import { PortalScope, usePageEnd } from "~/lib/ouro/portal-container";
 import {
   guardCompositeTouchEnd,
   guardSheetFocusListeners,
@@ -277,6 +277,7 @@ export function SheetTrigger({ onPointerDown, onKeyDown, ...props }: Drawer.Trig
  */
 export function SheetPortal({ onTouchEnd, ...props }: Omit<Drawer.Portal.Props, "className">): JSX.Element {
   useSheetPart("SheetPortal", "…");
+  usePageEnd(props.container);
   return (
     <Drawer.VirtualKeyboardProvider>
       {/* The keyboard's inset, 0px until Base UI sets it on the viewport inside: set there as each sheet opens, it

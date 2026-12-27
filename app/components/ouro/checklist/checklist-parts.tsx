@@ -37,6 +37,7 @@ import "~/lib/ouro/last-input";
 import { cn } from "~/lib/ouro/cn";
 import { controlRef } from "~/lib/ouro/control-ref";
 import { devThrow } from "~/lib/ouro/dev";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 
 /** How a checklist's rows look: `ChecklistRoot`'s `variant`, or null outside a root. */
 const ChecklistContext = createContext<ChecklistVariant | null>(null);
@@ -126,7 +127,7 @@ export function ChecklistRootUnchecked({ label, hideLabel, description, actions,
               {labelNode}
               {description !== undefined && (
                 <div data-slot="checklist-group-description" id={`${id}-description`} className={groupDescriptionClass}>
-                  {description}
+                  {holdLastWords(description)}
                 </div>
               )}
             </div>
@@ -275,7 +276,7 @@ export function ChecklistRow({
           )}
           {description !== undefined && (
             <span data-slot="checklist-description" id={`${id}-description`} data-ouro-checklist-description="" className={descriptionClass}>
-              {description}
+              {holdLastWords(description)}
             </span>
           )}
         </span>

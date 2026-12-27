@@ -9,7 +9,7 @@ export type { ClaimCheck, ClaimEvidence, ClaimSource };
  * Where a claim comes from: a primary source a later reader can open and check.
  *
  * - `{ file, line?, commit? }`: a file in the repository, at a line and commit when one
- *   line of one version is the proof (`src/app/page.tsx#L12@c752a8bb`).
+ *   line of one version is the proof (`src/app/page.tsx#L12@<commit>`).
  * - `{ ciRun }`: a GitHub Actions run (`https://github.com/<owner>/<repo>/actions/runs/<id>`).
  * - `{ test }`: a test, as `<file>::<full test name>` (`describe > it`).
  * - `{ spec }`: a published specification or document, by its address.

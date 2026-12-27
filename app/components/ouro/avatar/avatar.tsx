@@ -79,9 +79,10 @@ export interface AvatarOwnProps {
    * (the first letters of the first and last words) until the image loads, or when it
    * fails. Required, so no avatar is silent. Pass `null` while the name is still loading: the
    * avatar keeps its size and shape and shimmers as a Skeleton, and screen readers hear
-   * `nameLoadingLabel`.
+   * `nameLoadingLabel`. The avatar draws an `icon` or `initials` it was given instead of shimmering.
    * @claim "Required, so no avatar is silent" registry/ouro/components/ouro/avatar/avatar.test-d.ts verify:fileLine(registry/ouro/components/ouro/avatar/avatar.test-d.ts, /expectTypeOf<\{\ssrc:\s"\/ana\.jpg"\s\}>\(\)\.not\.toExtend<AvatarProps>/)
    * @claim "Pass `null` while the name is" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar > shimmers in its own size and shape while the name loads, and says so)
+   * @claim "The avatar draws an `icon` or `initials` it was given" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar > draws the icon or initials it was given while the name loads, in every shape)
    */
   name: string | null;
   /**
@@ -791,9 +792,11 @@ export function Avatar(props: AvatarProps): JSX.Element {
   const slices = group ? members!.slice(0, plainSizes.includes(size) ? 2 : 3) : NO_SLICES;
   const glyph = icon !== undefined && icon !== null ? icon : shape === "agent" ? AGENT_GLYPH : undefined;
   const iconShown = glyph !== undefined;
+  // A loading name shimmers unless the avatar was given something to draw; an agent draws no initials. A group's members wait for its name.
+  const shimmers = nameLoading && (!!members?.length || !(icon || (initials && shape !== "agent")));
   const tint = color === "neutral" ? neutral : color === "brand" ? brand : hueOf(idForColor ?? name);
   const [fill, ink] = tint;
-  const letters = image === "loaded" || group || nameLoading || iconShown ? undefined : (initials ?? initialsOf(name));
+  const letters = image === "loaded" || group || shimmers || iconShown ? undefined : (initials ?? initialsOf(name));
   return (
     <span
       {...rest}
@@ -817,7 +820,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
           : "rounded-[13%] supports-[corner-shape:squircle]:rounded-[24%] supports-[corner-shape:squircle]:[corner-shape:squircle]",
         agent && "[clip-path:none]",
         shape === "square" && squareEdgeClass,
-        !nameLoading && !group && ink,
+        !shimmers && !group && ink,
         sizes[size],
         (shape === "square" || group) && edges[size],
         className,
@@ -836,10 +839,10 @@ export function Avatar(props: AvatarProps): JSX.Element {
           // A group's slices: a half each, or a half and two quarters, with a hole between them, clipped to the
           // squircle where corner-shape draws it as where the clip path does. Its own picture fills the one cell.
           group ? "grid grid-rows-2 gap-[max(1px,calc(var(--ouro-edge)*0.6))] overflow-hidden" : "flex items-center justify-center",
-          shape === "agent" ? agentTileClass : !nameLoading && !group && fill,
+          shape === "agent" ? agentTileClass : !shimmers && !group && fill,
           group && image !== "loaded" && slices.length > 1 && "grid-cols-2",
-          image !== "loaded" && iconShown && !nameLoading && !group && "*:size-[55%]",
-          (nameLoading || image === "loaded") && "overflow-hidden",
+          image !== "loaded" && iconShown && !shimmers && !group && "*:size-[55%]",
+          (shimmers || image === "loaded") && "overflow-hidden",
           // Trimmed to the letters' cap height and baseline, so the letters themselves sit in the middle, not their
           // line with its room for accents and descenders.
           letters !== undefined && "whitespace-nowrap before:content-[attr(data-ouro-avatar-initials)] before:[text-box:trim-both_cap_alphabetic]",
@@ -857,7 +860,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
               singleMember={members!.length === 1}
             />
           ))
-        ) : nameLoading ? (
+        ) : shimmers ? (
           // The avatar's own box and corners, so it is the avatar's exact shape; the presence dot stays whole outside it.
           <Skeleton className="size-full [border-radius:inherit]" />
         ) : (

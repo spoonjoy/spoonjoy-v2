@@ -4,6 +4,7 @@ import { Field as BaseField } from "@base-ui/react/field";
 import { useCallback, useEffect, useId, useMemo, useRef, type FormEvent, type JSX, type ReactNode } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import {
   errorMessageKey,
   errorMessages,
@@ -311,7 +312,7 @@ export function Field(props: FieldProps): JSX.Element {
   const control = <FieldOwnerContext.Provider value={fieldOwner}>{children}</FieldOwnerContext.Provider>;
   const descriptionPart = hasDescription && (
     <FieldDescription id={descriptionId} className={layout === "inline" ? "col-start-2" : undefined}>
-      {description}
+      {holdLastWords(description)}
     </FieldDescription>
   );
   const errorPart = invalid ? (
