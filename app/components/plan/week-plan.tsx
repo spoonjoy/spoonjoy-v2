@@ -1,10 +1,9 @@
 // A meal plan's week: its days with their meals, the links to the weeks around it, and the sheet a day's Add opens.
 // A cook's /plan and a household's plan both show it; the page around it says whose plan it is.
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Plus } from "lucide-react";
-import { Form as RouterForm } from "react-router";
+import { Form as RouterForm, useNavigation } from "react-router";
 import { MEAL_TYPES, addDays, errorsFor, isOnList, type PlanActionAnswer, type PlanDay, type PlanEntry, type PlanWeek } from "~/domains/planning";
-import { weekFormKey } from "./week";
 import { useFormErrors } from "~/hooks/use-form-errors";
 import { useWriteToken } from "~/hooks/use-write-token";
 import { Button } from "~/components/ouro/button/button";
@@ -118,8 +117,8 @@ function DaySection({ day, today, lastMade, onAdd }: DayProps) {
   );
 }
 
-/** `linkedOn` is the plan's today when a recipe's link opened the sheet; a day's own Add leaves it out. */
-type Adding = { date: string; kind: "recipe" | "note"; formKey: string; linkedOn?: string };
+/** `week` is the first day of the week the sheet was opened on. `linkedOn` is the plan's today when a recipe's link opened the sheet; a day's own Add leaves it out. */
+type Adding = { date: string; kind: "recipe" | "note"; week: string; linkedOn?: string };
 
 const ADD_KINDS = [
   { value: "recipe", label: "Recipe" },
@@ -136,26 +135,44 @@ type SheetProps = {
 function AddSheet({ adding, onChange, onClose, ...forms }: SheetProps & { adding: Adding | null; onChange: (adding: Adding) => void; onClose: () => void }) {
   return (
     <Sheet open={adding !== null} onOpenChange={onClose} title={adding ? `Add to ${dayHeading.format(utc(adding.date))}` : "Add a meal"} className="mx-auto max-w-lg">
-      {adding ? <AddForms adding={adding} onChange={onChange} {...forms} /> : null}
+      {adding ? <AddForms adding={adding} onChange={onChange} onAdded={onClose} {...forms} /> : null}
     </Sheet>
   );
 }
 
-function AddForms({ adding, onChange, recipes, chosenRecipeId, answer }: SheetProps & { adding: Adding; onChange: (adding: Adding) => void }) {
+/** Calls `onAdded` once the meal sent from these forms is saved, and for no other change to the plan. */
+function useOnAdded(tokens: readonly string[], refused: boolean, onAdded: () => void) {
+  const sent = useNavigation().formData?.get("entryToken");
+  const sending = typeof sent === "string" && tokens.includes(sent);
+  const wasSending = useRef(false);
+  const settled = useEffectEvent(() => {
+    if (!refused) onAdded();
+  });
+  useEffect(() => {
+    if (wasSending.current && !sending) settled();
+    wasSending.current = sending;
+  }, [sending]);
+}
+
+type AddFormsProps = SheetProps & { adding: Adding; onChange: (adding: Adding) => void; onAdded: () => void };
+
+function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }: AddFormsProps) {
   const recipeErrors = useFormErrors(errorsFor(answer, "add-recipe"), undefined, answer);
   const noteErrors = useFormErrors(errorsFor(answer, "add-note"), undefined, answer);
   const [recipeToken] = useWriteToken();
   const [noteToken] = useWriteToken();
-  const { date, formKey } = adding;
+  const { date } = adding;
+  // An add that worked answers with a redirect, so an answer to this form's intent is always a refusal.
+  useOnAdded([recipeToken, noteToken], answer?.intent === `add-${adding.kind}`, onAdded);
   const mealType = <NativeSelect label="Meal" name="mealType" defaultValue="dinner" options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label }))} />;
 
   return (
     <div className="grid gap-6">
       <SegmentedControl label="Add" hideLabel fullWidth items={ADD_KINDS} value={adding.kind} onValueChange={(kind) => onChange({ ...adding, kind: kind as Adding["kind"] })} />
       {adding.kind === "note" ? (
-        <Form key={`note-${date}-${formKey}`} method="post" errors={noteErrors} render={<RouterForm />} className="gap-4">
+        <Form key={`note-${date}`} method="post" errors={noteErrors} render={<RouterForm />} className="gap-4">
           <input type="hidden" name="intent" value="add-note" />
-          <input type="hidden" name="entryToken" value={`${noteToken}-${formKey}`} />
+          <input type="hidden" name="entryToken" value={noteToken} />
           <input type="hidden" name="date" value={date} />
           {mealType}
           <TextField label="Title" name="title" required placeholder="Eat out, leftovers, pizza night" />
@@ -163,9 +180,9 @@ function AddForms({ adding, onChange, recipes, chosenRecipeId, answer }: SheetPr
           <Button type="submit">Add note</Button>
         </Form>
       ) : recipes.length > 0 ? (
-        <Form key={`recipe-${date}-${formKey}`} method="post" errors={recipeErrors} render={<RouterForm />} className="gap-4">
+        <Form key={`recipe-${date}`} method="post" errors={recipeErrors} render={<RouterForm />} className="gap-4">
           <input type="hidden" name="intent" value="add-recipe" />
-          <input type="hidden" name="entryToken" value={`${recipeToken}-${formKey}`} />
+          <input type="hidden" name="entryToken" value={recipeToken} />
           <input type="hidden" name="date" value={date} />
           {mealType}
           <NativeSelect label="Recipe" name="recipeId" defaultValue={chosenRecipeId ?? undefined} options={recipes.map((recipe) => ({ value: recipe.id, label: recipe.title }))} />
@@ -237,17 +254,16 @@ export type WeekPlanProps = SheetProps & {
 
 /** The week's days, and for someone who can change the plan, the sheet each day's Add opens. */
 export function WeekPlan({ week, recipes, chosenRecipeId, answer, canEdit }: WeekPlanProps) {
-  const formKey = weekFormKey(week);
   const defaultDay = week.days.some((day) => day.date === week.today) ? week.today : week.start;
   const firstKind = recipes.length > 0 ? "recipe" : "note";
   // A recipe's "Plan this meal" link opens the sheet on that recipe.
-  const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: defaultDay, kind: "recipe", formKey, linkedOn: week.today } : null);
+  const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: defaultDay, kind: "recipe", week: week.start, linkedOn: week.today } : null);
   // The page loads again once the browser says what day it is for the cook: the link's sheet moves to that day, even
   // when it falls in another week.
-  if (chosenRecipeId && adding?.linkedOn && adding.linkedOn !== week.today) setAdding({ ...adding, date: defaultDay, formKey, linkedOn: week.today });
-  // An add, or another week, ends the sheet for good: hiding it alone would bring it back once a Remove made the key match again.
-  else if (adding && adding.formKey !== formKey) setAdding(null);
-  const onAdd = canEdit ? (date: string) => setAdding({ date, kind: firstKind, formKey }) : null;
+  if (chosenRecipeId && adding?.linkedOn && adding.linkedOn !== week.today) setAdding({ ...adding, date: defaultDay, week: week.start, linkedOn: week.today });
+  // Going to another week ends the sheet. A change to this week leaves it open: only its own add closes it (useOnAdded).
+  else if (adding && adding.week !== week.start) setAdding(null);
+  const onAdd = canEdit ? (date: string) => setAdding({ date, kind: firstKind, week: week.start }) : null;
 
   return (
     <>

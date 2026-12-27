@@ -587,21 +587,110 @@ describe("meal plan route", () => {
       document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
     });
 
+    /** The page on its real loader and action, for the signed-in cook. A removal is saved at once; `answerRemove` holds back its answer. */
+    function livePlan(answerRemove: Promise<unknown> = Promise.resolve(), answerAdd: Promise<unknown> = Promise.resolve()) {
+      const signedIn = (request: Request, form?: FormData) => {
+        const body = form ? { body: new URLSearchParams([...form].map(([name, value]) => [name, String(value)])) } : {};
+        return { request: new UndiciRequest(request.url, { method: request.method, headers: { Cookie: cookie }, ...body }) as unknown as Request, context: { cloudflare: { env: ENV } }, params: {} } as never;
+      };
+      return createTestRoutesStub([{
+        path: "/plan",
+        Component: PlanPage,
+        loader: async ({ request }: { request: Request }) => loader(signedIn(request)),
+        action: async ({ request }: { request: Request }) => {
+          const form = await request.formData();
+          const answer = await action(signedIn(request, form));
+          await (form.get("intent") === "remove" ? answerRemove : answerAdd);
+          return answer;
+        },
+      }]);
+    }
+
+    /** Opens the first empty day's sheet on its note form. */
+    async function openNoteSheet() {
+      await userEvent.click((await screen.findAllByRole("button", { name: /^Plan a meal for / }))[0]!);
+      return screen.findByRole("dialog");
+    }
+
+    function gate() {
+      let open = () => {};
+      return { opened: new Promise<void>((resolve) => { open = resolve; }), open: () => open() };
+    }
+
+    async function planLeftovers() {
+      const { data } = answer(await load("/plan"));
+      await act({ intent: "add-note", date: (data as { week: { start: string } }).week.start, mealType: "dinner", title: "Leftovers" });
+    }
+
+    it("keeps an open sheet and what's typed in it when an earlier removal is saved", async () => {
+      await planLeftovers();
+      const removal = gate();
+      const Stub = livePlan(removal.opened);
+      render(<Stub initialEntries={["/plan"]} />);
+      await userEvent.click(await screen.findByRole("button", { name: /^Remove Leftovers from / }));
+      const sheet = await openNoteSheet();
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+
+      removal.open();
+
+      await waitFor(() => expect(screen.queryByText("Leftovers")).toBeNull());
+      expect(within(screen.getByRole("dialog")).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+    });
+
+    it("closes the sheet once its meal is added, when a removal lands with it and the week has as many meals as before", async () => {
+      await planLeftovers();
+      const Stub = livePlan(new Promise(() => {}));
+      render(<Stub initialEntries={["/plan"]} />);
+      await userEvent.click(await screen.findByRole("button", { name: /^Remove Leftovers from / }));
+      const sheet = await openNoteSheet();
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+
+      expect(await screen.findByRole("button", { name: /^Remove Pizza night from / })).toBeInTheDocument();
+      expect(screen.queryByText("Leftovers")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("keeps a sheet opened while the last one's meal was still being added", async () => {
+      const adding = gate();
+      const Stub = livePlan(undefined, adding.opened);
+      render(<Stub initialEntries={["/plan"]} />);
+      const first = await openNoteSheet();
+      await userEvent.type(within(first).getByRole("textbox", { name: "Title" }), "Leftovers");
+      await userEvent.click(within(first).getByRole("button", { name: "Add note" }));
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const second = await openNoteSheet();
+      await userEvent.type(within(second).getByRole("textbox", { name: "Title" }), "Pizza night");
+
+      adding.open();
+
+      await screen.findByRole("button", { name: /^Remove Leftovers from / , hidden: true });
+      expect(within(screen.getByRole("dialog")).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+    });
+
+    it("keeps the sheet open while its meal is refused, and closes it once the corrected one is added", async () => {
+      const Stub = livePlan();
+      render(<Stub initialEntries={["/plan"]} />);
+      const sheet = await openNoteSheet();
+      const title = within(sheet).getByRole("textbox", { name: "Title" });
+      await userEvent.type(title, "   ");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+      expect(await within(sheet).findByRole("alert")).toBeInTheDocument();
+
+      await userEvent.type(title, "Pizza night");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+
+      expect(await screen.findByRole("button", { name: /^Remove Pizza night from / })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
     it.each([
       { from: "a day's own button", linked: false },
       { from: "a recipe's link", linked: true },
     ])("keeps the sheet closed when a meal added from $from is removed again", async ({ linked }) => {
       const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
-      const signedIn = async (request: Request) => {
-        const body = request.method === "GET" ? {} : { body: new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])) };
-        return { request: new UndiciRequest(request.url, { method: request.method, headers: { Cookie: cookie }, ...body }) as unknown as Request, context: { cloudflare: { env: ENV } }, params: {} } as never;
-      };
-      const Stub = createTestRoutesStub([{
-        path: "/plan",
-        Component: PlanPage,
-        loader: async ({ request }: { request: Request }) => loader(await signedIn(request)),
-        action: async ({ request }: { request: Request }) => action(await signedIn(request)),
-      }]);
+      const Stub = livePlan();
       render(<Stub initialEntries={[linked ? `/plan?recipe=${pie.id}` : "/plan"]} />);
       if (!linked) await userEvent.click((await screen.findAllByRole("button", { name: /^Plan a meal for / }))[0]!);
       const sheet = await screen.findByRole("dialog");
