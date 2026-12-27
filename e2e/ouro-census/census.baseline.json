@@ -2537,7 +2537,7 @@
           "count": 1
         },
         {
-          "identity": "button \"Save\" [button/root] in main",
+          "identity": "button \"Saved\" [button/root] in main",
           "count": 1
         },
         {
@@ -2759,7 +2759,7 @@
           "count": 1
         },
         {
-          "identity": "button \"Save\" [button/root] in main",
+          "identity": "button \"Saved\" [button/root] in main",
           "count": 1
         },
         {
@@ -7265,7 +7265,7 @@
           "count": 1
         },
         {
-          "identity": "button \"Save\" [button/root] in main",
+          "identity": "button \"Saved\" [button/root] in main",
           "count": 1
         },
         {
@@ -7479,7 +7479,7 @@
           "count": 1
         },
         {
-          "identity": "button \"Save\" [button/root] in main",
+          "identity": "button \"Saved\" [button/root] in main",
           "count": 1
         },
         {

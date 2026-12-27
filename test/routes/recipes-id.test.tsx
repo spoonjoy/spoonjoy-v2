@@ -2532,6 +2532,36 @@ describe("Recipes $id Route", () => {
       savedInCookbookIds: [],
     };
 
+    const renderSaveButton = async (saved: { isOwner?: boolean; isSaved?: boolean; savedInCookbookIds?: string[] }, action?: () => unknown) => {
+      const Stub = createTestRoutesStub([
+        { path: "/recipes/:id", Component: RecipeDetail, loader: () => ({ ...saveModalMockData, isOwner: false, isSaved: false, ...saved }), action },
+      ]);
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      return screen.findByTestId("recipe-header-save-action");
+    };
+
+    it.each([
+      ["a recipe that isn't saved", {}, "Save", "none"],
+      ["a recipe kept in Saved", { isSaved: true }, "Saved", "currentColor"],
+      ["a recipe in one of your cookbooks", { savedInCookbookIds: ["cb-1"] }, "Saved", "currentColor"],
+      ["your own recipe in one of your cookbooks", { isOwner: true, savedInCookbookIds: ["cb-1"] }, "Saved", "currentColor"],
+    ])("says on the page whether it is saved: %s", async (_case, saved, name, fill) => {
+      const button = await renderSaveButton(saved);
+
+      expect(button).toHaveAccessibleName(name);
+      expect(button.querySelector("svg")).toHaveAttribute("fill", fill);
+    });
+
+    it("changes Save to Saved and back as cookbooks are ticked in the dialog", async () => {
+      const button = await renderSaveButton({}, () => ({ success: true }));
+      const user = userEvent.setup();
+      await openSaveModalFromHeader();
+      await user.click(await screen.findByTestId("cookbook-item-cb-1"));
+      expect(button).toHaveAccessibleName("Saved");
+      await user.click(screen.getByTestId("cookbook-item-cb-1"));
+      expect(button).toHaveAccessibleName("Save");
+    });
+
     it("presents the save modal as Ouro UI's centred Dialog on a wide screen, with the cookbooks in its body, Create & Save in its footer, and the scroll kept", async () => {
       const user = userEvent.setup();
       const Stub = createTestRoutesStub([
