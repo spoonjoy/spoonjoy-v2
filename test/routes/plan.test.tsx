@@ -555,6 +555,38 @@ describe("meal plan route", () => {
       document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
     });
 
+    it.each([
+      { case: "in the same week", at: "2026-12-17T02:00:00Z", guessed: "Thursday, Dec 17", own: "Wednesday, Dec 16" },
+      { case: "in another week", at: "2026-12-21T02:00:00Z", guessed: "Monday, Dec 21", own: "Sunday, Dec 20" },
+    ])("keeps the sheet a recipe's link opened, and moves it to the cook's own day, $case", async ({ at, guessed, own }) => {
+      vi.setSystemTime(new Date(at));
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
+      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+      const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
+      let answerSecond = () => {};
+      const held = new Promise<void>((resolve) => { answerSecond = resolve; });
+      let loads = 0;
+      const Stub = createTestRoutesStub([{
+        path: "/plan",
+        Component: PlanPage,
+        loader: async ({ request }: { request: Request }) => {
+          if (++loads === 2) await held;
+          const asked = new UndiciRequest(request.url, { headers: { Cookie: `${cookie}; ${document.cookie}` } }) as unknown as Request;
+          return loader({ request: asked, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} } as never);
+        },
+      }]);
+      render(<Stub initialEntries={[`/plan?recipe=${pie.id}`]} />);
+      expect(await screen.findByRole("dialog", { name: `Add to ${guessed}` })).toBeTruthy();
+
+      answerSecond();
+
+      const sheet = await screen.findByRole("dialog", { name: `Add to ${own}` });
+      expect((within(sheet).getByRole("combobox", { name: "Recipe" }) as HTMLSelectElement).value).toBe(pie.id);
+      await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+    });
+
     it("marks today when it falls in the week shown", async () => {
       const data = await load("/plan");
       const Stub = createTestRoutesStub([{ path: "/plan", Component: PlanPage, loader: () => data }]);
