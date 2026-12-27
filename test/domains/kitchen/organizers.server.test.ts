@@ -6,7 +6,6 @@ import { prismaOrganizerStore } from "~/domains/kitchen/adapters/prisma-organize
 import {
   deleteOrganizer,
   listOrganizers,
-  mergeOrganizers,
   organizerPage,
   organizersOnRecipe,
   renameOrganizerById,
@@ -136,40 +135,16 @@ describe("organizers, stored", () => {
     await expect(failing.rename({ ...quick, kind: "tag" }, { ...quick, kind: "tag" })).rejects.toThrow("disk full");
   });
 
-  it("does not let one cook rename, merge or delete another cook's organizer", async () => {
+  it("does not let one cook rename or delete another cook's organizer", async () => {
     const chef = await cook();
     const stranger = await cook();
     const theirs = await recipeOf(stranger.id);
     const set = await setRecipeOrganizers(store, stranger.id, theirs.id, "tag", ["Theirs", "Also theirs"]);
     if (!set.ok) throw new Error("setup");
-    const [one, two] = set.organizers;
+    const [one] = set.organizers;
     expect(await renameOrganizerById(store, chef.id, one.id, "Mine")).toEqual({ ok: false, reason: "not-found" });
-    expect(await mergeOrganizers(store, chef.id, one.id, [two.id])).toEqual({ ok: false, error: "not-found" });
     expect(await deleteOrganizer(store, chef.id, one.id)).toBe(false);
     expect(await db.organizer.count({ where: { ownerId: stranger.id } })).toBe(2);
-  });
-
-  it("merges organizers into one, keeping every recipe on the kept one once", async () => {
-    const chef = await cook();
-    const a = await recipeOf(chef.id);
-    const b = await recipeOf(chef.id);
-    await setRecipeOrganizers(store, chef.id, a.id, "tag", ["Veggie", "Vegetarian"]);
-    await setRecipeOrganizers(store, chef.id, b.id, "tag", ["Meatless"]);
-    const tags = await listOrganizers(store, chef.id, "tag");
-    const id = (name: string) => tags.find((entry) => entry.organizer.name === name)!.organizer.id;
-    expect(await mergeOrganizers(store, chef.id, id("Vegetarian"), [id("Veggie"), id("Meatless")])).toEqual({ ok: true });
-    expect((await listOrganizers(store, chef.id, "tag")).map((entry) => [entry.organizer.name, entry.recipeCount])).toEqual([["Vegetarian", 2]]);
-  });
-
-  it("refuses to merge organizers of different kinds", async () => {
-    const chef = await cook();
-    const recipe = await recipeOf(chef.id);
-    await setRecipeOrganizers(store, chef.id, recipe.id, "tag", ["Baking"]);
-    await setRecipeOrganizers(store, chef.id, recipe.id, "category", ["Baking"]);
-    const tag = (await listOrganizers(store, chef.id, "tag"))[0].organizer;
-    const category = (await listOrganizers(store, chef.id, "category"))[0].organizer;
-    expect(await mergeOrganizers(store, chef.id, tag.id, [category.id])).toEqual({ ok: false, error: "not-found" });
-    expect(await mergeOrganizers(store, chef.id, "missing", [category.id])).toEqual({ ok: false, error: "not-found" });
   });
 
   it("deletes an organizer and takes it off its recipes, leaving the recipes", async () => {

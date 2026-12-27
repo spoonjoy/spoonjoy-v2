@@ -82,11 +82,5 @@ export function prismaSmartCookbookStore(db: SmartCookbookDb): SmartCookbookStor
       // Its rules go with it (ON DELETE CASCADE).
       await db.smartCookbook.deleteMany({ where: { id: cookbookId } });
     },
-    async repoint(cookbookId, { side, from, to }) {
-      const key = { cookbookId, side, organizerId: from };
-      // One statement either way: the rule keeps its place and takes the other organizer, or goes.
-      if (to) await db.smartCookbookRule.updateMany({ where: key, data: { organizerId: to } });
-      else await db.smartCookbookRule.deleteMany({ where: key });
-    },
   };
 }

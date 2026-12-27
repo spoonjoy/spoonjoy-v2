@@ -4,14 +4,13 @@ import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
 import { prismaOrganizerStore } from "~/domains/kitchen/adapters/prisma-organizer-store";
 import { prismaSmartCookbookStore } from "~/domains/kitchen/adapters/prisma-smart-cookbook-store";
-import { deleteOrganizer, mergeOrganizers, renameOrganizerById, setRecipeOrganizers, type OrganizerStore } from "~/domains/kitchen/application/organizers";
+import { deleteOrganizer, renameOrganizerById, setRecipeOrganizers, type OrganizerStore } from "~/domains/kitchen/application/organizers";
 import {
   changeSmartCookbookRules,
   createSmartCookbook,
   deleteSmartCookbook,
   listSmartCookbooks,
   renameSmartCookbook,
-  repointSmartCookbooks,
   smartCookbookFill,
   type SmartCookbookStore,
 } from "~/domains/kitchen/application/smart-cookbooks";
@@ -184,33 +183,6 @@ describe("smart cookbooks, stored", () => {
     expect(await deleteSmartCookbook(store, chef.id, made.cookbook.id)).toBe(true);
     expect(await deleteSmartCookbook(store, chef.id, made.cookbook.id)).toBe(false);
     expect([await db.smartCookbook.count(), await db.smartCookbookRule.count()]).toEqual([0, 0]);
-  });
-
-  it("moves its rules to the tag another merged into, keeping their place, and drops one it already has", async () => {
-    const { chef, quick, soup, mixer } = await organizedCook();
-    const recipe = await db.recipe.create({ data: createTestRecipe(chef.id) });
-    const fast = await setRecipeOrganizers(organizers, chef.id, recipe.id, "tag", ["Fast", "Speedy"]);
-    if (!fast.ok) throw new Error("organizers not set");
-    const [fastId, speedyId] = fast.organizers.map((organizer) => organizer.id);
-    const moved = await createSmartCookbook(store, organizers, chef.id, {
-      title: "Fast soups",
-      rules: [{ side: "with", organizerId: fastId }, { side: "with", organizerId: soup }, { side: "without", organizerId: mixer }],
-    });
-    const dropped = await createSmartCookbook(store, organizers, chef.id, {
-      title: "Quick but not speedy",
-      rules: [{ side: "with", organizerId: quick }, { side: "without", organizerId: speedyId }],
-    });
-    if (!moved.ok || !dropped.ok) throw new Error("not made");
-
-    await mergeOrganizers(organizers, chef.id, quick, [fastId!, speedyId!]);
-    await repointSmartCookbooks(store, chef.id, [fastId!, speedyId!], quick);
-
-    expect((await store.find(moved.cookbook.id))?.rules).toEqual([
-      { side: "with", organizerId: quick },
-      { side: "with", organizerId: soup },
-      { side: "without", organizerId: mixer },
-    ]);
-    expect((await store.find(dropped.cookbook.id))?.rules).toEqual([{ side: "with", organizerId: quick }]);
   });
 
   it("keeps filling after a tag is renamed, and fills with nothing once a tag it needs is deleted", async () => {

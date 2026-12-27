@@ -2,7 +2,6 @@
 // tests and the local adapter a self-hosted server uses. Every change is the owner's: a cook organizes their own
 // recipes with their own tags, categories and tools.
 import {
-  mergeOrganizerLinks,
   planOrganizerAssignment,
   renameOrganizer,
   type Organizer,
@@ -20,8 +19,6 @@ export interface OrganizerStore {
   create(ownerId: string, kind: OrganizerKind, organizers: { name: string; slug: string }[]): Promise<Organizer[]>;
   /** The organizers of one kind on a recipe. */
   organizersOnRecipe(recipeId: string, kind: OrganizerKind): Promise<Organizer[]>;
-  /** Every recipe link to these organizers. */
-  linksTo(organizerIds: readonly string[]): Promise<OrganizerLink[]>;
   /** Adds and removes links, and deletes organizers, in one batch. */
   apply(change: { add: OrganizerLink[]; remove: OrganizerLink[]; deleteIds?: string[] }): Promise<void>;
   /** Gives this organizer its new name; false when it is no longer as `from` was read, or the new name was just taken. */
@@ -102,25 +99,6 @@ export async function renameOrganizerById(
   if (!result.ok) return result;
   if (seenName !== undefined && organizer.name !== seenName && organizer.name !== result.organizer.name) return { ok: false, reason: "not-found" };
   return (await store.rename(organizer, result.organizer)) ? result : renameOrganizerById(store, ownerId, organizerId, name, seenName);
-}
-
-/** Merges `mergedIds` into `keepId`: their recipes move onto the kept organizer and they are deleted. Same owner, same kind. */
-export async function mergeOrganizers(
-  store: OrganizerStore,
-  ownerId: string,
-  keepId: string,
-  mergedIds: readonly string[],
-): Promise<{ ok: true } | { ok: false; error: "not-found" }> {
-  const keep = await owned(store, ownerId, keepId);
-  if (!keep) return { ok: false, error: "not-found" };
-  const ids = [...new Set(mergedIds)].filter((id) => id !== keepId);
-  for (const id of ids) {
-    const organizer = await owned(store, ownerId, id);
-    if (!organizer || organizer.kind !== keep.kind) return { ok: false, error: "not-found" };
-  }
-  const change = mergeOrganizerLinks(await store.linksTo([keepId, ...ids]), ids, keepId);
-  await store.apply({ ...change, deleteIds: ids });
-  return { ok: true };
 }
 
 /** Deletes an organizer of the owner's; its recipes stay, without it. */

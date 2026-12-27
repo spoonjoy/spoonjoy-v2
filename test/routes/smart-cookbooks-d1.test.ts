@@ -143,12 +143,8 @@ describe("the D1 smart cookbook store", () => {
     await expect(store.replaceRules(id, [{ side: "without", organizerId: "mixer" }, { side: "without", organizerId: "mixer" }])).rejects.toThrow();
     expect(await store.find(id)).toEqual({ id, ownerId: cook.id, title: "Quick", rules: [rule] });
 
-    await store.repoint(id, { side: "with", from: "quick", to: "fast" });
-    expect(await store.listOf(cook.id)).toEqual([{ id, ownerId: cook.id, title: "Quick", rules: [{ side: "with", organizerId: "fast" }] }]);
-    await store.repoint(id, { side: "with", from: "fast", to: null });
-    expect((await store.find(id))!.rules).toEqual([]);
-
     await store.create(cook.id, "Taken", []);
+    expect((await store.listOf(cook.id)).map(({ title, rules }) => [title, rules]).sort()).toEqual([["Quick", [rule]], ["Taken", []]]);
     expect(await store.rename(id, "Taken")).toEqual({ ok: false, reason: "taken" });
     expect(await store.rename(id, "Fast")).toEqual({ ok: true });
     expect(await store.find(id)).toMatchObject({ title: "Fast" });

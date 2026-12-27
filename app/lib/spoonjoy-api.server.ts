@@ -1865,8 +1865,8 @@ function organizerChangeTool(
 const renameRecipeOrganizerTool = organizerChangeTool("rename_recipe_organizer", ({ db }, ownerId, args) =>
   renameNamedOrganizer(db, ownerId, { kind: args.kind, name: args.name, newName: requiredString(args, "newName") }));
 
-const mergeRecipeOrganizersTool = organizerChangeTool("merge_recipe_organizers", ({ db }, ownerId, args) =>
-  mergeNamedOrganizers(db, ownerId, { kind: args.kind, name: args.name, into: requiredString(args, "into") }));
+const mergeRecipeOrganizersTool = organizerChangeTool("merge_recipe_organizers", ({ db, env }, ownerId, args) =>
+  mergeNamedOrganizers({ db, d1: d1Binding(env?.DB) }, ownerId, { kind: args.kind, name: args.name, into: requiredString(args, "into") }));
 
 const deleteRecipeOrganizerTool = organizerChangeTool("delete_recipe_organizer", ({ db }, ownerId, args) =>
   deleteNamedOrganizer(db, ownerId, { kind: args.kind, name: args.name }));

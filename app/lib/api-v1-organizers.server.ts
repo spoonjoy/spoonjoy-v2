@@ -9,7 +9,6 @@ import {
   deleteOrganizer,
   deleteSmartCookbook,
   listSmartCookbooks,
-  mergeOrganizers,
   normalizeOrganizerName,
   normalizeSmartCookbookTitle,
   ORGANIZER_FILTER_MAX,
@@ -23,7 +22,6 @@ import {
   prismaSmartCookbookStore,
   renameOrganizerById,
   renameSmartCookbook,
-  repointSmartCookbooks,
   setRecipeOrganizers,
   SMART_COOKBOOK_TITLE_MAX_LENGTH,
   type Organizer,
@@ -31,6 +29,7 @@ import {
   type OrganizerStore,
   type SmartCookbook,
 } from "~/domains/kitchen";
+import { mergeOrganizers, type OrganizerMergeDb } from "~/domains/kitchen/index.server";
 import { contentVersion } from "~/domains/platform";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
 import type { PlanApiResult as ApiResult } from "~/lib/api-v1-plan.server";
@@ -42,7 +41,7 @@ export const MAX_ORGANIZERS_PER_REQUEST = 50;
 /** The version of a recipe that carries no tags, categories or tools, which the full read leaves out. */
 export const NO_ORGANIZERS_VERSION = "none";
 
-export type OrganizerCaller = { db: PrismaClient; ownerId: string };
+export type OrganizerCaller = OrganizerMergeDb & { ownerId: string };
 type Body = Record<string, unknown>;
 
 const FIELDS = { tag: "tags", category: "categories", tool: "tools" } as const satisfies Record<OrganizerKind, string>;
@@ -167,23 +166,20 @@ export async function renameOrganizer({ db, ownerId }: OrganizerCaller, organize
 
 export const ORGANIZER_MERGE_FIELDS = ["clientMutationId", "organizerIds"] as const;
 
-export async function mergeIntoOrganizer({ db, ownerId }: OrganizerCaller, keepId: string, body: Body) {
+export async function mergeIntoOrganizer({ db, d1, ownerId }: OrganizerCaller, keepId: string, body: Body) {
   const ids = body.organizerIds;
   if (!Array.isArray(ids) || !ids.length || ids.length > MAX_ORGANIZERS_PER_REQUEST || ids.some((id) => typeof id !== "string" || !id || id === keepId)) {
     return invalid(`organizerIds must be 1 to ${MAX_ORGANIZERS_PER_REQUEST} ids of others to merge into this one`);
   }
-  const store = prismaOrganizerStore(db);
-  const owned = await everyOrganizer(store, ownerId);
+  const owned = await everyOrganizer(prismaOrganizerStore(db), ownerId);
   const keep = owned.find(({ id }) => id === keepId);
   if (!keep) return missingOrganizer(keepId);
   // One that is already gone, as when an earlier try got that far, needs nothing more.
   const merging = owned.filter(({ id }) => ids.includes(id));
   if (merging.some(({ kind }) => kind !== keep.kind)) return invalid("Only organizers of one kind can merge: tags with tags, categories with categories, tools with tools");
-  await retryD1Write({ scope: "organizer.merge" }, async () => {
-    // Cookbooks move first, so a merge that stops halfway still knows which ones to move when it is sent again.
-    await repointSmartCookbooks(prismaSmartCookbookStore(db), ownerId, ids, keepId);
-    await mergeOrganizers(store, ownerId, keepId, merging.map(({ id }) => id));
-  });
+  const { kept } = await retryD1Write({ scope: "organizer.merge" }, () => mergeOrganizers({ db, d1 }, ownerId, keepId, merging.map(({ id }) => id)));
+  // Merged into another or deleted since it was read, so nothing changed.
+  if (!kept) return missingOrganizer(keepId);
   return { ok: true as const, data: { organizer: await organizerPayload(keep), mergedIds: [...new Set(ids as string[])] } };
 }
 

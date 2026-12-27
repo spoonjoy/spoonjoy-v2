@@ -4192,7 +4192,7 @@ async function handlePlanCalendarFeed(args: ApiV1RouteArgs, requestId: string, p
 }
 
 async function handleOrganizersRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
-  const caller = { db: await getRequestDb(args.context), ownerId: principal.id };
+  const caller = { db: await getRequestDb(args.context), d1: requestD1(args.context), ownerId: principal.id };
   return apiV1PrivateSuccess(requestId, planDataOrThrow(await readOrganizers(caller, new URL(args.request.url).searchParams.get("version"))));
 }
 
@@ -4259,7 +4259,7 @@ async function handleKitchenWrite(args: ApiV1RouteArgs, requestId: string, princ
   const body: Record<string, unknown> = { ...inAddress, ...sent };
   const clientMutationId = nonblankString(body.clientMutationId ?? args.request.headers.get("X-Client-Mutation-Id"), "clientMutationId");
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, operation, async (db) => {
-    const data = planDataOrThrow(await write({ db, ownerId: principal.id }, body));
+    const data = planDataOrThrow(await write({ db, d1: requestD1(args.context), ownerId: principal.id }, body));
     return { status: "created" in data && data.created ? 201 : 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
 }

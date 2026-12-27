@@ -5,10 +5,11 @@ import type { PrismaClient } from "@prisma/client";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { searchMyRecipes } from "~/lib/my-recipes-search.server";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
-import { deleteOrganizer, listOrganizers, mergeOrganizers, renameOrganizerById } from "../application/organizers";
-import { listSmartCookbooks, repointSmartCookbooks } from "../application/smart-cookbooks";
+import { deleteOrganizer, listOrganizers, renameOrganizerById } from "../application/organizers";
+import { listSmartCookbooks } from "../application/smart-cookbooks";
 import { ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, normalizeOrganizerName, organizerSlug, parseOrganizerKind, type Organizer, type OrganizerKind } from "../model/organizer";
 import { ORGANIZER_FILTER_MAX, type OrganizerRef } from "../model/organizer-filter";
+import { mergeOrganizers, type OrganizerMergeDb } from "./organizer-merge.server";
 import { ORGANIZE_FIELDS, organizerHref, recipeOrganizersWithPrisma, saveRecipeOrganizers } from "./organizer-pages.server";
 import { prismaOrganizerStore } from "./prisma-organizer-store";
 import { prismaSmartCookbookStore } from "./prisma-smart-cookbook-store";
@@ -135,7 +136,8 @@ export async function renameNamedOrganizer(db: PrismaClient, ownerId: string, { 
 }
 
 /** Merges one of the cook's organizers into another of its kind. Asked again, the first is gone and nothing changes. */
-export async function mergeNamedOrganizers(db: PrismaClient, ownerId: string, { into, ...named }: NamedOrganizer & { into: unknown }) {
+export async function mergeNamedOrganizers(on: OrganizerMergeDb, ownerId: string, { into, ...named }: NamedOrganizer & { into: unknown }) {
+  const { db } = on;
   const owned = await ownedBy(db, ownerId);
   const keep = organizerNamed("into", { kind: named.kind, name: into }, owned);
   if ("ok" in keep) return keep;
@@ -145,11 +147,9 @@ export async function mergeNamedOrganizers(db: PrismaClient, ownerId: string, { 
     return { ok: true as const, merged: false, message: from.message, organizer: await counted(db, keep) };
   }
   if (from.id === keep.id) return refuse(`Those are the same ${keep.kind}. Give two different ones.`);
-  await retryD1Write({ scope: "organizer.merge.mcp" }, async () => {
-    // Cookbooks move first, so a merge that stops halfway still knows which ones to move when it is asked for again.
-    await repointSmartCookbooks(prismaSmartCookbookStore(db), ownerId, [from.id], keep.id);
-    await mergeOrganizers(prismaOrganizerStore(db), ownerId, keep.id, [from.id]);
-  });
+  const { merged } = await retryD1Write({ scope: "organizer.merge.mcp" }, () => mergeOrganizers(on, ownerId, keep.id, [from.id]));
+  // Another change merged or deleted one of the two first: asking again says which names there are now.
+  if (!merged) return mergeNamedOrganizers(on, ownerId, { ...named, into });
   return { ok: true as const, merged: true, organizer: await counted(db, keep) };
 }
 

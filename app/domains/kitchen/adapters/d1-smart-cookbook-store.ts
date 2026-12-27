@@ -100,12 +100,6 @@ export function d1SmartCookbookStore(d1: D1ReadDatabase, now: () => Date = () =>
         [`DELETE FROM "SmartCookbook" WHERE "id" = ?`, cookbookId],
       ]);
     },
-    async repoint(cookbookId, { side, from, to }) {
-      // One statement either way: the rule keeps its place and takes the other organizer, or goes.
-      await d1WriteBatch(d1, [to
-        ? [`UPDATE "SmartCookbookRule" SET "organizerId" = ? WHERE "cookbookId" = ? AND "side" = ? AND "organizerId" = ?`, to, cookbookId, side, from]
-        : [`DELETE FROM "SmartCookbookRule" WHERE "cookbookId" = ? AND "side" = ? AND "organizerId" = ?`, cookbookId, side, from]]);
-    },
   };
 }
 

@@ -93,26 +93,3 @@ export function renameOrganizer(organizer: Organizer, newName: unknown, siblings
   if (conflict) return { ok: false, reason: "taken", conflictId: conflict.id };
   return { ok: true, organizer: { ...organizer, name, slug } };
 }
-
-/**
- * The link changes that merge `mergedIds` into `keepId`: every link to a merged organizer goes, and each of their
- * recipes gains the kept organizer unless it already has it. The merged organizers themselves are deleted by the caller.
- */
-export function mergeOrganizerLinks(
-  links: readonly OrganizerLink[],
-  mergedIds: readonly string[],
-  keepId: string,
-): { remove: OrganizerLink[]; add: OrganizerLink[] } {
-  const merged = new Set(mergedIds.filter((id) => id !== keepId));
-  const hasKept = new Set(links.filter((link) => link.organizerId === keepId).map((link) => link.recipeId));
-  const remove: OrganizerLink[] = [];
-  const add: OrganizerLink[] = [];
-  for (const link of links) {
-    if (!merged.has(link.organizerId)) continue;
-    remove.push(link);
-    if (hasKept.has(link.recipeId)) continue;
-    hasKept.add(link.recipeId);
-    add.push({ recipeId: link.recipeId, organizerId: keepId });
-  }
-  return { remove, add };
-}

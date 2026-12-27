@@ -3,11 +3,11 @@
 import type { PrismaClient } from "@prisma/client";
 import type { AppLoadContext } from "react-router";
 import { data, redirect } from "react-router";
+import { requestD1 } from "~/lib/d1-read.server";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
 import {
   deleteOrganizer,
   listOrganizers,
-  mergeOrganizers,
   organizerNames,
   organizerPage,
   organizersOnRecipe,
@@ -17,8 +17,7 @@ import {
 } from "../application/organizers";
 import { ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, normalizeOrganizerName, type Organizer, type OrganizerKind } from "../model/organizer";
 import { organizerNamesFromForm, organizersRequest } from "./organizers-route.server";
-import { repointSmartCookbooks } from "../application/smart-cookbooks";
-import { prismaSmartCookbookStore } from "./prisma-smart-cookbook-store";
+import { mergeOrganizers } from "./organizer-merge.server";
 import { prismaOrganizerStore } from "./prisma-organizer-store";
 
 type Args = { request: Request; context: AppLoadContext };
@@ -100,11 +99,9 @@ export async function organizerPageAction(kind: OrganizerKind, { request, contex
         (candidate) => candidate.slug === form.get("into") && candidate.id !== organizer.id,
       );
       // Either one may also have gone in another tab since the page loaded.
-      if (!into || !(await mergeOrganizers(store, userId, into.id, [organizer.id])).ok) {
+      if (!into || !(await mergeOrganizers({ db, d1: requestD1(context) }, userId, into.id, [organizer.id])).merged) {
         return refuse(`Choose another ${word} to merge into.`);
       }
-      // Smart cookbooks that used the merged one now use the one it merged into, whether or not their flag is on.
-      await repointSmartCookbooks(prismaSmartCookbookStore(db), userId, [organizer.id], into.id);
       return redirect(`/${SEGMENT[kind]}/${into.slug}`);
     }
     case "delete":
