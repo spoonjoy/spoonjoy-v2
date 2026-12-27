@@ -4,6 +4,7 @@ import type { Route } from "./+types/plan";
 import {
   addDays,
   addPlannedMealsToList,
+  cookTimeZone,
   feedLinkMadeAt,
   feedLinkUrl,
   getWeek,
@@ -22,6 +23,7 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
+import { usePlanTimeZone } from "~/hooks/use-plan-time-zone";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { AddWeekButton, WeekLinks, WeekListAnswer, WeekPlan } from "~/components/plan/week-plan";
@@ -48,7 +50,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // ?recipe=<id> opens the page to plan that recipe, any chef's the cook may read, so a recipe's page can link here.
   const store = prismaPlanStore(db);
   const [week, { recipes, chosenRecipeId }] = await Promise.all([
-    getWeek(store, { cook: userId }, asked),
+    getWeek(store, { cook: userId }, asked, new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
     plannableRecipes(store, { cook: userId }, params.get("recipe")),
   ]);
   // After the week, which makes a new cook's plan, so two lookups never both try to make it.
@@ -113,6 +115,7 @@ export default function PlanPage() {
   const { week, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
+  usePlanTimeZone(week.timeZone);
 
   return (
     <CookbookPage>

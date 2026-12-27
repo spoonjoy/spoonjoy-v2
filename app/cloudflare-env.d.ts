@@ -213,6 +213,8 @@ declare module "react-router" {
     cloudflare?: {
       env?: Env | null;
       ctx?: ExecutionContext;
+      /** The time zone Cloudflare places the request's network in (`request.cf.timezone`): an estimate. */
+      timeZone?: string;
     };
     /**
      * Per-request CSP nonce, generated in `workers/app.ts`. Used for the

@@ -348,7 +348,7 @@ async function handleFetch(request: Request, env: CloudflareEnvironment, ctx: Ex
     // threaded via loadContext → entry.server → NonceContext.
     const nonce = generateNonce();
     const response = await requestHandler(request, {
-      cloudflare: { env, ctx },
+      cloudflare: { env, ctx, timeZone: request.cf?.timezone as string | undefined },
       nonce,
     });
     return finalizeResponse(request, response, env, nonce);

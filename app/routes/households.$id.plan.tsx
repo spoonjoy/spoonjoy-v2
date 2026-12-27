@@ -7,6 +7,7 @@ import { can, getHousehold, householdChefIdsFor, householdsRequest } from "~/dom
 import {
   addDays,
   addPlannedMealsToList,
+  cookTimeZone,
   getWeek,
   parseLocalDate,
   plannableRecipes,
@@ -20,6 +21,7 @@ import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { d1UnavailableWebResponse } from "~/lib/d1-write-retry.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
+import { usePlanTimeZone } from "~/hooks/use-plan-time-zone";
 import { CookbookPage } from "~/components/cookbook/page";
 import { Link } from "~/components/ouro/link/link";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -51,7 +53,7 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   const search = new URL(request.url).searchParams;
   const canEdit = can(household.me, "edit-shared");
   const [week, { recipes, chosenRecipeId }, shared] = await Promise.all([
-    getWeek(plans, scope, parseLocalDate(search.get("week"))),
+    getWeek(plans, scope, parseLocalDate(search.get("week")), new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
     plannableRecipes(plans, scope, search.get("recipe")),
     // Only someone who can change the lists is offered one to shop the week onto.
     canEdit ? listHouseholdLists(householdLists(context), { householdId: household.id, userId: household.me.userId }) : null,
@@ -108,6 +110,7 @@ export default function HouseholdPlanPage() {
   const { household, canEdit, week, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
+  usePlanTimeZone(week.timeZone);
   const basePath = `/households/${household.id}/plan`;
   return (
     <CookbookPage>

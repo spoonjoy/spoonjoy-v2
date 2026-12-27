@@ -3,6 +3,7 @@
 import { addDays, type LocalDate } from "./local-date";
 import { MEAL_TYPES, parseMealType, type MealType } from "./meal-type";
 import type { PlanEntry } from "./plan-entry";
+import { isTimeZone } from "./time-zone";
 
 export type FeedOptions = {
   /** Meal types to include; null for every type. */
@@ -22,16 +23,6 @@ const DEFAULT_SUMMARY = "${type}: ${title}";
 const DEFAULT_DESCRIPTION = "${note}\n\n${url}";
 const DEFAULT_DURATION = 60;
 
-function knownTimeZone(value: string | null): string {
-  if (!value) return "UTC";
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return value;
-  } catch {
-    return "UTC";
-  }
-}
-
 function duration(value: string | null): number {
   const minutes = Number.parseInt(value ?? "", 10);
   if (!Number.isFinite(minutes)) return DEFAULT_DURATION;
@@ -47,6 +38,7 @@ function clockTime(value: string | null): string | null {
 export function parseFeedOptions(params: URLSearchParams): FeedOptions {
   const types = params.getAll("types").map(parseMealType).filter((type): type is MealType => type !== null);
   const times: Partial<Record<MealType, string>> = {};
+  const tz = params.get("tz");
   for (const type of MEAL_TYPES) {
     const time = clockTime(params.get(type.id));
     if (time) times[type.id] = time;
@@ -54,7 +46,7 @@ export function parseFeedOptions(params: URLSearchParams): FeedOptions {
   return {
     types: types.length > 0 ? types : null,
     includeNotes: params.get("include_notes") !== "false",
-    timeZone: knownTimeZone(params.get("tz")),
+    timeZone: isTimeZone(tz) ? tz : "UTC",
     durationMinutes: duration(params.get("duration")),
     summary: params.get("summary") || DEFAULT_SUMMARY,
     description: params.get("description") ?? DEFAULT_DESCRIPTION,

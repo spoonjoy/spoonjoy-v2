@@ -287,6 +287,41 @@ describe("planning a week, stored", () => {
     expect(week).toMatchObject({ today: "2026-11-23", start: "2026-11-23", timeZone: "America/Los_Angeles" });
   });
 
+  describe("asked from somewhere", () => {
+    // Sunday 6pm in Seattle: already Monday, and the next week, in UTC.
+    const evening = new Date("2026-11-23T02:00:00Z");
+    const seattle = { name: "America/Los_Angeles", exact: true };
+    const stored = async (ownerId: string) => (await db.mealPlan.findUniqueOrThrow({ where: { ownerId } })).timeZone;
+
+    it("counts days where the cook's browser is, moves a plan that already exists there, and gives an agent the same day", async () => {
+      const chef = await cook();
+      const scope = { cook: chef.id };
+      expect(await getWeek(store, scope, null, evening)).toMatchObject({ today: "2026-11-23", start: "2026-11-23", timeZone: "UTC" });
+      const here = { today: "2026-11-22", start: "2026-11-16", timeZone: "America/Los_Angeles" };
+      expect(await getWeek(store, scope, null, evening, seattle)).toMatchObject(here);
+      expect(await getWeek(store, scope, null, evening)).toMatchObject(here);
+    });
+
+    it("takes the network's estimate only until a browser has said", async () => {
+      const chef = await cook();
+      const scope = { cook: chef.id };
+      await getWeek(store, scope, null, evening, { name: "America/Denver", exact: false });
+      expect(await stored(chef.id)).toBe("America/Denver");
+      await getWeek(store, scope, null, evening, seattle);
+      expect((await getWeek(store, scope, null, evening, { name: "Europe/Paris", exact: false })).timeZone).toBe("America/Los_Angeles");
+      expect(await stored(chef.id)).toBe("America/Los_Angeles");
+    });
+
+    it("shows a household's plan where the cook asking is, and keeps none of its cooks' time zones", async () => {
+      const chef = await cook();
+      const household = await db.household.create({ data: { name: "The Lee kitchen" } });
+      const scope = { household: household.id, actingCook: chef.id };
+      expect((await getWeek(store, scope, null, evening, seattle)).today).toBe("2026-11-22");
+      expect((await getWeek(store, scope, null, evening, { name: "Asia/Tokyo", exact: true })).today).toBe("2026-11-23");
+      expect((await db.householdPlan.findUniqueOrThrow({ where: { householdId: household.id } })).timeZone).toBe("UTC");
+    });
+  });
+
   it("starts the week on the plan's own first day", async () => {
     const chef = await cook();
     await getWeek(store, { cook: chef.id }, "2026-11-24");

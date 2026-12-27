@@ -1,5 +1,7 @@
 // A calendar day in the plan's own time zone, as "YYYY-MM-DD". Never a timestamp, so a dinner planned for Tuesday
 // stays on Tuesday wherever the cook or the server is.
+import { isTimeZone } from "./time-zone";
+
 export type LocalDate = string;
 
 const SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -40,11 +42,6 @@ export function weekDates(start: LocalDate): LocalDate[] {
 
 /** Today's date where the plan lives; an unknown time zone falls back to UTC. */
 export function todayIn(timeZone: string, now: Date): LocalDate {
-  let zone = timeZone;
-  try {
-    new Intl.DateTimeFormat("en-CA", { timeZone: zone });
-  } catch {
-    zone = "UTC";
-  }
+  const zone = isTimeZone(timeZone) ? timeZone : "UTC";
   return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }

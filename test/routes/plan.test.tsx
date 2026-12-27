@@ -531,6 +531,30 @@ describe("meal plan route", () => {
       expect(screen.queryByRole("status")).toBeNull();
     });
 
+    it("opens on the cook's own day, and tells the server when the browser is somewhere else", async () => {
+      vi.setSystemTime(new Date("2026-12-17T02:00:00Z"));
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
+      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+      const open = () => {
+        const request = new UndiciRequest("http://localhost:3000/plan", { headers: { Cookie: `${cookie}; ${document.cookie}` } }) as unknown as Request;
+        // The network says Tokyo, where it is already Thursday.
+        return loader({ request, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} } as never);
+      };
+      const loads = vi.fn(open);
+      const Stub = createTestRoutesStub([{ path: "/plan", Component: PlanPage, loader: loads }]);
+      const page = render(<Stub initialEntries={["/plan"]} />);
+      const wednesday = await screen.findByRole("region", { name: "Wednesday, Dec 16" });
+      expect(await within(wednesday).findByText("Today")).toBeTruthy();
+      expect(loads).toHaveBeenCalledTimes(2);
+
+      // The browser is known from now on, so the next visit is right the first time.
+      page.unmount();
+      render(<Stub initialEntries={["/plan"]} />);
+      expect(within(await screen.findByRole("region", { name: "Wednesday, Dec 16" })).getByText("Today")).toBeTruthy();
+      expect(loads).toHaveBeenCalledTimes(3);
+      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+    });
+
     it("marks today when it falls in the week shown", async () => {
       const data = await load("/plan");
       const Stub = createTestRoutesStub([{ path: "/plan", Component: PlanPage, loader: () => data }]);

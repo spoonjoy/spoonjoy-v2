@@ -29,6 +29,9 @@ export function prismaPlanStore(db: PlanDb): PlanStore {
         : await db.householdPlan.upsert({ where: { householdId: scope.household }, create: { householdId: scope.household }, update: {}, select: PLAN_SELECT });
       return { ...plan, scope };
     },
+    async setTimeZone(cookId, timeZone) {
+      await db.mealPlan.update({ where: { ownerId: cookId }, data: { timeZone } });
+    },
     async entriesBetween(plan, from, to) {
       const live = { deletedAt: null, date: { gte: from, lte: to } };
       const rows = isHousehold(plan)
