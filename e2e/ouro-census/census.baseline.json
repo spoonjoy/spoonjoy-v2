@@ -1129,6 +1129,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change how your recipes are laid out\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Change someone's role\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
@@ -1342,6 +1346,10 @@
         },
         {
           "identity": "radio \"Read account notification preferences\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Read how your recipes are laid out\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
@@ -5897,6 +5905,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change how your recipes are laid out\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Change someone's role\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
@@ -6110,6 +6122,10 @@
         },
         {
           "identity": "radio \"Read account notification preferences\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Read how your recipes are laid out\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
