@@ -363,7 +363,7 @@ describe("Search Route", () => {
       expect(screen.getByRole("heading", { level: 2, name: "Tomato Sauce" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: /^Cookbook Sunday Sauces Cookbook by chef-ari$/ })).toHaveAttribute("href", "/cookbooks/cookbook-1");
       expect(screen.getByRole("link", { name: /^Chef chef-ari Chef kitchen/ })).toHaveAttribute("href", "/users/chef-ari");
-      expect(screen.getByRole("link", { name: /^Shopping List Private tomato paste Shopping list item for chef-ari/ })).toHaveAttribute("href", "/shopping-list");
+      expect(screen.getByRole("link", { name: /^Shopping List Private tomato paste Shopping list item for[ \u00a0]chef-ari/ })).toHaveAttribute("href", "/shopping-list");
     });
 
     it("renders the unauthenticated private-shopping prompt", async () => {

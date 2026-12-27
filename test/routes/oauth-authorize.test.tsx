@@ -9,6 +9,7 @@ import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { createTestUser } from "../utils";
 import { OAUTH_FORM_ACTION_ORIGIN_HEADER } from "~/lib/security-headers.server";
+import { held } from "../helpers/held";
 
 const getOAuthClientCalls = vi.hoisted(() => vi.fn());
 
@@ -414,7 +415,7 @@ describe("oauth.authorize route", () => {
     expect(screen.getAllByText("https://claude.ai")).toHaveLength(2);
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
       "Unverified appSends you back to https://claude.ai. Approve only if you recognize this site and started the connection.",
-      "Claude can make broad kitchen changes. Approve only if this is the connection you started.",
+      expect.stringMatching(held("Claude can make broad kitchen changes. Approve only if this is the connection you\u00a0started.")),
     ]);
     expect(screen.getByText(/read recipes, cookbooks, and your shopping list/i)).toBeInTheDocument();
     expect(screen.getByText(/add, edit, and remove kitchen data/i)).toBeInTheDocument();
@@ -442,7 +443,7 @@ describe("oauth.authorize route", () => {
   });
 
   it.each([
-    { scope: "kitchen:read kitchen:write", access: "Claude can make broad kitchen changes." },
+    { scope: "kitchen:read kitchen:write", access: "Claude can make broad kitchen\u00a0changes." },
     { scope: "shopping_list:read", access: null },
   ])("names claude.ai and warns once when the client is Claude's own, for $scope", async ({ scope, access }) => {
     const { container } = renderView({
@@ -466,7 +467,7 @@ describe("oauth.authorize route", () => {
     expect(screen.queryByText("Unverified app")).not.toBeInTheDocument();
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
       "Sends you back to https://claude.ai. Approve only if you started this connection.",
-      ...(access ? [access] : []),
+      ...(access ? [expect.stringMatching(held(access))] : []),
     ]);
     expect(container.textContent!.match(/approve only/gi)).toHaveLength(1);
   });
