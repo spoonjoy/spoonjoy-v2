@@ -253,7 +253,8 @@ function CookModePanel({
       aria-labelledby="cook-mode-heading"
     >
       <p role="status" data-testid="cook-mode-announcement" className="sr-only">{announcement}</p>
-      <div className="mx-auto flex h-[100svh] w-full max-w-7xl flex-col px-4 sm:px-6 lg:px-8">
+      {/* The margins here and in the panel below stop growing with the text on a phone, so larger text keeps the room. */}
+      <div className="mx-auto flex h-[100svh] w-full max-w-7xl flex-col px-[min(1rem,5vw)] sm:px-6 lg:px-8">
         {/* The one-book cook step (desk target.md, Cook step): close (×) at the top left, as the
             Apple app has it, then the recipe and how much of it is checked. */}
         <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-[var(--sj-border)] py-3">
@@ -314,7 +315,7 @@ function CookModePanel({
               cook-mode controls for the current step, not tangential "complementary"
               content, and root.tsx always wraps route content in a <main> landmark, so an
               <aside> here would violate landmark-complementary-is-top-level. */}
-          <div className="mx-auto flex w-full max-w-[38rem] shrink-0 flex-col justify-between gap-8 rounded-ouro-lg bg-[var(--sj-panel)] p-5 lg:p-6">
+          <div className="mx-auto flex w-full max-w-[38rem] shrink-0 flex-col justify-between gap-8 rounded-ouro-lg bg-[var(--sj-panel)] p-[min(1.25rem,5.5vw)] lg:p-6">
             <div className="flex flex-col gap-8">
               {shown.stepAmounts ? (
                 <div>
