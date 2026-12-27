@@ -2200,7 +2200,7 @@ describe("Journeys workflow", () => {
     // The suite is always split in three, so part 1 alone still runs shard 1 of 3.
     expect(suite.env).toMatchObject({ PART: "${{ matrix.part }}", PARTS: 3 });
     // Part 1 also runs the census and part 2 the Move in journeys, so their shares are smaller. Playwright needs a weight for each part.
-    expect(suite.env).toMatchObject({ PWTEST_SHARD_WEIGHTS: "10:35:55" });
+    expect(suite.env).toMatchObject({ PWTEST_SHARD_WEIGHTS: "8:42:50" });
     // Part 1 runs the census first, then its shard of the rest without the personas setup the
     // census already ran; a later part signs the personas in, then runs its shard without them.
     // Every shard leaves out the census and the Move in journeys, so the parts split one list.
