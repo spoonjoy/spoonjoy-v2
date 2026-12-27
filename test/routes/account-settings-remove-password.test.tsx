@@ -18,6 +18,7 @@ import {
 } from "~/lib/account-settings.server";
 import AccountSettings, { action } from "~/routes/account.settings";
 import { cleanupDatabase } from "../helpers/cleanup";
+import { held } from "../helpers/held";
 
 const PASSWORD = "testPassword123";
 const REMOVED = { success: true, intent: "removePassword", message: "Your password has been removed successfully" };
@@ -192,7 +193,7 @@ describe("Account settings - remove password confirmation", () => {
 
     const section = await openRemoveConfirmation(user);
     expect(within(section).getByLabelText("Current password"))
-      .toHaveAccessibleDescription("Forgotten it? Leave this blank if you signed in within the last 10 minutes.");
+      .toHaveAccessibleDescription(held("Forgotten it? Leave this blank if you signed in within the last 10\u00a0minutes."));
     expect(within(section).queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
 
     await user.click(within(section).getByRole("button", { name: "Confirm" }));

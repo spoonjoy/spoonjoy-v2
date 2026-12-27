@@ -13,6 +13,7 @@ import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { createTestRoutesStub } from "../utils";
+import { held } from "../helpers/held";
 
 const SHORT_MESSAGE = "Password must be at least 8 characters";
 const MODES = [
@@ -81,7 +82,7 @@ describe("account password accepted answers", () => {
     expect(serverPassword).toHaveAttribute("aria-invalid", "true");
     render(tree);
     const password = await screen.findByLabelText("New password", { exact: true });
-    expect(password).toHaveAccessibleDescription(`Must be at least 8 characters ${SHORT_MESSAGE}`);
+    expect(password).toHaveAccessibleDescription(held(`Must be at least 8\u00a0characters ${SHORT_MESSAGE}`));
     expect(password).not.toHaveFocus();
   });
 
@@ -148,7 +149,7 @@ describe("account password accepted answers", () => {
       success: false, error: "password_too_short", message: SHORT_MESSAGE,
       fieldErrors: { newPassword: SHORT_MESSAGE },
     });
-    await waitFor(() => expect(password).toHaveAccessibleDescription(`Must be at least 8 characters ${SHORT_MESSAGE}`));
+    await waitFor(() => expect(password).toHaveAccessibleDescription(held(`Must be at least 8\u00a0characters ${SHORT_MESSAGE}`)));
     // FieldError's accessible description arrives before its real-frame entrance
     // completion. Keep that state update in act, including under coverage load.
     await act(async () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
@@ -166,7 +167,7 @@ describe("account password accepted answers", () => {
     await waitFor(() => expect(release).toBeDefined());
     expect(password).not.toHaveAttribute("aria-invalid", "true");
     await act(async () => release!());
-    await waitFor(() => expect(password).toHaveAccessibleDescription(`Must be at least 8 characters ${SHORT_MESSAGE}`));
+    await waitFor(() => expect(password).toHaveAccessibleDescription(held(`Must be at least 8\u00a0characters ${SHORT_MESSAGE}`)));
     await act(async () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
     expect(screen.getByText(SHORT_MESSAGE)).not.toHaveAttribute("data-starting-style");
     expect(password).toHaveFocus();

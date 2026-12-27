@@ -11,6 +11,7 @@ import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
 import { INVITE_ONLY_MESSAGE, createServerInvite, serverAdminId, setSignupMode } from "~/lib/server-access.server";
+import { held } from "../helpers/held";
 
 // Helper to extract data from React Router's data() response
 function extractResponseData(response: any): { data: any; status: number } {
@@ -610,7 +611,7 @@ describe("Signup Route", () => {
       render(<Stub initialEntries={["/signup?redirectTo=%2Frecipes%2Fabc"]} />);
 
       const username = await screen.findByLabelText(requiredLabel("Username"));
-      expect(username).toHaveAccessibleDescription("3 to 50 letters, numbers, periods, underscores or hyphens.");
+      expect(username).toHaveAccessibleDescription(held("3 to 50 letters, numbers, periods, underscores or\u00a0hyphens."));
       expect(screen.getByLabelText(requiredLabel("Password"))).toHaveAccessibleDescription("At least 8 characters.");
       expect(screen.getByLabelText(requiredLabel("Email"))).toHaveAttribute("autocomplete", "email");
       expect(username).toHaveAttribute("autocomplete", "username");
@@ -890,7 +891,7 @@ describe("Signup Route", () => {
       expect(screen.getByLabelText(requiredLabel("Username"))).toHaveAttribute("aria-invalid", "true");
       // The rule shown up front stays in the description, followed by what went wrong.
       expect(screen.getByLabelText(requiredLabel("Username"))).toHaveAccessibleDescription(
-        "3 to 50 letters, numbers, periods, underscores or hyphens. Username must be at least 3 characters",
+        held("3 to 50 letters, numbers, periods, underscores or\u00a0hyphens. Username must be at least 3 characters"),
       );
       expect(screen.getByLabelText(requiredLabel("Password"))).toHaveAttribute("aria-invalid", "true");
       expect(screen.getByLabelText(requiredLabel("Password"))).toHaveAccessibleDescription(
