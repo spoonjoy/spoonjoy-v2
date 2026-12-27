@@ -1073,6 +1073,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Add an item to a shared shopping list\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Add or restore a shopping-list item\" [choice-card/input] in group \"Shopping List\"",
           "count": 1
         },
@@ -1125,7 +1129,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change someone's role\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Check API health\" [choice-card/input] in group \"Discovery\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Check an item on or off\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -1174,6 +1186,10 @@
         },
         {
           "identity": "radio \"Delete a recipe\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Delete a shared shopping list\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -1241,6 +1257,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Join a household with an invite link\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"List OAuth app connections for the authenticated account\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -1277,7 +1297,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Make a shared shopping list\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Make a smart cookbook\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Make an invite link\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -1333,6 +1361,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Read the households, their people and shared shopping lists\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Read the signed-in chef's fellow chefs, kitchen visitors, and recent chef activity\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -1370,6 +1402,10 @@
         },
         {
           "identity": "radio \"Remove the authenticated account profile photo\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Rename a household\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -1453,11 +1489,27 @@
           "count": 1
         },
         {
+          "identity": "radio \"Start a household\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Sync meal plan changes\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
           "identity": "radio \"Sync shopping-list changes\" [choice-card/input] in group \"Shopping List\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Take an item off a shared shopping list\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Take someone out, or leave\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Turn an invite off\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -5777,6 +5829,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Add an item to a shared shopping list\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Add or restore a shopping-list item\" [choice-card/input] in group \"Shopping List\"",
           "count": 1
         },
@@ -5829,7 +5885,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change someone's role\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Check API health\" [choice-card/input] in group \"Discovery\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Check an item on or off\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -5878,6 +5942,10 @@
         },
         {
           "identity": "radio \"Delete a recipe\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Delete a shared shopping list\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -5945,6 +6013,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Join a household with an invite link\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"List OAuth app connections for the authenticated account\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -5981,7 +6053,15 @@
           "count": 1
         },
         {
+          "identity": "radio \"Make a shared shopping list\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Make a smart cookbook\" [choice-card/input] in group \"Organizers\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Make an invite link\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -6037,6 +6117,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Read the households, their people and shared shopping lists\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Read the signed-in chef's fellow chefs, kitchen visitors, and recent chef activity\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -6074,6 +6158,10 @@
         },
         {
           "identity": "radio \"Remove the authenticated account profile photo\" [choice-card/input] in group \"Account\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Rename a household\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
@@ -6157,11 +6245,27 @@
           "count": 1
         },
         {
+          "identity": "radio \"Start a household\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Sync meal plan changes\" [choice-card/input] in group \"Meal Plan\"",
           "count": 1
         },
         {
           "identity": "radio \"Sync shopping-list changes\" [choice-card/input] in group \"Shopping List\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Take an item off a shared shopping list\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Take someone out, or leave\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Turn an invite off\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
