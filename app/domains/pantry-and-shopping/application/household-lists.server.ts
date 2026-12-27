@@ -118,12 +118,13 @@ export async function removeHouseholdListItem(store: HouseholdListStore, input: 
   return allowed;
 }
 
-export async function deleteHouseholdList(store: HouseholdListStore, input: OnList): Promise<Checked<null>> {
+/** Deletes a list. Given a `state` (the store's `listState`), a list that has changed since stays as it is. */
+export async function deleteHouseholdList(store: HouseholdListStore, input: OnList & { state?: string }): Promise<Checked<null>> {
   const allowed = await editable(store, input);
   if (!allowed.ok) return allowed;
   const [role, list] = await Promise.all([store.roleIn(input.householdId, input.userId), store.list(input.householdId, input.listId)]);
   if (!list) return { ok: false, error: NOT_HERE };
   if (!role || !mayDelete(input.householdId, input.userId, role, list)) return { ok: false, error: NOT_YOUR_LIST, forbidden: true };
-  await store.deleteList(input.listId);
+  await store.deleteList(input.listId, input.state);
   return allowed;
 }

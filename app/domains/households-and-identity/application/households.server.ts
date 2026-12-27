@@ -76,13 +76,13 @@ export async function getHousehold(store: HouseholdStore, householdId: string, u
 /** Renames the household; only an owner may (can(me, "edit-settings")). */
 export async function renameHousehold(
   store: HouseholdStore,
-  { householdId, userId, name, now }: { householdId: string; userId: string; name: unknown; now: Date },
+  { householdId, userId, name, now, from }: { householdId: string; userId: string; name: unknown; now: Date; from?: string },
 ): Promise<Validated<{ id: string; name: string }>> {
   const me = (await store.members(householdId)).find((member) => member.userId === userId);
   if (!can(me, "edit-settings")) return forbid("Only an owner can rename the household.");
   const checked = validateHouseholdName(name);
   if (!checked.ok) return checked;
-  await store.renameHousehold(householdId, checked.value, now);
+  await store.renameHousehold(householdId, checked.value, now, from);
   return { ok: true, value: { id: householdId, name: checked.value } };
 }
 
@@ -230,13 +230,13 @@ export async function revokeInvite(
 
 export async function changeMemberRole(
   store: HouseholdStore,
-  { householdId, userId, targetId, role }: { householdId: string; userId: string; targetId: string; role: unknown },
+  { householdId, userId, targetId, role, from }: { householdId: string; userId: string; targetId: string; role: unknown; from?: HouseholdRole },
 ): Promise<Validated<null>> {
   const parsed = parseHouseholdRole(role);
   if (!parsed) return fail("Choose owner, member or view-only.");
   const changed = changeRole(await store.members(householdId), userId, targetId, parsed);
   if (!changed.ok) return changed;
-  await store.setRole(householdId, targetId, parsed);
+  await store.setRole(householdId, targetId, parsed, from);
   return done;
 }
 

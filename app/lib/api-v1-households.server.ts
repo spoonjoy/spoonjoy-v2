@@ -101,10 +101,25 @@ function isStale(body: Body, current: string): boolean {
   return body.baseVersion !== undefined && body.baseVersion !== current;
 }
 
+function overtaken(household: Awaited<ReturnType<typeof householdPayload>>, what: string) {
+  return refused("edit_conflict", `${what} changed after the version you sent, so it stays as it is now`, { household });
+}
+
 async function conflict(caller: HouseholdApiCaller, view: HouseholdView, what: string) {
-  return refused("edit_conflict", `${what} changed after the version you sent, so it stays as it is now`, {
-    household: await householdPayload(caller, view, new Date()),
-  });
+  return overtaken(await householdPayload(caller, view, new Date()), what);
+}
+
+/**
+ * A removal's result, where a refusal counts as done once `isGone`: a try whose answer was lost, or someone else's
+ * removal a moment earlier, leaves nothing to remove, and the rules then refuse for want of it.
+ */
+async function orAlreadyGone<T extends { ok: boolean }>(result: T, isGone: () => Promise<boolean>): Promise<T | { ok: true }> {
+  return !result.ok && await isGone() ? { ok: true } : result;
+}
+
+/** The household a saved answer to one of these writes names, as it is now; null once the caller isn't in it. */
+export async function householdNow(caller: HouseholdApiCaller, householdId: string) {
+  return (await answer(caller, householdId, {})).data.household;
 }
 
 /** Runs `write` on a household of the caller's; not found when they aren't in it. */
@@ -134,9 +149,14 @@ export function changeHouseholdName(caller: HouseholdApiCaller, householdId: str
   return inHousehold(caller, householdId, async (view) => {
     if (containsObjectionableContent(String(body.name))) return refused("validation_error", OBJECTIONABLE_CONTENT_MESSAGE);
     if (body.name !== view.name && isStale(body, await contentVersion([view.name]))) return conflict(caller, view, "The household's name");
+    const from = body.baseVersion === undefined || body.name === view.name ? undefined : view.name;
     const named = await retryD1Write({ scope: "household.rename" }, () =>
-      renameHousehold(stores(caller).households, { householdId, userId: caller.userId, name: body.name, now: new Date() }));
-    return named.ok ? answer(caller, householdId, {}) : refusal(named);
+      renameHousehold(stores(caller).households, { householdId, userId: caller.userId, name: body.name, now: new Date(), from }));
+    if (!named.ok) return refusal(named);
+    const after = await answer(caller, householdId, {});
+    // The rename only replaces the name it was checked against, so another name here is one set in between.
+    if (from !== undefined && after.data.household && after.data.household.name !== named.value.name) return overtaken(after.data.household, "The household's name");
+    return after;
   });
 }
 
@@ -147,9 +167,14 @@ export function changeHouseholdRole(caller: HouseholdApiCaller, householdId: str
     const target = view.members.find(({ userId }) => userId === targetId);
     if (!target) return missing("household_member", targetId);
     if (body.role !== target.role && isStale(body, await contentVersion([target.role]))) return conflict(caller, view, "Their role");
+    const from = body.baseVersion === undefined || body.role === target.role ? undefined : target.role;
     const changed = await retryD1Write({ scope: "household.role" }, () =>
-      changeMemberRole(stores(caller).households, { householdId, userId: caller.userId, targetId, role: body.role }));
-    return changed.ok ? answer(caller, householdId, {}) : refusal(changed);
+      changeMemberRole(stores(caller).households, { householdId, userId: caller.userId, targetId, role: body.role, from }));
+    if (!changed.ok) return refusal(changed);
+    const after = await answer(caller, householdId, {});
+    const now = after.data.household?.members.find(({ userId }) => userId === targetId);
+    if (from !== undefined && now && now.role !== body.role) return overtaken(after.data.household!, "Their role");
+    return after;
   });
 }
 
@@ -163,8 +188,11 @@ export async function removeHouseholdMember(caller: HouseholdApiCaller, househol
   const view = await getHousehold(store, householdId, userId);
   if (!view) return targetId === userId ? { ok: true as const, data: { ...removed, household: null } } : missing("household", householdId);
   if (!view.members.some((member) => member.userId === targetId)) return answer(caller, householdId, removed);
-  const out = await retryD1Write({ scope: "household.remove_member" }, () =>
-    targetId === userId ? leave(store, { householdId, userId }) : removeFromHousehold(store, { householdId, userId, targetId }));
+  const out = await retryD1Write({ scope: "household.remove_member" }, async () =>
+    orAlreadyGone(
+      await (targetId === userId ? leave(store, { householdId, userId }) : removeFromHousehold(store, { householdId, userId, targetId })),
+      async () => !(await store.members(householdId)).some((member) => member.userId === targetId),
+    ));
   return out.ok ? answer(caller, householdId, removed) : refusal(out);
 }
 
@@ -222,12 +250,17 @@ export const HOUSEHOLD_LIST_DELETE_FIELDS = ["clientMutationId", "baseVersion"] 
 /** Deletes a shared list with its items. One that is already gone leaves nothing to do. */
 export function removeHouseholdList(caller: HouseholdApiCaller, householdId: string, listId: string, body: Body) {
   return inHousehold(caller, householdId, async (view) => {
+    const { lists } = stores(caller);
+    // Read before the version is checked, so a change after this read either fails that check or stops the delete.
+    const state = body.baseVersion === undefined ? undefined : (await lists.listState(listId)) ?? undefined;
     const list = (await householdPayload(caller, view, new Date())).lists.find(({ id }) => id === listId);
     if (list) {
       if (isStale(body, list.version)) return conflict(caller, view, "The list");
-      const gone = await retryD1Write({ scope: "household_list.delete" }, () =>
-        deleteHouseholdList(stores(caller).lists, { householdId, listId, userId: caller.userId }));
+      const isGone = async () => !(await lists.list(householdId, listId));
+      const gone = await retryD1Write({ scope: "household_list.delete" }, async () =>
+        orAlreadyGone(await deleteHouseholdList(lists, { householdId, listId, userId: caller.userId, state }), isGone));
       if (!gone.ok) return refusal(gone);
+      if (state !== undefined && !(await isGone())) return conflict(caller, view, "The list");
     }
     return answer(caller, householdId, { removed: true as const, id: listId });
   });
