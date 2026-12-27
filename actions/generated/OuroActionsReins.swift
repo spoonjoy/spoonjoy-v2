@@ -700,7 +700,7 @@ extension ReinsAction {
         ReinsAction("getChef", "Chef", input: GetChefInput.self) { input in _ = try await GetChefAction.run(input) }
     }
 
-    /// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+    /// Chef activity: See who cooked or forked your recipes or saved them to a cookbook, and whose you did.
     public static func getChefActivity() -> ReinsAction {
         ReinsAction("getChefActivity", "Chef activity", input: GetChefActivityInput.self) { input in _ = try await GetChefActivityAction.run(input) }
     }

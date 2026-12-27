@@ -7170,7 +7170,7 @@ public struct GetChefActivityOutput: Codable, Sendable, Hashable {
     }
 }
 
-/// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+/// Chef activity: See who cooked or forked your recipes or saved them to a cookbook, and whose you did.
 @MainActor
 public enum GetChefActivityAction {
     public static let id = "get_chef_activity"
@@ -7188,7 +7188,7 @@ public enum GetChefActivityAction {
 
 public struct GetChefActivityIntent: AppIntent {
     public static let title: LocalizedStringResource = "Chef activity"
-    public static let description = IntentDescription("Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.")
+    public static let description = IntentDescription("Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked or forked their recipes or saved them to a cookbook (direction inbound), and whose recipes they did the same with (direction outbound). It is private to them. A recipe someone keeps in Saved without a cookbook is private to that person, so it is not here: do not say nobody saved a recipe. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.")
 
     @Parameter(title: "Limit", description: "The most results to return, 1 to 25.")
     public var limit: Double?
@@ -7228,7 +7228,7 @@ public struct GetChefActivityButton<Label: View>: View {
 
     public var body: some View {
         Button(intent: GetChefActivityIntent(input)) { label }
-            .accessibilityHint(Text(verbatim: "See who cooked, forked or saved your recipes, and whose you did."))
+            .accessibilityHint(Text(verbatim: "See who cooked or forked your recipes or saved them to a cookbook, and whose you did."))
     }
 }
 
