@@ -43,7 +43,7 @@ export default function Privacy() {
           <li>Your content: recipes, cookbooks, shopping lists, cook logs, notes, and any photos you upload.</li>
           <li>If you ask to hear when the Android app is out: the email address you give. We email it once when the app is out, then delete it.</li>
           <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. {claim("Token secrets are stored hashed and shown only once.", { source: { test: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }, verify: [{ testExists: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }] })}</li>
-          <li>Optional push-notification subscriptions, if you enable notifications.</li>
+          <li>Optional push-notification subscriptions, if you turn them on.</li>
           <li>Limited technical and product-usage data (for example, error reports and feature interactions) to keep the service reliable.</li>
         </ul>
       </ReadingSection>
