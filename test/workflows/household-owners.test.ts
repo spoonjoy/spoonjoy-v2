@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { migratedSqliteD1 } from "../helpers/migrated-sqlite";
@@ -21,9 +23,17 @@ describe("Household Owners workflow", () => {
     expect(count.steps.filter(({ env }) => env?.CLOUDFLARE_API_TOKEN !== undefined)).toEqual([count.steps.at(-1)]);
   });
 
-  it("counts the households with people in them and no owner, and only reads", () => {
-    // The shell takes the quotes apart as the runner's does; the SQL is wrangler's last argument.
-    const sql = execFileSync("bash", ["-c", `pnpm() { printf %s "\${@: -1}"; }\n${count.steps.at(-1)!.run}`], { encoding: "utf8" });
+  it("counts the households with people in them and no owner, prints only that, and only reads", () => {
+    // The runner's shell takes the quotes apart: the SQL is wrangler's last argument, and jq picks the answer out.
+    const folder = mkdtempSync(join(tmpdir(), "household-owners-"));
+    const answer = JSON.stringify([{ results: [{ withoutOwner: 3 }], meta: { size_after: 123456 } }]);
+    const printed = execFileSync("bash", ["-ec", `pnpm() { printf %s "\${@: -1}" > "$SQL"; printf %s "$ANSWER"; }\n${count.steps.at(-1)!.run}`], {
+      encoding: "utf8",
+      env: { ...process.env, SQL: join(folder, "sql"), ANSWER: answer },
+    });
+    expect(printed).toBe('"withoutOwner: 3"\n');
+    const sql = readFileSync(join(folder, "sql"), "utf8");
+    rmSync(folder, { recursive: true });
     const { sqlite, close } = migratedSqliteD1();
     const statement = sqlite.prepare(sql);
     expect(statement.readonly).toBe(true);
@@ -31,9 +41,9 @@ describe("Household Owners workflow", () => {
     for (const id of ["ann", "ben"]) sqlite.prepare(`INSERT INTO "User" ("id", "email", "username") VALUES (?, ?, ?)`).run(id, `${id}@example.com`, id);
     for (const [household, annRole] of [["owned", "owner"], ["ownerless", "member"]]) {
       sqlite.prepare(`INSERT INTO "Household" ("id", "name") VALUES (?, ?)`).run(household, household);
-      const join = sqlite.prepare(`INSERT INTO "HouseholdMember" ("householdId", "userId", "role") VALUES (?, ?, ?)`);
-      join.run(household, "ann", annRole);
-      join.run(household, "ben", "viewer");
+      const member = sqlite.prepare(`INSERT INTO "HouseholdMember" ("householdId", "userId", "role") VALUES (?, ?, ?)`);
+      member.run(household, "ann", annRole);
+      member.run(household, "ben", "viewer");
     }
     expect(statement.get()).toEqual({ withoutOwner: 1 });
     close();
