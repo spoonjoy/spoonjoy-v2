@@ -643,6 +643,43 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await expect(syncStatus(page)).toHaveText("Progress synced");
       await expect(page.getByRole("checkbox", { name: "jasmine rice", exact: true })).toHaveAttribute("aria-checked", "true");
     });
+
+    // Starting a timer is a start like checking an ingredient (#1508), but only this browser knows of it.
+    test("starting a step's timer puts the recipe in the Kitchen until it is cancelled @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {
+      const stepTimer = page.getByTestId("cook-mode-panel").getByTestId("cook-mode-timer");
+      const strip = page.getByRole("region", { name: "Cooking now" });
+      const count = page.getByTestId("cooking-now-pill").or(page.getByTestId("tab-cooking-now-count")).filter({ visible: true });
+
+      await openLemonRiceDirectly(page);
+      await page.getByRole("link", { name: "Cook mode", exact: true }).click();
+      await stepTimer.getByRole("button", { name: "Start", exact: true }).click();
+      await expect(stepTimer.getByRole("button", { name: "Pause timer", exact: true })).toBeVisible();
+
+      await page.goto("/");
+      await waitForHydration(page);
+      await verifyAfterReload(async () => {
+        await expect(strip.getByRole("article")).toHaveCount(1);
+        await expect(strip.getByRole("article")).toHaveAccessibleName("Lemon Herb Rice");
+        await expect(strip.getByTestId("cooking-now-step")).toHaveText("Step 1 of 3");
+        await expect(strip.getByTestId("cooking-now-timer")).toContainText("14:");
+        await expect(count).toContainText("1");
+      });
+      await savePageScreenshot(page, testInfo, "cooking-now-timer-only");
+      await expectAccessible();
+
+      await strip.getByRole("link", { name: "Back to Lemon Herb Rice", exact: true }).click();
+      await expect(page).toHaveURL(LEMON_RICE_COOK_URL);
+      await stepTimer.getByRole("button", { name: "Cancel timer", exact: true }).click();
+      await expect(stepTimer.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+      await page.goto("/");
+      await waitForHydration(page);
+      await verifyAfterReload(async () => {
+        await waitForHydration(page);
+        await expect(kitchenHeading(page)).toBeVisible();
+        await expect(strip).toBeHidden();
+        await expect(count).toBeHidden();
+      });
+    });
   });
 
   test.describe("history", () => {
