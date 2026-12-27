@@ -129,6 +129,7 @@ describe("Apple app-site-association and route classification contract", () => {
       "/saved-recipes",
       "/chefs",
       "/shopping-list",
+      "/plan",
       "/search",
       "/search",
       "/recipes/new",
@@ -138,6 +139,10 @@ describe("Apple app-site-association and route classification contract", () => {
     ]);
     expect(componentKeys.has(canonical({ "/": "/oauth/callback" }))).toBe(true);
     expect(componentKeys.has(canonical({ "/": "/oauth/callback", "?": { "*": "*" } }))).toBe(true);
+    // With no "?" of its own, /plan opens the app whatever its query, such as ?week=2026-06-01.
+    expect(APPLE_APP_LINK_COMPONENTS.filter((component) => component["/"] === "/plan")).toEqual([{ "/": "/plan" }]);
+    // The app has no page for a household's plan or the calendar feed.
+    expect(componentPaths.filter((path) => /^\/(households|calendar)/.test(path))).toEqual([]);
     expect(componentPaths).not.toContain("/capture");
     expect(componentPaths).not.toContain("/import");
     expect(componentPaths).not.toContain("/api/*");

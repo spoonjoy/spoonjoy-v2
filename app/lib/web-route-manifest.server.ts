@@ -148,6 +148,7 @@ export const APPLE_APP_LINK_COMPONENTS = [
   { "/": "/saved-recipes" },
   { "/": "/chefs" },
   { "/": "/shopping-list" },
+  { "/": "/plan" },
   { "/": "/search" },
   { "/": "/search", "?": { "*": "*" } },
   { "/": "/recipes/new" },
