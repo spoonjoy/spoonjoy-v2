@@ -17,6 +17,15 @@ describe("OAuthButtonGroup", () => {
     expect(screen.getByRole("link", { name: "Continue with Apple" })).toBeInTheDocument();
   });
 
+  it("lets a label longer than a phone's width wrap, at the button's own height on one line (#1488)", () => {
+    renderOAuth(<OAuthButtonGroup />);
+
+    const google = screen.getByRole("link", { name: "Continue with Google" });
+    expect(google).toHaveClass("whitespace-normal", "h-auto", "min-h-(--ouro-button-h)", "w-full");
+    expect(google.parentElement).toHaveClass("text-center");
+    expect(google).not.toHaveClass("whitespace-nowrap");
+  });
+
   it("labels the server's own OpenID Connect button as its owner named it", () => {
     renderOAuth(<OAuthButtonGroup providers={["oidc", "github"]} oidcLabel="Sign in with Authentik" redirectTo="/cookbooks" />);
 

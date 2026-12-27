@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { Button } from '~/components/ouro/button/button'
+import { WRAPPING_BUTTON } from '~/lib/wrapping-button'
 
 export type OAuthProvider = 'google' | 'github' | 'apple' | 'oidc'
 
@@ -53,7 +54,7 @@ export function OAuthButton({ provider, className, redirectTo, label = providerS
   // a GET form subjects its redirected response to `form-action 'self'`. A
   // reloadDocument link avoids both paths without weakening the CSP.
   return (
-    <Button href={href} reloadDocument className={clsx('w-full', className)}>
+    <Button href={href} reloadDocument className={clsx('w-full', WRAPPING_BUTTON, className)}>
       {label}
     </Button>
   )
@@ -73,7 +74,7 @@ export function OAuthButtonGroup({ providers = ['google', 'github', 'apple'], cl
   if (providers.length === 0) return null
 
   return (
-    <div className={clsx('flex flex-col gap-3', className)}>
+    <div className={clsx('flex flex-col gap-3 text-center', className)}>
       {providers.map((provider) => (
         <OAuthButton
           key={provider}
