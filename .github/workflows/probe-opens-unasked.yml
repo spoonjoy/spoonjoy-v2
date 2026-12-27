@@ -1,7 +1,7 @@
 name: "Probe: does the web check see the floating install card? (throwaway, not for merging)"
 on:
   push:
-    branches: [probe/install-card-opens-unasked]
+    branches: [probe/7160-opens-unasked-any-language]
 defaults:
   run:
     shell: bash
@@ -12,6 +12,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +26,7 @@ jobs:
         with: { path: site, fetch-depth: 0 }
       - run: git -C site checkout --detach ${{ matrix.ref }}
       - uses: actions/checkout@v5
-        with: { repository: ourostack/ouro-ui, path: ouro-ui, sparse-checkout: registry/ouro/check }
+        with: { repository: ourostack/ouro-ui, ref: slugger-mini/opens-unasked-any-language, path: ouro-ui, sparse-checkout: registry/ouro/check }
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - name: Install and seed the site
