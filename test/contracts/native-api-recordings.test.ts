@@ -252,6 +252,8 @@ async function recordMealPlan(db: PrismaClientType, chefId: string, token: strin
     body: { clientMutationId: "cm_plan_remove_other_device", baseVersion: note.data.entry.version },
     endpoint: "DELETE /api/v1/plan/entries/{entryId}",
   });
+  // Within a day the add's recorded answer comes back, entry and all, though the entry is gone.
+  await addMeal("plan-entry-add-removed-replayed", noteMeal);
   await expireRecordedAnswer(noteMeal.clientMutationId);
   await addMeal("plan-entry-add-removed", noteMeal, 200);
   await api("plan-sync", "GET", "plan/sync", { token, query: { cursor: read.data.syncCursor, limit: "20" }, endpoint: "GET /api/v1/plan/sync" });

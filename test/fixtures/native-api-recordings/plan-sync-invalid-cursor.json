@@ -4,7 +4,7 @@
   "status": 400,
   "body": {
     "ok": false,
-    "requestId": "opaque_148",
+    "requestId": "opaque_149",
     "error": {
       "code": "invalid_cursor",
       "message": "cursor must be an ISO datetime or Spoonjoy sync cursor",

@@ -425,6 +425,11 @@
     "status": 200
   },
   {
+    "name": "plan-entry-add-removed-replayed",
+    "endpoint": "POST /api/v1/plan/entries",
+    "status": 201
+  },
+  {
     "name": "plan-entry-add-removed",
     "endpoint": "POST /api/v1/plan/entries",
     "status": 200
