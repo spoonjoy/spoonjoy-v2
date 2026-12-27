@@ -1,3 +1,4 @@
+import { noteTimerCook, readTimerCooks } from "~/lib/cook/timer-cook";
 import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
@@ -5848,8 +5849,15 @@ describe("Recipes $id Route", () => {
           },
         },
       ]);
+      // Someone was cooking it here by its timer when it went.
+      const recipe = { id: "never", title: "Gone Soup", coverImageUrl: null };
+      window.localStorage.setItem("ouro-timer:spoonjoy-cook-timer:never:1", JSON.stringify({ status: "running", duration: 60, endsAt: Date.now() + 60_000 }));
+      noteTimerCook(null, { recipe, activeStepId: null, activeStepIndex: 0, stepCount: 1, totalCount: 0 });
+      expect(readTimerCooks(null)).toHaveLength(1);
       render(<Stub initialEntries={["/recipes/never"]} />);
       expect(await screen.findByRole("heading", { level: 1, name: "We can't find this recipe." })).toBeInTheDocument();
+      expect(readTimerCooks(null)).toEqual([]);
+      window.localStorage.clear();
       expect(screen.queryByRole("link", { name: /kitchen/ })).toBeNull();
     });
 

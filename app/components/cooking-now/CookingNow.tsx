@@ -157,7 +157,7 @@ function CookingNowCard({ entry, index, userId }: { entry: CookingNowEntry; inde
 }
 
 /** The soonest running timer this browser has under `scope` (`cookTimerScope`), counting down; nothing when none runs. */
-function CookingNowTimer({ scope }: { scope: string }) {
+export function CookingNowTimer({ scope, className = "text-[var(--sj-tomato)]" }: { scope: string; className?: string }) {
   const [label, setLabel] = useState<string | null>(null);
 
   useEffect(() => {
@@ -172,7 +172,7 @@ function CookingNowTimer({ scope }: { scope: string }) {
 
   if (label === null) return null;
   return (
-    <span data-testid="cooking-now-timer" className="tabular-nums text-[var(--sj-tomato)]">
+    <span data-testid="cooking-now-timer" className={`tabular-nums ${className}`}>
       <span className="sr-only">Timer </span>
       {label}
     </span>

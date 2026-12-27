@@ -10,6 +10,7 @@ import {
   useFetcher,
   useLoaderData,
   useLocation,
+  useParams,
   useRevalidator,
   useRouteError,
   useSubmit,
@@ -59,7 +60,7 @@ import { ShareButton } from "~/components/ouro/share-button/share-button";
 import type { ShareResult } from "~/lib/ouro/share";
 import { useBackNavigation } from "~/hooks/use-back-navigation";
 import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync";
-import { endTimerCook } from "~/lib/cook/timer-cook";
+import { endTimerCook, forgetTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
 import { useWriteToken } from "~/hooks/use-write-token";
@@ -199,6 +200,12 @@ function recipeNotFoundDetails(error: unknown): { deleted: boolean; hidden: bool
 export function ErrorBoundary() {
   const error = useRouteError();
   const notFound = recipeNotFoundDetails(error);
+  const { id } = useParams();
+  const gone = notFound !== null;
+  // A cook begun by a timer is only known to this browser, which hears here that its recipe is gone.
+  useEffect(() => {
+    if (gone && id) forgetTimerCook(id);
+  }, [gone, id]);
   return notFound ? <RecipeNotFound {...notFound} /> : <RouteErrorContent error={error} />;
 }
 

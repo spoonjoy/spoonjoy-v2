@@ -319,6 +319,16 @@ export function timerCooksStorageKey(userId: string | null): string {
   return userId === null ? "spoonjoy-cook-progress:timer-cooks" : `spoonjoy-cook-progress:user:${userId}:timer-cooks`;
 }
 
+/** Whether a localStorage key is where some cook's timer-only cooks are kept (`timerCooksStorageKey`). */
+export function isTimerCooksStorageKey(key: string): boolean {
+  return key === timerCooksStorageKey(null) || (key.startsWith("spoonjoy-cook-progress:user:") && key.endsWith(":timer-cooks"));
+}
+
+/** Where this browser keeps what the signed-in cook's own Cooking now list should hold (app/lib/cook/timer-cook.ts). */
+export function accountCookingNowStorageKey(userId: string): string {
+  return `spoonjoy-cook-progress:user:${userId}:cooking-now`;
+}
+
 const COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:";
 const SIGNED_IN_COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:user:";
 
@@ -339,7 +349,8 @@ function removeLocalStorageKeys(shouldRemove: (key: string) => boolean): void {
  * alike, so the next person to use it starts clean. Signed-in progress is still on the server.
  */
 export function clearCookProgressCache(): void {
-  removeLocalStorageKeys((key) => key.startsWith(COOK_PROGRESS_KEY_PREFIX));
+  hideTimerCooks(() => true);
+  removeLocalStorageKeys((key) => key.startsWith(COOK_PROGRESS_KEY_PREFIX) && !isTimerCooksStorageKey(key));
 }
 
 /**
@@ -350,9 +361,32 @@ export function clearCookProgressCache(): void {
  */
 export function clearOtherUsersCookProgressCache(currentUserId: string | null): void {
   const keep = currentUserId === null ? null : `${SIGNED_IN_COOK_PROGRESS_KEY_PREFIX}${currentUserId}:`;
-  removeLocalStorageKeys((key) =>
-    key.startsWith(SIGNED_IN_COOK_PROGRESS_KEY_PREFIX) && (keep === null || !key.startsWith(keep)),
-  );
+  const others = (key: string) => key.startsWith(SIGNED_IN_COOK_PROGRESS_KEY_PREFIX) && (keep === null || !key.startsWith(keep));
+  hideTimerCooks(others);
+  removeLocalStorageKeys((key) => others(key) && !isTimerCooksStorageKey(key));
+}
+
+/**
+ * Sign-out leaves the timers themselves in this browser, so which of them a finished cook left behind stays too, or
+ * the next visit would take them for new cooks. The recipes' titles and pictures go, and a cook without a title is
+ * listed nowhere until its page is opened again (app/lib/cook/timer-cook.ts).
+ */
+function hideTimerCooks(matches: (key: string) => boolean): void {
+  try {
+    const storage = window.localStorage;
+    for (const key of Object.keys(storage)) {
+      if (!isTimerCooksStorageKey(key) || !matches(key)) continue;
+      try {
+        const hidden = JSON.parse(storage.getItem(key)!, (name, value: unknown) =>
+          name === "title" ? "" : name === "coverImageUrl" ? null : value);
+        storage.setItem(key, JSON.stringify(hidden));
+      } catch {
+        storage.removeItem(key);
+      }
+    }
+  } catch {
+    // Unavailable storage holds nothing to hide.
+  }
 }
 
 export function readSyncedCookCache(

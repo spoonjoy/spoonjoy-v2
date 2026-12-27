@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearCookProgressCache, clearOtherUsersCookProgressCache, timerCooksStorageKey } from "~/lib/cook-session-sync";
 import { cookTimerIdPrefix, cookTimerScope } from "~/lib/cook-timers";
-import { COOKING_NOW_IDLE_MS, type CookingNowEntry } from "~/lib/cooking-now";
+import { COOKING_NOW_DONE_MS, COOKING_NOW_IDLE_MS, type CookingNowEntry } from "~/lib/cooking-now";
 import {
   endTimerCook,
   endTimerCookFinishedElsewhere,
+  forgetTimerCook,
+  noteAccountCook,
   noteTimerCook,
   readTimerCooks,
   TIMER_COOKS_CHANGED_EVENT,
@@ -21,7 +23,6 @@ const NOTE: TimerCookNote = {
   activeStepIndex: 0,
   stepCount: 3,
   totalCount: 5,
-  inProgress: false,
 };
 
 const timerKey = (stepNum = 1, userId: string | null = COOK, recipeId = "rice") =>
@@ -32,6 +33,10 @@ const rang = (endedAt: number, key = timerKey()) =>
   window.localStorage.setItem(key, JSON.stringify({ status: "done", duration: 900, endedAt }));
 const putAway = (key = timerKey()) => window.localStorage.removeItem(key);
 const note = (now: number, change: Partial<TimerCookNote> = {}, userId: string | null = COOK) => noteTimerCook(userId, { ...NOTE, ...change }, now);
+/** The cook's own progress on the recipe page: what is checked, and the step. */
+const progress = (now: number, checkedIds: string[], activeStepIndex = 0) => noteAccountCook(COOK, {
+  recipe: NOTE.recipe, activeStepId: `s${activeStepIndex + 1}`, activeStepIndex, stepCount: 3, checkedIds, totalCount: 2, now,
+});
 const cooking = (now: number, userId: string | null = COOK) => readTimerCooks(userId, now).map((entry) => entry.recipe.id);
 
 beforeEach(() => {
@@ -116,12 +121,51 @@ describe("a cook begun by its timer alone", () => {
     expect(cooking(T0 + 7 * MINUTE)).toEqual(["rice"]);
   });
 
-  it("leaves the list to the cook's own progress while there is some, and comes back when it goes", () => {
+  it("leaves the recipe to the account's list while that has it, and takes it back once nothing is checked", () => {
+    const heard = vi.fn();
+    progress(T0, []);
     run(T0 + 15 * MINUTE);
-    note(T0, { inProgress: true });
+    note(T0);
+    progress(T0, []);
+    expect(cooking(T0)).toEqual(["rice"]);
+    window.addEventListener(TIMER_COOKS_CHANGED_EVENT, heard);
+    progress(T0 + MINUTE, ["i1"], 1);
+    window.removeEventListener(TIMER_COOKS_CHANGED_EVENT, heard);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(cooking(T0 + MINUTE)).toEqual([]);
+    progress(T0 + 2 * MINUTE, [], 1);
+    expect(cooking(T0 + 2 * MINUTE)).toEqual(["rice"]);
+  });
+
+  it("counts a timer started after Clear progress on a later step", () => {
+    progress(T0, []);
+    progress(T0, ["i1"], 1);
+    endTimerCook(COOK, "rice", T0);
+    progress(T0, [], 1);
+    run(T0 + 15 * MINUTE);
+    note(T0);
+    expect(cooking(T0)).toEqual(["rice"]);
+  });
+
+  it("counts a timer started on a cook its list let go: untouched for days, all checked a while ago, or logged", () => {
+    // Opened on a step left days ago: nothing says the account still lists it.
+    progress(T0, ["i1"], 1);
+    run(T0 + 15 * MINUTE);
+    note(T0);
+    expect(cooking(T0)).toEqual(["rice"]);
+
+    progress(T0, ["i1", "i2"], 1);
     expect(cooking(T0)).toEqual([]);
-    note(T0 + MINUTE);
-    expect(cooking(T0 + MINUTE)).toEqual(["rice"]);
+    run(T0 + COOKING_NOW_DONE_MS + 15 * MINUTE);
+    expect(cooking(T0 + COOKING_NOW_DONE_MS)).toEqual(["rice"]);
+
+    progress(T0 + COOKING_NOW_DONE_MS, ["i1"], 1);
+    endTimerCook(COOK, "rice", T0 + COOKING_NOW_DONE_MS);
+    note(T0 + COOKING_NOW_DONE_MS);
+    expect(cooking(T0 + COOKING_NOW_DONE_MS)).toEqual([]);
+    run(T0 + COOKING_NOW_DONE_MS + 20 * MINUTE, timerKey(2));
+    note(T0 + COOKING_NOW_DONE_MS);
+    expect(cooking(T0 + COOKING_NOW_DONE_MS)).toEqual(["rice"]);
   });
 
   it("leaves the list after three days, and comes back if its timer is started again", () => {
@@ -141,7 +185,7 @@ describe("a cook begun by its timer alone", () => {
     expect(cooking(T0)).toEqual([]);
   });
 
-  it("belongs to one cook, and is cleared with their progress", () => {
+  it("belongs to one cook, and is hidden when they sign out", () => {
     run(T0 + 15 * MINUTE);
     run(T0 + 15 * MINUTE, timerKey(1, null));
     note(T0);
@@ -154,6 +198,27 @@ describe("a cook begun by its timer alone", () => {
     expect(cooking(T0, null)).toEqual(["rice"]);
     clearCookProgressCache();
     expect(cooking(T0, null)).toEqual([]);
+    expect(window.localStorage.getItem(timerCooksStorageKey(null))).not.toContain(NOTE.recipe.title);
+    // Back on its page, the timer still counts as the cook it began.
+    note(T0, {}, null);
+    expect(cooking(T0, null)).toEqual(["rice"]);
+  });
+
+  it("leaves a finished cook finished after signing out and in, whatever its timer does", () => {
+    run(T0 + 15 * MINUTE);
+    note(T0);
+    endTimerCook(COOK, "rice", T0);
+    clearCookProgressCache();
+    note(T0 + MINUTE);
+    expect(cooking(T0 + MINUTE)).toEqual([]);
+    note(T0 + 16 * MINUTE);
+    expect(cooking(T0 + 16 * MINUTE)).toEqual([]);
+  });
+
+  it("drops what it can't read when they sign out", () => {
+    window.localStorage.setItem(timerCooksStorageKey(COOK), "{not json");
+    clearCookProgressCache();
+    expect(window.localStorage.getItem(timerCooksStorageKey(COOK))).toBeNull();
   });
 });
 
@@ -223,10 +288,26 @@ describe("ending the cook", () => {
     note(T0);
     endTimerCookFinishedElsewhere(COOK, "rice");
     expect(cooking(T0)).toEqual(["rice"]);
-    note(T0, { inProgress: true });
+    progress(T0, []);
+    progress(T0, ["i1"]);
     endTimerCookFinishedElsewhere(COOK, "rice");
     note(T0);
     expect(cooking(T0)).toEqual([]);
+  });
+});
+
+describe("a recipe that is gone", () => {
+  it("is forgotten for whoever was cooking it here, and no other is", () => {
+    for (const userId of [COOK, null]) {
+      run(T0 + 15 * MINUTE, timerKey(1, userId));
+      run(T0 + 15 * MINUTE, timerKey(1, userId, "soup"));
+      note(T0, {}, userId);
+      note(T0, { recipe: { ...NOTE.recipe, id: "soup" } }, userId);
+    }
+    forgetTimerCook("rice");
+    forgetTimerCook("rice");
+    expect(cooking(T0)).toEqual(["soup"]);
+    expect(cooking(T0, null)).toEqual(["soup"]);
   });
 });
 
@@ -270,9 +351,15 @@ describe("what storage may hold", () => {
       note(T0);
       endTimerCook(COOK, "rice", T0)();
       endTimerCookFinishedElsewhere(COOK, "rice");
+      progress(T0, ["i1"]);
     }).not.toThrow();
     expect(readTimerCooks(COOK, T0)).toEqual([]);
     blocked.mockRestore();
+    const hidden = vi.spyOn(window.localStorage, "key").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(() => forgetTimerCook("rice")).not.toThrow();
+    hidden.mockRestore();
   });
 
   it("reads the clock itself when not told the time", () => {

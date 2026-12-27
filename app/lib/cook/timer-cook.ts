@@ -1,6 +1,14 @@
 import { cookTimerScope, storedCookTimers } from "~/lib/cook-timers";
-import { timerCooksStorageKey } from "~/lib/cook-session-sync";
-import { COOKING_NOW_IDLE_MS, type CookingNowEntry } from "~/lib/cooking-now";
+import { accountCookingNowStorageKey, isTimerCooksStorageKey, timerCooksStorageKey } from "~/lib/cook-session-sync";
+import {
+  applyLocalCookingNowWrite,
+  COOKING_NOW_IDLE_MS,
+  localCookingNowEntries,
+  parseLocalCookingNow,
+  type CookingNowEntry,
+  type LocalCookingNowRows,
+  type LocalCookingNowWrite,
+} from "~/lib/cooking-now";
 
 // Starting a step's timer counts as cooking. The account keeps a cook's checks and step, and the signed-out list
 // (app/lib/cooking-now.ts) reads the same two, but timers live in this browser alone, so a cook whose only start is a
@@ -27,8 +35,6 @@ export interface TimerCookNote {
   activeStepIndex: number;
   stepCount: number;
   totalCount: number;
-  /** Something is checked or a page is turned, so the cook's own list already has the recipe. */
-  inProgress: boolean;
 }
 
 interface TimerCook extends TimerCookNote {
@@ -56,15 +62,18 @@ function parseCook(value: unknown): TimerCook | null {
     activeStepIndex: value.activeStepIndex as number,
     stepCount: value.stepCount as number,
     totalCount: value.totalCount as number,
-    inProgress: value.inProgress === true,
     timers: Object.fromEntries(Object.entries(value.timers).filter((entry): entry is [string, TimerMark] => MARKS.includes(entry[1]))),
     startedAt: value.startedAt as number,
   };
 }
 
-/** The cooks this browser remembers for `userId`; anything malformed is dropped. Throws where storage is blocked. */
+/** The cooks this browser remembers for `userId`. Throws where storage is blocked. */
 function readCooks(userId: string | null): TimerCooks {
-  const raw = window.localStorage.getItem(timerCooksStorageKey(userId));
+  return parseCooks(window.localStorage.getItem(timerCooksStorageKey(userId)));
+}
+
+/** Stored cooks; anything malformed is dropped. */
+function parseCooks(raw: string | null): TimerCooks {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw ?? "{}");
@@ -112,6 +121,46 @@ function markTimers(marks: TimerMarks, userId: string | null, recipeId: string, 
   return { timers, startedAt };
 }
 
+function readAccountRows(userId: string): LocalCookingNowRows {
+  return parseLocalCookingNow(window.localStorage.getItem(accountCookingNowStorageKey(userId)));
+}
+
+function writeAccountRows(userId: string, rows: LocalCookingNowRows): void {
+  const key = accountCookingNowStorageKey(userId);
+  const next = JSON.stringify(rows);
+  if (next === (window.localStorage.getItem(key) ?? "{}")) return;
+  window.localStorage.setItem(key, next);
+  window.dispatchEvent(new Event(TIMER_COOKS_CHANGED_EVENT));
+}
+
+function listed(rows: LocalCookingNowRows, recipeId: string, now: number): boolean {
+  return localCookingNowEntries(rows, now).some((entry) => entry.recipe.id === recipeId);
+}
+
+/**
+ * Follows what a signed-in cook does on the recipe page by the account list's own rules, so this browser can tell when
+ * that list has the recipe. Progress first seen as a page opens may have left the list long ago, so it counts from the
+ * next change.
+ */
+export function noteAccountCook(userId: string, write: LocalCookingNowWrite): void {
+  try {
+    const before = readAccountRows(userId);
+    const after = applyLocalCookingNowWrite(before, write);
+    const row = after[write.recipe.id];
+    if (row && !before[write.recipe.id]) row.listed = false;
+    writeAccountRows(userId, after);
+  } catch {
+    // Unavailable storage only costs the list.
+  }
+}
+
+/** Takes the recipe off this browser's reckoning of the account's list, until the cook's next change. */
+function unlistAccountCook(userId: string, recipeId: string): void {
+  const rows = readAccountRows(userId);
+  const row = rows[recipeId];
+  if (row) writeAccountRows(userId, { ...rows, [recipeId]: { ...row, listed: false } });
+}
+
 /** Remembers which of the recipe's timers belong to the cook in progress. Call it when a timer or the cook changes. */
 export function noteTimerCook(userId: string | null, note: TimerCookNote, now: number = Date.now()): void {
   try {
@@ -133,12 +182,12 @@ export function noteTimerCook(userId: string | null, note: TimerCookNote, now: n
  */
 export function endTimerCook(userId: string | null, recipeId: string, now: number = Date.now()): () => void {
   try {
+    if (userId !== null) unlistAccountCook(userId, recipeId);
     const cook = readCooks(userId)[recipeId];
     if (!cook) return () => undefined;
     const stored = storedCookTimers(cookTimerScope(userId, recipeId), now);
     writeCook(userId, recipeId, {
       ...cook,
-      inProgress: false,
       timers: Object.fromEntries([...stored].map(([timerId, { endedAt }]) => [timerId, endedAt === null ? "left-counting" : "left-rung"])),
     });
     return () => {
@@ -156,26 +205,47 @@ export function endTimerCook(userId: string | null, recipeId: string, now: numbe
 }
 
 /**
- * The account says the recipe has nothing in progress. Where this browser last saw it in progress, the cook was
- * finished or cleared somewhere else, and its timers here went with it; a cook begun by its timer alone, which the
- * account never knew about, carries on.
+ * The account says the recipe has nothing in progress. Where this browser last saw something checked or a later step,
+ * the cook was finished or cleared somewhere else, and its timers here went with it; a cook begun by its timer alone,
+ * which the account never knew about, carries on.
  */
-export function endTimerCookFinishedElsewhere(userId: string | null, recipeId: string): void {
+export function endTimerCookFinishedElsewhere(userId: string, recipeId: string): void {
   try {
-    if (!readCooks(userId)[recipeId]?.inProgress) return;
+    const row = readAccountRows(userId)[recipeId];
+    if (!row || (row.checkedCount === 0 && row.activeStepIndex === 0)) return;
   } catch {
     return;
   }
   endTimerCook(userId, recipeId);
 }
 
+/** Forgets a recipe that is gone, whoever was cooking it here: its page is the only other way to take it off the list. */
+export function forgetTimerCook(recipeId: string): void {
+  try {
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index)!;
+      if (!isTimerCooksStorageKey(key)) continue;
+      const { [recipeId]: gone, ...rest } = parseCooks(window.localStorage.getItem(key));
+      if (gone) window.localStorage.setItem(key, JSON.stringify(rest));
+    }
+    window.dispatchEvent(new Event(TIMER_COOKS_CHANGED_EVENT));
+  } catch {
+    // Unavailable storage lists nothing to forget.
+  }
+}
+
 /** The recipes `userId` is cooking in this browser by a timer alone, as Cooking now entries. */
 export function readTimerCooks(userId: string | null, now: number = Date.now()): CookingNowEntry[] {
   try {
+    // Listed there by this browser's reckoning, the recipe is the account's to list; when the account doesn't, the
+    // cook was finished on another device. Signed out, the list is this browser's own, and withTimerCooks settles it.
+    const account = userId === null ? null : readAccountRows(userId);
     return Object.values(readCooks(userId)).flatMap((cook) => {
+      // Someone signed out since: its page knows its title again once opened (clearCookProgressCache).
+      if (cook.recipe.title === "") return [];
       const { timers } = markTimers(cook.timers, userId, cook.recipe.id, now);
       const cooking = Object.values(timers).some((mark) => mark === "counting" || mark === "counting-again" || mark === "rung");
-      if (cook.inProgress || !cooking || cook.startedAt <= now - COOKING_NOW_IDLE_MS) return [];
+      if ((account !== null && listed(account, cook.recipe.id, now)) || !cooking || cook.startedAt <= now - COOKING_NOW_IDLE_MS) return [];
       return [{
         recipe: { ...cook.recipe, href: `/recipes/${cook.recipe.id}` },
         activeStepId: cook.activeStepId,
