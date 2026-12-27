@@ -39,7 +39,7 @@ const BROWSER_JOBS = [
 const RUNNER_BROWSER_JOBS = [["production-deploy.yml", "deploy"]] as const;
 
 // Checked by running the pinned image as user 1001. Commands the moved jobs' steps, and the scripts
-// they run, may call; anything else must be installed by the job first (jq, by scripts/install-jq.mjs).
+// they run, may call; anything else must be lent by the runner (jq, to the journeys).
 const IMAGE_COMMANDS = new Set([
   "bash", "sh", "node", "npx", "corepack", "pnpm", "git", "curl", "python3", "setsid", "nohup", "zstd", "tar", "gzip",
   "xvfb-run", "sed", "grep", "cat", "tail", "head", "mkdir", "rm", "mv", "cp", "kill", "sleep", "seq", "wc", "tee",
@@ -47,6 +47,12 @@ const IMAGE_COMMANDS = new Set([
 ]);
 // Not in the image.
 const MISSING_FROM_IMAGE = ["gh", "jq", "unzip", "make", "gcc", "g++", "sudo", "apt", "apt-get", "dpkg"];
+
+// The one job that calls jq gets the runner's own, with the libraries it loads. The runner and the
+// image are the same Ubuntu, so they fit. Nothing is downloaded, so no refused download can fail it.
+const JQ_JOB = "journeys.yml journeys";
+const LENT_JQ = ["/usr/bin/jq", "/usr/lib/x86_64-linux-gnu/libjq.so.1", "/usr/lib/x86_64-linux-gnu/libonig.so.5"]
+  .map((path) => ` -v ${path}:${path}:ro`).join("");
 
 function job(file: string, name: string): Job {
   const found = workflows.find((workflow) => workflow.file === file)?.jobs[name];
@@ -81,7 +87,8 @@ describe("Playwright's image for every browser job", () => {
   it.each(BROWSER_JOBS)("runs %s %s in it, on its Ubuntu, with the runner's zstd", (file, name) => {
     const browserJob = job(file, name);
     expect(browserJob["runs-on"]).toBe(PLAYWRIGHT_RUNNER);
-    expect(browserJob.container).toEqual(PLAYWRIGHT_CONTAINER);
+    const lentJq = `${file} ${name}` === JQ_JOB ? LENT_JQ : "";
+    expect(browserJob.container).toEqual({ ...PLAYWRIGHT_CONTAINER, options: PLAYWRIGHT_CONTAINER.options + lentJq });
   });
 
   it.each(BROWSER_JOBS)("installs no system package or browser in %s %s, and keeps setup-node's cache off", (file, name) => {
@@ -121,13 +128,13 @@ describe("Playwright's image for every browser job", () => {
     expect(readFileSync(join(ROOT, "scripts/workflow-security.mjs"), "utf8")).toMatch(/run\("gh", \[/);
   });
 
-  it.each(BROWSER_JOBS)("calls nothing in %s %s that the image lacks, but jq after installing it", (file, name) => {
+  it.each(BROWSER_JOBS)("calls nothing in %s %s that the image lacks, but jq where the runner lends it", (file, name) => {
     const steps = job(file, name).steps ?? [];
-    const jqInstalledAt = steps.findIndex((step) => step.run?.trim() === "node scripts/install-jq.mjs");
-    steps.forEach((step, index) => {
+    const jqIsLent = `${file} ${name}` === JQ_JOB;
+    steps.forEach((step) => {
       const run = step.run ?? "";
       for (const command of MISSING_FROM_IMAGE) {
-        if (command === "jq" && jqInstalledAt !== -1 && index > jqInstalledAt) continue;
+        if (command === "jq" && jqIsLent) continue;
         const escaped = command.replace(/[+]/g, "\\+");
         expect(run, `${step.name ?? run.slice(0, 40)} calls ${command}`).not.toMatch(new RegExp(`(?:^|[\\s;|&(\`$])${escaped}(?=\\s|$)`, "m"));
       }
