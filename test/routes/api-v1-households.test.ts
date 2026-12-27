@@ -210,6 +210,15 @@ describe("API v1 households", () => {
       }
     });
 
+    it("reads an invite mailed to someone else as usable, as the join page does, and joining with it is refused", async () => {
+      const { owner, home } = await sharedHome();
+      const stranger = await signedIn();
+      const { data: { invite } } = await owner.write("POST", `${home}/invites`);
+      await db.householdInvite.update({ where: { id: invite.id }, data: { email: "invited@example.test" } });
+      expect((await stranger.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { status: "usable", householdName: "Home", role: "member", householdId: null } });
+      expect(await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).toMatchObject({ status: 400, error: { message: "This invite was sent to a different email address." } });
+    });
+
     it("refuses what isn't an invite link, and never repeats what was sent", async () => {
       const { raw } = await signedIn();
       const unknown = await raw("POST", look, { inviteUrl: "https://spoonjoy.app/join/not-an-invite" });
