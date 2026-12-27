@@ -534,6 +534,26 @@ describe("Sheet stacking above the app's fixed bars", () => {
     expect(onTop(popup()!)).toBe(true);
   });
 
+  // WebKit restyles all of an app that stops or starts being the last child of body (#2742).
+  it("keeps an empty last element in body while closed, and none when it renders into a container", async () => {
+    const ends = () => document.querySelectorAll("body > template").length;
+    document.querySelector("body > template")?.remove();
+    const { host } = await render(
+      <SheetRoot>
+        <SheetPortal container={document.body.appendChild(document.createElement("div"))}><Body /></SheetPortal>
+      </SheetRoot>,
+    );
+    mounted.push(document.body.lastElementChild as HTMLElement);
+    expect(ends()).toBe(0);
+    const closed = await render(
+      <SheetRoot>
+        <SheetPortal><Body /></SheetPortal>
+      </SheetRoot>,
+    );
+    expect(ends()).toBe(1);
+    for (const app of [host, closed.host]) expect(app.matches(":last-child")).toBe(false);
+  });
+
   it("stays above a fixed app bar added after it when the app raises --ouro-layer past the bar", async () => {
     const bar = layer();
     document.documentElement.style.setProperty("--ouro-layer", String(bar + 10));

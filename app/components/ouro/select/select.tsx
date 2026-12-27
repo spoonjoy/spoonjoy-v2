@@ -1,7 +1,8 @@
 "use client";
 
 import { Select as BaseSelect } from "@base-ui/react/select";
-import { useMemo, type JSX, type ReactNode, type Ref } from "react";
+import { useMemo, useRef, useState, type ComponentProps, type JSX, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { Tooltip } from "~/components/ouro/tooltip/tooltip";
 import { useDisabledReason } from "~/lib/ouro/disabled-reason";
 import { Field } from "~/components/ouro/field/field";
@@ -179,6 +180,45 @@ function ChevronIcon(): JSX.Element {
   );
 }
 
+/** Runs `then` in a task of its own, ahead of the timers already waiting where the browser can order them. */
+function nextTask(then: () => void): void {
+  const { scheduler } = window as { scheduler?: { postTask?: (task: () => void, options: { priority: "user-blocking" }) => unknown } };
+  if (scheduler?.postTask) scheduler.postTask(then, { priority: "user-blocking" });
+  else setTimeout(then);
+}
+
+type BaseRootProps = ComponentProps<typeof BaseSelect.Root<string, boolean>>;
+/** What Select passes Base UI's root: it keeps `open` itself, so it takes neither `open` nor `defaultOpen`. */
+type SelectRootProps = Omit<BaseRootProps, "open" | "defaultOpen" | "onOpenChange"> & { onOpenChange: NonNullable<BaseRootProps["onOpenChange"]> };
+
+/**
+ * Base UI's root, with `open` kept here so the trigger paints pressed before the list is worked out. Base UI opens the
+ * list from the animation frame after a mouse press, and React would draw it in that same frame, so on a slow device
+ * nothing showed until the list was ready (#7100). An open that comes from that frame waits for the task after it, and
+ * is then worked out whole in that one task (`flushSync`). One that comes while its event is still being handled (a key,
+ * a screen reader's press) happens at once. A close in between wins: `wanted` is what was last asked for.
+ * On a page's first press of it, WebKit still builds the hidden options before that frame: Base UI starts that on focus
+ * (#616 is about moving it off the press).
+ * A component of its own, so opening re-renders this one and not the Select around it.
+ */
+function SelectRoot({ onOpenChange, ...props }: SelectRootProps): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const wanted = useRef<boolean>(undefined);
+  return (
+    <BaseSelect.Root<string, boolean>
+      {...props}
+      open={open}
+      onOpenChange={(next, details) => {
+        onOpenChange(next, details);
+        if (details.isCanceled) return;
+        wanted.current = next;
+        if (next && !details.event.eventPhase) nextTask(() => wanted.current && flushSync(() => setOpen(next)));
+        else setOpen(next);
+      }}
+    />
+  );
+}
+
 /** The parts of Select that read the Field it sits in. */
 function SelectControl({
   props,
@@ -202,9 +242,9 @@ function SelectControl({
   const sheet = useMediaQuery(sheetQuery, false);
   const presentation = sheet ? "sheet" : undefined;
 
-  // A reasoned select stays focusable, so it opens nothing.
-  const handleOpenChange = (_open: boolean, details: { cancel: () => void }) => {
-    if (reason.off) details.cancel();
+  // A reasoned select stays focusable, so it opens nothing. A list already open when the reason came still closes.
+  const handleOpenChange = (open: boolean, details: { cancel: () => void }) => {
+    if (open && reason.off) details.cancel();
   };
 
   // Choosing a value drops a Form error for this name, as typing does in a text field.
@@ -237,7 +277,7 @@ function SelectControl({
     </BaseSelect.Trigger>
   );
   return (
-    <BaseSelect.Root<string, boolean>
+    <SelectRoot
       items={items}
       multiple={multiple}
       {...(value !== undefined ? { value } : {})}
@@ -299,7 +339,7 @@ function SelectControl({
           </BaseSelect.Positioner>
         </PortalScope>
       </BaseSelect.Portal>
-    </BaseSelect.Root>
+    </SelectRoot>
   );
 }
 

@@ -4,6 +4,7 @@ import type { CSSProperties, HTMLAttributes, JSX, ReactNode, Ref } from "react";
 import { fontFor, isWeight, sizeFor, toneFor } from "~/lib/ouro/appearance-hints";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { toneWarning } from "~/lib/ouro/tones";
 import { alignClasses, checkAlign, type TextAlign } from "~/components/ouro/text/text-styles";
@@ -107,7 +108,7 @@ function textHint(token: string): string {
 
 /**
  * Body text in the theme's type scale and colors. Renders a `<p>` by default.
- * It wraps with `text-wrap: pretty`, so a paragraph does not end on one stranded word.
+ * It wraps with `text-wrap: pretty`, and holds a long last word to the word before it, so a paragraph does not end on one stranded word.
  *
  * Use `Heading` instead for titles (it renders `<h1>`–`<h6>`). Inside a
  * `Button`, pass plain text as children; the button styles it.
@@ -131,6 +132,7 @@ export function Text(props: TextProps): JSX.Element {
     lines,
     className,
     style,
+    children,
     ref,
     // Guard props (hint types), dropped here so they never reach the DOM.
     color,
@@ -181,5 +183,5 @@ export function Text(props: TextProps): JSX.Element {
     className,
   );
   const finalStyle = lines !== undefined ? ({ ...style, "--ouro-lines": lines } as CSSProperties) : style;
-  return <Tag {...rest} ref={ref as Ref<HTMLParagraphElement>} data-ouro="text" className={classes} style={finalStyle} />;
+  return <Tag {...rest} ref={ref as Ref<HTMLParagraphElement>} data-ouro="text" className={classes} style={finalStyle}>{Tag === "span" || truncate ? children : holdLastWords(children)}</Tag>;
 }

@@ -12,7 +12,7 @@ import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { useKeyboardScrollable } from "~/lib/ouro/use-keyboard-scrollable";
 import { cn } from "~/lib/ouro/cn";
 import { holdPageAtPress } from "~/lib/ouro/page-scroll-hold";
-import { PortalScope } from "~/lib/ouro/portal-container";
+import { PortalScope, usePageEnd } from "~/lib/ouro/portal-container";
 import { footerClass, iosBackdrop, sheetHint } from "~/components/ouro/sheet/sheet-styles";
 import { dialogSizes, dialogSizeWarning, guardDialogFocusListeners, type DialogSize } from "~/components/ouro/dialog/dialog-styles";
 
@@ -79,13 +79,25 @@ function shape(inner: string): string {
   return `<DialogRoot><DialogTrigger render={<Button>Open</Button>} /><DialogPortal><DialogBackdrop /><DialogViewport><DialogPopup>${inner}</DialogPopup></DialogViewport></DialogPortal></DialogRoot>`;
 }
 
+/** The JSX a part's error shows, by the part's name. Read in development; a production build drops it. */
+const dialogPartShapes: Record<string, string> = {
+  DialogTitle: "<DialogTitle>…</DialogTitle>…",
+  DialogDescription: "<DialogTitle>…</DialogTitle><DialogDescription>…</DialogDescription>…",
+  DialogContent: "<DialogTitle>…</DialogTitle><DialogContent>…</DialogContent>",
+  DialogFooter: "<DialogTitle>…</DialogTitle><DialogContent>…</DialogContent><DialogFooter>…</DialogFooter>",
+  DialogClose: "<DialogTitle>…</DialogTitle><DialogFooter><DialogClose>…</DialogClose></DialogFooter>",
+};
+
 /** Throws in development, with the JSX the part belongs in, unless it sits inside a dialog root. */
-function useDialogPart(part: string, inner: string): void {
+function useDialogPart(part: string): void {
   if (!useContext(DialogContext)) {
     devThrow(
       part,
       "must be rendered inside <DialogRoot>",
-      process.env.NODE_ENV !== "production" ? shape(inner) : /* istanbul ignore next @preserve -- production only */ "",
+      process.env.NODE_ENV !== "production"
+        ? shape(dialogPartShapes[part] ?? "…")
+        : // Stryker disable next-line StringLiteral: production only; devThrow never shows its fix there.
+          /* istanbul ignore next @preserve -- production only */ "",
     );
   }
 }
@@ -136,7 +148,7 @@ export function AlertDialogRoot(props: AlertDialog.Root.Props): JSX.Element {
 
 /** Part: the button that opens the dialog. Pass your button as `render={<Button>Open</Button>}`. */
 export function DialogTrigger({ onPointerDown, onKeyDown, ...props }: BaseDialog.Trigger.Props): JSX.Element {
-  useDialogPart("DialogTrigger", "…");
+  useDialogPart("DialogTrigger");
   return (
     <BaseDialog.Trigger
       data-slot="dialog-trigger"
@@ -165,7 +177,8 @@ export function DialogTrigger({ onPointerDown, onKeyDown, ...props }: BaseDialog
  * @claim "Part: moves the dialog to the" registry/ouro/theme/ouro-base.css verify:fileLine(registry/ouro/theme/ouro-base.css, /^\s+--ouro-layer:\s50;/)
  */
 export function DialogPortal(props: Omit<BaseDialog.Portal.Props, "className">): JSX.Element {
-  useDialogPart("DialogPortal", "…");
+  useDialogPart("DialogPortal");
+  usePageEnd(props.container);
   return (
     <BaseDialog.Portal data-slot="dialog-portal" {...props} data-ouro="dialog-portal" className="relative isolate z-(--ouro-layer) in-[[data-ouro$='-portal']]:z-1001">
       <PortalScope>{props.children}</PortalScope>
@@ -181,14 +194,14 @@ export function DialogBackdrop({
   ref,
   ...props
 }: Omit<BaseDialog.Backdrop.Props, "className"> & { ref?: Ref<HTMLDivElement> | undefined }): JSX.Element {
-  useDialogPart("DialogBackdrop", "…");
+  useDialogPart("DialogBackdrop");
   const anchorRef = useBackdropAnchor(ref);
   return <BaseDialog.Backdrop data-slot="dialog-overlay" {...props} ref={anchorRef} data-ouro="dialog-backdrop" className={backdropClass} />;
 }
 
 /** Part: the full-screen layer that centers the popup and keeps it clear of the screen edges. */
 export function DialogViewport(props: Omit<BaseDialog.Viewport.Props, "className">): JSX.Element {
-  useDialogPart("DialogViewport", "…");
+  useDialogPart("DialogViewport");
   return <BaseDialog.Viewport data-slot="dialog-viewport" {...props} data-ouro="dialog-viewport" className={viewportClass} />;
 }
 
@@ -255,7 +268,7 @@ export function DialogPopupUnchecked({
   children,
   ...props
 }: Omit<DialogPopupProps, "size"> & { size: DialogSize }): JSX.Element {
-  useDialogPart("DialogPopup", "…");
+  useDialogPart("DialogPopup");
   const handoff = useExitHandoff(props.finalFocus, props.initialFocus);
   const holdRef = useMergedRef(useMergedRef(ref, useHeldTop()), handoff.ref);
   return (
@@ -374,7 +387,7 @@ export type DialogTitleProps = Omit<BaseDialog.Title.Props, "className"> & {
  * @claim "Every dialog needs one" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:fileLine(registry/ouro/components/ouro/dialog/dialog.test.tsx, /warns\swhen\sthe\stitle\sis\smissing/)
  */
 export function DialogTitle({ visuallyHidden, ...props }: DialogTitleProps): JSX.Element {
-  useDialogPart("DialogTitle", "<DialogTitle>…</DialogTitle>…");
+  useDialogPart("DialogTitle");
   return (
     <BaseDialog.Title
       data-slot="dialog-title"
@@ -391,7 +404,7 @@ export function DialogTitle({ visuallyHidden, ...props }: DialogTitleProps): JSX
 
 /** Part: a line under the title that describes the dialog. */
 export function DialogDescription(props: Omit<BaseDialog.Description.Props, "className">): JSX.Element {
-  useDialogPart("DialogDescription", "<DialogTitle>…</DialogTitle><DialogDescription>…</DialogDescription>…");
+  useDialogPart("DialogDescription");
   return (
     <BaseDialog.Description
       data-slot="dialog-description"
@@ -413,7 +426,7 @@ export type DialogContentProps = Omit<JSX.IntrinsicElements["div"], "className">
  */
 export function DialogContent({ className, ref, ...props }: DialogContentProps): JSX.Element {
   const scrollRef = useMergedRef(ref, useKeyboardScrollable<HTMLDivElement>(props.tabIndex === undefined));
-  useDialogPart("DialogContent", "<DialogTitle>…</DialogTitle><DialogContent>…</DialogContent>");
+  useDialogPart("DialogContent");
   useAppearanceClassNameCheck(
     "DialogContent",
     className,
@@ -463,15 +476,12 @@ export function DialogContent({ className, ref, ...props }: DialogContentProps):
  * bottom on phones, nearest the thumb.
  */
 export function DialogFooter(props: Omit<JSX.IntrinsicElements["div"], "className">): JSX.Element {
-  useDialogPart(
-    "DialogFooter",
-    "<DialogTitle>…</DialogTitle><DialogContent>…</DialogContent><DialogFooter>…</DialogFooter>",
-  );
+  useDialogPart("DialogFooter");
   return <div data-slot="dialog-footer" {...props} data-ouro-footer="" className={footerClass} />;
 }
 
 /** Part: closes the dialog. Pass your button as `render={<Button>Done</Button>}`. */
 export function DialogClose(props: BaseDialog.Close.Props): JSX.Element {
-  useDialogPart("DialogClose", "<DialogTitle>…</DialogTitle><DialogFooter><DialogClose>…</DialogClose></DialogFooter>");
+  useDialogPart("DialogClose");
   return <BaseDialog.Close data-slot="dialog-close" {...(props.render === undefined ? { className: "forced-colors:border forced-colors:border-solid", "data-ouro-control": "dialog", "data-ouro-part": "close" } : {})} {...props} />;
 }

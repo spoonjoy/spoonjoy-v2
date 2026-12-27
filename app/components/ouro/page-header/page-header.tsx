@@ -3,6 +3,7 @@
 import type { HTMLAttributes, JSX, ReactNode, Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Heading } from "~/components/ouro/text/heading";
 
@@ -153,7 +154,7 @@ export function PageHeader(props: PageHeaderProps): JSX.Element {
           </Heading>
           {description != null ? (
             <div data-slot="page-header-description" className={"max-w-prose text-base leading-7 text-muted-foreground"}>
-              {description}
+              {holdLastWords(description)}
             </div>
           ) : null}
           {children != null ? <div data-slot="page-header-extra" className="min-w-0 pt-1">{children}</div> : null}

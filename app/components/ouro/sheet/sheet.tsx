@@ -2,6 +2,7 @@
 
 import { useRef, type JSX, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { checkOpenMode, type TriggerOrOpen } from "~/lib/ouro/open-mode";
 import { returnFocusTo } from "~/lib/ouro/return-focus";
 import { TouchTarget } from "~/lib/ouro/touch-target";
@@ -392,6 +393,7 @@ export function SheetFrame({
   const popup = useRef<HTMLDivElement>(null);
   // A non-modal sheet keeps its header row, which its close button sits in, even with the title hidden.
   const showHeader = !hideTitle || description !== undefined || actions !== undefined || !modal;
+  const descriptionNode = description !== undefined && <SheetDescription>{holdLastWords(description)}</SheetDescription>;
   const titleNode = <SheetTitle visuallyHidden={hideTitle} style={actions !== undefined ? { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : undefined}>{title}</SheetTitle>;
 
   return (
@@ -424,7 +426,7 @@ export function SheetFrame({
                   <>
                     <div data-slot="sheet-heading" title={title} className="grid min-w-0 flex-1 gap-1">
                       {titleNode}
-                      {description !== undefined && <SheetDescription>{description}</SheetDescription>}
+                      {descriptionNode}
                     </div>
                     <div data-slot="sheet-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-2 *:max-w-full">
                       {actions}
@@ -433,7 +435,7 @@ export function SheetFrame({
                 ) : (
                   <>
                     {titleNode}
-                    {description !== undefined && <SheetDescription>{description}</SheetDescription>}
+                    {descriptionNode}
                   </>
                 )}
               </div>
