@@ -660,6 +660,8 @@ describe("API idempotency keys when D1's connection drops", () => {
 
     it("waits when another retry took the key over first", async () => {
       const record = await released();
+      const at = new Date();
+      await db.apiIdempotencyKey.update({ where: { id: record.id }, data: { updatedAt: new Date(at.getTime() - 60 * 60_000) } });
       const racing = new Proxy(db, {
         get: (target, prop) => prop === "apiIdempotencyKey"
           ? new Proxy(target.apiIdempotencyKey, {
@@ -672,7 +674,8 @@ describe("API idempotency keys when D1's connection drops", () => {
           : Reflect.get(target, prop),
       }) as typeof db;
 
-      await expect(reserveIdempotencyKey(racing, input())).resolves.toMatchObject({ status: "in_flight", record: { id: record.id } });
+      // The answer is as recent as that takeover, not as old as the key was when it was read.
+      await expect(reserveIdempotencyKey(racing, { ...input(), now: at })).resolves.toMatchObject({ status: "in_flight", record: { id: record.id, updatedAt: at } });
     });
 
     it("answers D1 unavailable when the release cannot reach D1", async () => {
