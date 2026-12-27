@@ -28,6 +28,7 @@ import {
 } from "~/lib/search.server";
 import { listImageProps, type ImageLoadingProps } from "~/lib/image-loading";
 import { LIST_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
+import { claim } from "~/lib/ouro/claims";
 
 const SCOPE_LABELS: Record<SearchScope, string> = {
   all: "Everything",
@@ -247,7 +248,7 @@ export default function Search() {
               }))}
             />
             <p className="text-base/6 text-[var(--sj-ink-soft)] font-sj-ui mt-5 hidden text-xs/5 uppercase tracking-[0.14em] sm:block">
-              Shopping List results are private to your signed-in kitchen.
+              {claim("Shopping List results are private to your signed-in kitchen.", { source: { test: "test/lib/search.server.test.ts::search.server > keeps shopping-list search private to the signed-in owner" }, verify: [{ testExists: "test/lib/search.server.test.ts::search.server > keeps shopping-list search private to the signed-in owner" }] })}
             </p>
           </div>
 

@@ -42,7 +42,7 @@ export default function Privacy() {
           <li>Sign-in methods you choose to connect: passkeys (WebAuthn credentials) and OAuth provider account identifiers from Apple, GitHub, or Google. {claim("We ask those providers for your basic profile and email address, and never receive your provider password.", { source: { test: "test/lib/google-oauth.server.test.ts::google-oauth.server > createGoogleAuthorizationURL > asks Google for openid, email and basic profile and nothing more, on Google's own sign-in page" }, verify: [{ testExists: "test/lib/google-oauth.server.test.ts::google-oauth.server > createGoogleAuthorizationURL > asks Google for openid, email and basic profile and nothing more, on Google's own sign-in page" }, { testExists: "test/lib/github-oauth.server.test.ts::github-oauth.server > asks GitHub for its basic profile and email scopes and nothing more, on GitHub's own sign-in page" }, { testExists: "test/lib/apple-oauth.server.test.ts::apple-oauth.server > createAppleAuthorizationURL > asks Apple for name and email and nothing more, on Apple's own sign-in page" }] })}</li>
           <li>Your content: recipes, cookbooks, shopping lists, cook logs, notes, and any photos you upload.</li>
           <li>If you ask to hear when the Android app is out: the email address you give. We email it once when the app is out, then delete it.</li>
-          <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. Token secrets are stored hashed and shown only once.</li>
+          <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. {claim("Token secrets are stored hashed and shown only once.", { source: { test: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }, verify: [{ testExists: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }] })}</li>
           <li>Optional push-notification subscriptions, if you enable notifications.</li>
           <li>Limited technical and product-usage data (for example, error reports and feature interactions) to keep the service reliable.</li>
         </ul>
@@ -70,7 +70,7 @@ export default function Privacy() {
           change what new recipes start as in account settings.
         </Text>
         <Text tone="muted">
-          Your email address, shopping list, sign-in methods, and API tokens are private to you.
+          {claim("Your email address, shopping list, sign-in methods, and API tokens are private to you.", { source: { test: "test/routes/privacy-statements.test.ts::what the privacy page says > shows nobody else a person's email address, shopping list, sign-in methods or API tokens" }, verify: [{ testExists: "test/routes/privacy-statements.test.ts::what the privacy page says > shows nobody else a person's email address, shopping list, sign-in methods or API tokens" }] })}
         </Text>
       </ReadingSection>
 
