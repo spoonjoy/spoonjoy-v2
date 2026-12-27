@@ -171,7 +171,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
     <div className="grid gap-6">
       <SegmentedControl label="Add" hideLabel fullWidth items={ADD_KINDS} value={adding.kind} disabled={saving} onValueChange={(kind) => onChange({ ...adding, kind: kind as Adding["kind"] })} />
       {adding.kind === "note" ? (
-        <Form key={`note-${date}`} method="post" errors={noteErrors} render={<RouterForm />} className="gap-4">
+        <Form key="note" method="post" errors={noteErrors} render={<RouterForm />} className="gap-4">
           <input type="hidden" name="intent" value="add-note" />
           <input type="hidden" name="entryToken" value={noteToken} />
           <input type="hidden" name="date" value={date} />
@@ -181,7 +181,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
           <Button type="submit" loading={saving} loadingLabel="Adding note">Add note</Button>
         </Form>
       ) : recipes.length > 0 ? (
-        <Form key={`recipe-${date}`} method="post" errors={recipeErrors} render={<RouterForm />} className="gap-4">
+        <Form key="recipe" method="post" errors={recipeErrors} render={<RouterForm />} className="gap-4">
           <input type="hidden" name="intent" value="add-recipe" />
           <input type="hidden" name="entryToken" value={recipeToken} />
           <input type="hidden" name="date" value={date} />

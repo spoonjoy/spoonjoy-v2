@@ -565,36 +565,78 @@ describe("meal plan route", () => {
       document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
     });
 
-    it.each([
-      { case: "in the same week", at: "2026-12-17T02:00:00Z", guessed: "Thursday, Dec 17", own: "Wednesday, Dec 16" },
-      { case: "in another week", at: "2026-12-21T02:00:00Z", guessed: "Monday, Dec 21", own: "Sunday, Dec 20" },
-    ])("keeps the sheet a recipe's link opened, and moves it to the cook's own day, $case", async ({ at, guessed, own }) => {
-      vi.setSystemTime(new Date(at));
-      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
-      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
-      const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
-      let answerSecond = () => {};
-      const held = new Promise<void>((resolve) => { answerSecond = resolve; });
-      let loads = 0;
-      const Stub = createTestRoutesStub([{
-        path: "/plan",
-        Component: PlanPage,
-        loader: async ({ request }: { request: Request }) => {
-          if (++loads === 2) await held;
-          const asked = new UndiciRequest(request.url, { headers: { Cookie: `${cookie}; ${document.cookie}` } }) as unknown as Request;
-          return loader({ request: asked, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} } as never);
-        },
-      }]);
-      render(<Stub initialEntries={[`/plan?recipe=${pie.id}`]} />);
-      expect(await screen.findByRole("dialog", { name: `Add to ${guessed}` })).toBeTruthy();
+    describe.each([
+      { case: "in the same week", at: "2026-12-17T02:00:00Z", guessed: "Thursday, Dec 17", own: "Wednesday, Dec 16", date: "2026-12-16" },
+      { case: "in another week", at: "2026-12-21T02:00:00Z", guessed: "Monday, Dec 21", own: "Sunday, Dec 20", date: "2026-12-20" },
+    ])("a recipe's link on the wrong day at first, $case", ({ at, guessed, own, date }) => {
+      let pie: string;
+      let tart: string;
 
-      answerSecond();
+      beforeEach(async () => {
+        vi.setSystemTime(new Date(at));
+        vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
+        document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+        pie = (await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } })).id;
+        tart = (await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Plum tart" } })).id;
+      });
 
-      const sheet = await screen.findByRole("dialog", { name: `Add to ${own}` });
-      expect((within(sheet).getByRole("combobox", { name: "Recipe" }) as HTMLSelectElement).value).toBe(pie.id);
-      await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+      afterEach(() => {
+        document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+      });
+
+      /** Opens the link's sheet, runs `fill` on it, and only then lets the page learn the cook's own day. */
+      async function movedSheet(fill: (sheet: HTMLElement) => Promise<void> = async () => {}) {
+        let answerSecond = () => {};
+        const held = new Promise<void>((resolve) => { answerSecond = resolve; });
+        let loads = 0;
+        const asked = (url: string, init: { method?: string; body?: URLSearchParams } = {}) =>
+          ({ request: new UndiciRequest(url, { ...init, headers: { Cookie: `${cookie}; ${document.cookie}` } }) as unknown as Request, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} }) as never;
+        const Stub = createTestRoutesStub([{
+          path: "/plan",
+          Component: PlanPage,
+          loader: async ({ request }: { request: Request }) => {
+            if (++loads === 2) await held;
+            return loader(asked(request.url));
+          },
+          action: async ({ request }: { request: Request }) =>
+            action(asked(request.url, { method: "POST", body: new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])) })),
+        }]);
+        render(<Stub initialEntries={[`/plan?recipe=${pie}`]} />);
+        await fill(await screen.findByRole("dialog", { name: `Add to ${guessed}` }));
+        answerSecond();
+        return screen.findByRole("dialog", { name: `Add to ${own}` });
+      }
+
+      it("keeps the sheet open and moves it to the cook's own day", async () => {
+        const sheet = await movedSheet();
+        expect(within(sheet).getByRole("combobox", { name: "Recipe" })).toHaveValue(pie);
+        await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      });
+
+      it("keeps the meal, recipe and scale already chosen, and plans them on that day", async () => {
+        const sheet = await movedSheet(async (first) => {
+          await userEvent.selectOptions(within(first).getByRole("combobox", { name: "Meal" }), "lunch");
+          await userEvent.selectOptions(within(first).getByRole("combobox", { name: "Recipe" }), tart);
+          await userEvent.clear(within(first).getByRole("textbox", { name: "Scale" }));
+          await userEvent.type(within(first).getByRole("textbox", { name: "Scale" }), "3");
+        });
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add to plan" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(await db.planEntry.findMany({ select: { date: true, mealType: true, recipeId: true, scaleFactor: true } })).toEqual([{ date, mealType: "lunch", recipeId: tart, scaleFactor: 3 }]);
+      });
+
+      it("keeps a note's meal, title and text already typed, and plans them on that day", async () => {
+        const sheet = await movedSheet(async (first) => {
+          await userEvent.click(within(first).getByRole("radio", { name: "Note" }));
+          await userEvent.selectOptions(within(first).getByRole("combobox", { name: "Meal" }), "lunch");
+          await userEvent.type(within(first).getByRole("textbox", { name: "Title" }), "Pizza night");
+          await userEvent.type(within(first).getByRole("textbox", { name: "Note" }), "Bring salad");
+        });
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(await db.planEntry.findMany({ select: { date: true, mealType: true, title: true, note: true } })).toEqual([{ date, mealType: "lunch", title: "Pizza night", note: "Bring salad" }]);
+      });
     });
 
     /** The page on its real loader and action, for the signed-in cook. A removal is saved at once; `answerRemove` holds back its answer. */
