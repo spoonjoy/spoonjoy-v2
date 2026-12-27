@@ -147,9 +147,15 @@ export async function mergeNamedOrganizers(on: OrganizerMergeDb, ownerId: string
     return { ok: true as const, merged: false, message: from.message, organizer: await counted(db, keep) };
   }
   if (from.id === keep.id) return refuse(`Those are the same ${keep.kind}. Give two different ones.`);
-  const { merged } = await retryD1Write({ scope: "organizer.merge.mcp" }, () => mergeOrganizers(on, ownerId, keep.id, [from.id]));
+  let tries = 0;
+  const { kept, merged } = await retryD1Write({ scope: "organizer.merge.mcp" }, () => {
+    tries += 1;
+    return mergeOrganizers(on, ownerId, keep.id, [from.id]);
+  });
+  // A second try that finds only the one to keep follows a first that landed though its answer was lost.
+  const landed = merged || (kept && tries > 1);
   // Another change merged or deleted one of the two first: asking again says which names there are now.
-  if (!merged) return mergeNamedOrganizers(on, ownerId, { ...named, into });
+  if (!landed) return mergeNamedOrganizers(on, ownerId, { ...named, into });
   return { ok: true as const, merged: true, organizer: await counted(db, keep) };
 }
 
