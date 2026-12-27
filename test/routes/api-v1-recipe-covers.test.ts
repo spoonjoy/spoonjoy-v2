@@ -933,7 +933,7 @@ describe("API v1 recipe cover management", () => {
 
     await db.apiIdempotencyKey.updateMany({
       where: { key: body.clientMutationId },
-      data: { createdAt: new Date(Date.now() - 6 * 60_000) },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
     });
     const release = await upload(`req_upload_abandoned_${deathPoint}_release`);
     expect(release.status).toBe(409);
@@ -976,7 +976,7 @@ describe("API v1 recipe cover management", () => {
     await vi.waitFor(() => expect(reached).toBe(true));
     await db.apiIdempotencyKey.updateMany({
       where: { key: body.clientMutationId },
-      data: { createdAt: new Date(Date.now() - 6 * 60_000) },
+      data: { updatedAt: new Date(Date.now() - 6 * 60_000) },
     });
 
     const coverDeleteError = new Error("cover delete failed");
