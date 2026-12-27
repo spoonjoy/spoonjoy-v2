@@ -73,6 +73,7 @@ import {
   SMART_COOKBOOK_UPDATE_FIELDS,
   type OrganizerCaller,
 } from "~/lib/api-v1-organizers.server";
+import { keepInSaved, readSaved, SAVED_RECIPE_FIELDS, takeOutOfSaved } from "~/lib/api-v1-saved-recipes.server";
 import { appLaunchFrom, likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
@@ -825,6 +826,12 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "smart-cookbooks.update";
     case "DELETE smart-cookbook":
       return "smart-cookbooks.delete";
+    case "GET saved-recipes":
+      return "saved-recipes.read";
+    case "PUT saved-recipe":
+      return "saved-recipes.save";
+    case "DELETE saved-recipe":
+      return "saved-recipes.remove";
     case "GET tokens":
       return "tokens.list";
     case "POST tokens":
@@ -846,7 +853,7 @@ const IDEMPOTENT_ACCOUNT_OPERATIONS = new Set([
   "account.apns.revoke",
 ]);
 
-const IDEMPOTENT_ORGANIZER_OPERATIONS = new Set([
+const IDEMPOTENT_KITCHEN_OPERATIONS = new Set([
   "organizers.rename",
   "organizers.delete",
   "organizers.merge",
@@ -854,6 +861,8 @@ const IDEMPOTENT_ORGANIZER_OPERATIONS = new Set([
   "smart-cookbooks.create",
   "smart-cookbooks.update",
   "smart-cookbooks.delete",
+  "saved-recipes.save",
+  "saved-recipes.remove",
 ]);
 
 function isIdempotentAccountOperation(operation: string): boolean {
@@ -879,7 +888,7 @@ function defaultIdempotencyOutcome(operation: string | undefined, errorCode: Api
     !operation.startsWith("cookbooks.") &&
     !operation.startsWith("plan.entries.") &&
     operation !== "plan.shopping-list" &&
-    !IDEMPOTENT_ORGANIZER_OPERATIONS.has(operation) &&
+    !IDEMPOTENT_KITCHEN_OPERATIONS.has(operation) &&
     !isIdempotentAccountOperation(operation)
   ) {
     return undefined;
@@ -1896,6 +1905,30 @@ async function loadRecipeById(db: Awaited<ReturnType<typeof getRequestDb>>, id: 
   return loadApiRecipeWithPrisma(db, id);
 }
 
+const RECIPE_SUMMARY_SELECT = {
+  id: true,
+  title: true,
+  description: true,
+  servings: true,
+  sourceUrl: true,
+  activeCoverId: true,
+  activeCoverVariant: true,
+  coverMode: true,
+  createdAt: true,
+  updatedAt: true,
+  chef: { select: { id: true, username: true } },
+  sourceRecipe: {
+    select: {
+      id: true,
+      title: true,
+      deletedAt: true,
+      visibility: true,
+      chef: { select: { id: true, username: true } },
+    },
+  },
+  activeCover: { select: RECIPE_COVER_DISPLAY_SELECT },
+} satisfies Prisma.RecipeSelect;
+
 async function handleRecipeList(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal | null) {
   const db = await getRequestDb(args.context);
   const url = new URL(args.request.url);
@@ -1920,29 +1953,7 @@ async function handleRecipeList(args: ApiV1RouteArgs, requestId: string, princip
       deletedAt: null,
       AND: [cursorWhere, queryWhere, readableRecipeWhere(reader)],
     },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      servings: true,
-      sourceUrl: true,
-      activeCoverId: true,
-      activeCoverVariant: true,
-      coverMode: true,
-      createdAt: true,
-      updatedAt: true,
-      chef: { select: { id: true, username: true } },
-      sourceRecipe: {
-        select: {
-          id: true,
-          title: true,
-          deletedAt: true,
-          visibility: true,
-          chef: { select: { id: true, username: true } },
-        },
-      },
-      activeCover: { select: RECIPE_COVER_DISPLAY_SELECT },
-    },
+    select: RECIPE_SUMMARY_SELECT,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: search.narrowed ? undefined : limit + 1,
   });
@@ -4185,14 +4196,28 @@ async function handleOrganizersRead(args: ApiV1RouteArgs, requestId: string, pri
   return apiV1PrivateSuccess(requestId, planDataOrThrow(await readOrganizers(caller, new URL(args.request.url).searchParams.get("version"))));
 }
 
-type OrganizerWrite = {
+type KitchenWrite = {
   operation: string;
   fields: readonly string[];
   write: (caller: OrganizerCaller, body: Record<string, unknown>) => Promise<PlanApiResult<object>>;
 };
 
-/** What a write to the caller's organizers or smart cookbooks does, or null when the request is not one. */
-function organizerWriteFor(method: string, segments: string[]): OrganizerWrite | null {
+async function handleSavedRecipesRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const db = await getRequestDb(args.context);
+  const origin = publicContentOrigin(args);
+  const [reader, hides] = await Promise.all([apiReader(principal, { db }), apiViewerHides(args, principal)]);
+  const known = new URL(args.request.url).searchParams.get("version");
+  const saved = await readSaved({ db, ownerId: principal.id }, known, hides, async (ids) => {
+    const recipes = await db.recipe.findMany({ where: { id: { in: ids } }, select: RECIPE_SUMMARY_SELECT });
+    return recipes
+      .map((recipe) => withReadableSource(recipe, reader))
+      .map((recipe) => recipeSummary({ ...recipe, ...recipeCoverApiFields(recipe, origin) }, origin));
+  });
+  return apiV1PrivateSuccess(requestId, saved);
+}
+
+/** What a write to the caller's organizers, smart cookbooks or Saved does, or null when the request is not one. */
+function kitchenWriteFor(method: string, segments: string[]): KitchenWrite | null {
   const [first, id, more] = segments;
   const depth = segments.length;
   if (method === "PUT" && first === "recipes" && more === "organizers" && depth === 3) {
@@ -4216,10 +4241,16 @@ function organizerWriteFor(method: string, segments: string[]): OrganizerWrite |
   if (method === "DELETE" && first === "smart-cookbooks" && depth === 2) {
     return { operation: "smart-cookbooks.delete", fields: ORGANIZER_DELETE_FIELDS, write: (caller, body) => removeSmartCookbook(caller, id, body) };
   }
+  if (method === "PUT" && first === "saved-recipes" && depth === 2) {
+    return { operation: "saved-recipes.save", fields: SAVED_RECIPE_FIELDS, write: (caller) => keepInSaved(caller, id) };
+  }
+  if (method === "DELETE" && first === "saved-recipes" && depth === 2) {
+    return { operation: "saved-recipes.remove", fields: SAVED_RECIPE_FIELDS, write: (caller) => takeOutOfSaved(caller, id) };
+  }
   return null;
 }
 
-async function handleOrganizerWrite(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, { operation, fields, write }: OrganizerWrite) {
+async function handleKitchenWrite(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, { operation, fields, write }: KitchenWrite) {
   const sent = await parseApiV1JsonBody(args.request);
   assertKnownFields(sent, fields);
   // A client that can't put a body on a DELETE sends these two in the address, as the other deletes take them.
@@ -8793,10 +8824,16 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 
-    const organizerWrite = organizerWriteFor(args.request.method, segments);
-    if (organizerWrite) {
+    if (args.request.method === "GET" && path === "saved-recipes") {
       const principal = await authorize(path) as ApiPrincipal;
-      const response = await handleOrganizerWrite(args, requestId, principal, organizerWrite);
+      const response = await handleSavedRecipesRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    const kitchenWrite = kitchenWriteFor(args.request.method, segments);
+    if (kitchenWrite) {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleKitchenWrite(args, requestId, principal, kitchenWrite);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 

@@ -1241,6 +1241,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Keep a recipe in Saved\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"List OAuth app connections for the authenticated account\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -1270,6 +1274,10 @@
         },
         {
           "identity": "radio \"List the recipes the signed-in cook has in progress, most recently touched first\" [choice-card/input] in group \"Cooking\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"List the recipes you saved\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
@@ -1458,6 +1466,10 @@
         },
         {
           "identity": "radio \"Sync shopping-list changes\" [choice-card/input] in group \"Shopping List\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Take a recipe out of Saved\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
@@ -5945,6 +5957,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Keep a recipe in Saved\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"List OAuth app connections for the authenticated account\" [choice-card/input] in group \"Account\"",
           "count": 1
         },
@@ -5974,6 +5990,10 @@
         },
         {
           "identity": "radio \"List the recipes the signed-in cook has in progress, most recently touched first\" [choice-card/input] in group \"Cooking\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"List the recipes you saved\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
@@ -6162,6 +6182,10 @@
         },
         {
           "identity": "radio \"Sync shopping-list changes\" [choice-card/input] in group \"Shopping List\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Take a recipe out of Saved\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
