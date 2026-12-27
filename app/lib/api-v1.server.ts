@@ -4859,7 +4859,7 @@ async function findMadeByLateResend(
       return step && found({ created: true, step: { id }, recipe: { id: step.recipeId, summary: false } });
     }
     case "recipes.steps.ingredients.create": {
-      const ingredient = await db.ingredient.findFirst({ where: { id, recipe: { chefId } }, select: { recipeId: true, recipeStep: { select: { id: true } } } });
+      const ingredient = await db.ingredient.findFirst({ where: { id, recipeStep: { recipe: { chefId } } }, select: { recipeId: true, recipeStep: { select: { id: true } } } });
       return ingredient && found({
         created: true,
         ingredient: { id },
