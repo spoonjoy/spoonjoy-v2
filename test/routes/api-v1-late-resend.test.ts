@@ -501,12 +501,20 @@ describe("a change sent again weeks after its answer was lost", () => {
     await db.ingredient.delete({ where: { id: ingredientId } });
     vi.setSystemTime(new Date(Date.now() + 45 * DAY_MS));
 
-    const find = vi.spyOn(db.cookbook, "findFirst").mockRejectedValueOnce(new Error("lookup failed"));
-    expectConsoleError("[api-v1] internal_error", expect.objectContaining({ path: "/api/v1/cookbooks" }));
-    expect((await send(token, cookbook)).status).toBe(500);
-    find.mockRestore();
+    const fault = new Error("lookup failed");
+    const findFirst = db.cookbook.findFirst;
+    db.cookbook.findFirst = vi.fn().mockRejectedValue(fault) as unknown as typeof findFirst;
+    expectConsoleError("[api-v1] internal_error", {
+      requestId: `req_late_${sends + 1}`,
+      method: "POST",
+      path: "/api/v1/cookbooks",
+      error: { name: fault.name, message: fault.message, stack: fault.stack },
+    });
+    const faulted = await send(token, cookbook);
+    db.cookbook.findFirst = findFirst;
+    expect(faulted.status).toBe(500);
 
-    for (const request of [note, recipe, step, ingredient, drawing]) {
+    for (const request of [cookbook, note, recipe, step, ingredient, drawing]) {
       const made = await send(token, request);
       expect(made.error, request.path).toBeUndefined();
       expect(made.data.mutation.replayed, request.path).toBe(false);
