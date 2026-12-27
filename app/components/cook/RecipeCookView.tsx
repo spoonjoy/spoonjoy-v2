@@ -256,12 +256,13 @@ function CookModePanel({
       {/* The margins here and in the panel below barely grow with the text on a phone, so larger text keeps the room. */}
       <div className="mx-auto flex h-[100svh] w-full max-w-7xl flex-col px-[min(1rem,5vw)] sm:px-6 lg:px-8">
         {/* The one-book cook step (desk target.md, Cook step): close (×) at the top left, as the
-            Apple app has it, then the recipe and how much of it is checked. */}
-        <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-[var(--sj-border)] py-3">
+            Apple app has it, then the recipe and how much of it is checked. When larger text leaves the
+            words no room between the buttons, they take their own line under them. */}
+        <header className="@container flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--sj-border)] py-3">
           <Button variant="outline" tone="secondary" aria-label="Exit cook mode" onClick={onExit}>
             <X />
           </Button>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 @max-[13rem]:order-last @max-[13rem]:basis-full">
             {/* Cook mode replaces the whole page (see the early return above), so this
                 promotes the recipe title to the page's `h1` instead of adding a second,
                 visually redundant one. */}
@@ -302,7 +303,8 @@ function CookModePanel({
             >
               {stepTitle}
             </h2>
-            <p className="sj-cook-text sj-type-display mt-5 max-w-3xl whitespace-pre-wrap break-words text-[var(--sj-ink)] lg:text-6xl/[1.05]">
+            {/* Larger text stops growing at 15% of a phone's width, so the words that fit a phone still fit whole. */}
+            <p className="sj-cook-text sj-type-display mt-5 text-[length:min(3rem,15vw)] max-w-3xl whitespace-pre-wrap break-words text-[var(--sj-ink)] lg:text-6xl/[1.05]">
               {step.description}
             </p>
             <CookStepTimer
