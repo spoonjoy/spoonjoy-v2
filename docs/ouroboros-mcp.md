@@ -41,7 +41,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `organize_recipe` | Set the tags, categories and tools on one of the owner's recipes. A kind left out stays as it is. |
 | `rename_recipe_organizer` | Give one of the owner's tags, categories or tools a `newName`, on every recipe that has it. A name already used for that kind is refused. |
 | `merge_recipe_organizers` | Merge one of the owner's tags, categories or tools into another of its kind. Recipes and smart cookbooks move to the one kept. |
-| `delete_recipe_organizer` | Delete one of the owner's tags, categories or tools. Its recipes are kept, and the answer names the smart cookbooks whose rules used it. |
+| `delete_recipe_organizer` | Delete one of the owner's tags, categories or tools. Its recipes are kept, and the answer names the smart cookbooks whose rules used it, with `nowEmpty` on each that needed it. |
 | `list_saved_recipes` | List the recipes the owner saved, in a cookbook or not, last saved first. |
 | `save_recipe` | Keep a recipe in the owner's Saved without a cookbook, or take it out with `saved: false`. Only the owner sees it. |
 | `create_smart_cookbook` | Make a cookbook that fills itself with the owner's recipes that carry the tags, categories and tools in `with` and not those in `without`. |
