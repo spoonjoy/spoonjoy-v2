@@ -19,19 +19,7 @@ test.describe('Spoon a recipe flow', () => {
     await expect(logCookButton).toBeVisible({ timeout: 5000 });
 
     const dialogHeading = page.getByRole('heading', { name: /log a cook/i });
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await logCookButton.click();
-      if (await dialogHeading.isVisible({ timeout: 1_000 }).catch(() => false)) {
-        break;
-      }
-    }
-    if (!(await dialogHeading.isVisible({ timeout: 500 }).catch(() => false))) {
-      const firstCookButton = page.getByRole('button', { name: /log the first cook/i });
-      if (await firstCookButton.isVisible({ timeout: 1_000 }).catch(() => false)) {
-        await firstCookButton.scrollIntoViewIfNeeded();
-        await firstCookButton.click();
-      }
-    }
+    await logCookButton.click();
     await expect(dialogHeading).toBeVisible();
 
     // The disposable viewer is not the recipe owner here, so a note alone satisfies

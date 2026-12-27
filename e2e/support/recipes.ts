@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { waitForHydration } from '../journeys/support/app-ready';
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -101,22 +102,26 @@ export async function publicRecipeHrefExcludingChef(page: Page, username: string
   return foundHref;
 }
 
-export async function openPublicRecipeByChef(page: Page, username: string) {
-  const href = await publicRecipeHrefByChef(page, username);
+// Opens the page and waits until its buttons work: a click before React has hydrated does nothing.
+async function openRecipePage(page: Page, href: string) {
   await page.goto(href);
   await expect(page).toHaveURL(/\/recipes\/[^/]+$/, { timeout: 10_000 });
+  await waitForHydration(page);
+}
+
+export async function openPublicRecipeByChef(page: Page, username: string) {
+  const href = await publicRecipeHrefByChef(page, username);
+  await openRecipePage(page, href);
 }
 
 export async function openPublicRecipeByTitle(page: Page, title: string) {
   const href = await publicRecipeHrefByTitle(page, title);
-  await page.goto(href);
-  await expect(page).toHaveURL(/\/recipes\/[^/]+$/, { timeout: 10_000 });
+  await openRecipePage(page, href);
 }
 
 export async function openPublicRecipeExcludingChef(page: Page, username: string) {
   const href = await publicRecipeHrefExcludingChef(page, username);
-  await page.goto(href);
-  await expect(page).toHaveURL(/\/recipes\/[^/]+$/, { timeout: 10_000 });
+  await openRecipePage(page, href);
 }
 
 export async function publicRecipeHref(page: Page) {
@@ -131,8 +136,7 @@ export async function publicRecipeHref(page: Page) {
 
 export async function openPublicRecipe(page: Page) {
   const href = await publicRecipeHref(page);
-  await page.goto(href);
-  await expect(page).toHaveURL(/\/recipes\/[^/]+$/, { timeout: 10_000 });
+  await openRecipePage(page, href);
 }
 
 export async function currentRecipeOwnerUsername(page: Page) {
