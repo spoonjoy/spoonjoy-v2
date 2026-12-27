@@ -4823,17 +4823,14 @@ async function completeRecoveredIdempotencyKey(
  * wants it as it was first made. An upload is left to its own recovery, which knows whether it finished.
  */
 async function findMadeByLateResend(
-  args: ApiV1RouteArgs,
   principal: ApiPrincipal,
   db: ApiV1Db,
   reservation: ApiIdempotencyKey,
   clientMutationId: string,
-): Promise<ApiV1IdempotentMutationResult | null> {
+): Promise<LateResendSaved | null> {
   const { id, operation } = reservation;
-  const found = async (made: Omit<Partial<LateResendSaved>, "idsOnly">, coversOf: string | null = null) => {
-    const savedData: LateResendSaved = { ...made, idsOnly: { coversOf }, mutation: { clientMutationId, replayed: false } };
-    return { status: 201, data: await answerLateResend(args, principal, db, savedData), savedData };
-  };
+  const found = (made: Partial<LateResendSaved>, coversOf: string | null = null): LateResendSaved =>
+    ({ ...made, idsOnly: { coversOf }, mutation: { clientMutationId, replayed: false } });
   const chefId = principal.id;
   switch (operation) {
     case "recipes.create":
@@ -4841,17 +4838,17 @@ async function findMadeByLateResend(
     case "recipes.fork": {
       if (!await db.recipe.findFirst({ where: { id, chefId }, select: { id: true } })) return null;
       const recipe = { id, summary: false };
-      if (operation === "recipes.create") return await found({ created: true, recipe });
-      if (operation === "recipes.fork") return await found({ fork: { titleWasSuffixed: false }, recipe });
-      return await found({ importCode: null, blockers: [], confidence: null, source: null, existingRecipeId: null, coverPending: false, recipe });
+      if (operation === "recipes.create") return found({ created: true, recipe });
+      if (operation === "recipes.fork") return found({ fork: { titleWasSuffixed: false }, recipe });
+      return found({ importCode: null, blockers: [], confidence: null, source: null, existingRecipeId: null, coverPending: false, recipe });
     }
     case "recipes.steps.create": {
       const step = await db.recipeStep.findFirst({ where: { id, recipe: { chefId } }, select: { recipeId: true } });
-      return step && await found({ created: true, step: { id }, recipe: { id: step.recipeId, summary: false } });
+      return step && found({ created: true, step: { id }, recipe: { id: step.recipeId, summary: false } });
     }
     case "recipes.steps.ingredients.create": {
       const ingredient = await db.ingredient.findFirst({ where: { id, recipe: { chefId } }, select: { recipeId: true, recipeStep: { select: { id: true } } } });
-      return ingredient && await found({
+      return ingredient && found({
         created: true,
         ingredient: { id },
         step: { id: ingredient.recipeStep.id },
@@ -4860,20 +4857,19 @@ async function findMadeByLateResend(
     }
     case "recipes.spoons.create": {
       const spoon = await db.recipeSpoon.findFirst({ where: { id, chefId }, select: { recipeId: true } });
-      return spoon && await found({ spoon: { id }, isOriginCook: false }, spoon.recipeId);
+      return spoon && found({ spoon: { id }, isOriginCook: false }, spoon.recipeId);
     }
     case "cookbooks.create": {
       const cookbook = await db.cookbook.findFirst({ where: { id, authorId: chefId }, select: { id: true } })
         ?? await db.nativeSyncTombstone.findFirst({ where: { accountId: chefId, resourceType: "cookbook", resourceId: id }, select: { id: true } });
-      return cookbook && await found({ created: true, cookbook: { id } });
+      return cookbook && found({ created: true, cookbook: { id } });
     }
     case "recipes.covers.create":
     case "recipes.covers.generate":
     case "recipes.covers.regenerate":
     case "recipes.covers.from-spoon": {
       const cover = await db.recipeCover.findFirst({ where: { id, createdById: chefId }, select: { recipeId: true } });
-      const made = cover && await found({ createdCover: { id } }, cover.recipeId);
-      return made && { ...made, status: operation === "recipes.covers.regenerate" ? 200 : 201 };
+      return cover && found({ createdCover: { id } }, cover.recipeId);
     }
     default:
       return null;
@@ -4968,6 +4964,32 @@ function normalizeApiV1IdempotentMutationOptions(
     : optionsOrRecovery ?? {};
 }
 
+/** What the write under a key this retry has taken over made, as any later resend will be answered, or null when it made nothing. */
+async function recoverTakenOver(
+  args: ApiV1RouteArgs,
+  principal: ApiPrincipal,
+  db: ApiV1WriteDb,
+  reservation: ApiIdempotencyKey,
+  clientMutationId: string,
+  options: ApiV1IdempotentMutationOptions,
+): Promise<ApiV1IdempotentMutationResult | null> {
+  let own: ApiV1IdempotentMutationResult | null = null;
+  try {
+    own = await options.recoverInFlight?.(db, reservation, { stopped: true }) ?? null;
+  } catch (error) {
+    // The operation refuses what the cook may no longer do, such as log a cook of a recipe that has gone private.
+    // Whether that write was already made is still to be asked; if it wasn't, writing is refused the same way.
+    if (!(error instanceof ApiV1Error)) throw error;
+  }
+  if (!isLateResendOperation(reservation.operation)) return own;
+  const savedData = own ? keptForLateResend(own.data) : await findMadeByLateResend(principal, db, reservation, clientMutationId);
+  return savedData && {
+    status: own?.status ?? (reservation.operation === "recipes.covers.regenerate" ? 200 : 201),
+    data: await answerLateResend(args, principal, db, savedData),
+    savedData,
+  };
+}
+
 export async function runIdempotentApiV1Mutation(
   args: ApiV1RouteArgs,
   requestId: string,
@@ -5028,15 +5050,15 @@ export async function runIdempotentApiV1Mutation(
 
   if (reservation.resumed) {
     // This retry took over the key of a write that failed because D1 was briefly unavailable, or
-    // that stopped a day or more ago.
-    // That write may have committed after all; if the operation finds it, answer it.
-    // An operation's own recovery refuses what the cook may no longer do, such as log a cook of a
-    // recipe that has gone private; whether that write had already been made is still to be asked.
-    const recovered = await Promise.resolve(options.recoverInFlight?.(db, reservation.record, { stopped: true }))
-      .catch((error: unknown) => {
-        if (error instanceof ApiV1Error) return null;
-        throw error;
-      }) ?? await findMadeByLateResend(args, principal, db, reservation.record, clientMutationId);
+    // that stopped a day or more ago. That write may have committed after all; if so, answer it.
+    let recovered: ApiV1IdempotentMutationResult | null;
+    try {
+      recovered = await recoverTakenOver(args, principal, db, reservation.record, clientMutationId, options);
+    } catch (error) {
+      // Nothing was written, so the next retry can take the key over at once.
+      await releaseIdempotencyKeyForRetry(db, reservation.record.id);
+      throw error;
+    }
     if (recovered) {
       await completeRecoveredIdempotencyKey(db, reservation.record, requestId, recovered);
       return apiV1RecoveredReplayResponse(requestId, operation, recovered);
