@@ -49,6 +49,8 @@ interface TimerCook extends TimerCookNote {
   own: OwnListing | null;
   /** When its timer was last started. */
   startedAt: number;
+  /** When one of its timers last rang, kept because putting the bell away forgets it; 0 until then. */
+  rangAt: number;
 }
 
 type TimerCooks = Record<string, TimerCook>;
@@ -63,7 +65,7 @@ function parseCook(value: unknown): TimerCook | null {
   if (!isRecord(value) || !isRecord(value.recipe) || !isRecord(value.timers)) return null;
   const { recipe } = value;
   if (typeof recipe.id !== "string" || typeof recipe.title !== "string") return null;
-  if (![value.activeStepIndex, value.stepCount, value.checkedCount, value.totalCount, value.startedAt].every(finite)) return null;
+  if (![value.activeStepIndex, value.stepCount, value.checkedCount, value.totalCount, value.startedAt, value.rangAt].every(finite)) return null;
   return {
     recipe: { id: recipe.id, title: recipe.title, coverImageUrl: typeof recipe.coverImageUrl === "string" ? recipe.coverImageUrl : null },
     activeStepId: typeof value.activeStepId === "string" ? value.activeStepId : null,
@@ -74,6 +76,7 @@ function parseCook(value: unknown): TimerCook | null {
     timers: Object.fromEntries(Object.entries(value.timers).filter((entry): entry is [string, TimerMark] => MARKS.includes(entry[1]))),
     own: isRecord(value.own) && finite(value.own.until) ? { until: value.own.until, allChecked: value.own.allChecked === true } : null,
     startedAt: value.startedAt as number,
+    rangAt: value.rangAt as number,
   };
 }
 
@@ -109,11 +112,12 @@ function writeCook(userId: string | null, recipeId: string, cook: TimerCook, now
   window.dispatchEvent(new Event(TIMER_COOKS_CHANGED_EVENT));
 }
 
-/** The marks after looking at the recipe's stored timers, and when the newest start among them was. */
-function markTimers(marks: TimerMarks, userId: string | null, recipeId: string, now: number): { timers: TimerMarks; startedAt: number } {
+/** The marks after looking at the recipe's stored timers, and when the newest start and bell among them were. */
+function markTimers(marks: TimerMarks, userId: string | null, recipeId: string, now: number) {
   const stored = storedCookTimers(cookTimerScope(userId, recipeId), now);
   const timers: TimerMarks = {};
   let startedAt = 0;
+  let rangAt = 0;
   for (const [timerId, mark] of Object.entries(marks)) {
     // Cancelled before it rang, a timer started nothing; one that rang did, however it was put away.
     if (!stored.has(timerId) && (mark === "rung" || mark === "counting-again")) timers[timerId] = "rung";
@@ -121,7 +125,9 @@ function markTimers(marks: TimerMarks, userId: string | null, recipeId: string, 
   for (const [timerId, { endedAt }] of stored) {
     const mark = marks[timerId];
     if (endedAt !== null) {
-      timers[timerId] = mark === "left-counting" || mark === "left-rung" ? "left-rung" : "rung";
+      const left = mark === "left-counting" || mark === "left-rung";
+      timers[timerId] = left ? "left-rung" : "rung";
+      if (!left) rangAt = Math.max(rangAt, endedAt);
       if (mark === undefined) startedAt = Math.max(startedAt, endedAt);
     } else if (mark === undefined || mark === "left-rung" || mark === "rung") {
       timers[timerId] = mark === "rung" ? "counting-again" : "counting";
@@ -130,7 +136,7 @@ function markTimers(marks: TimerMarks, userId: string | null, recipeId: string, 
       timers[timerId] = mark;
     }
   }
-  return { timers, startedAt };
+  return { timers, startedAt, rangAt };
 }
 
 /** The cook's own list after what was done here, by its rules (app/lib/cooking-now.ts). */
@@ -147,7 +153,7 @@ function ownListing(previous: OwnListing | null, act: CookAct, note: TimerCookNo
 export function noteTimerCook(userId: string | null, note: TimerCookNote, act: CookAct | null = null, now: number = Date.now()): void {
   try {
     const previous = readCooks(userId)[note.recipe.id];
-    const { timers, startedAt } = markTimers(previous?.timers ?? {}, userId, note.recipe.id, now);
+    const { timers, startedAt, rangAt } = markTimers(previous?.timers ?? {}, userId, note.recipe.id, now);
     const own = act === null ? previous?.own ?? null : ownListing(previous?.own ?? null, act, note, now);
     writeCook(userId, note.recipe.id, {
       ...note,
@@ -155,6 +161,7 @@ export function noteTimerCook(userId: string | null, note: TimerCookNote, act: C
       // A timer started once the cook's own list had let the recipe go begins it again.
       own: own && startedAt >= own.until ? null : own,
       startedAt: Math.max(startedAt, previous?.startedAt ?? 0),
+      rangAt: Math.max(rangAt, previous?.rangAt ?? 0),
     }, now);
   } catch {
     // Unavailable storage only costs the list; the timer still runs on the recipe page.
@@ -211,12 +218,14 @@ export function readTimerCooks(userId: string | null, now: number = Date.now()):
     return Object.values(readCooks(userId)).flatMap((cook) => {
       // Someone signed out since: its page knows its title again once opened (clearCookProgressCache).
       if (cook.recipe.title === "") return [];
-      const { timers } = markTimers(cook.timers, userId, cook.recipe.id, now);
+      const { timers, rangAt } = markTimers(cook.timers, userId, cook.recipe.id, now);
       const counting = Object.values(timers).some((mark) => mark === "counting" || mark === "counting-again");
       const cooking = counting || Object.values(timers).includes("rung");
       // What was done here put the recipe on the cook's own list. While it would still be there, that list decides: when
-      // it hasn't the recipe, the cook was finished on another device. Once it has let go, only a running timer counts.
-      if (cook.own && (now < cook.own.until || !counting)) return [];
+      // it hasn't the recipe, the cook was finished on another device. Once it has let go, a timer still counts while it
+      // runs, and for as long after its bell as the list keeps a cook with everything checked.
+      const timed = counting || now < Math.max(rangAt, cook.rangAt) + COOKING_NOW_DONE_MS;
+      if (cook.own && (now < cook.own.until || !timed)) return [];
       if (!cooking || cook.startedAt <= now - COOKING_NOW_IDLE_MS) return [];
       return [{
         recipe: { ...cook.recipe, href: `/recipes/${cook.recipe.id}` },
