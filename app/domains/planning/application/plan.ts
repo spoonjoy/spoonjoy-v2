@@ -1,6 +1,7 @@
 // Planning use cases. They take a PlanStore port, so the same rules run against D1 in the Worker, SQLite in tests
 // and the local adapter a self-hosted server uses.
 import { parseLocalDate, startOfWeek, todayIn, type LocalDate } from "../model/local-date";
+import { planTimeZone, type CookTimeZone } from "../model/time-zone";
 import { parseMealType, type MealType } from "../model/meal-type";
 import { compareEntries, entryVersion, planWeek, validateEntryInput, type PlanDay, type PlanEntry, type Validated } from "../model/plan-entry";
 
@@ -24,6 +25,9 @@ export type StoredEntry = { entry: PlanEntry; removed: boolean };
 export interface PlanStore {
   /** The scope's plan, made on first use. */
   planFor(scope: PlanScope): Promise<PlanSettings>;
+
+  /** Moves the cook's own plan to a time zone. */
+  setTimeZone(cookId: string, timeZone: string): Promise<void>;
   /** The plan's live entries from `from` to `to`, both days included. */
   entriesBetween(plan: PlanSettings, from: LocalDate, to: LocalDate): Promise<PlanEntry[]>;
   /** The title of a recipe the scope's acting cook may plan (one they can read that isn't deleted), or null. */
@@ -60,16 +64,22 @@ export type PlanWeek = {
   lastMade: Record<string, LocalDate>;
 };
 
-/** The week holding `date`, or this week where the plan lives when `date` is null. */
-export async function getWeek(store: PlanStore, scope: PlanScope, date: LocalDate | null, now: Date = new Date()): Promise<PlanWeek> {
+/**
+ * The week holding `date`, or this week where the plan lives when `date` is null. `from` is the time zone the cook is
+ * asking from, when it is known. Their own plan keeps it, so an agent and the calendar feed count the same days; a
+ * household's plan is shown in it and keeps none, since its cooks can be in different places.
+ */
+export async function getWeek(store: PlanStore, scope: PlanScope, date: LocalDate | null, now: Date = new Date(), from: CookTimeZone | null = null): Promise<PlanWeek> {
   const plan = await store.planFor(scope);
-  const today = todayIn(plan.timeZone, now);
+  const timeZone = planTimeZone(plan.timeZone, from);
+  if ("cook" in scope && timeZone !== plan.timeZone) await store.setTimeZone(scope.cook, timeZone);
+  const today = todayIn(timeZone, now);
   const start = startOfWeek(date ?? today, plan.firstDayOfWeek);
   const days = planWeek(await store.entriesBetween(plan, start, planWeek([], start)[6].date), start);
   const recipeIds = [...new Set(days.flatMap((day) => day.entries.flatMap((entry) => (entry.recipeId ? [entry.recipeId] : []))))];
   const cooked = recipeIds.length ? await store.lastCooked(actingCookOf(scope), recipeIds) : [];
-  const lastMade = Object.fromEntries(cooked.map(({ recipeId, cookedAt }) => [recipeId, todayIn(plan.timeZone, cookedAt)]));
-  return { today, start, firstDayOfWeek: plan.firstDayOfWeek, timeZone: plan.timeZone, days, lastMade };
+  const lastMade = Object.fromEntries(cooked.map(({ recipeId, cookedAt }) => [recipeId, todayIn(timeZone, cookedAt)]));
+  return { today, start, firstDayOfWeek: plan.firstDayOfWeek, timeZone, days, lastMade };
 }
 
 /** What became of an add: the entry (`added` false when an earlier send of the same add made it), or why there is none. */

@@ -311,6 +311,13 @@ describe("Cloudflare worker app", () => {
     expect(mcpPostRoute).not.toHaveBeenCalled();
   });
 
+  it("tells the routes which time zone the request's network is in", async () => {
+    requestHandler.mockClear();
+    const request = Object.assign(new Request("https://spoonjoy.app/plan"), { cf: { timezone: "America/Los_Angeles" } });
+    await worker.fetch(request, {} as CloudflareEnvironment, context());
+    expect(requestHandler).toHaveBeenCalledWith(request, expect.objectContaining({ cloudflare: expect.objectContaining({ timeZone: "America/Los_Angeles" }) }));
+  });
+
   it("serves photos straight from R2 without React Router, and leaves other photo requests to it", async () => {
     requestHandler.mockClear();
     const get = vi.fn(async (key: string) =>
