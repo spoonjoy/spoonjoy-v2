@@ -149,6 +149,6 @@ describe("when D1's answer goes missing", () => {
 
 it("passes on a failure to make the plan that isn't another request making it", async () => {
   const boom = new Error("boom");
-  const store = prismaPlanStore({ mealPlan: { upsert: async () => { throw boom; } } } as never);
+  const store = prismaPlanStore({ mealPlan: { findUnique: async () => null, create: async () => { throw boom; } } } as never);
   await expect(store.planFor(ann)).rejects.toBe(boom);
 });

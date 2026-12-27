@@ -61,11 +61,13 @@ export function prismaPlanStore(db: PlanDb): PlanStore {
   };
   return {
     async planFor(scope) {
-      const read = () => "cook" in scope
-        ? db.mealPlan.upsert({ where: { ownerId: scope.cook }, create: { ownerId: scope.cook }, update: {}, select: PLAN_SELECT })
-        : db.householdPlan.upsert({ where: { householdId: scope.household }, create: { householdId: scope.household }, update: {}, select: PLAN_SELECT });
-      // On D1 an upsert looks for the plan and then creates it, so of two first uses at once one is refused (P2002) by
-      // the plan the other just made, which it then reads.
+      // Not upsert: Prisma wraps one in a transaction, which D1 doesn't have.
+      const read = async () => "cook" in scope
+        ? await db.mealPlan.findUnique({ where: { ownerId: scope.cook }, select: PLAN_SELECT })
+          ?? await db.mealPlan.create({ data: { ownerId: scope.cook }, select: PLAN_SELECT })
+        : await db.householdPlan.findUnique({ where: { householdId: scope.household }, select: PLAN_SELECT })
+          ?? await db.householdPlan.create({ data: { householdId: scope.household }, select: PLAN_SELECT });
+      // Of two first uses at once, one is refused (P2002) by the plan the other just made, which it then reads.
       const plan = await read().catch((error: unknown) => {
         if ((error as { code?: unknown }).code !== "P2002") throw error;
         return read();
