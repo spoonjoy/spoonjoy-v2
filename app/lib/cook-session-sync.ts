@@ -244,7 +244,7 @@ export function mergeCookProgress(
   };
   // The cook had checks, and the server is at the first step with none: it was finished or cleared on another device. A
   // page turned here belonged to that cook, and would put the recipe back in Cooking now. Checking something starts it
-  // again, on the step where it was checked.
+  // again, on the step it had before it was finished.
   const ended = anythingChecked(base) && remote.activeStepIndex === 0 && !anythingChecked(remote);
   const keepsLocalStep = ended ? anythingChecked(merged) : !sameStep(local, base);
   const step = keepsLocalStep ? local : remote;
