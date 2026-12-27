@@ -151,6 +151,17 @@ describe("API v1 meal plan", () => {
     expect(await titles(call)).toEqual(["First", "Between", "Second", "Far past the end"]);
   });
 
+  it("repeats a recorded add after its entry was removed, and sync says the entry is gone", async () => {
+    const { call } = await cookWithToken();
+    const add = { clientMutationId: "once", kind: "note", date: "2026-12-28", mealType: "dinner", title: "Eat out" };
+    const first = await call("POST", "plan/entries", add);
+    await call("DELETE", `plan/entries/${first.data.id}`, { clientMutationId: "gone" });
+    const again = await call("POST", "plan/entries", add);
+    expect(again).toMatchObject({ status: 201, data: { created: true, removed: false, entry: first.data.entry, mutation: { replayed: true } } });
+    expect(await titles(call)).toEqual([]);
+    expect((await sync(call)).changes).toEqual([expect.objectContaining({ action: "delete", id: first.data.id, entry: null })]);
+  });
+
   it("finds the entry an add already made after its recorded answer is gone, and never brings back a removed one", async () => {
     const { call } = await cookWithToken();
     const body = { clientMutationId: "once", kind: "note", date: "2026-12-28", mealType: "dinner", title: "Tacos" };
