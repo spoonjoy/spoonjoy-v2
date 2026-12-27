@@ -1,7 +1,7 @@
 import type { D1Query, D1ReadDatabase } from "~/lib/d1-read.server";
 import { d1ReadBatch } from "~/lib/d1-read.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
-import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
+import { d1Timestamp, d1WriteBatch, LATER_UPDATED_AT } from "~/lib/d1-write.server";
 import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
 import { coalesceShoppingRecipeIngredients, type CoalescedShoppingRecipeIngredient } from "~/lib/shopping-list-mutations.server";
 import { d1WriteOnceClaim, type D1WriteOnceClaim, type D1WriteOnceKey } from "~/lib/d1-write-once.server";
@@ -85,7 +85,7 @@ function putItemStatements(
              ELSE "sortIndex"
            END,
            "checked" = 0, "checkedAt" = NULL, "deletedAt" = NULL,
-           "categoryKey" = ${categoryKey}, "iconKey" = ${iconKey}, "updatedAt" = ?
+           "categoryKey" = ${categoryKey}, "iconKey" = ${iconKey}, "updatedAt" = ${LATER_UPDATED_AT}
        WHERE "id" = (${findExisting}) AND ${claim.guard}`,
       write.quantity,
       write.quantity,
@@ -355,17 +355,17 @@ export async function addRecipeToShoppingListOnD1(
 /** Adds planned meals' recipes together with the plan's record of them (addMealsOnD1), which is what keeps them to once. */
 export function addPlannedRecipesToShoppingListOnD1(
   db: D1ReadDatabase,
-  input: { shoppingListId: string; readerId: string; plan: PlanSettings; mealsLeft: () => Promise<MealToList[]>; now: Date },
+  input: { shoppingListId: string; readerId: string; plan: PlanSettings; mealsLeft: () => Promise<MealToList[]> },
 ): Promise<MealsListed> {
   return addMealsOnD1(db, input.plan, input.mealsLeft, async (meals) => {
-    const writes: D1Query[] = [];
+    const recipes: CoalescedShoppingRecipeIngredient[][] = [];
     let missing = 0;
     for (const { recipeId, scale } of meals) {
       const ingredients = await recipeToAdd(db, input.readerId, recipeId, scale);
-      if (ingredients) writes.push(...putRecipeStatements(input.shoppingListId, ingredients, d1Timestamp(input.now), ALWAYS));
+      if (ingredients) recipes.push(ingredients);
       else missing += 1;
     }
-    return { writes, missing };
+    return { writes: (at) => recipes.flatMap((ingredients) => putRecipeStatements(input.shoppingListId, ingredients, at, ALWAYS)), missing };
   });
 }
 

@@ -323,7 +323,7 @@ export async function ownListForPlanOn(d1: D1ReadDatabase | null, database: () =
   if (d1) {
     const shoppingListId = await ensureShoppingListIdOnD1(d1, userId, new Date());
     return {
-      addMeals: (plan, mealsLeft) => addPlannedRecipesToShoppingListOnD1(d1, { shoppingListId, readerId: userId, plan, mealsLeft, now: new Date() }),
+      addMeals: (plan, mealsLeft) => addPlannedRecipesToShoppingListOnD1(d1, { shoppingListId, readerId: userId, plan, mealsLeft }),
     };
   }
   const db = await database();

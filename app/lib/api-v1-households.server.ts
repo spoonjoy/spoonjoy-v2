@@ -318,5 +318,5 @@ export function householdForPlan(caller: HouseholdApiCaller, householdId: string
 /** One of the household's lists, for its planned meals to go on, or null when it has no such list. */
 export async function sharedListForPlanDays(caller: HouseholdApiCaller, householdId: string, listId: string): Promise<ShoppingListPort | null> {
   const list = await stores(caller).lists.list(householdId, listId);
-  return list && d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId, now: new Date() });
+  return list && d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId });
 }

@@ -7,7 +7,6 @@ import { readableRecipeSqlForViewerId } from "~/domains/kitchen";
 import type { MealToList, ShoppingListPort } from "~/domains/planning";
 import { addMealsOnD1 } from "~/domains/planning/index.server";
 import { d1ReadBatch, type D1Query, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
-import { d1Timestamp } from "~/lib/d1-write.server";
 import { MAX_HOUSEHOLD_LIST_ITEM_LENGTH } from "../model/household-list";
 
 const INGREDIENTS_SQL = `SELECT i."ingredientRefId", i."unitId", i."quantity", r."name" AS "ingredient", u."name" AS "unit"
@@ -41,9 +40,8 @@ function text({ quantity, unit, ingredient }: Line): string {
  * can't read, counts as missing. The lines go on together with the plan's record of the meals, so two cooks shopping for
  * the same days at once add each meal once.
  */
-export function d1HouseholdListRecipes(db: D1ReadDatabase, { listId, userId, now }: { listId: string; userId: string; now: Date }): ShoppingListPort {
+export function d1HouseholdListRecipes(db: D1ReadDatabase, { listId, userId }: { listId: string; userId: string }): ShoppingListPort {
   const readable = readableRecipeSqlForViewerId(undefined, userId);
-  const at = d1Timestamp(now);
   const toList = async (meals: readonly MealToList[]) => {
     const lines = new Map<string, Line>();
     let missing = 0;
@@ -55,7 +53,7 @@ export function d1HouseholdListRecipes(db: D1ReadDatabase, { listId, userId, now
       if (recipes.length === 0) missing += 1;
       else combine(lines, rows, scale);
     }
-    const writes = [...lines.values()].map((line): D1Query => [
+    const writes = (at: string) => [...lines.values()].map((line): D1Query => [
       `INSERT INTO "HouseholdListItem" ("id", "listId", "text", "addedById", "sortIndex", "createdAt", "updatedAt")
        VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX("sortIndex") + 1, 0) FROM "HouseholdListItem" WHERE "listId" = ?), ?, ?)`,
       crypto.randomUUID(), listId, text(line), userId, listId, at, at,

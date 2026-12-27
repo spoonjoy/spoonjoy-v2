@@ -110,3 +110,11 @@ export async function retryOnD1GuardFailure<T>(
 export function d1Timestamp(value: Date): string {
   return value.toISOString();
 }
+
+/**
+ * The SQL value for an update's `"updatedAt"`, over one bound `d1Timestamp`: that time, or a millisecond after the row's
+ * own when the row has that time or a later one, as when a write that began earlier, or on a server whose clock is
+ * behind, lands second. Sync sends a client what changed after the time it last saw, so it would miss a change that
+ * kept the row's time or set it back.
+ */
+export const LATER_UPDATED_AT = `MAX(?, COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', "updatedAt", '+0.001 seconds'), ''))`;
