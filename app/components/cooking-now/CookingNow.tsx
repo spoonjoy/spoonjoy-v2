@@ -184,7 +184,7 @@ function CookingNowTimer({ scope }: { scope: string }) {
  * no list for a signed-out cook).
  */
 export function LocalCookingNow() {
-  const { entries, now } = useCookingNow(false);
+  const { entries, now } = useCookingNow(null);
   const shown = entries.length > 0;
   // The Cooking pill links to /#cooking-now. This strip appears only after hydration, after the router
   // has looked for that id and found nothing, so it brings itself into view when it appears.

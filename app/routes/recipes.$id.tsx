@@ -59,6 +59,7 @@ import { ShareButton } from "~/components/ouro/share-button/share-button";
 import type { ShareResult } from "~/lib/ouro/share";
 import { useBackNavigation } from "~/hooks/use-back-navigation";
 import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync";
+import { endTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
 import { useWriteToken } from "~/hooks/use-write-token";
@@ -419,7 +420,9 @@ function RecipeDetail() {
     lastHandledLoggedSpoonId.current = loggedSpoonId;
     setIsSpoonDialogOpen(false);
     toast("Cook logged.", { tone: "success" });
-  }, [actionData]);
+    // The logged cook is over, so a timer it left behind no longer counts as cooking.
+    endTimerCook(cookSessionUserId, recipe.id);
+  }, [actionData, cookSessionUserId, recipe.id]);
 
   useEffect(() => {
     if (actionData?.intent === "createSpoon" && typeof actionData.error === "string") {
@@ -722,7 +725,7 @@ function RecipeDetail() {
         .sj-page, whose overflow: hidden makes it a scroll container that a sticky child would stick to instead. */}
     <div className="sticky top-0 z-20 bg-[var(--sj-page)] lg:top-14">
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-        <CookTimerTray timers={cookController.timers} />
+        <CookTimerTray timers={cookController.timers} onTimerChange={cookController.noteTimers} />
       </div>
     </div>
     <div className="sj-page pb-24">

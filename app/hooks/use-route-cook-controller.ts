@@ -6,6 +6,7 @@ import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimerScope, cookTimers } from "~/lib/cook-timers";
 import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
 import { useFinishCooking } from "~/lib/cook/finish-cooking";
+import { endTimerCook, endTimerCookFinishedElsewhere, noteTimerCook } from "~/lib/cook/timer-cook";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -329,8 +330,10 @@ export function useRouteCookController(
     // The cook was finished or cleared somewhere else: this tab's own step belonged to it, and sending it again would
     // put the recipe back in Cooking now. A tab in cook mode with nothing checked can't tell that from another device
     // turning back to the first step, so it stays where the cook is reading.
+    const nothing = nothingInProgress(progress.activeStepIndex, progress.checkedIngredientIds.length + progress.checkedStepOutputIds.length);
+    if (nothing) endTimerCookFinishedElsewhere(cookSessionUserId, recipe.id);
     if (
-      nothingInProgress(progress.activeStepIndex, progress.checkedIngredientIds.length + progress.checkedStepOutputIds.length) &&
+      nothing &&
       (shown.current.anyChecked || !shown.current.cookMode)
     ) {
       tabOwnsStep.current = false;
@@ -340,7 +343,7 @@ export function useRouteCookController(
     setCheckedStepOutputs(new Set(progress.checkedStepOutputIds));
     setSavedStepIndex(progress.activeStepIndex);
     if (!tabOwnsStep.current) setActiveCookStepIndex(progress.activeStepIndex);
-  }, []);
+  }, [cookSessionUserId, recipe.id]);
   const syncStatus = useCookSessionSync({
     recipeId: recipe.id,
     userId: cookSessionUserId,
@@ -420,6 +423,7 @@ export function useRouteCookController(
     setCheckedStepOutputs(new Set());
     autoStartMemory.clear();
     autoStart.startOver();
+    endTimerCook(cookSessionUserId, recipe.id);
   };
 
   useEffect(() => {
@@ -560,12 +564,14 @@ export function useRouteCookController(
   const cooking = !nothingInProgress(activeCookStepIndex, checkedIngredients.size + checkedStepOutputs.size);
   const finishCooking = useFinishCooking(recipe.id, cooking, () => {
     const finished = { checkedIngredients, checkedStepOutputs, activeCookStepIndex, savedStepIndex };
+    const putTimersBack = endTimerCook(cookSessionUserId, recipe.id);
     clearProgress();
     tabOwnsStep.current = false;
     setActiveCookStepIndex(0);
     setSavedStepIndex(0);
     exitCookMode();
     return () => {
+      putTimersBack();
       setCheckedIngredients(finished.checkedIngredients);
       setCheckedStepOutputs(finished.checkedStepOutputs);
       tabOwnsStep.current = true;
@@ -621,6 +627,32 @@ export function useRouteCookController(
     cookProgressBounds,
   ]);
 
+  // Timers live in this browser either way, so a cook begun by one is remembered here (app/lib/cook/timer-cook.ts).
+  const noteTimers = useCallback(() => {
+    if (loadedCookProgressRecipeId !== recipe.id) return;
+    noteTimerCook(cookSessionUserId, {
+      recipe: { id: recipe.id, title: recipe.title, coverImageUrl },
+      activeStepId: steps[activeCookStepIndex]?.id ?? null,
+      activeStepIndex: activeCookStepIndex,
+      stepCount: steps.length,
+      totalCount: cookProgressBounds.ingredientIds.size + cookProgressBounds.stepOutputIds.size,
+      inProgress: !nothingInProgress(savedStepIndex, checkedIngredients.size + checkedStepOutputs.size),
+    });
+  }, [
+    loadedCookProgressRecipeId,
+    cookSessionUserId,
+    recipe.id,
+    recipe.title,
+    coverImageUrl,
+    steps,
+    activeCookStepIndex,
+    savedStepIndex,
+    checkedIngredients,
+    checkedStepOutputs,
+    cookProgressBounds,
+  ]);
+  useEffect(noteTimers, [noteTimers]);
+
   useScreenWakeLock(cookMode);
 
   return {
@@ -646,5 +678,6 @@ export function useRouteCookController(
     exitCookMode,
     clearProgress,
     finishCooking,
+    noteTimers,
   };
 }

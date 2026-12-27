@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   COOKING_NOW_CHANGED_EVENT,
   COOKING_NOW_LOCAL_STORAGE_KEY,
   readLocalCookingNow,
   type CookingNowEntry,
 } from "~/lib/cooking-now";
+import { readTimerCooks, TIMER_COOKS_CHANGED_EVENT, withTimerCooks } from "~/lib/cook/timer-cook";
+import { isCookTimerStorageKey } from "~/lib/cook-timers";
+import { timerCooksStorageKey } from "~/lib/cook-session-sync";
 
 export interface CookingNowState {
   entries: CookingNowEntry[];
@@ -31,13 +34,45 @@ export async function fetchCookingNow(fetcher: typeof fetch = fetch): Promise<Co
   }
 }
 
+const NO_ENTRIES: CookingNowEntry[] = [];
+
+/**
+ * The recipes this cook (null when signed out) is cooking by a timer started in this browser and nothing else, read
+ * again when a timer changes here or in another tab, and for a new `refreshKey`. Empty until hydration, and read before
+ * the browser paints, so a page reached inside the app never shows without them first.
+ */
+export function useTimerCooks(userId: string | null, refreshKey: string = ""): CookingNowEntry[] {
+  const [entries, setEntries] = useState(NO_ENTRIES);
+
+  useLayoutEffect(() => {
+    const read = () => {
+      const next = readTimerCooks(userId);
+      setEntries(next.length === 0 ? NO_ENTRIES : next);
+    };
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key === null || key === timerCooksStorageKey(userId) || isCookTimerStorageKey(key)) read();
+    };
+    read();
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(TIMER_COOKS_CHANGED_EVENT, read);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(TIMER_COOKS_CHANGED_EVENT, read);
+    };
+  }, [userId, refreshKey]);
+
+  return entries;
+}
+
 /**
  * The cook's Cooking now list in the browser: the account's when signed in (read again whenever the
  * page becomes visible again), this browser's when signed out (read again whenever it changes here or in
- * another tab). A new `refreshKey` (such as the page's path) reads it again. Empty until
+ * another tab), with the cooks this browser knows by a timer alone. `userId` is the signed-in cook, or null. A new `refreshKey` (such as the page's path) reads it again. Empty until
  * hydration, since the server render has no browser to read.
  */
-export function useCookingNow(signedIn: boolean, refreshKey: string = ""): CookingNowState {
+export function useCookingNow(userId: string | null, refreshKey: string = ""): CookingNowState {
+  const signedIn = userId !== null;
+  const timerCooks = useTimerCooks(userId, refreshKey);
   const [state, setState] = useState<CookingNowState>({ entries: [], now: 0 });
 
   useEffect(() => {
@@ -72,5 +107,5 @@ export function useCookingNow(signedIn: boolean, refreshKey: string = ""): Cooki
     };
   }, [signedIn, refreshKey]);
 
-  return state;
+  return useMemo(() => ({ entries: withTimerCooks(state.entries, timerCooks), now: state.now }), [state, timerCooks]);
 }

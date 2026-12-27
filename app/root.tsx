@@ -123,7 +123,7 @@ export default function App() {
   const navigation = useNavigation();
   const posthog = usePostHog();
   // The cook's recipes in progress, read again on every page, for the nav's "Cooking" pill.
-  const cookingNowCount = useCookingNow(Boolean(userId), location.pathname).entries.length;
+  const cookingNowCount = useCookingNow(userId ?? null, location.pathname).entries.length;
 
   // Apply storage schema migration after hydration (client-side only)
   useEffect(() => {

@@ -39,33 +39,59 @@ export function cookTimerIdPrefix(scope: string): string {
 /** Where HX's Timer keeps a timer with a timerId (app/lib/ouro/use-timer.ts). */
 const HX_TIMER_STORAGE_PREFIX = "ouro-timer:";
 
+/** Whether a localStorage key is a cook timer's, for a page that follows the timers other tabs change. */
+export function isCookTimerStorageKey(key: string): boolean {
+  return key.startsWith(`${HX_TIMER_STORAGE_PREFIX}spoonjoy-cook-timer:`);
+}
+
+/** One stored timer: when it reaches zero (null while paused), and when it did (null until then). */
+export interface StoredCookTimer {
+  endsAt: number | null;
+  endedAt: number | null;
+}
+
+/**
+ * The timers this browser has under `scope` by timerId, read from HX Timer's stored state, so a page without the
+ * recipe's timers on it (the Kitchen) can still tell. One whose end passed while no page had it open has rung. Throws
+ * where storage is blocked.
+ */
+export function storedCookTimers(scope: string, now: number): Map<string, StoredCookTimer> {
+  const prefix = HX_TIMER_STORAGE_PREFIX + cookTimerIdPrefix(scope);
+  const timers = new Map<string, StoredCookTimer>();
+  for (let index = 0; index < window.localStorage.length; index += 1) {
+    const key = window.localStorage.key(index);
+    if (key === null || !key.startsWith(prefix)) continue;
+    let timer: Record<string, unknown> | null;
+    try {
+      timer = JSON.parse(window.localStorage.getItem(key) ?? "") as Record<string, unknown> | null;
+    } catch {
+      continue;
+    }
+    const timerId = key.slice(HX_TIMER_STORAGE_PREFIX.length);
+    if (timer?.status === "running" && finite(timer.endsAt)) {
+      timers.set(timerId, timer.endsAt > now ? { endsAt: timer.endsAt, endedAt: null } : { endsAt: null, endedAt: timer.endsAt });
+    } else if (timer?.status === "paused") {
+      timers.set(timerId, { endsAt: null, endedAt: null });
+    } else if (timer?.status === "done" && finite(timer.endedAt)) {
+      timers.set(timerId, { endsAt: null, endedAt: timer.endedAt });
+    }
+  }
+  return timers;
+}
+
 /**
  * Seconds left on the soonest running timer of the recipe in this browser, or null when none
- * runs. Reads HX Timer's stored state, so a page without the recipe's timers on it (the Kitchen's
- * Cooking now strip) can still count down.
+ * runs, for a page without the recipe's timers on it (the Kitchen's Cooking now strip).
  */
 export function soonestRunningCookTimerSeconds(scope: string, now: number): number | null {
-  const prefix = HX_TIMER_STORAGE_PREFIX + cookTimerIdPrefix(scope);
-  let soonest: number | null = null;
+  let timers: Map<string, StoredCookTimer>;
   try {
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index);
-      if (key === null || !key.startsWith(prefix)) continue;
-      let value: unknown;
-      try {
-        value = JSON.parse(window.localStorage.getItem(key) ?? "");
-      } catch {
-        continue;
-      }
-      const timer = value as Record<string, unknown> | null;
-      if (!timer || timer.status !== "running" || !finite(timer.endsAt)) continue;
-      const seconds = Math.ceil((timer.endsAt - now) / 1000);
-      if (seconds > 0 && (soonest === null || seconds < soonest)) soonest = seconds;
-    }
+    timers = storedCookTimers(scope, now);
   } catch {
     return null;
   }
-  return soonest;
+  const ends = [...timers.values()].flatMap(({ endsAt }) => (endsAt === null ? [] : [endsAt]));
+  return ends.length === 0 ? null : Math.ceil((Math.min(...ends) - now) / 1000);
 }
 
 /** Every step's timer, for the steps whose duration is positive, in step order. */

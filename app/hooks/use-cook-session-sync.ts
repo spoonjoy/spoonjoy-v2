@@ -10,6 +10,7 @@ import {
   type CookProgressValue,
   type CookSyncStatus,
 } from "~/lib/cook-session-sync";
+import { endTimerCook } from "~/lib/cook/timer-cook";
 
 // One live engine per cook and recipe in this document, including one still finishing its saves
 // after its page moved on.
@@ -25,6 +26,7 @@ export function confirmCookSessionRecipeDeletion(userId: string, recipeId: strin
   activeCookSessionEngines.get(key)?.dispose();
   activeCookSessionEngines.delete(key);
   removeSyncedCookCache(userId, recipeId);
+  endTimerCook(userId, recipeId);
 }
 
 /**
