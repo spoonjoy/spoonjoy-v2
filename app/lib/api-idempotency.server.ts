@@ -241,9 +241,10 @@ async function resumeReservation(
     where: { id: existing.id, responseBody: null, ...free },
     data: { responseStatus: null, updatedAt: claimedAt },
   })).count === 1);
-  return claimed
-    ? { status: "reserved", record: { ...existing, responseStatus: null, updatedAt: claimedAt }, resumed: true }
-    : { status: "in_flight", record: existing };
+  // Losing the claim means another retry took the key between this one's read and now, so the record says it is as
+  // recent as that, not as old as it was read: from its age, recovery decides whether that retry has stopped.
+  const record = { ...existing, responseStatus: null, updatedAt: claimedAt };
+  return claimed ? { status: "reserved", record, resumed: true } : { status: "in_flight", record };
 }
 
 function isUniqueIdempotencyRace(error: unknown) {
