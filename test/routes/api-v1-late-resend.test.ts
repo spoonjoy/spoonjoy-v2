@@ -418,7 +418,7 @@ describe("a change sent again weeks after its answer was lost", () => {
   it("finds what a stopped first try made, however it was changed or deleted since", async () => {
     const { cook, token, own, theirs } = await kitchen(db);
     stubImporter();
-    const env = { PHOTOS: photoBucket(), OPENAI_API_KEY: "test-key" };
+    const env = { PHOTOS: photoBucket() };
     const photo = (await send(token, { path: `recipes/${own.id}/image`, body: photoForm({ clientMutationId: "stopped-photo", generateEditorial: "false", postAsSpoon: "true" }), env })).data;
     // Redoing this one makes a new cover, because it already has a drawn picture to keep.
     const drawn = await db.recipeCover.create({
@@ -439,7 +439,12 @@ describe("a change sent again weeks after its answer was lost", () => {
       { name: "createdCover", path: `${covers}/regenerate`, body: { coverId: drawn.id } },
       { name: "createdCover", path: `${covers}/from-spoon/${photo.spoon.id}`, body: { generateEditorial: false } },
     ];
-    const requests = sent.map(({ name, path, body }, n) => ({ name, path, env, body: { clientMutationId: `stopped-${n}`, ...body } }));
+    const requests = sent.map(({ name, path, body }, n) => ({
+      name,
+      path,
+      env: path === "recipes/import" ? { ...env, OPENAI_API_KEY: "test-key" } : env,
+      body: { clientMutationId: `stopped-${n}`, ...body },
+    }));
     const first: Array<{ status: number; id: string }> = [];
     for (const request of requests) {
       const answer = await send(token, request);
@@ -491,8 +496,12 @@ describe("a change sent again weeks after its answer was lost", () => {
     await keyFor("never-ingredient", ingredient);
     const drawing: Send = { path: `recipes/${own.id}/covers/generate`, body: { clientMutationId: "never-drawn" } };
     await keyFor("never-drawn", drawing);
-    // Take away what those tries wrote, as if they had stopped before writing.
-    await db.recipeCover.deleteMany();
+    const PHOTOS = photoBucket();
+    const upload: Send = { path: `recipes/${own.id}/image`, body: photoForm({ clientMutationId: "never-uploaded", generateEditorial: "false" }), env: { PHOTOS } };
+    await keyFor("never-uploaded", upload);
+    // Take away what those tries wrote, as if they had stopped before writing. The drawing's and the upload's
+    // covers were written, but their requests stopped before they were finished.
+    await db.apiMutationTombstone.deleteMany();
     await db.cookbook.deleteMany({ where: { authorId: cook.id } });
     await db.recipeSpoon.deleteMany();
     await db.recipe.deleteMany({ where: { title: "Never loaf" } });
@@ -514,13 +523,14 @@ describe("a change sent again weeks after its answer was lost", () => {
     db.cookbook.findFirst = findFirst;
     expect(faulted.status).toBe(500);
 
-    for (const request of [cookbook, note, recipe, step, ingredient, drawing]) {
+    for (const request of [cookbook, note, recipe, step, ingredient, drawing, upload]) {
       const made = await send(token, request);
       expect(made.error, request.path).toBeUndefined();
       expect(made.data.mutation.replayed, request.path).toBe(false);
     }
     expect(await db.recipeSpoon.count()).toBe(1);
-    expect(await db.recipeCover.count({ where: { recipeId: own.id } })).toBe(1);
+    expect(await db.recipeCover.count({ where: { recipeId: own.id } })).toBe(2);
+    expect(PHOTOS.delete).toHaveBeenCalledTimes(1);
   });
 
   it("sweeps away keys past their time, a chunk at a time, and leaves the rest", async () => {
