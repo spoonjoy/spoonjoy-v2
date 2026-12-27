@@ -163,7 +163,7 @@ describe("Print and layout", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Show ingredients" }));
     expect(screen.getByTestId("cook-mise-en-place")).toBeInTheDocument();
     expect(screen.getAllByTestId("step-ingredients-block")).toHaveLength(2);
-    await vi.waitFor(() => expect(saved.at(-1)).toMatchObject({ miseEnPlace: "true", stepAmounts: "true", notes: "true", largeText: "true" }));
+    await vi.waitFor(() => expect(saved.at(-1)).toMatchObject({ miseEnPlace: "true", stepAmounts: "true" }));
   });
 
   it("saves a change for every recipe and says so once the server has kept it", async () => {
@@ -187,7 +187,7 @@ describe("Print and layout", () => {
     expect(await within(sheet).findByText("Saving…")).toBeInTheDocument();
     answer();
     expect(await within(sheet).findByText("Saved for every recipe")).toBeInTheDocument();
-    expect(saved).toEqual([{ intent: "saveRecipeView", miseEnPlace: "true", stepAmounts: "true", notes: "false", largeText: "true" }]);
+    expect(saved).toEqual([{ intent: "saveRecipeView", notes: "false" }]);
     expect(within(screen.getByTestId("recipe-print-page")).queryByText("Less salt.", READ_PRINTED_COPY)).not.toBeInTheDocument();
   });
 
@@ -196,7 +196,11 @@ describe("Print and layout", () => {
       data({ success: false, intent: "saveRecipeView", error: 'Your layout wasn\'t saved: the database answered "D1_ERROR: busy".' }, { status: 503 }),
       { success: true, intent: "saveRecipeView" },
     ];
-    const action = vi.fn(async () => answers.shift());
+    const sent: Record<string, FormDataEntryValue>[] = [];
+    const action = vi.fn(async ({ request }: { request: Request }) => {
+      sent.push(Object.fromEntries(await request.formData()));
+      return answers.shift();
+    });
     renderRecipe({ action });
     const sheet = await openPrintAndLayout();
 
@@ -206,7 +210,25 @@ describe("Print and layout", () => {
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Retry" }));
     expect(await within(sheet).findByText("Saved for every recipe")).toBeInTheDocument();
-    expect(action).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual([{ intent: "saveRecipeView", largeText: "false" }, { intent: "saveRecipeView", largeText: "false" }]);
+  });
+
+  it("sends a choice whose save failed along with the next one, and a saved one no more", async () => {
+    const sent: Record<string, FormDataEntryValue>[] = [];
+    renderRecipe({
+      action: async ({ request }) => {
+        sent.push(Object.fromEntries(await request.formData()));
+        return sent.length === 1 ? data({ success: false, intent: "saveRecipeView" }, { status: 503 }) : { success: true, intent: "saveRecipeView" };
+      },
+    });
+    const sheet = await openPrintAndLayout();
+    await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
+    await within(sheet).findByRole("button", { name: "Retry" });
+    await userEvent.click(within(sheet).getByRole("checkbox", { name: "Your next-time notes" }));
+    await within(sheet).findByText("Saved for every recipe");
+    await userEvent.click(within(sheet).getByRole("checkbox", { name: "Mise en place at the top" }));
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.map(({ intent: _intent, ...choices }) => choices)).toEqual([{ largeText: "false" }, { largeText: "false", notes: "false" }, { miseEnPlace: "false" }]);
   });
 
   it("says Spoonjoy sent no answer when a failed save names no reason", async () => {

@@ -100,7 +100,7 @@ import {
   SMART_COOKBOOK_UPDATE_FIELDS,
   type OrganizerCaller,
 } from "~/lib/api-v1-organizers.server";
-import { changeRecipeLayout, readRecipeLayout, RECIPE_LAYOUT_FIELDS } from "~/lib/api-v1-recipe-layout.server";
+import { changeRecipeLayoutFrom, readRecipeLayout, RECIPE_LAYOUT_FIELDS } from "~/lib/api-v1-recipe-layout.server";
 import { keepInSaved, readSaved, SAVED_RECIPE_FIELDS, takeOutOfSaved } from "~/lib/api-v1-saved-recipes.server";
 import { appLaunchFrom, likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
@@ -934,7 +934,6 @@ const IDEMPOTENT_KITCHEN_OPERATIONS = new Set([
   "smart-cookbooks.create",
   "smart-cookbooks.update",
   "smart-cookbooks.delete",
-  "recipe-layout.change",
   "saved-recipes.save",
   "saved-recipes.remove",
 ]);
@@ -4291,7 +4290,15 @@ async function handleSavedRecipesRead(args: ApiV1RouteArgs, requestId: string, p
   return apiV1PrivateSuccess(requestId, saved);
 }
 
-/** What a write to the caller's organizers, smart cookbooks, recipe layout or Saved does, or null when the request is not one. */
+async function handleRecipeLayout(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const db = requestD1(args.context) ?? await getRequestDb(args.context);
+  if (args.request.method === "GET") return apiV1PrivateSuccess(requestId, await readRecipeLayout(db, principal.id));
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, RECIPE_LAYOUT_FIELDS);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await changeRecipeLayoutFrom(db, principal.id, body)));
+}
+
+/** What a write to the caller's organizers, smart cookbooks or Saved does, or null when the request is not one. */
 function kitchenWriteFor(method: string, segments: string[]): KitchenWrite | null {
   const [first, id, more] = segments;
   const depth = segments.length;
@@ -4315,9 +4322,6 @@ function kitchenWriteFor(method: string, segments: string[]): KitchenWrite | nul
   }
   if (method === "DELETE" && first === "smart-cookbooks" && depth === 2) {
     return { operation: "smart-cookbooks.delete", fields: ORGANIZER_DELETE_FIELDS, write: (caller, body) => removeSmartCookbook(caller, id, body) };
-  }
-  if (method === "PATCH" && first === "me" && id === "recipe-layout" && depth === 2) {
-    return { operation: "recipe-layout.change", fields: RECIPE_LAYOUT_FIELDS, write: changeRecipeLayout };
   }
   if (method === "PUT" && first === "saved-recipes" && depth === 2) {
     return { operation: "saved-recipes.save", fields: SAVED_RECIPE_FIELDS, write: (caller) => keepInSaved(caller, id) };
@@ -8991,10 +8995,9 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 
-    if (args.request.method === "GET" && path === "me/recipe-layout") {
+    if ((args.request.method === "GET" || args.request.method === "PATCH") && path === "me/recipe-layout") {
       const principal = await authorize(path) as ApiPrincipal;
-      const layout = await readRecipeLayout(requestD1(args.context) ?? await getRequestDb(args.context), principal.id);
-      const response = apiV1PrivateSuccess(requestId, layout);
+      const response = await handleRecipeLayout(args, requestId, principal);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 

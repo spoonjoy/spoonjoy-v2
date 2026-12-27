@@ -442,10 +442,12 @@ export async function loadRecipeDetail({ request, params, context }: RecipeDetai
 
 /** Saves the view this person keeps for every recipe, and answers with it; a failure answers 503 and saves nothing. */
 async function handleSaveRecipeView(context: AppLoadContext, userId: string, formData: FormData) {
-  const view = Object.fromEntries(RECIPE_VIEW_CHOICES.map((choice) => [choice, formData.get(choice) === "true"])) as unknown as RecipeViewChoices;
+  // The page posts only what the cook changed, so a choice made elsewhere since it opened stays.
+  const change = Object.fromEntries(RECIPE_VIEW_CHOICES.flatMap((choice) => (formData.has(choice) ? [[choice, formData.get(choice) === "true"]] : [])));
   try {
     const d1 = requestD1(context);
-    const recipeView = await saveRecipeView(d1 ?? await getRequestDb(context), userId, view);
+    const recipeView = await saveRecipeView(d1 ?? await getRequestDb(context), userId, change);
+    if (!recipeView) throw new Error("the layout kept changing");
     return { success: true, intent: "saveRecipeView", recipeView };
   } catch (error) {
     const answer = (error instanceof Error ? error.message : String(error)).slice(0, 160);

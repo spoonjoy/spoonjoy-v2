@@ -29,7 +29,7 @@ import {
   type AgentConnectionRequester,
 } from "~/lib/agent-connection.server";
 import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.server";
-import { RECIPE_PAGE_MAX_NOTES, RECIPE_VIEW_CHOICES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
+import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
 import { changeCookProgress, readCookProgress, readRecipeView, type CookProgressEnv } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import {
@@ -4087,12 +4087,9 @@ const setRecipeLayoutTool: SpoonjoyApiOperation = {
   requiredScopes: ["kitchen:write"],
   async handle(args, context) {
     const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
-    // An agent may send null for a choice it leaves alone.
-    const given = Object.fromEntries(RECIPE_VIEW_CHOICES.flatMap((name) => (args[name] === undefined || args[name] === null ? [] : [[name, args[name]]])));
-    const changed = await changeRecipeLayout({ d1: d1Binding(context.env?.DB), ownerId: owner.id }, given);
+    const changed = await changeRecipeLayout(d1Binding(context.env?.DB) ?? context.db, owner.id, args);
     if (!changed.ok) throw new ApiAuthError(changed.message, API_V1_ERROR_STATUS[changed.code]);
-    const { layout, updatedAt } = changed.data;
-    return json({ layout, updatedAt });
+    return json(changed.data);
   },
 };
 

@@ -200,12 +200,6 @@ const recipeLayoutProperties = {
   notes: { type: "boolean", description: "The next-time notes from the cook's own cooks of the recipe." },
   largeText: { type: "boolean", description: "Larger text, to read from across the counter." },
 } satisfies Record<keyof RecipeViewChoices, object>;
-const recipeLayoutDataProperties = {
-  version: { type: "string", description: "Send it back as baseVersion with a change." },
-  updatedAt: { type: ["string", "null"], format: "date-time", description: "When the cook last changed a choice, or null when they never have." },
-  layout: ref("RecipeLayout"),
-};
-
 const recipeSummaryRequired = ["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt"];
 const recipeSummaryProperties = {
   id: idSchema,
@@ -2089,15 +2083,12 @@ const schemas = {
     recipes: { type: "array", items: ref("SavedRecipe"), description: "Every recipe the caller keeps in Saved or in a cookbook, last saved first." },
   }),
   RecipeLayout: objectSchema([...RECIPE_VIEW_CHOICES], recipeLayoutProperties),
-  RecipeLayoutData: objectSchema(["version", "updatedAt", "layout"], recipeLayoutDataProperties),
-  ChangeRecipeLayoutRequest: { ...objectSchema(["clientMutationId"], {
-    clientMutationId: shortTextSchema,
+  RecipeLayoutData: objectSchema(["layout"], { layout: ref("RecipeLayout") }),
+  ChangeRecipeLayoutRequest: { ...objectSchema(["changedAt"], {
+    changedAt: { type: "string", format: "date-time", description: "When the cook made the change, by the device's clock, with a time zone. A choice they have changed since then stays as it is. A time still to come counts as now." },
     ...recipeLayoutProperties,
-    baseVersion: { type: "string", minLength: 1, description: "Optional precondition: the version as the client last saw it. If the choices have changed since, they stay as they are and the answer is 409 edit_conflict with the current ones in error.details." },
-  }), description: "Send the choices to change, at least one. The others stay as they are." },
-  ChangeRecipeLayoutData: objectSchema(["version", "updatedAt", "layout", "mutation"], { ...recipeLayoutDataProperties, mutation: ref("MutationMetadata") }),
+  }), description: "Send the choices to change, at least one. The others stay as they are. Sending the same change again is safe." },
   RecipeLayoutEnvelope: successEnvelope(ref("RecipeLayoutData")),
-  ChangeRecipeLayoutEnvelope: successEnvelope(ref("ChangeRecipeLayoutData")),
   SaveRecipeRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
   SaveRecipeData: objectSchema(["recipeId", "inSaved", "mutation"], {
     recipeId: idSchema,
@@ -2433,7 +2424,7 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   },
   "/api/v1/me/recipe-layout": {
     GET: { operationId: "getApiV1RecipeLayout", tags: ["Recipes"], summary: "Read how your recipes are laid out", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
-    PATCH: { operationId: "patchApiV1RecipeLayout", tags: ["Recipes"], summary: "Change how your recipes are laid out", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "ChangeRecipeLayoutEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "edit_conflict", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "ChangeRecipeLayoutRequest" },
+    PATCH: { operationId: "patchApiV1RecipeLayout", tags: ["Recipes"], summary: "Change how your recipes are laid out", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "ChangeRecipeLayoutRequest" },
   },
   "/api/v1/saved-recipes": {
     GET: { operationId: "getApiV1SavedRecipes", tags: ["Recipes"], summary: "List the recipes you saved", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "SavedRecipesEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.savedRecipesVersion] },
@@ -2949,11 +2940,8 @@ const exampleOrganizer = { id: "organizer_1", version: "41d07ab35e189f2c", kind:
 const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41d0", organizerIds: ["organizer_1"] };
 const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab3", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] };
 
-const exampleRecipeLayout = { version: "9f2c41d07ab35e18", updatedAt: "2026-05-01T00:00:00.000Z", layout: { ...DEFAULT_RECIPE_VIEW, largeText: true } };
-
 const responseExamples: Record<string, unknown> = {
-  RecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: exampleRecipeLayout },
-  ChangeRecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: { ...exampleRecipeLayout, mutation: exampleMutation } },
+  RecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: { layout: { ...DEFAULT_RECIPE_VIEW, largeText: true } } },
   SavedRecipesEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -3594,7 +3582,7 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
-  ChangeRecipeLayoutRequest: { clientMutationId: "device-uuid-layout", largeText: true, baseVersion: "c41d07ab35e189f2" },
+  ChangeRecipeLayoutRequest: { changedAt: "2026-05-01T19:30:00-07:00", largeText: true },
   SaveRecipeRequest: { clientMutationId: "device-uuid-save" },
   CreateHouseholdRequest: { clientMutationId: "device-uuid-household", name: "Home" },
   RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },
