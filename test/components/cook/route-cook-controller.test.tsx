@@ -318,6 +318,8 @@ describe("each tab's own cooking state", () => {
     try {
       const { result, unmount } = renderHook(() => useRouteCookController({ ...LOADER_DATA, cookSessionUserId: "user-1" }), { wrapper });
       await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      // The page takes what it read when that act ends, so a save it leads to is only due after it.
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
       expect(result.current.activeStepIndex).toBe(step);
       expect([...result.current.checkedIngredientIds]).toEqual([]);
