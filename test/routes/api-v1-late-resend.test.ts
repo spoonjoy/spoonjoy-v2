@@ -534,7 +534,7 @@ describe("a change sent again weeks after its answer was lost", () => {
     expect(PHOTOS.delete).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a finished cover it can't tell is finished, and asks for one drawing when noting that failed", async () => {
+  it("keeps a finished cover it can't tell is finished, and finishes the same cover when noting it failed", async () => {
     const { token, own } = await kitchen(db);
     const env = { PHOTOS: photoBucket() };
     const photo = (await send(token, { path: `recipes/${own.id}/image`, body: photoForm({ clientMutationId: "kept-photo", generateEditorial: "false", postAsSpoon: "true" }), env })).data;
