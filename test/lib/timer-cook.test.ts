@@ -141,7 +141,7 @@ describe("a cook begun by its timer alone", () => {
     expect(readTimerCooks(COOK, T0)).toEqual([expect.objectContaining({ checkedCount: 1, activeStepIndex: 1 })]);
   });
 
-  it("goes with the list half an hour after everything is checked, unless its timer still runs", () => {
+  it("goes with the list half an hour after everything is checked, or after its bell when that is later", () => {
     run(T0 + COOKING_NOW_DONE_MS + 15 * MINUTE);
     note(T0);
     did("check", T0, 5);
@@ -150,9 +150,13 @@ describe("a cook begun by its timer alone", () => {
     const dropped = T0 + COOKING_NOW_DONE_MS;
     expect(cooking(dropped - 1)).toEqual([]);
     expect(cooking(dropped)).toEqual(["rice"]);
-    expect(cooking(dropped + 15 * MINUTE)).toEqual([]);
-    note(dropped + 15 * MINUTE);
-    expect(cooking(dropped + 15 * MINUTE)).toEqual([]);
+    const bell = dropped + 15 * MINUTE;
+    expect(cooking(bell)).toEqual(["rice"]);
+    note(bell);
+    putAway();
+    note(bell);
+    expect(cooking(bell + COOKING_NOW_DONE_MS - 1)).toEqual(["rice"]);
+    expect(cooking(bell + COOKING_NOW_DONE_MS)).toEqual([]);
   });
 
   it("begins again with a timer started once the list let the recipe go, and stays after that one rings", () => {
@@ -229,6 +233,14 @@ describe("a cook begun by its timer alone", () => {
     expect(cooking(T0 + MINUTE)).toEqual([]);
     note(T0 + 16 * MINUTE);
     expect(cooking(T0 + 16 * MINUTE)).toEqual([]);
+  });
+
+  it("counts a timer started after signing out and in, though something had been checked before", () => {
+    did("check", T0, 1);
+    clearCookProgressCache();
+    run(T0 + 15 * MINUTE);
+    note(T0 + MINUTE);
+    expect(cooking(T0 + MINUTE)).toEqual(["rice"]);
   });
 
   it("drops what it can't read when they sign out", () => {

@@ -363,8 +363,9 @@ export function clearOtherUsersCookProgressCache(currentUserId: string | null): 
 
 /**
  * Sign-out leaves the timers themselves in this browser, so which of them a finished cook left behind stays too, or
- * the next visit would take them for new cooks. The recipes' titles and pictures go, and a cook without a title is
- * listed nowhere until its page is opened again (app/lib/cook/timer-cook.ts).
+ * the next visit would take them for new cooks. The recipes' titles and pictures go, as does what the checks cleared
+ * with them put on the cook's own list, and a cook without a title is listed nowhere until its page is opened again
+ * (app/lib/cook/timer-cook.ts).
  */
 function hideTimerCooks(matches: (key: string) => boolean): void {
   try {
@@ -373,7 +374,7 @@ function hideTimerCooks(matches: (key: string) => boolean): void {
       if (!isTimerCooksStorageKey(key) || !matches(key)) continue;
       try {
         const hidden = JSON.parse(storage.getItem(key)!, (name, value: unknown) =>
-          name === "title" ? "" : name === "coverImageUrl" ? null : value);
+          name === "title" ? "" : name === "coverImageUrl" || name === "own" ? null : value);
         storage.setItem(key, JSON.stringify(hidden));
       } catch {
         storage.removeItem(key);
