@@ -414,7 +414,7 @@ describe("two owners at the same moment", () => {
     const stale = await store.members(id);
     await changeMemberRole(store, { householdId: id, userId: "ben", targetId: "ann", role: "member" });
     const behind = { ...store, members: async () => stale };
-    const again = { ok: false, error: "The household just changed. Try again." };
+    const again = { ok: false, error: "The household just changed. Try again.", unavailable: true };
     expect(await changeMemberRole(behind, { householdId: id, userId: "ann", targetId: "ben", role: "member" })).toEqual(again);
     expect(await removeFromHousehold(behind, { householdId: id, userId: "ann", targetId: "cal" })).toEqual(again);
     expect(await leave(behind, { householdId: id, userId: "ben" })).toEqual(again);

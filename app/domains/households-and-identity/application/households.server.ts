@@ -239,7 +239,7 @@ async function whileItHolds(check: () => Promise<Validated<unknown>>, write: () 
     if (!allowed.ok) return allowed;
     if (await write()) return done;
   }
-  return fail("The household just changed. Try again.");
+  return { ok: false, error: "The household just changed. Try again.", unavailable: true };
 }
 
 export async function changeMemberRole(

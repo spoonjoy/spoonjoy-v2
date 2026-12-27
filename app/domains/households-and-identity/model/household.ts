@@ -20,7 +20,7 @@ export type HouseholdAction = "read" | "edit-shared" | "invite" | "manage-member
 
 /**
  * A refusal with `forbidden` is about who is asking or who they're acting on (403), and one with `unavailable` about
- * something this server couldn't do just then, such as send mail (503); any other is about what they sent (400).
+ * something this server couldn't do just then, such as send mail, so trying again may work (503); any other is about what they sent (400).
  */
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string; forbidden?: true; unavailable?: true };
 

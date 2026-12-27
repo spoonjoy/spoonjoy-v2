@@ -31,7 +31,7 @@ import { contentVersion } from "~/domains/platform";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
 import type { PlanApiResult as ApiResult } from "~/lib/api-v1-plan.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
-import { idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
+import { D1_WRITE_RETRY_AFTER_SECONDS, idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 
 export type HouseholdApiCaller = {
@@ -51,7 +51,8 @@ function refused(code: ApiV1ErrorCode, message: string, details?: unknown) {
 const missing = (resource: string, id: string) => refused("not_found", `You have no ${resource.replaceAll("_", " ")} with that id`, { resource, id });
 
 /** The household rules' own refusal, in this API's terms. */
-function refusal({ error, forbidden }: { error: string; forbidden?: true }) {
+function refusal({ error, forbidden, unavailable }: { error: string; forbidden?: true; unavailable?: true }) {
+  if (unavailable) return refused("temporarily_unavailable", error, { retryAfterSeconds: D1_WRITE_RETRY_AFTER_SECONDS });
   return refused(forbidden ? "not_allowed" : "validation_error", error);
 }
 

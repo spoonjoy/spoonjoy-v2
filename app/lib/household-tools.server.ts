@@ -46,11 +46,11 @@ export function householdCaller(DB: unknown, userId: string, origin: string): Ho
   return { d1, userId, origin };
 }
 
-type Refusal = { ok: false; error: string; forbidden?: true };
+type Refusal = { ok: false; error: string; forbidden?: true; unavailable?: true };
 
 /** The value, or the rule's own words as the tool's refusal. */
 function allowed<T>(result: { ok: true; value: T } | Refusal): T {
-  if (!result.ok) throw new ApiAuthError(result.error, result.forbidden ? 403 : 400);
+  if (!result.ok) throw new ApiAuthError(result.error, result.forbidden ? 403 : result.unavailable ? 503 : 400);
   return result.value;
 }
 

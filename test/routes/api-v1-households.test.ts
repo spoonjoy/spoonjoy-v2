@@ -5,6 +5,7 @@ import { Request as UndiciRequest } from "undici";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { OBJECTIONABLE_TERMS } from "~/lib/objectionable-terms";
+import { neverStill } from "../helpers/changing-household";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { createTestUser } from "../utils";
@@ -249,6 +250,18 @@ describe("API v1 households", () => {
     for (let time = 0; time < 2; time += 1) {
       expect((await owner.write("DELETE", list)).data).toMatchObject({ removed: true, id: listId, household: { lists: [{ name: "Party" }] } });
     }
+  });
+
+  it("says to try again, not that the request was wrong, when the household changes under every try", async () => {
+    const { owner, guest, home } = await sharedHome();
+    const them = `${home}/members/${guest.cook.id}`;
+    const busy = { status: 503, error: { code: "temporarily_unavailable", message: "The household just changed. Try again.", details: { retryAfterSeconds: 1 } } };
+    const changing = { DB: neverStill(d1.binding) };
+    const promote = { clientMutationId: "promote", role: "owner" };
+    expect(await owner.raw("PATCH", them, promote, changing)).toMatchObject(busy);
+    expect(await owner.raw("DELETE", them, { clientMutationId: "out" }, changing)).toMatchObject(busy);
+    // The same request goes through once the household is still.
+    expect(await owner.raw("PATCH", them, promote)).toMatchObject({ status: 200, data: { household: { members: [{}, { role: "owner" }] } } });
   });
 
   it("answers a removal as done when the database made it and its answer was lost", async () => {

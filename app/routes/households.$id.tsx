@@ -143,18 +143,18 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       targetId: String(form.get("targetId") ?? ""),
       role: form.get("role"),
     });
-    if (!changed.ok) return data({ error: changed.error }, { status: changed.forbidden ? 403 : 400 });
+    if (!changed.ok) return data({ error: changed.error }, { status: changed.forbidden ? 403 : changed.unavailable ? 503 : 400 });
     return { done: "role" as const };
   }
   if (intent === "remove") {
     const removed = await removeFromHousehold(store, { householdId: params.id, userId, targetId: String(form.get("targetId") ?? "") });
-    if (!removed.ok) return data({ error: removed.error }, { status: removed.forbidden ? 403 : 400 });
+    if (!removed.ok) return data({ error: removed.error }, { status: removed.forbidden ? 403 : removed.unavailable ? 503 : 400 });
     return { done: "removed" as const };
   }
   if (intent === "leave") {
     const left = await leave(store, { householdId: params.id, userId });
-    // Every refusal to leave is about who is asking (not in it, or the last owner), so it is always 403.
-    if (!left.ok) return data({ error: left.error }, { status: 403 });
+    // A refusal to leave is about who is asking (not in it, or the last owner), or the household changing under it.
+    if (!left.ok) return data({ error: left.error }, { status: left.forbidden ? 403 : 503 });
     return redirect("/households");
   }
   return data({ error: "Unknown action." }, { status: 400 });
