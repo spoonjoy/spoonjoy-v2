@@ -21,6 +21,10 @@ interface Allowance {
 }
 
 export const TRANSACTION_ALLOWLIST: Record<string, Allowance> = {
+  "app/domains/kitchen/adapters/organizer-merge.server.ts": {
+    max: 1,
+    reason: `${NO_BINDING_FALLBACK} The website, REST and MCP merges each pass the request's binding.`,
+  },
   "app/lib/account-revocation.server.ts": {
     max: 1,
     reason: `${NO_BINDING_FALLBACK} Both account-settings callers pass requestD1(context) as options.d1.`,
