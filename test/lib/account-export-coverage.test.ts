@@ -16,7 +16,7 @@ const IN_THE_FILE: Record<string, keyof AccountExport> = {
   IngredientRef: "recipes",
   Unit: "recipes",
   RecipeCover: "recipes",
-  Organizer: "recipes",
+  Organizer: "organizers",
   RecipeOrganizer: "recipes",
   ImportSource: "recipes",
   SourceRecord: "recipes",
@@ -83,7 +83,7 @@ const LEFT_OUT: Record<string, string> = {
   ImportEntityCount: PLUMBING,
   ImportEvent: PLUMBING,
   PlatformJobKey: PLUMBING,
-  Waitlist: PLUMBING,
+  Waitlist: "an email address left before signing up, tied to no account",
 };
 
 describe("what Download my data holds", () => {

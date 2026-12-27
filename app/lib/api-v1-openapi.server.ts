@@ -781,7 +781,7 @@ const schemas = {
     reassignedRecipes: { type: "integer", minimum: 0 },
     deletedRecipes: { type: "integer", minimum: 0 },
   }),
-  AccountExport: objectSchema(["format", "exportedAt", "account", "recipes", "cookbooks", "smartCookbooks", "savedRecipes", "mealPlan", "shoppingList", "cooks"], {
+  AccountExport: objectSchema(["format", "exportedAt", "account", "recipes", "cookbooks", "organizers", "smartCookbooks", "savedRecipes", "mealPlan", "shoppingList", "cooks"], {
     format: { const: "spoonjoy.account-export.v1" },
     exportedAt: dateTimeSchema,
     account: objectSchema(["id", "username", "email", "photoUrl", "createdAt", "signInMethods"], {
@@ -794,12 +794,13 @@ const schemas = {
     }),
     recipes: {
       type: "array",
-      items: objectSchema(["id", "title", "description", "servings", "sourceUrl", "forkedFromRecipeId", "createdAt", "updatedAt", "deletedAt", "url", "steps", "tags", "categories", "tools", "movedInFrom", "covers"], {
+      items: objectSchema(["id", "title", "description", "servings", "sourceUrl", "visibility", "forkedFromRecipeId", "createdAt", "updatedAt", "deletedAt", "url", "steps", "tags", "categories", "tools", "movedInFrom", "covers"], {
         id: idSchema,
         title: idSchema,
         description: nullableStringSchema,
         servings: nullableStringSchema,
         sourceUrl: nullableStringSchema,
+        visibility: { type: "string", enum: ["private", "household", "public"] },
         forkedFromRecipeId: nullableStringSchema,
         createdAt: nullableDateTimeSchema,
         updatedAt: nullableDateTimeSchema,
@@ -858,6 +859,10 @@ const schemas = {
         },
       }),
     },
+    organizers: {
+      type: "array",
+      items: objectSchema(["kind", "name"], { kind: { type: "string", enum: ["tag", "category", "tool"] }, name: idSchema }),
+    },
     smartCookbooks: {
       type: "array",
       items: objectSchema(["id", "title", "createdAt", "rules"], {
@@ -885,7 +890,7 @@ const schemas = {
         firstDayOfWeek: { type: "integer", minimum: 0, maximum: 6 },
         entries: {
           type: "array",
-          items: objectSchema(["id", "date", "mealType", "kind", "recipeId", "recipeTitle", "title", "note", "scaleFactor", "cookedAt"], {
+          items: objectSchema(["id", "date", "mealType", "kind", "recipeId", "recipeTitle", "title", "note", "scaleFactor"], {
             id: idSchema,
             date: localDateSchema,
             mealType: mealTypeSchema,
@@ -895,7 +900,6 @@ const schemas = {
             title: { type: "string" },
             note: { type: "string" },
             scaleFactor: { type: "number" },
-            cookedAt: nullableDateTimeSchema,
           }),
         },
         rules: {
@@ -3126,6 +3130,10 @@ const responseExamples: Record<string, unknown> = {
       account: { id: "chef_1", username: "ari", email: "ari@spoonjoy.app", photoUrl: null, createdAt: exampleTimestamp, signInMethods: ["password"] },
       recipes: [],
       cookbooks: [],
+      organizers: [{ kind: "tag", name: "Weeknight" }],
+      smartCookbooks: [{ id: "smart_1", title: "Quick dinners", createdAt: exampleTimestamp, rules: [{ side: "with", kind: "tag", name: "Weeknight" }] }],
+      savedRecipes: [],
+      mealPlan: null,
       shoppingList: [],
       cooks: [],
     },

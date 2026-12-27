@@ -709,9 +709,9 @@ A cook sorts their own recipes with tags, categories and tools. The API calls al
 
 ## Download everything
 
-`GET /api/v1/me/export` answers one JSON document with what the cook put into Spoonjoy: `account`, `recipes`, `cookbooks`, `smartCookbooks` with their rules, `savedRecipes`, `mealPlan` (their own, or `null` when they have none), `shoppingList` and `cooks`. It is the same file as Download my data in account settings.
+`GET /api/v1/me/export` answers one JSON document with what the cook put into Spoonjoy: `account`, `recipes`, `cookbooks`, `organizers` (every tag, category and tool), `smartCookbooks` with their rules, `savedRecipes`, `mealPlan` (their own, or `null` when they have none), `shoppingList` and `cooks`. It is the same file as Download my data in account settings.
 
-Another cook's recipe that has since gone private is left out of `cookbooks` and `savedRecipes`. In `mealPlan` and `cooks` its title reads "A private recipe", and the cook's own notes stay. A rule whose tag, category or tool was deleted has `kind` and `name` set to `null`. A household's lists and plan are not in the file.
+Another cook's recipe that has since gone private or been deleted is left out of `cookbooks` and `savedRecipes`. In `mealPlan` and `cooks` a private one's title reads "A private recipe", and the cook's own notes stay. A rule whose tag, category or tool was deleted has `kind` and `name` set to `null`. A household's lists and plan are not in the file.
 
 ## Reports and blocks
 
