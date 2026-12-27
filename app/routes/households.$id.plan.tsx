@@ -11,10 +11,10 @@ import {
   getWeek,
   parseLocalDate,
   plannableRecipes,
-  prismaPlanStore,
   type PlanActionAnswer,
   type PlanScope,
 } from "~/domains/planning";
+import { planStoreOn } from "~/domains/planning/index.server";
 import { d1HouseholdListRecipes, d1HouseholdListStore, getHouseholdList, listHouseholdLists } from "~/domains/pantry-and-shopping";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
@@ -41,7 +41,7 @@ async function householdPlan(request: Request, context: Route.LoaderArgs["contex
   const [household, householdChefIds] = await Promise.all([getHousehold(store, householdId, userId), householdChefIdsFor(store, userId)]);
   if (!household) throw new Response("Household not found", { status: 404 });
   const scope: PlanScope = { household: household.id, actingCook: userId, householdChefIds };
-  return { userId, household, scope, plans: prismaPlanStore(await getRequestDb(context)) };
+  return { userId, household, scope, plans: planStoreOn(requestD1(context), await getRequestDb(context)) };
 }
 
 function householdLists(context: Route.LoaderArgs["context"]) {

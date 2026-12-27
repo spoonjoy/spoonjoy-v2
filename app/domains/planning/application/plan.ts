@@ -39,18 +39,26 @@ export interface PlanStore {
   listPlannableRecipes(scope: PlanScope, limit: number): Promise<PlannableRecipe[]>;
   /** The entry with this id in this plan, removed ones included. */
   findEntry(plan: PlanSettings, entryId: string): Promise<StoredEntry | null>;
-  insertEntry(plan: PlanSettings, addedById: string, entry: PlanEntry): Promise<void>;
-  /** Marks a live entry of this plan removed; false when there was none. */
-  removeEntry(plan: PlanSettings, entryId: string): Promise<boolean>;
-  /** Sets where each of these entries of this plan sits: its day, meal type and order. */
-  placeEntries(plan: PlanSettings, placements: readonly EntryPlacement[]): Promise<void>;
-  /** Records the scale each of these entries of this plan is on a shopping list at. */
-  markListed(plan: PlanSettings, listed: ReadonlyArray<{ id: string; listedScale: number }>): Promise<void>;
+  // Each change below is one step: the store checks what it depends on as it writes, so of two changes at the same
+  // moment the second sees the first.
+  /**
+   * Adds an entry at `index` among its meal's entries, or last without one or past the end, and numbers them in their
+   * order. Answers its place, or null, with nothing changed, when an entry already has its id.
+   */
+  insertEntry(plan: PlanSettings, addedById: string, entry: Omit<PlanEntry, "position" | "listedScale">, index?: number): Promise<number | null>;
+  /**
+   * Marks a live entry of this plan removed; false when there was none, or when `seen` is given and the entry no longer
+   * says what it did then (its day, meal, text and servings).
+   */
+  removeEntry(plan: PlanSettings, entryId: string, seen?: PlanEntry): Promise<boolean>;
+  /** Moves a live entry of this plan, placing it as insertEntry does. Answers its place, or null as removeEntry answers false. */
+  moveEntry(plan: PlanSettings, entryId: string, to: EntryPlace, seen?: PlanEntry): Promise<number | null>;
   /** When the cook last logged a live cook of each of these recipes; a recipe they never cooked is left out. */
   lastCooked(chefId: string, recipeIds: readonly string[]): Promise<Array<{ recipeId: string; cookedAt: Date }>>;
 }
 
-export type EntryPlacement = { id: string; date: LocalDate; mealType: MealType; position: number };
+/** A day and meal type, and a place among that meal's other entries: last without an index. */
+export type EntryPlace = { date: LocalDate; mealType: MealType; index?: number };
 
 export type PlannableRecipe = { id: string; title: string };
 
@@ -108,17 +116,13 @@ export async function planMeal(store: PlanStore, scope: PlanScope, entryId: stri
   if (!input.ok) return { status: "invalid", error: input.error };
   const recipeTitle = input.value.recipeId ? await store.plannableRecipeTitle(scope, input.value.recipeId) : null;
   if (input.value.recipeId && recipeTitle === null) return { status: "recipe-unavailable" };
-  const others = await slotOthers(store, plan, input.value, entryId);
-  let position = others.reduce((max, planned) => Math.max(max, planned.position + 1), 0);
-  if (index !== undefined && index < others.length) {
-    position = index;
-    // The entries it goes before make room first: a retry after a failed insert numbers them the same way again.
-    const { date, mealType } = input.value;
-    await store.placeEntries(plan, others.map(({ id }, at) => ({ id, date, mealType, position: at < index ? at : at + 1 })));
-  }
-  const entry: PlanEntry = { id: entryId, ...input.value, position, recipeTitle, listedScale: 0 };
-  await store.insertEntry(plan, actingCookOf(scope), entry);
-  return { status: "planned", added: true, entry };
+  const entry = { id: entryId, ...input.value, recipeTitle };
+  const position = await store.insertEntry(plan, actingCookOf(scope), entry, index);
+  if (position !== null) return { status: "planned", added: true, entry: { ...entry, position, listedScale: 0 } };
+  // The same add, sent twice at once: the other one made the entry.
+  const made = await store.findEntry(plan, entryId);
+  if (!made) throw new Error("Another plan has an entry with this id.");
+  return made.removed ? { status: "removed" } : { status: "planned", added: false, entry: made.entry };
 }
 
 const PLAN_REFUSALS = { removed: "That meal was removed from the plan.", "recipe-unavailable": "That recipe isn't available to plan." } as const;
@@ -153,12 +157,9 @@ export async function moveEntry(
   const mealType = parseMealType(to.mealType);
   if (!mealType) return { ok: false, error: "Choose a meal type." };
 
-  const others = await slotOthers(store, plan, { date, mealType }, entryId);
-  const index = Math.min(Math.max(Math.trunc(to.index) || 0, 0), others.length);
-  const ordered = [...others.slice(0, index), found.entry, ...others.slice(index)];
-  const placements = ordered.map((entry, position) => ({ id: entry.id, date, mealType, position }));
-  await store.placeEntries(plan, placements);
-  return { ok: true, value: { ...found.entry, date, mealType, position: index } };
+  const position = await store.moveEntry(plan, entryId, { date, mealType, index: Math.max(Math.trunc(to.index) || 0, 0) });
+  if (position === null) return { ok: false, error: "That meal isn't on your plan." };
+  return { ok: true, value: { ...found.entry, date, mealType, position } };
 }
 
 /** What became of a change to one entry: done, or refused because the entry changed first, was removed or was never there. */
@@ -180,35 +181,51 @@ export async function moveEntryIfUnchanged(
   baseVersion?: string,
 ): Promise<EntryChange> {
   const plan = await store.planFor(scope);
-  const found = await store.findEntry(plan, entryId);
-  if (!found) return { status: "missing" };
-  if (found.removed) return { status: "removed" };
-  const { entry } = found;
-  const { date = entry.date, mealType = entry.mealType } = to;
-  const others = await slotOthers(store, plan, { date, mealType }, entryId);
-  if (date === entry.date && mealType === entry.mealType) {
-    const index = [entry, ...others].sort(compareEntries).indexOf(entry);
-    if (to.index === undefined || Math.min(to.index, others.length) === index) return { status: "done" };
-  }
-  if (baseVersion !== undefined && baseVersion !== (await entryVersion(entry))) return { status: "changed" };
-  const index = Math.min(to.index ?? others.length, others.length);
-  // The entry itself goes last, so a try cut short leaves its version as the client saw it and can run again.
-  await store.placeEntries(plan, [
-    ...others.map(({ id }, at) => ({ id, date, mealType, position: at < index ? at : at + 1 })),
-    { id: entryId, date, mealType, position: index },
-  ]);
-  return { status: "done" };
+  const goesTo = (entry: PlanEntry): EntryPlace => ({ date: to.date ?? entry.date, mealType: to.mealType ?? entry.mealType, index: to.index });
+  const isThere = async (entry: PlanEntry) => {
+    const { date, mealType, index } = goesTo(entry);
+    if (date !== entry.date || mealType !== entry.mealType) return false;
+    if (index === undefined) return true;
+    const others = await slotOthers(store, plan, entry, entryId);
+    return Math.min(index, others.length) === [entry, ...others].sort(compareEntries).indexOf(entry);
+  };
+  return changeIfUnchanged(store, plan, entryId, baseVersion, isThere, async (entry, seen) =>
+    (await store.moveEntry(plan, entryId, goesTo(entry), seen)) !== null);
+}
+
+/**
+ * Makes one change to an entry, unless it is already made or the entry has left `baseVersion`. `write` is given the
+ * entry as `seen` when there is a version to hold it to, and answers false when the entry changed or went as it wrote:
+ * then what the entry is by now says what to answer.
+ */
+async function changeIfUnchanged(
+  store: PlanStore,
+  plan: PlanSettings,
+  entryId: string,
+  baseVersion: string | undefined,
+  isDone: (entry: PlanEntry) => Promise<boolean>,
+  write: (entry: PlanEntry, seen?: PlanEntry) => Promise<boolean>,
+): Promise<EntryChange> {
+  const look = async (): Promise<EntryChange | PlanEntry> => {
+    const found = await store.findEntry(plan, entryId);
+    if (!found) return { status: "missing" };
+    if (found.removed) return { status: "removed" };
+    if (await isDone(found.entry)) return { status: "done" };
+    if (baseVersion !== undefined && baseVersion !== (await entryVersion(found.entry))) return { status: "changed" };
+    return found.entry;
+  };
+  const before = await look();
+  if ("status" in before) return before;
+  if (await write(before, baseVersion === undefined ? undefined : before)) return { status: "done" };
+  const after = await look();
+  return "status" in after ? after : { status: "changed" };
 }
 
 /** removeEntry for a client that may have queued it offline. An entry that is already gone is done, whatever its version was. */
 export async function removeEntryIfUnchanged(store: PlanStore, scope: PlanScope, entryId: string, baseVersion?: string): Promise<EntryChange> {
   const plan = await store.planFor(scope);
-  const found = await store.findEntry(plan, entryId);
-  if (!found) return { status: "missing" };
-  if (found.removed) return { status: "removed" };
-  if (baseVersion !== undefined && baseVersion !== (await entryVersion(found.entry))) return { status: "changed" };
-  await store.removeEntry(plan, entryId);
-  return { status: "removed" };
+  const change = await changeIfUnchanged(store, plan, entryId, baseVersion, async () => false, (_entry, seen) => store.removeEntry(plan, entryId, seen));
+  return change.status === "done" ? { status: "removed" } : change;
 }
 
 /** How many recipes the plan page offers to pick from. */

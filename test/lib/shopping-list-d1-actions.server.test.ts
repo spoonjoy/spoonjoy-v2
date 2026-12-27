@@ -9,6 +9,7 @@ import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { flakyD1 } from "../helpers/flaky-d1";
+import type { PlanSettings } from "~/domains/planning";
 import { D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import { createTestRecipe, createTestUser } from "../utils";
 
@@ -21,7 +22,7 @@ vi.mock("~/lib/route-platform.server", async (importOriginal) => {
 });
 
 const { action } = await import("~/routes/shopping-list");
-const { shoppingListRecipeAdder } = await import("~/lib/shopping-list.server");
+const { ownListForPlan } = await import("~/lib/shopping-list.server");
 
 let db: PrismaClient;
 let d1: SqliteD1;
@@ -214,19 +215,54 @@ describe("shopping list actions on a D1 binding", () => {
     expect(item(state, "eggs")).toMatchObject({ checked: true, touched: false });
   });
 
-  it("adds a recipe for the meal plan through the recipe adder, once per write key on D1 and on each send on Prisma", async () => {
-    const quantities = [];
-    for (const env of [null, { DB: d1.binding }]) {
+  describe("planned meals", () => {
+    async function plannedKitchen(binding: SqliteD1["binding"] | null) {
       await cleanupDatabase();
       const kitchen = await seedKitchen();
-      const adder = await shoppingListRecipeAdder({ cloudflare: { env } } as never, kitchen.userId);
-      await adder.addRecipe(kitchen.recipeId, 2, "plan-week-1");
-      await adder.addRecipe(kitchen.recipeId, 2, "plan-week-1");
-      const state = await snapshot(kitchen);
-      quantities.push([item(state, "flour (cups)")?.quantity, item(state, "butter (tbsp)")?.quantity]);
+      const { id } = await db.mealPlan.create({ data: { ownerId: kitchen.userId } });
+      const plan: PlanSettings = { id, scope: { cook: kitchen.userId }, firstDayOfWeek: 1, timeZone: "UTC" };
+      const recipes = { pancakes: [kitchen.recipeId, 2], gone: [kitchen.deletedRecipeId, 1] } as const;
+      for (const [name, [recipeId, scaleFactor]] of Object.entries(recipes)) {
+        await db.planEntry.create({ data: { id: `${kitchen.userId}-${name}`, mealPlanId: id, date: "2026-11-24", mealType: "dinner", kind: "recipe", recipeId, scaleFactor } });
+      }
+      const mealsLeft = async () =>
+        (await db.planEntry.findMany({ where: { mealPlanId: id, listedScale: 0 }, orderBy: { id: "asc" } }))
+          .map((meal) => ({ entryId: meal.id, recipeId: meal.recipeId!, scale: meal.scaleFactor, from: 0, to: meal.scaleFactor }));
+      const list = await ownListForPlan({ cloudflare: { env: binding && { DB: binding } } } as never, kitchen.userId);
+      return { kitchen, shop: () => list.addMeals(plan, mealsLeft), mealsLeft };
     }
-    // Flour starts at 2 and the doubled recipe adds 3; butter adds 6. Only D1 keeps write keys.
-    expect(quantities).toEqual([[2 + 3 + 3, 6 + 6], [2 + 3, 6]]);
+
+    it("go on the list and are recorded as listed, once, as the Prisma path does", async () => {
+      for (const binding of [null, d1.binding]) {
+        const { kitchen, shop, mealsLeft } = await plannedKitchen(binding);
+        expect(await shop()).toEqual({ meals: 1, missing: 1 });
+        expect(await mealsLeft()).toEqual([]);
+        expect(await shop()).toEqual({ meals: 0, missing: 0 });
+        // Flour starts at 2 and the doubled recipe adds 3; butter adds 6.
+        const state = await snapshot(kitchen);
+        expect([item(state, "flour (cups)")?.quantity, item(state, "butter (tbsp)")?.quantity]).toEqual([5, 6]);
+      }
+    });
+
+    it.each(["lost", "lost-answer", "late"] as const)("go on once, and say so, when D1's answer is %s", async (outcome) => {
+      const flaky = flakyD1(d1.binding);
+      const { kitchen, shop, mealsLeft } = await plannedKitchen(flaky.binding);
+      flaky.failNext(/SET "listedScale"/, outcome);
+      expect(await shop()).toEqual({ meals: 1, missing: 1 });
+      expect(flaky.failures()).toBe(1);
+      expect(await mealsLeft()).toEqual([]);
+      expect(item(await snapshot(kitchen), "flour (cups)")?.quantity).toBe(5);
+    });
+
+    it("stay off the plan's record when the list couldn't be written, so the next try adds them", async () => {
+      const flaky = flakyD1(d1.binding);
+      const { kitchen, shop, mealsLeft } = await plannedKitchen(flaky.binding);
+      flaky.failNext(/SET "listedScale"/, "lost", "lost", "lost", "lost");
+      await expect(shop()).rejects.toThrow("briefly unavailable");
+      expect(await mealsLeft()).toHaveLength(2);
+      expect(item(await snapshot(kitchen), "flour (cups)")?.quantity).toBe(2);
+      expect(await shop()).toEqual({ meals: 1, missing: 1 });
+    });
   });
 
   it("answers another cook's private recipe as not found and adds nothing, as the Prisma path does", async () => {

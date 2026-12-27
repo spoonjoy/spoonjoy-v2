@@ -13,7 +13,6 @@ import { createUserSessionCookie } from "~/lib/session.server";
 import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlite";
 import PlanPage, { action, loader, meta } from "~/routes/households.$id.plan";
 import { captureException } from "~/lib/analytics-server";
-import { expectConsoleError } from "../warning-policy";
 
 // A household's meal plan at /households/:id/plan: its cooks read the week, owners and members plan and remove meals,
 // and view-only members only read. People outside the household get a 404.
@@ -263,31 +262,36 @@ describe("a household's week on one of its shopping lists", () => {
 });
 
 describe("when the database fails a household plan write", () => {
-  /**
-   * Makes the plan's writes to HouseholdPlanEntry throw `error`, leaving every read and every other table alone.
-   * Prisma's D1 adapter logs each failed statement once, so the test expects `logged` of those lines.
-   */
-  function failPlanWrites(error: Error, logged: number) {
-    for (let i = 0; i < logged; i += 1) expectConsoleError("Error in performIO: %O", error);
+  /** Makes the batches that write HouseholdPlanEntry throw `error`, leaving every read and every other table alone. */
+  function failPlanWrites(error: Error) {
     const binding = database.binding;
+    const writes = new WeakSet<object>();
     env = {
       ...env,
       POSTHOG_KEY: "phc_test",
-      DB: { ...binding, prepare: (sql: string) => (/^(INSERT INTO|UPDATE) `main`\.`HouseholdPlanEntry`/.test(sql) ? { bind: () => { throw error; } } : binding.prepare(sql)) },
+      DB: {
+        ...binding,
+        prepare: (sql: string) => {
+          const statement = binding.prepare(sql);
+          if (!/(INSERT INTO|UPDATE) "HouseholdPlanEntry"/.test(sql)) return statement;
+          return { bind: (...values: unknown[]) => { const bound = statement.bind(...values); writes.add(bound); return bound; } };
+        },
+        batch: async (statements: object[]) => {
+          if (statements.some((statement) => writes.has(statement))) throw error;
+          return binding.batch(statements as never);
+        },
+      },
     };
   }
 
   it("answers 503 while the database is unavailable, so the cook can try again", async () => {
-    // Prisma wraps what the binding throws; a lost connection still reads as D1 being briefly away.
-    // One try and three retries, each logged.
-    failPlanWrites(new Error("Network connection lost."), 4);
+    failPlanWrites(new Error("Network connection lost."));
     const answer = await call(action, "ben", { fields: note("Tacos") });
     expect(statusOf(answer)).toBe(503);
   });
 
   it("reports any other failure to PostHog, after the response when the worker can wait", async () => {
-    // Two posts, one try each.
-    failPlanWrites(new Error("boom"), 2);
+    failPlanWrites(new Error("boom"));
     const waitUntil = vi.fn();
     await expect(call(action, "ben", { fields: note("Tacos"), ctx: { waitUntil } })).rejects.toThrow("boom");
     expect(captureException).toHaveBeenCalledWith(

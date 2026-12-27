@@ -108,7 +108,7 @@ import { appLaunchFrom, likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
-import { shoppingListRecipeAdder } from "~/lib/shopping-list.server";
+import { ownListForPlan } from "~/lib/shopping-list.server";
 import { putShoppingListItemOnceOnD1, type D1ShoppingItemPut } from "~/lib/shopping-list-d1-actions.server";
 import type { AppLoadContext } from "react-router";
 import {
@@ -4186,6 +4186,7 @@ async function planCaller(args: ApiV1RouteArgs, principal: ApiPrincipal, db: Api
   const household = householdId === null ? null : planDataOrThrow(await householdForPlan(householdApiCaller(args, principal), householdId));
   return {
     db,
+    d1: requestD1(args.context),
     household,
     viewer: { id: principal.id, householdChefIds: (await apiReader(principal, { db }))?.householdChefIds },
     planId: searchParams.get("plan"),
@@ -4267,7 +4268,7 @@ async function handlePlanShoppingList(args: ApiV1RouteArgs, requestId: string, p
   }
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
   return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.shopping-list", async (db) => {
-    const openOwnList = () => shoppingListRecipeAdder(args.context, principal.id);
+    const openOwnList = () => ownListForPlan(args.context, principal.id);
     const openSharedList = (householdId: string, listId: string) => sharedListForPlanDays(householdApiCaller(args, principal), householdId, listId);
     const data = planDataOrThrow(await shopForPlan(await planCaller(args, principal, db), openOwnList, openSharedList, body));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };

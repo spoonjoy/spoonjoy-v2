@@ -25,6 +25,7 @@ import {
   runCompatibleShoppingListBatch,
 } from "~/lib/shopping-list-mutations.server";
 import {
+  addPlannedRecipesToShoppingListOnD1,
   addRecipeToShoppingListOnD1,
   addShoppingListItemOnD1,
   clearCompletedShoppingListItemsOnD1,
@@ -34,6 +35,7 @@ import {
   setShoppingListItemCheckedOnD1,
 } from "~/lib/shopping-list-d1-actions.server";
 import { readableRecipeWhere } from "~/domains/kitchen";
+import { prismaMarkListed, type ShoppingListPort } from "~/domains/planning";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 
 type ShoppingListItemPosition = {
@@ -308,20 +310,34 @@ interface ShoppingListWrites {
   clearAll(): Promise<void>;
 }
 
-/**
- * The chef's shopping list as a recipe adder for other contexts, such as Planning's plan-to-list. The same `writeKey`
- * sent again adds nothing more on D1, as with the page's own forms.
- */
-export async function shoppingListRecipeAdder(context: ShoppingListRouteArgs["context"], userId: string) {
-  return recipeAdderOn(requestD1(context), () => getRequestDb(context), userId);
+/** The chef's own shopping list as somewhere Planning's meals go. */
+export async function ownListForPlan(context: ShoppingListRouteArgs["context"], userId: string) {
+  return ownListForPlanOn(requestD1(context), () => getRequestDb(context), userId);
 }
 
-/** The same recipe adder for a caller that has its databases rather than a route's context, such as an agent tool. */
-export async function recipeAdderOn(d1: D1ReadDatabase | null, database: () => PrismaClient | Promise<PrismaClient>, userId: string) {
-  const writes = d1 ? await d1ShoppingListWrites(d1, userId) : await prismaShoppingListWrites(await database(), userId);
+/**
+ * The same list for a caller that has its databases rather than a route's context, such as an agent tool. On D1 the
+ * items and the plan's record of the meals are one batch; Prisma, with no binding, writes one after the other.
+ */
+export async function ownListForPlanOn(d1: D1ReadDatabase | null, database: () => PrismaClient | Promise<PrismaClient>, userId: string): Promise<ShoppingListPort> {
+  if (d1) {
+    const shoppingListId = await ensureShoppingListIdOnD1(d1, userId, new Date());
+    return {
+      addMeals: (plan, mealsLeft) => addPlannedRecipesToShoppingListOnD1(d1, { shoppingListId, readerId: userId, plan, mealsLeft, now: new Date() }),
+    };
+  }
+  const db = await database();
+  const writes = await prismaShoppingListWrites(db, userId);
   return {
-    addRecipe: (recipeId: string, scaleFactor: number, writeKey: string) =>
-      writes.addRecipe(recipeId, scaleFactor, { token: writeKey, request: { recipeId, scaleFactor } }),
+    async addMeals(plan, mealsLeft) {
+      const meals = await mealsLeft();
+      let missing = 0;
+      for (const { recipeId, scale } of meals) {
+        if (!(await writes.addRecipe(recipeId, scale, { token: null, request: null }))) missing += 1;
+      }
+      await prismaMarkListed(db, plan, meals);
+      return { meals: meals.length - missing, missing };
+    },
   };
 }
 
