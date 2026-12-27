@@ -304,6 +304,7 @@ function RecipeDetail() {
   const [savedCookbookIds, setSavedCookbookIds] = useState<Set<string>>(
     () => new Set(savedInCookbookIds)
   );
+  const isKept = isSaved || savedCookbookIds.size > 0;
   const [isAlreadyInList, setIsAlreadyInList] = useState(() => hasIngredientsInShoppingList);
   const loginRedirect = `/login?redirectTo=${encodeURIComponent(`/recipes/${recipe.id}`)}`;
 
@@ -566,8 +567,9 @@ function RecipeDetail() {
       >
         Cook
       </Button>
-      <Button variant="outline" tone="secondary" aria-label="Save" onClick={handleOpenSaveModal} data-testid="recipe-header-save-action">
-        <Bookmark />
+      {/* Kept in Saved or in a cookbook, it says so: the name for a screen reader, the filled bookmark for the eye. */}
+      <Button variant="outline" tone="secondary" aria-label={isKept ? "Saved" : "Save"} onClick={handleOpenSaveModal} data-testid="recipe-header-save-action">
+        <Bookmark fill={isKept ? "currentColor" : "none"} />
       </Button>
       <Button variant="outline" tone="secondary" aria-label={addToListLabel} onClick={handleAddToList} aria-pressed={isAlreadyInList} data-testid="recipe-header-list-action">
         <ShoppingCart />

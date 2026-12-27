@@ -128,6 +128,7 @@ test.describe("Social", () => {
     // The recipe still reads as saved in that cookbook after a reload.
     await verifyAfterReload(async () => {
       await expect(risottoHeading(page)).toBeVisible();
+      await expect(page.getByTestId("recipe-header-save-action")).toHaveAccessibleName("Saved");
     });
     await waitForHydration(page);
     await page.getByTestId("recipe-header-save-action").click();
@@ -159,16 +160,19 @@ test.describe("Social", () => {
     const savedToggle = saveDialog.getByRole("button", { name: "Saved recipes", exact: true });
     const savedPage = page.getByRole("heading", { level: 1, name: "Saved Recipes", exact: true });
     const salmonLink = page.getByRole("main").locator(`a[href="${SALMON}"]`);
-    const openDialog = async () => {
+    // The recipe's own page says whether it is saved before the dialog opens.
+    const openDialog = async (saveButtonName: "Save" | "Saved") => {
+      const saveButton = page.getByTestId("recipe-header-save-action");
       await page.goto(SALMON);
       await waitForHydration(page);
-      await page.getByTestId("recipe-header-save-action").click();
+      await expect(saveButton).toHaveAccessibleName(saveButtonName);
+      await saveButton.click();
       await expect(saveDialog).toBeVisible();
     };
     const saved = () => page.waitForResponse((response) =>
       new URL(response.url()).pathname === `${SALMON}.data` && response.request().method() === "POST");
 
-    await openDialog();
+    await openDialog("Save");
     await expect(savedToggle).toHaveAttribute("aria-pressed", "false");
     await expectAccessible();
     const kept = saved();
@@ -182,7 +186,7 @@ test.describe("Social", () => {
       await expect(salmonLink).toBeVisible();
     });
 
-    await openDialog();
+    await openDialog("Saved");
     await expect(savedToggle).toHaveAttribute("aria-pressed", "true");
     const takenOut = saved();
     await savedToggle.click();
