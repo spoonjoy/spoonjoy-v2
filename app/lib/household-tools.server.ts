@@ -193,5 +193,5 @@ export async function householdPlanScope({ d1, userId }: HouseholdCaller, househ
 export async function sharedListForPlan(caller: HouseholdCaller, householdId: string, listId: string | undefined): Promise<ShoppingListPort> {
   const list = listId && await getHouseholdList(d1HouseholdListStore(caller.d1), { householdId, listId, userId: caller.userId });
   if (!list) throw new ApiAuthError("Give listId, one of the household's shopping lists from list_households", 400);
-  return d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId, now: new Date() });
+  return d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId });
 }

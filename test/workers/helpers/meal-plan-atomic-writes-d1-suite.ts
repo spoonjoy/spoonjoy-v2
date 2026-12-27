@@ -31,7 +31,7 @@ describe.each([
   const storeOn = async (binding: D1Database) => planStoreOn(binding as never, await getDb({ DB: database() }));
   const listOn = async (binding: D1Database) =>
     household
-      ? d1HouseholdListRecipes(binding as never, { listId: "mpa-list", userId: "mpa-ann", now: new Date() })
+      ? d1HouseholdListRecipes(binding as never, { listId: "mpa-list", userId: "mpa-ann" })
       : ownListForPlanOn(binding as never, () => getDb({ DB: database() }), "mpa-ann");
   const before = (pattern: RegExp, other: () => Promise<unknown>) => interleavedD1(database() as never, pattern, other as never);
   const dinner = { kind: "recipe", date: DAY, mealType: "dinner", recipeId: "mpa-rice", scaleFactor: 2 };

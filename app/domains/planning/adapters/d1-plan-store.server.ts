@@ -2,7 +2,7 @@
 // what it depends on is read inside it, so of two changes at the same moment the second sees the first.
 import type { PrismaClient } from "@prisma/client";
 import type { D1Query, D1ReadDatabase } from "~/lib/d1-read.server";
-import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
+import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure, LATER_UPDATED_AT } from "~/lib/d1-write.server";
 import type { EntryPlace, PlanSettings, PlanStore } from "../application/plan";
 import type { PlanEntry } from "../model/plan-entry";
 import { isHousehold, prismaPlanStore } from "./prisma-plan-store";
@@ -19,7 +19,7 @@ function makeRoom(plan: PlanSettings, entryId: string, { date, mealType, index }
   const { entries, planId } = entryTableOf(plan);
   const free = index ?? Number.MAX_SAFE_INTEGER;
   return [
-    `UPDATE ${entries} SET "position" = "slot"."place" + ("slot"."place" >= ?), "updatedAt" = ?
+    `UPDATE ${entries} SET "position" = "slot"."place" + ("slot"."place" >= ?), "updatedAt" = ${LATER_UPDATED_AT}
      FROM (
        SELECT "id", ROW_NUMBER() OVER (ORDER BY "position", "id") - 1 AS "place" FROM ${entries}
        WHERE ${planId} = ? AND "date" = ? AND "mealType" = ? AND "deletedAt" IS NULL AND "id" <> ?
@@ -78,7 +78,7 @@ function d1PlanChanges(db: D1ReadDatabase): Pick<PlanStore, "insertEntry" | "rem
       const live = isLive(plan, entryId, seen);
       const at = d1Timestamp(new Date());
       const [removed] = await d1WriteBatch(db, [
-        [`UPDATE ${entryTableOf(plan).entries} SET "deletedAt" = ?, "updatedAt" = ? WHERE ${live.sql} RETURNING "id"`, at, at, ...live.values],
+        [`UPDATE ${entryTableOf(plan).entries} SET "deletedAt" = ?, "updatedAt" = ${LATER_UPDATED_AT} WHERE ${live.sql} RETURNING "id"`, at, at, ...live.values],
       ]);
       return removed!.rows.length > 0;
     },
@@ -92,7 +92,7 @@ function d1PlanChanges(db: D1ReadDatabase): Pick<PlanStore, "insertEntry" | "rem
         d1Guard(`EXISTS (SELECT 1 FROM ${entries} WHERE ${live.sql})`, ...live.values),
         makeRoom(plan, entryId, to, at),
         [
-          `UPDATE ${entries} SET "date" = ?, "mealType" = ?, "position" = ${free.sql}, "updatedAt" = ? WHERE "id" = ? RETURNING "position"`,
+          `UPDATE ${entries} SET "date" = ?, "mealType" = ?, "position" = ${free.sql}, "updatedAt" = ${LATER_UPDATED_AT} WHERE "id" = ? RETURNING "position"`,
           to.date, to.mealType, ...free.values, at, entryId,
         ],
       );

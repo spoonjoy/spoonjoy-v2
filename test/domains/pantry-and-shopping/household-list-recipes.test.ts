@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { d1HouseholdListRecipes } from "~/domains/pantry-and-shopping";
 import type { PlanSettings } from "~/domains/planning";
 import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
@@ -9,7 +9,6 @@ import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sq
 // text on the list, combined across the week's recipes, added by the cook who sent them, with the plan's record of the meals.
 
 let database: MigratedSqlite;
-const now = new Date("2026-11-24T12:00:00.000Z");
 const run = (sql: string) => database.sqlite.prepare(sql).run();
 
 function items() {
@@ -27,7 +26,7 @@ function shop(...meals: Array<[recipeId: string, scale: number]>) {
     run(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "recipeTitle", "scaleFactor") VALUES ('${entryId}', 'p1', '2026-11-24', 'dinner', 'recipe', 'x', ${scale})`);
     return { entryId, recipeId, scale, from: 0, to: scale };
   });
-  return d1HouseholdListRecipes(database.binding, { listId: "l1", userId: "ben", now }).addMeals(plan, async () => left);
+  return d1HouseholdListRecipes(database.binding, { listId: "l1", userId: "ben" }).addMeals(plan, async () => left);
 }
 
 function listedScales() {
@@ -67,7 +66,10 @@ beforeEach(() => {
   }
 });
 
-afterEach(() => database.close());
+afterEach(() => {
+  vi.useRealTimers();
+  database.close();
+});
 
 describe("a planned recipe on a household shopping list", () => {
   it("adds the recipe's ingredients, scaled and combined, after what the list already has", async () => {
@@ -108,10 +110,30 @@ describe("a planned recipe on a household shopping list", () => {
     expect(items()).toHaveLength(1);
   });
 
+  it("dates the lines when the batch that adds them is sent, not when the first try began", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-24T12:00:00.000Z") });
+    let sends = 0;
+    const binding = {
+      ...database.binding,
+      batch: async (statements: never) => {
+        sends += 1;
+        // The first batch reads the recipe; the second, which adds it, is lost before D1 runs it.
+        if (sends !== 2) return database.binding.batch(statements);
+        vi.setSystemTime(new Date("2026-11-24T12:00:05.000Z"));
+        throw new Error("Network connection lost.");
+      },
+    };
+    run(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "recipeTitle") VALUES ('e-late', 'p1', '2026-11-24', 'dinner', 'recipe', 'x')`);
+    const list = d1HouseholdListRecipes(binding as never, { listId: "l1", userId: "ben" });
+    expect(await list.addMeals(plan, async () => [{ entryId: "e-late", recipeId: "r-stew", scale: 1, from: 0, to: 1 }])).toEqual({ meals: 1, missing: 0 });
+    const added = `SELECT DISTINCT "updatedAt" FROM "HouseholdListItem" WHERE "addedById" = 'ben'`;
+    expect(database.sqlite.prepare(added).pluck().all()).toEqual(["2026-11-24T12:00:05.000Z"]);
+  });
+
   it("writes nothing when a meal isn't as it was read, however often it is read again, and says to try later", async () => {
     const entry = { entryId: "e-none", recipeId: "r-stew", scale: 1, from: 0, to: 1 };
     let reads = 0;
-    const list = d1HouseholdListRecipes(database.binding, { listId: "l1", userId: "ben", now });
+    const list = d1HouseholdListRecipes(database.binding, { listId: "l1", userId: "ben" });
     await expect(list.addMeals(plan, async () => { reads += 1; return [entry]; })).rejects.toBeInstanceOf(D1WriteUnavailableError);
     expect(reads).toBe(5);
     expect(items()).toHaveLength(1);

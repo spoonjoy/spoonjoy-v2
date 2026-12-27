@@ -91,7 +91,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const list = await getHouseholdList(householdLists(context), { householdId: household.id, listId: fields.listId ?? "", userId });
       if (!list) return planRefused(intent, "Choose one of the household's shopping lists.");
       const { start } = await getWeek(plans, scope, day);
-      const onList = d1HouseholdListRecipes(requestD1(context) as D1ReadDatabase, { listId: list.id, userId, now: new Date() });
+      const onList = d1HouseholdListRecipes(requestD1(context) as D1ReadDatabase, { listId: list.id, userId });
       const week = { from: start, to: addDays(start, 6) };
       // The list writes the new meals together, so chicken stock in two of them is one line.
       const added = await addPlannedMealsToList(plans, onList, scope, week);

@@ -84,6 +84,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   database.close();
 });
@@ -118,13 +119,55 @@ describe.each([
     expect((await plan()).map((entry) => entry.onShoppingList)).toEqual([true]);
   });
 
-  it("adds only the meals the other hadn't when their days overlap", async () => {
+  // The other request's server clock runs a second later, as when time passes between the two, or a second earlier.
+  it.each([1000, -1000])("adds only the meals the other hadn't when their days overlap, and a phone that synced in between hears of it (clock %i ms)", async (later) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
     await planned();
     await planned({ date: "2027-01-06" });
     const [ann, ben] = pair();
-    const answers = await atOnce([ann, shop("2027-01-06")], [ben, shop()], LIST_WRITE);
+    // Both keep a cursor: the list's own sync, and the plan's.
+    const listSync = (cursor = "") => call("GET", `shopping-list/sync${cursor}`)(devices.ann!, database.binding);
+    const planSync = (cursor = "") => call("GET", `plan/sync${on}${cursor && `${household ? "&" : "?"}${cursor.slice(1)}`}`)(devices.ann!, database.binding);
+    let listCursor = "";
+    let planCursor = "";
+    const shopFirstDay = shop();
+    const shopThenSync: Send = async (device, binding) => {
+      vi.setSystemTime(start + 5000);
+      const answer = await shopFirstDay(device, binding);
+      listCursor = `?cursor=${encodeURIComponent((await listSync()).data.nextCursor)}`;
+      planCursor = `?cursor=${encodeURIComponent((await planSync()).data.nextCursor)}`;
+      vi.setSystemTime(start + 5000 + later);
+      return answer;
+    };
+    const answers = await atOnce([ann, shop("2027-01-06")], [ben, shopThenSync], LIST_WRITE);
     expect(listed()).toEqual(household ? ["6 cup rice", "6 cup rice"] : ["12 cup rice"]);
     expect(answers.map(({ data }) => data.added)).toEqual([1, 1]);
+    if (household) {
+      const [first, second] = rows(`SELECT "updatedAt" FROM "HouseholdListItem" ORDER BY "sortIndex"`).map(({ updatedAt }) => Date.parse(updatedAt));
+      expect([first, second]).toEqual([start + 5000, start + 5000 + later]);
+    } else {
+      expect((await listSync(listCursor)).data.items).toMatchObject([{ quantity: 12 }]);
+    }
+    if (later > 0) expect((await planSync(planCursor)).data.changes).toMatchObject([{ entry: { date: "2027-01-06", onShoppingList: true } }]);
+  });
+
+  it("tells a phone that synced in between of the second of two moves, though its server's clock is behind", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    const meal = await planned();
+    const [ann, ben] = pair();
+    let cursor = "";
+    const sync = () => call("GET", `plan/sync${on || "?"}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`)(devices.ann!, database.binding);
+    const toSnack = change("PATCH", meal.id, { mealType: "snack" });
+    await atOnce([ann, change("PATCH", meal.id, { mealType: "lunch" })], [ben, async (device, binding) => {
+      vi.setSystemTime(start + 5000);
+      const answer = await toSnack(device, binding);
+      cursor = (await sync()).data.nextCursor;
+      vi.setSystemTime(start);
+      return answer;
+    }], PLAN_ENTRY_WRITE);
+    expect((await sync()).data.changes).toMatchObject([{ id: meal.id, entry: { mealType: "lunch" } }]);
   });
 
   it("leaves off the list a meal removed as it was being shopped for", async () => {
