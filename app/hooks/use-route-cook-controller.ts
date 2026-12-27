@@ -6,7 +6,7 @@ import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimerScope, cookTimers } from "~/lib/cook-timers";
 import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
 import { useFinishCooking } from "~/lib/cook/finish-cooking";
-import { endTimerCook, endTimerCookFinishedElsewhere, noteAccountCook, noteTimerCook } from "~/lib/cook/timer-cook";
+import { endTimerCook, noteTimerCook, type CookAct } from "~/lib/cook/timer-cook";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -322,16 +322,20 @@ export function useRouteCookController(
     checkedStepOutputIds: Array.from(checkedStepOutputs),
   }), [savedStepIndex, steps, scaleFactor, checkedIngredients, checkedStepOutputs]);
   // What this tab shows, for progress arriving from the account.
-  const shown = useRef({ anyChecked: false, cookMode: false });
+  const shown = useRef({ anyChecked: false, inProgress: false, cookMode: false });
+  // What the cook did here since their timers were last noted.
+  const cookAct = useRef<CookAct | null>(null);
   useEffect(() => {
-    shown.current = { anyChecked: checkedIngredients.size + checkedStepOutputs.size > 0, cookMode: isCookMode };
-  }, [checkedIngredients, checkedStepOutputs, isCookMode]);
+    const checkedCount = checkedIngredients.size + checkedStepOutputs.size;
+    shown.current = { anyChecked: checkedCount > 0, inProgress: !nothingInProgress(savedStepIndex, checkedCount), cookMode: isCookMode };
+  }, [savedStepIndex, checkedIngredients, checkedStepOutputs, isCookMode]);
   const applyRemoteCookProgress = useCallback((progress: CookProgressValue) => {
     // The cook was finished or cleared somewhere else: this tab's own step belonged to it, and sending it again would
     // put the recipe back in Cooking now. A tab in cook mode with nothing checked can't tell that from another device
     // turning back to the first step, so it stays where the cook is reading.
     const nothing = nothingInProgress(progress.activeStepIndex, progress.checkedIngredientIds.length + progress.checkedStepOutputIds.length);
-    if (nothing && cookSessionUserId !== null) endTimerCookFinishedElsewhere(cookSessionUserId, recipe.id);
+    // Its timers here went with it. A cook begun by its timer alone, which the account never knew about, carries on.
+    if (nothing && shown.current.inProgress) endTimerCook(cookSessionUserId, recipe.id);
     if (
       nothing &&
       (shown.current.anyChecked || !shown.current.cookMode)
@@ -386,6 +390,7 @@ export function useRouteCookController(
   const toggleIngredient = (id: string) => {
     beginOnThisStep();
     const newChecked = toggledId(checkedIngredients, id);
+    cookAct.current = "check";
     setCheckedIngredients(newChecked);
     autoStart.afterCheck(checkedIngredients, newChecked);
 
@@ -404,6 +409,7 @@ export function useRouteCookController(
   const toggleStepOutput = (id: string) => {
     beginOnThisStep();
     const newChecked = toggledId(checkedStepOutputs, id);
+    cookAct.current = "check";
     setCheckedStepOutputs(newChecked);
 
     // PostHog: Track step output check/uncheck
@@ -602,10 +608,10 @@ export function useRouteCookController(
     });
   }, [loadedCookProgressRecipeId, recipe.id, cookMode, activeCookStepIndex, steps]);
 
-  // Signed out, the Cooking now list lives in this browser; signed in, the account keeps it and this follows along.
+  // Signed out, the Cooking now list lives in this browser; signed in, the account keeps it.
   useEffect(() => {
-    if (loadedCookProgressRecipeId !== recipe.id) return;
-    const write = {
+    if (loadedCookProgressRecipeId !== recipe.id || cookSessionUserId) return;
+    recordLocalCookingNow({
       recipe: { id: recipe.id, title: recipe.title, coverImageUrl },
       activeStepId: steps[savedStepIndex]?.id ?? null,
       activeStepIndex: savedStepIndex,
@@ -613,9 +619,7 @@ export function useRouteCookController(
       checkedIds: [...checkedIngredients, ...checkedStepOutputs],
       totalCount: cookProgressBounds.ingredientIds.size + cookProgressBounds.stepOutputIds.size,
       now: Date.now(),
-    };
-    if (cookSessionUserId) noteAccountCook(cookSessionUserId, write);
-    else recordLocalCookingNow(write);
+    });
   }, [
     loadedCookProgressRecipeId,
     cookSessionUserId,
@@ -630,6 +634,7 @@ export function useRouteCookController(
   ]);
 
   // Timers live in this browser either way, so a cook begun by one is remembered here (app/lib/cook/timer-cook.ts).
+  const checkedCount = checkedIngredients.size + checkedStepOutputs.size;
   const noteTimers = useCallback(() => {
     if (loadedCookProgressRecipeId !== recipe.id) return;
     noteTimerCook(cookSessionUserId, {
@@ -637,8 +642,10 @@ export function useRouteCookController(
       activeStepId: steps[activeCookStepIndex]?.id ?? null,
       activeStepIndex: activeCookStepIndex,
       stepCount: steps.length,
+      checkedCount,
       totalCount: cookProgressBounds.ingredientIds.size + cookProgressBounds.stepOutputIds.size,
-    });
+    }, cookAct.current);
+    cookAct.current = null;
   }, [
     loadedCookProgressRecipeId,
     cookSessionUserId,
@@ -647,6 +654,7 @@ export function useRouteCookController(
     coverImageUrl,
     steps,
     activeCookStepIndex,
+    checkedCount,
     cookProgressBounds,
   ]);
   useEffect(noteTimers, [noteTimers]);
@@ -668,6 +676,7 @@ export function useRouteCookController(
     setScale,
     goToStep: (index) => {
       const step = clampStepIndex(index, steps.length);
+      if (step !== activeCookStepIndex) cookAct.current = "step";
       tabOwnsStep.current = true;
       setActiveCookStepIndex(step);
       setSavedStepIndex(step);

@@ -1100,7 +1100,7 @@ describe("Kitchen Index Route", () => {
         );
         noteTimerCook("u1", {
           recipe: { ...startedRecipe, coverImageUrl: null },
-          activeStepId: "s1", activeStepIndex: 0, stepCount: 3, totalCount: 4,
+          activeStepId: "s1", activeStepIndex: 0, stepCount: 3, checkedCount: 0, totalCount: 4,
         });
         const Stub = createTestRoutesStub([{
           path: "/",
