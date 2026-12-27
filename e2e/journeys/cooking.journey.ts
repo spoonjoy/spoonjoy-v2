@@ -581,6 +581,8 @@ test.describe("Cooking Lemon Herb Rice", () => {
       await page.goto("/");
       await waitForHydration(page);
       const strip = page.getByRole("region", { name: "Cooking now" });
+      // Reloading tab one didn't save its step over the later one tab two moved the cook on to.
+      await expect(strip.getByTestId("cooking-now-step")).toHaveText("Step 3 of 3");
       await strip.getByRole("link", { name: "Back to Lemon Herb Rice", exact: true }).click();
       await expect(page).toHaveURL(LEMON_RICE_COOK_URL);
       await expect(panel).toContainText("Step 2 of 3");
