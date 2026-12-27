@@ -11,6 +11,12 @@ import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { createTestRecipe, createTestUser, getOrCreateIngredientRef, getOrCreateUnit } from "../utils";
 
+// Rows seeded through the local client hold dates D1's adapter can't read, so only the SQL sent to the binding runs on D1.
+vi.mock("~/lib/route-platform.server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("~/lib/route-platform.server")>(),
+  getRequestDb: () => getLocalDb(),
+}));
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const START = new Date("2026-03-02T08:00:00.000Z");
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
