@@ -56,6 +56,7 @@ export interface LinkOwnProps {
    * error, a Form's message, an Alert's text, an Item's description). Pass `inline` for a
    * sentence in another element, and `inline={false}` for a link that is alone in its `Text`.
    * @claim "On a touch screen a link" registry/ouro/components/ouro/link/link.touch.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.touch.test.tsx::gives a link on its own line a 44px box, centred on its text)
+   * @claim "On a touch screen a link" registry/ouro/components/ouro/link/link.touch.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.touch.test.tsx::a short standalone link's words sit in the middle of its target > %s)
    * @claim "On a touch screen a link" registry/ouro/components/ouro/link/link.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.test.tsx::Link with a mouse > is as tall as its text with a fine pointer, standing alone or in a sentence)
    * @claim "On a touch screen a link" registry/ouro/components/ouro/link/link.touch.test.tsx verify:testExists(registry/ouro/components/ouro/link/link.touch.test.tsx::a link in running text keeps to its line)
    */
@@ -106,6 +107,24 @@ const standalone =
   "pointer-coarse:not-in-[:is(p,label,dt,dd,[data-ouro=text],[data-ouro-text])]:min-w-ouro-11 " +
   "pointer-coarse:not-in-[:is(p,label,dt,dd,[data-ouro=text],[data-ouro-text])]:items-center";
 const alwaysStandalone = "pointer-coarse:inline-flex pointer-coarse:min-h-ouro-11 pointer-coarse:min-w-ouro-11 pointer-coarse:items-center";
+
+// Text narrower than the 44px box sits in its middle. `justify-center` alone would also centre the text of a link its
+// column stretches, so an empty spacer takes the room of a box wider than 44px and keeps the text at the start. The
+// spacer comes after the text (`order-1`), because the first item sets the baseline that the words beside the link line
+// up with. Beside an icon it takes back the gap the row gives it. It is a ::before, because where the engine lacks
+// `corner-shape` the focus ring's corners are drawn in the ::after (`squircleCorners()`). Running text gets neither, nor does a
+// link with elements of the app's own besides an icon at its words' side: they may share out its width (`ms-auto`).
+const spacer =
+  "pointer-coarse:[&::before]:order-1 pointer-coarse:[&::before]:grow pointer-coarse:[&::before]:max-w-[calc((100%-1px-var(--ouro-size-11))*99)] " +
+  "pointer-coarse:has-[>svg:not([data-ouro-external])]:[&::before]:-ms-1.5";
+const centred =
+  "pointer-coarse:not-in-[:is(p,label,dt,dd,[data-ouro=text],[data-ouro-text])]:not-has-[>:not(svg:not([class*=-auto]),[data-slot^=link-])]:justify-center-safe " +
+  "pointer-coarse:not-in-[:is(p,label,dt,dd,[data-ouro=text],[data-ouro-text])]:not-has-[>:not(svg:not([class*=-auto]),[data-slot^=link-])]:[&::before]:content-['']";
+const alwaysCentred =
+  "pointer-coarse:not-has-[>:not(svg:not([class*=-auto]),[data-slot^=link-])]:justify-center-safe pointer-coarse:not-has-[>:not(svg:not([class*=-auto]),[data-slot^=link-])]:[&::before]:content-['']";
+// A className or style that arranges the link's own contents (a gap, a justify, a direction, a forced grid or block) or
+// draws with its ::before is left to do so: the spacer would take part in that arrangement or replace what it draws.
+const arrangesContents = /\b(?:gap|before)\b|\b(?:justify|place)-(?!self)|\bflex-(?:col|row|wrap)|(?:grid|block)!|columnGap|justifyContent|flex[DW]/;
 
 // In running text an outline would cover the next character (a comma right after the link), so
 // focus thickens the underline in the ring's colour. The outline stays, transparent, because
@@ -261,6 +280,7 @@ export function Link(props: LinkProps): JSX.Element {
         ]
       : /* istanbul ignore next @preserve -- production only */ undefined,
   );
+  const arranged = arrangesContents.test(String([className, ...Object.keys(rest.style ?? {})]));
   const externalIcon = (
     <svg
       aria-hidden="true"
@@ -290,7 +310,7 @@ export function Link(props: LinkProps): JSX.Element {
       data-inline={inlineProp ? "" : undefined}
       {...(current ? { "aria-current": current } : {})}
       data-current={marked ? "" : undefined}
-      className={cn(base, iconInlineClass, inlineProp === undefined ? [standalone, inTextFocus, iconRowClass, iconInTextClass] : inlineProp ? [inlineFocus, alwaysIconInTextClass] : [alwaysStandalone, alwaysIconRowClass], tones[tone], currentClass, className)}
+      className={cn(base, iconInlineClass, inlineProp === undefined ? [standalone, !arranged && [centred, spacer], inTextFocus, iconRowClass, iconInTextClass] : inlineProp ? [inlineFocus, alwaysIconInTextClass] : [alwaysStandalone, !arranged && [alwaysCentred, spacer], alwaysIconRowClass], tones[tone], currentClass, className)}
     >
       {external ? (
         // On a coarse pointer a standalone link is itself a flex box (for its 44px target), so

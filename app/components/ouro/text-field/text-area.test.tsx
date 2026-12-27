@@ -488,6 +488,48 @@ describe("TextArea autoGrow", () => {
       await expect.poll(() => height(textarea)).toBeCloseTo(narrow, 0);
     });
 
+    it("refits when the window's height alone moves a max-height set in window units", async () => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(safari);
+      const was = [window.innerWidth, window.innerHeight] as const;
+      await page.viewport(800, 900);
+      try {
+        const { textarea } = await render(<TextArea label="Notes" autoGrow rows={1} style={{ maxHeight: "40dvh" }} defaultValue={Array.from({ length: 10 }, (_, line) => `Line ${line}`).join("\n")} />);
+        const whole = height(textarea);
+        expect(textarea.style.overflowY).toBe("hidden");
+        await page.viewport(800, 400);
+        await expect.poll(() => textarea.style.overflowY).toBe("auto");
+        expect(height(textarea)).toBeLessThanOrEqual(160.5);
+        await page.viewport(800, 900);
+        await expect.poll(() => height(textarea)).toBeCloseTo(whole, 0);
+        expect(textarea.style.overflowY).toBe("hidden");
+        // A resize that moves neither the width nor the cap measures nothing, so it puts no scroll position back.
+        textarea.style.height = "50px";
+        window.dispatchEvent(new Event("resize"));
+        await frames(2);
+        expect(textarea.style.height).toBe("50px");
+      } finally {
+        await page.viewport(...was);
+      }
+    });
+
+    it("stops listening to the window once it is gone", async () => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(safari);
+      const listening = new Set<unknown>();
+      const [add, remove] = [window.addEventListener, window.removeEventListener];
+      vi.spyOn(window, "addEventListener").mockImplementation((...args: Parameters<typeof add>) => {
+        if (args[0] === "resize") listening.add(args[1]);
+        add.apply(window, args);
+      });
+      vi.spyOn(window, "removeEventListener").mockImplementation((...args: Parameters<typeof remove>) => {
+        if (args[0] === "resize") listening.delete(args[1]);
+        remove.apply(window, args);
+      });
+      const { rerender } = await render(<TextArea label="Notes" autoGrow rows={1} defaultValue="one" />);
+      expect(listening.size).toBeGreaterThan(0);
+      await rerender(<></>);
+      expect(listening.size).toBe(0);
+    });
+
     it("does not watch the width when the browser does the sizing, or when the field does not grow", async () => {
       const long = "word ".repeat(40);
       const grown = await render(<TextArea label="Notes" autoGrow rows={1} maxRows={20} defaultValue={long} />);

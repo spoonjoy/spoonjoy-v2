@@ -49,6 +49,24 @@ describe("SegmentedControl glass", () => {
     expect(host.querySelector('[data-slot="segmented-control-icon"]')).toBeNull();
   });
 
+  it("keeps the capsule's own corners on one row, and a row's corners on more", async () => {
+    const { group } = await mount();
+    const ui = (width: number) => (
+      <div style={{ width }}>
+        <SegmentedControl label="View" hideLabel glass fullWidth items={[{ value: "a", label: "Everything" }, { value: "b", label: "Everybody" }]} />
+      </div>
+    );
+    const capsule = getComputedStyle(group).borderTopLeftRadius;
+    await act(async () => root!.render(ui(600)));
+    const track = host!.querySelector<HTMLElement>('[role="radiogroup"]')!;
+    const height = track.offsetHeight;
+    expect(getComputedStyle(track).borderTopLeftRadius).toBe(capsule);
+    expect(Number.parseFloat(capsule)).toBeGreaterThan(height);
+    await act(async () => root!.render(ui(140)));
+    await expect.poll(() => Number.parseFloat(getComputedStyle(track).borderTopLeftRadius)).toBeLessThanOrEqual(height / 2);
+    expect(track.offsetHeight).toBeGreaterThan(height * 1.5);
+  });
+
   it("marks the group with an empty data-glass, and fills its container with fullWidth", async () => {
     const { group } = await mount();
     expect(group.getAttribute("data-glass")).toBe("");
@@ -57,7 +75,6 @@ describe("SegmentedControl glass", () => {
     );
     const wide = host!.querySelector<HTMLElement>('[role="radiogroup"]')!;
     expect(Math.round(wide.getBoundingClientRect().width)).toBe(Math.round(host!.getBoundingClientRect().width));
-    expect(getComputedStyle(wide).display).toBe("grid");
   });
 
   it("is a 40px glass capsule with a rim and blur", async () => {

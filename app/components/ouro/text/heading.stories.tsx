@@ -64,7 +64,13 @@ export const Headings: Story = {
 export const Display: Story = {
   render: () => (
     <Surface>
-      <Heading level={1} size="display" style={{ maxWidth: "16ch" }}>
+      <Heading
+        level={1}
+        size="display"
+        style={{ maxWidth: "16ch" }}
+        data-ouro-allow="narrow-heading"
+        data-ouro-allow-why="The headline is held to 16ch on purpose, to show it wrap onto two balanced lines."
+      >
         Dinner, sorted before you get home.
       </Heading>
       <Text size="lg" tone="muted">

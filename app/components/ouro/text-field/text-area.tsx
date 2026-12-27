@@ -454,24 +454,37 @@ export function TextArea(props: TextAreaProps): JSX.Element {
   // The text rewraps when the width changes (a rotated phone, a resized window). The refit
   // runs in the next frame, never inside the observer's callback: a height set there is a new
   // observation the browser cannot deliver in the same frame, which it reports on the window
-  // as "ResizeObserver loop completed with undelivered notifications". Registered in
+  // as "ResizeObserver loop completed with undelivered notifications". A cap in window units (a
+  // Composer's) moves with the window's height alone, which the textarea reports as no width
+  // change, or as nothing when its own height holds it, so the window is heard too. Registered in
   // useLayoutEffect so a flushSync inside another observer never starts it mid-delivery.
   useLayoutEffect(() => {
     // Stryker disable next-line ConditionalExpression: observing on the native path only refits to the same height.
     if (!autoGrow || native) return;
     const textarea = textareaRef.current!;
     let width = textarea.offsetWidth;
+    let cap = getComputedStyle(textarea).maxHeight;
     let frame = 0;
-    const observer = new ResizeObserver(() => {
-      if (textarea.offsetWidth === width) return;
-      width = textarea.offsetWidth;
+    const refit = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => fitHeight(textarea, rows));
+      frame = requestAnimationFrame(() => {
+        const before = `${width} ${cap}`;
+        width = textarea.offsetWidth;
+        cap = getComputedStyle(textarea).maxHeight;
+        // Measuring puts back what scrolls around it, so a window resize that moves neither (a phone's toolbar, mid-scroll) leaves it be.
+        if (before !== `${width} ${cap}`) fitHeight(textarea, rows);
+      });
+    };
+    const observer = new ResizeObserver(() => {
+      // Stryker disable next-line ConditionalExpression: equivalent; refit compares the width itself, so this only spares a style read each time typing changes the height.
+      if (textarea.offsetWidth !== width) refit();
     });
     observer.observe(textarea);
+    window.addEventListener("resize", refit);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener("resize", refit);
     };
   },
   // Stryker disable next-line ArrayDeclaration: an empty list keeps the first rows and maxRows, which the width refit tests change.

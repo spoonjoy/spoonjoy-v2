@@ -72,6 +72,23 @@ it("keeps 44px segments with 16px text on a phone, also in landscape", async () 
   }
 });
 
+it.each([false, true])("keeps 44px to tap for every segment when they take two rows: glass %s", async (glass) => {
+  const host = await render(
+    <div style={{ width: 180 }}>
+      <SegmentedControl label="Units" fullWidth glass={glass} items={["Original", "Metric", "US", "Imperial"].map((label) => ({ value: label, label }))} />
+    </div>,
+  );
+  const segments = [...host.querySelectorAll<HTMLElement>("[data-ouro-segment]")];
+  // Glass wraps once it has been measured.
+  await expect.poll(() => segments.at(-1)!.offsetTop).toBeGreaterThan(segments[0]!.offsetTop);
+  for (const segment of segments) {
+    const rect = segment.getBoundingClientRect();
+    expect(rect.right).toBeLessThanOrEqual(host.firstElementChild!.getBoundingClientRect().right);
+    const [cx, cy] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+    for (const y of [cy - 21, cy + 21]) expect(document.elementFromPoint(cx, y)?.closest("[data-ouro-segment]")).toBe(segment);
+  }
+});
+
 it("presses a segment on tap", async () => {
   const host = await render(<SegmentedControl label="View" items={items} />);
   await commands.tap("[data-ouro-segment]:nth-of-type(2)");

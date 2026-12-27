@@ -144,7 +144,7 @@ export function ColorSchemeToggle(props: ColorSchemeToggleProps): JSX.Element {
   };
 
   return (
-    <div data-slot="color-scheme-toggle" data-ouro="color-scheme-toggle" data-variant={variant} className={cn("inline-flex", className)}>
+    <div data-slot="color-scheme-toggle" data-ouro="color-scheme-toggle" data-variant={variant} className={cn("inline-flex max-w-full", className)}>
       {variant === "segmented" ? (
         <SegmentedControl ref={ref as Ref<HTMLDivElement>} label={label} hideLabel items={options} value={scheme} onValueChange={choose} />
       ) : (

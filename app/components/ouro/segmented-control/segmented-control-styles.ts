@@ -1,4 +1,20 @@
-export { countClass, glassGroupClass, groupClass, iconClass, labelClass, ownLook, revealClass, rootClass, segmentClass, thumbClass };
+import type { CSSProperties } from "react";
+
+export {
+  countClass,
+  glassGroupClass,
+  groupClass,
+  iconClass,
+  labelClass,
+  ownLook,
+  revealClass,
+  rootClass,
+  segmentClass,
+  thumbClass,
+  rowsGroupStyle,
+  wrapGroupClass,
+  wrapSegmentClass,
+};
 
 // Class strings for SegmentedControl, apart from the component so its file exports only
 // components (React Fast Refresh). Class strings are literal so the app's Tailwind finds
@@ -43,8 +59,29 @@ const labelClass = "m-0 block text-sm leading-5 font-medium text-foreground sele
  */
 const groupClass =
   "relative isolate m-0 box-border inline-grid max-w-full grid-flow-col auto-cols-[minmax(max-content,1fr)] p-0.5 [anchor-scope:--ouro-segment] " +
-  "h-(--ouro-segmented-h) [--ouro-segmented-h:calc(var(--spacing)*11)] sm:pointer-fine:[--ouro-segmented-h:calc(var(--spacing)*9)] " +
+  "min-h-(--ouro-segmented-h) [--ouro-segmented-h:calc(var(--spacing)*11)] sm:pointer-fine:[--ouro-segmented-h:calc(var(--spacing)*9)] " +
   "rounded-ouro-control bg-muted forced-colors:border forced-colors:border-solid";
+
+/**
+ * The track while its segments may take more rows (see the component's `wraps`). One row stretches to the
+ * track's height. More are spaced apart for a finger, and a glass track then has the plain one's
+ * corners, because a capsule that tall would cut the thumb's.
+ *
+ * @internal
+ */
+const wrapGroupClass = "flex h-auto flex-wrap gap-y-2";
+
+/**
+ * The track once its segments are on more rows. Its corners stop at half of `--ouro-control-h`, so that is now one
+ * row's height with the track's inset, a step under `--ouro-segmented-h`: a theme of capsules would otherwise round the
+ * track past the thumb in its corner.
+ *
+ * @internal
+ */
+const rowsGroupStyle = { "--ouro-control-h": "calc(var(--ouro-segmented-h) - var(--spacing))" } as CSSProperties;
+
+/** A segment there: its row's height, and room for its label. @internal */
+const wrapSegmentClass = "min-h-9 pointer-coarse:min-w-max sm:pointer-fine:min-h-7";
 
 /**
  * The raised thumb behind the pressed segment. Server HTML places it by CSS anchor positioning
@@ -57,8 +94,8 @@ const groupClass =
  * @claim "so it is right before any script runs" registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx verify:testExists(registry/ouro/components/ouro/segmented-control/segmented-control.test.tsx::SegmentedControl > keeps the label id and pressed state in server HTML and hydrates without a mismatch)
  */
 const thumbClass =
-  "pointer-events-none absolute top-0.5 bottom-0.5 -z-1 rounded-ouro-control-md " +
-  "[position-anchor:--ouro-segment] start-[anchor(start)] end-[anchor(end)] [transform-origin:0_50%] " +
+  "pointer-events-none absolute -z-1 rounded-ouro-control-md " +
+  "[position-anchor:--ouro-segment] inset-[anchor(inside)] " +
   "bg-background dark:bg-[color-mix(in_oklab,var(--foreground)_16%,var(--muted))] " +
   // Comes after dark:, so under forced colours the fill is Highlight in either theme: the dark fill
   // would otherwise win the cascade and be forced to Canvas, leaving HighlightText unreadable on it.
@@ -83,6 +120,8 @@ const thumbClass =
  */
 const segmentClass =
   "press relative m-0 box-border flex cursor-pointer items-center justify-center px-3 pointer-coarse:min-w-ouro-11 " +
+  // Where the track wraps: a new row when the label doesn't fit on this one, and a row's segments share it. A grid ignores these.
+  "grow basis-0 pointer-coarse:basis-ouro-11 " +
   "rounded-ouro-control-md border-0 bg-transparent text-base font-medium whitespace-nowrap text-[color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))] sm:pointer-fine:text-sm " +
   "select-none touch-manipulation [-webkit-tap-highlight-color:transparent] " +
   "not-data-disabled:not-data-pressed:pointer-fine:hover:text-foreground data-pressed:text-foreground " +
@@ -105,9 +144,9 @@ const countClass =
  * @internal
  */
 const glassGroupClass =
-  // ButtonGroup's glass height class, so the docs CSS carries it once; cn's merge drops the group's own h-.
+  // ButtonGroup's glass height class, so the docs CSS carries it once.
   "h-(--ouro-glass-h,calc(var(--spacing)*10)) " +
-  "min-h-ouro-8 [--sq-hold:0.90] rounded-full [corner-shape:superellipse(1.05)] border border-(--ouro-glass-rim) " +
+  "min-h-ouro-8 [--sq-hold:0.90] [corner-shape:superellipse(1.05)] border border-(--ouro-glass-rim) " +
   "bg-(--ouro-glass-segmented-bg,color-mix(in_oklab,var(--ouro-glass)_var(--ouro-glass-tint),transparent)) shadow-(--shadow-sm) backdrop-blur-xl " +
   "[&_[data-ouro-segment-thumb]]:rounded-full [&_[data-ouro-segment-thumb]]:bg-foreground/10 " +
   // Stryker disable next-line StringLiteral: a test cannot emulate reduced transparency (Playwright has no option for it)

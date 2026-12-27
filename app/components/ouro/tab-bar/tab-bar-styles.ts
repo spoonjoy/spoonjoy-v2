@@ -55,7 +55,9 @@ const tabClass =
 
 const iconClass = "flex size-[1.375rem] shrink-0 items-center justify-center [&>svg]:size-full";
 
-const labelClass = "max-w-full truncate text-[0.6875rem] leading-none font-semibold tracking-[0.01em]";
+// `truncate` cuts what leaves the label's box, and its line is no taller than its text: the padding gives tails (g, p) and
+// accents room, and the equal negative margins keep the label where it was.
+const labelClass = "-my-[0.25em] max-w-full truncate py-[0.25em] text-[0.6875rem] leading-none font-semibold tracking-[0.01em]";
 
 /** The accessory sits apart in a circle of its own, as tall as the bar. */
 const accessoryClass =

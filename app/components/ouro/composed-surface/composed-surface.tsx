@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type JSX, type ReactNode, type SVGProps, useState } from "react";
+import { Fragment, type JSX, type ReactNode, type SVGProps, useRef, useState } from "react";
 import { AspectRatio } from "~/components/ouro/aspect-ratio/aspect-ratio";
 import { Alert } from "~/components/ouro/alert/alert";
 import { Badge } from "~/components/ouro/badge/badge";
@@ -358,9 +358,9 @@ function ActionButton({ node, ctx }: { node: ComposedNode; ctx: Context }): JSX.
   const [pending, setPending] = useState(false);
   const [open, setOpen] = useState(false);
   const primary = p.emphasis === "primary";
-  // How the press that started this action arrived; a confirmed press keeps the origin of the click that opened its sheet.
-  // Stryker disable next-line StringLiteral: the sheet opens only from a press, which sets this before a confirmation reads it.
-  const [opened, setOpened] = useState<PersonPress["origin"]>("pointer");
+  // How the latest press in the confirm sheet arrived. A confirmed action records the press that confirmed it, not the one
+  // that opened its sheet (ourostack/ouro-ui-core#263).
+  const confirming = useRef<PersonPress["origin"]>(undefined);
   const send = (how: PersonPress["origin"], confirmed?: true) => ctx.onPress(personPress(node, confirmed, ctx.data, how), live);
   const button = (onClick: (how: PersonPress["origin"]) => void, end?: typeof HandoffIcon) => (
     // A primary button is Button's default, solid in the primary tone.
@@ -372,34 +372,34 @@ function ActionButton({ node, ctx }: { node: ComposedNode; ctx: Context }): JSX.
   if (p.press === "confirm")
     return (
       <>
-        {button((how) => {
-          setOpened(how);
-          setOpen(true);
-        })}
-        <ConfirmDialog
-          open={open}
-          onOpenChange={setOpen}
-          title={`${p.label}?`}
-          description={
-            // The confirmation's description is a <p>, so each prepared value is a line of its own inside it.
-            <>
-              {p.confirm!.description}
-              {p.confirm!.fields.map((f) => (
-                <span key={f.label} data-slot="composed-surface-confirm-field" className={FIELD_CLASS}>
-                  <span data-slot="composed-surface-confirm-label" className={FIELD_LABEL_CLASS}>{f.label}:</span> {f.value}
-                  {f.raw !== undefined && (
-                    <>
-                      {" "}
-                      <span data-slot="composed-surface-confirm-raw" className={RAW_CLASS}>{f.raw}</span>
-                    </>
-                  )}
-                </span>
-              ))}
-            </>
-          }
-          confirmLabel={p.label}
-          onConfirm={() => send(opened, true)}
-        />
+        {button(() => setOpen(true))}
+        {/* onConfirm doesn't say how its press arrived. React hands a portal's clicks to the portal's parents, so this reads it first. */}
+        <span style={{ display: "contents" }} onClickCapture={(event) => { confirming.current = pressOrigin(event); }}>
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title={`${p.label}?`}
+            description={
+              // The confirmation's description is a <p>, so each prepared value is a line of its own inside it.
+              <>
+                {p.confirm!.description}
+                {p.confirm!.fields.map((f) => (
+                  <span key={f.label} data-slot="composed-surface-confirm-field" className={FIELD_CLASS}>
+                    <span data-slot="composed-surface-confirm-label" className={FIELD_LABEL_CLASS}>{f.label}:</span> {f.value}
+                    {f.raw !== undefined && (
+                      <>
+                        {" "}
+                        <span data-slot="composed-surface-confirm-raw" className={RAW_CLASS}>{f.raw}</span>
+                      </>
+                    )}
+                  </span>
+                ))}
+              </>
+            }
+            confirmLabel={p.label}
+            onConfirm={() => send(confirming.current, true)}
+          />
+        </span>
       </>
     );
   return button((how) => {
