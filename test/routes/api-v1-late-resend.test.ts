@@ -11,6 +11,7 @@ import { getLocalDb } from "~/lib/db.server";
 import { LATE_RESEND_TTL_MS } from "~/lib/late-resend.server";
 import * as recipeImport from "~/lib/recipe-import.server";
 import { cleanupDatabase } from "../helpers/cleanup";
+import { NETWORK_LOST_MESSAGE } from "../helpers/flaky-d1";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { expectConsoleError } from "../warning-policy";
 import { createTestRecipe, createTestUser, getOrCreateIngredientRef, getOrCreateUnit } from "../utils";
@@ -531,6 +532,33 @@ describe("a change sent again weeks after its answer was lost", () => {
     expect(await db.recipeSpoon.count()).toBe(1);
     expect(await db.recipeCover.count({ where: { recipeId: own.id } })).toBe(2);
     expect(PHOTOS.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a finished cover it can't tell is finished, and asks for one drawing when noting that failed", async () => {
+    const { token, own } = await kitchen(db);
+    const env = { PHOTOS: photoBucket() };
+    const photo = (await send(token, { path: `recipes/${own.id}/image`, body: photoForm({ clientMutationId: "kept-photo", generateEditorial: "false", postAsSpoon: "true" }), env })).data;
+    const made: Send = { path: `recipes/${own.id}/covers/from-spoon/${photo.spoon.id}`, body: { clientMutationId: "kept-cover", activate: true, generateEditorial: false }, env };
+    const cover = (await send(token, made)).data.createdCover;
+    await db.apiMutationTombstone.deleteMany();
+    await db.apiIdempotencyKey.updateMany({ data: { responseStatus: null, responseBody: null, updatedAt: START } });
+    await db.recipeSpoon.update({ where: { id: photo.spoon.id }, data: { deletedAt: new Date() } });
+    vi.setSystemTime(new Date(START.getTime() + 45 * DAY_MS));
+    expect((await send(token, made)).status).toBe(404);
+    expect((await db.recipe.findUniqueOrThrow({ where: { id: own.id } })).activeCoverId).toBe(cover.id);
+
+    const drawing: Send = { path: `recipes/${own.id}/covers/generate`, body: { clientMutationId: "one-drawing" } };
+    const create = db.apiMutationTombstone.create;
+    db.apiMutationTombstone.create = vi.fn().mockRejectedValue(new Error(NETWORK_LOST_MESSAGE)) as unknown as typeof create;
+    const lost = await send(token, drawing);
+    db.apiMutationTombstone.create = create;
+    expect(lost.status).toBe(503);
+    const waiting = await db.recipeCover.findMany({ where: { recipeId: own.id, sourceType: "ai-placeholder" } });
+    expect(waiting.map(({ generationStatus }) => generationStatus)).toEqual(["processing"]);
+    const drawn = await send(token, drawing);
+    expect(drawn.status).toBe(201);
+    expect(drawn.data.createdCover.id).toBe(waiting[0]!.id);
+    expect(await db.recipeCover.count({ where: { recipeId: own.id, sourceType: "ai-placeholder" } })).toBe(1);
   });
 
   it("sweeps away keys past their time, a chunk at a time, and leaves the rest", async () => {
