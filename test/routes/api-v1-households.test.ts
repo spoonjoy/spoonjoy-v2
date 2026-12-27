@@ -1,14 +1,23 @@
 // @vitest-environment node
 // Households over the API: an app keeps its own copy, changes it offline and sends the changes later, by the pages' rules.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { action, loader } from "~/routes/api.v1.$";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { OBJECTIONABLE_TERMS } from "~/lib/objectionable-terms";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { createTestUser } from "../utils";
+
+// The fake D1 holds the dates Prisma's own SQLite engine wrote, which its D1 adapter can't read. So Prisma reads the
+// test database itself, and the households' own D1 statements run on the fake.
+vi.mock("~/lib/route-platform.server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/lib/route-platform.server")>();
+  const { getLocalDb } = await import("~/lib/db.server");
+  return { ...actual, getRequestDb: getLocalDb };
+});
+
+const { action, loader } = await import("~/routes/api.v1.$");
 
 // A parsed answer, read by name in the checks below.
 type Json = ReturnType<typeof JSON.parse>;
