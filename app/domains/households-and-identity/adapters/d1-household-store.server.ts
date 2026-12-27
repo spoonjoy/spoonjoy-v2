@@ -9,6 +9,9 @@ import type { HouseholdInvite } from "../model/invite";
 
 const INVITE_COLUMNS = `i."id", i."householdId", i."role", i."usesLeft", i."email", i."expiresAt", i."revokedAt", i."createdAt"`;
 
+const IS_OWNER = `EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" = ? AND "role" = 'owner')`;
+const DELETE_MEMBER = `DELETE FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" = ?`;
+
 function invite(row: D1Row): StoredInvite {
   return {
     id: String(row.id),
@@ -52,6 +55,16 @@ export function chefIdsFromD1Rows(rows: readonly D1Row[]): string[] {
 export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
   const read = async (sql: string, ...values: unknown[]) => (await d1ReadBatch(db, [[sql, ...values]]))[0] as D1Row[];
   const write = (sql: string, ...values: unknown[]) => d1WriteBatch(db, [[sql, ...values]]);
+  /** Runs the writes only if the guard holds as they run; false when it doesn't, with nothing written. */
+  const writeIf = async (guard: D1Query, ...writes: D1Query[]) => {
+    try {
+      await d1WriteBatch(db, [guard, ...writes]);
+      return true;
+    } catch (error) {
+      if (isD1GuardFailure(error)) return false;
+      throw error;
+    }
+  };
 
   return {
     async insertHousehold({ id, name, ownerId, now }) {
@@ -133,37 +146,40 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
 
     async join({ inviteId, householdId, userId, role, now }) {
       const at = d1Timestamp(now);
-      try {
-        await d1WriteBatch(db, [
-          d1Guard(
-            `EXISTS (SELECT 1 FROM "HouseholdInvite" WHERE "id" = ? AND "usesLeft" > 0 AND "revokedAt" IS NULL AND "expiresAt" > ?)`,
-            inviteId,
-            at,
-          ),
-          [`UPDATE "HouseholdInvite" SET "usesLeft" = "usesLeft" - 1 WHERE "id" = ?`, inviteId],
-          [`INSERT INTO "HouseholdMember" ("householdId", "userId", "role", "joinedAt") VALUES (?, ?, ?, ?)`, householdId, userId, role, at],
-        ]);
-        return true;
-      } catch (error) {
-        if (isD1GuardFailure(error)) return false;
-        throw error;
-      }
+      return writeIf(
+        d1Guard(
+          `EXISTS (SELECT 1 FROM "HouseholdInvite" WHERE "id" = ? AND "usesLeft" > 0 AND "revokedAt" IS NULL AND "expiresAt" > ?)`,
+          inviteId,
+          at,
+        ),
+        [`UPDATE "HouseholdInvite" SET "usesLeft" = "usesLeft" - 1 WHERE "id" = ?`, inviteId],
+        [`INSERT INTO "HouseholdMember" ("householdId", "userId", "role", "joinedAt") VALUES (?, ?, ?, ?)`, householdId, userId, role, at],
+      );
     },
 
     async renameHousehold(id, name, now, from) {
       await write(`UPDATE "Household" SET "name" = ?, "updatedAt" = ? WHERE "id" = ? AND "name" = COALESCE(?, "name")`, name, d1Timestamp(now), id, from ?? null);
     },
 
-    async setRole(householdId, userId, role, from) {
-      await write(
+    setRole: ({ householdId, actorId, userId, role, from }) =>
+      writeIf(d1Guard(IS_OWNER, householdId, actorId), [
         `UPDATE "HouseholdMember" SET "role" = ? WHERE "householdId" = ? AND "userId" = ? AND "role" = COALESCE(?, "role")`,
         role, householdId, userId, from ?? null,
-      );
-    },
+      ]),
 
-    async deleteMember(householdId, userId) {
-      await write(`DELETE FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" = ?`, householdId, userId);
-    },
+    removeMember: ({ householdId, actorId, userId }) =>
+      writeIf(d1Guard(`${IS_OWNER} AND NOT ${IS_OWNER}`, householdId, actorId, householdId, userId), [DELETE_MEMBER, householdId, userId]),
+
+    leave: (householdId, userId) =>
+      writeIf(
+        d1Guard(
+          `NOT ${IS_OWNER}
+           OR EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" <> ? AND "role" = 'owner')
+           OR NOT EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" <> ?)`,
+          householdId, userId, householdId, userId, householdId, userId,
+        ),
+        [DELETE_MEMBER, householdId, userId],
+      ),
 
     async revokeInvite(householdId, inviteId, now) {
       await write(
