@@ -10,6 +10,12 @@ describe("ReadingSection", () => {
     expect(container.querySelector("#export")).toHaveTextContent("One file.");
   });
 
+  it("wraps a long list item as body copy, so its last line isn't one word", () => {
+    render(<ReadingSection><ul><li>Sign-in methods you choose to connect.</li></ul></ReadingSection>);
+
+    expect(screen.getByRole("list").parentElement).toHaveClass("[&_li]:text-pretty");
+  });
+
   it("has no heading when it holds the page's opening words", () => {
     render(<ReadingSection>These terms govern your use of Spoonjoy.</ReadingSection>);
 
