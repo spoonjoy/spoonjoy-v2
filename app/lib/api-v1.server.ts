@@ -144,11 +144,19 @@ import {
   idempotencyCompletionFailureSummary,
   hashIdempotencyRequest,
   IDEMPOTENCY_RETRY_AFTER_SECONDS,
+  IDEMPOTENCY_TTL_MS,
   idempotencyClientKey,
   releaseIdempotencyKeyForRetry,
   replayIdempotencyResponse,
   reserveIdempotencyKey,
 } from "~/lib/api-idempotency.server";
+import {
+  isLateResendOperation,
+  isLateResendSaved,
+  keptForLateResend,
+  LATE_RESEND_TTL_MS,
+  type LateResendSaved,
+} from "~/lib/late-resend.server";
 import { D1_WRITE_RETRY_AFTER_SECONDS, isD1Unavailable } from "~/lib/d1-write-retry.server";
 import {
   buildApiV1ConnectorOpenApiDocument,
@@ -2795,9 +2803,12 @@ async function recoverRecipeImageUpload(
   // Without the marker the upload may have stopped (or may still be running) before its spoon,
   // activation or job: the cover row alone is not an upload.
   if (!await writeFinished(input.db, input.record, WRITE_FINISHED_RESOURCE.recipeImageUpload, input.record.id)) {
-    const abandoned = !input.attempt.stopped
-      && Date.now() - input.record.createdAt.getTime() >= ABANDONED_UPLOAD_AFTER_MS;
-    if (abandoned) await releaseAbandonedRecipeImageUpload(args, input);
+    const abandoned = Date.now() - input.record.createdAt.getTime() >= ABANDONED_UPLOAD_AFTER_MS;
+    if (abandoned) {
+      await undoAbandonedRecipeImageUpload(args, input);
+      // A retry that has taken the key over (`stopped`) keeps it, and runs the upload afresh itself.
+      if (!input.attempt.stopped) await releaseAbandonedUploadKey(input.db, input.record.id);
+    }
     return null;
   }
   const cover = await input.db.recipeCover.findFirst({
@@ -2827,11 +2838,11 @@ async function recoverRecipeImageUpload(
 /**
  * An upload that stopped before its marker and never cleaned up after itself (its Worker died)
  * would hold its key in flight for the key's whole lifetime. Undo what it left, as its own
- * cleanup would have, and release the key, so the client's next retry runs the upload afresh.
+ * cleanup would have, so that with the key released, or taken over, a retry runs the upload afresh.
  * Its cover id is the key's id. The recipe's earlier active cover is not known here, so if the
  * stopped upload had activated its cover, the recipe is left with no active cover.
  */
-async function releaseAbandonedRecipeImageUpload(
+async function undoAbandonedRecipeImageUpload(
   args: ApiV1RouteArgs,
   input: { db: ApiV1Db; principal: ApiPrincipal; recipeId: string; record: ApiIdempotencyKey },
 ) {
@@ -2840,7 +2851,7 @@ async function releaseAbandonedRecipeImageUpload(
     select: { imageUrl: true, sourceSpoonId: true },
   });
   if (cover) {
-    // Spoon first, then cover, then photo, then key. A failed delete throws, the key stays held,
+    // Spoon first, then cover, then photo, and the caller's key last. A failed delete throws, the key stays held,
     // and the next retry repeats only what is left: the cover row still points at the photo
     // until it goes, so neither the spoon nor the photo is ever orphaned.
     // Each delete is by id, so it runs again after a transient D1 error.
@@ -2853,8 +2864,11 @@ async function releaseAbandonedRecipeImageUpload(
       input.db.recipeCover.deleteMany({ where: { id: input.record.id, recipeId: input.recipeId } }));
     await cleanupUploadedRecipeImageObject(args, input.principal, cover.imageUrl);
   }
+}
+
+async function releaseAbandonedUploadKey(db: ApiV1Db, id: string) {
   await retryD1Write({ scope: "upload.release_key" }, () =>
-    input.db.apiIdempotencyKey.deleteMany({ where: { id: input.record.id, responseStatus: null } }));
+    db.apiIdempotencyKey.deleteMany({ where: { id, responseStatus: null } }));
 }
 
 async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, recipeId: string) {
@@ -4773,16 +4787,110 @@ function apiV1RecoveredReplayResponse(
   }), { idempotencyOutcome: "replayed", operation });
 }
 
+/** What a mutation's key keeps of its answer: ids only for one kept for a late resend (late-resend.server.ts). */
+function savedIdempotentAnswer(reservation: ApiIdempotencyKey, requestId: string, result: ApiV1IdempotentMutationResult) {
+  const { status } = result;
+  if (!isLateResendOperation(reservation.operation)) {
+    return { status, body: idempotentMutationBody(requestId, result.savedData ?? result.data) };
+  }
+  const kept = keptForLateResend(result.data);
+  return kept
+    ? { status, body: idempotentMutationBody(requestId, kept) }
+    // It made nothing, so sending it again later makes no second one.
+    : {
+      status,
+      body: idempotentMutationBody(requestId, result.data),
+      expiresAt: new Date(reservation.createdAt.getTime() + IDEMPOTENCY_TTL_MS),
+    };
+}
+
 async function completeRecoveredIdempotencyKey(
   db: ApiV1WriteDb,
   reservation: ApiIdempotencyKey,
   requestId: string,
   result: ApiV1IdempotentMutationResult,
 ) {
-  await completeIdempotencyKey(db, reservation.id, {
-    status: result.status,
-    body: idempotentMutationBody(requestId, result.data),
-  });
+  await completeIdempotencyKey(db, reservation.id, savedIdempotentAnswer(reservation, requestId, result));
+}
+
+/**
+ * The first answer of a change sent again, read from what it made as that is now. What has been deleted since, or is
+ * no longer the cook's to read, is null, with its id beside it (`recipeId`, `itemId` and so on), and isn't made again.
+ */
+async function answerLateResend(
+  args: ApiV1RouteArgs,
+  principal: ApiPrincipal,
+  db: ApiV1Db,
+  saved: LateResendSaved,
+): Promise<Record<string, unknown>> {
+  const { idsOnly: { coversOf }, recipe, cookbook, step, ingredient, spoon, item, items, previousActiveCover, createdCover, fork, ...answer } = saved;
+  const origin = publicContentOrigin(args);
+  const viewer = await apiReader(principal, { db });
+  const put = (name: string, id: string, made: unknown) => {
+    answer[name] = made ?? null;
+    if (!made) answer[`${name}Id`] = id;
+  };
+
+  if (recipe?.summary) {
+    put("recipe", recipe.id, await db.recipe.findFirst({
+      where: { id: recipe.id, deletedAt: null, ...readableRecipeWhere(viewer) },
+      select: { id: true, title: true },
+    }));
+  } else if (recipe) {
+    const row = await loadRecipeById(db, recipe.id);
+    const readable = row && withReadableSource(row, viewer);
+    const detail = readable && recipeDetail(readable, origin);
+    put("recipe", recipe.id, detail);
+    if (step) put("step", step.id, detail && findSerializedStep(detail, step.id));
+    if (step && ingredient) put("ingredient", ingredient.id, detail && findSerializedIngredient(detail, step.id, ingredient.id)?.ingredient);
+    if (fork) {
+      const source = readable?.sourceRecipe;
+      answer.fork = readable && source && !source.deletedAt
+        ? { appliedTitle: readable.title, sourceChef: { id: source.chef.id, username: source.chef.username }, sourceRecipeId: source.id, titleWasSuffixed: fork.titleWasSuffixed }
+        : null;
+    }
+  }
+  if (cookbook) {
+    const row = await loadCookbookById(db, cookbook.id, viewer);
+    put("cookbook", cookbook.id, row && cookbookDetail(row, origin, await apiViewerHides(args, principal)));
+  }
+
+  // In the first answer's order, without any that are no longer there at all.
+  const itemsNow = async (listed: Array<{ id: string }>) => {
+    const rows = await db.shoppingListItem.findMany({
+      where: { id: { in: listed.map(({ id }) => id) } },
+      include: { unit: true, ingredientRef: true },
+    });
+    return listed.flatMap(({ id }) => rows.filter((row) => row.id === id).map(shoppingItem));
+  };
+  if (item) put("item", item.id, (await itemsNow([item]))[0]);
+  if (items) answer.items = await itemsNow(items);
+
+  if (spoon) {
+    const row = await db.recipeSpoon.findUnique({ where: { id: spoon.id }, include: { chef: { select: API_V1_SPOON_CHEF_SELECT } } });
+    put("spoon", spoon.id, row && spoonPayload(row, origin));
+  } else if (spoon === null) {
+    answer.spoon = null;
+  }
+  if (coversOf) {
+    const d1 = requestD1(args.context);
+    const owner = await db.recipe.findFirst({ where: { id: coversOf, deletedAt: null, ...readableRecipeWhere(viewer) } });
+    const coverNow = async (id: string | undefined) => {
+      const row = owner && id ? await db.recipeCover.findFirst({ where: { id, recipeId: owner.id } }) : null;
+      const [settled] = await settleStuckCoverGenerations(stuckCoverStore(db, d1), coversOf, [row]);
+      return settled;
+    };
+    const created = await coverNow(createdCover?.id);
+    const previous = await coverNow(previousActiveCover?.id);
+    answer.activeCover = owner && await activeFullCoverPayload(db, owner, origin, d1);
+    answer.previousActiveCover = previous && fullCoverPayload(previous, {
+      activeCoverId: previous.id,
+      activeCoverVariant: previousActiveCover!.activeVariant,
+    }, origin);
+    answer.createdCover = created && fullCoverPayload(created, owner!, origin);
+    answer.generationStatus = created && created.generationStatus;
+  }
+  return answer;
 }
 
 function normalizeApiV1IdempotentMutationOptions(
@@ -4818,12 +4926,16 @@ export async function runIdempotentApiV1Mutation(
     key: clientMutationId,
     operation,
     requestHash,
+    ttlMs: isLateResendOperation(operation) ? LATE_RESEND_TTL_MS : IDEMPOTENCY_TTL_MS,
   });
 
   if (reservation.status === "replay") {
     const replay = replayIdempotencyResponse(reservation.record, requestId);
     const saved = replay.body as { data: Record<string, unknown> };
-    const body = options.refreshReplay ? { ...saved, data: await options.refreshReplay(saved.data) } : saved;
+    const refresh = isLateResendSaved(saved.data)
+      ? (data: Record<string, unknown>) => answerLateResend(args, principal, db, data as LateResendSaved)
+      : options.refreshReplay;
+    const body = refresh ? { ...saved, data: await refresh(saved.data) } : saved;
     return withApiV1Telemetry(Response.json(body, {
       status: replay.status,
       headers: apiV1PrivateHeaders(requestId),
@@ -4848,7 +4960,8 @@ export async function runIdempotentApiV1Mutation(
   }
 
   if (reservation.resumed) {
-    // This retry took over the key of a write that failed because D1 was briefly unavailable.
+    // This retry took over the key of a write that failed because D1 was briefly unavailable, or
+    // that stopped a day or more ago.
     // That write may have committed after all; if the operation finds it, answer it.
     const recovered = await options.recoverInFlight?.(db, reservation.record, { stopped: true });
     if (recovered) {
@@ -4902,10 +5015,11 @@ export async function runIdempotentApiV1Mutation(
 
   const responseBody = idempotentMutationBody(requestId, result.data);
   // The write has committed: answer it as committed even if its response cannot be saved.
-  const completionFailure = await completeCommittedIdempotencyKey(db, reservation.record.id, {
-    status: result.status,
-    body: result.savedData ? idempotentMutationBody(requestId, result.savedData) : responseBody,
-  });
+  const completionFailure = await completeCommittedIdempotencyKey(
+    db,
+    reservation.record.id,
+    savedIdempotentAnswer(reservation.record, requestId, result),
+  );
   if (completionFailure) reportIdempotencyCompletionFailure(args, requestId, operation, completionFailure);
 
   return withApiV1Telemetry(Response.json(responseBody, {
@@ -4924,6 +5038,7 @@ function apiV1ShoppingWriteKey(principal: ApiPrincipal, operation: string, clien
     operation,
     token: `${idempotencyClientKey(principal)}:${clientMutationId}`,
     request: body,
+    ttlMs: LATE_RESEND_TTL_MS,
   });
 }
 

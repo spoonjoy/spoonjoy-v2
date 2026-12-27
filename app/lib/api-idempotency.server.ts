@@ -3,13 +3,16 @@ import type { ApiPrincipal } from "~/lib/api-auth.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+/** A request that hasn't finished a day on has stopped: a key kept longer than that is taken over by the next resend. */
+const STOPPED_AFTER_MS = IDEMPOTENCY_TTL_MS;
 export const IDEMPOTENCY_RETRY_AFTER_SECONDS = 2;
 
 export type IdempotencyReservation =
   /**
    * The request holds the key. `resumed` when it took over a key whose earlier write failed
-   * because D1 was briefly unavailable: that write may have committed after all, so the caller
-   * checks for it before writing again, under the same key id.
+   * because D1 was briefly unavailable, or stopped a day or more ago without an answer: that write
+   * may have committed after all, so the caller checks for it before writing again, under the same
+   * key id.
    */
   | { status: "reserved"; record: ApiIdempotencyKey; resumed?: boolean }
   | { status: "replay"; record: ApiIdempotencyKey }
@@ -80,6 +83,8 @@ type ReservationInput = {
   operation: string;
   requestHash: string;
   now?: Date;
+  /** How long the key is kept: IDEMPOTENCY_TTL_MS unless the caller needs longer (see late-resend.server.ts). */
+  ttlMs?: number;
 };
 
 /**
@@ -151,7 +156,7 @@ async function reserveOnce(
         key: input.key,
         operation: input.operation,
         requestHash: input.requestHash,
-        expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+        expiresAt: new Date(now.getTime() + (input.ttlMs ?? IDEMPOTENCY_TTL_MS)),
       },
     });
 
@@ -178,7 +183,11 @@ async function existingReservation(
 ): Promise<IdempotencyReservation> {
   if (existing.operation === input.operation && existing.requestHash === input.requestHash) {
     if (existing.responseBody === null && existing.responseStatus === RELEASED_FOR_RETRY_STATUS) {
-      return await resumeReleasedReservation(db, existing, now);
+      return await resumeReservation(db, existing, now, { responseStatus: RELEASED_FOR_RETRY_STATUS });
+    }
+    const stoppedBefore = new Date(now.getTime() - STOPPED_AFTER_MS);
+    if (existing.responseStatus === null && existing.updatedAt <= stoppedBefore) {
+      return await resumeReservation(db, existing, now, { responseStatus: null, updatedAt: { lte: stoppedBefore } });
     }
     if (existing.responseStatus === null || existing.responseBody === null) {
       return { status: "in_flight", record: existing };
@@ -209,14 +218,15 @@ export async function releaseIdempotencyKeyForRetry(db: PrismaClientType, id: st
 }
 
 /**
- * Takes over a released key, unless another retry took it first. The claim stamps the key with
+ * Takes over a released or stopped key, unless another retry took it first and `free` no longer matches it. The claim stamps the key with
  * this request's time, so after an ambiguous failure a read tells whether this request's claim
  * is the one that committed.
  */
-async function resumeReleasedReservation(
+async function resumeReservation(
   db: PrismaClientType,
   existing: ApiIdempotencyKey,
   now: Date,
+  free: { responseStatus: number | null; updatedAt?: { lte: Date } },
 ): Promise<IdempotencyReservation> {
   const claimedAt = new Date(Math.max(now.getTime(), existing.updatedAt.getTime() + 1));
   const ours = (record: ApiIdempotencyKey | null) =>
@@ -225,7 +235,7 @@ async function resumeReleasedReservation(
     scope: "idempotency.resume",
     applied: async () => (ours(await db.apiIdempotencyKey.findUnique({ where: { id: existing.id } })) ? true : null),
   }, async () => (await db.apiIdempotencyKey.updateMany({
-    where: { id: existing.id, responseStatus: RELEASED_FOR_RETRY_STATUS, responseBody: null },
+    where: { id: existing.id, responseBody: null, ...free },
     data: { responseStatus: null, updatedAt: claimedAt },
   })).count === 1);
   return claimed
@@ -243,11 +253,14 @@ function isUniqueIdempotencyRace(error: unknown) {
   return Boolean(target?.userId_clientKey_key);
 }
 
+/** The answer to save, and a new time for its key to expire when that is to change. */
+type CompletedResponse = { status: number; body: unknown; expiresAt?: Date };
+
 /** Saves the response on the key. Saving the same response again changes nothing, so a transient D1 error retries it. */
 export async function completeIdempotencyKey(
   db: PrismaClientType,
   id: string,
-  response: { status: number; body: unknown },
+  response: CompletedResponse,
 ): Promise<ApiIdempotencyKey> {
   const responseBody = JSON.stringify(response.body);
   return retryD1Write({ scope: "idempotency.complete" }, () => db.apiIdempotencyKey.update({
@@ -255,6 +268,7 @@ export async function completeIdempotencyKey(
     data: {
       responseStatus: response.status,
       responseBody,
+      ...(response.expiresAt && { expiresAt: response.expiresAt }),
     },
   }));
 }
@@ -280,7 +294,7 @@ export function idempotencyCompletionFailureSummary(error: unknown): string {
 export async function completeCommittedIdempotencyKey(
   db: PrismaClientType,
   id: string,
-  response: { status: number; body: unknown },
+  response: CompletedResponse,
 ): Promise<unknown> {
   let failure: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -314,4 +328,36 @@ export function replayIdempotencyResponse(
   }
 
   return { status, body };
+}
+
+/** The slice of a D1 binding the expiry sweep uses. */
+interface ExpiringKeysDatabase {
+  prepare(query: string): { bind(...values: unknown[]): { run(): Promise<{ meta: { changes?: number } }> } };
+}
+
+/**
+ * Deletes keys past their time; the scheduled sweep runs it, because a key is otherwise only deleted when it is used
+ * again. It deletes a chunk at a time, so no one statement runs long, and at most maxChunks a sweep; the next sweep
+ * carries on. D1 holds these times as ISO text. SQLite sorts every number before any text, so a time kept as a number
+ * (Prisma's own SQLite, in tests) is left alone rather than taken for a past one. Resolves to how many it deleted.
+ */
+export async function deleteExpiredIdempotencyKeys(
+  db: ExpiringKeysDatabase,
+  now: Date = new Date(),
+  { chunk = 500, maxChunks = 20 }: { chunk?: number; maxChunks?: number } = {},
+): Promise<number> {
+  let deleted = 0;
+  for (let round = 0; round < maxChunks; round += 1) {
+    const { meta } = await db
+      .prepare(
+        `DELETE FROM "ApiIdempotencyKey" WHERE "id" IN (
+           SELECT "id" FROM "ApiIdempotencyKey" WHERE "expiresAt" < ? AND typeof("expiresAt") = 'text' LIMIT ?)`,
+      )
+      .bind(now.toISOString(), chunk)
+      .run();
+    const changes = meta.changes ?? 0;
+    deleted += changes;
+    if (changes < chunk) break;
+  }
+  return deleted;
 }
