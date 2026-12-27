@@ -5,7 +5,7 @@ import { action, loader } from "~/routes/api.v1.$";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { readSavedRecipesWithPrisma } from "~/lib/collection-reads.server";
 import { getLocalDb } from "~/lib/db.server";
-import { blockChef } from "~/lib/moderation.server";
+import { blockChef, createContentReport } from "~/lib/moderation.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { createTestRecipe, createTestUser } from "../utils";
 
@@ -77,6 +77,14 @@ describe("API v1 saved recipes", () => {
     expect((await friend.read()).recipes).toEqual([]);
   });
 
+  it("lists the cook's own recipe when one of their cookbooks has it, private or not", async () => {
+    const me = await cookWithToken();
+    const mine = await me.recipe("Mine", { visibility: "private" });
+    await me.recipe("Not in a cookbook");
+    await me.file((await me.cookbook("Weeknight")).id, mine.id, "2026-01-01T00:00:00.000Z");
+    expect(titles(await me.read())).toEqual(["Mine"]);
+  });
+
   it("says when nothing changed since the version asked about", async () => {
     const me = await cookWithToken();
     const recipe = await (await cookWithToken()).recipe("Kept");
@@ -128,6 +136,11 @@ describe("API v1 saved recipes", () => {
     await db.recipe.update({ where: { id: hides.id }, data: { visibility: "private" } });
     await blockChef(db, me.cook.id, blocked.chefId);
     expect(titles(await me.read())).toEqual(["Stays"]);
+    await createContentReport(db, { reporterId: me.cook.id, targetType: "recipe", targetId: stays.id, reason: "spam" });
+    const deleted = await friend.recipe("Deleted");
+    await me.write("PUT", deleted.id);
+    await db.recipe.update({ where: { id: deleted.id }, data: { deletedAt: new Date() } });
+    expect(titles(await me.read())).toEqual([]);
   });
 
   it("asks for a clientMutationId, and for the right to read or write the kitchen", async () => {

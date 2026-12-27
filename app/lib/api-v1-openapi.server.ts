@@ -3600,6 +3600,7 @@ function responseExampleFor(schemaName: string, path: ResourcePath, method: Http
       activeCover?: unknown;
       createdCover?: unknown;
       generationStatus?: string | null;
+      inSaved?: boolean;
       mutation: { clientMutationId: string };
     };
   };
@@ -3618,6 +3619,7 @@ function responseExampleFor(schemaName: string, path: ResourcePath, method: Http
     operationExample.data.createdCover = exampleRegeneratingRecipeCover;
     operationExample.data.generationStatus = "processing";
   }
+  if (schemaName === "SaveRecipeEnvelope") operationExample.data.inSaved = method === "PUT";
   return operationExample;
 }
 
@@ -3863,6 +3865,10 @@ function isIdempotentPlanMutation(path: ResourcePath) {
   return path.startsWith("/api/v1/plan/entries") || path === "/api/v1/plan/shopping-list";
 }
 
+function isIdempotentSavedRecipeMutation(path: ResourcePath, method: HttpMethod) {
+  return path === "/api/v1/saved-recipes/{id}" && (method === "PUT" || method === "DELETE");
+}
+
 function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
   if (path === "/api/v1/tokens" && method === "POST") {
     return {
@@ -3876,6 +3882,7 @@ function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
   if (
     isIdempotentShoppingListMutation(path, method) ||
     isIdempotentPlanMutation(path) ||
+    isIdempotentSavedRecipeMutation(path, method) ||
     isIdempotentCoverMutation(path, method) ||
 	    isIdempotentRecipeSpoonMutation(path, method) ||
 	    isIdempotentRecipeImportMutation(path, method) ||
@@ -4044,6 +4051,17 @@ function idempotencyPolicyFor(path: ResourcePath, method: HttpMethod) {
       conflictStatus: 409,
       inProgressRetryAfterSeconds: 2,
       retryBodyRule: "Persist and retry the same cookbook mutation body and path for this clientMutationId. Delete requests may put the idempotency key in the JSON body, query string, or X-Client-Mutation-Id header.",
+    };
+  }
+  if (isIdempotentSavedRecipeMutation(path, method)) {
+    return {
+      key: "clientMutationId",
+      location: method === "DELETE" ? "jsonBody, query, or X-Client-Mutation-Id" : "jsonBody or X-Client-Mutation-Id",
+      retentionHours: 24,
+      replayStatus: [200],
+      conflictStatus: 409,
+      inProgressRetryAfterSeconds: 2,
+      retryBodyRule: "Persist and retry the same request, method and path included, for this clientMutationId.",
     };
   }
   if (isIdempotentAccountMutation(path, method)) {

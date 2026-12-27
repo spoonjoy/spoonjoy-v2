@@ -851,6 +851,16 @@ describe("API v1 OpenAPI document", () => {
     }
   });
 
+  it("tells a client to resend a write to Saved with the same clientMutationId, and what each one answers", () => {
+    const document = buildApiV1OpenApiDocument();
+    for (const [method, inSaved] of [["PUT", true], ["DELETE", false]] as const) {
+      const op = operation(document, "/api/v1/saved-recipes/{id}", method);
+      expect(op["x-idempotency"]).toMatchObject({ key: "clientMutationId", replayStatus: [200], conflictStatus: 409 });
+      expect(op["x-retry-policy"]).toMatchObject({ preserveClientMutationId: true, retryOn: expect.arrayContaining(["idempotency_in_progress"]) });
+      expect(responseExample(document, "/api/v1/saved-recipes/{id}", method, "200").data).toMatchObject({ inSaved });
+    }
+  });
+
   it("declares exact request and response schemas for tokens and shopping-list mutations", () => {
     const document = buildApiV1OpenApiDocument();
 
