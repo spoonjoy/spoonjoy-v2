@@ -1,0 +1,41 @@
+{
+  "name": "plan-entry-add-again-later",
+  "endpoint": "POST /api/v1/plan/entries",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_136",
+    "data": {
+      "created": false,
+      "removed": false,
+      "id": "uuid_023",
+      "entry": {
+        "id": "uuid_023",
+        "version": "6a0f8a909dae02dd",
+        "date": "2026-06-02",
+        "mealType": "dinner",
+        "position": 0,
+        "kind": "recipe",
+        "recipe": {
+          "id": "id_004",
+          "title": "Lemon Pantry Pasta",
+          "coverImageUrl": null,
+          "state": "available"
+        },
+        "title": "",
+        "note": "",
+        "scaleFactor": 2,
+        "onShoppingList": false,
+        "addedBy": {
+          "id": "id_001",
+          "username": "contract_chef"
+        },
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      "mutation": {
+        "clientMutationId": "opaque_134",
+        "replayed": false
+      }
+    }
+  }
+}
