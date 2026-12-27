@@ -7,12 +7,15 @@ import { COOK_TAB_STORAGE_KEY, readCookTab, writeCookTab } from "~/lib/cook-tab"
 import { COOKING_NOW_LOCAL_STORAGE_KEY, readLocalCookingNow } from "~/lib/cooking-now";
 import { useLocation } from "react-router";
 import { RecipeCookView } from "~/components/cook/RecipeCookView";
+import { CookTimerTray } from "~/components/recipe/CookTimers";
+import { Toaster } from "~/components/ouro/toast/toaster";
 import {
   getCookProgressStorageKey,
   toCookRecipe,
   useRouteCookController,
   type RecipeDetailLoaderData,
 } from "~/hooks/use-route-cook-controller";
+import { readTimerCooks } from "~/lib/cook/timer-cook";
 import { resetTimer, restoreTimer } from "~/lib/ouro/use-timer";
 import type { CookController } from "~/components/cook/cook-controller";
 import { writeSyncedCookCache, type CookProgressValue } from "~/lib/cook-session-sync";
@@ -311,6 +314,8 @@ describe("each tab's own cooking state", () => {
     const cooking = { activeStepIndex: 2, activeStepId: fluff.id, scaleFactor: 1, checkedIngredientIds: [...checked], checkedStepOutputIds: [] };
     const finished = { ...cooking, activeStepIndex: 0, activeStepId: rinse.id, checkedIngredientIds: [] };
     writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode, activeStepIndex: 2, activeStepId: fluff.id });
+    // Its timer rang here before the cook was finished there.
+    window.localStorage.setItem(`ouro-timer:spoonjoy-cook-timer:user:user-1:${LOADER_DATA.recipe.id}:2`, JSON.stringify({ status: "done", duration: 900, endedAt: Date.now() }));
     writeSyncedCookCache("user-1", LOADER_DATA.recipe.id, { progress: cooking, server: { attemptId, revision: 3, progress: cooking } });
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
       state: { attemptId, revision: 4, progress: finished },
@@ -324,6 +329,7 @@ describe("each tab's own cooking state", () => {
 
       expect(result.current.activeStepIndex).toBe(step);
       expect([...result.current.checkedIngredientIds]).toEqual([]);
+      expect(readTimerCooks("user-1")).toEqual([]);
       // A tab that sent its old step again would list the recipe as cooking.
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
       unmount();
@@ -549,6 +555,55 @@ describe("each signed-in cook's own step timers", () => {
     expect(again.result.current.timers[0].timerId).toBe(firstTimer.timerId);
     expect(stored(firstTimer.timerId), "the first cook's timer is gone after another cook used the browser").toEqual(firstState);
     again.unmount();
+  });
+
+  // Starting a step's timer counts as cooking (#1508).
+  async function cookWithTray(userId: string | null) {
+    const view = renderHook(() => useRouteCookController({ ...loaderData, cookSessionUserId: userId }, { coverImageUrl: "/photos/rice.jpg" }), {
+      wrapper: ({ children }) => inRecipeRoute(<>{children}</>, path),
+    });
+    await act(async () => undefined);
+    const onTimerChange = () => view.result.current.noteTimers!();
+    render(<><CookTimerTray timers={view.result.current.timers} onTimerChange={onTimerChange} /><Toaster /></>);
+    return view;
+  }
+  const cookingByTimer = (userId: string | null) => readTimerCooks(userId).map((entry) => entry.recipe.id);
+
+  for (const [who, userId] of [["signed-in", "user-a"], ["signed-out", null]] as const) {
+    it(`a ${who} cook's started timer counts as cooking until it is cancelled or the cook is finished, which Undo takes back`, async () => {
+      const { result } = await cookWithTray(userId);
+      const [timer] = result.current.timers;
+      expect(cookingByTimer(userId)).toEqual([]);
+
+      start(timer);
+      expect(readTimerCooks(userId)).toEqual([expect.objectContaining({
+        recipe: { id: loaderData.recipe.id, title: loaderData.recipe.title, coverImageUrl: "/photos/rice.jpg", href: path },
+        activeStepIndex: 0,
+      })]);
+      act(() => void resetTimer(timer.timerId));
+      expect(cookingByTimer(userId)).toEqual([]);
+
+      start(timer);
+      await act(async () => result.current.finishCooking());
+      expect(cookingByTimer(userId)).toEqual([]);
+      // The clock here is a fake one, which findBy would wait on for ever.
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      const undo = within(screen.getByRole("dialog", { name: "Finished cooking" })).getByRole("button", { name: "Undo" });
+      await act(async () => undo.click());
+      expect(cookingByTimer(userId)).toEqual([loaderData.recipe.id]);
+
+      await act(async () => result.current.clearProgress());
+      expect(cookingByTimer(userId)).toEqual([]);
+    });
+  }
+
+  it("leaves the recipe to the account's list while something is checked, and takes it back once nothing is", async () => {
+    const { result } = await cookWithTray("user-a");
+    start(result.current.timers[0]);
+    await act(async () => result.current.toggleIngredient("ing-rice"));
+    expect(cookingByTimer("user-a")).toEqual([]);
+    await act(async () => result.current.toggleIngredient("ing-rice"));
+    expect(cookingByTimer("user-a")).toEqual([loaderData.recipe.id]);
   });
 
   it("a timer this browser kept before timers had owners is no signed-in cook's, and is never moved to one", async () => {

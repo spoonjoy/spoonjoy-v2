@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { fetchCookingNow, useCookingNow } from "~/hooks/use-cooking-now";
+import { noteTimerCook } from "~/lib/cook/timer-cook";
+import { cookTimerIdPrefix, cookTimerScope } from "~/lib/cook-timers";
 import { COOKING_NOW_CHANGED_EVENT, COOKING_NOW_LOCAL_STORAGE_KEY, recordLocalCookingNow, type CookingNowEntry } from "~/lib/cooking-now";
 
 const ENTRY: CookingNowEntry = {
@@ -50,7 +52,7 @@ describe("useCookingNow", () => {
   it("reads the account's list after hydration and again when the page comes back into view", async () => {
     const fetcher = vi.fn(() => answer({ ok: true, data: { recipes: [ENTRY] } }));
     vi.stubGlobal("fetch", fetcher);
-    const { result, rerender } = renderHook(({ path }) => useCookingNow(true, path), { initialProps: { path: "/" } });
+    const { result, rerender } = renderHook(({ path }) => useCookingNow("cook-1", path), { initialProps: { path: "/" } });
 
     await waitFor(() => expect(result.current.entries).toEqual([ENTRY]));
     expect(result.current.now).toBeGreaterThan(0);
@@ -70,7 +72,7 @@ describe("useCookingNow", () => {
   it("ignores an answer that lands after it is gone", async () => {
     let finish: (response: Response) => void = () => undefined;
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
-    const { result, unmount } = renderHook(() => useCookingNow(true));
+    const { result, unmount } = renderHook(() => useCookingNow("cook-1"));
     unmount();
     await act(async () => {
       finish(new Response(JSON.stringify({ ok: true, data: { recipes: [ENTRY] } })));
@@ -81,7 +83,7 @@ describe("useCookingNow", () => {
   it("reads this browser's list when signed out, and follows its changes here and in other tabs", async () => {
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
-    const { result } = renderHook(() => useCookingNow(false));
+    const { result } = renderHook(() => useCookingNow(null));
     expect(result.current.entries).toEqual([]);
 
     act(() => {
@@ -112,4 +114,33 @@ describe("useCookingNow", () => {
     });
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  for (const [who, userId] of [["signed-in", "cook-1"], ["signed-out", null]] as const) {
+    it(`adds a ${who} cook's recipe begun by its timer alone, and follows the timer here and in other tabs`, async () => {
+      vi.stubGlobal("fetch", vi.fn(() => answer({ ok: true, data: { recipes: [ENTRY] } })));
+      const timerKey = `ouro-timer:${cookTimerIdPrefix(cookTimerScope(userId, "r2"))}1`;
+      const { result } = renderHook(() => useCookingNow(userId));
+      const account = userId === null ? [] : ["r1"];
+      await waitFor(() => expect(result.current.entries.map((entry) => entry.recipe.id)).toEqual(account));
+
+      act(() => {
+        window.localStorage.setItem(timerKey, JSON.stringify({ status: "running", duration: 60, endsAt: Date.now() + 60_000 }));
+        noteTimerCook(userId, {
+          recipe: { id: "r2", title: "Pea Soup", coverImageUrl: null },
+          activeStepId: "s1", activeStepIndex: 0, stepCount: 2, totalCount: 3, inProgress: false,
+        });
+      });
+      expect(result.current.entries.map((entry) => entry.recipe.id)).toEqual(["r2", ...account]);
+
+      window.localStorage.removeItem(timerKey);
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: "something-else" }));
+      });
+      expect(result.current.entries).toHaveLength(account.length + 1);
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: timerKey }));
+      });
+      expect(result.current.entries.map((entry) => entry.recipe.id)).toEqual(account);
+    });
+  }
 });

@@ -311,6 +311,14 @@ export function cookAutoStartStorageKey(userId: string | null, recipeId: string)
     : `spoonjoy-cook-progress:user:${userId}:auto-started:${recipeId}`;
 }
 
+/**
+ * Where this browser keeps the cooks begun by a timer alone (app/lib/cook/timer-cook.ts), under the same prefixes, so
+ * they are cleared with the cook's progress.
+ */
+export function timerCooksStorageKey(userId: string | null): string {
+  return userId === null ? "spoonjoy-cook-progress:timer-cooks" : `spoonjoy-cook-progress:user:${userId}:timer-cooks`;
+}
+
 const COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:";
 const SIGNED_IN_COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:user:";
 

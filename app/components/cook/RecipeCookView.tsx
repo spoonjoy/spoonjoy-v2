@@ -88,6 +88,7 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
         onExit={controller.exitCookMode}
         onFinish={controller.finishCooking}
         timers={controller.timers}
+        onTimerChange={controller.noteTimers}
         onGoToStepNum={(stepNum) => {
           // The tray only lists this recipe's steps, so the step is always found.
           controller.goToStep(Math.max(0, recipe.steps.findIndex((candidate) => candidate.stepNum === stepNum)));
@@ -176,6 +177,7 @@ function CookModePanel({
   onStepSelect,
   onExit,
   onFinish,
+  onTimerChange,
   timers,
   onGoToStepNum,
   headerAction,
@@ -198,6 +200,7 @@ function CookModePanel({
   onStepSelect: (index: number) => void;
   onExit: () => void;
   onFinish: () => void;
+  onTimerChange?: () => void;
   timers: readonly CookTimer[];
   onGoToStepNum: (stepNum: number) => void;
   headerAction: ReactNode;
@@ -277,7 +280,7 @@ function CookModePanel({
           {headerAction ? <div className="ml-auto shrink-0">{headerAction}</div> : null}
         </header>
 
-        <CookTimerTray timers={timers} currentStepNum={step.stepNum} onGoToStep={onGoToStepNum} />
+        <CookTimerTray timers={timers} currentStepNum={step.stepNum} onGoToStep={onGoToStepNum} onTimerChange={onTimerChange} />
 
         {/* On a wide window the step's row grows with its text, so a long step starts at its first line and scrolls. */}
         <div

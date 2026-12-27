@@ -1,3 +1,4 @@
+import { readTimerCooks } from "~/lib/cook/timer-cook";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -432,8 +433,11 @@ describe("Recipes $id route — spoons + provenance", () => {
       },
     ]);
 
+    // The cook's one start was a timer, which has rung (#1508).
+    window.localStorage.setItem("ouro-timer:spoonjoy-cook-timer:r1:1", JSON.stringify({ status: "done", duration: 60, endedAt: Date.now() }));
     render(<Stub initialEntries={["/recipes/r1"]} />);
     await userEvent.click(await recipeMenuItem(/log cook/i));
+    await waitFor(() => expect(readTimerCooks(null)).toHaveLength(1));
     await userEvent.type(await screen.findByLabelText(/^note/i), "saved once");
     await userEvent.click(screen.getByRole("button", { name: /^log cook$/i }));
 
@@ -442,6 +446,8 @@ describe("Recipes $id route — spoons + provenance", () => {
     });
     expect(actionCalls).toBe(1);
     expect(screen.getByRole("dialog", { name: "Cook logged." })).toHaveTextContent("Cook logged.");
+    expect(readTimerCooks(null)).toEqual([]);
+    window.localStorage.clear();
   });
 
   it("keeps the SpoonDialog open with the note and a retryable message when the cook could not be saved", async () => {

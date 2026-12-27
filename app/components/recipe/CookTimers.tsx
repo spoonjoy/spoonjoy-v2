@@ -67,10 +67,13 @@ export function CookTimerTray({
   timers,
   currentStepNum,
   onGoToStep,
+  onTimerChange,
 }: {
   timers: readonly CookTimer[];
   currentStepNum?: number;
   onGoToStep?: (stepNum: number) => void;
+  /** Called when any of the timers starts, stops, rings or is put away, and once as they first show. */
+  onTimerChange?: () => void;
 }) {
   // The tray's "Go to" is a link to #step-N; cook mode shows steps one at a time, so the click
   // opens the step instead of following the link.
@@ -100,7 +103,7 @@ export function CookTimerTray({
             onDone: (event) => notifyTimeUp(timer.label, event),
           }))}
       />
-      <CookTimerAlerts timers={timers} />
+      <CookTimerAlerts timers={timers} onTimerChange={onTimerChange} />
     </>
   );
 }
@@ -110,7 +113,7 @@ export function CookTimerTray({
  * until the timer is dismissed, and a cook who already allowed notifications gets one while the
  * tab is in the background.
  */
-function CookTimerAlerts({ timers }: { timers: readonly CookTimer[] }) {
+function CookTimerAlerts({ timers, onTimerChange }: { timers: readonly CookTimer[]; onTimerChange?: () => void }) {
   const [finished, setFinished] = useState<ReadonlyMap<string, { label: string; endedAt: number }>>(new Map());
   const report = useCallback((timer: CookTimer, endedAt: number | null) => {
     setFinished((current) => {
@@ -133,15 +136,20 @@ function CookTimerAlerts({ timers }: { timers: readonly CookTimer[] }) {
   return (
     <>
       {timers.map((timer) => (
-        <CookTimerWatch key={timer.timerId} timer={timer} onFinished={report} />
+        <CookTimerWatch key={timer.timerId} timer={timer} onFinished={report} onChange={onTimerChange} />
       ))}
     </>
   );
 }
 
-function CookTimerWatch({ timer, onFinished }: { timer: CookTimer; onFinished: (timer: CookTimer, endedAt: number | null) => void }) {
+function CookTimerWatch({ timer, onFinished, onChange }: {
+  timer: CookTimer;
+  onFinished: (timer: CookTimer, endedAt: number | null) => void;
+  onChange?: () => void;
+}) {
   const { status, endedAt } = useTimer({ duration: timer.duration, timerId: timer.timerId });
   useEffect(() => { restoreCookTimer(timer); }, [timer]);
+  useEffect(() => onChange?.(), [status, onChange]);
   const done = status === "done";
   useEffect(() => onFinished(timer, done ? endedAt : null), [timer, done, endedAt, onFinished]);
   return null;

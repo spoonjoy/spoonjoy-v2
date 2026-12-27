@@ -49,6 +49,8 @@ export interface CookController {
    * progress. A message offers Undo, which puts the checks and the step back.
    */
   finishCooking(): void;
+  /** Call when a timer starts, stops or rings: starting one counts as cooking. Absent where nothing lists the cook. */
+  noteTimers?(): void;
 }
 
 /** How far a cook can scale a recipe, and by how much each step of the scale moves. */

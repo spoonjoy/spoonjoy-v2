@@ -11,6 +11,8 @@ import { createUser } from "~/lib/auth.server";
 import { getUserId, sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
+import { cookTimerIdPrefix, cookTimerScope } from "~/lib/cook-timers";
+import { noteTimerCook } from "~/lib/cook/timer-cook";
 import { share } from "~/lib/ouro/share";
 import userEvent from "@testing-library/user-event";
 
@@ -322,6 +324,7 @@ describe("Kitchen Index Route", () => {
         kitchenUser: null,
         recipes: [],
         counterRecipeId: null,
+        counterCook: null,
         cookbooks: [],
         cookingNow: [],
         households: null,
@@ -348,6 +351,7 @@ describe("Kitchen Index Route", () => {
         kitchenUser: null,
         recipes: [],
         counterRecipeId: null,
+        counterCook: null,
         cookbooks: [],
         cookingNow: [],
         households: null,
@@ -1016,6 +1020,7 @@ describe("Kitchen Index Route", () => {
       } as any);
 
       expect(result.counterRecipeId).toBe(stew.id);
+      expect(result.counterCook?.recipe.id).toBe(stew.id);
       expect(result.cookingNow.map((entry) => entry.recipe.id)).toEqual([pictured.id, plain.id]);
       expect(result.cookingNow[0]).toMatchObject({
         recipe: { title: "Pictured Bread", coverImageUrl: expect.stringContaining("bread"), href: `/recipes/${pictured.id}` },
@@ -1074,6 +1079,70 @@ describe("Kitchen Index Route", () => {
 
       expect(await screen.findByRole("region", { name: "Cooking now" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Back to Lemon Herb Rice" })).toHaveAttribute("href", "/recipes/r1");
+    });
+
+    // The account isn't told about timers, so the page adds these itself (#1508).
+    describe("a cook begun by its timer alone", () => {
+      const ownRecipe = (id: string, title: string) => ({
+        id, title, description: null, servings: null, coverImageUrl: null, coverProvenanceLabel: null,
+      });
+      const cook = (id: string, title: string, touchedAt: number) => ({
+        recipe: { id, title, coverImageUrl: null, href: `/recipes/${id}` },
+        activeStepId: null, activeStepIndex: 1, stepCount: 3, checkedCount: 1, totalCount: 4, allCheckedAt: null,
+        touchedAt: new Date(touchedAt).toISOString(), expiresAt: new Date(touchedAt + 60_000).toISOString(),
+      });
+
+      function openKitchen(startedRecipe: { id: string; title: string }, data: Record<string, unknown>, isOwner = true) {
+        const now = Date.now();
+        window.localStorage.setItem(
+          `ouro-timer:${cookTimerIdPrefix(cookTimerScope("u1", startedRecipe.id))}1`,
+          JSON.stringify({ status: "running", duration: 900, endsAt: now + 900_000 }),
+        );
+        noteTimerCook("u1", {
+          recipe: { ...startedRecipe, coverImageUrl: null },
+          activeStepId: "s1", activeStepIndex: 0, stepCount: 3, totalCount: 4, inProgress: false,
+        });
+        const Stub = createTestRoutesStub([{
+          path: "/",
+          Component: Index,
+          loader: () => ({
+            tab: "recipes", isOwner, viewer: { id: "u1" }, kitchenUser: { id: "u1", username: "cook", photoUrl: null },
+            recipes: [ownRecipe("new", "Newest Pie"), ownRecipe("old", "Old Stew")],
+            counterRecipeId: "new", counterCook: null, cookbooks: [], cookingNow: [], renderedAt: now, ...data,
+          }),
+        }]);
+        render(<Stub initialEntries={["/"]} />);
+      }
+
+      afterEach(() => window.localStorage.clear());
+
+      it("puts the cook's own recipe on the counter, ahead of their newest", async () => {
+        openKitchen({ id: "old", title: "Old Stew" }, {});
+        expect(await within(await screen.findByRole("region", { name: "On the counter" })).findByRole("heading", { name: "Old Stew" })).toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Cooking now" })).toBeNull();
+      });
+
+      it("lists the cook it takes the counter from", async () => {
+        openKitchen({ id: "old", title: "Old Stew" }, { counterCook: cook("new", "Newest Pie", Date.now() - 60_000) });
+        expect(await within(await screen.findByRole("region", { name: "Cooking now" })).findByRole("heading", { name: "Newest Pie" })).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "On the counter" })).getByRole("heading", { name: "Old Stew" })).toBeInTheDocument();
+      });
+
+      it("lists another chef's recipe on its step, with its timer counting down", async () => {
+        openKitchen({ id: "friend", title: "Friend's Rice" }, {});
+        const strip = within(await screen.findByRole("region", { name: "Cooking now" }));
+        expect(strip.getByRole("link", { name: "Back to Friend's Rice" })).toHaveAttribute("href", "/recipes/friend");
+        expect(strip.getByTestId("cooking-now-step")).toHaveTextContent("Step 1 of 3");
+        expect(strip.getByTestId("cooking-now-timer")).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "On the counter" })).getByRole("heading", { name: "Newest Pie" })).toBeInTheDocument();
+      });
+
+      it("is not shown in a kitchen that isn't the cook's own", async () => {
+        openKitchen({ id: "old", title: "Old Stew" }, { isOwner: false, counterRecipeId: null }, false);
+        expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Cooking now" })).toBeNull();
+        expect(screen.queryByRole("region", { name: "On the counter" })).toBeNull();
+      });
     });
 
     it("shows a signed-out cook the recipes in progress in this browser", async () => {

@@ -1,4 +1,5 @@
 import type { Route } from "./+types/_index";
+import type { ComponentProps } from "react";
 import { useLoaderData } from "react-router";
 import { Search as SearchIcon } from "lucide-react";
 import { getRequestDb } from "~/lib/route-platform.server";
@@ -21,6 +22,8 @@ import { DayNightImage } from "~/components/media/DayNightImage";
 import { HERO_IMAGE_PROPS } from "~/lib/image-loading";
 import { cookingNowEntry } from "~/lib/cooking-now-entries.server";
 import type { CookingNowEntry } from "~/lib/cooking-now";
+import { useTimerCooks } from "~/hooks/use-cooking-now";
+import { withTimerCooks } from "~/lib/cook/timer-cook";
 import { CookingNowStrip, LocalCookingNow } from "~/components/cooking-now/CookingNow";
 
 // Unsplash's photo-1504674900247-0877df9cc836 (Unsplash License), by day and graded for the evening.
@@ -110,6 +113,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       cookbooks: [],
       counterRecipeId: null,
       cookingNow: [] as CookingNowEntry[],
+      counterCook: null as CookingNowEntry | null,
       households: null,
       renderedAt: Date.now(),
     };
@@ -146,6 +150,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       cookbooks: [],
       counterRecipeId: null,
       cookingNow: [] as CookingNowEntry[],
+      counterCook: null as CookingNowEntry | null,
       households: null,
       renderedAt: Date.now(),
     };
@@ -192,12 +197,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     cookbooks: cookbooksWithCover,
     // The cook's own recipes in progress, less the one on the counter; a visitor to another kitchen never sees them.
     cookingNow: cookingNow.filter((row) => row.recipe.id !== counterRecipeId).map(cookingNowEntry),
+    // The counter's own cook, for the page to weigh against one it began by a timer alone; null when it isn't cooking.
+    counterCook: cookingNow.filter((row) => row.recipe.id === counterRecipeId).map(cookingNowEntry)[0] ?? null,
     renderedAt,
   };
 }
 
 export default function Index() {
-  const { kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], households, renderedAt } = useLoaderData<typeof loader>();
+  const { kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], counterCook = null, households, renderedAt } = useLoaderData<typeof loader>();
 
   if (!kitchenUser) {
     return (
@@ -273,18 +280,34 @@ export default function Index() {
     );
   }
 
+  const page = { kitchenUser, isOwner, recipes, cookbooks, households };
+  if (!isOwner) return <KitchenHome {...page} counterRecipeId={counterRecipeId} />;
+  return <OwnKitchen page={page} counterRecipeId={counterRecipeId} cookingNow={cookingNow} counterCook={counterCook} renderedAt={renderedAt} />;
+}
+
+/**
+ * The cook's own Kitchen. The account doesn't hear of timers, so a recipe whose only start is a timer in this browser
+ * joins its list here, after hydration: On the counter when it was touched last, else in the strip.
+ */
+function OwnKitchen({ page, counterRecipeId, cookingNow, counterCook, renderedAt }: {
+  page: Omit<ComponentProps<typeof KitchenHome>, "counterRecipeId" | "cookingNow">;
+  counterRecipeId: string | null;
+  cookingNow: CookingNowEntry[];
+  counterCook: CookingNowEntry | null;
+  renderedAt: number;
+}) {
+  const userId = page.kitchenUser.id;
+  const timerCooks = useTimerCooks(userId);
+  const listed = counterCook ? [counterCook, ...cookingNow] : cookingNow;
+  const all = withTimerCooks(listed, timerCooks);
+  // With none to add, the page is the server's.
+  const counterId = all.length === listed.length ? counterRecipeId : kitchenCounterRecipeId(page.recipes, all, true);
+  const strip = all.filter((entry) => entry.recipe.id !== counterId);
   return (
     <KitchenHome
-      kitchenUser={kitchenUser}
-      isOwner={isOwner}
-      recipes={recipes}
-      counterRecipeId={counterRecipeId}
-      cookbooks={cookbooks}
-      households={households}
-      cookingNow={
-        // Only the owner's own Kitchen lists their cooks in progress, so the kitchen's chef is the signed-in cook.
-        cookingNow.length > 0 ? <CookingNowStrip entries={cookingNow} now={renderedAt} userId={kitchenUser.id} /> : null
-      }
+      {...page}
+      counterRecipeId={counterId}
+      cookingNow={<CookingNowStrip entries={strip} now={renderedAt} userId={userId} />}
     />
   );
 }
