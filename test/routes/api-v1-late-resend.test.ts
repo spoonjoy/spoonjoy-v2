@@ -439,6 +439,7 @@ describe("a change sent again weeks after its answer was lost", () => {
       { name: "createdCover", path: `${covers}/generate`, body: {} },
       { name: "createdCover", path: `${covers}/regenerate`, body: { coverId: drawn.id } },
       { name: "createdCover", path: `${covers}/from-spoon/${photo.spoon.id}`, body: { generateEditorial: false } },
+      { name: "recipe", path: `recipes/${theirs.id}/fork`, body: {} },
     ];
     const requests = sent.map(({ name, path, body }, n) => ({
       name,
@@ -453,7 +454,7 @@ describe("a change sent again weeks after its answer was lost", () => {
       first.push({ status: answer.status, id: answer.data[request.name].id });
     }
     const [created, imported, copied, step, ingredient, , renamed, deleted] = first.map(({ id }) => id);
-    await db.recipe.updateMany({ where: { id: { in: [created!, imported!] } }, data: { deletedAt: new Date() } });
+    await db.recipe.updateMany({ where: { id: { in: [created!, imported!, first.at(-1)!.id] } }, data: { deletedAt: new Date() } });
     await db.recipe.update({ where: { id: theirs.id }, data: { visibility: "private" } });
     await db.recipeStep.update({ where: { id: step }, data: { description: "Bake it longer." } });
     await db.ingredient.update({ where: { id: ingredient }, data: { quantity: 9 } });
