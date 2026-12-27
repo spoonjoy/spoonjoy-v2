@@ -1,0 +1,36 @@
+{
+  "name": "plan-entry-add-removed-replayed",
+  "endpoint": "POST /api/v1/plan/entries",
+  "status": 201,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_146",
+    "data": {
+      "created": true,
+      "removed": false,
+      "id": "uuid_024",
+      "entry": {
+        "id": "uuid_024",
+        "version": "2d897ac791f90ab9",
+        "date": "2026-06-03",
+        "mealType": "lunch",
+        "position": 0,
+        "kind": "note",
+        "recipe": null,
+        "title": "Leftovers",
+        "note": "Finish the soup.",
+        "scaleFactor": 1,
+        "onShoppingList": false,
+        "addedBy": {
+          "id": "id_001",
+          "username": "contract_chef"
+        },
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      },
+      "mutation": {
+        "clientMutationId": "opaque_138",
+        "replayed": true
+      }
+    }
+  }
+}
