@@ -47,7 +47,7 @@ export function AccountDataSection({ username, hasPassword, deleteError, default
       <Card as="section" headingLevel={2} stackBelow="sm" className="my-4" data-testid="account-data-section" title="Your data">
         <Text tone="muted">
           Download everything you've put into Spoonjoy: your recipes with their steps and ingredients, cookbooks,
-          shopping list, cooks and photo links, as one JSON file.
+          saved recipes, meal plan, shopping list, cooks and photo links, as one JSON file.
         </Text>
         <div className="mt-3">
           <Button href="/account/export" variant="outline" tone="secondary" reloadDocument download>
