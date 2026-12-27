@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
+import { neverStill } from "../helpers/changing-household";
 import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlite";
 import HouseholdsIndex, { action as indexAction, loader as indexLoader, meta as indexMeta } from "~/routes/households._index";
 import HouseholdPage, { action as householdAction, loader as householdLoader, meta as householdMeta } from "~/routes/households.$id";
@@ -277,6 +278,21 @@ describe("/households/:id", () => {
     const left = (await call(householdAction, `/households/${id}`, "ben", { intent: "leave" })) as Response;
     expect(left.headers.get("Location")).toBe("/households");
     expect(payload(await call(householdAction, `/households/${id}`, "ann", { intent: "dance" }))).toEqual({ error: "Unknown action." });
+  });
+
+  it("says to try again (503) when the household changes under every try", async () => {
+    const id = await makeHousehold();
+    await call(joinAction, `/join/${await makeInvite(id)}`, "ben", {});
+    const changing = { ...baseEnv, DB: neverStill(database.binding) };
+    for (const [user, fields] of [
+      ["ann", { intent: "role", targetId: "ben", role: "viewer" }],
+      ["ann", { intent: "remove", targetId: "ben" }],
+      ["ben", { intent: "leave" }],
+    ] as const) {
+      const busy = await call(householdAction, `/households/${id}`, user, fields, changing);
+      expect(statusOf(busy), fields.intent).toBe(503);
+      expect(payload(busy)).toEqual({ error: "The household just changed. Try again." });
+    }
   });
 
   it("lets an owner change someone's role and remove them, and no one else", async () => {
