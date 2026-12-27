@@ -7032,11 +7032,11 @@ const WRITE_FINISHED_RESOURCE = {
   recipeCreate: { operation: "recipes.create", resourceType: "recipe" },
 } as const;
 
-/** How long after its reservation an unfinished write is taken to have stopped. */
+/** How long after its key was last taken an unfinished write is taken to have stopped. */
 export const UNFINISHED_WRITE_STOPPED_AFTER_MS = 30_000;
 
 /**
- * How long after its reservation an unfinished upload is taken to be abandoned. An upload runs
+ * How long after its key was last taken an unfinished upload is taken to be abandoned. An upload runs
  * inside its request, not in waitUntil, so it gets far longer than 30 seconds before its rows are
  * undone: releasing a live upload would let its own later cleanup overwrite the retry's cover.
  */
@@ -7211,7 +7211,8 @@ async function recoverNativeRecipeCreate(
     // attempt may still be running (it schedules right after its commit), the retry waits; once
     // it has stopped, recovery schedules the placeholder itself, so the answer is true. Recovery
     // claims the marker first, so two late retries never both schedule (each run spends quota).
-    const stopped = attempt.stopped || Date.now() - reservation.createdAt.getTime() >= UNFINISHED_WRITE_STOPPED_AFTER_MS;
+    // The key's updatedAt is when it was last taken, so a retry that took it over counts as running from then.
+    const stopped = attempt.stopped || Date.now() - reservation.updatedAt.getTime() >= UNFINISHED_WRITE_STOPPED_AFTER_MS;
     if (!stopped) return null;
     const claim = await claimWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCreate, reservation.id);
     const placeholder = claim === "taken" ? null : await db.recipeCover.findFirst({
