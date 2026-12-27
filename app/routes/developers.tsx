@@ -789,7 +789,7 @@ export default function Developers() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {methodRows.map(({ method, requirement }) => (
-                    <span key={method} className="inline-flex items-center gap-2">
+                    <span key={method} className="inline-flex flex-wrap items-center gap-2">
                       <MethodBadge method={method} />
                       {requirement?.scopes.length ? (
                         requirement.scopes.map((scope: string) => (

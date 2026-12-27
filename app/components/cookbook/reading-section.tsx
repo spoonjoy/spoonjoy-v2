@@ -6,7 +6,8 @@ export function ReadingSection({ id, title, children }: { id?: string; title?: s
   return (
     <section id={id} className="mt-8 grid scroll-mt-24 gap-x-12 gap-y-3 lg:grid-cols-2">
       {title ? <Heading level={2} size="xl">{title}</Heading> : null}
-      <div className="space-y-3 text-base/7 text-[var(--sj-ink-soft)] lg:col-start-2">{children}</div>
+      {/* Browsers stop balancing a long list item's lines, so here items wrap as body copy does. */}
+      <div className="space-y-3 text-base/7 text-[var(--sj-ink-soft)] lg:col-start-2 [&_li]:text-pretty">{children}</div>
     </section>
   );
 }

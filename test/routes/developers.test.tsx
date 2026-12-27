@@ -170,6 +170,20 @@ describe("/developers route", () => {
     }
   });
 
+  it("lets a method's permissions wrap, so they stay inside a narrow phone's margin", async () => {
+    const data = loader({} as any);
+    const Stub = createTestRoutesStub([
+      { path: "/developers", Component: Developers, loader: () => data },
+    ]);
+
+    render(<Stub initialEntries={["/developers"]} />);
+
+    const resources = await screen.findAllByTestId(/^developer-resource-/);
+    const methods = resources.flatMap((resource) => within(resource).getAllByText(/^(GET|POST|PUT|PATCH|DELETE)$/));
+    expect(methods.length).toBeGreaterThan(0);
+    for (const method of methods) expect(method.closest(".inline-flex.gap-2")).toHaveClass("flex-wrap");
+  });
+
   it("renders the API reference, auth model, and integration guidance without Pebble-specific framing", async () => {
     const data = loader({} as any);
     const Stub = createTestRoutesStub([
