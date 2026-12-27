@@ -188,6 +188,24 @@ const notificationPreferenceRequired = [
   "notifyFellowChefOriginCook",
 ];
 
+const recipeSummaryRequired = ["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt"];
+const recipeSummaryProperties = {
+  id: idSchema,
+  title: { type: "string" },
+  description: nullableStringSchema,
+  servings: nullableStringSchema,
+  chef: ref("ChefSummary"),
+  coverImageUrl: { ...nullableStringSchema, description: "Public cover image URL for transient display. Spoonjoy-hosted /photos/ URLs accept ?w=<pixels> for a smaller WebP; see photoVariants in the API root. API v1 does not provide image alt text or a license to copy/store photos outside Spoonjoy." },
+  coverProvenanceLabel: { ...nullableStringSchema, description: "Human-readable active cover provenance label such as Original photo, Editorial photo, Imported photo, or AI generated." },
+  coverSourceType: coverSourceTypeSchema,
+  coverVariant: coverVariantSchema,
+  href: { type: "string" },
+  canonicalUrl: uriSchema,
+  attribution: ref("RecipeAttribution"),
+  createdAt: dateTimeSchema,
+  updatedAt: dateTimeSchema,
+};
+
 const schemas = {
   ErrorDetails: { type: "object", additionalProperties: true },
   ErrorObject: objectSchema(["code", "message", "status"], {
@@ -595,22 +613,7 @@ const schemas = {
     creditText: { type: "string" },
     canonicalUrl: uriSchema,
   }),
-  RecipeSummary: objectSchema(["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt"], {
-    id: idSchema,
-    title: { type: "string" },
-    description: nullableStringSchema,
-    servings: nullableStringSchema,
-    chef: ref("ChefSummary"),
-    coverImageUrl: { ...nullableStringSchema, description: "Public cover image URL for transient display. Spoonjoy-hosted /photos/ URLs accept ?w=<pixels> for a smaller WebP; see photoVariants in the API root. API v1 does not provide image alt text or a license to copy/store photos outside Spoonjoy." },
-    coverProvenanceLabel: { ...nullableStringSchema, description: "Human-readable active cover provenance label such as Original photo, Editorial photo, Imported photo, or AI generated." },
-    coverSourceType: coverSourceTypeSchema,
-    coverVariant: coverVariantSchema,
-    href: { type: "string" },
-    canonicalUrl: uriSchema,
-    attribution: ref("RecipeAttribution"),
-    createdAt: dateTimeSchema,
-    updatedAt: dateTimeSchema,
-  }),
+  RecipeSummary: objectSchema(recipeSummaryRequired, recipeSummaryProperties),
   RecipeDetail: objectSchema(["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt", "steps", "cookbooks"], {
     id: idSchema,
     title: { type: "string" },
@@ -1911,6 +1914,24 @@ const schemas = {
     smartCookbook: ref("SmartCookbook"),
     mutation: ref("MutationMetadata"),
   }),
+  SavedRecipe: objectSchema([...recipeSummaryRequired, "inSaved", "cookbooks"], {
+    ...recipeSummaryProperties,
+    inSaved: { type: "boolean", description: "True when the caller keeps it in Saved itself; false when it is here only because one of their cookbooks has it." },
+    cookbooks: { type: "array", items: objectSchema(["id", "title"], { id: idSchema, title: { type: "string" } }), description: "The caller's cookbooks it is in." },
+  }),
+  SavedRecipesData: objectSchema(["changed", "version"], {
+    changed: { type: "boolean", description: "False when nothing changed since the version asked about; the list is then left out." },
+    version: { type: "string", description: "Send it back as ?version= to ask whether anything changed." },
+    recipes: { type: "array", items: ref("SavedRecipe"), description: "Every recipe the caller keeps in Saved or in a cookbook, last saved first." },
+  }),
+  SaveRecipeRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
+  SaveRecipeData: objectSchema(["recipeId", "inSaved", "mutation"], {
+    recipeId: idSchema,
+    inSaved: { type: "boolean" },
+    mutation: ref("MutationMetadata"),
+  }),
+  SavedRecipesEnvelope: successEnvelope(ref("SavedRecipesData")),
+  SaveRecipeEnvelope: successEnvelope(ref("SaveRecipeData")),
   OrganizersEnvelope: successEnvelope(ref("OrganizersData")),
   RecipeOrganizersEnvelope: successEnvelope(ref("RecipeOrganizersData")),
   OrganizerEnvelope: successEnvelope(ref("OrganizerData")),
@@ -1975,6 +1996,7 @@ const queryParameters = {
   planTo: { name: "to", in: "query", required: true, description: `The last day to read, YYYY-MM-DD, at most ${MAX_PLAN_DAYS} days in all.`, schema: { type: "string", format: "date" } },
   planCursor: { name: "cursor", in: "query", required: false, description: "syncCursor from GET /api/v1/plan or nextCursor from the last sync. The whole plan from its first change when left out.", schema: { type: "string" } },
   organizersVersion: { name: "version", in: "query", required: false, description: "The version from the last read. An answer with changed: false means nothing is different.", schema: { type: "string" } },
+  savedRecipesVersion: { name: "version", in: "query", required: false, description: "The version from the last read. An answer with changed: false means nothing is different.", schema: { type: "string" } },
   organizerBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   planBaseVersion: { name: "baseVersion", in: "query", required: false, description: "baseVersion for a DELETE sent without a JSON body.", schema: { type: "string", minLength: 1 } },
   offset: { name: "offset", in: "query", required: false, description: "Zero-based offset for owner cover-history pagination.", schema: { type: "integer", minimum: 0, default: 0 } },
@@ -2219,6 +2241,13 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   "/api/v1/smart-cookbooks/{smartCookbookId}": {
     PATCH: { operationId: "patchApiV1SmartCookbook", tags: ["Organizers"], summary: "Change a smart cookbook's title or rules", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "SmartCookbookEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "name_taken", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.smartCookbookId], requestBody: "UpdateSmartCookbookRequest" },
     DELETE: { operationId: "deleteApiV1SmartCookbook", tags: ["Organizers"], summary: "Delete a smart cookbook", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "OrganizerRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.smartCookbookId), queryParameters.organizerBaseVersion], requestBody: "DeleteOrganizerRequest", requestBodyRequired: false },
+  },
+  "/api/v1/saved-recipes": {
+    GET: { operationId: "getApiV1SavedRecipes", tags: ["Recipes"], summary: "List the recipes you saved", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "SavedRecipesEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.savedRecipesVersion] },
+  },
+  "/api/v1/saved-recipes/{id}": {
+    PUT: { operationId: "putApiV1SavedRecipe", tags: ["Recipes"], summary: "Keep a recipe in Saved", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "SaveRecipeEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.id], requestBody: "SaveRecipeRequest" },
+    DELETE: { operationId: "deleteApiV1SavedRecipe", tags: ["Recipes"], summary: "Take a recipe out of Saved", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "SaveRecipeEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], parameters: deleteIdempotencyParameters(pathParameters.id), requestBody: "SaveRecipeRequest", requestBodyRequired: false },
   },
   "/api/v1/tokens": {
     GET: { operationId: "getApiV1Tokens", tags: ["Tokens"], summary: "List bearer credentials", auth: "bearer", scopes: ["tokens:read"], success: { 200: "TokenListEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
@@ -2686,6 +2715,12 @@ const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41
 const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab3", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] };
 
 const responseExamples: Record<string, unknown> = {
+  SavedRecipesEnvelope: {
+    ok: true,
+    requestId: "req_example",
+    data: { changed: true, version: "2c41d07ab35e189f", recipes: [{ ...exampleRecipeSummary, inSaved: true, cookbooks: [{ id: "cookbook_1", title: "Weeknight" }] }] },
+  },
+  SaveRecipeEnvelope: { ok: true, requestId: "req_example", data: { recipeId: "recipe_1", inSaved: true, mutation: exampleMutation } },
   OrganizersEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -3308,6 +3343,7 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
+  SaveRecipeRequest: { clientMutationId: "device-uuid-save" },
   SetRecipeOrganizersRequest: { clientMutationId: "device-uuid-organize", tags: ["Weeknight"], tools: ["Stand mixer"], baseVersion: "7ab35e189f2c41d0" },
   RenameOrganizerRequest: { clientMutationId: "device-uuid-organizer-rename", name: "Weeknights", baseVersion: "41d07ab35e189f2c" },
   MergeOrganizersRequest: { clientMutationId: "device-uuid-organizer-merge", organizerIds: ["organizer_2"] },
@@ -3564,6 +3600,7 @@ function responseExampleFor(schemaName: string, path: ResourcePath, method: Http
       activeCover?: unknown;
       createdCover?: unknown;
       generationStatus?: string | null;
+      inSaved?: boolean;
       mutation: { clientMutationId: string };
     };
   };
@@ -3582,6 +3619,7 @@ function responseExampleFor(schemaName: string, path: ResourcePath, method: Http
     operationExample.data.createdCover = exampleRegeneratingRecipeCover;
     operationExample.data.generationStatus = "processing";
   }
+  if (schemaName === "SaveRecipeEnvelope") operationExample.data.inSaved = method === "PUT";
   return operationExample;
 }
 

@@ -77,6 +77,9 @@ const OPERATION_SCOPES = {
   "DELETE /api/v1/me/photo": ["account:write"],
   "GET /api/v1/me/chefs": ["kitchen:read"],
   "GET /api/v1/cooking-now": ["kitchen:read"],
+  "GET /api/v1/saved-recipes": ["kitchen:read"],
+  "PUT /api/v1/saved-recipes/{id}": ["kitchen:write"],
+  "DELETE /api/v1/saved-recipes/{id}": ["kitchen:write"],
   "GET /api/v1/organizers": ["kitchen:read"],
   "PATCH /api/v1/organizers/{organizerId}": ["kitchen:write"],
   "DELETE /api/v1/organizers/{organizerId}": ["kitchen:write"],
@@ -878,6 +881,16 @@ describe("API v1 OpenAPI document", () => {
           expect(responseClientMutationId, `${method} ${resource.path} ${status}`).toBe(requestClientMutationId);
         }
       }
+    }
+  });
+
+  it("tells a client to resend a write to Saved with the same clientMutationId, and what each one answers", () => {
+    const document = buildApiV1OpenApiDocument();
+    for (const [method, inSaved] of [["PUT", true], ["DELETE", false]] as const) {
+      const op = operation(document, "/api/v1/saved-recipes/{id}", method);
+      expect(op["x-idempotency"]).toMatchObject({ key: "clientMutationId", replayStatus: [200], conflictStatus: 409 });
+      expect(op["x-retry-policy"]).toMatchObject({ preserveClientMutationId: true, retryOn: expect.arrayContaining(["idempotency_in_progress"]) });
+      expect(responseExample(document, "/api/v1/saved-recipes/{id}", method, "200").data).toMatchObject({ inSaved });
     }
   });
 
