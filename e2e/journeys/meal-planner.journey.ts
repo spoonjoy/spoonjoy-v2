@@ -214,6 +214,32 @@ test.describe("Meal planner", () => {
     }
   });
 
+  // A browser whose date is not the server's, whatever the hour: UTC+14 has moved on to tomorrow from 10:00 UTC, and
+  // UTC-11 is still on yesterday until 11:00.
+  const now = new Date();
+  const elsewhere = now.getUTCHours() * 60 + now.getUTCMinutes() >= 630 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
+
+  test.describe("from a browser on another date than the server", () => {
+    test.use({ timezoneId: elsewhere });
+
+    test("Plan marks the cook's own day as today and adds to it @mutates", async ({ page, verifyAfterReload }) => {
+      await page.goto(`/plan?recipe=${SALMON.id}`);
+      await waitForHydration(page);
+      const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: elsewhere }).format(new Date());
+      const marked = page.getByRole("region").filter({ has: page.getByText("Today", { exact: true }) });
+      const expectToday = () => expect(marked).toHaveAccessibleName(today);
+      await expect(page.getByRole("dialog", { name: /^Add to / })).toBeVisible();
+      await page.getByRole("dialog", { name: /^Add to / }).getByRole("button", { name: "Close", exact: true }).click();
+      await expectToday();
+      // The browser has said where it is, so the page is made for the right day, and a recipe's link opens on it.
+      await verifyAfterReload(async () => {
+        await expect(addSheet(page, today)).toBeVisible();
+        await addSheet(page, today).getByRole("button", { name: "Close", exact: true }).click();
+        await expectToday();
+      });
+    });
+  });
+
   test.describe("as the seeded chef", () => {
     test.use({ storageState: personaStorageStatePath("chef") });
 
