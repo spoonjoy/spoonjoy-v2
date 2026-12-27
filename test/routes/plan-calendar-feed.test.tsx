@@ -2,13 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, type ComponentProps } from "react";
+import { useLoaderData } from "react-router";
 import { createTestRoutesStub, createTestUser } from "../utils";
 import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { D1WriteUnavailableError, D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import PlanPage, { action, loader } from "~/routes/plan";
 import { CalendarFeed } from "~/components/plan/calendar-feed";
-import { planForFeedToken, prismaFeedLinkStore, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
+import { planForFeedToken, prismaFeedLinkStore, timeZoneCookie, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
 import { cleanupDatabase } from "../helpers/cleanup";
 
 const NOW = new Date("2026-12-16T12:00:00Z");
@@ -32,7 +34,10 @@ function post(fields: Record<string, string>) {
 }
 
 function load(path = "/plan?week=2026-11-25") {
-  const request = new UndiciRequest(`http://localhost:3000${path}`, { headers: { Cookie: cookie } }) as unknown as Request;
+  // The browser's time zone comes too, as from a cook who has been here before: without it the page loads itself again
+  // as it opens, on a computer that isn't on UTC, and a test takes that for the reload after its action.
+  const zone = timeZoneCookie(new Intl.DateTimeFormat().resolvedOptions().timeZone).split(";")[0];
+  const request = new UndiciRequest(`http://localhost:3000${path}`, { headers: { Cookie: `${cookie}; ${zone}` } }) as unknown as Request;
   return loader({ request, context: context(), params: {} } as never);
 }
 
@@ -102,19 +107,24 @@ describe("the meal plan's calendar link", () => {
   });
 
   describe("page", () => {
-    // How many times the page's loader has answered: once to open the page, and again after each action.
+    // How many of its loader's answers the page has shown: one to open the page, and another after each action. The
+    // loader answers before React has the answer, so counting the loader's own calls ends a wait too soon (#1091).
     let loads = 0;
+
+    function CountedPlanPage(props: ComponentProps<typeof PlanPage>) {
+      const answer = useLoaderData();
+      useEffect(() => {
+        loads += 1;
+      }, [answer]);
+      return <PlanPage {...props} />;
+    }
 
     function renderLive() {
       loads = 0;
       const Stub = createTestRoutesStub([{
         path: "/plan",
-        Component: PlanPage,
-        loader: async () => {
-          const page = await load();
-          loads += 1;
-          return page;
-        },
+        Component: CountedPlanPage,
+        loader: () => load(),
         action: async ({ request }: { request: Request }) => (await act(Object.fromEntries(await request.formData()) as Record<string, string>)).data,
       }]);
       render(<Stub initialEntries={["/plan"]} />);
