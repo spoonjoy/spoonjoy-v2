@@ -41,6 +41,8 @@ export async function loader({ request, context }: Route.LoaderArgs): Promise<Lo
   return usable ? { state: "form", token } : { state: "invalid" };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const rateLimit = await enforceAuthRateLimit(request, getCloudflareEnv(context)?.AUTH_IP_RATE_LIMITER);
   if (!rateLimit.allowed) {

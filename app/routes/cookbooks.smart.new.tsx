@@ -9,6 +9,7 @@ import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { CookbookPage } from "~/components/cookbook/page";
 import { newSmartCookbookAction, newSmartCookbookLoader } from "~/domains/kitchen/index.server";
+import { useKeptAnswer } from "~/hooks/use-kept-answer";
 import { claim } from "~/lib/ouro/claims";
 
 export function meta() {
@@ -19,6 +20,8 @@ export function loader(args: Route.LoaderArgs) {
   return newSmartCookbookLoader(args);
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export function action(args: Route.ActionArgs) {
   return newSmartCookbookAction(args);
 }
@@ -26,7 +29,8 @@ export function action(args: Route.ActionArgs) {
 export default function NewSmartCookbook() {
   const { choices, titleMaxLength } = useLoaderData<typeof loader>();
   const refused = useActionData<typeof action>();
-  const values = refused?.values;
+  // What the last refused form held, kept while a later answer is lost: a new key would empty the fields.
+  const values = useKeptAnswer(refused)?.values;
   return (
     <CookbookPage>
       <div className="mx-auto max-w-3xl">

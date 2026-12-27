@@ -130,6 +130,8 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   } satisfies LoaderData;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action(args: Route.ActionArgs) {
   try {
     return await decide(args);

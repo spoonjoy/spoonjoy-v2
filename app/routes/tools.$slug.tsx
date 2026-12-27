@@ -12,6 +12,8 @@ export function loader({ params, ...args }: Route.LoaderArgs) {
   return organizerPageLoader("tool", { ...args, slug: params.slug });
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export function action({ params, ...args }: Route.ActionArgs) {
   return organizerPageAction("tool", { ...args, slug: params.slug });
 }

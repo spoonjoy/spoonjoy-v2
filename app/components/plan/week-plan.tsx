@@ -128,7 +128,8 @@ const ADD_KINDS = [
 type SheetProps = {
   recipes: ReadonlyArray<{ id: string; title: string }>;
   chosenRecipeId: string | null;
-  answer: PlanActionAnswer | undefined;
+  /** Null when the last change got no answer (keepPageWhenLost). */
+  answer: PlanActionAnswer | null | undefined;
   /** True while the page finds out the cook's own today. A recipe's link plans for today, so its Add waits for it. */
   findingToday: boolean;
 };
@@ -143,12 +144,12 @@ function AddSheet({ adding, onChange, onClose, ...forms }: SheetProps & { adding
 }
 
 /** Calls `onAdded` once the meal sent from these forms is saved, and for no other change to the plan. True while it is being saved. */
-function useOnAdded(tokens: readonly string[], refused: boolean, onAdded: () => void): boolean {
+function useOnAdded(tokens: readonly string[], notAdded: boolean, onAdded: () => void): boolean {
   const sent = useNavigation().formData?.get("entryToken");
   const sending = typeof sent === "string" && tokens.includes(sent);
   const wasSending = useRef(false);
   const settled = useEffectEvent(() => {
-    if (!refused) onAdded();
+    if (!notAdded) onAdded();
   });
   useEffect(() => {
     if (wasSending.current && !sending) settled();
@@ -160,13 +161,14 @@ function useOnAdded(tokens: readonly string[], refused: boolean, onAdded: () => 
 type AddFormsProps = SheetProps & { adding: Adding; onChange: (adding: Adding) => void; onAdded: () => void };
 
 function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer, findingToday }: AddFormsProps) {
-  const recipeErrors = useFormErrors(errorsFor(answer, "add-recipe"), undefined, answer);
-  const noteErrors = useFormErrors(errorsFor(answer, "add-note"), undefined, answer);
+  const recipeErrors = useFormErrors(errorsFor(answer ?? undefined, "add-recipe"), undefined, answer);
+  const noteErrors = useFormErrors(errorsFor(answer ?? undefined, "add-note"), undefined, answer);
   const [recipeToken] = useWriteToken();
   const [noteToken] = useWriteToken();
   const { date } = adding;
-  // An add that worked answers with a redirect, so an answer to an add is always a refusal.
-  const saving = useOnAdded([recipeToken, noteToken], answer?.intent === "add-recipe" || answer?.intent === "add-note", onAdded);
+  // An add that worked answers with a redirect, so an answer to an add is always a refusal. A lost add answers null.
+  const notAdded = answer === null || answer?.intent === "add-recipe" || answer?.intent === "add-note";
+  const saving = useOnAdded([recipeToken, noteToken], notAdded, onAdded);
   const waiting = findingToday && adding.linkedOn !== undefined;
   const busy = (label: string) => ({ loading: saving || waiting, loadingLabel: waiting ? "Finding today's date" : label });
   const mealType = <NativeSelect label="Meal" name="mealType" defaultValue="dinner" options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label }))} />;

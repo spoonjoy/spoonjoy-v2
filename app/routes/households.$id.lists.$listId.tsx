@@ -1,5 +1,5 @@
 import type { Route } from "./+types/households.$id.lists.$listId";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { Form as RouterForm, data, redirect, useActionData, useFetcher, useFetchers, useLoaderData, useSubmit } from "react-router";
 import { Alert } from "~/components/ouro/alert/alert";
@@ -25,6 +25,8 @@ import {
   setHouseholdListItemChecked,
 } from "~/domains/pantry-and-shopping";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
+import { useWriteToken } from "~/hooks/use-write-token";
 import { claim } from "~/lib/ouro/claims";
 
 export function meta({ data: loaded }: Route.MetaArgs) {
@@ -42,6 +44,17 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   return { household, list };
 }
 
+/**
+ * The id for an added item, so the same words sent again after a lost answer are added once. The words are part of it,
+ * so changing them before sending again adds the new ones too.
+ */
+async function addedItemId(form: FormData, listId: string, userId: string): Promise<string | undefined> {
+  const token = formWriteToken(form.get("token"));
+  return token ? idForWriteToken(`household-list-item:${listId}:${String(form.get("text"))}`, userId, token) : undefined;
+}
+
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId } = await householdsRequest(request, context);
   const lists = d1HouseholdListStore(requestD1(context) as D1ReadDatabase);
@@ -52,7 +65,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const intent = form.get("intent");
   const done =
     intent === "add"
-      ? { result: await addHouseholdListItem(lists, { ...on, text: form.get("text"), now }), as: "added" as const }
+      ? { result: await addHouseholdListItem(lists, { ...on, id: await addedItemId(form, params.listId, userId), text: form.get("text"), now }), as: "added" as const }
       : intent === "check"
         ? { result: await setHouseholdListItemChecked(lists, { ...on, itemId, checked: form.get("checked") === "true", now }), as: "checked" as const }
         : intent === "remove"
@@ -79,6 +92,11 @@ export default function HouseholdListPage() {
   const { household, list } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const submit = useSubmit();
+  // Each item that is in gets the next one a token of its own.
+  const [token, renewToken] = useWriteToken();
+  useEffect(() => {
+    if (actionData && "done" in actionData) renewToken();
+  }, [actionData, renewToken]);
   const [deleting, setDeleting] = useState(false);
   // Each item's changes go through its own fetcher, so ticking several at once doesn't cancel any.
   const send = (fields: { intent: string; itemId: string; checked?: string }) =>
@@ -113,6 +131,7 @@ export default function HouseholdListPage() {
           // Remounts once the new item is in, which clears the field for the next one.
           <Form key={list.items.length} method="post" render={<RouterForm />} className="mt-6 gap-4">
             <input type="hidden" name="intent" value="add" />
+            <input type="hidden" name="token" value={token} />
             <div className="flex items-end gap-2">
               <TextField label="Add an item" name="text" required maxLength={200} placeholder="e.g. 2 litres milk" className="grow" />
               <Button type="submit">Add</Button>

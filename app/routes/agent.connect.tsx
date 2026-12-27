@@ -34,6 +34,8 @@ export async function loader(_args: Route.LoaderArgs) {
   return { code: "", error: null } satisfies LookupData;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const env = context.cloudflare?.env;
   if (!isSameSiteFormPost(request, env)) {

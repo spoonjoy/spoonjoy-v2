@@ -79,6 +79,8 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, household, scope, plans } = await householdPlan(request, context, params.id);
   const fields = planFieldsOf(await request.formData());

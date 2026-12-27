@@ -42,6 +42,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   return null;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);
   const formData = await request.formData();

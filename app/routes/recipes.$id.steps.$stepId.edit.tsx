@@ -184,6 +184,8 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   return { recipe, step, availableSteps };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, params, context }: Route.ActionArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);
   const { id, stepId } = params;

@@ -19,6 +19,8 @@ export function loader({ params, ...args }: Route.LoaderArgs) {
   return recipeOrganizeLoader({ ...args, recipeId: params.id });
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export function action({ params, ...args }: Route.ActionArgs) {
   return recipeOrganizeAction({ ...args, recipeId: params.id });
 }

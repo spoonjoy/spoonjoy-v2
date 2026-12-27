@@ -103,6 +103,15 @@ describe("/households", () => {
     ]);
   });
 
+  it("makes one household when the same form is sent again after a lost answer", async () => {
+    const send = async (token: string) =>
+      ((await call(indexAction, "/households", "ann", { intent: "create", name: "Home", token })) as Response).headers.get("Location");
+    const first = await send("form-opened-once");
+    expect(await send("form-opened-once")).toBe(first);
+    expect(await send("form-opened-again")).not.toBe(first);
+    expect(payload(await call(indexLoader, "/households", "ann")).households).toHaveLength(2);
+  });
+
   it("creates a household and lists it with its owner's role", async () => {
     const id = await makeHousehold();
     expect(payload(await call(indexLoader, "/households", "ann"))).toEqual({

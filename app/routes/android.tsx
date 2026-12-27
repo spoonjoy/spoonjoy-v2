@@ -69,6 +69,8 @@ export async function loader({ request, context }: Route.LoaderArgs): Promise<Lo
   return { listHere: true, email, listed: email ? await listed(list, email) : false };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const env = getCloudflareEnv(context);
   const rateLimit = await enforceAuthRateLimit(request, env?.API_IP_RATE_LIMITER);

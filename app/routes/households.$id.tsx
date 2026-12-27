@@ -87,6 +87,8 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, store } = await householdsRequest(request, context);
   const form = await request.formData();

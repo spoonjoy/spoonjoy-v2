@@ -23,6 +23,7 @@ import { d1ReadBatch, requestD1, type D1ReadDatabase } from "~/lib/d1-read.serve
 import { Checkbox } from "~/components/ouro/checkbox/checkbox";
 import { Form } from "~/components/ouro/form/form";
 import { TextField } from "~/components/ouro/text-field/text-field";
+import { useKeptAnswer } from "~/hooks/use-kept-answer";
 import { useFormErrors, useIntentAnswer } from "~/hooks/use-form-errors";
 import { OAuthError } from "~/components/oauth";
 import { NotificationsSection } from "~/components/notifications-section";
@@ -95,6 +96,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
   return handleAccountSettingsAction({ request, context });
 }
@@ -153,7 +156,8 @@ export default function AccountSettings() {
   const passwordFetcher = useFetcher<AccountSettingsActionResult>();
   const tokenFetcher = useFetcher<AccountSettingsActionResult>();
   // Without JavaScript the form posts as a page, so its answer arrives as the page's action data.
-  const tokenAnswer = tokenFetcher.data ?? (actionData?.intent === "createApiToken" ? actionData : undefined);
+  // A new token's secret stays while a later request is lost.
+  const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (actionData?.intent === "createApiToken" ? actionData : undefined);
   const [passwordBaseline, setPasswordBaseline] = useState(initialActionData);
   const passwordAnswer = passwordFetcher.data;
   const passwordData = passwordAnswer ?? passwordBaseline;
