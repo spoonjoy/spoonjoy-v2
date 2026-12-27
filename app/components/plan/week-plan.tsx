@@ -140,8 +140,8 @@ function AddSheet({ adding, onChange, onClose, ...forms }: SheetProps & { adding
   );
 }
 
-/** Calls `onAdded` once the meal sent from these forms is saved, and for no other change to the plan. */
-function useOnAdded(tokens: readonly string[], refused: boolean, onAdded: () => void) {
+/** Calls `onAdded` once the meal sent from these forms is saved, and for no other change to the plan. True while it is being saved. */
+function useOnAdded(tokens: readonly string[], refused: boolean, onAdded: () => void): boolean {
   const sent = useNavigation().formData?.get("entryToken");
   const sending = typeof sent === "string" && tokens.includes(sent);
   const wasSending = useRef(false);
@@ -152,6 +152,7 @@ function useOnAdded(tokens: readonly string[], refused: boolean, onAdded: () => 
     if (wasSending.current && !sending) settled();
     wasSending.current = sending;
   }, [sending]);
+  return sending;
 }
 
 type AddFormsProps = SheetProps & { adding: Adding; onChange: (adding: Adding) => void; onAdded: () => void };
@@ -162,13 +163,13 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
   const [recipeToken] = useWriteToken();
   const [noteToken] = useWriteToken();
   const { date } = adding;
-  // An add that worked answers with a redirect, so an answer to this form's intent is always a refusal.
-  useOnAdded([recipeToken, noteToken], answer?.intent === `add-${adding.kind}`, onAdded);
+  // An add that worked answers with a redirect, so an answer to an add is always a refusal.
+  const saving = useOnAdded([recipeToken, noteToken], answer?.intent === "add-recipe" || answer?.intent === "add-note", onAdded);
   const mealType = <NativeSelect label="Meal" name="mealType" defaultValue="dinner" options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label }))} />;
 
   return (
     <div className="grid gap-6">
-      <SegmentedControl label="Add" hideLabel fullWidth items={ADD_KINDS} value={adding.kind} onValueChange={(kind) => onChange({ ...adding, kind: kind as Adding["kind"] })} />
+      <SegmentedControl label="Add" hideLabel fullWidth items={ADD_KINDS} value={adding.kind} disabled={saving} onValueChange={(kind) => onChange({ ...adding, kind: kind as Adding["kind"] })} />
       {adding.kind === "note" ? (
         <Form key={`note-${date}`} method="post" errors={noteErrors} render={<RouterForm />} className="gap-4">
           <input type="hidden" name="intent" value="add-note" />
@@ -177,7 +178,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
           {mealType}
           <TextField label="Title" name="title" required placeholder="Eat out, leftovers, pizza night" />
           <TextField label="Note" name="note" placeholder="Optional" />
-          <Button type="submit">Add note</Button>
+          <Button type="submit" loading={saving} loadingLabel="Adding note">Add note</Button>
         </Form>
       ) : recipes.length > 0 ? (
         <Form key={`recipe-${date}`} method="post" errors={recipeErrors} render={<RouterForm />} className="gap-4">
@@ -187,7 +188,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
           {mealType}
           <NativeSelect label="Recipe" name="recipeId" defaultValue={chosenRecipeId ?? undefined} options={recipes.map((recipe) => ({ value: recipe.id, label: recipe.title }))} />
           <NumberField label="Scale" name="scaleFactor" defaultValue={1} min={0.25} max={50} step={0.25} description="1 cooks the recipe as written; 2 doubles it." />
-          <Button type="submit">Add to plan</Button>
+          <Button type="submit" loading={saving} loadingLabel="Adding to plan">Add to plan</Button>
         </Form>
       ) : (
         <Text tone="muted">
