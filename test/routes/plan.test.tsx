@@ -796,15 +796,14 @@ describe("meal plan route", () => {
       { from: "a day's own button", linked: false },
       { from: "a recipe's link", linked: true },
     ])("keeps the sheet closed when a meal added from $from is removed again", async ({ linked }) => {
+      // The plan's own time zone, so a link's Add has no other day to wait for on any machine.
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
       const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
       const Stub = livePlan();
       render(<Stub initialEntries={[linked ? `/plan?recipe=${pie.id}` : "/plan"]} />);
       if (!linked) await userEvent.click((await screen.findAllByRole("button", { name: /^Plan a meal for / }))[0]!);
       const sheet = await screen.findByRole("dialog");
-      const add = within(sheet).getByRole("button", { name: "Add to plan" });
-      // A link's Add waits while the page finds today in this machine's time zone.
-      await waitFor(() => expect(add).not.toHaveAttribute("aria-busy", "true"));
-      await userEvent.click(add);
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add to plan" }));
       const remove = await screen.findByRole("button", { name: /^Remove Apple pie from / });
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
