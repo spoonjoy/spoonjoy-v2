@@ -100,6 +100,24 @@ describe("merging organizers", () => {
     });
   });
 
+  it("tells an agent it merged when the write landed and only its answer was lost", async () => {
+    const { ownerId, recipes } = await kitchen("Quick", "Fast");
+    let batches = 0;
+    const binding = {
+      ...d1.binding,
+      batch: async (statements: Parameters<typeof d1.binding.batch>[0]) => {
+        const answer = await d1.binding.batch(statements);
+        if (++batches === 1) throw new Error("D1_ERROR: Network connection lost.");
+        return answer;
+      },
+    };
+
+    expect(await mergeNamedOrganizers({ db, d1: binding }, ownerId, { kind: "tag", name: "Quick", into: "Fast" }))
+      .toMatchObject({ ok: true, merged: true, organizer: { name: "Fast", recipeCount: 2 } });
+    expect(batches).toBe(2);
+    expect(await sorted(ownerId)).toEqual({ Fast: [...recipes].sort() });
+  });
+
   describe("when another change lands just before the merge is written", () => {
     /** A database that runs `change` once, just before the first group of writes. */
     const interrupted = (change: () => Promise<unknown>): PrismaClient => {
