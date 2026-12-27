@@ -253,7 +253,7 @@ function CookModePanel({
       aria-labelledby="cook-mode-heading"
     >
       <p role="status" data-testid="cook-mode-announcement" className="sr-only">{announcement}</p>
-      {/* The margins here and in the panel below stop growing with the text on a phone, so larger text keeps the room. */}
+      {/* The margins here and in the panel below barely grow with the text on a phone, so larger text keeps the room. */}
       <div className="mx-auto flex h-[100svh] w-full max-w-7xl flex-col px-[min(1rem,5vw)] sm:px-6 lg:px-8">
         {/* The one-book cook step (desk target.md, Cook step): close (×) at the top left, as the
             Apple app has it, then the recipe and how much of it is checked. */}
