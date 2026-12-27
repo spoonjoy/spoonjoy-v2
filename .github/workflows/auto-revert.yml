@@ -21,4 +21,4 @@ permissions:
 
 jobs:
   report:
-    uses: ourostack/.github/.github/workflows/auto-revert-reusable.yml@main
+    uses: ourostack/.github/.github/workflows/auto-revert-reusable.yml@240e7b7a4ff29b6c0898e88c534609eb2d37c618 # v1
