@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   ORGANIZER_KINDS,
   ORGANIZER_NAME_MAX_LENGTH,
-  mergeOrganizerLinks,
   normalizeOrganizerName,
   organizerSlug,
   parseOrganizerKind,
@@ -113,30 +112,5 @@ describe("renaming an organizer", () => {
 
   it("refuses an empty or too long name", () => {
     expect(renameOrganizer(siblings[1], "  ", siblings)).toEqual({ ok: false, reason: "invalid-name" });
-  });
-});
-
-describe("merging organizers", () => {
-  it("moves every recipe from the merged organizers onto the one kept, once each", () => {
-    const links = [
-      { recipeId: "r1", organizerId: "a" },
-      { recipeId: "r1", organizerId: "keep" },
-      { recipeId: "r2", organizerId: "b" },
-      { recipeId: "r2", organizerId: "a" },
-      { recipeId: "r3", organizerId: "other" },
-    ];
-    expect(mergeOrganizerLinks(links, ["a", "b"], "keep")).toEqual({
-      remove: [
-        { recipeId: "r1", organizerId: "a" },
-        { recipeId: "r2", organizerId: "b" },
-        { recipeId: "r2", organizerId: "a" },
-      ],
-      add: [{ recipeId: "r2", organizerId: "keep" }],
-    });
-  });
-
-  it("ignores the kept organizer when it is listed among the merged ones", () => {
-    const links = [{ recipeId: "r1", organizerId: "keep" }];
-    expect(mergeOrganizerLinks(links, ["keep"], "keep")).toEqual({ remove: [], add: [] });
   });
 });

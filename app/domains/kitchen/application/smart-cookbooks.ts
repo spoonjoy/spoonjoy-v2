@@ -7,9 +7,7 @@ import {
   normalizeSmartCookbookTitle,
   planSmartCookbookRules,
   smartCookbookFilters,
-  smartCookbookRepoints,
   type SmartCookbook,
-  type SmartCookbookRepoint,
   type SmartCookbookRule,
   type SmartCookbookRulesPlan,
 } from "../model/smart-cookbook";
@@ -30,8 +28,6 @@ export interface SmartCookbookStore {
   replaceRules(cookbookId: string, rules: SmartCookbookRule[]): Promise<void>;
   /** Deletes a cookbook and its rules. */
   delete(cookbookId: string): Promise<void>;
-  /** Moves one rule off an organizer: onto another in the same place, or away. */
-  repoint(cookbookId: string, repoint: SmartCookbookRepoint): Promise<void>;
 }
 
 export type CreateSmartCookbookResult =
@@ -119,14 +115,4 @@ export async function deleteSmartCookbook(store: SmartCookbookStore, ownerId: st
   if (!(await ownedCookbook(store, ownerId, cookbookId))) return false;
   await store.delete(cookbookId);
   return true;
-}
-
-/**
- * After the owner merges organizers into `keepId`, moves their cookbooks' rules on the merged ones to the kept one, so a
- * cookbook that filled with a merged tag keeps filling with the tag its recipes now have (smartCookbookRepoints).
- */
-export async function repointSmartCookbooks(store: SmartCookbookStore, ownerId: string, mergedIds: readonly string[], keepId: string): Promise<void> {
-  for (const cookbook of await store.listOf(ownerId)) {
-    for (const repoint of smartCookbookRepoints(cookbook.rules, mergedIds, keepId)) await store.repoint(cookbook.id, repoint);
-  }
 }

@@ -66,9 +66,6 @@ export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
       });
       return rows.map((row) => toOrganizer(row.organizer));
     },
-    async linksTo(organizerIds) {
-      return db.recipeOrganizer.findMany({ where: { organizerId: { in: [...organizerIds] } }, select: { recipeId: true, organizerId: true } });
-    },
     async apply({ add, remove, deleteIds = [] }) {
       for (const link of add) await unlessTaken(() => db.recipeOrganizer.create({ data: link, select: { recipeId: true } }));
       for (const link of remove) await db.recipeOrganizer.deleteMany({ where: link });
