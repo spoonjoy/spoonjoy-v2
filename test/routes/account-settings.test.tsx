@@ -1942,8 +1942,8 @@ describe("Account Settings Route", () => {
               credentials.splice(0, credentials.length);
               return { success: true, message: "API credential revoked" };
             }
-            const result = answer() as { token?: unknown };
-            if (result.token) credentials.push(MOVE_TOKEN);
+            const result = answer() as { token?: unknown } | null;
+            if (result?.token) credentials.push(MOVE_TOKEN);
             return result;
           },
         },
@@ -2000,6 +2000,20 @@ describe("Account Settings Route", () => {
       expect(await screen.findByText("No active bearer credentials.")).toBeInTheDocument();
       expect(screen.queryByText("sj_secret_once")).not.toBeInTheDocument();
       expect(screen.queryByText("Moving my kitchen is ready")).not.toBeInTheDocument();
+    });
+
+    it("keeps a new token's secret on the screen when making another gets no answer", async () => {
+      const user = userEvent.setup();
+      const submitted = tokenPage(() => (submitted.length === 1 ? MADE : null) as never);
+      await user.click(within(await screen.findByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
+      expect(await screen.findByText("sj_secret_once")).toBeInTheDocument();
+      await user.type(within(screen.getByTestId("make-api-token")).getByRole("textbox", { name: /Name/ }), "Second");
+
+      await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
+
+      await waitFor(() => expect(submitted).toHaveLength(2));
+      expect(screen.getByText("sj_secret_once")).toBeInTheDocument();
+      expect(within(screen.getByTestId("make-api-token")).getByRole("textbox", { name: /Name/ })).toHaveValue("Second");
     });
 
     it("shows the secret of a token made without JavaScript, from the page's own answer", async () => {

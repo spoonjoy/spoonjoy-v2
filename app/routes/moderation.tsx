@@ -69,6 +69,8 @@ export type ModerationActionData =
   | { intent: string; success: true }
   | { intent: string; success: false; error: string };
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const { env, userId, db, username, moderator } = await currentChef(request, context);
   const form = await request.formData();

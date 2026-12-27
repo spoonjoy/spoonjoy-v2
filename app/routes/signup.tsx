@@ -86,6 +86,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   return { oauthProviders, oidcLabel, ...access } as LoaderData;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 // Action - handle signup form submission
 export async function action({ request, context }: Route.ActionArgs) {
   // Throttle account-creation attempts per IP to deter automated abuse.

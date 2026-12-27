@@ -86,6 +86,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   return { visibilityDefault: await cookVisibilityDefault(context, userId) };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);
   // The recipe image is the only large field, so the body is read through the image upload

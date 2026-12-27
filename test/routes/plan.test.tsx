@@ -6,7 +6,7 @@ vi.mock("~/lib/analytics-server", async (importOriginal) => ({
 }));
 
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { useNavigate } from "react-router";
+import { redirect, useNavigate } from "react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub, createTestRecipe, createTestUser } from "../utils";
@@ -17,6 +17,8 @@ import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import PlanPage, { action, loader, meta } from "~/routes/plan";
 import { WeekListAnswer } from "~/components/plan/week-plan";
 import { errorsFor } from "~/domains/planning";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { toast } from "~/lib/ouro/toast";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { captureException } from "~/lib/analytics-server";
 
@@ -386,7 +388,7 @@ describe("meal plan route", () => {
           const fields = Object.fromEntries(await request.formData()) as Record<string, string>;
           const result = await act(fields);
           // The route redirects to the week it added to; the stub stays on this week.
-          return result instanceof Response ? null : result;
+          return result instanceof Response ? redirect("/plan") : result;
         },
       }]);
       render(<Stub initialEntries={["/plan"]} />);
@@ -756,6 +758,44 @@ describe("meal plan route", () => {
       expect(screen.getByRole("dialog")).toBe(sheet);
       await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Tacos");
       expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("   Tacos");
+    });
+
+    it("keeps the sheet and its words when the add's answer is lost, and adding again plans the meal once", async () => {
+      let lost = 0;
+      const signedIn = (request: Request, form?: FormData) => {
+        const body = form ? { body: new URLSearchParams([...form].map(([name, value]) => [name, String(value)])) } : {};
+        return { request: new UndiciRequest(request.url, { method: request.method, headers: { Cookie: cookie }, ...body }) as unknown as Request, context: { cloudflare: { env: ENV } }, params: {} } as never;
+      };
+      const Stub = createTestRoutesStub([{
+        path: "/plan",
+        Component: PlanPage,
+        loader: async ({ request }: { request: Request }) => loader(signedIn(request)),
+        action: async (args) => {
+          const form = await args.request.formData();
+          const serverAction = async () => {
+            const saved = await action(signedIn(args.request, form));
+            // The server saves the meal, and the connection drops before its answer arrives.
+            if (lost++ === 0) throw new TypeError("Failed to fetch");
+            return saved;
+          };
+          return keepPageWhenLost({ ...args, serverAction } as never);
+        },
+      }]);
+      render(<Stub initialEntries={["/plan"]} />);
+      const sheet = await openNoteSheet();
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+      await waitFor(() => expect(lost).toBe(1));
+      await waitFor(() => expect(within(sheet).getByRole("button", { name: "Add note" })).not.toHaveAttribute("aria-busy", "true"));
+      expect(screen.getByRole("dialog")).toBe(sheet);
+      expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+
+      expect(await screen.findAllByRole("button", { name: /^Remove Pizza night from / })).toHaveLength(1);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await db.planEntry.count()).toBe(1);
+      toast.dismiss();
     });
 
     it("closes the sheet when the browser's Back goes to another week", async () => {

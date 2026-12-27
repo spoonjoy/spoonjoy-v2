@@ -74,6 +74,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   return { oauthProviders, oidcLabel, passwordReset } as LoaderData;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 // Action - handle login form submission
 export async function action({ request, context }: Route.ActionArgs) {
   const telemetry = authTelemetryFromContext(context);

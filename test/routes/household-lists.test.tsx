@@ -93,6 +93,24 @@ describe("/households/:id/lists", () => {
     expect(listsMeta({ data: undefined } as never)).toEqual([{ title: "Shopping lists - Spoonjoy" }]);
   });
 
+  it("makes one list, and adds an item once, when the same form is sent again after a lost answer", async () => {
+    const send = async () =>
+      ((await call(listsAction, { id: "h1" }, "ann", { intent: "create", name: "Groceries", token: "list-form" })) as Response).headers.get("Location")!;
+    const place = await send();
+    expect(await send()).toBe(place);
+    expect(payload(await call(listsLoader, { id: "h1" }, "ann")).lists).toHaveLength(1);
+
+    const listId = place.split("/").pop()!;
+    const add = (text: string, token: string) => call(listAction, { id: "h1", listId }, "ann", { intent: "add", text, token });
+    await add("milk", "first-form");
+    await add("milk", "first-form");
+    // Other words, or the same ones from the next form, are another item.
+    await add("oat milk", "first-form");
+    await add("milk", "second-form");
+    const texts = payload(await call(listLoader, { id: "h1", listId }, "ann")).list.items.map((item: { text: string }) => item.text);
+    expect(texts).toEqual(["milk", "oat milk", "milk"]);
+  });
+
   it("says why a list can't be made", async () => {
     const viewOnly = await call(listsAction, { id: "h1" }, "cal", { intent: "create", name: "Mine" });
     // Not allowed is 403, as the app's other permission refusals are; a request it can't use is 400.
@@ -236,7 +254,7 @@ describe("household list pages", () => {
     expect(submitted[1]).toEqual({ intent: "remove", itemId: "i2" });
     await user.type(screen.getByRole("textbox", { name: "Add an item" }), "bread");
     await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(submitted[2]).toEqual({ intent: "add", text: "bread" });
+    expect(submitted[2]).toEqual({ intent: "add", text: "bread", token: expect.any(String) });
     expect(await screen.findByText("Keep it under 200 characters.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Delete list" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete Groceries?" });

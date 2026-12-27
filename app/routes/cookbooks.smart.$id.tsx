@@ -30,6 +30,8 @@ export function loader({ params, ...args }: Route.LoaderArgs) {
   return smartCookbookPageLoader({ ...args, cookbookId: params.id });
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export function action({ params, ...args }: Route.ActionArgs) {
   return smartCookbookPageAction({ ...args, cookbookId: params.id });
 }

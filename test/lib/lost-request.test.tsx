@@ -1,0 +1,93 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Form, createMemoryRouter, RouterProvider, useActionData, useLoaderData } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
+import { toast } from "~/lib/ouro/toast";
+
+afterEach(() => {
+  cleanup();
+  toast.dismiss();
+});
+
+function openPage(serverAction: () => Promise<unknown>) {
+  const loader = vi.fn(() => ({ greeting: "New cookbook" }));
+  function Page() {
+    const { greeting } = useLoaderData<typeof loader>();
+    const answer = useActionData() as { error?: string } | null | undefined;
+    return (
+      <Form method="post">
+        <h1>{greeting}</h1>
+        <p>{answer?.error ?? "no answer"}</p>
+        <input aria-label="Title" name="title" />
+        <button type="submit">Save</button>
+      </Form>
+    );
+  }
+  const router = createMemoryRouter(
+    [{
+      path: "/",
+      Component: Page,
+      loader,
+      hydrateFallbackElement: <p>Loading</p>,
+      errorElement: <p>Error page</p>,
+      action: (args) => keepPageWhenLost({ ...args, serverAction: serverAction as never }),
+    }],
+  );
+  render(<><RouterProvider router={router} /><Toaster /></>);
+  return loader;
+}
+
+describe("keepPageWhenLost", () => {
+  it("keeps the page and its words, says why until the next try, and sends again", async () => {
+    const serverAction = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ error: "Give it a title." });
+    const loader = openPage(serverAction);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alertdialog", { name: NETWORK_FAILURE_MESSAGE })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Sunday soups");
+    expect(screen.queryByText("Error page")).toBeNull();
+    // Reloading the page's data would fail as the save did.
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Give it a title.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(NETWORK_FAILURE_MESSAGE)).toBeNull());
+  });
+
+  it("leaves a server's error to the error page", async () => {
+    openPage(vi.fn().mockRejectedValue(new Error("Unexpected Server Error")));
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+    expect(screen.queryByText(NETWORK_FAILURE_MESSAGE)).toBeNull();
+  });
+});
+
+describe("routes with an action", () => {
+  // Pages no in-app form posts to: other services and full-page forms do, or a release check.
+  const NO_FORM = [
+    "auth.apple.callback.tsx",
+    "auth.apple.tsx",
+    "auth.github.tsx",
+    "auth.google.tsx",
+    "auth.oidc.tsx",
+    "mcp.tsx",
+    "oauth.authorize.tsx",
+    "redwood-functions-auth-oauth.tsx",
+    "well-known.spoonjoy-release-readiness.tsx",
+  ];
+
+  it("keep the page when a form's request is lost", () => {
+    const withoutClientAction = readdirSync("app/routes")
+      .filter((file) => file.endsWith(".tsx"))
+      .filter((file) => {
+        const source = readFileSync(`app/routes/${file}`, "utf8");
+        return /^export (?:(?:async function|function|const) action\b|\{[^}]*\baction\b)/m.test(source) && !/^export .*\bclientAction\b/m.test(source);
+      })
+      .sort();
+    expect(withoutClientAction).toEqual(NO_FORM);
+  });
+});
