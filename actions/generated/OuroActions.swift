@@ -49,6 +49,9 @@ public enum OuroActions {
         "fork_recipe": .write,
         "list_recipe_organizers": .read,
         "organize_recipe": .write,
+        "rename_recipe_organizer": .write,
+        "merge_recipe_organizers": .consequential,
+        "delete_recipe_organizer": .consequential,
         "list_saved_recipes": .read,
         "save_recipe": .write,
         "add_shopping_list_item": .write,
@@ -1774,6 +1777,332 @@ public struct OrganizeRecipeButton<Label: View>: View {
 extension OrganizeRecipeButton where Label == Text {
     public init(_ input: OrganizeRecipeInput) {
         self.init(input) { Text(verbatim: "Organize recipe") }
+    }
+}
+
+// MARK: rename_recipe_organizer (write)
+
+public enum RenameRecipeOrganizerKindValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case tag = "tag"
+    case category = "category"
+    case tool = "tool"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind"
+    public static let caseDisplayRepresentations: [RenameRecipeOrganizerKindValue: DisplayRepresentation] = [
+        .tag: "tag",
+        .category: "category",
+        .tool: "tool",
+    ]
+}
+
+public struct RenameRecipeOrganizerInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var kind: RenameRecipeOrganizerKindValue
+    public var name: String
+    public var newName: String
+    public init(ownerEmail: String? = nil, kind: RenameRecipeOrganizerKindValue, name: String, newName: String) {
+        self.ownerEmail = ownerEmail
+        self.kind = kind
+        self.name = name
+        self.newName = newName
+    }
+}
+
+public struct RenameRecipeOrganizerOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Rename tag, category or tool: Give one of your tags, categories or tools a new name, on every recipe that has it.
+@MainActor
+public enum RenameRecipeOrganizerAction {
+    public static let id = "rename_recipe_organizer"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (RenameRecipeOrganizerInput) async throws -> RenameRecipeOrganizerOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (RenameRecipeOrganizerInput, Result<RenameRecipeOrganizerOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: RenameRecipeOrganizerInput) async throws -> RenameRecipeOrganizerOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct RenameRecipeOrganizerIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Rename tag, category or tool"
+    public static let description = IntentDescription("Rename one of the person's own tags, categories or tools, on every recipe that has it; smart cookbooks that use it keep working. To change only one recipe, use organize_recipe. A name they already use for that kind is refused: use merge_recipe_organizers to make the two one.")
+
+    @Parameter(title: "Kind", description: "Whether it is a tag, a category or a tool.")
+    public var kind: RenameRecipeOrganizerKindValue
+    @Parameter(title: "Name", description: "Its name now, from list_recipe_organizers.")
+    public var name: String
+    @Parameter(title: "New name", description: "The name it gets, up to 60 characters.")
+    public var newName: String
+
+    public init() {}
+
+    public init(_ input: RenameRecipeOrganizerInput) {
+        self.init()
+        self.kind = input.kind
+        self.name = input.name
+        self.newName = input.newName
+    }
+
+    public var input: RenameRecipeOrganizerInput {
+        RenameRecipeOrganizerInput(kind: kind, name: name, newName: newName)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<RenameRecipeOrganizerOutput, any Error>
+        do { result = .success(try await RenameRecipeOrganizerAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = RenameRecipeOrganizerAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for rename_recipe_organizer: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct RenameRecipeOrganizerButton<Label: View>: View {
+    public let input: RenameRecipeOrganizerInput
+    let label: Label
+
+    public init(_ input: RenameRecipeOrganizerInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: RenameRecipeOrganizerIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Give one of your tags, categories or tools a new name, on every recipe that has it."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension RenameRecipeOrganizerButton where Label == Text {
+    public init(_ input: RenameRecipeOrganizerInput) {
+        self.init(input) { Text(verbatim: "Rename tag, category or tool") }
+    }
+}
+
+// MARK: merge_recipe_organizers (consequential)
+
+public enum MergeRecipeOrganizersKindValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case tag = "tag"
+    case category = "category"
+    case tool = "tool"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind"
+    public static let caseDisplayRepresentations: [MergeRecipeOrganizersKindValue: DisplayRepresentation] = [
+        .tag: "tag",
+        .category: "category",
+        .tool: "tool",
+    ]
+}
+
+public struct MergeRecipeOrganizersInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var kind: MergeRecipeOrganizersKindValue
+    public var name: String
+    public var into: String
+    public init(ownerEmail: String? = nil, kind: MergeRecipeOrganizersKindValue, name: String, into: String) {
+        self.ownerEmail = ownerEmail
+        self.kind = kind
+        self.name = name
+        self.into = into
+    }
+}
+
+public struct MergeRecipeOrganizersOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Merge tags, categories or tools: Move every recipe from one tag, category or tool to another, then delete the first.
+@MainActor
+public enum MergeRecipeOrganizersAction {
+    public static let id = "merge_recipe_organizers"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (MergeRecipeOrganizersInput) async throws -> MergeRecipeOrganizersOutput)?
+    /// How the intent asks the person before it acts. Unset, the system asks. A test sets it: return to
+    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
+    public static var confirm: (@MainActor @Sendable (MergeRecipeOrganizersInput) async throws -> Void)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (MergeRecipeOrganizersInput, Result<MergeRecipeOrganizersOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: MergeRecipeOrganizersInput) async throws -> MergeRecipeOrganizersOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct MergeRecipeOrganizersIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Merge tags, categories or tools"
+    public static let description = IntentDescription("Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.")
+
+    @Parameter(title: "Kind", description: "Whether it is a tag, a category or a tool.")
+    public var kind: MergeRecipeOrganizersKindValue
+    @Parameter(title: "Merge", description: "The one that goes, by its name from list_recipe_organizers.")
+    public var name: String
+    @Parameter(title: "Into", description: "The one that stays, by its name.")
+    public var into: String
+
+    public init() {}
+
+    public init(_ input: MergeRecipeOrganizersInput) {
+        self.init()
+        self.kind = input.kind
+        self.name = input.name
+        self.into = input.into
+    }
+
+    public var input: MergeRecipeOrganizersInput {
+        MergeRecipeOrganizersInput(kind: kind, name: name, into: into)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Consequential: the person says yes before it acts.
+        if let confirm = MergeRecipeOrganizersAction.confirm { try await confirm(self.input) } else { try await requestConfirmation() }
+        let input = self.input
+        let result: Result<MergeRecipeOrganizersOutput, any Error>
+        do { result = .success(try await MergeRecipeOrganizersAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = MergeRecipeOrganizersAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for merge_recipe_organizers: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct MergeRecipeOrganizersButton<Label: View>: View {
+    public let input: MergeRecipeOrganizersInput
+    let label: Label
+
+    public init(_ input: MergeRecipeOrganizersInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: MergeRecipeOrganizersIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Move every recipe from one tag, category or tool to another, then delete the first."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension MergeRecipeOrganizersButton where Label == Text {
+    public init(_ input: MergeRecipeOrganizersInput) {
+        self.init(input) { Text(verbatim: "Merge tags, categories or tools") }
+    }
+}
+
+// MARK: delete_recipe_organizer (consequential)
+
+public enum DeleteRecipeOrganizerKindValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case tag = "tag"
+    case category = "category"
+    case tool = "tool"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind"
+    public static let caseDisplayRepresentations: [DeleteRecipeOrganizerKindValue: DisplayRepresentation] = [
+        .tag: "tag",
+        .category: "category",
+        .tool: "tool",
+    ]
+}
+
+public struct DeleteRecipeOrganizerInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public var kind: DeleteRecipeOrganizerKindValue
+    public var name: String
+    public init(ownerEmail: String? = nil, kind: DeleteRecipeOrganizerKindValue, name: String) {
+        self.ownerEmail = ownerEmail
+        self.kind = kind
+        self.name = name
+    }
+}
+
+public struct DeleteRecipeOrganizerOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Delete tag, category or tool: Delete one of your tags, categories or tools. Its recipes are kept.
+@MainActor
+public enum DeleteRecipeOrganizerAction {
+    public static let id = "delete_recipe_organizer"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (DeleteRecipeOrganizerInput) async throws -> DeleteRecipeOrganizerOutput)?
+    /// How the intent asks the person before it acts. Unset, the system asks. A test sets it: return to
+    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
+    public static var confirm: (@MainActor @Sendable (DeleteRecipeOrganizerInput) async throws -> Void)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (DeleteRecipeOrganizerInput, Result<DeleteRecipeOrganizerOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: DeleteRecipeOrganizerInput) async throws -> DeleteRecipeOrganizerOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct DeleteRecipeOrganizerIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Delete tag, category or tool"
+    public static let description = IntentDescription("Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one that needs it fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.")
+
+    @Parameter(title: "Kind", description: "Whether it is a tag, a category or a tool.")
+    public var kind: DeleteRecipeOrganizerKindValue
+    @Parameter(title: "Name", description: "Its name, from list_recipe_organizers.")
+    public var name: String
+
+    public init() {}
+
+    public init(_ input: DeleteRecipeOrganizerInput) {
+        self.init()
+        self.kind = input.kind
+        self.name = input.name
+    }
+
+    public var input: DeleteRecipeOrganizerInput {
+        DeleteRecipeOrganizerInput(kind: kind, name: name)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Consequential: the person says yes before it acts.
+        if let confirm = DeleteRecipeOrganizerAction.confirm { try await confirm(self.input) } else { try await requestConfirmation() }
+        let input = self.input
+        let result: Result<DeleteRecipeOrganizerOutput, any Error>
+        do { result = .success(try await DeleteRecipeOrganizerAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = DeleteRecipeOrganizerAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for delete_recipe_organizer: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct DeleteRecipeOrganizerButton<Label: View>: View {
+    public let input: DeleteRecipeOrganizerInput
+    let label: Label
+
+    public init(_ input: DeleteRecipeOrganizerInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: DeleteRecipeOrganizerIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Delete one of your tags, categories or tools. Its recipes are kept."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension DeleteRecipeOrganizerButton where Label == Text {
+    public init(_ input: DeleteRecipeOrganizerInput) {
+        self.init(input) { Text(verbatim: "Delete tag, category or tool") }
     }
 }
 

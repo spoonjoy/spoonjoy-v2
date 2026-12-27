@@ -76,6 +76,18 @@ extension OrganizeRecipeInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
 }
 
+extension RenameRecipeOrganizerInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["kind": .oneOf(["tag", "category", "tool"]), "name": .string, "newName": .string], required: ["kind", "name", "newName"]) }
+}
+
+extension MergeRecipeOrganizersInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["kind": .oneOf(["tag", "category", "tool"]), "name": .string, "into": .string], required: ["kind", "name", "into"]) }
+}
+
+extension DeleteRecipeOrganizerInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["kind": .oneOf(["tag", "category", "tool"]), "name": .string], required: ["kind", "name"]) }
+}
+
 extension ListSavedRecipesInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["query": .string, "limit": .number], required: []) }
 }
@@ -401,6 +413,21 @@ extension ReinsAction {
     /// Organize recipe: Set the tags, categories and tools on one of your recipes.
     public static func organizeRecipe() -> ReinsAction {
         ReinsAction("organizeRecipe", "Organize recipe", input: OrganizeRecipeInput.self) { input in _ = try await OrganizeRecipeAction.run(input) }
+    }
+
+    /// Rename tag, category or tool: Give one of your tags, categories or tools a new name, on every recipe that has it.
+    public static func renameRecipeOrganizer() -> ReinsAction {
+        ReinsAction("renameRecipeOrganizer", "Rename tag, category or tool", input: RenameRecipeOrganizerInput.self) { input in _ = try await RenameRecipeOrganizerAction.run(input) }
+    }
+
+    /// Merge tags, categories or tools: Move every recipe from one tag, category or tool to another, then delete the first.
+    public static func mergeRecipeOrganizers() -> ReinsAction {
+        ReinsAction("mergeRecipeOrganizers", "Merge tags, categories or tools", input: MergeRecipeOrganizersInput.self) { input in _ = try await MergeRecipeOrganizersAction.run(input) }
+    }
+
+    /// Delete tag, category or tool: Delete one of your tags, categories or tools. Its recipes are kept.
+    public static func deleteRecipeOrganizer() -> ReinsAction {
+        ReinsAction("deleteRecipeOrganizer", "Delete tag, category or tool", input: DeleteRecipeOrganizerInput.self) { input in _ = try await DeleteRecipeOrganizerAction.run(input) }
     }
 
     /// List saved recipes: See the recipes you saved.

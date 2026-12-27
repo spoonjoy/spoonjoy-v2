@@ -54,13 +54,16 @@ import {
 } from "~/lib/household-tools.server";
 import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
 import {
+  deleteNamedOrganizer,
   findOrganizedRecipes,
   findSmartCookbook,
   listOrganizersWithPrisma,
   makeSmartCookbook,
+  mergeNamedOrganizers,
   organizeRecipeWithPrisma,
   recipeOrganizersWithPrisma,
   removeSmartCookbook,
+  renameNamedOrganizer,
   retitleSmartCookbook,
   saveRecipe,
   setSmartCookbookRules,
@@ -1839,6 +1842,35 @@ const organizeRecipeTool: SpoonjoyApiOperation = {
     return json({ recipeId, url: recipePageUrl(context, recipeId), organizers: organized.organizers });
   },
 };
+
+/** A tool that changes one of the owner's tags, categories or tools, by its kind and name. */
+function organizerChangeTool(
+  id: "rename_recipe_organizer" | "merge_recipe_organizers" | "delete_recipe_organizer",
+  change: (context: SpoonjoyApiContext, ownerId: string, args: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; status: number; message: string }>,
+): SpoonjoyApiOperation {
+  return {
+    ...declaredOperation(id),
+    requiredScopes: ["kitchen:write"],
+    async handle(args, context) {
+      const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+      requiredString(args, "name");
+      // Each finds the same thing done when it runs again.
+      const changed = await retryD1Write({ scope: `${id}.mcp` }, () => change(context, owner.id, args));
+      if (!changed.ok) throw new ApiAuthError(changed.message, changed.status);
+      const { ok: _, ...answer } = changed;
+      return json(answer);
+    },
+  };
+}
+
+const renameRecipeOrganizerTool = organizerChangeTool("rename_recipe_organizer", ({ db }, ownerId, args) =>
+  renameNamedOrganizer(db, ownerId, { kind: args.kind, name: args.name, newName: requiredString(args, "newName") }));
+
+const mergeRecipeOrganizersTool = organizerChangeTool("merge_recipe_organizers", ({ db }, ownerId, args) =>
+  mergeNamedOrganizers(db, ownerId, { kind: args.kind, name: args.name, into: requiredString(args, "into") }));
+
+const deleteRecipeOrganizerTool = organizerChangeTool("delete_recipe_organizer", ({ db }, ownerId, args) =>
+  deleteNamedOrganizer(db, ownerId, { kind: args.kind, name: args.name }));
 
 const listSavedRecipesTool: SpoonjoyApiOperation = {
   ...declaredOperation("list_saved_recipes"),
@@ -4807,6 +4839,9 @@ const tools: SpoonjoyApiOperation[] = [
   forkRecipeTool,
   listRecipeOrganizersTool,
   organizeRecipeTool,
+  renameRecipeOrganizerTool,
+  mergeRecipeOrganizersTool,
+  deleteRecipeOrganizerTool,
   listSavedRecipesTool,
   saveRecipeTool,
   addRecipeToShoppingListTool,
@@ -4886,6 +4921,9 @@ const TOOL_ANNOTATIONS = {
   fork_recipe: declaredAnnotations("fork_recipe"),
   list_recipe_organizers: declaredAnnotations("list_recipe_organizers"),
   organize_recipe: declaredAnnotations("organize_recipe"),
+  rename_recipe_organizer: declaredAnnotations("rename_recipe_organizer"),
+  merge_recipe_organizers: declaredAnnotations("merge_recipe_organizers"),
+  delete_recipe_organizer: declaredAnnotations("delete_recipe_organizer"),
   list_saved_recipes: declaredAnnotations("list_saved_recipes"),
   save_recipe: declaredAnnotations("save_recipe"),
   add_recipe_to_shopping_list: declaredAnnotations("add_recipe_to_shopping_list"),

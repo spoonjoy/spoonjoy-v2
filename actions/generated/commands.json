@@ -407,6 +407,94 @@
       }
     },
     {
+      "name": "rename-recipe-organizer",
+      "summary": "Rename one of the person's own tags, categories or tools, on every recipe that has it; smart cookbooks that use it keep working. To change only one recipe, use organize_recipe. A name they already use for that kind is refused: use merge_recipe_organizers to make the two one.",
+      "effect": "private",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "kind": {
+          "type": "enum",
+          "description": "Whether it is a tag, a category or a tool.",
+          "values": [
+            "tag",
+            "category",
+            "tool"
+          ],
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name now, from list_recipe_organizers.",
+          "required": true
+        },
+        "new-name": {
+          "type": "string",
+          "description": "The name it gets, up to 60 characters.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "merge-recipe-organizers",
+      "summary": "Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.",
+      "effect": "others",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "kind": {
+          "type": "enum",
+          "description": "Whether it is a tag, a category or a tool.",
+          "values": [
+            "tag",
+            "category",
+            "tool"
+          ],
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "description": "The one that goes, by its name from list_recipe_organizers.",
+          "required": true
+        },
+        "into": {
+          "type": "string",
+          "description": "The one that stays, by its name.",
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "delete-recipe-organizer",
+      "summary": "Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one that needs it fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.",
+      "effect": "others",
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        },
+        "kind": {
+          "type": "enum",
+          "description": "Whether it is a tag, a category or a tool.",
+          "values": [
+            "tag",
+            "category",
+            "tool"
+          ],
+          "required": true
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name, from list_recipe_organizers.",
+          "required": true
+        }
+      }
+    },
+    {
       "name": "list-saved-recipes",
       "summary": "List the recipes the person saved, last saved first, as their Saved page shows them: each with its cook, its url and the person's cookbooks it is in (none when they only keep it in Saved). hasMore says others match too: narrow the query, or raise limit.",
       "effect": "private",
