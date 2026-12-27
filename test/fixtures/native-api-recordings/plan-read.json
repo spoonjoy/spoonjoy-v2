@@ -1,0 +1,61 @@
+{
+  "name": "plan-read",
+  "endpoint": "GET /api/v1/plan",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_139",
+    "data": {
+      "plan": {
+        "id": "id_026",
+        "kind": "cook"
+      },
+      "timeZone": "UTC",
+      "firstDayOfWeek": 1,
+      "entries": [
+        {
+          "id": "uuid_023",
+          "version": "6a0f8a909dae02dd",
+          "date": "2026-06-02",
+          "mealType": "dinner",
+          "position": 0,
+          "kind": "recipe",
+          "recipe": {
+            "id": "id_004",
+            "title": "Lemon Pantry Pasta",
+            "coverImageUrl": null,
+            "state": "available"
+          },
+          "title": "",
+          "note": "",
+          "scaleFactor": 2,
+          "onShoppingList": false,
+          "addedBy": {
+            "id": "id_001",
+            "username": "contract_chef"
+          },
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "uuid_024",
+          "version": "2d897ac791f90ab9",
+          "date": "2026-06-03",
+          "mealType": "lunch",
+          "position": 0,
+          "kind": "note",
+          "recipe": null,
+          "title": "Leftovers",
+          "note": "Finish the soup.",
+          "scaleFactor": 1,
+          "onShoppingList": false,
+          "addedBy": {
+            "id": "id_001",
+            "username": "contract_chef"
+          },
+          "updatedAt": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "syncCursor": "cursor_002"
+    }
+  }
+}

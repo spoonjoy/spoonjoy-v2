@@ -1,0 +1,17 @@
+{
+  "name": "plan-entry-add-recipe-unavailable",
+  "endpoint": "POST /api/v1/plan/entries",
+  "status": 409,
+  "body": {
+    "ok": false,
+    "requestId": "opaque_155",
+    "error": {
+      "code": "recipe_unavailable",
+      "message": "That recipe was deleted or is no longer shared with you, so it can't be planned",
+      "status": 409,
+      "details": {
+        "recipeId": "id_027"
+      }
+    }
+  }
+}
