@@ -506,7 +506,7 @@ describe("API v1 recipe write mutations", () => {
       const placeholder = vi.spyOn(placeholderCoverModule, "scheduleAiPlaceholderCover").mockResolvedValue(undefined);
       const { body, reservation, placeholderCoverId } = await committedCreateWithoutSchedule(fixture, "recipe-create-stopped-before-schedule");
       // Long enough ago that the first attempt, which schedules right after its commit, has stopped.
-      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { updatedAt: new Date(Date.now() - 60_000) } });
 
       const retry = await action(routeArgs(mutationRequest("POST", "recipes", fixture.writer.token, "req_retry_after_stop", body), "recipes"));
 
@@ -528,7 +528,7 @@ describe("API v1 recipe write mutations", () => {
       const fixture = await createRecipeWriteFixture(db);
       const placeholder = vi.spyOn(placeholderCoverModule, "scheduleAiPlaceholderCover").mockResolvedValue(undefined);
       const { body, reservation } = await committedCreateWithoutSchedule(fixture, "recipe-create-two-recoveries");
-      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { updatedAt: new Date(Date.now() - 60_000) } });
 
       const [one, two] = await Promise.all([
         action(routeArgs(mutationRequest("POST", "recipes", fixture.writer.token, "req_two_recoveries_one", body), "recipes")),
@@ -544,7 +544,7 @@ describe("API v1 recipe write mutations", () => {
       const fixture = await createRecipeWriteFixture(db);
       const placeholder = vi.spyOn(placeholderCoverModule, "scheduleAiPlaceholderCover").mockResolvedValue(undefined);
       const { body, reservation } = await committedCreateWithoutSchedule(fixture, "recipe-create-claim-lost");
-      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { updatedAt: new Date(Date.now() - 60_000) } });
       // Another retry claims the finished marker between this retry's check and its own claim, so
       // this claim meets the marker's unique key (P2002). The race test above reaches that only
       // when the two requests happen to interleave; this pins it.
@@ -598,7 +598,7 @@ describe("API v1 recipe write mutations", () => {
       const fixture = await createRecipeWriteFixture(db);
       const placeholder = vi.spyOn(placeholderCoverModule, "scheduleAiPlaceholderCover").mockResolvedValue(undefined);
       const { body, reservation } = await committedCreateWithoutSchedule(fixture, "recipe-create-stopped-no-placeholder", { withPlaceholder: false });
-      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      await db.apiIdempotencyKey.update({ where: { id: reservation.id }, data: { updatedAt: new Date(Date.now() - 60_000) } });
 
       const retry = await action(routeArgs(mutationRequest("POST", "recipes", fixture.writer.token, "req_stopped_no_placeholder", body), "recipes"));
 
