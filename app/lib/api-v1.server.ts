@@ -2872,14 +2872,13 @@ async function recoverRecipeImageUpload(
   // Without the marker the upload may have stopped (or may still be running) before its spoon,
   // activation or job: the cover row alone is not an upload.
   if (!await writeFinished(input.db, input.record, WRITE_FINISHED_RESOURCE.recipeImageUpload, input.record.id)) {
-    // A key taken over is as old as its first try to the retry that holds it (`stopped`), which undoes what that try
-    // left. To any other retry it is as old as the takeover, because the one holding it may still be running.
-    const since = input.attempt.stopped ? input.record.createdAt : input.record.updatedAt;
-    const abandoned = Date.now() - since.getTime() >= ABANDONED_UPLOAD_AFTER_MS;
-    if (abandoned) {
+    if (input.attempt.takenOver) {
+      // The upload before this one has stopped, however recently, and its own clean-up may have failed too. This retry
+      // keeps the key and uploads afresh under the same ids, so nothing of that one may be left.
       await undoAbandonedRecipeImageUpload(args, input);
-      // A retry that has taken the key over (`stopped`) keeps it, and runs the upload afresh itself.
-      if (!input.attempt.stopped) await releaseAbandonedUploadKey(input.db, input.record.id);
+    } else if (!input.attempt.stopped && Date.now() - input.record.updatedAt.getTime() >= ABANDONED_UPLOAD_AFTER_MS) {
+      await undoAbandonedRecipeImageUpload(args, input);
+      await releaseAbandonedUploadKey(input.db, input.record.id);
     }
     return null;
   }
@@ -2916,11 +2915,12 @@ async function recoverRecipeImageUpload(
 }
 
 /**
- * An upload that stopped before its marker and never cleaned up after itself (its Worker died)
- * would hold its key in flight for the key's whole lifetime. Undo what it left, as its own
- * cleanup would have, so that with the key released, or taken over, a retry runs the upload afresh.
- * Its cover id is the key's id. The recipe's earlier active cover is not known here, so if the
- * stopped upload had activated its cover, the recipe is left with no active cover.
+ * An upload that stopped before its marker and never cleaned up after itself (its Worker died, or
+ * the clean-up failed) would hold its key in flight for the key's whole lifetime. Undo what it left,
+ * as its own cleanup would have, so that with the key released, or taken over, a retry runs the
+ * upload afresh. Its cover and its cook both have the key's id, so a cook is found even when it was
+ * never linked to the cover, or the cover has already gone. The recipe's earlier active cover is not
+ * known here, so if the stopped upload had activated its cover, the recipe is left with no active cover.
  */
 async function undoAbandonedRecipeImageUpload(
   args: ApiV1RouteArgs,
@@ -2930,16 +2930,15 @@ async function undoAbandonedRecipeImageUpload(
     where: { id: input.record.id, recipeId: input.recipeId, createdById: input.principal.id },
     select: { imageUrl: true, sourceSpoonId: true },
   });
+  // Spoon first, then cover, then photo, and the caller's key last. A failed delete throws, the key stays held,
+  // and the next retry repeats only what is left: the cover row still points at the photo
+  // until it goes, so neither the spoon nor the photo is ever orphaned.
+  // Each delete is by id, so it runs again after a transient D1 error.
+  // An upload from before cooks took the key's id is found by its cover's link.
+  const spoonIds = [input.record.id, cover?.sourceSpoonId].filter((id) => typeof id === "string");
+  await retryD1Write({ scope: "upload.release_spoon" }, () =>
+    input.db.recipeSpoon.deleteMany({ where: { id: { in: spoonIds }, chefId: input.principal.id, recipeId: input.recipeId } }));
   if (cover) {
-    // Spoon first, then cover, then photo, and the caller's key last. A failed delete throws, the key stays held,
-    // and the next retry repeats only what is left: the cover row still points at the photo
-    // until it goes, so neither the spoon nor the photo is ever orphaned.
-    // Each delete is by id, so it runs again after a transient D1 error.
-    const spoonId = cover.sourceSpoonId;
-    if (spoonId) {
-      await retryD1Write({ scope: "upload.release_spoon" }, () =>
-        input.db.recipeSpoon.deleteMany({ where: { id: spoonId, recipeId: input.recipeId } }));
-    }
     await retryD1Write({ scope: "upload.release_cover" }, () =>
       input.db.recipeCover.deleteMany({ where: { id: input.record.id, recipeId: input.recipeId } }));
     await cleanupUploadedRecipeImageObject(args, input.principal, cover.imageUrl);
@@ -3035,6 +3034,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
         let created: Awaited<ReturnType<typeof createSpoon>>;
         try {
           created = await createSpoon(db, {
+            id: reservation.id,
             chefId: principal.id,
             recipeId,
             photoUrl: uploadedImageUrl,
@@ -3111,6 +3111,12 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
       throw error;
     }
   }, {
+    // A failed upload whose clean-up failed too keeps its key, so a retry undoes what is left instead of adding to it.
+    deleteReservationOnWriteError: false,
+    hasRecoverableWrite: async (db, { id }) => Boolean(
+      await db.recipeCover.findUnique({ where: { id }, select: { id: true } })
+        ?? await db.recipeSpoon.findUnique({ where: { id }, select: { id: true } }),
+    ),
     recoverInFlight: async (db, record, attempt) => recoverRecipeImageUpload(args, {
       db,
       principal,
@@ -4822,9 +4828,10 @@ type ApiV1IdempotentRecovery = (
 /**
  * `stopped` is true when the attempt that reserved the key is known to have stopped: recovery
  * runs in that attempt's own request after its write threw. A retry that finds the key in flight
- * cannot know whether the first attempt is still running.
+ * cannot know whether the first attempt is still running. `takenOver` is true for a retry that holds
+ * the key of an earlier request, which has stopped too: what that request left is this one's to undo.
  */
-type ApiV1RecoveryAttempt = { stopped: boolean };
+type ApiV1RecoveryAttempt = { stopped: boolean; takenOver?: boolean };
 type ApiV1IdempotentMutationOptions = {
   beforeWrite?: (
     db: ApiV1WriteDb,
@@ -5081,7 +5088,7 @@ async function recoverTakenOver(
 ): Promise<ApiV1IdempotentMutationResult | null> {
   let own: ApiV1IdempotentMutationResult | null = null;
   try {
-    own = await options.recoverInFlight?.(db, reservation, { stopped: true }) ?? null;
+    own = await options.recoverInFlight?.(db, reservation, { stopped: true, takenOver: true }) ?? null;
   } catch (error) {
     // The operation refuses what the cook may no longer do, such as log a cook of a recipe that has gone private.
     // Whether that write was already made is still to be asked; if it wasn't, writing is refused the same way.
