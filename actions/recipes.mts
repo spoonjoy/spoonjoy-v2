@@ -138,6 +138,51 @@ export const organizeRecipe = defineAction({
   idempotent: true,
 });
 
+const organizerKind = field.enum({ label: "Kind", description: "Whether it is a tag, a category or a tool.", values: ["tag", "category", "tool"] });
+
+export const renameRecipeOrganizer = defineAction({
+  id: "rename_recipe_organizer",
+  consent: "write",
+  label: "Rename tag, category or tool",
+  description: "Give one of your tags, categories or tools a new name, on every recipe that has it.",
+  agent: "Rename one of the person's own tags, categories or tools, on every recipe that has it; smart cookbooks that use it keep working. To change only one recipe, use organize_recipe. A name they already use for that kind is refused: use merge_recipe_organizers to make the two one.",
+  input: {
+    ownerEmail,
+    kind: organizerKind,
+    name: field.string({ label: "Name", description: "Its name now, from list_recipe_organizers." }),
+    newName: field.string({ label: "New name", description: "The name it gets, up to 60 characters." }),
+  },
+  output: {},
+  idempotent: true,
+});
+
+export const mergeRecipeOrganizers = defineAction({
+  id: "merge_recipe_organizers",
+  consent: "consequential",
+  label: "Merge tags, categories or tools",
+  description: "Move every recipe from one tag, category or tool to another, then delete the first.",
+  agent: "Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.",
+  input: {
+    ownerEmail,
+    kind: organizerKind,
+    name: field.string({ label: "Merge", description: "The one that goes, by its name from list_recipe_organizers." }),
+    into: field.string({ label: "Into", description: "The one that stays, by its name." }),
+  },
+  output: {},
+  idempotent: true,
+});
+
+export const deleteRecipeOrganizer = defineAction({
+  id: "delete_recipe_organizer",
+  consent: "consequential",
+  label: "Delete tag, category or tool",
+  description: "Delete one of your tags, categories or tools. Its recipes are kept.",
+  agent: "Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one that needs it fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.",
+  input: { ownerEmail, kind: organizerKind, name: field.string({ label: "Name", description: "Its name, from list_recipe_organizers." }) },
+  output: {},
+  idempotent: true,
+});
+
 export const listSavedRecipes = defineAction({
   id: "list_saved_recipes",
   consent: "read",
@@ -276,4 +321,4 @@ export const forkRecipe = defineAction({
   output: {},
 });
 
-export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe, listRecipeOrganizers, organizeRecipe, listSavedRecipes, saveRecipe];
+export const recipes = [searchSpoonjoy, searchRecipes, getRecipe, printRecipe, createRecipe, updateRecipe, deleteRecipe, uploadRecipeImage, forkRecipe, listRecipeOrganizers, organizeRecipe, renameRecipeOrganizer, mergeRecipeOrganizers, deleteRecipeOrganizer, listSavedRecipes, saveRecipe];

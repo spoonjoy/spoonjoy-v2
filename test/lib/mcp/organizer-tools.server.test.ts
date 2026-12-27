@@ -100,4 +100,64 @@ describe("tags, categories and tools by tool", () => {
     await expect(search({ without: Array.from({ length: 11 }, () => quick[0]) })).rejects.toThrow("Give up to 10 in with and in without");
     await expect(callSpoonjoyMcpTool("search_recipes", { with: quick }, { db, env: {} } as SpoonjoyMcpContext)).rejects.toMatchObject({ status: 401 });
   });
+
+  it("renames one everywhere it is used, and says when the name is taken, too long or not one they have", async () => {
+    const { call, recipe } = await signedIn();
+    const rice = await recipe("Lemon rice", "2026-01-01");
+    await call("organize_recipe", { recipeId: rice.id, tags: ["Weeknights", "Quick"] });
+    const rename = (args: Record<string, unknown>) => call("rename_recipe_organizer", { kind: "tag", name: "weeknights", newName: "School nights", ...args });
+    const renamed = { organizer: { kind: "tag", name: "School nights", recipeCount: 1, href: "/tags/school-nights" } };
+    expect(await rename({})).toEqual(renamed);
+    // Sent again after a lost answer, it finds the work done.
+    expect(await rename({})).toEqual(renamed);
+    expect((await call("list_recipe_organizers")).tags.map(({ name }) => name).sort()).toEqual(["Quick", "School nights"]);
+
+    await expect(rename({ name: "School nights", newName: "quick" })).rejects.toThrow("There is already a tag named that. Use merge_recipe_organizers to make the two one.");
+    await expect(rename({ name: "Quick", newName: "x".repeat(61) })).rejects.toThrow("Give the tag a name of 1 to 60 characters.");
+    await expect(rename({ name: "Quick", newName: "free porn here" })).rejects.toMatchObject({ status: 400 });
+    await expect(rename({ name: "Fast", newName: "Speedy" })).rejects.toThrow('There is no tag named "Fast". Use one of: Quick, School nights.');
+    await expect(rename({ kind: "colour" })).rejects.toMatchObject({ status: 400 });
+    await expect((await signedIn()).call("rename_recipe_organizer", { kind: "tag", name: "Quick", newName: "Mine" })).rejects.toThrow("The person has no tag yet.");
+  });
+
+  it("merges one into another of its kind, with its recipes and smart cookbooks", async () => {
+    const { call, recipe } = await signedIn();
+    const rice = await recipe("Lemon rice", "2026-01-01");
+    const soup = await recipe("Bean soup", "2026-01-02");
+    await call("organize_recipe", { recipeId: rice.id, tags: ["Weeknight"], tools: ["Dutch oven"] });
+    await call("organize_recipe", { recipeId: soup.id, tags: ["Weeknights"] });
+    await call("create_smart_cookbook", { title: "Midweek", with: [{ kind: "tag", name: "Weeknights" }] });
+    const merge = (args: Record<string, unknown> = {}) => call("merge_recipe_organizers", { kind: "tag", name: "Weeknights", into: "Weeknight", ...args });
+    const organizer = { kind: "tag", name: "Weeknight", recipeCount: 2, href: "/tags/weeknight" };
+    expect(await merge()).toEqual({ merged: true, organizer });
+    expect(await merge()).toEqual({ merged: false, message: 'There is no tag named "Weeknights". Use one of: Weeknight.', organizer });
+    expect(await db.smartCookbookRule.findMany({ select: { organizerId: true } })).toEqual([
+      { organizerId: (await db.organizer.findFirstOrThrow({ where: { name: "Weeknight" } })).id },
+    ]);
+
+    await expect(merge({ name: "weeknight" })).rejects.toThrow("Those are the same tag. Give two different ones.");
+    // Only one of the same kind will do.
+    await expect(merge({ name: "Weeknight", into: "Dutch oven" })).rejects.toThrow('There is no tag named "Dutch oven".');
+  });
+
+  it("deletes one, keeps its recipes, and names the smart cookbooks that used it", async () => {
+    const { call, recipe } = await signedIn();
+    const other = await signedIn();
+    for (const { call: theirs, recipe: make } of [{ call, recipe }, other]) {
+      await theirs("organize_recipe", { recipeId: (await make("Lemon rice", "2026-01-01")).id, tags: ["Quick", "Weeknight"] });
+    }
+    const quick = { kind: "tag", name: "Quick" };
+    await call("create_smart_cookbook", { title: "Fast food", with: [quick] });
+    await call("create_smart_cookbook", { title: "Midweek", with: [{ kind: "tag", name: "Weeknight" }] });
+    expect(await call("delete_recipe_organizer", quick)).toEqual({
+      deleted: true,
+      organizer: quick,
+      smartCookbooks: [{ id: expect.any(String), title: "Fast food" }],
+    });
+    expect(await call("delete_recipe_organizer", quick)).toEqual({ deleted: false, message: 'There is no tag named "Quick". Use one of: Weeknight.' });
+    expect((await call("list_recipe_organizers")).tags).toEqual([{ name: "Weeknight", recipeCount: 1, href: "/tags/weeknight" }]);
+    expect(await db.recipe.count({ where: { deletedAt: null } })).toBe(2);
+    expect((await other.call("list_recipe_organizers")).tags).toHaveLength(2);
+    await expect(call("delete_recipe_organizer", { kind: "colour", name: "Red" })).rejects.toMatchObject({ status: 400 });
+  });
 });
