@@ -18174,12 +18174,12 @@ export const API_V1_PLAYGROUND_MANIFEST = {
         "required": true,
         "contentType": "application/json",
         "fields": [],
-        "example": "{\n  \"changedAt\": \"2026-05-01T19:30:00-07:00\",\n  \"largeText\": true\n}",
+        "example": "{\n  \"changedSecondsAgo\": 5400,\n  \"largeText\": true\n}",
         "examples": [
           {
             "name": "example",
             "label": "Example",
-            "example": "{\n  \"changedAt\": \"2026-05-01T19:30:00-07:00\",\n  \"largeText\": true\n}"
+            "example": "{\n  \"changedSecondsAgo\": 5400,\n  \"largeText\": true\n}"
           }
         ]
       },

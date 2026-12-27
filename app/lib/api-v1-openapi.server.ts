@@ -2084,10 +2084,10 @@ const schemas = {
   }),
   RecipeLayout: objectSchema([...RECIPE_VIEW_CHOICES], recipeLayoutProperties),
   RecipeLayoutData: objectSchema(["layout"], { layout: ref("RecipeLayout") }),
-  ChangeRecipeLayoutRequest: { ...objectSchema(["changedAt"], {
-    changedAt: { type: "string", format: "date-time", description: "When the cook made the change, by the device's clock, with a time zone. A choice they have changed since then stays as it is. A time still to come counts as now." },
+  ChangeRecipeLayoutRequest: { ...objectSchema([], {
+    changedSecondsAgo: { type: "number", minimum: 0, default: 0, description: "How long ago the cook made the change, worked out again each time it is sent. A choice they have changed since then stays as it is." },
     ...recipeLayoutProperties,
-  }), description: "Send the choices to change, at least one. The others stay as they are. Sending the same change again is safe." },
+  }), description: "Send the choices to change, at least one. The others stay as they are. To send a change again, add the time that has passed to changedSecondsAgo." },
   RecipeLayoutEnvelope: successEnvelope(ref("RecipeLayoutData")),
   SaveRecipeRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
   SaveRecipeData: objectSchema(["recipeId", "inSaved", "mutation"], {
@@ -3582,7 +3582,7 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
-  ChangeRecipeLayoutRequest: { changedAt: "2026-05-01T19:30:00-07:00", largeText: true },
+  ChangeRecipeLayoutRequest: { changedSecondsAgo: 5400, largeText: true },
   SaveRecipeRequest: { clientMutationId: "device-uuid-save" },
   CreateHouseholdRequest: { clientMutationId: "device-uuid-household", name: "Home" },
   RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },

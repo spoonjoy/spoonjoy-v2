@@ -50,7 +50,7 @@ describe("API v1 recipe layout", () => {
       const answer = (await response.json()) as Json;
       return { status: response.status, data: answer.data as Json, error: answer.error as Json };
     };
-    const change = (body: Json, env?: unknown) => send("PATCH", { changedAt: new Date().toISOString(), ...body }, env);
+    const change = (body: Json, env?: unknown) => send("PATCH", body, env);
     const tool = async (args: Json, env: unknown = { DB: d1.binding }) => {
       const context = { db, principal: await authenticateApiToken(db, token), env } as unknown as SpoonjoyMcpContext;
       return JSON.parse(await callSpoonjoyMcpTool("set_recipe_layout", args, context)) as Json;
@@ -78,10 +78,10 @@ describe("API v1 recipe layout", () => {
 
   it("keeps the last choice the cook made when changes made offline arrive late, out of order, or twice", async () => {
     const { send, change } = await signedIn();
-    await change({ changedAt: "2026-05-01T15:00:00-07:00", largeText: false, stepAmounts: false });
-    // The phone was offline: larger text on at 2, notes off at 2:30, sent the wrong way round.
-    await change({ changedAt: "2026-05-01T14:30:00-07:00", notes: false });
-    const late = { changedAt: "2026-05-01T14:00:00-07:00", largeText: true };
+    await change({ changedSecondsAgo: 600, largeText: false, stepAmounts: false });
+    // The phone was offline: larger text on two hours ago, notes off one hour ago, sent the wrong way round.
+    await change({ changedSecondsAgo: 3600, notes: false });
+    const late = { changedSecondsAgo: 7200, largeText: true };
     const stands = { ...DEFAULT_RECIPE_VIEW, stepAmounts: false, notes: false };
     expect(await change(late)).toMatchObject({ status: 200, data: { layout: stands } });
     expect(await change(late)).toMatchObject({ status: 200, data: { layout: stands } });
@@ -93,8 +93,8 @@ describe("API v1 recipe layout", () => {
     expect(await change({ notes: "no" })).toMatchObject({ status: 400, error: { message: "notes must be true or false" } });
     expect(await change({})).toMatchObject({ status: 400, error: { message: "Send at least one of miseEnPlace, stepAmounts, notes, largeText" } });
     expect(await change({ fontSize: 20 })).toMatchObject({ status: 400 });
-    for (const changedAt of [undefined, 5, "yesterday", "2026-05-01T14:00:00"]) {
-      expect(await change({ changedAt, notes: false })).toMatchObject({ status: 400, error: { message: expect.stringContaining("changedAt must be when the cook made the change") } });
+    for (const changedSecondsAgo of [-1, "60", null]) {
+      expect(await change({ changedSecondsAgo, notes: false })).toMatchObject({ status: 400, error: { message: "changedSecondsAgo must be a number of seconds, 0 or more" } });
     }
     const reader = await signedIn(["kitchen:read"]);
     expect(await reader.change({ notes: false })).toMatchObject({ status: 403, error: { code: "insufficient_scope" } });

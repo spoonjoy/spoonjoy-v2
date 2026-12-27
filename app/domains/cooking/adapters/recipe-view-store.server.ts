@@ -58,20 +58,24 @@ function chosenTimes(stored: { run: string; updatedAt: Date } | null): Record<ke
 }
 
 /**
+ * How much newer a saved choice must be to stand against one that arrives after it. Two changes made on one device
+ * right after each other can take different times to arrive, and then the one sent last is the one to keep.
+ */
+const ARRIVAL_SLACK_MS = 5_000;
+
+/**
  * Saves some of a person's choices, for every recipe, and answers with all of them as they now stand; the ones left
- * out stay as saved. A choice made on a device that was offline comes with `madeAt`, and is kept only when the saved
- * one isn't newer, so the last choice the person made stands whichever device reports first. Without `madeAt` the
- * choice is made now. Null when other changes landed under every try, and nothing was saved.
+ * out stay as saved. A device that was offline says how long ago the person chose, and its choice is kept unless the
+ * saved one is newer, so the last choice the person made stands whichever device reports first. Null when other
+ * changes landed under every try, and nothing was saved.
  */
 export async function saveRecipeView(
   db: RecipeViewDb,
   userId: string,
   change: Partial<RecipeViewChoices>,
-  madeAt?: Date,
+  msAgo = 0,
 ): Promise<RecipeViewChoices | null> {
-  const now = Date.now();
-  // A device whose clock runs ahead can't make a choice that outlasts the ones made after it.
-  const made = Math.min(madeAt?.getTime() ?? now, now);
+  const made = Date.now() - msAgo;
   const save = async () => {
     const stored = await storedView(db, userId);
     const choices = recipeViewFromStored(stored?.run);
@@ -79,13 +83,13 @@ export async function saveRecipeView(
     let changed = false;
     for (const name of RECIPE_VIEW_CHOICES) {
       const value = change[name];
-      const at = madeAt ? made : Math.max(made, chosenAt[name]);
-      if (value === undefined || at < chosenAt[name] || (at === chosenAt[name] && value === choices[name])) continue;
+      const newer = made - chosenAt[name];
+      if (value === undefined || newer < -ARRIVAL_SLACK_MS || (value === choices[name] && newer <= ARRIVAL_SLACK_MS)) continue;
       choices[name] = value;
-      chosenAt[name] = at;
+      chosenAt[name] = Math.max(made, chosenAt[name]);
       changed = true;
     }
-    // Sent again after a lost answer, a change is already saved with its time, and there is nothing to write.
+    // Sent again after a lost answer, a change is already saved, and there is nothing to write.
     if (!changed) return choices;
     const run = JSON.stringify({ ...recipeViewRun(choices), chosenAt });
     if (isD1(db)) {

@@ -213,6 +213,18 @@ describe("Print and layout", () => {
     expect(sent).toEqual([{ intent: "saveRecipeView", largeText: "false" }, { intent: "saveRecipeView", largeText: "false" }]);
   });
 
+  it("shows what the cook changed on another device once a save here answers with it", async () => {
+    renderRecipe({
+      action: () => ({ success: true, intent: "saveRecipeView", recipeView: { miseEnPlace: true, stepAmounts: true, notes: false, largeText: false } }),
+    });
+    const sheet = await openPrintAndLayout();
+    expect(within(sheet).getByRole("checkbox", { name: "Your next-time notes" })).toBeChecked();
+    await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
+    await within(sheet).findByText("Saved for every recipe");
+    expect(within(sheet).getByRole("checkbox", { name: "Your next-time notes" })).not.toBeChecked();
+    expect(within(sheet).getByRole("checkbox", { name: "Larger text" })).not.toBeChecked();
+  });
+
   it("sends a choice whose save failed along with the next one, and a saved one no more", async () => {
     const sent: Record<string, FormDataEntryValue>[] = [];
     renderRecipe({
