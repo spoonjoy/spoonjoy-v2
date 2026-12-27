@@ -688,12 +688,16 @@ describe("meal plan route", () => {
       await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
       await waitFor(() => expect(within(sheet).getByRole("button", { name: "Add note" })).toHaveAttribute("aria-busy", "true"));
       await userEvent.click(within(sheet).getByRole("radio", { name: "Recipe" }));
+      // Words typed now would go when the saved meal closes the sheet, so the fields don't take any.
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Tacos");
       expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("   ");
 
       adding.open();
 
       expect(await within(sheet).findByText("Give the note a title.")).toBeInTheDocument();
       expect(screen.getByRole("dialog")).toBe(sheet);
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Tacos");
+      expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("   Tacos");
     });
 
     it("closes the sheet when the browser's Back goes to another week", async () => {
