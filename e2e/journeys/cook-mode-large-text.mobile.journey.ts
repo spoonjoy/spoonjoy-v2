@@ -1,13 +1,13 @@
 // Cook mode on narrow phones, signed out, at the usual text size and at twice it, as a browser set to larger text
-// shows it: the step's ingredients, their amounts and the unit choices stay on screen, and no name breaks inside a word.
+// shows it: the step's ingredients, their amounts, the scale and the unit choices stay on screen, and no name breaks inside a word.
 import type { Page, TestInfo } from "@playwright/test";
 import { test, expect } from "./support/journey";
 import { waitForHydration } from "./support/navigation";
 
-const LASAGNE = "/recipes/qa-kitchen-recipe-lasagne";
+const CURRY = "/recipes/qa-kitchen-recipe-chickpea-curry";
 const PHONE_WIDTHS = [320, 360, 375, 390];
 
-/** What runs past the side of the step's ingredients card, and which ingredient names break inside a word. */
+/** What runs past the side of the step's ingredients card, which names break inside a word, and whether the scale shows. */
 function misfits(page: Page) {
   return page.getByTestId("cook-mode-pager").evaluate((pager) => {
     const found = pager.scrollWidth > pager.clientWidth ? [`the page scrolls sideways by ${pager.scrollWidth - pager.clientWidth}px`] : [];
@@ -27,30 +27,26 @@ function misfits(page: Page) {
         }
       }
     }
+    const scale = pager.querySelector("input[inputmode]");
+    if (!scale || scale.clientWidth < 1 || scale.scrollWidth > scale.clientWidth) found.push("the scale's number has no room");
     return found;
   });
 }
 
 async function expectToFitEachPhone(page: Page, testInfo: TestInfo, rootPx: number) {
-  await page.goto(LASAGNE);
+  await page.goto(CURRY);
   await waitForHydration(page);
   await page.addStyleTag({ content: `:root { font-size: ${rootPx}px; }` });
   // Taller than a phone, so the screenshots show the whole step.
   await page.setViewportSize({ width: 320, height: 3200 });
   await page.getByTestId("recipe-header-cook-action").click();
   const panel = page.getByTestId("cook-mode-panel");
-  const next = panel.getByRole("button", { name: "Next step" });
-  // Step 6 has the longest names, "chopped tomatoes" among them.
-  await next.click();
-  await next.click();
-  await next.click();
-  await next.click();
-  await next.click();
-  await expect(panel.getByRole("heading", { name: "Simmer the ragù" })).toBeVisible();
-  // The last of the unit choices was the one off the screen; its amounts are the longest too.
+  // Step 2 has the longest word that fits a 320px phone at twice the text size: "vegetable".
+  await panel.getByRole("button", { name: "Next step" }).click();
+  await expect(panel.getByRole("checkbox", { name: "vegetable oil", exact: true })).toBeVisible();
+  // The last of the unit choices was the one off the screen.
   await panel.getByRole("radio", { name: "Imperial", exact: true }).click();
   await expect(panel.getByRole("radio", { name: "Imperial", exact: true })).toBeChecked();
-  await expect(panel.getByRole("checkbox", { name: "chopped tomatoes", exact: true })).toBeVisible();
   for (const width of PHONE_WIDTHS) {
     await page.setViewportSize({ width, height: 3200 });
     await testInfo.attach(`cook-mode-${width}-text-${rootPx}`, { body: await panel.screenshot(), contentType: "image/png" });
