@@ -238,10 +238,25 @@ test.describe("Tab bar on iPhone", () => {
     await testInfo.attach("signed-out-recipes", { body: await page.screenshot(), contentType: "image/png" });
   });
 
+  test("the page's bottom padding clears the tab bar on every page (R-M3-4)", async ({ page }) => {
+    await page.goto("/");
+    // iOS applies the safe-area insets the tab bar and the padding use only with viewport-fit=cover.
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /(?:^|,)\s*viewport-fit=cover\s*(?:,|$)/);
+
+    for (const [path] of TAB_PAGES) {
+      await expectDockClearsMain(page, path);
+    }
+  });
+});
+
+test.describe("Signed-out bar on iPhone", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
   test("the signed-out bar fits narrow phones at a large text size", async ({ page }, testInfo) => {
     await page.goto("/recipes");
     await waitForHydration(page);
     const brandBar = page.getByTestId("phone-brand-bar");
+    await expect(brandBar).toBeVisible();
     const signUp = brandBar.getByRole("link", { name: "Sign up" });
     // Text at 150% and 200%, as a browser set to larger text shows it.
     for (const rootPx of [24, 32]) {
@@ -253,16 +268,6 @@ test.describe("Tab bar on iPhone", () => {
         expect(button.x + button.width, `Sign up's right edge at ${width}px, text ${rootPx}px`).toBeLessThanOrEqual(width);
         await testInfo.attach(`signed-out-bar-${width}-text-${rootPx}`, { body: await page.screenshot(), contentType: "image/png" });
       }
-    }
-  });
-
-  test("the page's bottom padding clears the tab bar on every page (R-M3-4)", async ({ page }) => {
-    await page.goto("/");
-    // iOS applies the safe-area insets the tab bar and the padding use only with viewport-fit=cover.
-    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /(?:^|,)\s*viewport-fit=cover\s*(?:,|$)/);
-
-    for (const [path] of TAB_PAGES) {
-      await expectDockClearsMain(page, path);
     }
   });
 });
