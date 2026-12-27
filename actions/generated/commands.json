@@ -1805,7 +1805,7 @@
     },
     {
       "name": "get-chef-activity",
-      "summary": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
+      "summary": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked or forked their recipes or saved them to a cookbook (direction inbound), and whose recipes they did the same with (direction outbound). It is private to them. A recipe someone keeps in Saved without a cookbook is private to that person, so it is not here: do not say nobody saved a recipe. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
       "effect": "private",
       "readOnly": true,
       "flags": {
