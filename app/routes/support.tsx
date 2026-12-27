@@ -71,8 +71,8 @@ export default function Support() {
         <Question title="How do I export my data?">
           <Text tone="muted">
             Open <Link href="/account/settings#delete-account">Settings, Your data</Link> and choose
-            Download my data. You get one file with your account, recipes, cookbooks, cooks and
-            shopping list.
+            Download my data. You get one file with your account, recipes, cookbooks, saved recipes, meal
+            plan, cooks and shopping list.
           </Text>
         </Question>
       </ReadingSection>

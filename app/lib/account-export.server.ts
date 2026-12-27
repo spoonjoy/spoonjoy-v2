@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 
 // A copy of everything a person put into Spoonjoy, as one JSON document they can download from
 // account settings or GET /api/v1/me/export: their profile, recipes (with steps, ingredients and
-// covers, tags, categories and tools, and where each one moved in from), cookbooks, smart cookbooks with their rules, saved recipes, meal plan,
+// covers, tags, categories and tools, and where each one moved in from), cookbooks, every tag, category and tool, smart cookbooks with their rules, saved recipes, meal plan,
 // shopping list and cooks (spoons). Stored photos are listed as absolute URLs.
 // Secrets (password hashes, tokens, passkey keys) are never included.
 
@@ -42,6 +42,7 @@ export interface AccountExport {
     description: string | null;
     servings: string | null;
     sourceUrl: string | null;
+    visibility: string;
     forkedFromRecipeId: string | null;
     createdAt: string | null;
     updatedAt: string | null;
@@ -82,6 +83,8 @@ export interface AccountExport {
     createdAt: string | null;
     recipes: Array<{ id: string; title: string; chef: string; addedAt: string | null }>;
   }>;
+  /** Every tag, category and tool the person has, those on no recipe too, in name order within each kind. */
+  organizers: Array<{ kind: string; name: string }>;
   /** Cookbooks that fill themselves: with the recipes that have every "with" organizer and no "without" one. */
   smartCookbooks: Array<{ id: string; title: string; createdAt: string | null; rules: Array<NamedOrganizer & { side: string }> }>;
   savedRecipes: Array<{ id: string; title: string; chef: string; savedAt: string | null }>;
@@ -99,7 +102,6 @@ export interface AccountExport {
       title: string;
       note: string;
       scaleFactor: number;
-      cookedAt: string | null;
     }>;
     /** What a random pick must have, on a weekday (0 is Sunday) and meal, each null for any. */
     rules: Array<{ weekday: number | null; mealType: string | null; organizers: NamedOrganizer[] }>;
@@ -175,8 +177,8 @@ export async function buildAccountExport(
       orderBy: { createdAt: "asc" },
       include: {
         recipes: {
-          // Another cook's recipe that has since gone private is left out, as on the cookbook's page.
-          where: { recipe: readableRecipeWhere(viewer) },
+          // Another cook's recipe that has since gone private is left out, and a deleted one, as on the cookbook's page.
+          where: { recipe: { deletedAt: null, ...readableRecipeWhere(viewer) } },
           orderBy: { createdAt: "asc" },
           include: { recipe: { select: { id: true, title: true, chef: { select: { username: true } } } } },
         },
@@ -203,14 +205,15 @@ export async function buildAccountExport(
       orderBy: { id: "asc" },
       select: { targetId: true, sourceKey: true, contentHash: true, source: { select: { kind: true, serverUrl: true } } },
     }),
-    db.organizer.findMany({ where: { ownerId: userId }, select: { id: true, kind: true, name: true } }),
+    db.organizer.findMany({ where: { ownerId: userId }, orderBy: [{ kind: "asc" }, { name: "asc" }], select: { id: true, kind: true, name: true } }),
     db.smartCookbook.findMany({
       where: { ownerId: userId },
       orderBy: { createdAt: "asc" },
       include: { rules: { orderBy: { position: "asc" } } },
     }),
     db.savedRecipe.findMany({
-      // As on the Saved page: without another cook's recipe that has since gone private, or a deleted one.
+      // Without another cook's recipe that has since gone private, or a deleted one. The Saved page also hides cooks the
+      // person blocked and what they reported; those saves are still theirs, so they stay here.
       where: { userId, recipe: { deletedAt: null, ...readableRecipeWhere(viewer) } },
       orderBy: { savedAt: "asc" },
       select: { savedAt: true, recipe: { select: { id: true, title: true, chef: { select: { username: true } } } } },
@@ -221,7 +224,7 @@ export async function buildAccountExport(
         entries: {
           where: { deletedAt: null },
           orderBy: [{ date: "asc" }, { mealType: "asc" }, { position: "asc" }],
-          include: { recipe: { select: { title: true, chefId: true, visibility: true } } },
+          include: { recipe: { select: { title: true, chefId: true, visibility: true, deletedAt: true } } },
         },
         rules: { orderBy: { createdAt: "asc" } },
       },
@@ -262,6 +265,7 @@ export async function buildAccountExport(
       description: recipe.description,
       servings: recipe.servings,
       sourceUrl: recipe.sourceUrl,
+      visibility: recipe.visibility,
       forkedFromRecipeId: recipe.sourceRecipeId,
       createdAt: iso(recipe.createdAt),
       updatedAt: iso(recipe.updatedAt),
@@ -303,6 +307,7 @@ export async function buildAccountExport(
         addedAt: iso(entry.createdAt),
       })),
     })),
+    organizers: organizers.map(({ kind, name }) => ({ kind, name })),
     smartCookbooks: smartCookbooks.map((cookbook) => ({
       id: cookbook.id,
       title: cookbook.title,
@@ -325,11 +330,10 @@ export async function buildAccountExport(
         kind: entry.kind,
         recipeId: entry.recipeId,
         // A recipe that is gone keeps the title it was planned with.
-        recipeTitle: entry.recipe ? titleOf(entry.recipe) : entry.recipeTitle,
+        recipeTitle: entry.recipe && !(entry.recipe.deletedAt && canRead(viewer, entry.recipe)) ? titleOf(entry.recipe) : entry.recipeTitle,
         title: entry.title,
         note: entry.note,
         scaleFactor: entry.scaleFactor,
-        cookedAt: iso(entry.cookedAt),
       })),
       rules: plan.rules.map((rule) => ({
         weekday: rule.weekday,

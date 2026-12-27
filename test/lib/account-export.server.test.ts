@@ -118,6 +118,7 @@ describe("buildAccountExport", () => {
       description: "Crusty",
       servings: "2",
       sourceUrl: "https://example.com/bread",
+      visibility: "public",
       forkedFromRecipeId: null,
       deletedAt: null,
       url: `https://spoonjoy.app/recipes/${bread.id}`,
@@ -167,6 +168,7 @@ describe("buildAccountExport", () => {
       account: { photoUrl: null, signInMethods: [] },
       recipes: [],
       cookbooks: [],
+      organizers: [],
       smartCookbooks: [],
       savedRecipes: [],
       mealPlan: null,
@@ -204,6 +206,9 @@ describe("buildAccountExport", () => {
     const secret = await db.recipe.create({ data: { title: "Secret Stew", chefId: graceDish.chefId } });
     const binned = await db.recipe.create({ data: { title: "Binned", chefId: graceDish.chefId, deletedAt: NOW } });
     for (const recipeId of [graceDish.id, secret.id, binned.id]) await db.savedRecipe.create({ data: { userId: ada.id, recipeId, savedAt: NOW } });
+    const book = await db.cookbook.findFirstOrThrow({ where: { authorId: ada.id } });
+    await db.recipeInCookbook.create({ data: { cookbookId: book.id, recipeId: binned.id, addedById: ada.id } });
+    await db.organizer.create({ data: { ownerId: ada.id, kind: "tag", name: "On nothing", slug: "on-nothing" } });
     const meal = { date: "2026-10-12", mealType: "dinner", kind: "recipe" };
     await db.mealPlan.create({
       data: {
@@ -211,9 +216,10 @@ describe("buildAccountExport", () => {
         timeZone: "America/Los_Angeles",
         entries: {
           create: [
-            { ...meal, position: 0, recipeId: bread.id, recipeTitle: "Bread", scaleFactor: 2, cookedAt: NOW },
+            { ...meal, position: 0, recipeId: bread.id, recipeTitle: "Bread", scaleFactor: 2 },
             { ...meal, position: 1, recipeId: secret.id, recipeTitle: "Secret Stew", note: "Double the salt" },
             { ...meal, position: 2, recipeTitle: "Long gone" },
+            { ...meal, position: 3, recipeId: binned.id, recipeTitle: "Planned as" },
             { ...meal, date: "2026-10-11", mealType: "lunch", kind: "note", title: "Leftovers" },
             { ...meal, kind: "note", title: "Taken off", deletedAt: NOW },
           ],
@@ -224,6 +230,13 @@ describe("buildAccountExport", () => {
     await db.recipe.update({ where: { id: secret.id }, data: { visibility: "private" } });
 
     const exported = await buildAccountExport(db, ada.id, ORIGIN, NOW);
+    expect(exported!.organizers).toEqual([
+      { kind: "category", name: "Breads" },
+      { kind: "tag", name: "Baking" },
+      { kind: "tag", name: "On nothing" },
+      { kind: "tag", name: "Weeknight" },
+      { kind: "tool", name: "Dutch oven" },
+    ]);
     expect(exported!.smartCookbooks).toMatchObject([
       { title: "Quick", rules: [{ side: "with", kind: "tag", name: "Weeknight" }, { side: "without", kind: null, name: null }] },
     ]);
@@ -232,10 +245,11 @@ describe("buildAccountExport", () => {
       timeZone: "America/Los_Angeles",
       firstDayOfWeek: 1,
       entries: [
-        { date: "2026-10-11", mealType: "lunch", kind: "note", title: "Leftovers", recipeTitle: null, cookedAt: null },
-        { date: "2026-10-12", kind: "recipe", recipeId: bread.id, recipeTitle: "Bread", scaleFactor: 2, cookedAt: NOW.toISOString() },
+        { date: "2026-10-11", mealType: "lunch", kind: "note", title: "Leftovers", recipeTitle: null },
+        { date: "2026-10-12", kind: "recipe", recipeId: bread.id, recipeTitle: "Bread", scaleFactor: 2 },
         { recipeTitle: PRIVATE_RECIPE_TITLE, note: "Double the salt" },
         { recipeId: null, recipeTitle: "Long gone" },
+        { recipeId: binned.id, recipeTitle: "Planned as" },
       ],
       rules: [{ weekday: 1, mealType: null, organizers: [{ kind: "tag", name: "Weeknight" }, { kind: null, name: null }] }],
     });

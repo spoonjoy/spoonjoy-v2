@@ -25,6 +25,7 @@
           "description": null,
           "servings": "4",
           "sourceUrl": "https://recipes.example/garlic-bread",
+          "visibility": "public",
           "forkedFromRecipeId": null,
           "createdAt": "2026-01-01T00:00:00.000Z",
           "updatedAt": "2026-01-01T00:00:00.000Z",
@@ -43,6 +44,7 @@
           "description": "Bright weeknight pasta from the pantry, ready in fifteen minutes.",
           "servings": "4",
           "sourceUrl": null,
+          "visibility": "public",
           "forkedFromRecipeId": null,
           "createdAt": "2026-01-01T00:00:00.000Z",
           "updatedAt": "2026-01-01T00:00:00.000Z",
@@ -143,6 +145,7 @@
           "description": "A simple soup.",
           "servings": "2",
           "sourceUrl": null,
+          "visibility": "public",
           "forkedFromRecipeId": "id_015",
           "createdAt": "2026-01-01T00:00:00.000Z",
           "updatedAt": "2026-01-01T00:00:00.000Z",
@@ -186,6 +189,7 @@
           ]
         }
       ],
+      "organizers": [],
       "smartCookbooks": [],
       "savedRecipes": [],
       "mealPlan": null,
