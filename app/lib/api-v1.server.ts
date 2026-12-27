@@ -2803,8 +2803,10 @@ async function recoverRecipeImageUpload(
   // Without the marker the upload may have stopped (or may still be running) before its spoon,
   // activation or job: the cover row alone is not an upload.
   if (!await writeFinished(input.db, input.record, WRITE_FINISHED_RESOURCE.recipeImageUpload, input.record.id)) {
-    // Since it was reserved or, for a key taken over, since that: the retry holding it may still be running.
-    const abandoned = Date.now() - input.record.updatedAt.getTime() >= ABANDONED_UPLOAD_AFTER_MS;
+    // A key taken over is as old as its first try to the retry that holds it (`stopped`), which undoes what that try
+    // left. To any other retry it is as old as the takeover, because the one holding it may still be running.
+    const since = input.attempt.stopped ? input.record.createdAt : input.record.updatedAt;
+    const abandoned = Date.now() - since.getTime() >= ABANDONED_UPLOAD_AFTER_MS;
     if (abandoned) {
       await undoAbandonedRecipeImageUpload(args, input);
       // A retry that has taken the key over (`stopped`) keeps it, and runs the upload afresh itself.
@@ -3141,6 +3143,8 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
       }
     }
 
+    // Before the job is queued, as for an upload: the cover is made, and a retry that finds this adds none.
+    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     if (generateEditorial) {
       await queueApiRecipeCoverStylization(args, {
         db,
@@ -3201,6 +3205,7 @@ async function handleRecipeCoverGenerate(args: ApiV1RouteArgs, requestId: string
       promptAddition,
     });
 
+    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     await queueApiRecipePlaceholderGeneration(args, {
       db,
       userId: principal.id,
@@ -3355,6 +3360,7 @@ async function handleRecipeCoverRegenerate(args: ApiV1RouteArgs, requestId: stri
       throw new ApiV1Error("validation_error", "Cover has no source image");
     }
     const regeneration = await startRecipeCoverRegeneration(db, cover, { createdById: principal.id, rawPhotoUrl, promptAddition, childCoverId: reservation.id });
+    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, regeneration.coverId);
     await queueApiRecipeCoverStylization(args, {
       db,
       userId: principal.id,
@@ -3417,6 +3423,10 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
       sourceImageUrl: spoon.photoUrl,
       generationStatus: generateEditorial ? "processing" : "none",
     });
+    if (activate && !generateEditorial) {
+      await setActiveRecipeCover(db, { recipeId, coverId: cover.id, variant: "image" }, requestD1(args.context));
+    }
+    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     if (generateEditorial) {
       await queueApiRecipeCoverStylization(args, {
         db,
@@ -3434,8 +3444,6 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
           coverMode: recipe.coverMode,
         } : undefined,
       });
-    } else if (activate) {
-      await setActiveRecipeCover(db, { recipeId, coverId: cover.id, variant: "image" }, requestD1(args.context));
     }
     const nextRecipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const createdCover = await db.recipeCover.findFirstOrThrow({ where: { id: cover.id, recipeId } });
@@ -4868,8 +4876,13 @@ async function findMadeByLateResend(
     case "recipes.covers.generate":
     case "recipes.covers.regenerate":
     case "recipes.covers.from-spoon": {
-      const cover = await db.recipeCover.findFirst({ where: { id, createdById: chefId }, select: { recipeId: true } });
-      return cover && found({ createdCover: { id } }, cover.recipeId);
+      const { resourceType } = WRITE_FINISHED_RESOURCE.recipeCover;
+      const finished = await db.apiMutationTombstone.findFirst({ where: { idempotencyKeyId: id, resourceType }, select: { resourceId: true } });
+      const cover = finished && await db.recipeCover.findUnique({ where: { id: finished.resourceId }, select: { id: true, recipeId: true } });
+      if (cover) return found({ createdCover: { id: cover.id } }, cover.recipeId);
+      // A cover whose request stopped before it was made active or its drawing was asked for goes, and is made afresh.
+      await retryD1Write({ scope: "late_resend.undo_cover" }, () => db.recipeCover.deleteMany({ where: { id, createdById: chefId } }));
+      return null;
     }
     default:
       return null;
@@ -5056,7 +5069,7 @@ export async function runIdempotentApiV1Mutation(
       recovered = await recoverTakenOver(args, principal, db, reservation.record, clientMutationId, options);
     } catch (error) {
       // Nothing was written, so the next retry can take the key over at once.
-      await releaseIdempotencyKeyForRetry(db, reservation.record.id);
+      await Promise.allSettled([releaseIdempotencyKeyForRetry(db, reservation.record.id)]);
       throw error;
     }
     if (recovered) {
@@ -6978,6 +6991,7 @@ function ingredientMatchesCreateInput(
  * spoon, an activation or a job that did not happen.
  */
 const WRITE_FINISHED_RESOURCE = {
+  recipeCover: { operation: "recipes.covers", resourceType: "recipe_cover" },
   recipeImageUpload: { operation: "recipes.image.upload", resourceType: "recipe_cover" },
   recipeCreate: { operation: "recipes.create", resourceType: "recipe" },
 } as const;
