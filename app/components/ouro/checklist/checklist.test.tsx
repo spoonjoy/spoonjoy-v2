@@ -579,6 +579,45 @@ describe("Checklist with a value", () => {
     }
   });
 
+  it.each([
+    [320, "plain"],
+    [360, "plain"],
+    [375, "plain"],
+    [390, "plain"],
+    [320, "outline"],
+  ] as const)("wraps a value too long for the row instead of running off a %ipx phone at twice the text size: %s", async (width, variant) => {
+    document.documentElement.style.fontSize = "32px";
+    try {
+      const { row, host } = await render(
+        <Host items={[{ id: "oil", label: "olive oil", value: "2 ½ generous tablespoons", checked: false }]} extra={{ variant }} />,
+      );
+      host.style.width = `${width}px`;
+      host.style.boxSizing = "border-box";
+      const [box, value] = [row("olive oil"), partOf(row("olive oil"), "value")].map((element) => element.getBoundingClientRect()) as [DOMRect, DOMRect];
+      expect(value.left).toBeGreaterThanOrEqual(box.left);
+      expect(value.right).toBeLessThanOrEqual(box.right);
+      expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+    } finally {
+      document.documentElement.style.removeProperty("font-size");
+    }
+  });
+
+  it("keeps the words of a label whole in a narrow row at twice the text size", async () => {
+    document.documentElement.style.fontSize = "32px";
+    try {
+      const { row, host } = await render(<Host items={[{ id: "tomatoes", label: "crushed tomatoes", value: "2 cups", checked: false }]} />);
+      host.style.padding = "0";
+      host.style.width = "215px";
+      // One line a word: two lines of 48px at most.
+      expect(partOf(row("crushed tomatoes"), "label").getBoundingClientRect().height).toBeLessThanOrEqual(97);
+      // The spaces beside the box and the label are those of the usual text size.
+      const hit = getComputedStyle(host.querySelector<HTMLElement>('[data-slot="checklist-hit"]')!);
+      expect([hit.columnGap, hit.paddingInlineStart, hit.paddingInlineEnd]).toEqual(["12px", "8px", "8px"]);
+    } finally {
+      document.documentElement.style.removeProperty("font-size");
+    }
+  });
+
   it("keeps the value beside the label at the usual size", async () => {
     const { row } = await render(<Host />);
     const [label, value] = ["label", "value"].map((part) => partOf(row("rolled oats"), part).getBoundingClientRect()) as [DOMRect, DOMRect];

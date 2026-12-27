@@ -150,14 +150,37 @@ describe("ComposedSurface", () => {
     expect(busy).not.toContain("true");
   });
 
-  it("keeps the origin of the press that opened the confirm sheet when it is confirmed", async () => {
+  it("records how the press that confirmed a consequential action arrived, not the one that opened its sheet", async () => {
     const onPress = vi.fn<(press: PersonPress, button: ComposedNode) => void>();
     const host = await render(<ComposedSurface {...props({ onPress })} />);
     const share = host.querySelector<HTMLButtonElement>('button[data-action="share_recipe"]')!;
+    const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Share recipe" });
+
     share.focus();
     await userEvent.keyboard("{Enter}");
-    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Share recipe" }));
-    expect(onPress.mock.calls[0]![0].origin).toBe("keyboard");
+    await userEvent.click(confirm);
+    await expect.poll(() => onPress.mock.calls.map(([press]) => press.origin)).toEqual(["pointer"]);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+
+    await userEvent.click(share);
+    await expect.element(confirm).toBeVisible();
+    confirm.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => onPress.mock.calls.map(([press]) => press.origin)).toEqual(["pointer", "keyboard"]);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+
+    // A screen reader's activate: a click with no position and no key.
+    await userEvent.click(share);
+    await expect.element(confirm).toBeVisible();
+    await act(async () => (confirm.element() as HTMLButtonElement).click());
+    await expect.poll(() => onPress.mock.calls.map(([press]) => press.origin)).toEqual(["pointer", "keyboard", "assistive-technology"]);
+  });
+
+  it("gives a consequential button's closed confirm sheet no box, so the card's gaps stay even", async () => {
+    const host = await render(<ComposedSurface {...props()} />);
+    const wrapper = host.querySelector('button[data-action="share_recipe"]')!.nextElementSibling!;
+    expect(wrapper.childElementCount).toBe(0);
+    expect(wrapper.getClientRects()).toHaveLength(0);
   });
 
   it("asks the person to confirm a consequential action with what the agent prepared, and presses it only on confirm", async () => {

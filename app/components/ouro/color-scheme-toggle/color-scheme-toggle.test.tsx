@@ -119,6 +119,19 @@ describe("ColorSchemeToggle", () => {
     await expect.poll(() => trigger.getAttribute("data-scheme")).toBe("dark");
   });
 
+  it("wraps the segmented control inside a phone at twice the text size", async () => {
+    html.style.fontSize = "32px";
+    try {
+      const { host, toggle } = await render(<ColorSchemeProvider><ColorSchemeToggle variant="segmented" /></ColorSchemeProvider>);
+      host.style.width = "318px";
+      const segments = [...toggle.querySelectorAll<HTMLElement>('[role="radio"]')];
+      await expect.poll(() => new Set(segments.map((segment) => segment.offsetTop)).size).toBe(2);
+      expect(toggle.querySelector('[role="radiogroup"]')!.getBoundingClientRect().right).toBeLessThanOrEqual(host.getBoundingClientRect().right);
+    } finally {
+      html.style.fontSize = "";
+    }
+  });
+
   it("shows the three side by side as a segmented control", async () => {
     const { toggle } = await render(
       <ColorSchemeProvider>

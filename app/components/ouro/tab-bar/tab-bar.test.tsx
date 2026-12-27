@@ -118,6 +118,23 @@ describe("TabBar", () => {
     expect(getComputedStyle(tabs[0]!).color).toBe(getComputedStyle(probe).color);
   });
 
+  it("draws a label's letters whole, tails included, without moving the label from its icon", async () => {
+    const { tabs } = await render(<TabBar label="Main" items={[{ label: "Shopping", href: "/shopping", icon: search.icon }, { label: "Recipes", href: "/recipes", icon: search.icon }]} />);
+    for (const tab of tabs) {
+      const label = tab.lastElementChild!;
+      const box = label.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const text = range.getBoundingClientRect();
+      // The label cuts off what leaves its box, to end a long one in an ellipsis.
+      expect(getComputedStyle(label).overflowY).toBe("hidden");
+      expect(text.top).toBeGreaterThanOrEqual(box.top);
+      expect(text.bottom).toBeLessThanOrEqual(box.bottom);
+      // An 11px line, 2px below the icon.
+      expect((box.top + box.bottom) / 2 - tab.firstElementChild!.getBoundingClientRect().bottom).toBeCloseTo(7.5, 1);
+    }
+  });
+
   it("sits fixed at the bottom of a phone screen, with equal 64px tabs, and keeps its room in the page", async () => {
     const { root, nav, tabs, accessory } = await render(
       <div>

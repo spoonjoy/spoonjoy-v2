@@ -174,7 +174,12 @@ export const Placeholder: Story = {
             <Emoji key={id} item={find(id)} placeholder={waiting} />
           ))}
           <Emoji item={wave} skinTone="medium" placeholder={disc} />
-          <Emoji item={missing} placeholder={waiting} />
+          <Emoji
+            item={missing}
+            placeholder={waiting}
+            data-ouro-allow="broken-image"
+            data-ouro-allow-why="The picture fails to load on purpose, to show the placeholder that stands in for it."
+          />
         </p>
         <Button variant="soft" tone="secondary" onClick={() => setRound((count) => count + 1)}>
           Load again

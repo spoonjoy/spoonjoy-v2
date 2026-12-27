@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { Alert } from "~/components/ouro/alert/alert";
@@ -76,6 +76,192 @@ it.each(["automatic", "forced"] as const)("gives a short %s standalone link a 44
   for (let x = Math.ceil(rect.left); x < rect.right; x += 1) {
     expect(linkAt(x, rect.top + rect.height / 2)).toBe(link);
   }
+});
+
+/** How far the middle of a link's words sits from the middle of its box, in CSS pixels. */
+function offCentre(link: HTMLElement): number {
+  const words = document.createRange();
+  words.selectNodeContents(link.querySelector("[data-slot=link-text]") ?? link);
+  const text = words.getBoundingClientRect();
+  const box = link.getBoundingClientRect();
+  return Math.abs((text.left + text.right) / 2 - (box.left + box.right) / 2);
+}
+
+describe("a short standalone link's words sit in the middle of its target", () => {
+  it.each<[string, ReactNode]>([
+    ["on its own", <Link key="own" href="/go">Go</Link>],
+    ["with inline={false} in a Text", <Text key="text"><Link href="/go" inline={false}>Go</Link></Text>],
+    ["right to left", <div key="rtl" dir="rtl"><Link href="/go">Go</Link></div>],
+    ["with an icon", <Link key="icon" href="/go"><svg aria-hidden="true" width="8" height="8" />Go</Link>],
+    ["with the external icon", <Link key="external" href="https://ouro.bot" external>A</Link>],
+    ["with an icon and inline={false}", <Link key="alone" href="/go" inline={false}><svg aria-hidden="true" width="8" height="8" />Go</Link>],
+  ])("%s", async (_name, node) => {
+    const host = await render(node);
+    const [link] = links(host);
+    expect(link!.getBoundingClientRect().width).toBe(44);
+    expect(offCentre(link!)).toBeLessThanOrEqual(1);
+  });
+});
+
+// An app's own font can put a link's edges inside a pixel, so the row also starts at each quarter of one.
+it.each([0, 0.25, 0.5, 0.75])("leaves the same room on each side of a short link between two others, and each takes its own taps: %spx along", async (marginLeft) => {
+  const host = await render(
+    <nav style={{ display: "flex", gap: 16, marginLeft }}>
+      <Link href="/browse">Browse recipes</Link>
+      <Link href="/go">Go</Link>
+      <Link href="/plan">Plan a week</Link>
+    </nav>,
+  );
+  const row = links(host);
+  const words = row.map((link) => {
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    return range.getBoundingClientRect();
+  });
+  expect(Math.abs(words[1]!.left - words[0]!.right - (words[2]!.left - words[1]!.right))).toBeLessThanOrEqual(1);
+  for (const link of row) {
+    const box = link.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    // Each whole pixel in the box: the browser rounds an edge inside a pixel to the nearest one.
+    for (let x = Math.ceil(box.left); x < Math.floor(box.right); x += 1) expect(linkAt(x, y)).toBe(link);
+  }
+});
+
+it("keeps an icon and its text at the start of a link that its column stretches", async () => {
+  const host = await render(
+    <div style={{ display: "flex", flexDirection: "column", width: 240 }}>
+      <Link href="/go"><svg aria-hidden="true" width="8" height="8" />Go</Link>
+    </div>,
+  );
+  const [link] = links(host);
+  expect(link!.querySelector("svg")!.getBoundingClientRect().left).toBeCloseTo(link!.getBoundingClientRect().left, 1);
+});
+
+it.each(["Go", "Browse recipes"])("keeps %s at the start of a link that its column stretches", async (label) => {
+  const host = await render(
+    <div style={{ display: "flex", flexDirection: "column", width: 240 }}>
+      <Link href="/go">{label}</Link>
+    </div>,
+  );
+  const [link] = links(host);
+  const words = document.createRange();
+  words.selectNodeContents(link!);
+  expect(link!.getBoundingClientRect().width).toBe(240);
+  expect(words.getBoundingClientRect().left).toBe(link!.getBoundingClientRect().left);
+});
+
+/** Where the first line of an element's words sits: the bottom of its first line box, in CSS pixels. */
+function firstLine(element: Element): number {
+  const words = document.createRange();
+  words.selectNodeContents(element);
+  return [...words.getClientRects()].find((rect) => rect.width > 1)!.bottom;
+}
+
+describe("a standalone link's words stay level with the text beside them", () => {
+  it.each<[string, string, CSSProperties]>([
+    ["a short link in a line", "Go", {}],
+    ["a long link in a line", "Browse recipes", {}],
+    ["a short link in a row", "Go", { display: "flex", alignItems: "baseline", gap: 8 }],
+    ["a wrapped link in a row", "Browse all the recipes", { display: "flex", alignItems: "baseline", gap: 8, width: 160 }],
+  ])("%s", async (_name, label, style) => {
+    const host = await render(<div style={style}><span>See also</span> <Link href="/go">{label}</Link></div>);
+    expect(Math.abs(firstLine(host.querySelector("span")!) - firstLine(links(host)[0]!))).toBeLessThanOrEqual(0.5);
+  });
+});
+
+it("lays out a link in a paragraph as its className says, with no spacer and no alignment of its own", async () => {
+  const host = await render(<p><Link href="/go" className="flex items-start"><span>Go</span><span style={{ height: 60 }}>now</span></Link></p>);
+  const [link] = links(host);
+  const [first] = [...link!.children].map((part) => part.getBoundingClientRect());
+  expect(first!.top).toBeCloseTo(link!.getBoundingClientRect().top, 1);
+  expect(first!.left).toBeCloseTo(link!.getBoundingClientRect().left, 1);
+  expect(getComputedStyle(link!, "::before").content).toBe("none");
+});
+
+it("starts words too long for a link's box at the box's start", async () => {
+  const host = await render(<div style={{ width: 60 }}><Link href="/go" className="max-w-full">Unbreakablelongword</Link></div>);
+  const words = document.createRange();
+  words.selectNodeContents(links(host)[0]!);
+  expect(words.getBoundingClientRect().left).toBeGreaterThanOrEqual(links(host)[0]!.getBoundingClientRect().left - 0.1);
+});
+
+describe("a link whose className arranges its own contents keeps that arrangement", () => {
+  it.each([undefined, false])("an after: overlay takes taps over its whole card, with inline %s", async (inline) => {
+    const host = await render(
+      <div style={{ position: "relative", width: 300, height: 120 }}>
+        <Link href="/go" inline={inline} className="after:absolute after:inset-0">Go</Link>
+      </div>,
+    );
+    const card = host.querySelector("div")!.getBoundingClientRect();
+    expect(linkAt(card.right - 4, card.bottom - 4)).toBe(links(host)[0]);
+  });
+
+  it.each(["gap-3", "[gap:12px]", "justify-between", "place-content-center", "flex-col", "flex-row-reverse", "flex-wrap", "before:block", "grid!", "block!"])("%s gets no spacer", async (className) => {
+    const host = await render(<Link href="/go" className={className}>Go</Link>);
+    expect(getComputedStyle(links(host)[0]!, "::before").flexGrow).toBe("0");
+  });
+
+  it.each([undefined, "ms-2", "justify-self-end", "place-self-end", "block", "after:absolute"])("%s keeps the spacer, since it leaves the words' row alone", async (className) => {
+    const host = await render(<Link href="/go" className={className}>Go</Link>);
+    expect(getComputedStyle(links(host)[0]!, "::before").flexGrow).toBe("1");
+    expect(offCentre(links(host)[0]!)).toBeLessThanOrEqual(1);
+  });
+
+  // `squircleCorners()` draws a focus ring's corners in the ::after of an element whose classes leave it free.
+  it.each([undefined, false])("leaves ::after to the focus ring's corners, with inline %s", async (inline) => {
+    const host = await render(<Link href="/go" inline={inline}><svg aria-hidden="true" width="8" height="8" />Go</Link>);
+    expect(links(host)[0]!.className).not.toMatch(/after/);
+  });
+
+  it.each([undefined, false])("a stretched link's own elements keep their places, with inline %s", async (inline) => {
+    const host = await render(
+      <div style={{ display: "flex", flexDirection: "column", width: 240 }}>
+        <Link href="/go" inline={inline}><span>Recipes</span><span className="ms-auto">12</span></Link>
+        <Link href="/go" inline={inline}><span className="grow">Recipes</span><span>12</span></Link>
+      </div>,
+    );
+    for (const link of links(host)) {
+      const box = link.getBoundingClientRect();
+      expect(link.firstElementChild!.getBoundingClientRect().left).toBeCloseTo(box.left, 1);
+      expect(link.lastElementChild!.getBoundingClientRect().right).toBeCloseTo(box.right, 1);
+    }
+  });
+
+  it.each([undefined, false])("an icon pushed to a stretched link's far end stays there, with inline %s", async (inline) => {
+    const host = await render(
+      <div style={{ display: "flex", flexDirection: "column", width: 240 }}>
+        <Link href="/go" inline={inline}>Go<svg aria-hidden="true" width="8" height="8" className="ms-auto" /></Link>
+      </div>,
+    );
+    const [link] = links(host);
+    expect(link!.querySelector("svg")!.getBoundingClientRect().right).toBeCloseTo(link!.getBoundingClientRect().right, 1);
+  });
+
+  it.each<CSSProperties>([{ gap: 12 }, { columnGap: 12 }, { justifyContent: "flex-end" }, { flexWrap: "wrap" }, { flexDirection: "row-reverse" }])("a style of %o gets no spacer", async (style) => {
+    const host = await render(<Link href="/go" style={style}>Go</Link>);
+    expect(getComputedStyle(links(host)[0]!, "::before").flexGrow).toBe("0");
+  });
+
+  it("gap-3 sits between its parts only", async () => {
+    const host = await render(<Link href="/go" className="gap-3"><span>Browse recipes</span><span>12</span></Link>);
+    const [link] = links(host);
+    const [first, last] = [...link!.children].map((part) => part.getBoundingClientRect());
+    expect(last!.left - first!.right).toBeCloseTo(12, 1);
+    expect(link!.getBoundingClientRect().width).toBeCloseTo(first!.width + 12 + last!.width, 1);
+  });
+
+  it("justify-between keeps its parts at the two ends", async () => {
+    const host = await render(
+      <div style={{ display: "flex", flexDirection: "column", width: 240 }}>
+        <Link href="/go" className="justify-between"><span>Browse recipes</span><span>12</span></Link>
+      </div>,
+    );
+    const [link] = links(host);
+    const box = link!.getBoundingClientRect();
+    const [first, last] = [...link!.children].map((part) => part.getBoundingClientRect());
+    expect(first!.left).toBeCloseTo(box.left, 1);
+    expect(last!.right).toBeCloseTo(box.right, 1);
+  });
 });
 
 it.each(["ancestry", "explicit"] as const)("does not widen a short link in %s running text", async (mode) => {

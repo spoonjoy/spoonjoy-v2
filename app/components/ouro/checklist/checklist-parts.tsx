@@ -12,6 +12,7 @@ import {
   hitClass,
   hitOutlineClass,
   hitPlainClass,
+  hitPlainStyle,
   labelClass,
   mediaClass,
   noteClass,
@@ -249,6 +250,7 @@ export function ChecklistRow({
       <label
         data-slot="checklist-hit"
         className={cn(hitClass, outline ? hitOutlineClass : hitPlainClass)}
+        style={outline ? undefined : hitPlainStyle}
       >
         {!outline && box}
         {media !== undefined && (
