@@ -1022,9 +1022,9 @@ const SOURCE_SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 /**
  * The commit a running Worker was built from, from its /api/v1/health data, or null. A production deploy tags its
- * Cloudflare version with the commit it built (scripts/deploy-production-canary.ts). The baked-in `sourceSha` can be the
- * GITHUB_SHA of a later main than the deploy released, so it is never used: comparing against the wrong commit would
- * fail the canary over a correct deploy.
+ * Cloudflare version with the commit it built (scripts/deploy-production-canary.ts). The baked-in
+ * `sourceSha` of a version deployed before #1514 was fixed can be another commit of main, so it is never used: comparing
+ * against the wrong commit would fail the canary over a correct deploy.
  */
 export function deployedSourceCommit(health) {
   const tag = health.deployment?.tag;

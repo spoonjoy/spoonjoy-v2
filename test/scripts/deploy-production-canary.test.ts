@@ -3484,9 +3484,11 @@ describe("production canary release orchestration", () => {
       SPOONJOY_MCP_CANARY_BASE_URL: "https://spoonjoy.app",
       SPOONJOY_PREFLIGHT_SKIP_REMOTE: "1",
     });
+    // The build is told which commit it releases, so /api/v1/health names the one that is live (#1514).
     expect(commandEnv("pnpm run build")).toEqual({
       PATH: "/test/bin",
       SPOONJOY_MCP_CANARY_BASE_URL: "https://spoonjoy.app",
+      SPOONJOY_SOURCE_SHA: RELEASE_SHA,
     });
     expect(commandEnv(CANARY_UPLOAD_COMMAND)).toEqual({
       PATH: "/test/bin",
