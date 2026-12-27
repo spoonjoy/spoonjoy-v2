@@ -2050,7 +2050,7 @@ public enum DeleteRecipeOrganizerAction {
 
 public struct DeleteRecipeOrganizerIntent: AppIntent {
     public static let title: LocalizedStringResource = "Delete tag, category or tool"
-    public static let description = IntentDescription("Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one that needs it fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.")
+    public static let description = IntentDescription("Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one marked nowEmpty needed it, and fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.")
 
     @Parameter(title: "Kind", description: "Whether it is a tag, a category or a tool.")
     public var kind: DeleteRecipeOrganizerKindValue

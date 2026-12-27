@@ -2,11 +2,12 @@
 // and find recipes by them. They keep the web pages' rules (organizer-pages.server.ts); a caller names each one by its
 // kind and name.
 import type { PrismaClient } from "@prisma/client";
+import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { searchMyRecipes } from "~/lib/my-recipes-search.server";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { deleteOrganizer, listOrganizers, mergeOrganizers, renameOrganizerById } from "../application/organizers";
 import { listSmartCookbooks, repointSmartCookbooks } from "../application/smart-cookbooks";
-import { ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, organizerSlug, parseOrganizerKind, type Organizer, type OrganizerKind } from "../model/organizer";
+import { ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, normalizeOrganizerName, organizerSlug, parseOrganizerKind, type Organizer, type OrganizerKind } from "../model/organizer";
 import { ORGANIZER_FILTER_MAX, type OrganizerRef } from "../model/organizer-filter";
 import { ORGANIZE_FIELDS, organizerHref, recipeOrganizersWithPrisma, saveRecipeOrganizers } from "./organizer-pages.server";
 import { prismaOrganizerStore } from "./prisma-organizer-store";
@@ -107,18 +108,21 @@ async function counted(db: PrismaClient, ownerId: string, kind: OrganizerKind, s
   return { kind, name: organizer.name, recipeCount, href: organizerHref(organizer) };
 }
 
-/** Renames one of the cook's organizers everywhere it is used. Asked again, it finds the new name and answers the same. */
+// Each change below looks everything up once and retries only its writes, so a write that landed though its answer was
+// lost still reports what it did.
+
+/** Renames one of the cook's organizers everywhere it is used. Asked again, it finds the new name and changes nothing. */
 export async function renameNamedOrganizer(db: PrismaClient, ownerId: string, { newName, ...named }: NamedOrganizer & { newName: string }) {
   if (containsObjectionableContent(newName)) return refuse(OBJECTIONABLE_CONTENT_MESSAGE);
   const owned = await ownedBy(db, ownerId);
   const found = organizerNamed("the request", named, owned);
-  const slug = organizerSlug(newName.trim());
   if ("ok" in found) {
-    const renamed = owned.find((organizer) => organizer.kind === named.kind && organizer.slug === slug && organizer.name === newName.trim());
-    return renamed ? { ok: true as const, organizer: await counted(db, ownerId, renamed.kind, slug) } : found;
+    // A repeat after a lost answer looks like this, and so does a mistyped name: the message says which names there are.
+    const already = owned.find((organizer) => organizer.kind === parseOrganizerKind(named.kind) && organizer.name === normalizeOrganizerName(newName));
+    return already ? { ok: true as const, renamed: false, message: found.message, organizer: await counted(db, ownerId, already.kind, already.slug) } : found;
   }
-  const result = await renameOrganizerById(prismaOrganizerStore(db), ownerId, found.id, newName);
-  if (result.ok) return { ok: true as const, organizer: await counted(db, ownerId, found.kind, result.organizer.slug) };
+  const result = await retryD1Write({ scope: "organizer.rename.mcp" }, () => renameOrganizerById(prismaOrganizerStore(db), ownerId, found.id, newName));
+  if (result.ok) return { ok: true as const, renamed: true, organizer: await counted(db, ownerId, found.kind, result.organizer.slug) };
   return refuse(
     result.reason === "taken"
       ? `There is already a ${found.kind} named that. Use merge_recipe_organizers to make the two one.`
@@ -137,13 +141,15 @@ export async function mergeNamedOrganizers(db: PrismaClient, ownerId: string, { 
     return { ok: true as const, merged: false, message: from.message, organizer: await counted(db, ownerId, keep.kind, keep.slug) };
   }
   if (from.id === keep.id) return refuse(`Those are the same ${keep.kind}. Give two different ones.`);
-  // Cookbooks move first, so a merge that stops halfway still knows which ones to move when it is asked for again.
-  await repointSmartCookbooks(prismaSmartCookbookStore(db), ownerId, [from.id], keep.id);
-  await mergeOrganizers(prismaOrganizerStore(db), ownerId, keep.id, [from.id]);
+  await retryD1Write({ scope: "organizer.merge.mcp" }, async () => {
+    // Cookbooks move first, so a merge that stops halfway still knows which ones to move when it is asked for again.
+    await repointSmartCookbooks(prismaSmartCookbookStore(db), ownerId, [from.id], keep.id);
+    await mergeOrganizers(prismaOrganizerStore(db), ownerId, keep.id, [from.id]);
+  });
   return { ok: true as const, merged: true, organizer: await counted(db, ownerId, keep.kind, keep.slug) };
 }
 
-/** Deletes one of the cook's organizers and names the smart cookbooks whose rules used it. */
+/** Deletes one of the cook's organizers and names the smart cookbooks whose rules used it: one that needed it is now empty. */
 export async function deleteNamedOrganizer(db: PrismaClient, ownerId: string, named: NamedOrganizer) {
   const found = organizerNamed("the request", named, await ownedBy(db, ownerId));
   if ("ok" in found) {
@@ -151,8 +157,9 @@ export async function deleteNamedOrganizer(db: PrismaClient, ownerId: string, na
     return parseOrganizerKind(named.kind) ? { ok: true as const, deleted: false, message: found.message } : found;
   }
   const smartCookbooks = (await listSmartCookbooks(prismaSmartCookbookStore(db), ownerId))
-    .filter(({ rules }) => rules.some(({ organizerId }) => organizerId === found.id))
-    .map(({ id, title }) => ({ id, title }));
-  await deleteOrganizer(prismaOrganizerStore(db), ownerId, found.id);
+    .map(({ id, title, rules }) => ({ id, title, sides: rules.filter((rule) => rule.organizerId === found.id).map(({ side }) => side) }))
+    .filter(({ sides }) => sides.length > 0)
+    .map(({ id, title, sides }) => ({ id, title, nowEmpty: sides.includes("with") }));
+  await retryD1Write({ scope: "organizer.delete.mcp" }, () => deleteOrganizer(prismaOrganizerStore(db), ownerId, found.id));
   return { ok: true as const, deleted: true, organizer: { kind: found.kind, name: found.name }, smartCookbooks };
 }

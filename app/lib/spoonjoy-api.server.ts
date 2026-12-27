@@ -1854,8 +1854,7 @@ function organizerChangeTool(
     async handle(args, context) {
       const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
       requiredString(args, "name");
-      // Each finds the same thing done when it runs again.
-      const changed = await retryD1Write({ scope: `${id}.mcp` }, () => change(context, owner.id, args));
+      const changed = await change(context, owner.id, args);
       if (!changed.ok) throw new ApiAuthError(changed.message, changed.status);
       const { ok: _, ...answer } = changed;
       return json(answer);
