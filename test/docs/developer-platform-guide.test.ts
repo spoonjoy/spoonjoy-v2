@@ -67,7 +67,7 @@ const GUIDE_MARKERS = [
   "/api/v1/recipes/{id}/covers/{coverId}",
   "/api/v1/recipes/{id}/covers/regenerate",
   "/api/v1/recipes/{id}/covers/from-spoon/{spoonId}",
-  "Meal plan or \"today's recipes\" APIs",
+  "Owner-scoped meal plan read, sync, entry changes, shopping-list adds, and calendar link",
   "Full account export APIs",
   "Canonical unit registry or density-based ingredient conversion",
   "webhooks, REST Hooks, SSE, and event subscriptions",
