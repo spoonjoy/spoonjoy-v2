@@ -61,6 +61,25 @@ describe("API v1 households", () => {
     return { cook, raw, write, read };
   }
 
+  /** The database, where the first write whose SQL holds `sql` has something happen just before it, or loses its answer after it. */
+  function meddledWith(sql: string, { before, loseAnswer = false }: { before?: () => Promise<unknown>; loseAnswer?: boolean }) {
+    let done = false;
+    type Batch = Parameters<SqliteD1["binding"]["batch"]>[0];
+    return {
+      DB: {
+        ...d1.binding,
+        batch: async (statements: Batch) => {
+          const now = !done && statements.some((statement) => statement.sql.includes(sql));
+          if (now) done = true;
+          if (now) await before?.();
+          const results = await d1.binding.batch(statements);
+          if (now && loseAnswer) throw new Error("D1_ERROR: Network connection lost.");
+          return results;
+        },
+      },
+    };
+  }
+
   /** A household with an owner, someone who joined it by link in `role`, and a list with one item on it. */
   async function sharedHome(role = "member") {
     const owner = await signedIn({ photoUrl: "/photos/owner.jpg" });
@@ -229,6 +248,99 @@ describe("API v1 households", () => {
     expect(await owner.write("DELETE", list, { baseVersion: version })).toMatchObject({ status: 409, error: { code: "edit_conflict", details: { household: { lists: [{ id: listId }, {}] } } } });
     for (let time = 0; time < 2; time += 1) {
       expect((await owner.write("DELETE", list)).data).toMatchObject({ removed: true, id: listId, household: { lists: [{ name: "Party" }] } });
+    }
+  });
+
+  it("answers a removal as done when the database made it and its answer was lost", async () => {
+    const { owner, guest, home, list, listId } = await sharedHome();
+    const third = await signedIn();
+    const { data: { invite } } = await owner.write("POST", `${home}/invites`);
+    await third.write("POST", "household-invites/accept", { inviteUrl: invite.url });
+    const lost = (table: string) => meddledWith(`DELETE FROM "${table}"`, { loseAnswer: true });
+
+    const gone = await owner.raw("DELETE", list, { clientMutationId: "list" }, lost("HouseholdList"));
+    expect(gone).toMatchObject({ status: 200, data: { removed: true, id: listId, household: { lists: [] } } });
+    const out = await owner.raw("DELETE", `${home}/members/${third.cook.id}`, { clientMutationId: "third" }, lost("HouseholdMember"));
+    expect(out).toMatchObject({ status: 200, data: { removed: true, household: { members: [{}, {}] } } });
+    const left = await guest.raw("DELETE", `${home}/members/${guest.cook.id}`, { clientMutationId: "me" }, lost("HouseholdMember"));
+    expect(left).toMatchObject({ status: 200, data: { removed: true, household: null } });
+    expect((await owner.read()).households[0].members).toHaveLength(1);
+  });
+
+  it("answers a resend with the household as it is by then, and keeps no copy of it", async () => {
+    const { owner, guest, home, list, itemId } = await sharedHome();
+    const check = { checked: true, clientMutationId: "check" };
+    const item = `${list}/items/${itemId}`;
+    await guest.raw("PATCH", item, check);
+    await owner.write("POST", `${list}/items`, { text: "salt" });
+    expect((await guest.raw("PATCH", item, check)).data).toMatchObject({
+      household: { myRole: "member", lists: [{ items: [{ text: "2 lemons", checked: true }, { text: "salt" }] }] },
+      mutation: { replayed: true },
+    });
+    const saved = await db.apiIdempotencyKey.findMany({ where: { userId: guest.cook.id } });
+    expect(JSON.stringify(saved)).not.toContain("lemons");
+
+    await owner.write("DELETE", `${home}/members/${guest.cook.id}`);
+    expect(await guest.raw("PATCH", item, check)).toMatchObject({ status: 200, data: { household: null, mutation: { replayed: true } } });
+    const leave = { clientMutationId: "leave" };
+    for (const replayed of [false, true]) {
+      expect((await guest.raw("DELETE", `${home}/members/${guest.cook.id}`, leave)).data).toMatchObject({ removed: true, household: null, mutation: { replayed } });
+    }
+  });
+
+  it("keeps what someone else changes at the same moment, for a client that names the version it saw", async () => {
+    const { owner, guest, home, list, listId } = await sharedHome();
+    const seen = async () => (await owner.read()).households[0];
+
+    const adding = meddledWith(`DELETE FROM "HouseholdList"`, { before: () => guest.write("POST", `${list}/items`, { text: "salt" }) });
+    const cut = await owner.raw("DELETE", list, { clientMutationId: "cut", baseVersion: (await seen()).lists[0].version }, adding);
+    expect(cut).toMatchObject({ status: 409, error: { code: "edit_conflict", details: { household: { lists: [{ id: listId, items: [{}, { text: "salt" }] }] } } } });
+    expect(await owner.write("DELETE", `${home}/lists/gone`, { baseVersion: "old" })).toMatchObject({ status: 200, data: { removed: true } });
+
+    const naming = meddledWith(`UPDATE "Household" `, { before: () => owner.write("PATCH", home, { name: "Cabin" }) });
+    const named = await owner.raw("PATCH", home, { clientMutationId: "name", name: "Flat", baseVersion: (await seen()).version }, naming);
+    expect(named).toMatchObject({ status: 409, error: { code: "edit_conflict", details: { household: { name: "Cabin" } } } });
+
+    const them = `${home}/members/${guest.cook.id}`;
+    const promoting = meddledWith(`UPDATE "HouseholdMember"`, { before: () => owner.write("PATCH", them, { role: "owner" }) });
+    const demoted = await owner.raw("PATCH", them, { clientMutationId: "role", role: "viewer", baseVersion: (await seen()).members[1].version }, promoting);
+    expect(demoted).toMatchObject({ status: 409, error: { code: "edit_conflict", details: { household: { members: [{}, { role: "owner" }] } } } });
+
+    expect((await owner.write("DELETE", list, { baseVersion: (await seen()).lists[0].version })).data.household.lists).toEqual([]);
+  });
+
+  it("answers no household to someone taken out while their change was being made", async () => {
+    const { owner, guest, home } = await sharedHome("viewer");
+    const me = `${home}/members/${owner.cook.id}`;
+    const them = `${home}/members/${guest.cook.id}`;
+    const { version, members } = (await owner.read()).households[0];
+    const takenOut = (sql: string, userId: string) =>
+      meddledWith(sql, { before: () => db.householdMember.deleteMany({ where: { userId } }) });
+
+    const gone = await owner.raw("PATCH", them, { clientMutationId: "role", role: "member", baseVersion: members[1].version }, takenOut(`UPDATE "HouseholdMember"`, guest.cook.id));
+    expect(gone).toMatchObject({ status: 200, data: { household: { members: [{}] } } });
+    const renamed = await owner.raw("PATCH", home, { clientMutationId: "name", name: "Flat", baseVersion: version }, takenOut(`UPDATE "Household" `, owner.cook.id));
+    expect(renamed).toMatchObject({ status: 200, data: { household: null } });
+    expect((await owner.write("DELETE", me)).data).toMatchObject({ removed: true, household: null });
+  });
+
+  it("changes nothing with an id from another of the caller's households", async () => {
+    const { owner, home, list, itemId } = await sharedHome();
+    const other = await sharedHome();
+    const { data: { invite } } = await other.owner.write("POST", `${other.home}/invites`, { role: "member" });
+    await owner.write("POST", "household-invites/accept", { inviteUrl: invite.url });
+    const before = await owner.read();
+    for (const [method, path, body] of [
+      ["DELETE", `${home}/lists/${other.listId}`, {}],
+      ["POST", `${home}/lists/${other.listId}/items`, { text: "salt" }],
+      ["PATCH", `${list}/items/${other.itemId}`, { checked: true }],
+      ["DELETE", `${list}/items/${other.itemId}`, {}],
+      ["DELETE", `${other.list}/items/${itemId}`, {}],
+      ["PATCH", `${home}/members/${other.guest.cook.id}`, { role: "viewer" }],
+      ["DELETE", `${home}/members/${other.guest.cook.id}`, {}],
+    ] as const) {
+      await owner.write(method, path, body);
+      expect((await owner.read()).version, `${method} ${path}`).toBe(before.version);
     }
   });
 

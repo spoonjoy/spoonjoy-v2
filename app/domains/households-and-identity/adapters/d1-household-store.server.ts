@@ -150,12 +150,15 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
       }
     },
 
-    async renameHousehold(id, name, now) {
-      await write(`UPDATE "Household" SET "name" = ?, "updatedAt" = ? WHERE "id" = ?`, name, d1Timestamp(now), id);
+    async renameHousehold(id, name, now, from) {
+      await write(`UPDATE "Household" SET "name" = ?, "updatedAt" = ? WHERE "id" = ? AND "name" = COALESCE(?, "name")`, name, d1Timestamp(now), id, from ?? null);
     },
 
-    async setRole(householdId, userId, role) {
-      await write(`UPDATE "HouseholdMember" SET "role" = ? WHERE "householdId" = ? AND "userId" = ?`, role, householdId, userId);
+    async setRole(householdId, userId, role, from) {
+      await write(
+        `UPDATE "HouseholdMember" SET "role" = ? WHERE "householdId" = ? AND "userId" = ? AND "role" = COALESCE(?, "role")`,
+        role, householdId, userId, from ?? null,
+      );
     },
 
     async deleteMember(householdId, userId) {

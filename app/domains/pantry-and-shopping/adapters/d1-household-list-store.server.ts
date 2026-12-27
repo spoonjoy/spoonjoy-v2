@@ -15,6 +15,9 @@ function item(row: D1Row): HouseholdListItem {
   };
 }
 
+const LIST_STATE = `json_array("HouseholdList"."name", (SELECT json_group_array(json_array(i."id", i."text", i."checked"))
+  FROM (SELECT "id", "text", "checked" FROM "HouseholdListItem" WHERE "listId" = "HouseholdList"."id" ORDER BY "id") i))`;
+
 export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
   const read = async (sql: string, ...values: unknown[]) => (await d1ReadBatch(db, [[sql, ...values]]))[0] as D1Row[];
   const write = (sql: string, ...values: unknown[]) => d1WriteBatch(db, [[sql, ...values]]);
@@ -109,8 +112,15 @@ export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
       await write(`DELETE FROM "HouseholdListItem" WHERE "id" = ? AND "listId" = ?`, itemId, listId);
     },
 
-    async deleteList(listId) {
-      await write(`DELETE FROM "HouseholdList" WHERE "id" = ?`, listId);
+    async listState(listId) {
+      const [row] = await read(`SELECT ${LIST_STATE} AS "state" FROM "HouseholdList" WHERE "id" = ?`, listId);
+      return row ? String(row.state) : null;
+    },
+
+    async deleteList(listId, state) {
+      // One statement compares and deletes, so nothing can be added in between.
+      if (state === undefined) await write(`DELETE FROM "HouseholdList" WHERE "id" = ?`, listId);
+      else await write(`DELETE FROM "HouseholdList" WHERE "id" = ? AND ${LIST_STATE} = ?`, listId, state);
     },
   };
 }

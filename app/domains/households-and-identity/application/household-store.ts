@@ -14,7 +14,8 @@ export interface HouseholdStore {
   insertHousehold(row: { id: string; name: string; ownerId: string; now: Date }): Promise<void>;
   householdsFor(userId: string): Promise<HouseholdSummary[]>;
   household(id: string): Promise<{ id: string; name: string } | null>;
-  renameHousehold(id: string, name: string, now: Date): Promise<void>;
+  /** Sets the name; given a `from`, only if that is still its name. */
+  renameHousehold(id: string, name: string, now: Date, from?: string): Promise<void>;
   /** Members in the order they joined. */
   members(householdId: string): Promise<HouseholdMemberView[]>;
   /** Newest first. */
@@ -23,7 +24,8 @@ export interface HouseholdStore {
   insertInvite(invite: HouseholdInvite, row: { createdById: string; tokenHash: string; now: Date }): Promise<void>;
   /** Spends one use of the invite and adds the member, atomically; false when the invite stopped working meanwhile. */
   join(row: { inviteId: string; householdId: string; userId: string; role: HouseholdRole; now: Date }): Promise<boolean>;
-  setRole(householdId: string, userId: string, role: HouseholdRole): Promise<void>;
+  /** Sets the role; given a `from`, only if that is still their role. */
+  setRole(householdId: string, userId: string, role: HouseholdRole, from?: HouseholdRole): Promise<void>;
   deleteMember(householdId: string, userId: string): Promise<void>;
   revokeInvite(householdId: string, inviteId: string, now: Date): Promise<void>;
   /** The account's email address, lowercased, or null when it has none. */

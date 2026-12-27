@@ -73,6 +73,7 @@ import {
   HOUSEHOLD_LIST_FIELDS,
   HOUSEHOLD_RENAME_FIELDS,
   HOUSEHOLD_ROLE_FIELDS,
+  householdNow,
   inviteToHousehold,
   readHouseholdsInFull,
   removeHouseholdItem,
@@ -4365,12 +4366,23 @@ async function handleHouseholdWrite(args: ApiV1RouteArgs, requestId: string, pri
   const { body, clientMutationId } = await mutationBody(args, fields);
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, operation, async () => {
     const data = { ...planDataOrThrow(await write(caller, body, clientMutationId)), mutation: { clientMutationId, replayed: false } };
+    const { household } = data as { household?: { id: string } | null };
     return {
       status: "created" in data ? 201 : 200,
       data,
-      // An invite's link lets anyone in, so the saved answer leaves it out and a resend can't show it again.
-      ...("invite" in data ? { savedData: { ...data, invite: { ...(data.invite as object), url: null } } } : {}),
+      savedData: {
+        ...data,
+        // Only which household it was: a resend reads it again, so it never answers an old copy or one the caller has left.
+        household: household && { id: household.id },
+        // An invite's link lets anyone in, so the saved answer leaves it out and a resend can't show it again.
+        ...("invite" in data ? { invite: { ...(data.invite as object), url: null } } : {}),
+      },
     };
+  }, {
+    refreshReplay: async (saved) => {
+      const household = saved.household as { id: string } | null;
+      return { ...saved, household: household && await householdNow(caller, household.id) };
+    },
   });
 }
 
@@ -4619,7 +4631,7 @@ function idempotentMutationBody(
 
 const IDEMPOTENCY_RECOVERY_TIMESTAMP_TOLERANCE_MS = 1_000;
 
-/** `savedData` is what a resend is answered with, for an answer whose own data holds a secret that must not be stored. */
+/** `savedData` is what is kept for a resend, for an answer whose own data holds a secret or goes out of date. */
 type ApiV1IdempotentMutationResult = { status: number; data: Record<string, unknown>; savedData?: Record<string, unknown> };
 type ApiV1IdempotentRecovery = (
   db: ApiV1WriteDb,
@@ -4643,6 +4655,8 @@ type ApiV1IdempotentMutationOptions = {
     record: ApiIdempotencyKey,
   ) => Promise<boolean>;
   recoverInFlight?: ApiV1IdempotentRecovery;
+  /** Brings a saved answer's data up to date before a resend gets it. */
+  refreshReplay?: (saved: Record<string, unknown>) => Promise<Record<string, unknown>>;
 };
 
 export async function shouldKeepIdempotencyReservationForRecovery(input: {
@@ -4747,7 +4761,9 @@ export async function runIdempotentApiV1Mutation(
 
   if (reservation.status === "replay") {
     const replay = replayIdempotencyResponse(reservation.record, requestId);
-    return withApiV1Telemetry(Response.json(replay.body, {
+    const saved = replay.body as { data: Record<string, unknown> };
+    const body = options.refreshReplay ? { ...saved, data: await options.refreshReplay(saved.data) } : saved;
+    return withApiV1Telemetry(Response.json(body, {
       status: replay.status,
       headers: apiV1PrivateHeaders(requestId),
     }), { idempotencyOutcome: "replayed", operation });
