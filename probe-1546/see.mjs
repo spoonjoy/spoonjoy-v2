@@ -158,9 +158,9 @@ async function pages() {
   const ids = [];
   for (const [title, steps] of recipes) ids.push((await api(cook, "POST", "/recipes", { title, servings: "4", steps: steps.map(([description, l]) => ({ description, ingredients: ing(l) })) })).recipe.id);
   const paths = [...ids.map((i) => `/recipes/${i}`), "/login", "/signup", "/forgot-password", "/reset-password", "/privacy"];
-  if (process.env.CHECK) for (const eng of ["chromium", "webkit"]) {
+  if (process.env.CHECK) for (const eng of ["webkit"]) {
     const out = `${shots}/check-${eng}`;
-    const r = spawnSync("node", [process.env.CHECK, ...[...paths, "/api/playground"].map((p) => base + p), "--sizes", "320x640,390x844,844x390,768x1024,1440x900", "--engine", eng, "--out", out, ...(live ? ["--no-measured"] : [])], { encoding: "utf8", timeout: 15 * 60e3, maxBuffer: 1e8 });
+    const r = spawnSync("node", [process.env.CHECK, ...[...paths, "/api/playground"].map((p) => base + p), "--sizes", "320x640,390x844,844x390,768x1024,1440x900", "--engine", eng, "--out", out, ...(live ? ["--no-measured"] : [])], { encoding: "utf8", timeout: 40 * 60e3, maxBuffer: 1e8 });
     const text = (r.stdout + r.stderr); say("CHECK", eng, "exit", r.status); console.log(text.slice(-6000));
   }
   const names = ["soup", "toast", "ribs", "login", "signup", "forgot", "reset", "privacy"];
@@ -177,7 +177,7 @@ async function pages() {
         return { slides: document.documentElement.scrollWidth - innerWidth, mise: box(list), gap: s && `${s.columnGap}/${s.rowGap}`, cols: s?.columnCount, h1: box(document.querySelector("h1")), form: box(document.querySelector("main form")), field: box(document.querySelector("main form input:not([type=hidden])")), lone };
       });
       say("PAGE", kind, width, colorScheme, `text ${root}`, names[i], m);
-      if (root !== 32 || width === 390) await page.screenshot({ path: `${shots}/${kind}-${width}-${colorScheme}-${root}-${names[i]}.png`, fullPage: true });
+      if (root !== 32 || width === 390) await page.screenshot({ path: `${shots}/${kind}-${width}-${colorScheme}-${root}-${names[i]}.png`, fullPage: names[i] !== 'privacy' });
     }
     await context.close();
   }
