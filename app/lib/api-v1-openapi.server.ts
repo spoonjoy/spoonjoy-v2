@@ -4958,7 +4958,7 @@ export function buildApiV1OpenApiDocument(options: BuildOpenApiOptions = {}) {
         "Recipe export endpoints beyond the current create, edit, delete, fork, import, step, spoon, and cover surfaces",
         "Private recipe-library endpoints",
         "Inventory or pantry stock APIs",
-        "Meal plan or \"today's recipes\" APIs",
+        "\"Today's recipes\" APIs",
         "Full account export APIs",
         "Canonical unit registry or density-based ingredient conversion",
         "webhooks, REST Hooks, SSE, and event subscriptions",
