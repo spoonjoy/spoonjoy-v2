@@ -240,6 +240,13 @@ describe("meal plan route", () => {
       expect(await db.planEntry.findMany({ select: { kind: true, title: true, note: true } })).toEqual([{ kind: "note", title: "Eat out", note: "Tacos" }]);
     });
 
+    it("plans an edited meal sent again before the first answer arrived, instead of dropping the edit", async () => {
+      const fields = { intent: "add-note", entryToken: "token-note-1", date: "2026-11-26", mealType: "dinner", title: "Pizza" };
+      await act(fields);
+      await act({ ...fields, title: "Tacos" });
+      expect((await db.planEntry.findMany({ select: { title: true } })).map((entry) => entry.title).sort()).toEqual(["Pizza", "Tacos"]);
+    });
+
     it("adds a note without a token too", async () => {
       await act({ intent: "add-note", date: "2026-11-26", mealType: "lunch", title: "Leftovers" });
       expect(await db.planEntry.count()).toBe(1);
@@ -512,24 +519,26 @@ describe("meal plan route", () => {
     });
 
     it("says what went on the list, and what couldn't", () => {
-      const { rerender } = render(<WeekListAnswer answer={undefined} />);
-      expect(screen.queryByRole("status")).toBeNull();
+      const { container, rerender } = render(<WeekListAnswer answer={undefined} />);
+      // Only what this shows: HX's announcer for busy buttons is a status too, and stays on the page.
+      const shown = within(container);
+      expect(shown.queryByRole("status")).toBeNull();
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 2, missing: 0 } }} />);
-      expect(screen.getByRole("status").textContent).toBe("Added 2 meals to your shopping list. Open the list");
-      expect(screen.getByRole("link", { name: "Open the list" }).getAttribute("href")).toBe("/shopping-list");
+      expect(shown.getByRole("status").textContent).toBe("Added 2 meals to your shopping list. Open the list");
+      expect(shown.getByRole("link", { name: "Open the list" }).getAttribute("href")).toBe("/shopping-list");
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 1, missing: 1 } }} />);
-      expect(screen.getByRole("status").textContent).toBe("Added 1 meal to your shopping list; 1 recipe is no longer available. Open the list");
+      expect(shown.getByRole("status").textContent).toBe("Added 1 meal to your shopping list; 1 recipe is no longer available. Open the list");
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 2 } }} />);
-      expect(screen.getByRole("status").textContent).toBe("Added 0 meals to your shopping list; 2 recipes are no longer available. Open the list");
+      expect(shown.getByRole("status").textContent).toBe("Added 0 meals to your shopping list; 2 recipes are no longer available. Open the list");
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 0 } }} />);
-      expect(screen.getByRole("status").textContent).toBe("This week's meals were already on the list, so nothing more went on it.");
+      expect(shown.getByRole("status").textContent).toBe("This week's meals were already on the list, so nothing more went on it.");
       rerender(<WeekListAnswer answer={{ intent: "add-note", errors: { general: "Give the note a title." } }} />);
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(shown.queryByRole("status")).toBeNull();
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", errors: { general: "Choose a week to shop for." } }} />);
-      expect(screen.getByRole("alert")).toHaveTextContent("Choose a week to shop for.");
+      expect(shown.getByRole("alert")).toHaveTextContent("Choose a week to shop for.");
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", error: "busy" }} />);
-      expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(shown.queryByRole("alert")).toBeNull();
+      expect(shown.queryByRole("status")).toBeNull();
     });
 
     it("opens on the cook's own day, and tells the server when the browser is somewhere else", async () => {
@@ -668,6 +677,23 @@ describe("meal plan route", () => {
 
       await screen.findByRole("button", { name: /^Remove Leftovers from /, hidden: true });
       expect(within(screen.getByRole("dialog")).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+    });
+
+    it("shows the add is being saved, and keeps the sheet on its form with the reason when it's refused, whatever is pressed meanwhile", async () => {
+      const adding = gate();
+      const Stub = livePlan(undefined, adding.opened);
+      render(<Stub initialEntries={["/plan"]} />);
+      const sheet = await openNoteSheet();
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "   ");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+      await waitFor(() => expect(within(sheet).getByRole("button", { name: "Add note" })).toHaveAttribute("aria-busy", "true"));
+      await userEvent.click(within(sheet).getByRole("radio", { name: "Recipe" }));
+      expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("   ");
+
+      adding.open();
+
+      expect(await within(sheet).findByText("Give the note a title.")).toBeInTheDocument();
+      expect(screen.getByRole("dialog")).toBe(sheet);
     });
 
     it("closes the sheet when the browser's Back goes to another week", async () => {

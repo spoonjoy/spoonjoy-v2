@@ -30,8 +30,6 @@ export async function changePlanEntry(store: PlanStore, scope: PlanScope, userId
   }
   if (intent !== "add-recipe" && intent !== "add-note") return planRefused(intent, "That isn't something the plan can do.");
   if (containsObjectionableContent(fields.title) || containsObjectionableContent(fields.note)) return planRefused(intent, OBJECTIONABLE_CONTENT_MESSAGE);
-  const token = formWriteToken(fields.entryToken);
-  const entryId = token ? await idForWriteToken("plan-entry", userId, token) : crypto.randomUUID();
   const input = {
     kind: intent === "add-recipe" ? "recipe" : "note",
     date: fields.date,
@@ -41,6 +39,9 @@ export async function changePlanEntry(store: PlanStore, scope: PlanScope, userId
     note: fields.note,
     scaleFactor: intent === "add-recipe" ? Number(fields.scaleFactor) : 1,
   };
+  const token = formWriteToken(fields.entryToken);
+  // The meal is part of its id, so sending the same form again plans it once, and an edit sent before the first answer arrived isn't dropped.
+  const entryId = token ? await idForWriteToken("plan-entry", userId, `${token}\u0000${JSON.stringify(input)}`) : crypto.randomUUID();
   // addEntry finds an entry its id already made, so running it again after a transient error plans the meal once.
   const added = await retryD1Write({ scope: "plan_entry.add" }, () => addEntry(store, scope, entryId, input));
   if (!added.ok) return planRefused(intent, added.error);
