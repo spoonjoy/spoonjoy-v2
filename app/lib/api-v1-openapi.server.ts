@@ -3782,16 +3782,6 @@ function acceptedOauthScopeSets(scopes: readonly string[]) {
   return alternatives.filter((alternative) => !alternative.every((scope) => scopes.includes(scope)));
 }
 
-function isIdempotentShoppingListMutation(path: ResourcePath, method: HttpMethod) {
-  if (method !== "POST" && method !== "PATCH" && method !== "DELETE") return false;
-  return (
-    path.startsWith("/api/v1/shopping-list/items") ||
-    path === "/api/v1/shopping-list/add-from-recipe" ||
-    path === "/api/v1/shopping-list/clear-completed" ||
-    path === "/api/v1/shopping-list/clear-all"
-  );
-}
-
 function isIdempotentCoverMutation(path: ResourcePath, method: HttpMethod) {
   if (method !== "POST" && method !== "PATCH" && method !== "DELETE") return false;
   return path.startsWith("/api/v1/recipes/{id}/covers");
@@ -3823,8 +3813,12 @@ function isIdempotentAccountMutation(path: ResourcePath, method: HttpMethod) {
     path === "/api/v1/me/apns-devices/{deviceId}";
 }
 
-function isIdempotentPlanMutation(path: ResourcePath) {
-  return path.startsWith("/api/v1/plan/entries") || path === "/api/v1/plan/shopping-list";
+/** Whether the operation's request schema has a clientMutationId, which is what makes it safe to send again. */
+function takesClientMutationId(path: ResourcePath, method: HttpMethod) {
+  const { requestBody } = operationMeta[path][method]!;
+  if (!requestBody) return false;
+  const schema = schemas[requestBody as keyof typeof schemas] as { properties: Record<string, unknown> };
+  return "clientMutationId" in schema.properties;
 }
 
 function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
@@ -3836,24 +3830,7 @@ function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
       reason: "Creates a one-time-display bearer secret. Do not auto-retry network timeouts or 5xx responses because a successful first attempt may have returned a token the client did not receive.",
     };
   }
-  const isMutation = method === "POST" || method === "PATCH" || method === "DELETE";
-  if (
-    isIdempotentShoppingListMutation(path, method) ||
-    isIdempotentPlanMutation(path) ||
-    isIdempotentCoverMutation(path, method) ||
-	    isIdempotentRecipeSpoonMutation(path, method) ||
-	    isIdempotentRecipeImportMutation(path, method) ||
-	    isIdempotentCookbookMutation(path, method) ||
-	    isIdempotentAccountMutation(path, method)
-	  ) {
-    return {
-      retryOn: ["network_timeout", "429", "5xx", "idempotency_in_progress"],
-      retryAfterHeader: "Retry-After",
-      preserveClientMutationId: true,
-      doNotRetryUnchanged: ["validation_error", "insufficient_scope", "idempotency_conflict"],
-    };
-  }
-  if (isMutation && path.startsWith("/api/v1/recipes")) {
+  if (takesClientMutationId(path, method)) {
     return {
       retryOn: ["network_timeout", "429", "5xx", "idempotency_in_progress"],
       retryAfterHeader: "Retry-After",
@@ -3862,7 +3839,7 @@ function retryPolicyFor(path: ResourcePath, method: HttpMethod) {
     };
   }
   return {
-    retryOn: isMutation ? ["network_timeout", "429", "5xx"] : ["network_timeout", "429", "5xx"],
+    retryOn: ["network_timeout", "429", "5xx"],
     retryAfterHeader: "Retry-After",
     preserveClientMutationId: false,
     doNotRetryUnchanged: ["validation_error", "invalid_cursor", "insufficient_scope"],
@@ -4120,6 +4097,17 @@ function idempotencyPolicyFor(path: ResourcePath, method: HttpMethod) {
       conflictStatus: 409,
       inProgressRetryAfterSeconds: 2,
       retryBodyRule: "Persist and retry the same delete target for this clientMutationId. Delete requests may put the idempotency key in the JSON body, query string, or X-Client-Mutation-Id header.",
+    };
+  }
+  if (takesClientMutationId(path, method)) {
+    return {
+      key: "clientMutationId",
+      location: method === "DELETE" ? "jsonBody, query, or X-Client-Mutation-Id" : "jsonBody",
+      retentionHours: 24,
+      replayStatus: Object.keys(operationMeta[path][method]!.success).map(Number),
+      conflictStatus: 409,
+      inProgressRetryAfterSeconds: 2,
+      retryBodyRule: "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace.",
     };
   }
   return null;

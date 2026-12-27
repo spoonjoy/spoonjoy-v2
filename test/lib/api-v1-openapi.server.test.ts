@@ -826,6 +826,39 @@ describe("API v1 OpenAPI document", () => {
     }
   });
 
+  it("tells clients to resend every write that takes a clientMutationId with the same one, and no other", () => {
+    const document = buildApiV1OpenApiDocument();
+    const takers: string[] = [];
+
+    for (const resource of API_V1_RESOURCES) {
+      for (const method of resource.methods) {
+        const name = `${method} ${resource.path}`;
+        const op = operation(document, resource.path, method);
+        const takesId = Object.values(op.requestBody?.content ?? {}).some((content) => {
+          const schemaName = content?.schema?.$ref?.split("/").pop();
+          return Boolean(schemaName && document.components.schemas[schemaName].properties?.clientMutationId);
+        });
+        if (takesId) takers.push(name);
+
+        expect(op["x-retry-policy"].preserveClientMutationId ?? false, name).toBe(takesId);
+        expect(op["x-retry-policy"].retryOn.includes("idempotency_in_progress"), name).toBe(takesId);
+        expect(Boolean(op["x-idempotency"]), name).toBe(takesId);
+        if (!takesId) continue;
+        const successes = Object.keys(op.responses).map(Number).filter((status) => status < 300);
+        expect(op["x-idempotency"], name).toMatchObject({ key: "clientMutationId", replayStatus: successes, conflictStatus: 409 });
+        if (method === "DELETE") expect(op["x-idempotency"]!.location, name).toBe("jsonBody, query, or X-Client-Mutation-Id");
+      }
+    }
+
+    expect(takers).toEqual(expect.arrayContaining([
+      "POST /api/v1/smart-cookbooks",
+      "PUT /api/v1/recipes/{id}/organizers",
+      "PUT /api/v1/recipes/{id}/step-output-uses",
+      "POST /api/v1/plan/entries",
+      "DELETE /api/v1/organizers/{organizerId}",
+    ]));
+  });
+
   it("keeps idempotent request and response examples on the same client mutation id", () => {
     const document = buildApiV1OpenApiDocument();
 
