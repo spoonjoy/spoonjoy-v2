@@ -3,6 +3,7 @@ import { renderToString } from "react-dom/server";
 import { FluidSurface } from "~/components/ouro/fluid-surface/fluid-surface";
 import {
   DEFAULT_RECIPE_VIEW,
+  INGREDIENTS_HIDDEN,
   miseEnPlaceLines,
   RECIPE_PAGE_CATALOG,
   RECIPE_PAGE_PROGRAM,
@@ -93,6 +94,13 @@ describe("the recipe page", () => {
     expect(none).not.toContain("Mise en place");
     expect(none).not.toContain("Next time");
     expect(none.filter((line) => line.startsWith("- "))).toEqual([]);
+    // Nothing on the page lists an ingredient, so it says they're hidden rather than reading as a recipe without any.
+    expect(none).toContain(INGREDIENTS_HIDDEN);
+    for (const oneList of [{ miseEnPlace: false }, { stepAmounts: false }]) {
+      expect(lines(recipePageTree(data, { ...DEFAULT_RECIPE_VIEW, ...oneList }))).not.toContain(INGREDIENTS_HIDDEN);
+    }
+    const noIngredients = recipePageData(pageInput(MEDIUM_RECIPE, { steps: [] }), ORIGINAL);
+    expect(lines(recipePageTree(noIngredients, { miseEnPlace: false, stepAmounts: false, notes: true, largeText: false }))).not.toContain(INGREDIENTS_HIDDEN);
     expect(none).toContain(MEDIUM_RECIPE.steps[0]!.description);
   });
 

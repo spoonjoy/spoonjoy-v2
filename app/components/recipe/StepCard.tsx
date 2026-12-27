@@ -20,6 +20,8 @@ export interface StepCardProps {
   scaleFactor: number
   /** Ingredient ids the cook has ticked off */
   checkedIngredientIds: ReadonlySet<string>
+  /** Whether the step lists what it uses; the Print and layout choice can turn it off (default: true) */
+  showAmounts?: boolean
   /** Called with an ingredient's id when it is ticked or unticked */
   onIngredientToggle: (id: string) => void
   /** Step output ids the cook has ticked off */
@@ -53,6 +55,7 @@ export function StepCard({
   checkedStepOutputIds,
   onStepOutputToggle,
   current = false,
+  showAmounts = true,
   duration,
 }: StepCardProps) {
   const time = cookTimeLabel([duration])
@@ -94,7 +97,7 @@ export function StepCard({
       </div>
 
       <div className="sj-step-card-body mt-8 space-y-8">
-        {(ingredients.length > 0 || stepOutputUses.length > 0) && (
+        {showAmounts && (ingredients.length > 0 || stepOutputUses.length > 0) && (
           <div data-testid="step-ingredients-block" className="sj-step-ingredients mx-auto w-full max-w-[38rem]">
             {/* The ticks are this cook's progress, not the recipe: paper gets the plain list below. */}
             <div className="print:hidden">

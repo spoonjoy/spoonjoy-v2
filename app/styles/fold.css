@@ -407,3 +407,48 @@
     line-height: 1.85;
   }
 }
+
+/* ---- Print and layout's choices on screen ----------------------------------------------------- */
+
+/* The recipe page's mise en place reads in columns where there is room, split at the fold on a foldable held like a book. */
+.sj-mise-en-place-columns { columns: 16rem; column-gap: 2.5rem; }
+.sj-steps-opening > :nth-last-child(2) { margin-bottom: 2.5rem; }
+
+@media screen {
+  :root[data-fold="vertical"] .sj-mise-en-place-columns { columns: 2; column-gap: calc(var(--sj-fold-gutter) * 2); }
+
+  /* Larger text: the words grow, not the frame around them, so the fold and the spread's columns stay where they are. */
+  [data-large-text] :is(.sj-cook-text, .sj-step-card-head, .sj-step-ingredients, .sj-step-method) { zoom: 1.25; }
+}
+
+/* With no amounts in the steps a wide window's left page would be empty, so each step is one column again. Held like a
+   book, the method stays on the right page, clear of the fold. */
+@media screen and (min-width: 64rem) {
+  #steps:has(> .sj-cookbook-spread[data-step-amounts="off"]) { max-width: 56rem; }
+  :root:not([data-fold="vertical"]) .sj-cookbook-spread[data-step-amounts="off"] .sj-step-card { display: block; background-image: none; }
+}
+
+/* A wide window has room for mise en place beside the Steps heading, under one rule: a list above it would push the first
+   step off the first screen (e2e/journeys/recipe-first-screen.desktop.journey.ts). */
+@media screen and (min-width: 64rem) {
+  :root:not([data-fold="vertical"]) .sj-steps-opening:has(> :nth-child(2)) {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+  :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+    margin-bottom: 1.5rem;
+    border-top: 1px solid var(--sj-border-strong);
+    padding: 1.5rem 0 0 2.5rem;
+  }
+  :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) ~ * {
+    grid-column: 1;
+    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  /* The heading's half is too narrow for the hint beside it, so the hint takes the line below, as on a phone. */
+  :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) ~ * > p { grid-column: 1 / -1; grid-row: 2; }
+  :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns { columns: 11rem; margin-top: 0.5rem; font-size: 0.875rem; }
+  :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns > li { padding-block: 0.125rem; }
+}

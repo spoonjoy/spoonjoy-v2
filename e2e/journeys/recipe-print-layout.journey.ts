@@ -2,7 +2,8 @@
 // person): on qa_kitchen_friend's long seeded lasagne, open Print and layout from the recipe's menu, turn larger text
 // on and the amounts in each step off, and see it saved; after a reload the sheet still shows that layout, and the
 // printed page follows it: the recipe's title, mise en place above the first step, and no step amounts. Cook mode
-// opens the same sheet from its header, and prints the same page.
+// opens the same sheet from its header, and prints the same page. The recipe page and cook mode follow the same layout
+// on screen, and a signed-out visitor's choices hold for the visit.
 import { test, expect } from "./support/journey";
 import type { Page } from "@playwright/test";
 import { waitForHydration } from "./support/navigation";
@@ -19,6 +20,14 @@ async function openLayoutFromMenu(page: Page) {
   await page.getByRole("button", { name: "Recipe actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Print and layout", exact: true }).click();
   await expect(layoutSheet(page)).toBeVisible();
+}
+
+/** Nothing on the page, or in cook mode's own scroller, is wider than its room. */
+async function expectNoSidewaysScroll(page: Page) {
+  const wider = await page.evaluate(() =>
+    [document.scrollingElement!, ...document.querySelectorAll('[data-testid="cook-mode-pager"]')].map((box) => box.scrollWidth - box.clientWidth),
+  );
+  expect(Math.max(...wider)).toBeLessThanOrEqual(0);
 }
 
 test.describe("Print and layout", () => {
@@ -59,6 +68,17 @@ test.describe("Print and layout", () => {
     await page.keyboard.press("Escape");
     await expect(layoutSheet(page)).toBeHidden();
 
+    // On screen, the recipe page follows the kept layout: one list of everything, none in the steps, larger words.
+    await expect(page.getByTestId("cook-mise-en-place").getByText("1150 ml whole milk", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("step-ingredients-block")).toHaveCount(0);
+    await expect(page.locator("#steps .sj-step-method").first()).toHaveCSS("zoom", "1.25");
+    await expectNoSidewaysScroll(page);
+    await expectAccessible();
+    await testInfo.attach("recipe-page-in-the-layout", {
+      body: await page.screenshot({ fullPage: true, animations: "disabled" }),
+      contentType: "image/png",
+    });
+
     // On paper: the one page, in the kept layout, and nothing of the screen.
     await page.emulateMedia({ media: "print" });
     const printed = page.getByTestId("recipe-print-page");
@@ -82,7 +102,18 @@ test.describe("Print and layout", () => {
     // Cook mode opens the same sheet from its header, and prints the same page.
     await page.emulateMedia({ media: "screen" });
     await page.getByTestId("recipe-header-cook-action").click();
-    await expect(page.getByTestId("cook-mode-panel")).toBeVisible();
+    const cookMode = page.getByTestId("cook-mode-panel");
+    await expect(cookMode).toBeVisible();
+    // Cook mode follows it too, and keeps mise en place on every step, the only place this layout lists amounts.
+    await expect(cookMode.getByText(/^For this step/)).toHaveCount(0);
+    await expect(cookMode.getByTestId("cook-mise-en-place").getByText("1150 ml whole milk", { exact: true })).toBeVisible();
+    await cookMode.getByRole("button", { name: "Next step", exact: true }).click();
+    await expect(cookMode.getByTestId("cook-mise-en-place").getByText("1150 ml whole milk", { exact: true })).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await testInfo.attach("cook-mode-in-the-layout", {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
     await page.getByTestId("cook-mode-panel").getByRole("button", { name: "Print and layout", exact: true }).click();
     await expect(layoutSheet(page).getByRole("checkbox", { name: "Larger text", exact: true })).toBeChecked();
     await page.keyboard.press("Escape");
@@ -91,4 +122,28 @@ test.describe("Print and layout", () => {
     await expect(printed.getByRole("heading", { includeHidden: true, level: 1, name: LASAGNE_TITLE, exact: true })).toBeVisible();
     await expect(page.getByTestId("cook-mode-panel")).toBeHidden();
   });
+});
+
+test("signed out, a layout changes the recipe page and cook mode for this visit", async ({ page }) => {
+  await page.goto(LASAGNE);
+  await waitForHydration(page);
+  await expect(page.getByTestId("cook-mise-en-place")).toBeVisible();
+  await expect(page.getByTestId("step-ingredients-block").first()).toBeVisible();
+
+  await openLayoutFromMenu(page);
+  const sheet = layoutSheet(page);
+  await sheet.getByRole("checkbox", { name: "Mise en place at the top", exact: true }).click();
+  await sheet.getByRole("checkbox", { name: "Amounts in each step", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("cook-mise-en-place")).toHaveCount(0);
+  await expect(page.getByTestId("step-ingredients-block")).toHaveCount(0);
+
+  // With both lists off the page says so, in cook mode too, and one button brings them back.
+  await expect(page.getByTestId("cook-ingredients-hidden")).toBeVisible();
+  await page.getByTestId("recipe-header-cook-action").click();
+  const cookMode = page.getByTestId("cook-mode-panel");
+  await cookMode.getByRole("button", { name: "Show ingredients", exact: true }).click();
+  await expect(cookMode.getByTestId("cook-mise-en-place")).toBeVisible();
+  await expect(cookMode.getByText(/^For this step/)).toBeVisible();
 });

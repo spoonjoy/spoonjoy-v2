@@ -267,6 +267,12 @@ function RecipeDetail() {
     nextTimeNotes,
     source: (loaderData.canonicalUrl ?? "").replace(/^https?:\/\//, ""),
   }), [cookController.recipe, recipe.servings, recipe.chef.username, recipe.sourceRecipe, recipe.sourceUrl, nextTimeNotes, loaderData.canonicalUrl]);
+  // The screen follows the same choices as the printed page.
+  const cookLayout = {
+    view: recipeView.view,
+    page: pageInput,
+    onShowIngredients: () => recipeView.change({ ...recipeView.view, miseEnPlace: true, stepAmounts: true }),
+  };
   const printPage = <RecipePrintPage input={pageInput} view={recipeView.view} scale={scaleFactor} />;
   const layoutDialog = (
     <RecipeLayoutDialog
@@ -694,6 +700,7 @@ function RecipeDetail() {
         {printPage}
         <RecipeCookView
           controller={cookController}
+          layout={cookLayout}
           cookModeAction={
             <Button variant="outline" tone="secondary" aria-label="Print and layout" onClick={() => setIsLayoutOpen(true)}>
               <Printer />
@@ -881,6 +888,7 @@ function RecipeDetail() {
       {/* Steps Section */}
       <RecipeCookView
         controller={cookController}
+        layout={cookLayout}
         emptyStepsAction={isOwner ? (
           <Button href={`/recipes/${recipe.id}/edit`}>
             Add steps
