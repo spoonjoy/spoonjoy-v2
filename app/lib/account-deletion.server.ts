@@ -8,7 +8,7 @@ import { DELETED_CHEF_USERNAME } from "~/lib/username";
 //
 // The rule for recipes (docs/account-deletion.md):
 // - A recipe another cook has engaged with stays public, attributed to the "deleted chef"
-//   account instead of the person: another cook forked it, saved it in one of their cookbooks,
+//   account instead of the person: another cook forked it, saved it (in Saved or a cookbook),
 //   or logged a cook (a spoon) of it. Forks always stay their forker's; they keep pointing at
 //   the recipe they came from.
 // - Every other recipe of the person is deleted, with its steps, ingredients and covers.
@@ -45,8 +45,9 @@ export class AccountDeletionError extends Error {
   }
 }
 
-// A recipe (`r`) that a cook other than `chef` (an SQL expression) engaged with. The UPDATE that uses it sees the table as it was when
-// the statement started, so a chain of the account's own forks is judged by their original owner.
+// A recipe (`r`) that a cook other than `chef` (an SQL expression) engaged with. The UPDATE that
+// uses it sees the table as it was when the statement started, so a chain of the account's own
+// forks is judged by their original owner.
 const engagedByCookOtherThan = (chef: string) => `(
   EXISTS (SELECT 1 FROM "Recipe" AS "fork" WHERE "fork"."sourceRecipeId" = "r"."id" AND "fork"."chefId" != ${chef})
   OR EXISTS (
