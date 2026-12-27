@@ -2199,7 +2199,9 @@ export async function runProductionCanaryRelease(
     phase = "initial_preflight";
     await deps.runCommand("pnpm", ["run", "deploy:preflight"], { env: initialEnv });
     phase = "build";
-    await deps.runCommand("pnpm", ["run", "build"], { env: cleanEnv });
+    // The commit the build bakes in for /api/v1/health. Without it vite.config.ts takes GITHUB_SHA, which here is main's
+    // commit when the run was triggered, not the one it releases.
+    await deps.runCommand("pnpm", ["run", "build"], { env: { ...cleanEnv, SPOONJOY_SOURCE_SHA: sourceSha } });
     phase = "post_build_posthog";
     await validateProductionPostHogArtifacts(
       deps.readGeneratedWorkerConfig ?? readDefaultGeneratedWorkerConfig,
