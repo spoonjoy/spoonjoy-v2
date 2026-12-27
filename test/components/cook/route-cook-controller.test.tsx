@@ -364,6 +364,39 @@ describe("each tab's own cooking state", () => {
     }
   });
 
+  it.each([
+    { what: "an ingredient", act: (cook: CookController) => cook.toggleIngredient(simmer.ingredients[0].id) },
+    { what: "a step's output", act: (cook: CookController) => cook.toggleStepOutput(fluff.usingSteps![0].id) },
+  ])("starts a finished cook again on the step being read when $what is checked there", async ({ act: check }) => {
+    const finished = { activeStepIndex: 0, activeStepId: rinse.id, scaleFactor: 1, checkedIngredientIds: [], checkedStepOutputIds: [] };
+    const state = { attemptId: "11111111-1111-4111-8111-111111111111", revision: 4, progress: finished };
+    const saves: Partial<CookProgressValue>[] = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method !== "PATCH") return new Response(JSON.stringify({ state }));
+      const { changes } = JSON.parse(String(init.body));
+      saves.push(changes);
+      return new Response(JSON.stringify({ state: { ...state, revision: 5, progress: { ...finished, ...changes } } }));
+    });
+    writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode: "cook", activeStepIndex: 2, activeStepId: fluff.id });
+    writeSyncedCookCache("user-1", LOADER_DATA.recipe.id, { progress: finished, server: state });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result, unmount } = renderHook(() => useRouteCookController({ ...LOADER_DATA, cookSessionUserId: "user-1" }), { wrapper });
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(result.current.activeStepIndex).toBe(2);
+      expect(saves).toEqual([]);
+
+      await act(async () => check(result.current));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(result.current.activeStepIndex).toBe(2);
+      expect(saves).toEqual([expect.objectContaining({ activeStepIndex: 2, activeStepId: fluff.id })]);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      fetchMock.mockRestore();
+    }
+  });
+
   it("leaves the step this browser keeps for a signed-out cook alone when a tab on an earlier one loads", async () => {
     saveSharedStep(2);
     writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode: "cook", activeStepIndex: 0, activeStepId: rinse.id });

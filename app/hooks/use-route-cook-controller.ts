@@ -295,8 +295,8 @@ export function useRouteCookController(
   const [checkedStepOutputs, setCheckedStepOutputs] = useState<Set<string>>(new Set());
   const [isCookMode, setIsCookMode] = useState(false);
   const [activeCookStepIndex, setActiveCookStepIndex] = useState(0);
-  // The step to save for every tab and device. It moves only when a page is turned, here or elsewhere: a tab that opens
-  // on its own, earlier step must not take the cook back to it.
+  // The step to save for every tab and device. It moves when a page is turned, here or elsewhere, or a check begins a
+  // cook: a tab that opens on its own, earlier step must not take the cook back to it.
   const [savedStepIndex, setSavedStepIndex] = useState(0);
   const [loadedCookProgressRecipeId, setLoadedCookProgressRecipeId] = useState<string | null>(null);
   const pendingCookModeScroll = useRef(false);
@@ -374,7 +374,14 @@ export function useRouteCookController(
   const autoStartMemory = useMemo(() => storedCookAutoStartMemory(cookSessionUserId, recipe.id), [cookSessionUserId, recipe.id]);
   const autoStart = useCookAutoStart(recipe, timers, checkedIngredients, autoStartMemory);
 
+  // A check that begins a cook begins it on the step being read here. A tab that stayed on its step when the cook was
+  // finished elsewhere shows a later one than the first, which is what the account has.
+  const beginOnThisStep = () => {
+    if (nothingInProgress(savedStepIndex, checkedIngredients.size + checkedStepOutputs.size)) setSavedStepIndex(activeCookStepIndex);
+  };
+
   const toggleIngredient = (id: string) => {
+    beginOnThisStep();
     const newChecked = toggledId(checkedIngredients, id);
     setCheckedIngredients(newChecked);
     autoStart.afterCheck(checkedIngredients, newChecked);
@@ -392,6 +399,7 @@ export function useRouteCookController(
   };
 
   const toggleStepOutput = (id: string) => {
+    beginOnThisStep();
     const newChecked = toggledId(checkedStepOutputs, id);
     setCheckedStepOutputs(newChecked);
 
