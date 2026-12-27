@@ -116,7 +116,7 @@ export default function PlanPage() {
   const { week, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
-  usePlanTimeZone(week.timeZone);
+  const findingToday = usePlanTimeZone(week.timeZone);
 
   return (
     <CookbookPage>
@@ -140,7 +140,7 @@ export default function PlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
+          <WeekPlan week={week} findingToday={findingToday} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
         </div>
       </section>
     </CookbookPage>

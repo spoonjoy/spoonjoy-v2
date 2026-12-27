@@ -411,8 +411,8 @@
 /* ---- Print and layout's choices on screen ----------------------------------------------------- */
 
 /* The recipe page's mise en place reads in columns where there is room, split at the fold on a foldable held like a book. */
-.sj-mise-en-place-columns { columns: 16rem; column-gap: 2.5rem; }
-.sj-steps-opening > :nth-last-child(2) { margin-bottom: 2.5rem; }
+.sj-mise-en-place-columns { columns: 16rem; column-gap: calc(var(--spacing) * 10); }
+.sj-steps-opening > :nth-last-child(2) { margin-bottom: calc(var(--spacing) * 10); }
 
 @media screen {
   :root[data-fold="vertical"] .sj-mise-en-place-columns { columns: 2; column-gap: calc(var(--sj-fold-gutter) * 2); }
@@ -433,22 +433,24 @@
 @media screen and (min-width: 64rem) {
   :root:not([data-fold="vertical"]) .sj-steps-opening:has(> :nth-child(2)) {
     display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-columns: calc(100% * 5 / 12) minmax(0, 1fr);
+    column-gap: calc(var(--spacing) * 10);
+    border-top: 1px solid var(--sj-border-strong);
   }
   :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) {
     grid-column: 2;
     grid-row: 1;
-    margin-bottom: 1.5rem;
-    border-top: 1px solid var(--sj-border-strong);
-    padding: 1.5rem 0 0 2.5rem;
+    margin-bottom: calc(var(--spacing) * 6);
+    padding-top: calc(var(--spacing) * 6);
   }
   :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) ~ * {
     grid-column: 1;
     grid-row: 1;
     grid-template-columns: minmax(0, 1fr) auto;
+    border-top: 0;
   }
   /* The heading's half is too narrow for the hint beside it, so the hint takes the line below, as on a phone. */
   :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) ~ * > p { grid-column: 1 / -1; grid-row: 2; }
-  :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns { columns: 11rem; margin-top: 0.5rem; font-size: 0.875rem; }
-  :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns > li { padding-block: 0.125rem; }
+  :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns { columns: 11rem; margin-top: calc(var(--spacing) * 2); font-size: 0.875rem; }
+  :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns > li { padding-block: calc(var(--spacing) * 0.5); }
 }

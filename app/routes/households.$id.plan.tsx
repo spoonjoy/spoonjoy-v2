@@ -110,7 +110,7 @@ export default function HouseholdPlanPage() {
   const { household, canEdit, week, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
-  usePlanTimeZone(week.timeZone);
+  const findingToday = usePlanTimeZone(week.timeZone);
   const basePath = `/households/${household.id}/plan`;
   return (
     <CookbookPage>
@@ -139,7 +139,7 @@ export default function HouseholdPlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
+          <WeekPlan week={week} findingToday={findingToday} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
         </div>
       </section>
     </CookbookPage>

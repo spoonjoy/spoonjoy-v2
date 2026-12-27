@@ -614,6 +614,22 @@ describe("meal plan route", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       });
 
+      it.each(["Recipe", "Note"])("can't add on the guessed day: a %s waits until the cook's own is known (#1501)", async (kind) => {
+        const add = kind === "Recipe" ? "Add to plan" : "Add note";
+        const sheet = await movedSheet(async (first) => {
+          await userEvent.click(within(first).getByRole("radio", { name: kind }));
+          if (kind === "Note") await userEvent.type(within(first).getByRole("textbox", { name: "Title" }), "Pizza night");
+          const held = within(first).getByRole("button", { name: add });
+          expect(held).toHaveAttribute("aria-busy", "true");
+          await userEvent.click(held);
+          await userEvent.type(within(first).getByRole("textbox", { name: kind === "Note" ? "Title" : "Scale" }), "{Enter}");
+          expect(await db.planEntry.count()).toBe(0);
+        });
+        await userEvent.click(within(sheet).getByRole("button", { name: add }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect((await db.planEntry.findMany()).map((entry) => entry.date)).toEqual([date]);
+      });
+
       it("keeps the meal, recipe and scale already chosen, and plans them on that day", async () => {
         const sheet = await movedSheet(async (first) => {
           await userEvent.selectOptions(within(first).getByRole("combobox", { name: "Meal" }), "lunch");
@@ -780,6 +796,8 @@ describe("meal plan route", () => {
       { from: "a day's own button", linked: false },
       { from: "a recipe's link", linked: true },
     ])("keeps the sheet closed when a meal added from $from is removed again", async ({ linked }) => {
+      // The plan's own time zone, so a link's Add has no other day to wait for on any machine.
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
       const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
       const Stub = livePlan();
       render(<Stub initialEntries={[linked ? `/plan?recipe=${pie.id}` : "/plan"]} />);

@@ -154,7 +154,7 @@ describe('AuthLayout', () => {
       expect(intro).toHaveClass('flex-col')
       expect(intro).toHaveClass('justify-between')
       // Margins that don't grow with the text, and a column that never passes the screen's edge (#1488).
-      expect(intro).toHaveClass('px-[20px]')
+      expect(intro).toHaveClass('px-[min(--spacing(5),20px)]')
       expect(intro?.parentElement).toHaveClass('grid-cols-[minmax(0,1fr)]')
     })
 
