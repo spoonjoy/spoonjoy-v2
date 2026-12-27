@@ -9,10 +9,19 @@ A person can download everything they put into Spoonjoy, and can permanently del
 - the account: id, username, email, profile photo URL, creation time and sign-in methods;
 - every recipe the person owns, including deleted ones, with steps, ingredients, which steps use another step's output, its tags, categories and tools by name, where it moved in from (the app, that app's server address, its id there and a fingerprint of it as it came in), and every cover (active or archived);
 - their cookbooks and the recipes saved in each;
+- their smart cookbooks, each with its rules (the tags, categories and tools a recipe must or must not have);
+- the recipes they saved;
+- their own meal plan, with its notes and its rules for random picks;
 - their shopping list;
 - their cooks (spoons), with notes and photos.
 
-Photos are listed as absolute `https://spoonjoy.app/photos/...` URLs. Password hashes, tokens and passkey keys are never included. Another Spoonjoy's Move in page reads this export to move a kitchen over (docs/self-hosting.md, Moving your kitchen).
+Photos are listed as absolute `https://spoonjoy.app/photos/...` URLs. Password hashes, tokens and passkey keys are never included.
+
+A recipe another cook has since made private is left out of cookbooks and saved recipes. A meal planned with it, or a cook of it, stays in the file as "A private recipe". A household's shared lists and plan belong to the household, so they aren't in any one person's file.
+
+`test/lib/account-export-coverage.test.ts` lists every table and says whether the file has it, or why not. It fails when a new table isn't listed.
+
+Another Spoonjoy's Move in page reads this export to move a kitchen over (docs/self-hosting.md, Moving your kitchen).
 
 ## Who can delete
 

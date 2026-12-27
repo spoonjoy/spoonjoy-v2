@@ -4,13 +4,13 @@ import type { PrismaClient } from "@prisma/client";
 
 // A copy of everything a person put into Spoonjoy, as one JSON document they can download from
 // account settings or GET /api/v1/me/export: their profile, recipes (with steps, ingredients and
-// covers, tags, categories and tools, and where each one moved in from), cookbooks, shopping list and cooks (spoons). Stored
-// photos are listed as absolute URLs.
+// covers, tags, categories and tools, and where each one moved in from), cookbooks, smart cookbooks with their rules, saved recipes, meal plan,
+// shopping list and cooks (spoons). Stored photos are listed as absolute URLs.
 // Secrets (password hashes, tokens, passkey keys) are never included.
 
 export const ACCOUNT_EXPORT_FORMAT = "spoonjoy.account-export.v1";
 
-type ExportDb = Pick<PrismaClient, "user" | "recipe" | "cookbook" | "shoppingList" | "recipeSpoon" | "householdMember" | "sourceRecord">;
+type ExportDb = Pick<PrismaClient, "user" | "recipe" | "cookbook" | "shoppingList" | "recipeSpoon" | "householdMember" | "sourceRecord" | "smartCookbook" | "organizer" | "savedRecipe" | "mealPlan">;
 
 function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
@@ -21,6 +21,9 @@ function photoUrl(value: string | null | undefined, origin: string): string | nu
   if (!value) return null;
   return value.startsWith("/") ? `${origin}${value}` : value;
 }
+
+/** A tag, category or tool a rule names. Both are null when it has been deleted, so nothing matches the rule. */
+type NamedOrganizer = { kind: string | null; name: string | null };
 
 export interface AccountExport {
   format: typeof ACCOUNT_EXPORT_FORMAT;
@@ -79,6 +82,28 @@ export interface AccountExport {
     createdAt: string | null;
     recipes: Array<{ id: string; title: string; chef: string; addedAt: string | null }>;
   }>;
+  /** Cookbooks that fill themselves: with the recipes that have every "with" organizer and no "without" one. */
+  smartCookbooks: Array<{ id: string; title: string; createdAt: string | null; rules: Array<NamedOrganizer & { side: string }> }>;
+  savedRecipes: Array<{ id: string; title: string; chef: string; savedAt: string | null }>;
+  /** The person's own meal plan, or null when they have never opened one. A household's plan is the household's. */
+  mealPlan: {
+    timeZone: string;
+    firstDayOfWeek: number;
+    entries: Array<{
+      id: string;
+      date: string;
+      mealType: string;
+      kind: string;
+      recipeId: string | null;
+      recipeTitle: string | null;
+      title: string;
+      note: string;
+      scaleFactor: number;
+      cookedAt: string | null;
+    }>;
+    /** What a random pick must have, on a weekday (0 is Sunday) and meal, each null for any. */
+    rules: Array<{ weekday: number | null; mealType: string | null; organizers: NamedOrganizer[] }>;
+  } | null;
   shoppingList: Array<{
     name: string;
     quantity: number | null;
@@ -129,7 +154,7 @@ export async function buildAccountExport(
   });
   if (!user) return null;
 
-  const [recipes, cookbooks, shoppingList, spoons, movedIn] = await Promise.all([
+  const [recipes, cookbooks, shoppingList, spoons, movedIn, organizers, smartCookbooks, saved, plan] = await Promise.all([
     db.recipe.findMany({
       where: { chefId: userId },
       orderBy: { createdAt: "asc" },
@@ -178,6 +203,29 @@ export async function buildAccountExport(
       orderBy: { id: "asc" },
       select: { targetId: true, sourceKey: true, contentHash: true, source: { select: { kind: true, serverUrl: true } } },
     }),
+    db.organizer.findMany({ where: { ownerId: userId }, select: { id: true, kind: true, name: true } }),
+    db.smartCookbook.findMany({
+      where: { ownerId: userId },
+      orderBy: { createdAt: "asc" },
+      include: { rules: { orderBy: { position: "asc" } } },
+    }),
+    db.savedRecipe.findMany({
+      // As on the Saved page: without another cook's recipe that has since gone private, or a deleted one.
+      where: { userId, recipe: { deletedAt: null, ...readableRecipeWhere(viewer) } },
+      orderBy: { savedAt: "asc" },
+      select: { savedAt: true, recipe: { select: { id: true, title: true, chef: { select: { username: true } } } } },
+    }),
+    db.mealPlan.findUnique({
+      where: { ownerId: userId },
+      include: {
+        entries: {
+          where: { deletedAt: null },
+          orderBy: [{ date: "asc" }, { mealType: "asc" }, { position: "asc" }],
+          include: { recipe: { select: { title: true, chefId: true, visibility: true } } },
+        },
+        rules: { orderBy: { createdAt: "asc" } },
+      },
+    }),
   ]);
   const origins = new Map<string, AccountExport["recipes"][number]["movedInFrom"]>();
   for (const record of movedIn) {
@@ -185,6 +233,11 @@ export async function buildAccountExport(
     list.push({ kind: record.source.kind, serverUrl: record.source.serverUrl, sourceKey: record.sourceKey, contentHash: record.contentHash });
     origins.set(record.targetId, list);
   }
+
+  const organizerById = new Map(organizers.map(({ id, kind, name }) => [id, { kind, name }]));
+  const named = (id: string): NamedOrganizer => organizerById.get(id) ?? { kind: null, name: null };
+  // The person's own notes and plans stay; the title of another cook's recipe gone private does not.
+  const titleOf = (recipe: Parameters<typeof canRead>[1] & { title: string }) => (canRead(viewer, recipe) ? recipe.title : PRIVATE_RECIPE_TITLE);
 
   const signInMethods = [
     ...(user.hashedPassword ? ["password"] : []),
@@ -250,6 +303,40 @@ export async function buildAccountExport(
         addedAt: iso(entry.createdAt),
       })),
     })),
+    smartCookbooks: smartCookbooks.map((cookbook) => ({
+      id: cookbook.id,
+      title: cookbook.title,
+      createdAt: iso(cookbook.createdAt),
+      rules: cookbook.rules.map((rule) => ({ side: rule.side, ...named(rule.organizerId) })),
+    })),
+    savedRecipes: saved.map(({ savedAt, recipe }) => ({
+      id: recipe.id,
+      title: recipe.title,
+      chef: recipe.chef.username,
+      savedAt: iso(savedAt),
+    })),
+    mealPlan: plan && {
+      timeZone: plan.timeZone,
+      firstDayOfWeek: plan.firstDayOfWeek,
+      entries: plan.entries.map((entry) => ({
+        id: entry.id,
+        date: entry.date,
+        mealType: entry.mealType,
+        kind: entry.kind,
+        recipeId: entry.recipeId,
+        // A recipe that is gone keeps the title it was planned with.
+        recipeTitle: entry.recipe ? titleOf(entry.recipe) : entry.recipeTitle,
+        title: entry.title,
+        note: entry.note,
+        scaleFactor: entry.scaleFactor,
+        cookedAt: iso(entry.cookedAt),
+      })),
+      rules: plan.rules.map((rule) => ({
+        weekday: rule.weekday,
+        mealType: rule.mealType,
+        organizers: (JSON.parse(rule.organizerIds) as string[]).map(named),
+      })),
+    },
     shoppingList: (shoppingList?.items ?? []).map((item) => ({
       name: item.ingredientRef.name,
       quantity: item.quantity,
@@ -260,8 +347,7 @@ export async function buildAccountExport(
     cooks: spoons.map((spoon) => ({
       id: spoon.id,
       recipeId: spoon.recipeId,
-      // The cook's own notes stay; the title of another cook's recipe gone private does not.
-      recipeTitle: canRead(viewer, spoon.recipe) ? spoon.recipe.title : PRIVATE_RECIPE_TITLE,
+      recipeTitle: titleOf(spoon.recipe),
       cookedAt: iso(spoon.cookedAt),
       note: spoon.note,
       nextTime: spoon.nextTime,

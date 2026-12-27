@@ -129,6 +129,7 @@ const mealTypeSchema = { type: "string", enum: MEAL_TYPES.map(({ id }) => id) };
 const baseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the entry's version as the client last saw it. If the entry has changed since, it stays as it is and the answer is 409 edit_conflict with the current entry in error.details.entry." };
 const householdNameSchema = { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_NAME_LENGTH };
 const householdInviteRoleSchema = { type: "string", enum: ["member", "viewer"] };
+const exportedOrganizerKindSchema = { type: ["string", "null"], description: "tag, category or tool. Null when it has been deleted, so no recipe matches it." };
 const organizerNameSchema = { type: "string", minLength: 1, maxLength: ORGANIZER_NAME_MAX_LENGTH };
 const organizerNamesSchema = { type: "array", items: organizerNameSchema, maxItems: MAX_ORGANIZERS_PER_REQUEST };
 const organizerBaseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the version as the client last saw it. If it has changed since, it stays as it is and the answer is 409 edit_conflict with the current one in error.details." };
@@ -787,7 +788,7 @@ const schemas = {
     reassignedRecipes: { type: "integer", minimum: 0 },
     deletedRecipes: { type: "integer", minimum: 0 },
   }),
-  AccountExport: objectSchema(["format", "exportedAt", "account", "recipes", "cookbooks", "shoppingList", "cooks"], {
+  AccountExport: objectSchema(["format", "exportedAt", "account", "recipes", "cookbooks", "smartCookbooks", "savedRecipes", "mealPlan", "shoppingList", "cooks"], {
     format: { const: "spoonjoy.account-export.v1" },
     exportedAt: dateTimeSchema,
     account: objectSchema(["id", "username", "email", "photoUrl", "createdAt", "signInMethods"], {
@@ -800,7 +801,7 @@ const schemas = {
     }),
     recipes: {
       type: "array",
-      items: objectSchema(["id", "title", "description", "servings", "sourceUrl", "forkedFromRecipeId", "createdAt", "updatedAt", "deletedAt", "url", "steps", "covers"], {
+      items: objectSchema(["id", "title", "description", "servings", "sourceUrl", "forkedFromRecipeId", "createdAt", "updatedAt", "deletedAt", "url", "steps", "tags", "categories", "tools", "movedInFrom", "covers"], {
         id: idSchema,
         title: idSchema,
         description: nullableStringSchema,
@@ -823,6 +824,18 @@ const schemas = {
               type: "array",
               items: objectSchema(["quantity", "unit", "name"], { quantity: { type: "number" }, unit: { type: "string" }, name: { type: "string" } }),
             },
+          }),
+        },
+        tags: { type: "array", items: { type: "string" } },
+        categories: { type: "array", items: { type: "string" } },
+        tools: { type: "array", items: { type: "string" } },
+        movedInFrom: {
+          type: "array",
+          items: objectSchema(["kind", "serverUrl", "sourceKey", "contentHash"], {
+            kind: idSchema,
+            serverUrl: nullableStringSchema,
+            sourceKey: idSchema,
+            contentHash: nullableStringSchema,
           }),
         },
         covers: {
@@ -851,6 +864,56 @@ const schemas = {
           items: objectSchema(["id", "title", "chef", "addedAt"], { id: idSchema, title: idSchema, chef: idSchema, addedAt: nullableDateTimeSchema }),
         },
       }),
+    },
+    smartCookbooks: {
+      type: "array",
+      items: objectSchema(["id", "title", "createdAt", "rules"], {
+        id: idSchema,
+        title: idSchema,
+        createdAt: nullableDateTimeSchema,
+        rules: {
+          type: "array",
+          items: objectSchema(["side", "kind", "name"], {
+            side: { type: "string", enum: ["with", "without"] },
+            kind: exportedOrganizerKindSchema,
+            name: nullableStringSchema,
+          }),
+        },
+      }),
+    },
+    savedRecipes: {
+      type: "array",
+      items: objectSchema(["id", "title", "chef", "savedAt"], { id: idSchema, title: idSchema, chef: idSchema, savedAt: nullableDateTimeSchema }),
+    },
+    mealPlan: {
+      description: "The person's own meal plan. Null when they have none.",
+      anyOf: [objectSchema(["timeZone", "firstDayOfWeek", "entries", "rules"], {
+        timeZone: idSchema,
+        firstDayOfWeek: { type: "integer", minimum: 0, maximum: 6 },
+        entries: {
+          type: "array",
+          items: objectSchema(["id", "date", "mealType", "kind", "recipeId", "recipeTitle", "title", "note", "scaleFactor", "cookedAt"], {
+            id: idSchema,
+            date: localDateSchema,
+            mealType: mealTypeSchema,
+            kind: { type: "string", enum: ["recipe", "note"] },
+            recipeId: nullableStringSchema,
+            recipeTitle: nullableStringSchema,
+            title: { type: "string" },
+            note: { type: "string" },
+            scaleFactor: { type: "number" },
+            cookedAt: nullableDateTimeSchema,
+          }),
+        },
+        rules: {
+          type: "array",
+          items: objectSchema(["weekday", "mealType", "organizers"], {
+            weekday: { type: ["integer", "null"], minimum: 0, maximum: 6, description: "0 is Sunday. Null means any day." },
+            mealType: { type: ["string", "null"], description: "Null means any meal." },
+            organizers: { type: "array", items: objectSchema(["kind", "name"], { kind: exportedOrganizerKindSchema, name: nullableStringSchema }) },
+          }),
+        },
+      }), { type: "null" }],
     },
     shoppingList: {
       type: "array",
