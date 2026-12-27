@@ -12,6 +12,7 @@ import {
   resolveScriptTarget,
   scriptTargetSummary,
 } from "./script-environment.mjs";
+import { withDirectQaR2 } from "./qa-r2-objects.mjs";
 import { errorText, isTransientCloudflareApiError } from "./retry-cloudflare.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -840,11 +841,10 @@ async function collectR2Candidates({ dbName, target, runCommand, existingSearchT
 }
 
 /**
- * How many QA R2 keys are deleted at once. Each delete and each check is its own wrangler process of
- * a few seconds, and shared QA can hold thousands of disposable photos, so one at a time takes
- * hours. Four keeps the API requests well under Cloudflare's 1,200 per 5 minutes per token
- * (scripts/count-cloudflare-requests.mjs), which Journeys runs share. Local cleanup stays one at a
- * time: each local wrangler process opens the same .wrangler state.
+ * How many QA R2 keys are deleted at once. Each delete and each check is its own API request, sent
+ * from this process where it has a token (scripts/qa-r2-objects.mjs, which also keeps a long
+ * cleanup under Cloudflare's shared request limit). Local cleanup stays one at a time: each local
+ * wrangler process opens the same .wrangler state.
  */
 export const R2_DELETE_CONCURRENCY = 4;
 
@@ -1458,7 +1458,7 @@ async function assertNoCleanupBlockers({ dbName, target, runCommand, createdBefo
 
 export async function runCleanupCli({
   argv = process.argv.slice(2),
-  runCommand: runAnyCommand = execFileAsync,
+  runCommand: runAnyCommand = withDirectQaR2(execFileAsync),
   stdout = process.stdout,
   stderr = process.stderr,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
