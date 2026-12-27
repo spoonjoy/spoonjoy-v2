@@ -4947,6 +4947,7 @@ export function buildApiV1OpenApiDocument(options: BuildOpenApiOptions = {}) {
         "public recipe spoon history plus authenticated recipe spoon create, update, and delete",
         "Owner-scoped recipe cover candidate management",
         "owner-scoped shopping-list read, sync, item writes, recipe adds, and clear actions",
+        "owner-scoped meal plan read, sync, entry writes, shopping-list adds, and calendar link",
         "native account profile, profile-photo, notification-preference, APNs device, token, and OAuth app connection settings",
         "session-created and bearer-created API tokens",
         "OAuth/PKCE delegated access",
