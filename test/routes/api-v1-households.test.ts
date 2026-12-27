@@ -178,6 +178,56 @@ describe("API v1 households", () => {
     expect(await (await signedIn()).write("POST", "household-invites/accept", { inviteUrl: spare.url })).toMatchObject({ status: 400 });
   });
 
+  describe("looking at an invite", () => {
+    const look = "household-invites/preview";
+    const hidden = { householdName: null, role: null, householdId: null };
+
+    it("says whose household it is and how you'd join, without using the invite", async () => {
+      const { owner, guest, id, home } = await sharedHome();
+      const stranger = await signedIn();
+      const { data: { invite } } = await owner.write("POST", `${home}/invites`, { role: "viewer" });
+      const usable = { status: "usable", householdName: "Home", role: "viewer" };
+      for (const inviteUrl of [invite.url, ` ${invite.url}/?from=mail#top `, invite.url.split("/").at(-1)]) {
+        expect(await stranger.raw("POST", look, { inviteUrl })).toEqual({ status: 200, data: { invite: { ...usable, householdId: null } }, error: undefined });
+      }
+      expect((await guest.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { ...usable, householdId: id } });
+      expect((await stranger.read()).households).toEqual([]);
+      expect((await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).data).toMatchObject({ joined: true, household: { myRole: "viewer" } });
+    });
+
+    it("says why one can't be used, and whose it was only to someone in the household", async () => {
+      const { owner, guest, id, home } = await sharedHome();
+      const stranger = await signedIn();
+      const invites = [];
+      for (let made = 0; made < 3; made += 1) invites.push((await owner.write("POST", `${home}/invites`)).data.invite);
+      const [used, off, old] = invites;
+      await (await signedIn()).write("POST", "household-invites/accept", { inviteUrl: used.url });
+      await owner.write("DELETE", `${home}/invites/${off.id}`);
+      await db.householdInvite.update({ where: { id: old.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      for (const [{ url: inviteUrl }, status] of [[used, "used"], [off, "revoked"], [old, "expired"]] as const) {
+        expect((await stranger.raw("POST", look, { inviteUrl })).data).toEqual({ invite: { ...hidden, status } });
+        expect((await guest.raw("POST", look, { inviteUrl })).data).toEqual({ invite: { status, householdName: "Home", role: "member", householdId: id } });
+      }
+    });
+
+    it("refuses what isn't an invite link, and never repeats what was sent", async () => {
+      const { raw } = await signedIn();
+      const unknown = await raw("POST", look, { inviteUrl: "https://spoonjoy.app/join/not-an-invite" });
+      expect(unknown).toMatchObject({ status: 400, error: { code: "validation_error", message: "This invite link doesn't work. Ask for a new one." } });
+      expect(JSON.stringify(unknown)).not.toContain("not-an-invite");
+      for (const body of [{}, { inviteUrl: " " }, { inviteUrl: 7 }]) {
+        expect(await raw("POST", look, body)).toMatchObject({ status: 400, error: { message: "inviteUrl must be the invite link" } });
+      }
+      expect(await raw("POST", look, { inviteUrl: "x", token: "y" })).toMatchObject({ status: 400, error: { details: { fields: ["token"] } } });
+    });
+
+    it("takes the scope joining takes, and only a POST, so no link is ever in an address", async () => {
+      const reader = await signedIn({}, ["kitchen:read"]);
+      expect(await reader.raw("POST", look, { inviteUrl: "x" })).toMatchObject({ status: 403, error: { code: "insufficient_scope" } });
+      expect(await (await signedIn()).raw("GET", look)).toMatchObject({ status: 405 });
+    });
+  });
+
   it("renames it and changes a role, unless someone else did first", async () => {
     const { owner, guest, home } = await sharedHome();
     const [{ version, members }] = (await owner.read()).households;

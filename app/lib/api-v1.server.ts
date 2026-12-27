@@ -67,6 +67,7 @@ import {
   HOUSEHOLD_CREATE_FIELDS,
   HOUSEHOLD_DELETE_FIELDS,
   HOUSEHOLD_INVITE_FIELDS,
+  HOUSEHOLD_INVITE_PREVIEW_FIELDS,
   HOUSEHOLD_ITEM_CHECK_FIELDS,
   HOUSEHOLD_ITEM_FIELDS,
   HOUSEHOLD_LIST_DELETE_FIELDS,
@@ -76,6 +77,7 @@ import {
   householdForPlan,
   householdNow,
   inviteToHousehold,
+  previewHouseholdInvite,
   readHouseholdsInFull,
   removeHouseholdItem,
   removeHouseholdList,
@@ -863,6 +865,8 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "households.invite";
     case "DELETE household-invite":
       return "households.revoke-invite";
+    case "POST household-invite-preview":
+      return "households.preview-invite";
     case "POST household-invite-accept":
       return "households.join";
     case "POST household-lists":
@@ -4410,6 +4414,13 @@ function householdApiCaller(args: ApiV1RouteArgs, principal: ApiPrincipal): Hous
 async function handleHouseholdsRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const caller = householdApiCaller(args, principal);
   return apiV1PrivateSuccess(requestId, planDataOrThrow(await readHouseholdsInFull(caller, new URL(args.request.url).searchParams.get("version"))));
+}
+
+/** Reads an invite. It is a POST so that the link, which lets anyone in, stays out of addresses and the logs that keep them. */
+async function handleHouseholdInvitePreview(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, HOUSEHOLD_INVITE_PREVIEW_FIELDS);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await previewHouseholdInvite(householdApiCaller(args, principal), body)));
 }
 
 type HouseholdWrite = {
@@ -9264,6 +9275,12 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if (args.request.method === "GET" && path === "households") {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handleHouseholdsRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "POST" && path === "household-invites/preview") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleHouseholdInvitePreview(args, requestId, principal);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 

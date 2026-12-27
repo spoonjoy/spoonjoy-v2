@@ -455,6 +455,171 @@
     "status": 200
   },
   {
+    "name": "households-read-empty",
+    "endpoint": "GET /api/v1/households",
+    "status": 200
+  },
+  {
+    "name": "household-create",
+    "endpoint": "POST /api/v1/households",
+    "status": 201
+  },
+  {
+    "name": "household-rename",
+    "endpoint": "PATCH /api/v1/households/{householdId}",
+    "status": 200
+  },
+  {
+    "name": "household-rename-edit-conflict",
+    "endpoint": "PATCH /api/v1/households/{householdId}",
+    "status": 409
+  },
+  {
+    "name": "household-invite-create",
+    "endpoint": "POST /api/v1/households/{householdId}/invites",
+    "status": 201
+  },
+  {
+    "name": "household-invite-create-again",
+    "endpoint": "POST /api/v1/households/{householdId}/invites",
+    "status": 201
+  },
+  {
+    "name": "household-invite-preview",
+    "endpoint": "POST /api/v1/household-invites/preview",
+    "status": 200
+  },
+  {
+    "name": "household-invite-accept",
+    "endpoint": "POST /api/v1/household-invites/accept",
+    "status": 200
+  },
+  {
+    "name": "household-invite-accept-already-in",
+    "endpoint": "POST /api/v1/household-invites/accept",
+    "status": 200
+  },
+  {
+    "name": "household-invite-preview-already-in",
+    "endpoint": "POST /api/v1/household-invites/preview",
+    "status": 200
+  },
+  {
+    "name": "household-invite-preview-used",
+    "endpoint": "POST /api/v1/household-invites/preview",
+    "status": 200
+  },
+  {
+    "name": "household-list-create",
+    "endpoint": "POST /api/v1/households/{householdId}/lists",
+    "status": 201
+  },
+  {
+    "name": "household-list-item-add",
+    "endpoint": "POST /api/v1/households/{householdId}/lists/{listId}/items",
+    "status": 201
+  },
+  {
+    "name": "household-list-item-add-again",
+    "endpoint": "POST /api/v1/households/{householdId}/lists/{listId}/items",
+    "status": 201
+  },
+  {
+    "name": "household-list-item-check",
+    "endpoint": "PATCH /api/v1/households/{householdId}/lists/{listId}/items/{itemId}",
+    "status": 200
+  },
+  {
+    "name": "household-list-item-add-view-only",
+    "endpoint": "POST /api/v1/households/{householdId}/lists/{listId}/items",
+    "status": 403
+  },
+  {
+    "name": "household-list-item-add-not-in-household",
+    "endpoint": "POST /api/v1/households/{householdId}/lists/{listId}/items",
+    "status": 404
+  },
+  {
+    "name": "households-read",
+    "endpoint": "GET /api/v1/households",
+    "status": 200
+  },
+  {
+    "name": "households-read-unchanged",
+    "endpoint": "GET /api/v1/households",
+    "status": 200
+  },
+  {
+    "name": "household-invite-turn-off",
+    "endpoint": "DELETE /api/v1/households/{householdId}/invites/{inviteId}",
+    "status": 200
+  },
+  {
+    "name": "household-invite-preview-turned-off",
+    "endpoint": "POST /api/v1/household-invites/preview",
+    "status": 200
+  },
+  {
+    "name": "household-list-item-remove",
+    "endpoint": "DELETE /api/v1/households/{householdId}/lists/{listId}/items/{itemId}",
+    "status": 200
+  },
+  {
+    "name": "household-list-item-add-again-after-removal",
+    "endpoint": "POST /api/v1/households/{householdId}/lists/{listId}/items",
+    "status": 201
+  },
+  {
+    "name": "household-list-item-check-gone",
+    "endpoint": "PATCH /api/v1/households/{householdId}/lists/{listId}/items/{itemId}",
+    "status": 404
+  },
+  {
+    "name": "household-list-item-remove-already-gone",
+    "endpoint": "DELETE /api/v1/households/{householdId}/lists/{listId}/items/{itemId}",
+    "status": 200
+  },
+  {
+    "name": "household-list-delete-edit-conflict",
+    "endpoint": "DELETE /api/v1/households/{householdId}/lists/{listId}",
+    "status": 409
+  },
+  {
+    "name": "household-list-delete",
+    "endpoint": "DELETE /api/v1/households/{householdId}/lists/{listId}",
+    "status": 200
+  },
+  {
+    "name": "household-list-item-add-list-deleted",
+    "endpoint": "POST /api/v1/households/{householdId}/lists/{listId}/items",
+    "status": 404
+  },
+  {
+    "name": "household-member-role-update",
+    "endpoint": "PATCH /api/v1/households/{householdId}/members/{userId}",
+    "status": 200
+  },
+  {
+    "name": "household-member-remove",
+    "endpoint": "DELETE /api/v1/households/{householdId}/members/{userId}",
+    "status": 200
+  },
+  {
+    "name": "household-leave",
+    "endpoint": "DELETE /api/v1/households/{householdId}/members/{userId}",
+    "status": 200
+  },
+  {
+    "name": "household-invite-preview-expired",
+    "endpoint": "POST /api/v1/household-invites/preview",
+    "status": 200
+  },
+  {
+    "name": "household-invite-preview-unknown",
+    "endpoint": "POST /api/v1/household-invites/preview",
+    "status": 400
+  },
+  {
     "name": "cook-session-patch",
     "endpoint": "PATCH /api/cook-sessions/{recipeId}",
     "status": 200

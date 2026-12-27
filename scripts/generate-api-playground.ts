@@ -269,10 +269,13 @@ function requestBodyExample(document: OpenApiDocument, path: string, method: str
   };
 }
 
+/** A POST that only reads: its body holds an invite link, which has to stay out of the address. */
+const READING_POST = "/api/v1/household-invites/preview";
+
 function operationKind(path: string, method: string) {
   if (path === "/oauth/authorize") return "redirect";
   if ((path === "/api/v1/tokens" || path === "/oauth/token" || path === "/api/tools/poll_agent_connection") && method === "post") return "token";
-  if (method === "get") return "read";
+  if (method === "get" || path === READING_POST) return "read";
   if (path === "/api/v1/shopping-list/clear-completed" || path === "/api/v1/shopping-list/clear-all") return "destructive";
   if (method === "delete") return "destructive";
   return "write";
@@ -283,6 +286,7 @@ function operationRisk(path: string, method: string) {
   if (path === "/oauth/authorize") return "mutating";
   if (path === "/api/v1/shopping-list/clear-completed" || path === "/api/v1/shopping-list/clear-all") return "destructive";
   if (method === "delete") return "destructive";
+  if (path === READING_POST) return "safe";
   if (method === "post" || method === "put" || method === "patch") return "mutating";
   return "safe";
 }

@@ -92,6 +92,14 @@ describe("invites", () => {
     ]);
   });
 
+  it("previews which household it is only to someone in it already", async () => {
+    const id = await homeOf("ann");
+    const { token } = await inviteInto(id);
+    const shown = { householdName: "The Lee kitchen", role: "member", status: "usable" };
+    expect(await previewInvite(store, token, now, "ann")).toEqual({ ...shown, householdId: id });
+    expect(await previewInvite(store, token, now, "ben")).toStrictEqual(shown);
+  });
+
   it("doesn't spend a use when a member opens the link again", async () => {
     const id = await homeOf("ann");
     const { token } = await inviteInto(id, { uses: 2 });

@@ -130,6 +130,7 @@ const mealTypeSchema = { type: "string", enum: MEAL_TYPES.map(({ id }) => id) };
 const baseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the entry's version as the client last saw it. If the entry has changed since, it stays as it is and the answer is 409 edit_conflict with the current entry in error.details.entry." };
 const householdNameSchema = { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_NAME_LENGTH };
 const householdInviteRoleSchema = { type: "string", enum: ["member", "viewer"] };
+const inviteUrlSchema = { type: "string", minLength: 1, description: "The whole invite link, or its last part." };
 const exportedOrganizerKindSchema = { type: ["string", "null"], description: "tag, category or tool. Null when it has been deleted, so no recipe matches it." };
 const organizerNameSchema = { type: "string", minLength: 1, maxLength: ORGANIZER_NAME_MAX_LENGTH };
 const organizerNamesSchema = { type: "array", items: organizerNameSchema, maxItems: MAX_ORGANIZERS_PER_REQUEST };
@@ -2010,6 +2011,14 @@ const schemas = {
     household: ref("Household"),
     mutation: ref("MutationMetadata"),
   }),
+  HouseholdInvitePreviewData: objectSchema(["invite"], {
+    invite: objectSchema(["status", "householdName", "role", "householdId"], {
+      status: { type: "string", enum: ["usable", "expired", "used", "revoked"], description: "revoked: an owner turned it off. usable: it still works, though one mailed to an address lets in only that address's account." },
+      householdName: { type: ["string", "null"], description: "Null when the invite can't be used, unless the caller is in the household." },
+      role: { anyOf: [householdInviteRoleSchema, { type: "null" }], description: "What the invite lets someone join as. Null when householdName is." },
+      householdId: { type: ["string", "null"], description: "Set only when the caller is in the household already, whatever the status." },
+    }),
+  }),
   JoinHouseholdData: objectSchema(["joined", "household", "mutation"], {
     joined: { type: "boolean", description: "False when the caller was in it already." },
     household: ref("Household"),
@@ -2025,7 +2034,8 @@ const schemas = {
     baseVersion: organizerBaseVersionSchema,
   }),
   InviteToHouseholdRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, role: { ...householdInviteRoleSchema, default: "member" } }),
-  JoinHouseholdRequest: objectSchema(["clientMutationId", "inviteUrl"], { clientMutationId: shortTextSchema, inviteUrl: { type: "string", minLength: 1, description: "The whole invite link, or its last part." } }),
+  PreviewHouseholdInviteRequest: objectSchema(["inviteUrl"], { inviteUrl: inviteUrlSchema }),
+  JoinHouseholdRequest: objectSchema(["clientMutationId", "inviteUrl"], { clientMutationId: shortTextSchema, inviteUrl: inviteUrlSchema }),
   CreateHouseholdListRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_NAME_LENGTH } }),
   DeleteHouseholdListRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, baseVersion: organizerBaseVersionSchema }),
   CreateHouseholdListItemRequest: objectSchema(["clientMutationId", "text"], { clientMutationId: shortTextSchema, text: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_ITEM_LENGTH, description: "What to buy, as someone would write it." } }),
@@ -2128,6 +2138,7 @@ const schemas = {
   CreateHouseholdEnvelope: successEnvelope(ref("CreateHouseholdData")),
   HouseholdRemovedEnvelope: successEnvelope(ref("HouseholdRemovedData")),
   HouseholdInviteEnvelope: successEnvelope(ref("HouseholdInviteData")),
+  HouseholdInvitePreviewEnvelope: successEnvelope(ref("HouseholdInvitePreviewData")),
   JoinHouseholdEnvelope: successEnvelope(ref("JoinHouseholdData")),
   CreateHouseholdListEnvelope: successEnvelope(ref("CreateHouseholdListData")),
   CreateHouseholdListItemEnvelope: successEnvelope(ref("CreateHouseholdListItemData")),
@@ -2476,6 +2487,9 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   },
   "/api/v1/households/{householdId}/invites/{inviteId}": {
     DELETE: { operationId: "deleteApiV1HouseholdInvite", tags: ["Households"], summary: "Turn an invite off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.householdId, pathParameters.householdInviteId)], requestBody: "HouseholdDeleteRequest", requestBodyRequired: false },
+  },
+  "/api/v1/household-invites/preview": {
+    POST: { operationId: "postApiV1HouseholdInvitePreview", tags: ["Households"], summary: "See what an invite link joins, without using it", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdInvitePreviewEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "PreviewHouseholdInviteRequest" },
   },
   "/api/v1/household-invites/accept": {
     POST: { operationId: "postApiV1HouseholdInviteAccept", tags: ["Households"], summary: "Join a household with an invite link", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "JoinHouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "JoinHouseholdRequest" },
@@ -2980,6 +2994,7 @@ const responseExamples: Record<string, unknown> = {
   CreateHouseholdEnvelope: { ok: true, requestId: "req_example", data: { created: true, household: exampleHousehold, mutation: exampleMutation } },
   HouseholdRemovedEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "item_2", household: exampleHousehold, mutation: exampleMutation } },
   HouseholdInviteEnvelope: { ok: true, requestId: "req_example", data: { created: true, invite: { id: "invite_1", url: "https://spoonjoy.app/join/EXAMPLE", role: "member", expiresAt: "2027-01-09T12:00:00.000Z" }, household: exampleHousehold, mutation: exampleMutation } },
+  HouseholdInvitePreviewEnvelope: { ok: true, requestId: "req_example", data: { invite: { status: "usable", householdName: "Home", role: "member", householdId: null } } },
   JoinHouseholdEnvelope: { ok: true, requestId: "req_example", data: { joined: true, household: exampleHousehold, mutation: exampleMutation } },
   CreateHouseholdListEnvelope: { ok: true, requestId: "req_example", data: { created: true, listId: "list_1", household: exampleHousehold, mutation: exampleMutation } },
   CreateHouseholdListItemEnvelope: { ok: true, requestId: "req_example", data: { created: true, itemId: "item_1", household: exampleHousehold, mutation: exampleMutation } },
@@ -3615,6 +3630,7 @@ const requestExamples: Record<string, unknown> = {
   RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },
   SetHouseholdRoleRequest: { clientMutationId: "device-uuid-household-role", role: "member", baseVersion: "b35e189f2c41d07a" },
   InviteToHouseholdRequest: { clientMutationId: "device-uuid-household-invite", role: "member" },
+  PreviewHouseholdInviteRequest: { inviteUrl: "https://spoonjoy.app/join/EXAMPLE" },
   JoinHouseholdRequest: { clientMutationId: "device-uuid-household-join", inviteUrl: "https://spoonjoy.app/join/EXAMPLE" },
   CreateHouseholdListRequest: { clientMutationId: "device-uuid-household-list", name: "Groceries" },
   DeleteHouseholdListRequest: { clientMutationId: "device-uuid-household-list-delete", baseVersion: "9f2c41d07ab35e18" },

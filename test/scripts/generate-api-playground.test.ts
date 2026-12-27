@@ -47,6 +47,12 @@ describe("generate-api-playground", () => {
     expect(cookbookRecipeDeleteExamples).not.toContain("\"added\": true");
   });
 
+  it("calls looking at an invite a read, though it is a POST", () => {
+    const manifest = buildApiPlaygroundManifest(buildApiV1OpenApiDocument());
+    expect(operation(manifest, "POST /api/v1/household-invites/preview")).toMatchObject({ kind: "read", risk: "safe" });
+    expect(operation(manifest, "POST /api/v1/household-invites/accept")).toMatchObject({ kind: "write", risk: "mutating" });
+  });
+
   it("renders Photo Studio multipart examples as boundary-safe client code", () => {
     const manifest = buildApiPlaygroundManifest(buildApiV1OpenApiDocument());
     const upload = operation(manifest, "POST /api/v1/recipes/{id}/image");
