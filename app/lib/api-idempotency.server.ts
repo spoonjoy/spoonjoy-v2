@@ -156,6 +156,9 @@ async function reserveOnce(
         key: input.key,
         operation: input.operation,
         requestHash: input.requestHash,
+        // Every time on the key comes from the one clock, since how old it is decides who may take it over.
+        createdAt: now,
+        updatedAt: now,
         expiresAt: new Date(now.getTime() + (input.ttlMs ?? IDEMPOTENCY_TTL_MS)),
       },
     });
@@ -288,7 +291,7 @@ export function idempotencyCompletionFailureSummary(error: unknown): string {
  * Saves a committed write's response on its key, trying twice. The write has already
  * committed, so a failure here must not turn it into an error answer: the caller answers the
  * write as committed and reports the failure. The key then stays in flight, and a retry with
- * it gets "in progress" until it expires, unless the operation can recover the write.
+ * it gets "in progress" until it expires or, a day on, is taken over, unless the operation can recover the write.
  * Answers null once saved, or the last failure.
  */
 export async function completeCommittedIdempotencyKey(

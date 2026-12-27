@@ -212,7 +212,7 @@ describe("recipe image upload writes after a transient D1 error", () => {
     const clientMutationId = `release-${outcome}`;
     void upload(`req_release_${outcome}_first`, clientMutationId, photos.bucket, { activate: "true" });
     await vi.waitFor(() => expect(reached).toBe(true));
-    await db.apiIdempotencyKey.updateMany({ where: { key: clientMutationId }, data: { createdAt: new Date(Date.now() - 6 * 60_000) } });
+    await db.apiIdempotencyKey.updateMany({ where: { key: clientMutationId }, data: { updatedAt: new Date(Date.now() - 6 * 60_000) } });
     const spoonDelete = failNext(db, "recipeSpoon", "deleteMany", any, outcome);
     const coverDelete = failNext(db, "recipeCover", "deleteMany", any, outcome);
     const keyDelete = failNext(db, "apiIdempotencyKey", "deleteMany", (args) => args?.where?.responseStatus === null, outcome);
