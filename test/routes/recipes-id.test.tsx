@@ -5852,7 +5852,7 @@ describe("Recipes $id Route", () => {
       // Someone was cooking it here by its timer when it went.
       const recipe = { id: "never", title: "Gone Soup", coverImageUrl: null };
       window.localStorage.setItem("ouro-timer:spoonjoy-cook-timer:never:1", JSON.stringify({ status: "running", duration: 60, endsAt: Date.now() + 60_000 }));
-      noteTimerCook(null, { recipe, activeStepId: null, activeStepIndex: 0, stepCount: 1, totalCount: 0 });
+      noteTimerCook(null, { recipe, activeStepId: null, activeStepIndex: 0, stepCount: 1, checkedCount: 0, totalCount: 0 });
       expect(readTimerCooks(null)).toHaveLength(1);
       render(<Stub initialEntries={["/recipes/never"]} />);
       expect(await screen.findByRole("heading", { level: 1, name: "We can't find this recipe." })).toBeInTheDocument();

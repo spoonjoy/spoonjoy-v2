@@ -597,6 +597,25 @@ describe("each signed-in cook's own step timers", () => {
     });
   }
 
+  it.each([
+    { from: "an old cook's progress", progress: { activeStepIndex: 1, activeStepId: null, checkedIngredientIds: ["ing-rice"] }, checkedCount: 1 },
+    { from: "nothing in progress", progress: { activeStepIndex: 0, activeStepId: null, checkedIngredientIds: [] }, checkedCount: 0 },
+  ])("a started timer counts as cooking when the account sends $from", async ({ progress, checkedCount }) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      state: { attemptId: "11111111-1111-4111-8111-111111111111", revision: 3, progress: { scaleFactor: 1, checkedStepOutputIds: [], ...progress } },
+    })));
+    try {
+      const view = await cookWithTray("user-a");
+      start(view.result.current.timers[0]);
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(view.result.current.checkedIngredientIds.size).toBe(checkedCount);
+      expect(readTimerCooks("user-a")).toEqual([expect.objectContaining({ checkedCount })]);
+      view.unmount();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it("leaves the recipe to the account's list while something is checked, and takes it back once nothing is", async () => {
     const { result } = await cookWithTray("user-a");
     start(result.current.timers[0]);
@@ -604,6 +623,8 @@ describe("each signed-in cook's own step timers", () => {
     expect(cookingByTimer("user-a")).toEqual([]);
     await act(async () => result.current.toggleIngredient("ing-rice"));
     expect(cookingByTimer("user-a")).toEqual([loaderData.recipe.id]);
+    await act(async () => result.current.goToStep(0));
+    expect(cookingByTimer("user-a"), "staying on the same step put the recipe on the account's list").toEqual([loaderData.recipe.id]);
   });
 
   it("a timer this browser kept before timers had owners is no signed-in cook's, and is never moved to one", async () => {

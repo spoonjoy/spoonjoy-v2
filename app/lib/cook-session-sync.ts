@@ -324,11 +324,6 @@ export function isTimerCooksStorageKey(key: string): boolean {
   return key === timerCooksStorageKey(null) || (key.startsWith("spoonjoy-cook-progress:user:") && key.endsWith(":timer-cooks"));
 }
 
-/** Where this browser keeps what the signed-in cook's own Cooking now list should hold (app/lib/cook/timer-cook.ts). */
-export function accountCookingNowStorageKey(userId: string): string {
-  return `spoonjoy-cook-progress:user:${userId}:cooking-now`;
-}
-
 const COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:";
 const SIGNED_IN_COOK_PROGRESS_KEY_PREFIX = "spoonjoy-cook-progress:user:";
 
