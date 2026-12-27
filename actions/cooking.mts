@@ -50,4 +50,23 @@ export const updateCookProgress = defineAction({
   idempotent: true,
 });
 
-export const cooking = [getCookingNow, getCookProgress, updateCookProgress];
+const layoutChoice = (label: string, description: string) => field.boolean({ label, description, optional: true });
+
+export const setRecipeLayout = defineAction({
+  id: "set_recipe_layout",
+  consent: "write",
+  label: "Print and layout",
+  description: "Choose what your recipes show when you print or cook from them.",
+  agent: "Change the person's Print and layout choices, which every recipe they print or cook from follows, on every device. Give only the choices to change; the rest stay. Use it when they ask for larger text, or to hide or show the mise en place, each step's amounts or their own next-time notes. Answers with all four as they now are; print_recipe's layout shows them without changing any.",
+  input: {
+    miseEnPlace: layoutChoice("Mise en place at the top", "Everything to get out, scaled and combined, above the steps."),
+    stepAmounts: layoutChoice("Amounts in each step", "Each step lists its own amounts."),
+    notes: layoutChoice("Your next-time notes", "The next-time notes from the person's own cooks of the recipe."),
+    largeText: layoutChoice("Larger text", "Larger text, to read from across the counter."),
+    ownerEmail,
+  },
+  output: {},
+  idempotent: true,
+});
+
+export const cooking = [getCookingNow, getCookProgress, updateCookProgress, setRecipeLayout];

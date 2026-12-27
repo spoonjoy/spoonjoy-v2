@@ -77,6 +77,8 @@ const OPERATION_SCOPES = {
   "DELETE /api/v1/me/photo": ["account:write"],
   "GET /api/v1/me/chefs": ["kitchen:read"],
   "GET /api/v1/cooking-now": ["kitchen:read"],
+  "GET /api/v1/me/recipe-layout": ["kitchen:read"],
+  "PATCH /api/v1/me/recipe-layout": ["kitchen:write"],
   "GET /api/v1/saved-recipes": ["kitchen:read"],
   "PUT /api/v1/saved-recipes/{id}": ["kitchen:write"],
   "DELETE /api/v1/saved-recipes/{id}": ["kitchen:write"],
@@ -905,6 +907,17 @@ describe("API v1 OpenAPI document", () => {
       expect(op["x-retry-policy"]).toMatchObject({ preserveClientMutationId: true, retryOn: expect.arrayContaining(["idempotency_in_progress"]) });
       expect(responseExample(document, "/api/v1/saved-recipes/{id}", method, "200").data).toMatchObject({ inSaved });
     }
+  });
+
+  it("tells a client the four layout choices, and how to change some without undoing a newer change", () => {
+    const document = buildApiV1OpenApiDocument();
+    const op = operation(document, "/api/v1/me/recipe-layout", "PATCH");
+    expect(op["x-idempotency"]).toMatchObject({ key: "clientMutationId", replayStatus: [200], conflictStatus: 409 });
+    expect(responseExample(document, "/api/v1/me/recipe-layout", "GET", "200").data).toMatchObject({
+      layout: { miseEnPlace: true, stepAmounts: true, notes: true, largeText: true },
+      updatedAt: expect.any(String),
+      version: expect.any(String),
+    });
   });
 
   it("declares exact request and response schemas for tokens and shopping-list mutations", () => {

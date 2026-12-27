@@ -260,6 +260,10 @@ extension UpdateCookProgressInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "stepId": .string, "scaleFactor": .number], required: ["recipeId"]) }
 }
 
+extension SetRecipeLayoutInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["miseEnPlace": .boolean, "stepAmounts": .boolean, "notes": .boolean, "largeText": .boolean], required: []) }
+}
+
 extension ListHouseholdsInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
@@ -643,6 +647,11 @@ extension ReinsAction {
     /// Move a cook along: Turn to a step, check off ingredients or scale the recipe you're cooking.
     public static func updateCookProgress() -> ReinsAction {
         ReinsAction("updateCookProgress", "Move a cook along", input: UpdateCookProgressInput.self) { input in _ = try await UpdateCookProgressAction.run(input) }
+    }
+
+    /// Print and layout: Choose what your recipes show when you print or cook from them.
+    public static func setRecipeLayout() -> ReinsAction {
+        ReinsAction("setRecipeLayout", "Print and layout", input: SetRecipeLayoutInput.self) { input in _ = try await SetRecipeLayoutAction.run(input) }
     }
 
     /// Households: See the households you share with the people you cook with.

@@ -95,6 +95,7 @@ public enum OuroActions {
         "get_cooking_now": .read,
         "get_cook_progress": .read,
         "update_cook_progress": .write,
+        "set_recipe_layout": .write,
         "list_households": .read,
         "create_household": .write,
         "rename_household": .write,
@@ -6162,6 +6163,106 @@ public struct UpdateCookProgressButton<Label: View>: View {
 extension UpdateCookProgressButton where Label == Text {
     public init(_ input: UpdateCookProgressInput) {
         self.init(input) { Text(verbatim: "Move a cook along") }
+    }
+}
+
+// MARK: set_recipe_layout (write)
+
+public struct SetRecipeLayoutInput: Codable, Sendable, Hashable {
+    public var miseEnPlace: Bool?
+    public var stepAmounts: Bool?
+    public var notes: Bool?
+    public var largeText: Bool?
+    public var ownerEmail: String?
+    public init(miseEnPlace: Bool? = nil, stepAmounts: Bool? = nil, notes: Bool? = nil, largeText: Bool? = nil, ownerEmail: String? = nil) {
+        self.miseEnPlace = miseEnPlace
+        self.stepAmounts = stepAmounts
+        self.notes = notes
+        self.largeText = largeText
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct SetRecipeLayoutOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Print and layout: Choose what your recipes show when you print or cook from them.
+@MainActor
+public enum SetRecipeLayoutAction {
+    public static let id = "set_recipe_layout"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SetRecipeLayoutInput) async throws -> SetRecipeLayoutOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SetRecipeLayoutInput, Result<SetRecipeLayoutOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SetRecipeLayoutInput) async throws -> SetRecipeLayoutOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SetRecipeLayoutIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Print and layout"
+    public static let description = IntentDescription("Change the person's Print and layout choices, which every recipe they print or cook from follows, on every device. Give only the choices to change; the rest stay. Use it when they ask for larger text, or to hide or show the mise en place, each step's amounts or their own next-time notes. Answers with all four as they now are; print_recipe's layout shows them without changing any.")
+
+    @Parameter(title: "Mise en place at the top", description: "Everything to get out, scaled and combined, above the steps.")
+    public var miseEnPlace: Bool?
+    @Parameter(title: "Amounts in each step", description: "Each step lists its own amounts.")
+    public var stepAmounts: Bool?
+    @Parameter(title: "Your next-time notes", description: "The next-time notes from the person's own cooks of the recipe.")
+    public var notes: Bool?
+    @Parameter(title: "Larger text", description: "Larger text, to read from across the counter.")
+    public var largeText: Bool?
+
+    public init() {}
+
+    public init(_ input: SetRecipeLayoutInput) {
+        self.init()
+        self.miseEnPlace = input.miseEnPlace
+        self.stepAmounts = input.stepAmounts
+        self.notes = input.notes
+        self.largeText = input.largeText
+    }
+
+    public var input: SetRecipeLayoutInput {
+        SetRecipeLayoutInput(miseEnPlace: miseEnPlace, stepAmounts: stepAmounts, notes: notes, largeText: largeText)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SetRecipeLayoutOutput, any Error>
+        do { result = .success(try await SetRecipeLayoutAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SetRecipeLayoutAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for set_recipe_layout: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SetRecipeLayoutButton<Label: View>: View {
+    public let input: SetRecipeLayoutInput
+    let label: Label
+
+    public init(_ input: SetRecipeLayoutInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SetRecipeLayoutIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Choose what your recipes show when you print or cook from them."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SetRecipeLayoutButton where Label == Text {
+    public init(_ input: SetRecipeLayoutInput) {
+        self.init(input) { Text(verbatim: "Print and layout") }
     }
 }
 

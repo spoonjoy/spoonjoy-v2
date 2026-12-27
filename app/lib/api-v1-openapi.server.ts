@@ -16,6 +16,7 @@ import { MAX_HOUSEHOLD_LIST_ITEM_LENGTH, MAX_HOUSEHOLD_LIST_NAME_LENGTH } from "
 import { MAX_ORGANIZERS_PER_REQUEST, NO_ORGANIZERS_VERSION } from "~/lib/api-v1-organizers.server";
 import { MAX_PLAN_DAYS, MAX_SHOPPING_DAYS } from "~/lib/api-v1-plan.server";
 import { NATIVE_FEATURES, NATIVE_KILL_SWITCH_REASON_MAX_LENGTH } from "~/lib/native-kill-switches.server";
+import { DEFAULT_RECIPE_VIEW, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
 import { PRODUCT_ACTIVATION_PENDING_MESSAGE } from "~/lib/saved-recipe-cutover.server";
 
 // UpdateAccountProfileRequest. A JSON Schema pattern/minLength/maxLength on username would reject
@@ -192,6 +193,18 @@ const notificationPreferenceRequired = [
   "notifyCookbookSaveOfMine",
   "notifyFellowChefOriginCook",
 ];
+
+const recipeLayoutProperties = {
+  miseEnPlace: { type: "boolean", description: "Everything to get out, scaled and combined, above the steps." },
+  stepAmounts: { type: "boolean", description: "Each step lists its own amounts." },
+  notes: { type: "boolean", description: "The next-time notes from the cook's own cooks of the recipe." },
+  largeText: { type: "boolean", description: "Larger text, to read from across the counter." },
+} satisfies Record<keyof RecipeViewChoices, object>;
+const recipeLayoutDataProperties = {
+  version: { type: "string", description: "Send it back as baseVersion with a change." },
+  updatedAt: { type: ["string", "null"], format: "date-time", description: "When the cook last changed a choice, or null when they never have." },
+  layout: ref("RecipeLayout"),
+};
 
 const recipeSummaryRequired = ["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt"];
 const recipeSummaryProperties = {
@@ -2075,6 +2088,16 @@ const schemas = {
     version: { type: "string", description: "Send it back as ?version= to ask whether anything changed." },
     recipes: { type: "array", items: ref("SavedRecipe"), description: "Every recipe the caller keeps in Saved or in a cookbook, last saved first." },
   }),
+  RecipeLayout: objectSchema([...RECIPE_VIEW_CHOICES], recipeLayoutProperties),
+  RecipeLayoutData: objectSchema(["version", "updatedAt", "layout"], recipeLayoutDataProperties),
+  ChangeRecipeLayoutRequest: { ...objectSchema(["clientMutationId"], {
+    clientMutationId: shortTextSchema,
+    ...recipeLayoutProperties,
+    baseVersion: { type: "string", minLength: 1, description: "Optional precondition: the version as the client last saw it. If the choices have changed since, they stay as they are and the answer is 409 edit_conflict with the current ones in error.details." },
+  }), description: "Send the choices to change, at least one. The others stay as they are." },
+  ChangeRecipeLayoutData: objectSchema(["version", "updatedAt", "layout", "mutation"], { ...recipeLayoutDataProperties, mutation: ref("MutationMetadata") }),
+  RecipeLayoutEnvelope: successEnvelope(ref("RecipeLayoutData")),
+  ChangeRecipeLayoutEnvelope: successEnvelope(ref("ChangeRecipeLayoutData")),
   SaveRecipeRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
   SaveRecipeData: objectSchema(["recipeId", "inSaved", "mutation"], {
     recipeId: idSchema,
@@ -2407,6 +2430,10 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   "/api/v1/smart-cookbooks/{smartCookbookId}": {
     PATCH: { operationId: "patchApiV1SmartCookbook", tags: ["Organizers"], summary: "Change a smart cookbook's title or rules", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "SmartCookbookEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "name_taken", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.smartCookbookId], requestBody: "UpdateSmartCookbookRequest" },
     DELETE: { operationId: "deleteApiV1SmartCookbook", tags: ["Organizers"], summary: "Delete a smart cookbook", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "OrganizerRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.smartCookbookId), queryParameters.organizerBaseVersion], requestBody: "DeleteOrganizerRequest", requestBodyRequired: false },
+  },
+  "/api/v1/me/recipe-layout": {
+    GET: { operationId: "getApiV1RecipeLayout", tags: ["Recipes"], summary: "Read how your recipes are laid out", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
+    PATCH: { operationId: "patchApiV1RecipeLayout", tags: ["Recipes"], summary: "Change how your recipes are laid out", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "ChangeRecipeLayoutEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "edit_conflict", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "ChangeRecipeLayoutRequest" },
   },
   "/api/v1/saved-recipes": {
     GET: { operationId: "getApiV1SavedRecipes", tags: ["Recipes"], summary: "List the recipes you saved", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "SavedRecipesEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.savedRecipesVersion] },
@@ -2922,7 +2949,11 @@ const exampleOrganizer = { id: "organizer_1", version: "41d07ab35e189f2c", kind:
 const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41d0", organizerIds: ["organizer_1"] };
 const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab3", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] };
 
+const exampleRecipeLayout = { version: "9f2c41d07ab35e18", updatedAt: "2026-05-01T00:00:00.000Z", layout: { ...DEFAULT_RECIPE_VIEW, largeText: true } };
+
 const responseExamples: Record<string, unknown> = {
+  RecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: exampleRecipeLayout },
+  ChangeRecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: { ...exampleRecipeLayout, mutation: exampleMutation } },
   SavedRecipesEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -3563,6 +3594,7 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
+  ChangeRecipeLayoutRequest: { clientMutationId: "device-uuid-layout", largeText: true, baseVersion: "c41d07ab35e189f2" },
   SaveRecipeRequest: { clientMutationId: "device-uuid-save" },
   CreateHouseholdRequest: { clientMutationId: "device-uuid-household", name: "Home" },
   RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },
