@@ -20,6 +20,7 @@ describe("routeErrorCopy", () => {
     [errorResponse(503, "  "), "That's on our side.", "We hit an unexpected snag. Try again in a moment."],
     [errorResponse(503, { message: "object" }), "That's on our side.", "We hit an unexpected snag. Try again in a moment."],
     [errorResponse(502, "down"), "That's on our side.", "We hit an unexpected snag. Try again in a moment."],
+    [new TypeError("Failed to fetch"), "We can't reach Spoonjoy.", "The connection dropped before this page arrived. Check your connection and try again."],
     [new Error("boom"), "That's on our side.", "We hit an unexpected snag. Try again in a moment."],
   ])("words %o as %s", (error, title, message) => {
     expect(routeErrorCopy(error)).toMatchObject({ title, message });
@@ -37,6 +38,13 @@ describe("RouteErrorContent", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Please sign in." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("offers to try the same page again when the connection dropped", () => {
+    const router = createMemoryRouter([{ path: "/search", element: <RouteErrorContent error={new TypeError("Load failed")} /> }], { initialEntries: ["/search?q=soup"] });
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/search?q=soup");
+    expect(screen.queryByRole("link", { name: "Go home" })).toBeNull();
   });
 
   it("offers only home for other errors", () => {

@@ -1,10 +1,14 @@
-import { isRouteErrorResponse } from "react-router";
+import { isRouteErrorResponse, useLocation } from "react-router";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { Button } from "~/components/ouro/button/button";
+import { isNetworkFailure } from "~/lib/network-failure";
 
 // The words for a route error: what happened, in plain language, by status.
 export function routeErrorCopy(error: unknown): { status: number; title: string; message: string } {
+  if (isNetworkFailure(error)) {
+    return { status: 503, title: "We can't reach Spoonjoy.", message: "The connection dropped before this page arrived. Check your connection and try again." };
+  }
   const isResponse = isRouteErrorResponse(error);
   const status = isResponse ? error.status : 500;
   if (status === 404) {
@@ -27,11 +31,12 @@ export function routeErrorCopy(error: unknown): { status: number; title: string;
 // boundaries that only special-case some errors (inside the app's <main>).
 export function RouteErrorContent({ error }: { error: unknown }) {
   const { status, title, message } = routeErrorCopy(error);
+  const { pathname, search } = useLocation();
   return (
     <CookbookPage>
       <PageHeader eyebrow="Spoonjoy" title={title} size="lg" divider description={message} />
       <div className="mt-6 flex flex-wrap gap-3">
-        <Button href="/">Go home</Button>
+        {isNetworkFailure(error) ? <Button href={`${pathname}${search}`}>Try again</Button> : <Button href="/">Go home</Button>}
         {status === 401 ? <Button href="/login" variant="outline" tone="secondary">Log in</Button> : null}
       </div>
     </CookbookPage>

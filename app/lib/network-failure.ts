@@ -16,11 +16,12 @@ export interface NetworkFailureResult {
 }
 
 // fetch rejects with a TypeError when no response arrived, with one of these messages: Chrome's,
-// Safari's, Firefox's, and the reason WebKit on Linux gave in Journeys run 39838941793. A TypeError
+// Safari's, Firefox's, the reasons iPhones and Macs give in Safari, and the reason WebKit on Linux gave in Journeys run 39838941793. A TypeError
 // alone is not enough: under `react-router dev` a server error keeps its class and message, so a
 // TypeError thrown by the action reaches the client as a TypeError, and that is an answer.
 // A pattern, not strings: these are the browsers' own words to match, not copy Spoonjoy shows.
 const FETCH_FAILURE_MESSAGES = /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.)$/;
+const SAFARI_CONNECTION_FAILURES = /^(?:The Internet connection appears to be offline|The network connection was lost|The request timed out|Could not connect to the server|A server with the specified hostname could not be found)\.$/;
 const WEBKIT_LINUX_TLS_FAILURE = "Peer failed to perform TLS handshake";
 // WebKit on Linux words a connection reset after the handshake in libsoup's own terms, as on
 // spoonjoy-v2#771's shopping-list.data ("Error receiving data: Connection reset by peer").
@@ -28,7 +29,7 @@ const WEBKIT_LINUX_RESET = /^Error (?:receiving|sending) data: Connection reset 
 
 export function isNetworkFailure(error: unknown): boolean {
   return error instanceof TypeError &&
-    (FETCH_FAILURE_MESSAGES.test(error.message) || error.message.startsWith(WEBKIT_LINUX_TLS_FAILURE) || WEBKIT_LINUX_RESET.test(error.message));
+    (FETCH_FAILURE_MESSAGES.test(error.message) || SAFARI_CONNECTION_FAILURES.test(error.message) || error.message.startsWith(WEBKIT_LINUX_TLS_FAILURE) || WEBKIT_LINUX_RESET.test(error.message));
 }
 
 export function isNetworkFailureResult(value: unknown): value is NetworkFailureResult {
