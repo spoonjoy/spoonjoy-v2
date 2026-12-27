@@ -57,12 +57,7 @@ test.describe('Fellow chefs + Kitchen visitors flow', () => {
         const dialogForkSubmit = page
           .locator('form[action$="/fork"] button[type="submit"]')
           .first();
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          await forkButton.click();
-          if (await dialogForkSubmit.isVisible({ timeout: 1_000 }).catch(() => false)) {
-            break;
-          }
-        }
+        await forkButton.click();
         await expect(dialogForkSubmit).toBeVisible({ timeout: 5_000 });
         await dialogForkSubmit.click();
         await expect(page).toHaveURL(/\/recipes\/[^/]+$/, { timeout: 15_000 });
