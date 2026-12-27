@@ -255,7 +255,7 @@ describe("the command line", () => {
     const clone = mkdtempSync(path.join(tmpdir(), "provenance-clone-"));
     try {
       // What a clone has: the tracked files the generator reads, and none it writes.
-      const tracked = execFileSync("git", ["ls-files", "app", "actions", "scripts/generate-ouro-provenance.mjs", "scripts/route-sources.mjs"], { encoding: "utf8" });
+      const tracked = execFileSync("git", ["ls-files", "app", "actions", "workers", "scripts/generate-ouro-provenance.mjs", "scripts/route-sources.mjs"], { encoding: "utf8" });
       for (const file of tracked.split("\n").filter(Boolean)) cpSync(file, path.join(clone, file));
       symlinkSync(path.resolve("node_modules"), path.join(clone, "node_modules"));
       expect(existsSync(path.join(clone, "app", "generated"))).toBe(false);
