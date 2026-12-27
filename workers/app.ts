@@ -10,6 +10,7 @@ import { qaErrorLogsEnabled } from "../app/lib/qa-error-logs.server";
 import { isolateColoReport, isolateRequestReport } from "../app/lib/slow-call.server";
 import { getDb } from "../app/lib/db.server";
 import { jobRegistry, type Jobs } from "../app/domains/platform";
+import { deleteExpiredIdempotencyKeys } from "../app/lib/api-idempotency.server";
 import { cloudflarePlatform, consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
 import { classifyMcpTransportRequest } from "../app/lib/mcp/http-mcp-protocol.server";
 import { handleMcpRouteRequest } from "../app/lib/mcp/http-mcp-route.server";
@@ -425,6 +426,12 @@ export default {
       ctx.waitUntil(
         expireDoneJobKeys(jobKeys).catch((error: unknown) =>
           captureException(resolvePostHogServerConfig(env), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "job-keys" } }),
+        ),
+      );
+      // So are the keys of API changes past the time they were kept for, which hold what those changes answered.
+      ctx.waitUntil(
+        deleteExpiredIdempotencyKeys(jobKeys).catch((error: unknown) =>
+          captureException(resolvePostHogServerConfig(env), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "idempotency-keys" } }),
         ),
       );
     }

@@ -72,6 +72,11 @@ vi.mock("../../app/lib/photo-lifecycle.server", async (importOriginal) => ({
 
 const consumeJobBatch = vi.hoisted(() => vi.fn(async () => undefined));
 const expireDoneJobKeys = vi.hoisted(() => vi.fn(async (): Promise<number> => 0));
+const deleteExpiredIdempotencyKeys = vi.hoisted(() => vi.fn(async (): Promise<number> => 0));
+vi.mock("../../app/lib/api-idempotency.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../app/lib/api-idempotency.server")>()),
+  deleteExpiredIdempotencyKeys,
+}));
 const replayJobMessages = vi.hoisted(() => vi.fn(async (): Promise<number> => 0));
 vi.mock("../../app/domains/platform/index.server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/domains/platform/index.server")>()),
@@ -168,6 +173,7 @@ describe("Cloudflare worker app", () => {
     captureException.mockClear();
     const error = new Error("D1 is down");
     expireDoneJobKeys.mockRejectedValueOnce(error);
+    deleteExpiredIdempotencyKeys.mockRejectedValueOnce(error);
     const ctx = context();
     const rawDatabase = { prepare: vi.fn(), batch: vi.fn() } as unknown as D1Database & { prepare: ReturnType<typeof vi.fn> };
     await worker.scheduled!(cron, versionedEnvironment({ DB: rawDatabase }), ctx);
@@ -181,6 +187,8 @@ describe("Cloudflare worker app", () => {
     expect(rawDatabase.prepare).toHaveBeenCalledWith("SELECT 1");
     await Promise.all(vi.mocked(ctx.waitUntil).mock.calls.map(([promise]) => promise));
     expect(captureException).toHaveBeenCalledWith(expect.anything(), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "job-keys" } });
+    expect(deleteExpiredIdempotencyKeys).toHaveBeenCalledWith(jobKeys);
+    expect(captureException).toHaveBeenCalledWith(expect.anything(), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "idempotency-keys" } });
   });
 
   it("sends again a self-hosted server's waiting jobs when it starts, and runs no sweep then", async () => {
