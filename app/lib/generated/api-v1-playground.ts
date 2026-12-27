@@ -18044,7 +18044,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
       "cursorPolicy": null,
       "idempotency": {
         "key": "clientMutationId",
-        "location": "jsonBody or X-Client-Mutation-Id",
+        "location": "jsonBody",
         "retentionHours": 24,
         "replayStatus": [
           200

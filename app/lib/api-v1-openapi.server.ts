@@ -4056,7 +4056,7 @@ function idempotencyPolicyFor(path: ResourcePath, method: HttpMethod) {
   if (isIdempotentSavedRecipeMutation(path, method)) {
     return {
       key: "clientMutationId",
-      location: method === "DELETE" ? "jsonBody, query, or X-Client-Mutation-Id" : "jsonBody or X-Client-Mutation-Id",
+      location: method === "DELETE" ? "jsonBody, query, or X-Client-Mutation-Id" : "jsonBody",
       retentionHours: 24,
       replayStatus: [200],
       conflictStatus: 409,

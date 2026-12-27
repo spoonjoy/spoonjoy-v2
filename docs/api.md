@@ -719,7 +719,7 @@ What a cook saved, as their Saved page lists it: each recipe they keep in Saved 
 - `inSaved`: true when the cook keeps it in Saved itself, false when it is here only because a cookbook has it.
 - `cookbooks`: the cook's cookbooks it is in, as `[{ id, title }]`.
 
-A recipe that is deleted, that the cook can no longer read, that they reported, or whose chef they blocked is left out. Saving a blocked chef's recipe succeeds, but the list shows it only once the chef is unblocked.
+A recipe is left out when it is deleted, when the cook can no longer read it, or when they reported it, or blocked or reported its chef. Saving a recipe they reported or blocked this way still succeeds, but the list leaves it out.
 
 **Keeping a copy.** Send the last `version` back as `GET /api/v1/saved-recipes?version=...`. If nothing changed the answer is only `{ "changed": false, "version" }`. Otherwise replace the copy with the new answer: whatever is missing from it is gone.
 
