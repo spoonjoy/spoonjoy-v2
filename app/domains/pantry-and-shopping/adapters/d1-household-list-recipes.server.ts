@@ -4,10 +4,10 @@
 // recipe with the cook's own reading rights.
 import { formatQuantity, ingredientLine, judgedAmount } from "~/domains/food-knowledge";
 import { readableRecipeSqlForViewerId } from "~/domains/kitchen";
-import { d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
-import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
-import { d1WriteOnceClaim, d1WriteOnceKey } from "~/lib/d1-write-once.server";
-import { retryD1Write } from "~/lib/d1-write-retry.server";
+import type { MealToList, ShoppingListPort } from "~/domains/planning";
+import { addMealsOnD1 } from "~/domains/planning/index.server";
+import { d1ReadBatch, type D1Query, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
+import { d1Timestamp } from "~/lib/d1-write.server";
 import { MAX_HOUSEHOLD_LIST_ITEM_LENGTH } from "../model/household-list";
 
 const INGREDIENTS_SQL = `SELECT i."ingredientRefId", i."unitId", i."quantity", r."name" AS "ingredient", u."name" AS "unit"
@@ -37,43 +37,30 @@ function text({ quantity, unit, ingredient }: Line): string {
 }
 
 /**
- * Gathers planned recipes for the household list `listId`, as `userId`, then adds their lines together.
- * `addRecipe` answers false when the recipe is gone or one the cook can't read, and adds nothing yet;
- * `addGathered` puts the gathered lines on the list once per write key, however often it is sent.
+ * The household list `listId` as somewhere planned meals go, changed by `userId`. A recipe that is gone, or one the cook
+ * can't read, counts as missing. The lines go on together with the plan's record of the meals, so two cooks shopping for
+ * the same days at once add each meal once.
  */
-export function d1HouseholdListRecipes(db: D1ReadDatabase, { listId, userId, now }: { listId: string; userId: string; now: Date }) {
-  const lines = new Map<string, Line>();
-  return {
-    async addRecipe(recipeId: string, scaleFactor: number): Promise<boolean> {
-      const readable = readableRecipeSqlForViewerId(undefined, userId);
+export function d1HouseholdListRecipes(db: D1ReadDatabase, { listId, userId, now }: { listId: string; userId: string; now: Date }): ShoppingListPort {
+  const readable = readableRecipeSqlForViewerId(undefined, userId);
+  const at = d1Timestamp(now);
+  const toList = async (meals: readonly MealToList[]) => {
+    const lines = new Map<string, Line>();
+    let missing = 0;
+    for (const { recipeId, scale } of meals) {
       const [recipes, rows] = await d1ReadBatch(db, [
         [`SELECT "id" FROM "Recipe" WHERE "id" = ? AND "deletedAt" IS NULL AND ${readable.sql}`, recipeId, ...readable.params],
         [INGREDIENTS_SQL, recipeId],
       ]);
-      if (recipes.length === 0) return false;
-      combine(lines, rows, scaleFactor);
-      return true;
-    },
-    async addGathered(writeKey: string): Promise<void> {
-      if (lines.size === 0) return;
-      const texts = [...lines.values()].map(text);
-      // The write key names every meal in the write, so it can run long: it goes in the hashed request, not the key itself.
-      const key = await d1WriteOnceKey({ userId, operation: "household_list.add_recipes", token: "plan-meals", request: { listId, writeKey } });
-      const at = d1Timestamp(now);
-      // A retry builds a new claim; only the try that holds the key adds the lines.
-      await retryD1Write({ scope: "household_list.add_recipes" }, () => {
-        const claim = d1WriteOnceClaim(key, now);
-        return d1WriteBatch(db, [
-          ...claim.statements,
-          // The guard sits on a plain SELECT: an aggregate over no rows would still answer one and insert it.
-          ...texts.map((line) => [
-            `INSERT INTO "HouseholdListItem" ("id", "listId", "text", "addedById", "sortIndex", "createdAt", "updatedAt")
-             SELECT ?, ?, ?, ?, (SELECT COALESCE(MAX("sortIndex") + 1, 0) FROM "HouseholdListItem" WHERE "listId" = ?), ?, ?
-             WHERE ${claim.guard}`,
-            crypto.randomUUID(), listId, line, userId, listId, at, at, ...claim.guardValues,
-          ] as [string, ...unknown[]]),
-        ]);
-      });
-    },
+      if (recipes.length === 0) missing += 1;
+      else combine(lines, rows, scale);
+    }
+    const writes = [...lines.values()].map((line): D1Query => [
+      `INSERT INTO "HouseholdListItem" ("id", "listId", "text", "addedById", "sortIndex", "createdAt", "updatedAt")
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX("sortIndex") + 1, 0) FROM "HouseholdListItem" WHERE "listId" = ?), ?, ?)`,
+      crypto.randomUUID(), listId, text(line), userId, listId, at, at,
+    ]);
+    return { writes, missing };
   };
+  return { addMeals: (plan, mealsLeft) => addMealsOnD1(db, plan, mealsLeft, toList) };
 }

@@ -3,9 +3,11 @@ import { d1ReadBatch } from "~/lib/d1-read.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
-import { coalesceShoppingRecipeIngredients } from "~/lib/shopping-list-mutations.server";
+import { coalesceShoppingRecipeIngredients, type CoalescedShoppingRecipeIngredient } from "~/lib/shopping-list-mutations.server";
 import { d1WriteOnceClaim, type D1WriteOnceClaim, type D1WriteOnceKey } from "~/lib/d1-write-once.server";
 import { readableRecipeSqlForViewerId } from "~/domains/kitchen";
+import type { MealsListed, MealToList, PlanSettings } from "~/domains/planning";
+import { addMealsOnD1 } from "~/domains/planning/index.server";
 
 // The shopping list page's writes (`/shopping-list` actions) on the request's D1 binding, with no
 // Prisma client. Each intent is one D1 batch, and a batch is one SQLite transaction, so the reads
@@ -44,6 +46,11 @@ interface ItemWrite {
   iconKeyWins: "submitted-if-set" | "submitted";
 }
 
+/** The SQL condition an item's statements write under: a write-once claim's, or none. */
+type WriteCondition = Pick<D1WriteOnceClaim, "guard" | "guardValues">;
+
+const ALWAYS: WriteCondition = { guard: "1 = 1", guardValues: [] };
+
 /**
  * Two statements that put one item on the list: the first adds to the item already there (the
  * active one first, else the removed one), unchecks and restores it, and moves it to the end
@@ -56,7 +63,7 @@ function putItemStatements(
   write: ItemWrite,
   itemId: string,
   updatedAt: string,
-  claim: D1WriteOnceClaim,
+  claim: WriteCondition,
 ): D1Query[] {
   const findExisting = `SELECT "id" FROM "ShoppingListItem"
       WHERE "shoppingListId" = ? AND "ingredientRefId" = ${identity.ingredientRef} AND "unitId" IS ${identity.unit}
@@ -288,23 +295,15 @@ const RECIPE_INGREDIENTS_SQL = `SELECT i."id", i."stepNum", i."ingredientRefId",
   JOIN "IngredientRef" r ON r."id" = i."ingredientRefId"
   WHERE i."recipeId" = ?`;
 
-/**
- * Adds a recipe's ingredients, scaled and combined by identity, in one batch. Returns false when
- * the recipe does not exist, was deleted or is one the shopper may not read. Under the add's write-once key, a retry or resubmit
- * adds nothing more.
- */
-export async function addRecipeToShoppingListOnD1(
-  db: D1ReadDatabase,
-  input: { shoppingListId: string; readerId: string; recipeId: string; scaleFactor: number; writeKey: D1WriteOnceKey; now: Date },
-): Promise<boolean> {
-  const recipe = recipeSqlFor(input.readerId);
+/** A recipe's ingredients, scaled and combined by identity, or null when it does not exist, was deleted or is one the shopper may not read. */
+async function recipeToAdd(db: D1ReadDatabase, readerId: string, recipeId: string, scaleFactor: number): Promise<CoalescedShoppingRecipeIngredient[] | null> {
+  const recipe = recipeSqlFor(readerId);
   const [recipes, rows] = await d1ReadBatch(db, [
-    [recipe.sql, input.recipeId, ...recipe.params],
-    [RECIPE_INGREDIENTS_SQL, input.recipeId],
+    [recipe.sql, recipeId, ...recipe.params],
+    [RECIPE_INGREDIENTS_SQL, recipeId],
   ]);
-  if (recipes.length === 0) return false;
-
-  const ingredients = coalesceShoppingRecipeIngredients(rows.map((row) => {
+  if (recipes.length === 0) return null;
+  return coalesceShoppingRecipeIngredients(rows.map((row) => {
     const affordance = resolveIngredientAffordance(String(row.ingredientName), null, null);
     return {
       stepNum: Number(row.stepNum),
@@ -315,13 +314,11 @@ export async function addRecipeToShoppingListOnD1(
       categoryKey: affordance.categoryKey,
       iconKey: affordance.iconKey,
     };
-  }), input.scaleFactor);
-  if (ingredients.length === 0) return true;
+  }), scaleFactor);
+}
 
-  const at = d1Timestamp(input.now);
-  await retryD1Write({ scope: "shopping_list.add_recipe" }, () => {
-    const claim = d1WriteOnceClaim(input.writeKey, input.now);
-    return d1WriteBatch(db, [...claim.statements, ...ingredients.flatMap((ingredient) => putItemStatements(input.shoppingListId, {
+function putRecipeStatements(shoppingListId: string, ingredients: readonly CoalescedShoppingRecipeIngredient[], at: string, claim: WriteCondition): D1Query[] {
+  return ingredients.flatMap((ingredient) => putItemStatements(shoppingListId, {
     ingredientRef: "?",
     ingredientRefValues: [ingredient.ingredientRefId],
     // A recipe ingredient always has a unit; `IS ?` would also match a null one null-safely.
@@ -333,9 +330,43 @@ export async function addRecipeToShoppingListOnD1(
     categoryKeyWins: "existing",
     iconKey: ingredient.iconKey,
     iconKeyWins: "submitted",
-  }, crypto.randomUUID(), at, claim))]);
+  }, crypto.randomUUID(), at, claim));
+}
+
+/**
+ * Adds a recipe's ingredients in one batch. Returns false when there is no such recipe for the shopper. Under the
+ * add's write-once key, a retry or resubmit adds nothing more.
+ */
+export async function addRecipeToShoppingListOnD1(
+  db: D1ReadDatabase,
+  input: { shoppingListId: string; readerId: string; recipeId: string; scaleFactor: number; writeKey: D1WriteOnceKey; now: Date },
+): Promise<boolean> {
+  const ingredients = await recipeToAdd(db, input.readerId, input.recipeId, input.scaleFactor);
+  if (!ingredients) return false;
+  if (ingredients.length === 0) return true;
+
+  await retryD1Write({ scope: "shopping_list.add_recipe" }, () => {
+    const claim = d1WriteOnceClaim(input.writeKey, input.now);
+    return d1WriteBatch(db, [...claim.statements, ...putRecipeStatements(input.shoppingListId, ingredients, d1Timestamp(input.now), claim)]);
   });
   return true;
+}
+
+/** Adds planned meals' recipes together with the plan's record of them (addMealsOnD1), which is what keeps them to once. */
+export function addPlannedRecipesToShoppingListOnD1(
+  db: D1ReadDatabase,
+  input: { shoppingListId: string; readerId: string; plan: PlanSettings; mealsLeft: () => Promise<MealToList[]>; now: Date },
+): Promise<MealsListed> {
+  return addMealsOnD1(db, input.plan, input.mealsLeft, async (meals) => {
+    const writes: D1Query[] = [];
+    let missing = 0;
+    for (const { recipeId, scale } of meals) {
+      const ingredients = await recipeToAdd(db, input.readerId, recipeId, scale);
+      if (ingredients) writes.push(...putRecipeStatements(input.shoppingListId, ingredients, d1Timestamp(input.now), ALWAYS));
+      else missing += 1;
+    }
+    return { writes, missing };
+  });
 }
 
 /** Checks or unchecks one item. It sets the state it is given, so it runs again after a transient D1 error. */

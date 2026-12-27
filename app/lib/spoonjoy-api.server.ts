@@ -73,9 +73,10 @@ import {
   type SmartCookbookView,
 } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
-import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, prismaPlanStore, removeEntry, type PlanEntry, type PlanScope } from "~/domains/planning";
+import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, removeEntry, type PlanEntry, type PlanScope } from "~/domains/planning";
+import { planStoreOn } from "~/domains/planning/index.server";
 import { makeCalendarLink, removeCalendarLink, shopForDays, type PlanApiCaller } from "~/lib/api-v1-plan.server";
-import { clearShoppingListOf, recipeAdderOn } from "~/lib/shopping-list.server";
+import { clearShoppingListOf, ownListForPlanOn } from "~/lib/shopping-list.server";
 import { listCookingNow } from "~/lib/cooking-now.server";
 import { matchesSavedRecipeQuery, readSavedRecipesWithPrisma } from "~/lib/collection-reads.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
@@ -3930,7 +3931,7 @@ const getMealPlanTool: SpoonjoyApiOperation = {
     const asked = optionalString(args.week);
     const week = asked === undefined ? null : parseLocalDate(asked);
     if (asked !== undefined && !week) throw new ApiAuthError("week must be a day as YYYY-MM-DD", 400);
-    const store = prismaPlanStore(context.db);
+    const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "read");
     const plan = await getWeek(store, scope, week);
     // Only a person's own plan has a calendar link.
@@ -4236,7 +4237,7 @@ const planMealTool: SpoonjoyApiOperation = {
       note: args.note,
       scaleFactor: args.scaleFactor,
     };
-    const store = prismaPlanStore(context.db);
+    const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "edit-shared");
     const planned = await retryD1Write({ scope: "plan_entry.add.mcp" }, () => addEntry(store, scope, entryId, input));
     if (!planned.ok) throw new ApiAuthError(planned.error, 400);
@@ -4250,7 +4251,7 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
   async handle(args, context) {
     const owner = await mealPlanner(args, context);
     const entryId = requiredString(args, "entryId");
-    const store = prismaPlanStore(context.db);
+    const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "edit-shared");
     const removed = await retryD1Write({ scope: "plan_entry.remove.mcp" }, () => removeEntry(store, scope, entryId));
     return json({ removed });
@@ -4258,9 +4259,9 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
 };
 
 /** The caller whose own plan a tool changes, for the rules the plan's API v1 routes share. */
-async function planToolCaller(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<Pick<PlanApiCaller, "db" | "viewer">> {
+async function planToolCaller(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<Pick<PlanApiCaller, "db" | "d1" | "viewer">> {
   const owner = await mealPlanner(args, context);
-  return { db: context.db, viewer: { id: owner.id } };
+  return { db: context.db, d1: d1Binding(context.env?.DB), viewer: { id: owner.id } };
 }
 
 const shopForMealPlanTool: SpoonjoyApiOperation = {
@@ -4273,8 +4274,8 @@ const shopForMealPlanTool: SpoonjoyApiOperation = {
     if (listId && !householdId) throw new ApiAuthError("listId goes with householdId: a household's plan is shopped for onto its own list", 400);
     const openList = householdId
       ? () => sharedListForPlan(householdCallerOf(context, owner.id), householdId, listId)
-      : () => recipeAdderOn(d1Binding(context.env?.DB), () => context.db, owner.id);
-    const shopped = await shopForDays(context.db, await planScopeOf(args, context, owner.id, "edit-shared"), openList, args);
+      : () => ownListForPlanOn(d1Binding(context.env?.DB), () => context.db, owner.id);
+    const shopped = await shopForDays({ db: context.db, d1: d1Binding(context.env?.DB) }, await planScopeOf(args, context, owner.id, "edit-shared"), openList, args);
     if (!shopped.ok) throw new ApiAuthError(shopped.message, 400);
     return json(shopped.data);
   },

@@ -1,9 +1,13 @@
-// The PlanStore on Prisma: D1 in the Worker, SQLite in tests. Type-only Prisma import, so this file is safe in any bundle.
+// The PlanStore on Prisma. The Worker uses it for everything but changes to entries: those take several statements here,
+// which is only for a database with no D1 binding (unit tests, scripts), and one batch in d1-plan-store.server.ts.
+// Type-only Prisma import, so this file is safe in any bundle.
 // A cook's plan lives in MealPlan and PlanEntry, a household's in HouseholdPlan and HouseholdPlanEntry (migration 0052
 // says why). Each method picks the tables by the plan's scope, so nothing above this adapter knows there are two.
 import type { PrismaClient } from "@prisma/client";
 import { readableRecipeWhere } from "~/domains/kitchen";
-import { actingCookOf, type PlanScope, type PlanSettings, type PlanStore } from "../application/plan";
+import { actingCookOf, type EntryPlace, type PlanScope, type PlanSettings, type PlanStore } from "../application/plan";
+import type { MealToList } from "../application/plan-to-list";
+import { compareEntries, type PlanEntry } from "../model/plan-entry";
 import { ENTRY_SELECT, toEntry } from "./plan-entry-row";
 
 type PlanDb = Pick<PrismaClient, "mealPlan" | "planEntry" | "householdPlan" | "householdPlanEntry" | "recipe" | "recipeSpoon">;
@@ -21,23 +25,58 @@ function readerOf(scope: PlanScope) {
   return { viewer: { id, householdChefIds }, authors: [id, ...householdChefIds] };
 }
 
+type EntryChange = Partial<Pick<PlanEntry, "date" | "mealType" | "position" | "listedScale">> & { deletedAt?: Date };
+
+/** Changes a live entry of the plan, if it still says what `seen` does; answers how many rows that was. */
+async function updateEntry(db: PlanDb, plan: PlanSettings, id: string, data: EntryChange, seen?: PlanEntry): Promise<number> {
+  const said = seen && { date: seen.date, mealType: seen.mealType, title: seen.title, note: seen.note, scaleFactor: seen.scaleFactor };
+  const where = { id, deletedAt: null, ...said };
+  const { count } = isHousehold(plan)
+    ? await db.householdPlanEntry.updateMany({ where: { ...where, householdPlanId: plan.id }, data })
+    : await db.planEntry.updateMany({ where: { ...where, mealPlanId: plan.id }, data });
+  return count;
+}
+
+/** Records the scale each meal is on a shopping list at, for a list written without a D1 binding. */
+export async function prismaMarkListed(db: PlanDb, plan: PlanSettings, meals: readonly MealToList[]): Promise<void> {
+  for (const { entryId, to } of meals) await updateEntry(db, plan, entryId, { listedScale: to });
+}
+
 export function prismaPlanStore(db: PlanDb): PlanStore {
+  const live = async (plan: PlanSettings, where: { date: string | { gte: string; lte: string }; mealType?: string }) => {
+    const rows = isHousehold(plan)
+      ? await db.householdPlanEntry.findMany({ where: { householdPlanId: plan.id, deletedAt: null, ...where }, select: ENTRY_SELECT })
+      : await db.planEntry.findMany({ where: { mealPlanId: plan.id, deletedAt: null, ...where }, select: ENTRY_SELECT });
+    return rows.map(toEntry);
+  };
+  /** Numbers the meal's other entries around `index`, the place it answers, or the end. */
+  const makeRoom = async (plan: PlanSettings, entryId: string, { date, mealType, index }: EntryPlace) => {
+    const others = (await live(plan, { date, mealType })).filter(({ id }) => id !== entryId).sort(compareEntries);
+    const place = Math.min(index ?? others.length, others.length);
+    for (const [at, { id, position }] of others.entries()) {
+      const next = at < place ? at : at + 1;
+      if (position !== next) await updateEntry(db, plan, id, { position: next });
+    }
+    return place;
+  };
   return {
     async planFor(scope) {
-      const plan = "cook" in scope
-        ? await db.mealPlan.upsert({ where: { ownerId: scope.cook }, create: { ownerId: scope.cook }, update: {}, select: PLAN_SELECT })
-        : await db.householdPlan.upsert({ where: { householdId: scope.household }, create: { householdId: scope.household }, update: {}, select: PLAN_SELECT });
+      const read = () => "cook" in scope
+        ? db.mealPlan.upsert({ where: { ownerId: scope.cook }, create: { ownerId: scope.cook }, update: {}, select: PLAN_SELECT })
+        : db.householdPlan.upsert({ where: { householdId: scope.household }, create: { householdId: scope.household }, update: {}, select: PLAN_SELECT });
+      // On D1 an upsert looks for the plan and then creates it, so of two first uses at once one is refused (P2002) by
+      // the plan the other just made, which it then reads.
+      const plan = await read().catch((error: unknown) => {
+        if ((error as { code?: unknown }).code !== "P2002") throw error;
+        return read();
+      });
       return { ...plan, scope };
     },
     async setTimeZone(cookId, timeZone) {
       await db.mealPlan.update({ where: { ownerId: cookId }, data: { timeZone } });
     },
     async entriesBetween(plan, from, to) {
-      const live = { deletedAt: null, date: { gte: from, lte: to } };
-      const rows = isHousehold(plan)
-        ? await db.householdPlanEntry.findMany({ where: { householdPlanId: plan.id, ...live }, select: ENTRY_SELECT })
-        : await db.planEntry.findMany({ where: { mealPlanId: plan.id, ...live }, select: ENTRY_SELECT });
-      return rows.map(toEntry);
+      return live(plan, { date: { gte: from, lte: to } });
     },
     async plannableRecipeTitle(scope, recipeId) {
       const { viewer } = readerOf(scope);
@@ -63,32 +102,22 @@ export function prismaPlanStore(db: PlanDb): PlanStore {
         : await db.planEntry.findFirst({ where: { id: entryId, mealPlanId: plan.id }, select: ENTRY_SELECT });
       return row ? { entry: toEntry(row), removed: row.deletedAt !== null } : null;
     },
-    async insertEntry(plan, addedById, entry) {
-      const { id, date, mealType, position, kind, recipeId, recipeTitle, title, note, scaleFactor } = entry;
+    async insertEntry(plan, addedById, entry, index) {
+      const taken = { where: { id: entry.id }, select: { id: true } };
+      if (isHousehold(plan) ? await db.householdPlanEntry.findUnique(taken) : await db.planEntry.findUnique(taken)) return null;
+      const position = await makeRoom(plan, entry.id, { ...entry, index });
+      const { id, date, mealType, kind, recipeId, recipeTitle, title, note, scaleFactor } = entry;
       const fields = { id, addedById, date, mealType, position, kind, recipeId, recipeTitle, title, note, scaleFactor };
       if (isHousehold(plan)) await db.householdPlanEntry.create({ data: { ...fields, householdPlanId: plan.id } });
       else await db.planEntry.create({ data: { ...fields, mealPlanId: plan.id } });
+      return position;
     },
-    async removeEntry(plan, entryId) {
-      const data = { deletedAt: new Date() };
-      const { count } = isHousehold(plan)
-        ? await db.householdPlanEntry.updateMany({ where: { id: entryId, householdPlanId: plan.id, deletedAt: null }, data })
-        : await db.planEntry.updateMany({ where: { id: entryId, mealPlanId: plan.id, deletedAt: null }, data });
-      return count > 0;
+    async removeEntry(plan, entryId, seen) {
+      return (await updateEntry(db, plan, entryId, { deletedAt: new Date() }, seen)) > 0;
     },
-    async placeEntries(plan, placements) {
-      for (const { id, date, mealType, position } of placements) {
-        const data = { date, mealType, position };
-        if (isHousehold(plan)) await db.householdPlanEntry.updateMany({ where: { id, householdPlanId: plan.id }, data });
-        else await db.planEntry.updateMany({ where: { id, mealPlanId: plan.id }, data });
-      }
-    },
-    async markListed(plan, listed) {
-      for (const { id, listedScale } of listed) {
-        const data = { listedScale };
-        if (isHousehold(plan)) await db.householdPlanEntry.updateMany({ where: { id, householdPlanId: plan.id }, data });
-        else await db.planEntry.updateMany({ where: { id, mealPlanId: plan.id }, data });
-      }
+    async moveEntry(plan, entryId, { date, mealType, index }, seen) {
+      const position = await makeRoom(plan, entryId, { date, mealType, index });
+      return (await updateEntry(db, plan, entryId, { date, mealType, position }, seen)) > 0 ? position : null;
     },
 
     async lastCooked(chefId, recipeIds) {

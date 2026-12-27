@@ -16,7 +16,6 @@ import {
   planMeal,
   prismaFeedLinkStore,
   prismaPlanReads,
-  prismaPlanStore,
   removeEntryIfUnchanged,
   revokeFeedLink,
   webcalUrl,
@@ -28,7 +27,9 @@ import {
   type PlanSettings,
   type ShoppingListPort,
 } from "~/domains/planning";
+import { planStoreOn } from "~/domains/planning/index.server";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
+import type { D1ReadDatabase } from "~/lib/d1-read.server";
 import { idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 
@@ -42,6 +43,8 @@ export type PlanApiResult<T> = { ok: true; data: T } | { ok: false; code: ApiV1E
 /** Who is asking, which plan they named (none is their own), the household whose plan it is, if any, and how a recipe's cover becomes a URL. */
 export type PlanApiCaller = {
   db: PrismaClient;
+  /** The request's D1 binding, which the plan's changes go to; null where there is none. */
+  d1: D1ReadDatabase | null;
   viewer: { id: string; householdChefIds?: ReadonlySet<string> };
   planId: string | null;
   household: { id: string; canEdit: boolean } | null;
@@ -58,11 +61,11 @@ function invalid(message: string) {
   return refused("validation_error", message);
 }
 
-async function callersPlan({ db, viewer, planId, household }: PlanApiCaller, use: "read" | "change"): Promise<PlanApiResult<PlanSettings>> {
+async function callersPlan({ db, d1, viewer, planId, household }: PlanApiCaller, use: "read" | "change"): Promise<PlanApiResult<PlanSettings>> {
   if (use === "change" && household && !household.canEdit) {
     return refused("not_allowed", "View-only members read the household's plan but can't change it.");
   }
-  const plan = await prismaPlanStore(db).planFor(
+  const plan = await planStoreOn(d1, db).planFor(
     household ? { household: household.id, actingCook: viewer.id, householdChefIds: viewer.householdChefIds } : { cook: viewer.id },
   );
   if (planId !== null && planId !== plan.id) return refused("not_found", "That meal plan isn't yours to open", { resource: "plan", planId });
@@ -186,7 +189,7 @@ export async function addPlanEntry(caller: PlanApiCaller, clientMutationId: stri
   // The id comes from the cook and the clientMutationId, so the same add finds its entry however late it is sent again.
   const entryId = await idForWriteToken("plan-entry", caller.viewer.id, caller.household ? `${caller.household.id}:${clientMutationId}` : clientMutationId);
   const planned = await retryD1Write({ scope: "plan_entry.add" }, () =>
-    planMeal(prismaPlanStore(caller.db), plan.data.scope, entryId, body, position.data));
+    planMeal(planStoreOn(caller.d1, caller.db), plan.data.scope, entryId, body, position.data));
   if (planned.status === "invalid") return invalid(planned.error);
   if (planned.status === "recipe-unavailable") {
     return refused("recipe_unavailable", "That recipe was deleted or is no longer shared with you, so it can't be planned", { recipeId: body.recipeId });
@@ -242,7 +245,7 @@ export async function movePlanEntry(caller: PlanApiCaller, entryId: string, body
   const plan = await callersPlan(caller, "change");
   if (!plan.ok) return plan;
   const moved = await retryD1Write({ scope: "plan_entry.move" }, () =>
-    moveEntryIfUnchanged(prismaPlanStore(caller.db), plan.data.scope, entryId, to, baseVersion.data));
+    moveEntryIfUnchanged(planStoreOn(caller.d1, caller.db), plan.data.scope, entryId, to, baseVersion.data));
   if (moved.status === "missing") return missingEntry(entryId);
   if (moved.status === "removed") return refused("edit_conflict", "This meal was removed from the plan, so it can't move", { entryId, entry: null });
   if (moved.status === "changed") return changedEntry(caller, plan.data, entryId);
@@ -255,7 +258,7 @@ export async function removePlanEntry(caller: PlanApiCaller, entryId: string, ba
   const plan = await callersPlan(caller, "change");
   if (!plan.ok) return plan;
   const removed = await retryD1Write({ scope: "plan_entry.remove" }, () =>
-    removeEntryIfUnchanged(prismaPlanStore(caller.db), plan.data.scope, entryId, baseVersion.data));
+    removeEntryIfUnchanged(planStoreOn(caller.d1, caller.db), plan.data.scope, entryId, baseVersion.data));
   if (removed.status === "missing") return missingEntry(entryId);
   if (removed.status === "changed") return changedEntry(caller, plan.data, entryId);
   return { ok: true as const, data: { removed: true, id: entryId } };
@@ -264,10 +267,10 @@ export async function removePlanEntry(caller: PlanApiCaller, entryId: string, ba
 export const PLAN_SHOPPING_FIELDS = ["clientMutationId", "from", "to", "listId"] as const;
 
 /** Puts the meals planned on these days, on any plan the caller may use, on the list `openList` opens. */
-export async function shopForDays(db: PlanApiCaller["db"], scope: PlanScope, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
+export async function shopForDays({ db, d1 }: Pick<PlanApiCaller, "db" | "d1">, scope: PlanScope, openList: () => Promise<ShoppingListPort>, body: Record<string, unknown>) {
   const days = daysOf(body, MAX_SHOPPING_DAYS);
   if (!days.ok) return days;
-  const { meals, missing } = await addPlannedMealsToList(prismaPlanStore(db), await openList(), scope, days.data);
+  const { meals, missing } = await addPlannedMealsToList(planStoreOn(d1, db), await openList(), scope, days.data);
   return { ok: true as const, data: { added: meals, missing } };
 }
 
@@ -288,14 +291,14 @@ export async function shopForPlan(
   if (!plan.ok) return plan;
   const shared = household && await openSharedList(household.id, body.listId as string);
   if (household && !shared) return refused("not_found", "That list isn't in this household.", { resource: "household_list", id: body.listId });
-  const shopped = await shopForDays(caller.db, plan.data.scope, shared ? async () => shared : openOwnList, body);
+  const shopped = await shopForDays(caller, plan.data.scope, shared ? async () => shared : openOwnList, body);
   return shopped.ok ? { ok: true as const, data: { plan: planPayload(plan.data), ...shopped.data } } : shopped;
 }
 
 export async function readCalendarLink(caller: PlanApiCaller) {
   const plan = await planWithLink(caller);
   if (!plan.ok) return plan;
-  const madeAt = await feedLinkMadeAt(prismaPlanStore(caller.db), prismaFeedLinkStore(caller.db), caller.viewer.id);
+  const madeAt = await feedLinkMadeAt(planStoreOn(caller.d1, caller.db), prismaFeedLinkStore(caller.db), caller.viewer.id);
   return { ok: true as const, data: { plan: planPayload(plan.data), link: madeAt && { createdAt: madeAt.toISOString() } } };
 }
 
@@ -303,9 +306,9 @@ export async function readCalendarLink(caller: PlanApiCaller) {
  * Makes the caller's calendar link. Only this answer ever holds it: the plan keeps the token's hash, so the answer is
  * not recorded for replay.
  */
-export async function makeCalendarLink({ db, viewer }: Pick<PlanApiCaller, "db" | "viewer">, origin: string) {
+export async function makeCalendarLink({ db, d1, viewer }: Pick<PlanApiCaller, "db" | "d1" | "viewer">, origin: string) {
   const links = prismaFeedLinkStore(db);
-  const store = prismaPlanStore(db);
+  const store = planStoreOn(d1, db);
   const replaced = (await feedLinkMadeAt(store, links, viewer.id)) !== null;
   const createdAt = new Date();
   // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
@@ -315,8 +318,8 @@ export async function makeCalendarLink({ db, viewer }: Pick<PlanApiCaller, "db" 
 }
 
 /** Turns the caller's calendar link off; false when there was none. */
-export async function removeCalendarLink({ db, viewer }: Pick<PlanApiCaller, "db" | "viewer">) {
-  return retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(prismaPlanStore(db), prismaFeedLinkStore(db), viewer.id));
+export async function removeCalendarLink({ db, d1, viewer }: Pick<PlanApiCaller, "db" | "d1" | "viewer">) {
+  return retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(planStoreOn(d1, db), prismaFeedLinkStore(db), viewer.id));
 }
 
 export async function answerNewCalendarLink(caller: PlanApiCaller, origin: string) {

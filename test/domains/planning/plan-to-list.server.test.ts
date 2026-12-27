@@ -7,6 +7,7 @@ import {
   addPlannedMealsToList,
   getWeek,
   isOnList,
+  prismaMarkListed,
   prismaPlanStore,
   removeEntry,
   scaleToList,
@@ -47,7 +48,8 @@ describe("what a planned meal still needs on the list", () => {
 describe("adding planned meals to the shopping list", () => {
   let db: PrismaClient;
   let store: PlanStore;
-  let added: Array<{ recipeId: string; scaleFactor: number; writeKey: string }>;
+  let added: Array<{ recipeId: string; scale: number }>;
+  let gone: Set<string>;
   let list: ShoppingListPort;
   const week = { from: "2026-11-23", to: "2026-11-29" } as const;
 
@@ -56,10 +58,15 @@ describe("adding planned meals to the shopping list", () => {
     await cleanupDatabase();
     store = prismaPlanStore(db);
     added = [];
+    gone = new Set();
+    // A list that keeps its side of the port: what it was given, and the plan's record of it.
     list = {
-      async addRecipe(recipeId, scaleFactor, writeKey) {
-        added.push({ recipeId, scaleFactor, writeKey });
-        return recipeId !== "gone";
+      async addMeals(plan, mealsLeft) {
+        const meals = await mealsLeft();
+        for (const { recipeId, scale } of meals) added.push({ recipeId, scale });
+        await prismaMarkListed(db, plan, meals);
+        const missing = meals.filter(({ recipeId }) => gone.has(recipeId)).length;
+        return { meals: meals.length - missing, missing };
       },
     };
   });
@@ -80,7 +87,7 @@ describe("adding planned meals to the shopping list", () => {
     return Object.fromEntries(days.flatMap((day) => day.entries).map((planned) => [planned.id, planned.listedScale]));
   }
 
-  it("adds each new meal planned in the days asked for at its scale, keyed by the meal, and records it on the meal", async () => {
+  it("adds each new meal planned in the days asked for at its scale, and records it on the meal", async () => {
     const { rice, soup, scope } = await cookWithRecipes();
     await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id, scaleFactor: 2 });
     await addEntry(store, scope, "wed", { kind: "recipe", date: "2026-11-25", mealType: "lunch", recipeId: rice.id, scaleFactor: 1 });
@@ -91,9 +98,9 @@ describe("adding planned meals to the shopping list", () => {
     expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 3, missing: 0 });
 
     expect(added).toEqual([
-      { recipeId: rice.id, scaleFactor: 2, writeKey: "plan-entry:mon:0:2" },
-      { recipeId: rice.id, scaleFactor: 1, writeKey: "plan-entry:wed:0:1" },
-      { recipeId: soup.id, scaleFactor: 1, writeKey: "plan-entry:thu:0:1" },
+      { recipeId: rice.id, scale: 2 },
+      { recipeId: rice.id, scale: 1 },
+      { recipeId: soup.id, scale: 1 },
     ]);
     expect(await listedScales(scope)).toEqual({ mon: 2, wed: 1, thu: 1, note: 0 });
   });
@@ -111,7 +118,7 @@ describe("adding planned meals to the shopping list", () => {
 
     await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: soup.id });
     expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 1, missing: 0 });
-    expect(added).toEqual([{ recipeId: soup.id, scaleFactor: 1, writeKey: "plan-entry:tue:0:1" }]);
+    expect(added).toEqual([{ recipeId: soup.id, scale: 1 }]);
   });
 
   it("adds the meal planned in place of a removed one, and takes nothing off the list for the removed meal", async () => {
@@ -123,7 +130,7 @@ describe("adding planned meals to the shopping list", () => {
     added = [];
 
     expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 1, missing: 0 });
-    expect(added).toEqual([{ recipeId: soup.id, scaleFactor: 1, writeKey: "plan-entry:mon-2:0:1" }]);
+    expect(added).toEqual([{ recipeId: soup.id, scale: 1 }]);
   });
 
   it("adds only what a meal's scale grew by, and nothing when it shrank", async () => {
@@ -134,7 +141,7 @@ describe("adding planned meals to the shopping list", () => {
 
     await db.planEntry.update({ where: { id: "mon" }, data: { scaleFactor: 2 } });
     expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 1, missing: 0 });
-    expect(added).toEqual([{ recipeId: rice.id, scaleFactor: 1, writeKey: "plan-entry:mon:1:2" }]);
+    expect(added).toEqual([{ recipeId: rice.id, scale: 1 }]);
     expect(await listedScales(scope)).toEqual({ mon: 2 });
 
     added = [];
@@ -144,35 +151,28 @@ describe("adding planned meals to the shopping list", () => {
     expect(await listedScales(scope)).toEqual({ mon: 2 });
   });
 
-  it("hands a list that writes the meals together one key for them, after it gathered each", async () => {
-    const { rice, soup, scope } = await cookWithRecipes();
-    await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id });
-    await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: soup.id, scaleFactor: 2 });
-    const gathered: string[] = [];
-    const together: ShoppingListPort = { ...list, async addGathered(writeKey) { gathered.push(`${added.length}:${writeKey}`); } };
-
-    await addPlannedMealsToList(store, together, scope, week);
-    expect(gathered).toEqual(["2:plan-entry:mon:0:1,plan-entry:tue:0:2"]);
-
-    // With nothing new to add, the list is not asked to write.
-    await addPlannedMealsToList(store, together, scope, week);
-    expect(gathered).toHaveLength(1);
-  });
-
-  it("leaves the meals off the list's record when the list's write fails, so the next try adds them", async () => {
+  it("says which scales each meal goes between, afresh each time the list reads them", async () => {
     const { rice, scope } = await cookWithRecipes();
-    await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id });
-    const failing: ShoppingListPort = { ...list, addGathered: async () => { throw new Error("D1 is down"); } };
-
-    await expect(addPlannedMealsToList(store, failing, scope, week)).rejects.toThrow("D1 is down");
-    expect(await listedScales(scope)).toEqual({ mon: 0 });
+    await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id, scaleFactor: 3 });
+    await db.planEntry.update({ where: { id: "mon" }, data: { listedScale: 1 } });
+    const reads: unknown[] = [];
+    const twice: ShoppingListPort = {
+      async addMeals(_plan, mealsLeft) {
+        reads.push(await mealsLeft());
+        await db.planEntry.update({ where: { id: "mon" }, data: { listedScale: 3 } });
+        reads.push(await mealsLeft());
+        return { meals: 0, missing: 0 };
+      },
+    };
+    await addPlannedMealsToList(store, twice, scope, week);
+    expect(reads).toEqual([[{ entryId: "mon", recipeId: rice.id, scale: 2, from: 1, to: 3 }], []]);
   });
 
   it("adds just one day when asked, and counts a meal whose recipe the list could not find, which it doesn't offer again", async () => {
     const { rice, scope } = await cookWithRecipes();
     await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id });
     await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: rice.id, scaleFactor: 4 });
-    list = { addRecipe: async () => false };
+    gone.add(rice.id);
 
     expect(await addPlannedMealsToList(store, list, scope, { from: "2026-11-24", to: "2026-11-24" })).toEqual({ meals: 0, missing: 1 });
     expect(await listedScales(scope)).toEqual({ mon: 0, tue: 4 });
