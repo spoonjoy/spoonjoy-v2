@@ -126,12 +126,14 @@ export function describeCookView(name: string, makeController: () => CookViewHar
       expect(screen.queryByTestId("cook-mode-panel")).not.toBeInTheDocument();
       expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
       expect(controller().activeStepIndex).toBe(0);
-      expect(await screen.findByText("Finished cooking")).toBeInTheDocument();
+      // The words a screen reader hears are a second, hidden copy.
+      const message = { ignore: "[data-ouro-toast-announcer] *" };
+      expect(await screen.findByText("Finished cooking", message)).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Undo" }));
       expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
       expect(controller().activeStepIndex).toBe(2);
-      await waitFor(() => expect(screen.queryByText("Finished cooking")).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText("Finished cooking", message)).not.toBeInTheDocument());
     });
 
     it("drops the Undo once another cook of the recipe has begun", async () => {
