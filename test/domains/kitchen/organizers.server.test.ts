@@ -116,6 +116,26 @@ describe("organizers, stored", () => {
     expect(await renameOrganizerById(store, chef.id, "missing", "Anything")).toEqual({ ok: false, reason: "not-found" });
   });
 
+  it("finds a name taken since it looked, for the website's form and the API, and passes other database errors on", async () => {
+    const chef = await cook();
+    const recipe = await recipeOf(chef.id);
+    await setRecipeOrganizers(store, chef.id, recipe.id, "tag", ["Quick", "Cosy"]);
+    const quick = await db.organizer.findFirstOrThrow({ where: { slug: "quick" } });
+    const cosy = await db.organizer.findFirstOrThrow({ where: { slug: "cosy" } });
+    let looks = 0;
+    const racing: OrganizerStore = {
+      ...store,
+      async organizersOf(ownerId, kind) {
+        const seen = await store.organizersOf(ownerId, kind);
+        if (++looks === 1) await renameOrganizerById(store, chef.id, cosy.id, "Speedy");
+        return seen;
+      },
+    };
+    expect(await renameOrganizerById(racing, chef.id, quick.id, "speedy")).toEqual({ ok: false, reason: "taken", conflictId: cosy.id });
+    const failing = prismaOrganizerStore({ ...db, organizer: { ...db.organizer, updateMany: () => Promise.reject(new Error("disk full")) } } as unknown as PrismaClient);
+    await expect(failing.rename({ ...quick, kind: "tag" }, { ...quick, kind: "tag" })).rejects.toThrow("disk full");
+  });
+
   it("does not let one cook rename, merge or delete another cook's organizer", async () => {
     const chef = await cook();
     const stranger = await cook();
