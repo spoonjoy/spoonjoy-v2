@@ -14,7 +14,8 @@ export type ImageGenerationSkipReason =
   | "missing_image_provider_config"
   | "missing_runner"
   | "missing_source_image"
-  | "quota_exhausted";
+  | "quota_exhausted"
+  | "test_account";
 
 export interface ImageGenerationTelemetryBase {
   env?: PostHogServerEnv | null;

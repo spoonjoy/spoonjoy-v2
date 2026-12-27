@@ -1013,6 +1013,24 @@ describe("scheduleSpoonCoverStylization", () => {
     expect(runner.imageToImage).not.toHaveBeenCalled();
   });
 
+  it("pays for no stylized cover for a live test's account, and keeps its photo", async () => {
+    await db.user.update({ where: { id: userId }, data: { email: "codex-smoke-1@example.com" } });
+    const runner = makeRunner();
+    await scheduleSpoonCoverStylization({
+      db,
+      userId,
+      recipeId,
+      coverId,
+      rawPhotoUrl: dataUrl("image/png", VALID_PNG_BYTES),
+      recipeTitle: "Stylize Me",
+      runner,
+      logger: errorSpy,
+    });
+    expect(runner.imageToImage).not.toHaveBeenCalled();
+    expect(await db.recipeCover.findUniqueOrThrow({ where: { id: coverId } })).toMatchObject({ status: "ready", generationStatus: "failed", failureReason: "test_account", stylizedImageUrl: null });
+    expect(await db.imageGenLedger.count({ where: { userId } })).toBe(0);
+  });
+
   it("does nothing when stylization quota is exhausted", async () => {
     // Pin time to a fixed UTC date so the quota bucket is deterministic across CI day boundaries.
     const fixed = new Date("2026-05-11T08:30:00Z");

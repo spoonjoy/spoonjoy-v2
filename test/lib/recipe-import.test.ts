@@ -1998,6 +1998,27 @@ describe("importRecipeFromUrl — extraction paths", () => {
       expect(covers).toHaveLength(0);
     });
 
+    it("pays for no placeholder cover for a live test's account", async () => {
+      const chef = await makeChef();
+      await db.user.update({ where: { id: chef.id }, data: { email: `codex-smoke-${chef.id}@example.com` } });
+      const waitUntil = vi.fn();
+      const imageGenRunner = { textToImage: vi.fn(), imageToImage: vi.fn() };
+      const fixture = await loadFixture("no-jsonld-thin-html.html");
+      const result = await importRecipeFromUrl(
+        { url: "https://example.com/r", chefId: chef.id },
+        baseDeps({
+          fetchImpl: vi.fn(async () => streamingResponse(fixture, { url: "https://example.com/r" })) as unknown as typeof fetch,
+          bucket: mockBucket(),
+          waitUntil,
+          imageGenRunner,
+          llmRunner: makeLlmRunner({ title: "Some Recipe", ingredients: ["1 cup flour"], steps: ["Mix."] }),
+        }),
+      );
+      await waitUntil.mock.calls[0][0];
+      expect(imageGenRunner.textToImage).not.toHaveBeenCalled();
+      expect(await db.recipeCover.count({ where: { recipeId: result.recipeId! } })).toBe(0);
+    });
+
     it("captures (PostHog) when the AI placeholder generation fails — M1", async () => {
       const fixture = await loadFixture("no-jsonld-thin-html.html");
       const chef = await makeChef();

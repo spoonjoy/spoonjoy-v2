@@ -14,7 +14,7 @@ import {
   type ImageGenRunner,
   type StylizationResult,
 } from "~/lib/image-gen.server";
-import { tryConsumeImageGenQuota } from "~/lib/image-gen-ledger.server";
+import { isTestAccount, tryConsumeImageGenQuota } from "~/lib/image-gen-ledger.server";
 import { d1Binding, type D1Query, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import { isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
@@ -879,6 +879,14 @@ export async function scheduleSpoonCoverStylization(
       return;
     }
 
+    const free = "imageEditAttempts" in providerResolution
+      && providerResolution.imageEditAttempts.every((attempt) => attempt.provider === SAMPLE_IMAGE_PROVIDER);
+    if (!free && await isTestAccount(input.db, input.userId)) {
+      await markStylizationFailed(input, "test_account");
+      await captureSkipped(input, "test_account");
+      return;
+    }
+
     const consumed = await tryConsumeImageGenQuota(
       input.db,
       input.userId,
@@ -887,8 +895,7 @@ export async function scheduleSpoonCoverStylization(
         ...(input.now ? { now: () => new Date(input.now!()) } : {}),
         d1: d1Binding(input.env?.DB),
         env: input.env,
-        free: "imageEditAttempts" in providerResolution
-          && providerResolution.imageEditAttempts.every((attempt) => attempt.provider === SAMPLE_IMAGE_PROVIDER),
+        free,
       },
     );
     if (!consumed) {

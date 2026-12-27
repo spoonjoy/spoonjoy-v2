@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { isTestAccountEmail } from "~/domains/platform";
 import { d1EpochMsSql, type D1Query, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
@@ -88,6 +89,12 @@ function prismaErrorCode(error: unknown): string | undefined {
 function isExpectedConsumeRaceError(error: unknown): boolean {
   const code = prismaErrorCode(error);
   return code === "P2002" || code === "P2003";
+}
+
+/** Whether the chef is a live test's account, whose covers are never paid for. */
+export async function isTestAccount(db: Pick<PrismaClient, "user">, userId: string): Promise<boolean> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return user !== null && isTestAccountEmail(user.email);
 }
 
 export function startOfUtcDay(date: Date): Date {

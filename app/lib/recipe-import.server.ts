@@ -39,7 +39,7 @@ import {
   captureLlmCallFailure,
   captureLlmCallSucceeded,
 } from "~/lib/llm-telemetry.server";
-import { tryConsumeImageGenQuota, type ImageGenBudgetEnv } from "~/lib/image-gen-ledger.server";
+import { isTestAccount, tryConsumeImageGenQuota, type ImageGenBudgetEnv } from "~/lib/image-gen-ledger.server";
 import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.server";
 import { d1Binding, d1ReadBatch } from "~/lib/d1-read.server";
 import { d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
@@ -955,6 +955,7 @@ async function uploadPlaceholderCover(
   },
 ): Promise<void> {
   try {
+    if (await isTestAccount(db, chefId)) return;
     const imageUrl = await generatePlaceholderImage(title, description, {
       env: deps.env,
       runner: deps.runner,

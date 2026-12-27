@@ -14,7 +14,7 @@ import {
   type ImageGenEnv,
   type ImageGenRunner,
 } from "~/lib/image-gen.server";
-import { tryConsumeImageGenQuota } from "~/lib/image-gen-ledger.server";
+import { isTestAccount, tryConsumeImageGenQuota } from "~/lib/image-gen-ledger.server";
 import {
   captureImageGenerationException,
   captureImageGenerationSkipped,
@@ -392,6 +392,12 @@ export async function scheduleAiPlaceholderCover(
       return;
     }
     model = runnerResolution.model;
+
+    if (runnerResolution.provider !== "sample" && await isTestAccount(input.db, input.userId)) {
+      await captureSkipped(input, "test_account");
+      await markPlaceholderFailed(input, "test_account", logger);
+      return;
+    }
 
     const consumed = await tryConsumeImageGenQuota(
       input.db,
