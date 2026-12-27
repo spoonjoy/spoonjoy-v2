@@ -30,6 +30,12 @@ describe("PhoneBrandBar", () => {
     expect(within(screen.getByTestId("phone-brand-bar")).getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/signup?redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dc1");
   });
 
+  it("moves sign-up under the name when large text leaves no room beside it", () => {
+    renderBar();
+
+    expect(screen.getByTestId("phone-brand-bar")).toHaveClass("flex-wrap");
+  });
+
   it("shows only below the desktop breakpoint and never in print", () => {
     renderBar();
 
