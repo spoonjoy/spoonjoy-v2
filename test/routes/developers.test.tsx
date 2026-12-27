@@ -171,7 +171,7 @@ describe("/developers route", () => {
   });
 
   it("lets a method's permissions wrap, so they stay inside a narrow phone's margin", async () => {
-    const data = loader({} as any);
+    const data = loader({} as Parameters<typeof loader>[0]);
     const Stub = createTestRoutesStub([
       { path: "/developers", Component: Developers, loader: () => data },
     ]);
