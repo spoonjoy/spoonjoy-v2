@@ -104,6 +104,30 @@ describe("cook progress values", () => {
       .toEqual(["rice", "stock", "salt"]);
   });
 
+  it("leaves a cook finished on another device finished when only the step moved here", () => {
+    const base = progress({ activeStepIndex: 2, checkedIngredientIds: ["rice"], checkedStepOutputIds: ["use-1"] });
+    const finished = progress();
+    const turned = { ...base, activeStepIndex: 1, activeStepId: "step-2" };
+
+    expect(mergeCookProgress(base, turned, finished)).toEqual(finished);
+    expect(mergeCookProgress(progress({ activeStepIndex: 2, checkedStepOutputIds: ["use-1"] }), progress({ activeStepIndex: 1, checkedStepOutputIds: ["use-1"] }), finished)).toEqual(finished);
+    // Unchecking here as well changes nothing: that check went with the cook.
+    expect(mergeCookProgress(base, { ...turned, checkedIngredientIds: [], checkedStepOutputIds: [] }, finished)).toEqual(finished);
+  });
+
+  it("keeps this device's step when the cook goes on: a new check here, or progress still on the server", () => {
+    const base = progress({ activeStepIndex: 2, checkedIngredientIds: ["rice"] });
+    const turned = progress({ activeStepIndex: 1, checkedIngredientIds: ["rice"] });
+
+    expect(mergeCookProgress(base, progress({ activeStepIndex: 1, checkedIngredientIds: ["rice", "lemon"] }), progress()))
+      .toEqual(progress({ activeStepIndex: 1, checkedIngredientIds: ["lemon"] }));
+    expect(mergeCookProgress(base, turned, progress({ activeStepIndex: 1 })).activeStepIndex).toBe(1);
+    expect(mergeCookProgress(base, turned, progress({ checkedIngredientIds: ["stock"] })).activeStepIndex).toBe(1);
+    expect(mergeCookProgress(base, turned, progress({ checkedStepOutputIds: ["use-1"] })).activeStepIndex).toBe(1);
+    // Nothing was checked, so nothing says whether the other device finished or only turned back.
+    expect(mergeCookProgress(progress({ activeStepIndex: 2 }), progress({ activeStepIndex: 1 }), progress()).activeStepIndex).toBe(1);
+  });
+
   it("lists only the fields that changed", () => {
     expect(cookProgressChanges(progress(), progress())).toEqual({});
     expect(cookProgressChanges(progress(), progress({

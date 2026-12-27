@@ -14,7 +14,8 @@ import {
   type RecipeDetailLoaderData,
 } from "~/hooks/use-route-cook-controller";
 import { resetTimer, restoreTimer } from "~/lib/ouro/use-timer";
-import { writeSyncedCookCache } from "~/lib/cook-session-sync";
+import type { CookController } from "~/components/cook/cook-controller";
+import { writeSyncedCookCache, type CookProgressValue } from "~/lib/cook-session-sync";
 import { createTestRoutesStub } from "../../utils";
 import loaderFixture from "../../fixtures/cook/recipe-detail-loader.json";
 import { contractLoaderData, describeCookAutoTimer } from "./cook-auto-timer.contract";
@@ -326,6 +327,45 @@ describe("each tab's own cooking state", () => {
       // A tab that sent its old step again would list the recipe as cooking.
       const saves = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
       expect(saves.length > 0).toBe(step !== 0);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      fetchMock.mockRestore();
+    }
+  });
+
+  it.each([
+    { tap: "turns a page", act: (cook: CookController) => cook.goToStep(1), step: 0, checked: [], relisted: false },
+    { tap: "checks something", act: (cook: CookController) => cook.toggleIngredient(simmer.ingredients[0].id), step: 2, checked: [simmer.ingredients[0].id], relisted: true },
+  ])("when a tab hasn't heard its cook was finished elsewhere and $tap, the cook starts again: $relisted", async ({ act: tap, step, checked, relisted }) => {
+    const cooking = { activeStepIndex: 2, activeStepId: fluff.id, scaleFactor: 1, checkedIngredientIds: [rinse.ingredients[0].id], checkedStepOutputIds: [] };
+    const finished = { ...cooking, activeStepIndex: 0, activeStepId: rinse.id, checkedIngredientIds: [] };
+    let state = { attemptId: "11111111-1111-4111-8111-111111111111", revision: 3, progress: cooking as CookProgressValue };
+    // Answers as the account does: a save made from an older revision is refused with the newer progress.
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method !== "PATCH") return new Response(JSON.stringify({ state }));
+      const { expectedRevision, changes } = JSON.parse(String(init.body));
+      if (expectedRevision !== state.revision) return new Response(JSON.stringify({ error: { code: "revision_conflict", state } }), { status: 409 });
+      state = { ...state, revision: state.revision + 1, progress: { ...state.progress, ...changes } };
+      return new Response(JSON.stringify({ state }));
+    });
+    writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode: "cook", activeStepIndex: 2, activeStepId: fluff.id });
+    writeSyncedCookCache("user-1", LOADER_DATA.recipe.id, { progress: cooking, server: state });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result, unmount } = renderHook(() => useRouteCookController({ ...LOADER_DATA, cookSessionUserId: "user-1" }), { wrapper });
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(result.current.activeStepIndex).toBe(2);
+
+      state = { ...state, revision: 4, progress: finished };
+      await act(async () => tap(result.current));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+      expect(result.current.activeStepIndex).toBe(step);
+      expect([...result.current.checkedIngredientIds]).toEqual(checked);
+      expect(state.revision > 4).toBe(relisted);
+      expect(state.progress).toMatchObject({ activeStepIndex: step, checkedIngredientIds: checked });
       unmount();
     } finally {
       vi.useRealTimers();
