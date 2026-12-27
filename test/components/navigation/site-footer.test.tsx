@@ -61,7 +61,9 @@ describe("SiteFooter", () => {
     const footer = screen.getByRole("contentinfo");
     const credit = within(footer).getByRole("link", { name: "Built with Ouro HX" });
     expect(credit).toHaveAttribute("href", "https://ui.ouroboros.bot/");
-    expect(within(footer).getByRole("button", { name: "See all the components" })).toBeInTheDocument();
+    const seeAll = within(footer).getByRole("button", { name: "See all the components" });
+    expect(seeAll).toHaveClass("whitespace-normal");
+    expect(seeAll).not.toHaveClass("whitespace-nowrap");
     expect(footer.closest("main")).toBeNull();
     // It stays off the page until asked: no X-ray and no request for the manifest.
     expect(screen.queryByRole("region", { name: "X-ray" })).not.toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { useXray } from "~/components/xray/xray-provider";
+import { WRAPPING_BUTTON } from "~/lib/wrapping-button";
 
 /**
  * The quiet line at the foot of every page: where to get Spoonjoy for iPhone and iPad (/get, which
@@ -24,7 +25,7 @@ export function SiteFooter() {
       <Link href="https://ui.ouroboros.bot/" tone="secondary" inline={false}>
         Built with Ouro HX
       </Link>
-      <Button variant="plain" tone="secondary" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="plain" tone="secondary" size="sm" className={WRAPPING_BUTTON} onClick={() => setOpen(true)}>
         See all the components
       </Button>
     </footer>

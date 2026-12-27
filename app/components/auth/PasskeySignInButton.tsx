@@ -23,6 +23,7 @@ import {
   authenticatePasskey,
   browserSupportsPasskeys,
 } from "~/lib/webauthn-client";
+import { WRAPPING_BUTTON } from "~/lib/wrapping-button";
 
 export interface PasskeySignInButtonProps {
   /** The login form's shared username-or-email field, read at click time. */
@@ -78,7 +79,7 @@ export function PasskeySignInButton({
       <Button
         type="button"
         variant="outline" tone="secondary"
-        className="w-full"
+        className={`w-full ${WRAPPING_BUTTON}`}
         disabled={status === "pending"}
         onClick={handleClick}
       >
