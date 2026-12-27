@@ -210,6 +210,19 @@ describe('IngredientList sink motion', () => {
     ])
   })
 
+  it('slides by the same distance on screen where larger text zooms the list', () => {
+    layOutRows()
+    const animate = stubMotion(false)
+    Object.defineProperty(HTMLElement.prototype, 'currentCSSZoom', { configurable: true, value: 1.25 })
+    try {
+      const { rerender } = render(<IngredientList {...props} checkedIds={new Set()} />)
+      rerender(<IngredientList {...props} checkedIds={new Set(['1'])} />)
+      expect(animate.mock.calls.map(([keyframes]) => keyframes[0].transform)).toEqual(['translateY(32px)', 'translateY(32px)', 'translateY(-64px)'])
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'currentCSSZoom')
+    }
+  })
+
   it('leaves a row that keeps its place, and a new row, where they are', () => {
     layOutRows()
     const animate = stubMotion(false)

@@ -145,6 +145,27 @@ describe("a print link", () => {
 });
 
 describe("Print and layout", () => {
+  it("changes the page behind it at once, and Show ingredients saves both lists back on", async () => {
+    const saved: Record<string, FormDataEntryValue>[] = [];
+    renderRecipe({
+      action: async ({ request }) => {
+        saved.push(Object.fromEntries(await request.formData()));
+        return { success: true, intent: "saveRecipeView" };
+      },
+    });
+    const dialog = await openPrintAndLayout();
+    expect(screen.getByTestId("cook-mise-en-place")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Mise en place at the top" }));
+    expect(screen.queryByTestId("cook-mise-en-place")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Amounts in each step" }));
+    expect(screen.queryByTestId("step-ingredients-block")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await screen.findByRole("button", { name: "Show ingredients" }));
+    expect(screen.getByTestId("cook-mise-en-place")).toBeInTheDocument();
+    expect(screen.getAllByTestId("step-ingredients-block")).toHaveLength(2);
+    await vi.waitFor(() => expect(saved.at(-1)).toMatchObject({ miseEnPlace: "true", stepAmounts: "true", notes: "true", largeText: "true" }));
+  });
+
   it("saves a change for every recipe and says so once the server has kept it", async () => {
     const saved: Record<string, FormDataEntryValue>[] = [];
     let answer = () => {};

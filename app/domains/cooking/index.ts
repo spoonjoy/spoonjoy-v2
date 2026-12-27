@@ -2,6 +2,7 @@
 // Its public surface: code outside this context imports only from "~/domains/cooking" (docs/domains.md).
 export {
   DEFAULT_RECIPE_VIEW,
+  INGREDIENTS_HIDDEN,
   miseEnPlaceLines,
   RECIPE_PAGE_MAX_NOTES,
   RECIPE_PAGE_PROGRAM,

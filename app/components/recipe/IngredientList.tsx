@@ -84,6 +84,8 @@ function useSinkMotion(order: string) {
     const list = root.current
     if (!list) return
     const origin = list.getBoundingClientRect().top
+    // Larger text zooms the list: its places are measured on screen, but a row's slide is drawn zoomed again.
+    const zoom = list.currentCSSZoom ?? 1
     const rows = [...list.querySelectorAll('[data-slot="checklist-row"]')]
     const next = new Map(rows.map((row) => [row, row.getBoundingClientRect().top - origin] as const))
     const reordered = lastOrder.current !== order
@@ -99,7 +101,7 @@ function useSinkMotion(order: string) {
     for (const [row, top] of next) {
       const from = previous.get(row)
       if (from === undefined || from === top) continue
-      row.animate([{ transform: `translateY(${from - top}px)` }, { transform: 'none' }], {
+      row.animate([{ transform: `translateY(${(from - top) / zoom}px)` }, { transform: 'none' }], {
         duration: SINK_DURATION_MS,
         easing: 'cubic-bezier(0.2, 0, 0, 1)',
       })

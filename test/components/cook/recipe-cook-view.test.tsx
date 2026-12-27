@@ -7,6 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { CookController, CookRecipe } from "~/components/cook/cook-controller";
 import { clampStepIndex, toggledId } from "~/components/cook/cook-controller";
 import { RecipeCookView } from "~/components/cook/RecipeCookView";
+import type { CookLayout } from "~/components/cook/cook-layout";
+import { recipePageInput } from "~/components/recipe/recipe-page-input";
+import { DEFAULT_RECIPE_VIEW, INGREDIENTS_HIDDEN, type RecipeViewChoices } from "~/domains/cooking";
 import { Timer } from "~/components/ouro/timer/timer";
 
 const ROOT = path.resolve(__dirname, "../../..");
@@ -195,5 +198,101 @@ describe("cook controller helpers", () => {
     expect(Array.from(toggledId(ids, "b"))).toEqual(["a", "b"]);
     expect(Array.from(toggledId(ids, "a"))).toEqual([]);
     expect(Array.from(ids)).toEqual(["a"]);
+  });
+});
+
+const RICE: CookRecipe = {
+  id: "rice",
+  title: "Garlic Rice",
+  steps: [
+    { id: "s1", stepNum: 1, stepTitle: "Cook", description: "Cook it." },
+    { id: "s2", stepNum: 2, stepTitle: "Rest", description: "Rest it." },
+  ],
+  ingredientsByStep: new Map([
+    ["s1", [{ id: "i1", quantity: 1, unit: "cup", name: "rice" }]],
+    ["s2", [{ id: "i2", quantity: 1, unit: "cup", name: "rice" }]],
+  ]),
+  stepOutputUsesByStep: new Map([["s2", [{ id: "o1", stepNumber: 1, stepTitle: "Cook" }]]]),
+};
+
+function cookLayout(view: Partial<RecipeViewChoices> = {}, nextTimeNotes: string[] = ["Less salt."], recipe = RICE): CookLayout {
+  return {
+    view: { ...DEFAULT_RECIPE_VIEW, ...view },
+    page: recipePageInput(recipe, { servings: null, chefUsername: null, forkedFrom: null, webSource: null, nextTimeNotes, source: "" }),
+    onShowIngredients: vi.fn(),
+  };
+}
+
+describe("the Print and layout choices on screen", () => {
+  const items = (testId: string) => within(screen.getByTestId(testId)).getAllByRole("listitem").map((item) => item.textContent);
+
+  it("lists everything to get out above the steps, scaled and combined, and the newest notes after them", () => {
+    const { container } = render(<RecipeCookView controller={fakeController(RICE, { scaleFactor: 2 })} layout={cookLayout({}, ["d", "c", "c", "a"])} />);
+
+    expect(items("cook-mise-en-place")).toEqual(["4 cups rice"]);
+    expect(items("cook-next-time")).toEqual(["d", "c", "c"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["Mise en place", "Steps", "Next time"]);
+    expect(screen.getAllByTestId("step-ingredients-block")).toHaveLength(2);
+    expect(container.querySelector("[data-large-text]")).toBeNull();
+  });
+
+  it("follows each choice turned away from its default on the page", () => {
+    const { container } = render(
+      <RecipeCookView
+        controller={fakeController(RICE, { checkedIngredientIds: new Set(["i1"]) })}
+        layout={cookLayout({ stepAmounts: false, notes: false, largeText: true })}
+      />,
+    );
+
+    expect(screen.getByTestId("cook-mise-en-place")).toBeVisible();
+    expect(screen.queryByTestId("step-ingredients-block")).toBeNull();
+    expect(screen.queryByText("Tap ingredients as you go")).toBeNull();
+    // Its ticks aren't on the page, so there is nothing here to clear.
+    expect(screen.queryByRole("button", { name: "Clear progress" })).toBeNull();
+    expect(screen.queryByTestId("cook-next-time")).toBeNull();
+    expect(container.querySelector("#steps")).toHaveAttribute("data-large-text");
+  });
+
+  it("says the ingredients are hidden when the layout lists them nowhere, and brings them back", async () => {
+    const layout = cookLayout({ miseEnPlace: false, stepAmounts: false });
+    const { rerender } = render(<RecipeCookView controller={fakeController(RICE)} layout={layout} />);
+    expect(screen.getByTestId("cook-ingredients-hidden")).toHaveTextContent(INGREDIENTS_HIDDEN);
+    await userEvent.click(screen.getByRole("button", { name: "Show ingredients" }));
+    expect(layout.onShowIngredients).toHaveBeenCalledTimes(1);
+
+    rerender(<RecipeCookView controller={fakeController(RICE, { cookMode: true })} layout={layout} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show ingredients" }));
+    expect(layout.onShowIngredients).toHaveBeenCalledTimes(2);
+
+    // A recipe without ingredients hides none, and lists nothing to get out.
+    rerender(<RecipeCookView controller={fakeController(BARE_RECIPE)} layout={cookLayout({ miseEnPlace: false, stepAmounts: false }, [], BARE_RECIPE)} />);
+    expect(screen.queryByTestId("cook-ingredients-hidden")).toBeNull();
+    rerender(<RecipeCookView controller={fakeController(BARE_RECIPE)} layout={cookLayout({}, [], BARE_RECIPE)} />);
+    expect(screen.queryByTestId("cook-mise-en-place")).toBeNull();
+    expect(screen.queryByTestId("cook-next-time")).toBeNull();
+  });
+
+  it("shows mise en place and notes on cook mode's first step, then only each step's own amounts", () => {
+    const { rerender } = render(<RecipeCookView controller={fakeController(RICE, { cookMode: true })} layout={cookLayout()} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["For this step · 0 of 1", "Mise en place", "Next time"]);
+
+    rerender(<RecipeCookView controller={fakeController(RICE, { cookMode: true, activeStepIndex: 1 })} layout={cookLayout()} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["For this step · 0 of 2"]);
+  });
+
+  it("keeps mise en place on every cook mode step when the steps list no amounts", () => {
+    render(<RecipeCookView controller={fakeController(RICE, { cookMode: true, activeStepIndex: 1 })} layout={cookLayout({ stepAmounts: false, largeText: true })} />);
+
+    expect(items("cook-mise-en-place")).toEqual(["2 cups rice"]);
+    expect(screen.queryByText(/For this step/)).toBeNull();
+    expect(screen.queryByText(/checked$/)).toBeNull();
+    expect(screen.getByTestId("cook-mode-panel")).toHaveAttribute("data-large-text");
+  });
+
+  it("changes nothing where the page has no layout to choose", () => {
+    const { container } = render(<RecipeCookView controller={fakeController(RICE)} />);
+    expect(screen.getAllByTestId("step-ingredients-block")).toHaveLength(2);
+    expect(screen.queryByTestId("cook-mise-en-place")).toBeNull();
+    expect(container.querySelector("[data-large-text]")).toBeNull();
   });
 });

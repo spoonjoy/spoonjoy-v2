@@ -32,6 +32,9 @@ export const RECIPE_VIEW_CHOICE_LABELS: Readonly<Record<keyof RecipeViewChoices,
   largeText: "Larger text",
 });
 
+/** What the page says when neither mise en place nor the steps list the ingredients. */
+export const INGREDIENTS_HIDDEN = "Ingredients are hidden in this layout.";
+
 /** The view the program starts on, and the only one it has. */
 export const RECIPE_PAGE_VIEW = "page";
 
@@ -56,6 +59,12 @@ export const RECIPE_PAGE_PROGRAM = {
         ],
         id: "mise-en-place",
         when: { all: ["@miseEnPlace", { eq: ["/recipe/hasIngredients", true] }] },
+      },
+      {
+        text: INGREDIENTS_HIDDEN,
+        muted: true,
+        id: "ingredients-hidden",
+        when: { all: ["!@miseEnPlace", "!@stepAmounts", { eq: ["/recipe/hasIngredients", true] }] },
       },
       {
         column: [

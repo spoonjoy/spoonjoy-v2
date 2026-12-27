@@ -1,5 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { shownParts, type CookLayout } from "~/components/cook/cook-layout";
+import { IngredientsHidden, MiseEnPlace, NextTimeNotes } from "~/components/cook/CookLayoutParts";
 import { Button } from "~/components/ouro/button/button";
 import { NumberField } from "~/components/ouro/number-field/number-field";
 import { Pagination } from "~/components/ouro/pagination/pagination";
@@ -44,6 +46,8 @@ export interface RecipeCookViewProps {
   children?: ReactNode;
   /** A control at the end of cook mode's header, such as the recipe page's Print and layout. */
   cookModeAction?: ReactNode;
+  /** The person's Print and layout choices. Without them the view lists each step's amounts and nothing more. */
+  layout?: CookLayout;
 }
 
 /**
@@ -51,8 +55,9 @@ export interface RecipeCookViewProps {
  * routes, storage or accounts, so the recipe page and a page with a local controller show the
  * same thing. With cook mode open it is the whole page.
  */
-export function RecipeCookView({ controller, emptyStepsAction, children, cookModeAction }: RecipeCookViewProps) {
+export function RecipeCookView({ controller, emptyStepsAction, children, cookModeAction, layout }: RecipeCookViewProps) {
   const { recipe, checkedIngredientIds, checkedStepOutputIds, activeStepIndex, scaleFactor } = controller;
+  const shown = shownParts(layout);
   const progressTotal = recipe.steps.reduce(
     (count, step) => count + stepIngredients(recipe, step.id).length + stepOutputUses(recipe, step.id).length,
     0,
@@ -88,13 +93,28 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
           controller.goToStep(Math.max(0, recipe.steps.findIndex((candidate) => candidate.stepNum === stepNum)));
         }}
         headerAction={cookModeAction}
+        layout={layout}
       />
     );
   }
 
   return (
-    <div id="steps" className="mx-auto max-w-4xl scroll-mt-24 px-4 py-8 sm:px-6 sm:py-10 lg:px-8 print:max-w-none print:px-0 print:py-4">
-      <StepsSectionHeading hasProgress={progressChecked > 0} onClearProgress={controller.clearProgress} />
+    <div id="steps" data-large-text={shown.largeText ? "" : undefined} className="mx-auto max-w-4xl scroll-mt-24 px-4 py-8 sm:px-6 sm:py-10 lg:px-8 print:max-w-none print:px-0 print:py-4">
+      {layout && shown.ingredientsHidden ? (
+        <div className="mb-8">
+          <IngredientsHidden onShow={layout.onShowIngredients} />
+        </div>
+      ) : null}
+      {/* A wide window sets mise en place beside the Steps heading, so the first step stays on the first screen
+          (app/styles/fold.css). */}
+      <div className="sj-steps-opening">
+        {layout && shown.miseEnPlace ? <MiseEnPlace page={layout.page} scaleFactor={scaleFactor} level={2} /> : null}
+        <StepsSectionHeading
+          hasProgress={shown.stepAmounts && progressChecked > 0}
+          onClearProgress={controller.clearProgress}
+          showHint={shown.stepAmounts}
+        />
+      </div>
 
       {recipe.steps.length === 0 ? (
         <div className="border-y border-dashed border-[var(--sj-border-strong)] py-8 text-center">
@@ -104,11 +124,12 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
       ) : (
         // On a wide window, and on a foldable held like a book, the steps are a cookbook spread:
         // each step's ingredients on the left page and its method on the right (app/styles/fold.css).
-        <div className="sj-cookbook-spread mt-6 border-y border-[var(--sj-border)] sm:mt-0">
+        <div data-step-amounts={shown.stepAmounts ? undefined : "off"} className="sj-cookbook-spread mt-6 border-y border-[var(--sj-border)] sm:mt-0">
           {recipe.steps.map((step, index) => (
             <div key={step.id} id={`step-${step.stepNum}`} className="scroll-mt-24 border-b border-[var(--sj-border)] last:border-b-0 print:break-inside-avoid">
               <StepCard
                 current={hasCookProgress && index === activeStepIndex}
+                showAmounts={shown.stepAmounts}
                 stepNumber={step.stepNum}
                 title={step.stepTitle ?? undefined}
                 duration={step.duration}
@@ -125,6 +146,12 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
           ))}
         </div>
       )}
+
+      {layout && shown.notes ? (
+        <div className="mt-10">
+          <NextTimeNotes page={layout.page} level={2} />
+        </div>
+      ) : null}
 
       {children}
     </div>
@@ -152,6 +179,7 @@ function CookModePanel({
   timers,
   onGoToStepNum,
   headerAction,
+  layout,
 }: {
   recipeTitle: string;
   step: CookModeStep;
@@ -173,7 +201,13 @@ function CookModePanel({
   timers: readonly CookTimer[];
   onGoToStepNum: (stepNum: number) => void;
   headerAction: ReactNode;
+  layout: CookLayout | undefined;
 }) {
+  const shown = shownParts(layout);
+  // The first step is where a cook gets things out and reads their notes. With no amounts in the steps, mise en place
+  // is the only place they show, so it stays.
+  const firstStep = activeStepIndex === 0;
+  const showMiseEnPlace = shown.miseEnPlace && (firstStep || !shown.stepAmounts);
   const stepTitle = step.stepTitle ?? `Step ${step.stepNum}`;
   const recipeProgressLabel = progressTotal > 0
     ? `${progressChecked} of ${progressTotal} checked`
@@ -211,6 +245,7 @@ function CookModePanel({
     <section
       id="cook"
       data-testid="cook-mode-panel"
+      data-large-text={shown.largeText ? "" : undefined}
       className="h-[100svh] overflow-hidden bg-[var(--sj-page)] text-[var(--sj-ink)]"
       aria-labelledby="cook-mode-heading"
     >
@@ -233,9 +268,11 @@ function CookModePanel({
             >
               {recipeTitle}
             </h1>
-            <p className="font-sj-ui mt-0.5 text-xs text-[var(--sj-ink-soft)]">
-              {recipeProgressLabel}
-            </p>
+            {shown.stepAmounts ? (
+              <p className="font-sj-ui mt-0.5 text-xs text-[var(--sj-ink-soft)]">
+                {recipeProgressLabel}
+              </p>
+            ) : null}
           </div>
           {headerAction ? <div className="ml-auto shrink-0">{headerAction}</div> : null}
         </header>
@@ -257,16 +294,16 @@ function CookModePanel({
             </p>
             <h2
               id="cook-mode-heading"
-              className="font-sj-display mt-3 max-w-4xl text-2xl/8 font-semibold tracking-normal text-[var(--sj-ink)] sm:text-3xl/9"
+              className="sj-cook-text font-sj-display mt-3 max-w-4xl text-2xl/8 font-semibold tracking-normal text-[var(--sj-ink)] sm:text-3xl/9"
             >
               {stepTitle}
             </h2>
-            <p className="sj-type-display mt-5 max-w-3xl whitespace-pre-wrap text-[var(--sj-ink)] lg:text-6xl/[1.05]">
+            <p className="sj-cook-text sj-type-display mt-5 max-w-3xl whitespace-pre-wrap break-words text-[var(--sj-ink)] lg:text-6xl/[1.05]">
               {step.description}
             </p>
             <CookStepTimer
               timer={timers.find((timer) => timer.stepNum === step.stepNum)}
-              ingredientCount={ingredients.length}
+              ingredientCount={shown.stepAmounts ? ingredients.length : 0}
             />
           </article>
 
@@ -275,33 +312,40 @@ function CookModePanel({
               content, and root.tsx always wraps route content in a <main> landmark, so an
               <aside> here would violate landmark-complementary-is-top-level. */}
           <div className="mx-auto flex w-full max-w-[38rem] shrink-0 flex-col justify-between gap-8 rounded-ouro-lg bg-[var(--sj-panel)] p-5 lg:p-6">
-            <div>
-              {/* The step's own ingredients, as the Apple app heads them: "For this step · 0 of 2". */}
-              <h3 className="font-sj-ui text-sm font-semibold text-[var(--sj-ink-soft)]">
-                For this step · <span>{pageProgressLabel}</span>
-              </h3>
+            <div className="flex flex-col gap-8">
+              {shown.stepAmounts ? (
+                <div>
+                  {/* The step's own ingredients, as the Apple app heads them: "For this step · 0 of 2". */}
+                  <h3 className="font-sj-ui text-sm font-semibold text-[var(--sj-ink-soft)]">
+                    For this step · <span>{pageProgressLabel}</span>
+                  </h3>
 
-              {(ingredients.length > 0 || stepOutputUses.length > 0) ? (
-                <div className="mt-4">
-                  {/* "For this step" names the list, so its own "Ingredients" is read but not shown,
-                      as in the Apple app (desk target.md, Cook step). */}
-                  <IngredientList
-                    hideLabel
-                    showSwaps
-                    ingredients={ingredients}
-                    stepOutputUses={stepOutputUses}
-                    scaleFactor={scaleFactor}
-                    checkedIds={checkedIngredientIds}
-                    checkedStepOutputIds={checkedStepOutputIds}
-                    onToggle={onIngredientToggle}
-                    onStepOutputToggle={onStepOutputToggle}
-                  />
+                  {(ingredients.length > 0 || stepOutputUses.length > 0) ? (
+                    <div className="sj-cook-text mt-4">
+                      {/* "For this step" names the list, so its own "Ingredients" is read but not shown,
+                          as in the Apple app (desk target.md, Cook step). */}
+                      <IngredientList
+                        hideLabel
+                        showSwaps
+                        ingredients={ingredients}
+                        stepOutputUses={stepOutputUses}
+                        scaleFactor={scaleFactor}
+                        checkedIds={checkedIngredientIds}
+                        checkedStepOutputIds={checkedStepOutputIds}
+                        onToggle={onIngredientToggle}
+                        onStepOutputToggle={onStepOutputToggle}
+                      />
+                    </div>
+                  ) : (
+                    <p className="font-sj-body mt-6 text-base text-[var(--sj-ink-soft)]">
+                      No ingredients to check on this step.
+                    </p>
+                  )}
                 </div>
-              ) : (
-                <p className="font-sj-body mt-6 text-base text-[var(--sj-ink-soft)]">
-                  No ingredients to check on this step.
-                </p>
-              )}
+              ) : null}
+              {layout && showMiseEnPlace ? <MiseEnPlace page={layout.page} scaleFactor={scaleFactor} level={3} /> : null}
+              {layout && shown.ingredientsHidden ? <IngredientsHidden onShow={layout.onShowIngredients} /> : null}
+              {layout && shown.notes && firstStep ? <NextTimeNotes page={layout.page} level={3} /> : null}
             </div>
 
             <div className="mx-auto flex w-full max-w-[24rem] flex-col gap-4">
