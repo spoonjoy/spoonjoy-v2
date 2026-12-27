@@ -94,9 +94,9 @@ async function plan() {
       else if (way === "day") { await page.goto(`${base}/plan`, { waitUntil: "commit" }); }
       else await page.goto(`${base}/plan?recipe=${id}`, { waitUntil: "commit" });
       if (way === "day") {
-        await page.locator("main").waitFor(); const adds = page.locator("main").getByRole("button", { name: /^Add/ }); await adds.last().waitFor();
-        got.dayButtons = await adds.evaluateAll((l) => l.map((x) => x.getAttribute("aria-label") || x.textContent.trim())); await page.waitForFunction(() => document.documentElement.hasAttribute("data-hydrated"));
-        await adds.last().click(); await sheet.waitFor(); await sheet.getByRole("radio", { name: "Note", exact: true }).click(); await sheet.getByRole("textbox", { name: "Title", exact: true }).fill(`Eat out ${tag}`);
+        const adds = page.locator("main").getByRole("button", { name: /Plan a meal/ }); await adds.last().waitFor(); await page.waitForFunction(() => document.documentElement.hasAttribute("data-hydrated"));
+        const third = adds.nth(2); got.chosen = await third.evaluate((e) => e.closest("section,[role=region]")?.querySelector("h2,h3")?.textContent); got.chosenAt = await page.evaluate(() => Math.round(performance.now()));
+        await third.click(); await sheet.waitFor(); await sheet.getByRole("radio", { name: "Note", exact: true }).click(); await sheet.getByRole("textbox", { name: "Title", exact: true }).fill(`Eat out ${tag}`);
       }
       if (way !== "mash") await button.waitFor();
       if (way === "note" || way === "enter") { await page.waitForFunction(() => document.documentElement.hasAttribute("data-hydrated")); await sheet.getByRole("radio", { name: "Note", exact: true }).click(); await sheet.getByRole("textbox", { name: "Title", exact: true }).fill(`Eat out ${tag}`); }
@@ -119,6 +119,32 @@ async function plan() {
       got.landed = landed; say("PLAN", name, got);
     } catch (error) { say("COULD NOT", name, String(error).slice(0, 600)); if (cook) await cook.page.screenshot({ path: `${shots}/error-${file(name)}.png` }).catch(() => {}); }
     finally { if (cook) { await cook.page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}); await remove(cook).catch((e) => say("delete, will retry", String(e).slice(0, 100))); if (cook.gone) await cook.context.close(); } }
+  }
+}
+// An impatient person: real taps where the button will be, every EVERY ms from before the page draws, on slower and slower machines.
+async function taps() {
+  for (const [kind, slow] of [["webkit", 1], ["chromium", 1], ["chromium", 4], ["chromium", 8], ["chromium", 20]]) {
+    const options = { serviceWorkers: "block", timezoneId: "Pacific/Kiritimati", ...(kind === "webkit" ? phone : { ...phone, userAgent: devices["Pixel 7"].userAgent }) };
+    const cook = await signUp(`taps ${kind} ${slow}`, options, kind); const state = await cook.context.storageState(); const tally = {}, gaps = []; let spot;
+    for (let i = 0; i < Number(process.env.TRIES ?? 12) + 1; i++) {
+      const tag = randomBytes(3).toString("hex"), id = await makeRecipe(cook, `See soup ${tag}`);
+      const context = await (await engine(kind)).newContext({ ...options, storageState: state }); const page = await context.newPage(); page.setDefaultTimeout(30000);
+      if (slow > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: slow });
+      await page.addInitScript(() => { window.__g = {}; const look = () => { const d = [...document.querySelectorAll("[role=dialog]")].find((e) => /^Add to /.test(e.querySelector("h1,h2,h3")?.textContent ?? "")); const b = d && [...d.querySelectorAll("button")].find((x) => x.type === "submit" || /^Add to plan/.test(x.textContent)); const g = window.__g; if (b) { const t = performance.now(); g.first ??= t; if (b.getAttribute("aria-busy")) g.busy ??= t; g.last = d.querySelector("h1,h2,h3").textContent; } requestAnimationFrame(look); }; look(); });
+      await page.route(/\/plan\.data/, async (r) => { if (r.request().method() === "GET") await new Promise((d) => setTimeout(d, 1500)); await r.continue().catch(() => {}); });
+      await page.goto(`${base}/plan?recipe=${id}`, { waitUntil: "commit" });
+      const sheet = page.getByRole("dialog", { name: /^Add to / });
+      if (!spot) { await page.waitForTimeout(6000); const b = await sheet.getByRole("button", { name: "Add to plan", exact: true }).boundingBox(); spot = [b.x + b.width / 2, b.y + b.height / 2]; await context.close(); continue; }
+      let n = 0; const until = Date.now() + 1500 + 1500 * Math.min(slow, 6), every = Number(process.env.EVERY ?? 120);
+      while (Date.now() < until) { const t = Date.now(); await page.touchscreen.tap(...spot).catch(() => {}); n++; await new Promise((r) => setTimeout(r, Math.max(0, every - (Date.now() - t)))); }
+      await page.waitForTimeout(3500); const g = await page.evaluate(() => window.__g).catch(() => ({})); gaps.push(g.busy ? Math.round(g.busy - g.first) : `none(${g.last})`);
+      await page.unrouteAll({ behavior: "ignoreErrors" }); if (slow > 1) { await context.close(); }
+      const read = cook.page; const where = [];
+      for (const off of [0, 7]) { await read.goto(`${base}/plan?week=${new Date(Date.now() + off * 864e5).toISOString().slice(0, 10)}`); await ready(read); await read.waitForTimeout(500);
+        where.push(...await read.evaluate((t) => [...document.querySelectorAll("main section, main [role=region]")].filter((e) => e.textContent.includes(t) && !e.querySelector("section")).map((e) => (e.getAttribute("aria-label") ?? e.querySelector("h2,h3")?.textContent)), tag)); }
+      const key = [...new Set(where)].join("+") || "nowhere"; tally[key] = (tally[key] ?? 0) + 1; if (slow === 1) await context.close();
+    }
+    say("TAPS", kind, `slowed x${slow}`, tally, "free for ms:", gaps); await remove(cook).catch((e) => say("retry", String(e).slice(0, 100)));
   }
 }
 async function pages() {
@@ -160,7 +186,7 @@ async function pages() {
 }
 let failed = false;
 say("## ", label, what, base, await health());
-try { await { plan, pages }[what](); } catch (error) { failed = true; say("STOPPED", String(error).slice(0, 700)); }
+try { await { plan, taps, pages }[what](); } catch (error) { failed = true; say("STOPPED", String(error).slice(0, 700)); }
 finally {
   for (const cook of cooks.filter((c) => !c.gone)) { for (let i = 0; i < 2 && !cook.gone; i++) await remove(cook).catch((e) => say("left behind:", cook.username, String(e).slice(0, 150))); }
   say("accounts made", cooks.length, "deleted", cooks.filter((c) => c.gone).length, await health());

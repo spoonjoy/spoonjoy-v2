@@ -19,9 +19,6 @@ jobs:
           - { what: plan, label: before, tag: 2026.12.27-07a47b9 }
           - { what: plan, label: after, tag: 2026.12.27-b8cf68d }
           - { what: plan, label: live }
-          - { what: pages, label: before, tag: 2026.12.27-b326dfc }
-          - { what: pages, label: after, tag: 2026.12.27-b8cf68d }
-          - { what: pages, label: live }
     env:
       WHAT: ${{ matrix.what }}
       LABEL: ${{ matrix.label }}
@@ -51,19 +48,10 @@ jobs:
         run: |
           B=http://localhost:8080; [ "$LABEL" = live ] && B=https://spoonjoy.app
           {
-            if [ "$WHAT" = pages ]; then node see.mjs $B pages "$LABEL"
-            elif [ "$LABEL" = live ]; then
-              WAYS=$WAYS_ALL HOME_ZONE=America/Los_Angeles node see.mjs $B plan live
-              WAYS=held ZONES=America/Los_Angeles node see.mjs $B plan live-same-day
+            if [ "$LABEL" = live ]; then WAYS=day node see.mjs $B plan live-day
             else
-              bash clock.sh "2026-12-27 13:00:00"; echo "=== Server Sunday, cook Monday: the next week"
-              WAYS=$WAYS_ALL node see.mjs $B plan "$LABEL-next-week"
-              WAYS=held ZONES=America/Los_Angeles node see.mjs $B plan "$LABEL-same-day"
-              bash clock.sh "2026-12-30 13:00:00"; echo "=== Server Wednesday, cook Thursday: the same week"
-              WAYS=normal,held,mash,note,moved node see.mjs $B plan "$LABEL-same-week"
-              bash clock.sh "2026-12-31 05:00:00"; echo "=== Server Thursday, cook still Wednesday"
-              WAYS=normal,held,mash ZONES=America/Los_Angeles node see.mjs $B plan "$LABEL-day-before"
-              sudo date -u -s "$(curl -sI http://github.com | grep -i '^date:' | cut -d' ' -f2- | tr -d '\r')"
+              node see.mjs $B taps "$LABEL-taps"
+              WAYS=day node see.mjs $B plan "$LABEL-day"
             fi
           } 2>&1 | tee out.txt
           { echo '```'; tail -c 900000 out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
