@@ -2420,8 +2420,9 @@ describe("the MCP canary's deployed tool inventory", () => {
   });
 
   it("takes the commit a Worker was built from only from its Cloudflare deploy tag", () => {
-    // A production deploy tags the version with the commit it built. The baked-in sourceSha can be the GITHUB_SHA of a
-    // later main than the deploy released, so it is never a fallback: an untagged Worker leaves the inventory unverified.
+    // A production deploy tags the version with the commit it built. In a version deployed before #1514 was
+    // fixed, the baked-in sourceSha can be another commit of main, so it is never a fallback: an untagged Worker leaves
+    // the inventory unverified.
     expect(smokeHelpers.deployedSourceCommit({ sourceSha: "b".repeat(40), deployment: { id: "v1", tag: sha, timestamp: "" } })).toBe(sha);
     expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: { id: "v1", tag: "", timestamp: "" } })).toBeNull();
     expect(smokeHelpers.deployedSourceCommit({ sourceSha: sha, deployment: null })).toBeNull();
