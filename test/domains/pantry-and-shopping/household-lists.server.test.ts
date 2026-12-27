@@ -5,6 +5,7 @@ import {
   createHouseholdList,
   deleteHouseholdList,
   getHouseholdList,
+  householdListsInFull,
   listHouseholdLists,
   removeHouseholdListItem,
   setHouseholdListItemChecked,
@@ -53,6 +54,18 @@ describe("household shopping lists", () => {
     expect((await listHouseholdLists(store, { householdId: "h1", userId: "ben" }))?.canEdit).toBe(true);
     expect(await listHouseholdLists(store, { householdId: "h1", userId: "dee" })).toBeNull();
     expect((await listHouseholdLists(store, { householdId: "h2", userId: "dee" }))?.lists).toEqual([]);
+  });
+
+  it("reads every list with its items for people in the household, and keeps one whose maker's account is gone", async () => {
+    const id = await listIn("h1", "ben", "Party");
+    await addHouseholdListItem(store, { householdId: "h1", listId: id, userId: "ann", text: "candles", now });
+    const seenBy = (userId: string) => householdListsInFull(store, { householdId: "h1", userId });
+    expect(await seenBy("ben")).toMatchObject([{ id, name: "Party", canDelete: true, items: [{ text: "candles", addedBy: "ann_cooks" }] }]);
+    expect(await seenBy("dee")).toEqual([]);
+
+    run(`DELETE FROM "User" WHERE "id" = 'ben'`);
+    expect(await seenBy("cal")).toMatchObject([{ id, canDelete: false, items: [{ text: "candles" }] }]);
+    expect(await seenBy("ann")).toMatchObject([{ id, canDelete: true }]);
   });
 
   it("refuses a list from someone view-only or outside the household, and a name it can't use", async () => {
