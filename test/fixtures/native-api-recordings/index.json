@@ -385,6 +385,71 @@
     "status": 200
   },
   {
+    "name": "plan-read-empty",
+    "endpoint": "GET /api/v1/plan",
+    "status": 200
+  },
+  {
+    "name": "plan-entry-add",
+    "endpoint": "POST /api/v1/plan/entries",
+    "status": 201
+  },
+  {
+    "name": "plan-entry-add-again",
+    "endpoint": "POST /api/v1/plan/entries",
+    "status": 201
+  },
+  {
+    "name": "plan-entry-add-again-later",
+    "endpoint": "POST /api/v1/plan/entries",
+    "status": 200
+  },
+  {
+    "name": "plan-read",
+    "endpoint": "GET /api/v1/plan",
+    "status": 200
+  },
+  {
+    "name": "plan-entry-move",
+    "endpoint": "PATCH /api/v1/plan/entries/{entryId}",
+    "status": 200
+  },
+  {
+    "name": "plan-entry-remove",
+    "endpoint": "DELETE /api/v1/plan/entries/{entryId}",
+    "status": 200
+  },
+  {
+    "name": "plan-entry-remove-already-gone",
+    "endpoint": "DELETE /api/v1/plan/entries/{entryId}",
+    "status": 200
+  },
+  {
+    "name": "plan-entry-add-removed",
+    "endpoint": "POST /api/v1/plan/entries",
+    "status": 200
+  },
+  {
+    "name": "plan-sync",
+    "endpoint": "GET /api/v1/plan/sync",
+    "status": 200
+  },
+  {
+    "name": "plan-sync-invalid-cursor",
+    "endpoint": "GET /api/v1/plan/sync",
+    "status": 400
+  },
+  {
+    "name": "plan-entry-add-recipe-unavailable",
+    "endpoint": "POST /api/v1/plan/entries",
+    "status": 409
+  },
+  {
+    "name": "plan-shopping-list",
+    "endpoint": "POST /api/v1/plan/shopping-list",
+    "status": 200
+  },
+  {
     "name": "cook-session-patch",
     "endpoint": "PATCH /api/cook-sessions/{recipeId}",
     "status": 200

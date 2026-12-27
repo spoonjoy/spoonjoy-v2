@@ -1,0 +1,17 @@
+{
+  "name": "plan-entry-remove",
+  "endpoint": "DELETE /api/v1/plan/entries/{entryId}",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_142",
+    "data": {
+      "removed": true,
+      "id": "uuid_024",
+      "mutation": {
+        "clientMutationId": "opaque_143",
+        "replayed": false
+      }
+    }
+  }
+}

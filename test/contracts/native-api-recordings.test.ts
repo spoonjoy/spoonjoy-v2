@@ -210,6 +210,81 @@ function readCommittedRecording(name: string): Recording | null {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as Recording : null;
 }
 
+// Sync orders changes by the millisecond, so let one pass between changes whose order is recorded.
+const nextMillisecond = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+// The meal plan, but not its calendar link: the app does not use it.
+async function recordMealPlan(db: PrismaClientType, chefId: string, token: string, recipeId: string) {
+  const june = { from: "2026-06-01", to: "2026-06-28" };
+  const addMeal = (name: string, body: Record<string, unknown>, status = 201) =>
+    api(name, "POST", "plan/entries", { token, body, endpoint: "POST /api/v1/plan/entries", status });
+  // An app that was offline for more than a day sends its change after the recorded answer has expired.
+  const expireRecordedAnswer = (clientMutationId: string) =>
+    db.apiIdempotencyKey.updateMany({ where: { userId: chefId, key: clientMutationId }, data: { expiresAt: new Date(0) } });
+
+  await api("plan-read-empty", "GET", "plan", { token, query: june, endpoint: "GET /api/v1/plan" });
+
+  // The same add sent again within a day answers its recorded response, and later the entry it made.
+  const recipeMeal = { clientMutationId: "cm_plan_add", kind: "recipe", date: "2026-06-02", mealType: "dinner", recipeId, scaleFactor: 2 };
+  const planned = await addMeal("plan-entry-add", recipeMeal);
+  await addMeal("plan-entry-add-again", recipeMeal);
+  await expireRecordedAnswer(recipeMeal.clientMutationId);
+  await addMeal("plan-entry-add-again-later", recipeMeal, 200);
+  const noteMeal = { clientMutationId: "cm_plan_add_note", kind: "note", date: "2026-06-03", mealType: "lunch", title: "Leftovers", note: "Finish the soup." };
+  const note = await addMeal("plan-entry-add-note", noteMeal);
+  recordings.pop();
+  const read = await api("plan-read", "GET", "plan", { token, query: june, endpoint: "GET /api/v1/plan" });
+
+  await nextMillisecond();
+  await api("plan-entry-move", "PATCH", `plan/entries/${planned.data.id}`, {
+    token,
+    body: { clientMutationId: "cm_plan_move", date: "2026-06-04", mealType: "lunch", position: 0, baseVersion: planned.data.entry.version },
+    endpoint: "PATCH /api/v1/plan/entries/{entryId}",
+  });
+  await nextMillisecond();
+  await api("plan-entry-remove", "DELETE", `plan/entries/${note.data.id}`, {
+    token,
+    body: { clientMutationId: "cm_plan_remove", baseVersion: note.data.entry.version },
+    endpoint: "DELETE /api/v1/plan/entries/{entryId}",
+  });
+  await api("plan-entry-remove-already-gone", "DELETE", `plan/entries/${note.data.id}`, {
+    token,
+    body: { clientMutationId: "cm_plan_remove_other_device", baseVersion: note.data.entry.version },
+    endpoint: "DELETE /api/v1/plan/entries/{entryId}",
+  });
+  await expireRecordedAnswer(noteMeal.clientMutationId);
+  await addMeal("plan-entry-add-removed", noteMeal, 200);
+  await api("plan-sync", "GET", "plan/sync", { token, query: { cursor: read.data.syncCursor, limit: "20" }, endpoint: "GET /api/v1/plan/sync" });
+  await api("plan-sync-invalid-cursor", "GET", "plan/sync", {
+    token,
+    query: { cursor: "not-a-cursor", limit: "20" },
+    endpoint: "GET /api/v1/plan/sync",
+    status: 400,
+  });
+
+  // A recipe deleted after it was planned can't be planned again, and shopping counts its meal as missing.
+  const doomed = await api("recipe-create-planned", "POST", "recipes", {
+    token,
+    body: { clientMutationId: "cm_planned_recipe", title: "Herb Omelette", steps: [{ description: "Whisk and fry.", ingredients: [{ quantity: 3, unit: "whole", name: "eggs" }] }] },
+    endpoint: "POST /api/v1/recipes",
+    status: 201,
+  });
+  const doomedMeal = { kind: "recipe", date: "2026-06-05", mealType: "breakfast", recipeId: doomed.data.recipe.id };
+  await addMeal("plan-entry-add-doomed", { clientMutationId: "cm_plan_add_doomed", ...doomedMeal });
+  await api("recipe-delete-planned", "DELETE", `recipes/${doomedMeal.recipeId}`, {
+    token,
+    query: { clientMutationId: "cm_planned_recipe_delete" },
+    endpoint: "DELETE /api/v1/recipes/{id}",
+  });
+  recordings.splice(-3);
+  await addMeal("plan-entry-add-recipe-unavailable", { clientMutationId: "cm_plan_add_unavailable", ...doomedMeal }, 409);
+  await api("plan-shopping-list", "POST", "plan/shopping-list", {
+    token,
+    body: { clientMutationId: "cm_plan_shopping", from: "2026-06-01", to: "2026-06-07" },
+    endpoint: "POST /api/v1/plan/shopping-list",
+  });
+}
+
 async function recordNativeSession() {
   const db = mocked.db!;
   const chefUser = await createUser(db, "contract-chef@example.test", "contract_chef", CHEF_PASSWORD);
@@ -755,12 +830,22 @@ async function recordNativeSession() {
     body: { confirmUsername: "contract_friend", password: FRIEND_PASSWORD },
     endpoint: "DELETE /api/v1/me",
   });
-  // Public: the app reads it without a token, so it runs last, after the accounts are gone. Recorded with a
+  // Public: the app reads it without a token, so it runs after the friend's account is gone. Recorded with a
   // switch off so the app decodes a reason.
   await api("native-config", "GET", "native/config", {
     endpoint: "GET /api/v1/native/config",
     env: { SPOONJOY_NATIVE_KILL_SWITCHES: "{\"cook-session-sync\":\"Cook sessions are being repaired\"}" },
   });
+
+  // Placeholders are numbered in order, so the meal plan goes last and renumbers no recording above. The chef
+  // signs in again, because disconnecting the app revoked the first token.
+  const signInAgain = await api("auth-password-native-again", "POST", "auth/password/native", {
+    body: { emailOrUsername: "contract_chef", password: CHEF_PASSWORD },
+    endpoint: "POST /api/v1/auth/password/native",
+    status: 201,
+  });
+  recordings.pop();
+  await recordMealPlan(db, chefUser.id, signInAgain.data.access_token, recipeId);
 }
 
 describe("native API recordings", () => {
