@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
-import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
-import { changeRecipeView, readRecipeView, readSavedRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
+import { DEFAULT_RECIPE_VIEW, recipeViewRun } from "~/domains/cooking";
+import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
 import { createTestUser } from "../../utils";
@@ -86,9 +86,12 @@ describe("a person's saved recipe view on D1", () => {
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 1 });
   });
 
-  describe("changing some of the choices", () => {
-    const change = (binding: unknown, choices: Parameters<typeof changeRecipeView>[2], allows?: Parameters<typeof changeRecipeView>[3]) =>
-      changeRecipeView(binding as never, "cook", choices, allows);
+  describe("keeping the last choice the person made", () => {
+    const at = (time: string) => new Date(`2026-05-01T${time}:00Z`);
+    const save = (choices: Parameters<typeof saveRecipeView>[2], madeAt?: Date, binding: unknown = database.binding) =>
+      saveRecipeView(binding as never, "cook", choices, madeAt);
+    const saved = () => readRecipeView(database.binding as never, "cook");
+    const row = () => database.sqlite.prepare(`SELECT "run", "updatedAt" FROM "RecipeView"`).get();
 
     /** The database, where `meanwhile` happens just before each save this makes, up to `times` of them. */
     function racing(meanwhile: (time: number) => Promise<unknown>, times = 1) {
@@ -102,31 +105,57 @@ describe("a person's saved recipe view on D1", () => {
       };
     }
 
-    it("leaves the others as they are, and says when it changed", async () => {
-      expect(await readSavedRecipeView(database.binding as never, "cook")).toEqual({ choices: DEFAULT_RECIPE_VIEW, updatedAt: null });
-      const first = await change(database.binding, { notes: false });
-      expect(first).toEqual({ applied: true, view: { choices: { ...DEFAULT_RECIPE_VIEW, notes: false }, updatedAt: expect.any(Date) } });
-      const second = await change(database.binding, { largeText: true });
-      expect(second.view.choices).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
-      expect(await readSavedRecipeView(database.binding as never, "cook")).toEqual(second.view);
+    it("keeps two devices' different choices, whichever was made or sent first", async () => {
+      await save({ notes: false }, at("14:00"));
+      expect(await save({ largeText: true }, at("13:00"))).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+      expect(await saved()).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
     });
 
-    it("keeps both when another device changes a different choice at the same moment", async () => {
-      const phone = racing(() => change(database.binding, { notes: false }));
-      expect((await change(phone, { largeText: true })).applied).toBe(true);
-      expect(await readRecipeView(database.binding as never, "cook")).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+    it("keeps the later of two choices about the same thing when the earlier is sent last", async () => {
+      await save({ largeText: true }, at("14:00"));
+      expect(await save({ largeText: false, notes: false }, at("13:00"))).toEqual({ ...DEFAULT_RECIPE_VIEW, largeText: true, notes: false });
     });
 
-    it("writes nothing when it is already so, whatever else is asked", async () => {
-      expect(await change(database.binding, { notes: true }, async () => false)).toEqual({ applied: true, view: { choices: DEFAULT_RECIPE_VIEW, updatedAt: null } });
-      expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 0 });
+    it("lets a choice changed there and back stand over one made in between", async () => {
+      await save({ largeText: true }, at("14:00"));
+      await save({ largeText: false }, at("15:00"));
+      expect((await save({ largeText: true }, at("14:30")))!.largeText).toBe(false);
+      // Choosing what is already so is a choice too.
+      await save({ notes: true }, at("15:00"));
+      expect((await save({ notes: false }, at("14:30")))!.notes).toBe(true);
     });
 
-    it("leaves the view alone when the caller no longer allows it, or it changes under every try", async () => {
-      await change(database.binding, { notes: false });
-      expect(await change(database.binding, { notes: true }, async () => false)).toMatchObject({ applied: false, view: { choices: { notes: false } } });
-      const busy = racing((time) => change(database.binding, { miseEnPlace: time % 2 === 1 }), 3);
-      expect(await change(busy, { largeText: true })).toMatchObject({ applied: false, view: { choices: { miseEnPlace: false, notes: false, largeText: false } } });
+    it("writes nothing when a change is sent again, or when none is given", async () => {
+      expect(await save({})).toEqual(DEFAULT_RECIPE_VIEW);
+      expect(row()).toBeUndefined();
+      await save({ notes: false }, at("14:00"));
+      const before = row();
+      expect(await save({ notes: false }, at("14:00"))).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false });
+      expect(row()).toEqual(before);
+    });
+
+    it("counts a time still to come as now, so the next choice still replaces it", async () => {
+      await save({ largeText: true }, new Date(Date.now() + 86_400_000));
+      expect((await save({ largeText: false }))!.largeText).toBe(false);
+    });
+
+    it("dates the choices of a row saved before their times were kept by when it was saved", async () => {
+      database.sqlite
+        .prepare(`INSERT INTO "RecipeView" ("userId", "run", "updatedAt") VALUES (?, ?, ?)`)
+        .run("cook", JSON.stringify(recipeViewRun({ ...DEFAULT_RECIPE_VIEW, notes: false })), "2026-05-01T14:00:00.000+00:00");
+      expect((await save({ notes: true }, at("13:00")))!.notes).toBe(false);
+      expect((await save({ notes: true }, at("15:00")))!.notes).toBe(true);
+      expect((await save({ largeText: true }, at("13:00")))!.largeText).toBe(false);
+    });
+
+    it("keeps both when another device saves a different choice at the same moment", async () => {
+      await save({ largeText: true }, undefined, racing(() => save({ notes: false })));
+      expect(await saved()).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+    });
+
+    it("answers null, and saves nothing, when other changes land under every try", async () => {
+      expect(await save({ largeText: true }, undefined, racing((time) => save({ notes: time % 2 === 1 }), 3))).toBeNull();
+      expect(await saved()).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false });
     });
   });
 

@@ -18067,7 +18067,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "status": "200",
           "name": "example",
           "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"version\": \"9f2c41d07ab35e18\",\n    \"updatedAt\": \"2026-05-01T00:00:00.000Z\",\n    \"layout\": {\n      \"miseEnPlace\": true,\n      \"stepAmounts\": true,\n      \"notes\": true,\n      \"largeText\": true\n    }\n  }\n}"
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"layout\": {\n      \"miseEnPlace\": true,\n      \"stepAmounts\": true,\n      \"notes\": true,\n      \"largeText\": true\n    }\n  }\n}"
         },
         {
           "status": "401",
@@ -18138,29 +18138,18 @@ export const API_V1_PLAYGROUND_MANIFEST = {
         "retryOn": [
           "network_timeout",
           "429",
-          "5xx",
-          "idempotency_in_progress"
+          "5xx"
         ],
         "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
+        "preserveClientMutationId": false,
         "doNotRetryUnchanged": [
           "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
+          "invalid_cursor",
+          "insufficient_scope"
         ]
       },
       "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
+      "idempotency": null,
       "personalTokenOnly": false,
       "oauthNote": "",
       "selfRevokeException": "",
@@ -18185,12 +18174,12 @@ export const API_V1_PLAYGROUND_MANIFEST = {
         "required": true,
         "contentType": "application/json",
         "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-layout\",\n  \"largeText\": true,\n  \"baseVersion\": \"c41d07ab35e189f2\"\n}",
+        "example": "{\n  \"changedAt\": \"2026-05-01T19:30:00-07:00\",\n  \"largeText\": true\n}",
         "examples": [
           {
             "name": "example",
             "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-layout\",\n  \"largeText\": true,\n  \"baseVersion\": \"c41d07ab35e189f2\"\n}"
+            "example": "{\n  \"changedAt\": \"2026-05-01T19:30:00-07:00\",\n  \"largeText\": true\n}"
           }
         ]
       },
@@ -18200,7 +18189,6 @@ export const API_V1_PLAYGROUND_MANIFEST = {
         "401",
         "403",
         "405",
-        "409",
         "429",
         "500",
         "503"
@@ -18227,10 +18215,6 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "description": "Errors: method_not_allowed"
         },
         {
-          "status": "409",
-          "description": "Errors: edit_conflict, idempotency_conflict, idempotency_in_progress"
-        },
-        {
           "status": "429",
           "description": "Errors: rate_limited"
         },
@@ -18248,7 +18232,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "status": "200",
           "name": "example",
           "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"version\": \"9f2c41d07ab35e18\",\n    \"updatedAt\": \"2026-05-01T00:00:00.000Z\",\n    \"layout\": {\n      \"miseEnPlace\": true,\n      \"stepAmounts\": true,\n      \"notes\": true,\n      \"largeText\": true\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-layout\",\n      \"replayed\": false\n    }\n  }\n}"
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"layout\": {\n      \"miseEnPlace\": true,\n      \"stepAmounts\": true,\n      \"notes\": true,\n      \"largeText\": true\n    }\n  }\n}"
         },
         {
           "status": "400",
@@ -18287,10 +18271,10 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
         },
         {
-          "status": "409",
-          "name": "idempotency_in_progress",
-          "label": "Idempotency In Progress",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
+          "status": "429",
+          "name": "rate_limited",
+          "label": "Rate Limited",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"rate_limited\",\n    \"message\": \"Too many requests\",\n    \"status\": 429\n  }\n}"
         }
       ]
     },
