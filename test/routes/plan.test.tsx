@@ -587,6 +587,34 @@ describe("meal plan route", () => {
       document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
     });
 
+    it.each([
+      { from: "a day's own button", linked: false },
+      { from: "a recipe's link", linked: true },
+    ])("keeps the sheet closed when a meal added from $from is removed again", async ({ linked }) => {
+      const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
+      const signedIn = async (request: Request) => {
+        const body = request.method === "GET" ? {} : { body: new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])) };
+        return { request: new UndiciRequest(request.url, { method: request.method, headers: { Cookie: cookie }, ...body }) as unknown as Request, context: { cloudflare: { env: ENV } }, params: {} } as never;
+      };
+      const Stub = createTestRoutesStub([{
+        path: "/plan",
+        Component: PlanPage,
+        loader: async ({ request }: { request: Request }) => loader(await signedIn(request)),
+        action: async ({ request }: { request: Request }) => action(await signedIn(request)),
+      }]);
+      render(<Stub initialEntries={[linked ? `/plan?recipe=${pie.id}` : "/plan"]} />);
+      if (!linked) await userEvent.click((await screen.findAllByRole("button", { name: /^Plan a meal for / }))[0]!);
+      const sheet = await screen.findByRole("dialog");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add to plan" }));
+      const remove = await screen.findByRole("button", { name: /^Remove Apple pie from / });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      await userEvent.click(remove);
+
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Remove Apple pie from / })).toBeNull());
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
     it("marks today when it falls in the week shown", async () => {
       const data = await load("/plan");
       const Stub = createTestRoutesStub([{ path: "/plan", Component: PlanPage, loader: () => data }]);

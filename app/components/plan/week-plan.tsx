@@ -245,7 +245,8 @@ export function WeekPlan({ week, recipes, chosenRecipeId, answer, canEdit }: Wee
   // The page loads again once the browser says what day it is for the cook: the link's sheet moves to that day, even
   // when it falls in another week.
   if (chosenRecipeId && adding?.linkedOn && adding.linkedOn !== week.today) setAdding({ ...adding, date: defaultDay, formKey, linkedOn: week.today });
-  const open = adding?.formKey === formKey ? adding : null;
+  // An add, or another week, ends the sheet for good: hiding it alone would bring it back once a Remove made the key match again.
+  else if (adding && adding.formKey !== formKey) setAdding(null);
   const onAdd = canEdit ? (date: string) => setAdding({ date, kind: firstKind, formKey }) : null;
 
   return (
@@ -256,7 +257,7 @@ export function WeekPlan({ week, recipes, chosenRecipeId, answer, canEdit }: Wee
         ))}
       </div>
       {canEdit ? (
-        <AddSheet adding={open} onChange={setAdding} onClose={() => setAdding(null)} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} />
+        <AddSheet adding={adding} onChange={setAdding} onClose={() => setAdding(null)} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} />
       ) : null}
     </>
   );
