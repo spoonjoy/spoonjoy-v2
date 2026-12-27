@@ -37,7 +37,6 @@ Not in API v1 yet:
 - Recipe export endpoints beyond the current create, edit, delete, fork, import, step, spoon, and cover surfaces
 - Private recipe-library endpoints
 - Inventory or pantry stock APIs
-- Full account export APIs
 - Canonical unit registry or density-based ingredient conversion
 - webhooks, REST Hooks, SSE, and event subscriptions
 - Arbitrary bulk shopping-list import or batch mutation endpoints
@@ -791,6 +790,12 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 **An invite's link is shown once.** `invite.url` is only in the first answer, and Spoonjoy doesn't store it. If that answer was lost, a resend has `url: null`: turn that invite off and make another with a new `clientMutationId`.
 
 **When someone else changed it first.** Send the `version` you last saw of the household, person or list as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the household in `error.details`. A list's version changes with its items, so a delete can't take away something added since. Checking an item sets it to the value sent, so it needs no version.
+
+## Download everything
+
+`GET /api/v1/me/export` answers one JSON document with what the cook put into Spoonjoy: `account`, `recipes`, `cookbooks`, `smartCookbooks` with their rules, `savedRecipes`, `mealPlan` (their own, or `null` when they have none), `shoppingList` and `cooks`. It is the same file as Download my data in account settings.
+
+Another cook's recipe that has since gone private is left out of `cookbooks` and `savedRecipes`. In `mealPlan` and `cooks` its title reads "A private recipe", and the cook's own notes stay. A rule whose tag, category or tool was deleted has `kind` and `name` set to `null`. A household's lists and plan are not in the file.
 
 ## Reports and blocks
 

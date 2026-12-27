@@ -6,7 +6,7 @@ import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { claim } from "~/lib/ouro/claims";
 
-const LAST_UPDATED = "December 25, 2026";
+const LAST_UPDATED = "December 27, 2026";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
 export function meta({}: Route.MetaArgs) {
@@ -107,7 +107,7 @@ export default function Privacy() {
         <Text tone="muted">
           In account settings, choose
           Download my data to get one JSON file with your account details, your recipes with
-          their steps and ingredients, your cookbooks, shopping list, and cooks, and links to
+          their steps and ingredients, your cookbooks, smart cookbooks, saved recipes, meal plan, shopping list, and cooks, and links to
           your photos. The iPhone app offers the same download in its account screen.
         </Text>
         <Link href="/account/settings#delete-account">Open account settings</Link>
