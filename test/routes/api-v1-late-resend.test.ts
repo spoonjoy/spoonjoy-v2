@@ -16,6 +16,9 @@ const START = new Date("2026-03-02T08:00:00.000Z");
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 type Db = Awaited<ReturnType<typeof getLocalDb>>;
+type Made = { id: string; recipeId: string; imageUrl: string; attribution: unknown };
+/** Each thing the change made, by its name in the answer. */
+type AnswerData = Record<string, Made> & { mutation: { replayed: boolean } };
 type Send = { path: string; body: Record<string, unknown> | (() => UndiciFormData); env?: Record<string, unknown> };
 
 function photoBucket() {
@@ -89,7 +92,7 @@ describe("a change sent again weeks after its answer was lost", () => {
       params: { "*": path },
       context: { cloudflare: { env, ctx: { waitUntil: (work: Promise<unknown>) => void work.catch(() => undefined) } } },
     } as never);
-    return { status: response.status, ...(await response.json()) as { data: any; error?: unknown } };
+    return { status: response.status, ...(await response.json()) as { data: AnswerData; error?: unknown } };
   }
 
   /** Sends it, then again `days` later, and answers both. */
