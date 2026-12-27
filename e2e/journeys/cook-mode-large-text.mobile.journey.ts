@@ -1,5 +1,5 @@
 // Cook mode on narrow phones, signed out, at the usual text size and at twice it, as a browser set to larger text
-// shows it: the step's ingredients, their amounts, the scale and the unit choices stay on screen, and no name breaks inside a word.
+// shows it: the step's words, its ingredients, their amounts, the scale and the unit choices stay on screen, and no word breaks.
 import type { Page, TestInfo } from "@playwright/test";
 import { test, expect } from "./support/journey";
 import { waitForHydration } from "./support/navigation";
@@ -7,13 +7,25 @@ import { waitForHydration } from "./support/navigation";
 const CURRY = "/recipes/qa-kitchen-recipe-chickpea-curry";
 const PHONE_WIDTHS = [320, 360, 375, 390];
 
-/** What runs past the side of the step's ingredients card, which names break inside a word, and whether the scale shows. */
+/** What runs past the side of the step or its ingredients card, which words break, and whether the scale shows. */
 function misfits(page: Page) {
   return page.getByTestId("cook-mode-pager").evaluate((pager) => {
+    // The recipe's name may end in an ellipsis, but its words and the count keep a line of their own when the buttons crowd them.
+    const header = pager.parentElement!.querySelector("header")!;
+    const buttons = [...header.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
     const found = pager.scrollWidth > pager.clientWidth ? [`the page scrolls sideways by ${pager.scrollWidth - pager.clientWidth}px`] : [];
-    const parts = [...pager.querySelectorAll("[data-slot='checklist-label'], [data-slot='checklist-value'], [role='radiogroup'] label, [role='radiogroup'] [role='radio']")];
+    for (const line of header.querySelectorAll("h1, p")) {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const [words, box] = [range.getBoundingClientRect(), line.getBoundingClientRect()];
+      const name = line.textContent;
+      if (line.tagName === "P" && words.height > box.width) found.push(`"${name}" is a column of words`);
+      if (box.width < header.clientWidth / 3) found.push(`"${name}" has under a third of the header`);
+      if (line.tagName === "P" && buttons.some((button) => words.right > button.left && words.left < button.right && words.bottom > button.top && words.top < button.bottom)) found.push(`"${name}" runs under a button`);
+    }
+    const parts = [...pager.querySelectorAll("article p:not([role]), [data-slot='checklist-label'], [data-slot='checklist-value'], [role='radiogroup'] label, [role='radiogroup'] [role='radio']")];
     for (const part of parts) {
-      const card = part.closest("[data-testid='cook-mode-pager'] > div")!.getBoundingClientRect();
+      const card = part.closest("[data-testid='cook-mode-pager'] > *")!.getBoundingClientRect();
       const text = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
       while (text.nextNode()) {
         const node = text.currentNode as Text;
@@ -41,7 +53,7 @@ async function expectToFitEachPhone(page: Page, testInfo: TestInfo, rootPx: numb
   await page.setViewportSize({ width: 320, height: 3200 });
   await page.getByTestId("recipe-header-cook-action").click();
   const panel = page.getByTestId("cook-mode-panel");
-  // Step 2 has the longest word that fits a 320px phone at twice the text size: "vegetable".
+  // Step 2 has a timer, and the longest ingredient word that fits a 320px phone at twice the text size: "vegetable".
   await panel.getByRole("button", { name: "Next step" }).click();
   await expect(panel.getByRole("checkbox", { name: "vegetable oil", exact: true })).toBeVisible();
   // The last of the unit choices was the one off the screen.
