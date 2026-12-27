@@ -772,7 +772,7 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 
 **Keeping a copy.** Send the last `version` back as `GET /api/v1/households?version=...`. If nothing changed the answer is only `{ "changed": false, "version" }`. Otherwise replace the copy with the new answer: a household, person, list or item missing from it is gone.
 
-**Changing things.** Each write takes a `clientMutationId` and answers with the `household` as it is now, so the app can replace its copy of that household. Sending a write again doesn't make a second household, list or item, and removing what is already gone answers `removed: true`. The deletes take their fields in a JSON body or in the address.
+**Changing things.** Each write takes a `clientMutationId` and answers with the `household` as it is now, so the app can replace its copy of that household. `household` is `null` when the caller is no longer in it, so the app drops its copy. Sending a write again doesn't make a second household, list or item, and it also answers with the household as it is by then. Saved answers last 24 hours: a resend after that still finds what the first one made, but makes it again if it was removed in the meantime. Removing what is already gone answers `removed: true`. The deletes take their fields in a JSON body or in the address.
 
 | Request | Takes | Does |
 | --- | --- | --- |

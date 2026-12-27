@@ -22,5 +22,8 @@ export interface HouseholdListStore {
   insertItem(row: { id: string; listId: string; text: string; addedById: string; now: Date }): Promise<void>;
   setChecked(listId: string, itemId: string, checked: boolean, now: Date): Promise<void>;
   deleteItem(listId: string, itemId: string): Promise<void>;
-  deleteList(listId: string): Promise<void>;
+  /** The list's name and items as one string that differs whenever they do, or null when there is no such list. */
+  listState(listId: string): Promise<string | null>;
+  /** Deletes the list with its items; given a `state`, only if that is still its `listState`. */
+  deleteList(listId: string, state?: string): Promise<void>;
 }
