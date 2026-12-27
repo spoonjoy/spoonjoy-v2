@@ -292,6 +292,7 @@ import {
   archiveRecipeCover,
   clearActiveRecipeCover,
   createCover,
+  createCoverOnce,
   startRecipeCoverRegeneration,
   getRecipeCoverDisplay,
   getRecipeCoverProvenanceLabel,
@@ -3122,7 +3123,7 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
     const recipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const previousActiveCover = await activeFullCoverPayload(db, recipe, origin, requestD1(args.context));
     await validateApiV1RecipeCoverImageUrl(args, principal, imageUrl);
-    const cover = await createCover(db, {
+    const cover = await createCoverOnce(db, {
       id: reservation.id,
       recipeId,
       imageUrl,
@@ -3143,9 +3144,8 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
       }
     }
 
-    // Before the job is queued, as for an upload: the cover is made, and a retry that finds this adds none.
-    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     if (generateEditorial) {
+      await markCoverBeforeQueueing(db, reservation, cover.id);
       await queueApiRecipeCoverStylization(args, {
         db,
         userId: principal.id,
@@ -3163,6 +3163,8 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
           coverMode: "manual",
         } : undefined,
       });
+    } else {
+      await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     }
 
     const nextRecipe = await loadOwnedCoverRecipe(db, principal, recipeId);
@@ -3192,7 +3194,7 @@ async function handleRecipeCoverGenerate(args: ApiV1RouteArgs, requestId: string
     const origin = publicContentOrigin(args);
     const recipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const previousActiveCover = await activeFullCoverPayload(db, recipe, origin, requestD1(args.context));
-    const cover = await createCover(db, {
+    const cover = await createCoverOnce(db, {
       id: reservation.id,
       recipeId,
       imageUrl: "",
@@ -3205,7 +3207,7 @@ async function handleRecipeCoverGenerate(args: ApiV1RouteArgs, requestId: string
       promptAddition,
     });
 
-    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
+    await markCoverBeforeQueueing(db, reservation, cover.id);
     await queueApiRecipePlaceholderGeneration(args, {
       db,
       userId: principal.id,
@@ -3360,7 +3362,7 @@ async function handleRecipeCoverRegenerate(args: ApiV1RouteArgs, requestId: stri
       throw new ApiV1Error("validation_error", "Cover has no source image");
     }
     const regeneration = await startRecipeCoverRegeneration(db, cover, { createdById: principal.id, rawPhotoUrl, promptAddition, childCoverId: reservation.id });
-    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, regeneration.coverId);
+    await markCoverBeforeQueueing(db, reservation, regeneration.coverId);
     await queueApiRecipeCoverStylization(args, {
       db,
       userId: principal.id,
@@ -3412,7 +3414,7 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
     if (!spoon?.photoUrl) {
       throw new ApiV1Error("not_found", "Spoon photo not found", { resource: "recipe_spoon", spoonId });
     }
-    const cover = await createCover(db, {
+    const cover = await createCoverOnce(db, {
       id: reservation.id,
       recipeId,
       imageUrl: spoon.photoUrl,
@@ -3426,8 +3428,8 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
     if (activate && !generateEditorial) {
       await setActiveRecipeCover(db, { recipeId, coverId: cover.id, variant: "image" }, requestD1(args.context));
     }
-    await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     if (generateEditorial) {
+      await markCoverBeforeQueueing(db, reservation, cover.id);
       await queueApiRecipeCoverStylization(args, {
         db,
         userId: principal.id,
@@ -3444,6 +3446,8 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
           coverMode: recipe.coverMode,
         } : undefined,
       });
+    } else {
+      await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     }
     const nextRecipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const createdCover = await db.recipeCover.findFirstOrThrow({ where: { id: cover.id, recipeId } });
@@ -4879,10 +4883,9 @@ async function findMadeByLateResend(
       const { resourceType } = WRITE_FINISHED_RESOURCE.recipeCover;
       const finished = await db.apiMutationTombstone.findFirst({ where: { idempotencyKeyId: id, resourceType }, select: { resourceId: true } });
       const cover = finished && await db.recipeCover.findUnique({ where: { id: finished.resourceId }, select: { id: true, recipeId: true } });
-      if (cover) return found({ createdCover: { id: cover.id } }, cover.recipeId);
-      // A cover whose request stopped before it was made active or its drawing was asked for goes, and is made afresh.
-      await retryD1Write({ scope: "late_resend.undo_cover" }, () => db.recipeCover.deleteMany({ where: { id, createdById: chefId } }));
-      return null;
+      // Without its marker, a cover may not have been made active, or its drawing asked for: the write runs again and
+      // finishes the same cover (createCoverOnce).
+      return cover && found({ createdCover: { id: cover.id } }, cover.recipeId);
     }
     default:
       return null;
@@ -7043,6 +7046,14 @@ async function createMarker(
       return true;
     },
   );
+}
+
+/**
+ * Records that a cover is made and its drawing is about to be asked for. A failed marker fails the write, so a drawing
+ * is never asked for without one: the retry finishes the same cover, and asks for one drawing.
+ */
+async function markCoverBeforeQueueing(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, coverId: string): Promise<void> {
+  await createMarker(db, "api_marker.cover", reservation, WRITE_FINISHED_RESOURCE.recipeCover, coverId);
 }
 
 /**

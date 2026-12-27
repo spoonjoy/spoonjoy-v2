@@ -151,6 +151,11 @@ export async function createCover(
   );
 }
 
+/** `createCover`, unless an earlier try of the same request already made the cover with this id: then that one. */
+export async function createCoverOnce(db: PrismaClient, input: CreateCoverInput & { id: string }): Promise<RecipeCover> {
+  return await db.recipeCover.findUnique({ where: { id: input.id } }) ?? await createCover(db, input);
+}
+
 /**
  * Starts regenerating a cover and returns the cover row the regeneration fills. A cover that
  * already has a generated (stylized) image gets a child cover, a new entry in the recipe's cover
@@ -164,8 +169,8 @@ export async function startRecipeCoverRegeneration(
   input: { createdById: string; rawPhotoUrl: string; promptAddition: string | null; childCoverId?: string },
 ): Promise<{ coverId: string; parentCoverId: string | undefined }> {
   if (cover.stylizedImageUrl) {
-    const child = await createCover(db, {
-      id: input.childCoverId,
+    const child = await createCoverOnce(db, {
+      id: input.childCoverId ?? cuidShapedId(new Date()),
       recipeId: cover.recipeId,
       imageUrl: cover.imageUrl,
       sourceType: cover.sourceType as RecipeCoverSourceType,
