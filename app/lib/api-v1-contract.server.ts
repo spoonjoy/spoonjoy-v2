@@ -74,6 +74,8 @@ export const API_V1_RESOURCES = [
   { name: "recipe-organizers", path: "/api/v1/recipes/{id}/organizers", methods: ["PUT"], auth: "bearer", scopes: ["kitchen:write"] },
   { name: "smart-cookbooks", path: "/api/v1/smart-cookbooks", methods: ["POST"], auth: "bearer", scopes: ["kitchen:write"] },
   { name: "smart-cookbook", path: "/api/v1/smart-cookbooks/{smartCookbookId}", methods: ["PATCH", "DELETE"], auth: "bearer", scopes: ["kitchen:write"] },
+  { name: "saved-recipes", path: "/api/v1/saved-recipes", methods: ["GET"], auth: "bearer", scopes: ["kitchen:read"] },
+  { name: "saved-recipe", path: "/api/v1/saved-recipes/{id}", methods: ["PUT", "DELETE"], auth: "bearer", scopes: ["kitchen:write"] },
   { name: "tokens", path: "/api/v1/tokens", methods: ["GET", "POST"], auth: "bearer", scopes: ["tokens:read", "tokens:write"] },
   { name: "token", path: "/api/v1/tokens/{credentialId}", methods: ["DELETE"], auth: "bearer", scopes: ["tokens:write"] },
 ] as const;
@@ -171,6 +173,9 @@ export const API_V1_SCOPE_REQUIREMENTS = [
   { path: "/api/v1/smart-cookbooks", method: "POST", auth: "bearer", scopes: ["kitchen:write"] },
   { path: "/api/v1/smart-cookbooks/{smartCookbookId}", method: "PATCH", auth: "bearer", scopes: ["kitchen:write"] },
   { path: "/api/v1/smart-cookbooks/{smartCookbookId}", method: "DELETE", auth: "bearer", scopes: ["kitchen:write"] },
+  { path: "/api/v1/saved-recipes", method: "GET", auth: "bearer", scopes: ["kitchen:read"] },
+  { path: "/api/v1/saved-recipes/{id}", method: "PUT", auth: "bearer", scopes: ["kitchen:write"] },
+  { path: "/api/v1/saved-recipes/{id}", method: "DELETE", auth: "bearer", scopes: ["kitchen:write"] },
   { path: "/api/v1/tokens", method: "GET", auth: "bearer", scopes: ["tokens:read"] },
   { path: "/api/v1/tokens", method: "POST", auth: "bearer", scopes: ["tokens:write"] },
   { path: "/api/v1/tokens/{credentialId}", method: "DELETE", auth: "bearer", scopes: ["tokens:write"] },

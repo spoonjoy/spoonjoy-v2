@@ -154,6 +154,7 @@ Supported entry points:
 - Native account settings and bootstrap sync: `GET /api/v1/me`, `GET /api/v1/me/sync`, `GET /api/v1/me/chefs`, `GET /api/v1/me/export`, `PATCH /api/v1/me`, `DELETE /api/v1/me`, `POST /api/v1/me/photo`, `DELETE /api/v1/me/photo`, `GET /api/v1/me/notification-preferences`, `PATCH /api/v1/me/notification-preferences`, `POST /api/v1/me/apns-devices`, `DELETE /api/v1/me/apns-devices/{deviceId}`, `GET /api/v1/me/connections`, and `DELETE /api/v1/me/connections/{connectionId}`
 - Cooking now, the recipes the signed-in cook has in progress: `GET /api/v1/cooking-now` (see Cooking now below)
 - Tags, categories, tools and smart cookbooks: `GET /api/v1/organizers`, `PATCH` and `DELETE /api/v1/organizers/{organizerId}`, `POST /api/v1/organizers/{organizerId}/merge`, `PUT /api/v1/recipes/{id}/organizers`, `POST /api/v1/smart-cookbooks`, and `PATCH` and `DELETE /api/v1/smart-cookbooks/{smartCookbookId}` (see their section below)
+- Saved recipes: `GET /api/v1/saved-recipes`, and `PUT` and `DELETE /api/v1/saved-recipes/{id}` (see Saved recipes below)
 - The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH` and `DELETE /api/v1/plan/entries/{entryId}`, `POST /api/v1/plan/shopping-list`, and `GET`, `POST` and `DELETE /api/v1/plan/calendar-feed` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
 - Native Apple app sign-in: `POST /api/v1/auth/apple/native` and `POST /api/v1/auth/password/native`
@@ -562,6 +563,9 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/smart-cookbooks` | Authenticated chef | `kitchen:write` |
 | `PATCH` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
+| `GET` | `/api/v1/saved-recipes` | Authenticated chef | `kitchen:read` |
+| `PUT` | `/api/v1/saved-recipes/{id}` | Authenticated chef | `kitchen:write` |
+| `DELETE` | `/api/v1/saved-recipes/{id}` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
@@ -705,6 +709,21 @@ A cook sorts their own recipes with tags, categories and tools. The API calls al
 **Smart cookbooks.** `POST /api/v1/smart-cookbooks` takes `{ clientMutationId, title, rules }`. The answer is `201`, or `200` with `created: false` when the cook already has one with that title and those rules. Another one with the same title answers `409 name_taken`. `PATCH /api/v1/smart-cookbooks/{smartCookbookId}` takes `{ clientMutationId, title?, rules?, baseVersion? }`, where `rules` replaces the whole list, and `DELETE` deletes the cookbook and leaves its recipes.
 
 **When something else changed it first.** Send the `version` you last saw as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details`. A change that is already made is done, not a conflict, and deleting what is already gone answers `removed: true`. Both deletes take `clientMutationId` and `baseVersion` in a JSON body or in the address.
+
+## Saved recipes
+
+What a cook saved, as their Saved page lists it: each recipe they keep in Saved or in one of their cookbooks, last saved first. It is private to the cook, and nobody is told when they save.
+
+`GET /api/v1/saved-recipes` answers the whole list. Each recipe is the summary `GET /api/v1/recipes` gives, plus:
+
+- `inSaved`: true when the cook keeps it in Saved itself, false when it is here only because a cookbook has it.
+- `cookbooks`: the cook's cookbooks it is in, as `[{ id, title }]`.
+
+A recipe that is deleted, made private, reported by the cook, or by a chef they blocked is left out.
+
+**Keeping a copy.** Send the last `version` back as `GET /api/v1/saved-recipes?version=...`. If nothing changed the answer is only `{ "changed": false, "version" }`. Otherwise replace the copy with the new answer: whatever is missing from it is gone.
+
+**Saving.** `PUT /api/v1/saved-recipes/{id}` keeps a recipe in Saved and `DELETE` takes it out. Both take `{ clientMutationId }`, which `DELETE` also reads from the address, and answer `{ recipeId, inSaved }`. Saving what is already saved, or taking out what isn't there, succeeds. A recipe taken out of Saved stays in the cookbooks it is in; to change those, use the cookbook endpoints. Saving a recipe that is gone or that the cook can't read answers `not_found`.
 
 ## Reports and blocks
 
