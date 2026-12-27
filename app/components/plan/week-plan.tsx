@@ -176,8 +176,8 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
           <input type="hidden" name="entryToken" value={noteToken} />
           <input type="hidden" name="date" value={date} />
           {mealType}
-          <TextField label="Title" name="title" required placeholder="Eat out, leftovers, pizza night" />
-          <TextField label="Note" name="note" placeholder="Optional" />
+          <TextField label="Title" name="title" required readOnly={saving} placeholder="Eat out, leftovers, pizza night" />
+          <TextField label="Note" name="note" readOnly={saving} placeholder="Optional" />
           <Button type="submit" loading={saving} loadingLabel="Adding note">Add note</Button>
         </Form>
       ) : recipes.length > 0 ? (
@@ -187,7 +187,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
           <input type="hidden" name="date" value={date} />
           {mealType}
           <NativeSelect label="Recipe" name="recipeId" defaultValue={chosenRecipeId ?? undefined} options={recipes.map((recipe) => ({ value: recipe.id, label: recipe.title }))} />
-          <NumberField label="Scale" name="scaleFactor" defaultValue={1} min={0.25} max={50} step={0.25} description="1 cooks the recipe as written; 2 doubles it." />
+          <NumberField label="Scale" name="scaleFactor" readOnly={saving} defaultValue={1} min={0.25} max={50} step={0.25} description="1 cooks the recipe as written; 2 doubles it." />
           <Button type="submit" loading={saving} loadingLabel="Adding to plan">Add to plan</Button>
         </Form>
       ) : (
