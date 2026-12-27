@@ -15,8 +15,9 @@ import { d1Timestamp } from "~/lib/d1-write.server";
 // The key comes from the form's write token and the request itself, so a resubmit of the same
 // form after a 503, or a double tap, adds once, while a changed form is a new add. Without a token
 // (a submit before the page's script ran), the key is the request's own, so retries within the
-// request are still safe. Keys last 24 hours; each claim deletes the chef's expired keys for the
-// same operation, so the table holds about a day of adds per chef.
+// request are still safe. Keys last 24 hours, or as long as the caller asks: API v1's shopping adds
+// ask for as long as their own key is kept (late-resend.server.ts). Each claim deletes the chef's
+// expired keys for the same operation, and the scheduled sweep deletes the rest.
 
 const CLIENT_KEY_PREFIX = "chef:";
 
@@ -26,6 +27,8 @@ export interface D1WriteOnceKey {
   operation: string;
   key: string;
   requestHash: string;
+  /** How long the key is kept: IDEMPOTENCY_TTL_MS unless the caller needs longer. */
+  ttlMs?: number;
 }
 
 /** The key for one add: the form's token and the request, or the request alone without a token. */
@@ -34,12 +37,13 @@ export async function d1WriteOnceKey(input: {
   operation: string;
   token: string | null;
   request: unknown;
+  ttlMs?: number;
 }): Promise<D1WriteOnceKey> {
   const requestHash = await hashIdempotencyRequest({ method: "WRITE", path: input.operation, body: input.request });
   const key = input.token
     ? `${input.operation}:token:${input.token}:${requestHash}`
     : `${input.operation}:request:${crypto.randomUUID()}`;
-  return { userId: input.userId, operation: input.operation, key, requestHash };
+  return { userId: input.userId, operation: input.operation, key, requestHash, ttlMs: input.ttlMs };
 }
 
 export interface D1WriteOnceClaim {
@@ -83,7 +87,7 @@ export function d1WriteOnceClaim(key: D1WriteOnceKey, now: Date, note = "{}"): D
         key.operation,
         key.requestHash,
         note,
-        d1Timestamp(new Date(now.getTime() + IDEMPOTENCY_TTL_MS)),
+        d1Timestamp(new Date(now.getTime() + (key.ttlMs ?? IDEMPOTENCY_TTL_MS))),
         d1Timestamp(now),
         d1Timestamp(now),
       ],

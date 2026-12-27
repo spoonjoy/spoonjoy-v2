@@ -5,7 +5,10 @@ import { faker } from "@faker-js/faker";
 import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
 import { action } from "~/routes/api.v1.$";
 import { createApiCredential } from "~/lib/api-auth.server";
+import { deleteExpiredIdempotencyKeys } from "~/lib/api-idempotency.server";
+import { d1WriteOnceClaim, d1WriteOnceKey } from "~/lib/d1-write-once.server";
 import { getLocalDb } from "~/lib/db.server";
+import { LATE_RESEND_TTL_MS } from "~/lib/late-resend.server";
 import * as recipeImport from "~/lib/recipe-import.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
@@ -219,6 +222,7 @@ describe("a change sent again weeks after its answer was lost", () => {
       data: { chefId: cook.id, recipeId: own.id, photoUrl: "/photos/spoons/late.jpg", cookedAt: START },
     });
     const kinds: Array<[string, Record<string, unknown>]> = [
+      [`recipes/${own.id}/covers`, { clientMutationId: "late-address", imageUrl: upload.first.createdCover.imageUrl, generateEditorial: false }],
       [`recipes/${own.id}/covers/from-spoon/${spoon.id}`, { clientMutationId: "late-from-cook", generateEditorial: false }],
       [`recipes/${own.id}/covers/generate`, { clientMutationId: "late-drawn" }],
       [`recipes/${own.id}/covers/regenerate`, { clientMutationId: "late-redone", coverId: upload.first.createdCover.id }],
@@ -231,6 +235,7 @@ describe("a change sent again weeks after its answer was lost", () => {
       expect(again.createdCover.id).toBe(first.createdCover.id);
       expect(again.previousActiveCover?.id).toBe(first.previousActiveCover?.id);
     }
+    // Redoing a cover that has no drawn picture yet fills that same cover.
     expect(await covers()).toBe(4);
   });
 
@@ -258,5 +263,167 @@ describe("a change sent again weeks after its answer was lost", () => {
     });
     expect(ingredient.again).toEqual({ ...ingredient.first, mutation: { clientMutationId: "late-ingredient", replayed: true } });
     expect(await db.recipeStep.count({ where: { recipeId: own.id } })).toBe(2);
+  });
+
+  const keyOf = (key: string) => db.apiIdempotencyKey.findFirstOrThrow({ where: { key } });
+  const savedOf = async (key: string) => (await keyOf(key)).responseBody!;
+
+  it("keeps the key for 90 days, and none of the text of what was made", async () => {
+    const { token, own, theirs, friend } = await kitchen(db);
+    const sent: Array<[string, Send]> = [
+      ["text-recipe", { path: "recipes", body: { clientMutationId: "text-recipe", title: "Secret loaf", description: "Secret crumb", steps: [{ description: "Secret step" }] } }],
+      ["text-fork", { path: `recipes/${theirs.id}/fork`, body: { clientMutationId: "text-fork", title: "Secret copy" } }],
+      ["text-cook", { path: `recipes/${own.id}/spoons`, body: { clientMutationId: "text-cook", note: "Secret note" } }],
+      ["text-item", { path: "shopping-list/items", body: { clientMutationId: "text-item", name: "secret lemons", quantity: 1 } }],
+      ["text-list", { path: "shopping-list/add-from-recipe", body: { clientMutationId: "text-list", recipeId: theirs.id } }],
+      ["text-cookbook", { path: "cookbooks", body: { clientMutationId: "text-cookbook", title: "Secret suppers" } }],
+    ];
+    for (const [key, request] of sent) {
+      expect((await send(token, request)).error).toBeUndefined();
+      const { expiresAt, createdAt, responseBody } = await keyOf(key);
+      expect(expiresAt.getTime() - createdAt.getTime()).toBe(LATE_RESEND_TTL_MS);
+      for (const text of ["secret", "bread", friend.username.toLowerCase()]) expect(responseBody!.toLowerCase()).not.toContain(text);
+    }
+  });
+
+  it("answers null and the id for what was deleted since, and doesn't make it again", async () => {
+    const { cook, token, list, own } = await kitchen(db);
+    const requests = {
+      recipe: { path: "recipes", body: { clientMutationId: "gone-recipe", title: "Gone loaf", steps: [] } },
+      cookbook: { path: "cookbooks", body: { clientMutationId: "gone-cookbook", title: "Gone suppers" } },
+      ingredient: { path: `recipes/${own.id}/steps/${own.stepId}/ingredients`, body: { clientMutationId: "gone-ingredient", quantity: 1, unit: "cup", name: "gone salt" } },
+      step: { path: `recipes/${own.id}/steps`, body: { clientMutationId: "gone-step", stepNum: 2, description: "Bake it." } },
+      item: { path: "shopping-list/items", body: { clientMutationId: "gone-item", name: "gone lemons", quantity: 3 } },
+      spoon: { path: `recipes/${own.id}/spoons`, body: { clientMutationId: "gone-spoon", note: "Gone" } },
+    } satisfies Record<string, Send>;
+    const ids: Record<string, string> = {};
+    for (const [name, request] of Object.entries(requests)) {
+      const { data, error } = await send(token, request);
+      expect(error).toBeUndefined();
+      ids[name] = data[name].id;
+    }
+    const recipes = await db.recipe.count({ where: { chefId: cook.id } });
+    await db.recipe.update({ where: { id: ids.recipe }, data: { deletedAt: new Date() } });
+    await db.cookbook.delete({ where: { id: ids.cookbook } });
+    await db.ingredient.delete({ where: { id: ids.ingredient } });
+    await db.recipeStep.delete({ where: { id: ids.step } });
+    await db.shoppingListItem.delete({ where: { id: ids.item } });
+    await db.recipeSpoon.delete({ where: { id: ids.spoon } });
+    vi.setSystemTime(new Date(Date.now() + 45 * DAY_MS));
+
+    for (const [name, request] of Object.entries(requests)) {
+      const { data } = await send(token, request);
+      expect(data).toMatchObject({ [name]: null, [`${name}Id`]: ids[name], mutation: { replayed: true } });
+    }
+    expect(await db.recipe.count({ where: { chefId: cook.id } })).toBe(recipes);
+    expect(await db.cookbook.count({ where: { authorId: cook.id } })).toBe(0);
+    expect(await db.recipeStep.count({ where: { recipeId: own.id } })).toBe(1);
+    expect(await db.shoppingListItem.count({ where: { shoppingListId: list.id } })).toBe(0);
+    expect(await db.recipeSpoon.count({ where: { recipeId: own.id } })).toBe(0);
+
+    // The recipe a step and an ingredient went into can be gone too.
+    await db.recipe.update({ where: { id: own.id }, data: { deletedAt: new Date() } });
+    const ingredient = await send(token, requests.ingredient);
+    expect(ingredient.data).toMatchObject({ recipe: null, recipeId: own.id, step: null, stepId: own.stepId, ingredient: null, ingredientId: ids.ingredient });
+  });
+
+  it("no longer shows a friend's recipe that has gone private or been deleted, or its covers", async () => {
+    const { token, theirs } = await kitchen(db);
+    const cover = await db.recipeCover.create({ data: { recipeId: theirs.id, imageUrl: "/photos/recipes/theirs.jpg", sourceType: "chef-upload", status: "ready" } });
+    await db.recipe.update({ where: { id: theirs.id }, data: { activeCoverId: cover.id, activeCoverVariant: "image" } });
+    const fork: Send = { path: `recipes/${theirs.id}/fork`, body: { clientMutationId: "private-fork" } };
+    const cooked: Send = { path: `recipes/${theirs.id}/spoons`, body: { clientMutationId: "private-cook" } };
+    const listed: Send = { path: "shopping-list/add-from-recipe", body: { clientMutationId: "private-list", recipeId: theirs.id } };
+    for (const request of [fork, cooked, listed]) expect((await send(token, request)).error).toBeUndefined();
+    expect((await send(token, cooked)).data.activeCover.id).toBe(cover.id);
+
+    const seesNoSource = async () => {
+      const copy = await send(token, fork);
+      expect(copy.data).toMatchObject({ fork: null, recipe: { id: expect.any(String) } });
+      const cook = await send(token, cooked);
+      expect(cook.data).toMatchObject({ spoon: { recipeId: theirs.id }, activeCover: null, previousActiveCover: null, createdCover: null, generationStatus: null });
+      const list = await send(token, listed);
+      expect(list.data).toMatchObject({ recipe: null, recipeId: theirs.id, items: [{ quantity: 2 }] });
+      expect(JSON.stringify([cook.data, list.data])).not.toContain(theirs.title);
+      return copy.data;
+    };
+    await db.recipe.update({ where: { id: theirs.id }, data: { visibility: "private" } });
+    expect(JSON.stringify((await seesNoSource()).recipe.attribution)).not.toContain(theirs.id);
+    await db.recipe.update({ where: { id: theirs.id }, data: { visibility: "public", deletedAt: new Date() } });
+    await seesNoSource();
+    // The copy itself is gone: there is nothing left to say about where it came from.
+    await db.recipe.updateMany({ where: { sourceRecipeId: theirs.id }, data: { deletedAt: new Date() } });
+    expect((await send(token, fork)).data).toMatchObject({ fork: null, recipe: null });
+  });
+
+  it("answers a cover made over an earlier one with both, as they are now", async () => {
+    const { token, own } = await kitchen(db);
+    const env = { PHOTOS: photoBucket() };
+    const upload = (id: string): Send => ({ path: `recipes/${own.id}/image`, body: photoForm({ clientMutationId: id, generateEditorial: "false" }), env });
+    const first = await send(token, upload("cover-one"));
+    const second = await sendTwice(token, upload("cover-two"));
+    expect(second.first.previousActiveCover.id).toBe(first.data.createdCover.id);
+    expect(second.again).toEqual({ ...second.first, mutation: { clientMutationId: "cover-two", replayed: true } });
+  });
+
+  it("keeps an answer that made nothing for a day, like any other", async () => {
+    const { token } = await kitchen(db);
+    // The server has no import provider, so the import says so and makes nothing.
+    const request: Send = { path: "recipes/import", body: { clientMutationId: "made-nothing", source: { type: "text", text: "Soup" } } };
+    expect((await send(token, request)).data.importCode).toBe("provider_secret_required");
+    const { expiresAt, createdAt } = await keyOf("made-nothing");
+    expect(expiresAt.getTime() - createdAt.getTime()).toBe(DAY_MS);
+    expect((await send(token, request)).data).toMatchObject({ importCode: "provider_secret_required", mutation: { replayed: true } });
+  });
+
+  it("answers from a whole answer saved before keys were kept this long", async () => {
+    const { token } = await kitchen(db);
+    const request: Send = { path: "cookbooks", body: { clientMutationId: "older", title: "Older suppers" } };
+    const { data } = await send(token, request);
+    await db.apiIdempotencyKey.updateMany({ where: { key: "older" }, data: { responseBody: JSON.stringify({ ok: true, requestId: "req_older", data }) } });
+    expect((await send(token, request)).data).toEqual({ ...data, mutation: { clientMutationId: "older", replayed: true } });
+  });
+
+  it("takes over a change whose first try stopped before its answer was saved", async () => {
+    const { cook, token, own } = await kitchen(db);
+    const cookbook: Send = { path: "cookbooks", body: { clientMutationId: "stopped-cookbook", title: "Stopped suppers" } };
+    const first = await send(token, cookbook);
+    const env = { PHOTOS: photoBucket() };
+    const upload: Send = { path: `recipes/${own.id}/image`, body: photoForm({ clientMutationId: "stopped-upload", generateEditorial: "false", postAsSpoon: "true" }), env };
+    await send(token, upload);
+    const { id: uploadKey } = await keyOf("stopped-upload");
+    // The upload stopped before it was marked finished, and neither saved its answer.
+    await db.apiMutationTombstone.deleteMany({ where: { idempotencyKeyId: uploadKey } });
+    await db.apiIdempotencyKey.updateMany({ data: { responseStatus: null, responseBody: null } });
+
+    vi.setSystemTime(new Date(Date.now() + 45 * DAY_MS));
+    const again = await send(token, cookbook);
+    expect(again.data).toMatchObject({ cookbook: { id: first.data.cookbook.id }, mutation: { replayed: true } });
+    expect(await db.cookbook.count({ where: { authorId: cook.id } })).toBe(1);
+    expect(await savedOf("stopped-cookbook")).not.toContain("Stopped suppers");
+
+    const uploaded = await send(token, upload);
+    expect(uploaded.error).toBeUndefined();
+    expect(uploaded.data.createdCover.id).toBe(uploadKey);
+    expect(await db.recipeCover.count({ where: { recipeId: own.id } })).toBe(1);
+    expect(await db.recipeSpoon.count({ where: { recipeId: own.id } })).toBe(1);
+  });
+
+  it("sweeps away keys past their time, a chunk at a time, and leaves the rest", async () => {
+    const { cook } = await kitchen(db);
+    d1 = sqliteD1();
+    const claim = async (token: string, ttlMs?: number) => {
+      const key = await d1WriteOnceKey({ userId: cook.id, operation: `sweep.${token}`, token, request: {}, ttlMs });
+      await d1!.binding.batch(d1WriteOnceClaim(key, START).statements.map(([sql, ...values]) => d1!.binding.prepare(sql).bind(...values)));
+    };
+    for (const token of ["a", "b", "c"]) await claim(token);
+    await claim("long", LATE_RESEND_TTL_MS);
+    const later = new Date(START.getTime() + 2 * DAY_MS);
+    expect(await deleteExpiredIdempotencyKeys(d1.binding, START)).toBe(0);
+    expect(await deleteExpiredIdempotencyKeys(d1.binding, later, { chunk: 1, maxChunks: 2 })).toBe(2);
+    expect(await deleteExpiredIdempotencyKeys(d1.binding, later)).toBe(1);
+    expect((await db.apiIdempotencyKey.findMany({ where: { userId: cook.id } })).map(({ operation }) => operation)).toEqual(["sweep.long"]);
+    const silent = { prepare: () => ({ bind: () => ({ run: async () => ({ meta: {} }) }) }) };
+    expect(await deleteExpiredIdempotencyKeys(silent)).toBe(0);
   });
 });

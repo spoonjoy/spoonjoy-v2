@@ -156,6 +156,14 @@ function objectSchema(required: string[], properties: Record<string, JsonSchema>
   };
 }
 
+/** What a change made, or null when it was deleted, or stopped being the caller's to read, before the change was sent again. */
+function unlessGone(name: string): JsonSchema {
+  return { oneOf: [ref(name), { type: "null" }], description: "Null only in the answer to a change sent again, when this has been deleted since; its id is then given on its own." };
+}
+
+/** Its id, given only when the thing itself is null. */
+const goneIdSchema: JsonSchema = { ...idSchema, description: "Given only when what it names is null because it has been deleted since." };
+
 function arrayOf(schema: JsonSchema): JsonSchema {
   return { type: "array", items: schema };
 }
@@ -1515,7 +1523,8 @@ const schemas = {
   }),
   CreateRecipeData: objectSchema(["created", "recipe", "mutation"], {
     created: { type: "boolean" },
-    recipe: ref("RecipeDetail"),
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateRecipeData: objectSchema(["updated", "recipe", "mutation"], {
@@ -1529,14 +1538,17 @@ const schemas = {
     mutation: ref("MutationMetadata"),
   }),
   ForkRecipeData: objectSchema(["fork", "recipe", "mutation"], {
-    fork: ref("RecipeForkMetadata"),
-    recipe: ref("RecipeDetail"),
+    fork: { oneOf: [ref("RecipeForkMetadata"), { type: "null" }], description: "Null only in the answer to a change sent again, when either recipe has been deleted since or the source is no longer the caller's to read." },
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   CreateRecipeStepData: objectSchema(["created", "step", "recipe", "mutation"], {
     created: { type: "boolean" },
-    step: ref("RecipeStep"),
-    recipe: ref("RecipeDetail"),
+    step: unlessGone("RecipeStep"),
+    stepId: goneIdSchema,
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateRecipeStepData: objectSchema(["updated", "step", "recipe", "mutation"], {
@@ -1553,9 +1565,12 @@ const schemas = {
   }),
   CreateRecipeStepIngredientData: objectSchema(["created", "ingredient", "step", "recipe", "mutation"], {
     created: { type: "boolean" },
-    ingredient: ref("RecipeIngredient"),
-    step: ref("RecipeStep"),
-    recipe: ref("RecipeDetail"),
+    ingredient: unlessGone("RecipeIngredient"),
+    ingredientId: goneIdSchema,
+    step: unlessGone("RecipeStep"),
+    stepId: goneIdSchema,
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   DeleteRecipeStepIngredientData: objectSchema(["deleted", "ingredient", "step", "recipe", "mutation"], {
@@ -1585,7 +1600,8 @@ const schemas = {
     spoons: arrayOf(ref("RecipeSpoon")),
   }),
   RecipeSpoonMutationData: objectSchema(["spoon", "mutation"], {
-    spoon: ref("RecipeSpoon"),
+    spoon: unlessGone("RecipeSpoon"),
+    spoonId: goneIdSchema,
     isOriginCook: { type: "boolean" },
     activeCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
     previousActiveCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
@@ -1611,6 +1627,7 @@ const schemas = {
   }),
   RecipeImageUploadData: objectSchema(["spoon", "activeCover", "previousActiveCover", "createdCover", "generationStatus", "mutation"], {
     spoon: { oneOf: [ref("RecipeSpoon"), { type: "null" }] },
+    spoonId: goneIdSchema,
     activeCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
     previousActiveCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
     createdCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
@@ -1619,6 +1636,7 @@ const schemas = {
   }),
   RecipeImportData: objectSchema(["recipe", "importCode", "blockers", "mutation"], {
     recipe: { oneOf: [ref("RecipeDetail"), { type: "null" }] },
+    recipeId: goneIdSchema,
     importCode: nullableStringSchema,
     blockers: arrayOf(ref("RecipeImportBlocker")),
     confidence: { type: ["string", "null"], enum: ["high", "medium", "low", null] },
@@ -1638,7 +1656,8 @@ const schemas = {
   CookbookDetailData: objectSchema(["cookbook"], { cookbook: ref("CookbookDetail") }),
   CreateCookbookData: objectSchema(["created", "cookbook", "mutation"], {
     created: { type: "boolean" },
-    cookbook: ref("CookbookDetail"),
+    cookbook: unlessGone("CookbookDetail"),
+    cookbookId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateCookbookData: objectSchema(["updated", "cookbook", "mutation"], {
@@ -1742,7 +1761,8 @@ const schemas = {
   CreateShoppingItemData: objectSchema(["created", "updated", "item", "mutation"], {
     created: { type: "boolean" },
     updated: { type: "boolean" },
-    item: ref("ShoppingItem"),
+    item: unlessGone("ShoppingItem"),
+    itemId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateShoppingItemData: objectSchema(["item", "mutation"], {
@@ -1832,7 +1852,8 @@ const schemas = {
     title: { type: "string" },
   }),
   AddRecipeIngredientsToShoppingListData: objectSchema(["recipe", "created", "updated", "items", "mutation"], {
-    recipe: ref("ShoppingRecipeMutationSummary"),
+    recipe: unlessGone("ShoppingRecipeMutationSummary"),
+    recipeId: goneIdSchema,
     created: { type: "integer", minimum: 0 },
     updated: { type: "integer", minimum: 0 },
     items: arrayOf(ref("ShoppingItem")),
