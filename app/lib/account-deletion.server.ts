@@ -12,6 +12,8 @@ import { DELETED_CHEF_USERNAME } from "~/lib/username";
 //   or logged a cook (a spoon) of it. Forks always stay their forker's; they keep pointing at
 //   the recipe they came from.
 // - Every other recipe of the person is deleted, with its steps, ingredients and covers.
+// - A recipe the "deleted chef" already keeps goes too once no other cook is engaged with it, as
+//   when the last one to fork it deletes their account.
 //
 // Everything else the person owns is deleted: their cookbooks and shopping list, their spoons
 // on any recipe (and covers made from those spoons' photos, wherever they were copied), their
@@ -43,22 +45,26 @@ export class AccountDeletionError extends Error {
   }
 }
 
-// A recipe of the account (`r`, whose "chefId" is bound first) that another cook engaged with.
-// Bound values: the account id four times. The UPDATE that uses it sees the table as it was when
+// A recipe (`r`) that a cook other than `chef` (an SQL expression) engaged with. The UPDATE that uses it sees the table as it was when
 // the statement started, so a chain of the account's own forks is judged by their original owner.
-const ENGAGED_BY_ANOTHER_COOK = `(
-  EXISTS (SELECT 1 FROM "Recipe" AS "fork" WHERE "fork"."sourceRecipeId" = "r"."id" AND "fork"."chefId" != ?)
+const engagedByCookOtherThan = (chef: string) => `(
+  EXISTS (SELECT 1 FROM "Recipe" AS "fork" WHERE "fork"."sourceRecipeId" = "r"."id" AND "fork"."chefId" != ${chef})
   OR EXISTS (
     SELECT 1 FROM "RecipeInCookbook" AS "saved"
     JOIN "Cookbook" AS "cookbook" ON "cookbook"."id" = "saved"."cookbookId"
-    WHERE "saved"."recipeId" = "r"."id" AND "cookbook"."authorId" != ?
+    WHERE "saved"."recipeId" = "r"."id" AND "cookbook"."authorId" != ${chef}
   )
-  OR EXISTS (SELECT 1 FROM "SavedRecipe" AS "kept" WHERE "kept"."recipeId" = "r"."id" AND "kept"."userId" != ?)
+  OR EXISTS (SELECT 1 FROM "SavedRecipe" AS "kept" WHERE "kept"."recipeId" = "r"."id" AND "kept"."userId" != ${chef})
   OR EXISTS (
     SELECT 1 FROM "RecipeSpoon" AS "spoon"
-    WHERE "spoon"."recipeId" = "r"."id" AND "spoon"."chefId" != ? AND "spoon"."deletedAt" IS NULL
+    WHERE "spoon"."recipeId" = "r"."id" AND "spoon"."chefId" != ${chef} AND "spoon"."deletedAt" IS NULL
   )
 )`;
+
+// The recipes the deleted-chef account keeps that no cook is engaged with any more. A fork it keeps
+// itself doesn't count, so a chain of deleted cooks' forks goes as soon as nobody else is on it.
+const UNUSED_KEPT_RECIPES = `SELECT "r"."id" FROM "Recipe" AS "r"
+  WHERE "r"."chefId" = '${DELETED_CHEF_ID}' AND NOT ${engagedByCookOtherThan(`'${DELETED_CHEF_ID}'`)}`;
 
 // Live covers that show a photo from one of the account's spoons: made from the spoon, or copied
 // (by a fork) or stylized from its photo. Bound values: the account id three times.
@@ -108,7 +114,7 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
     ],
     // Engaged recipes move to the deleted-chef account.
     [
-      `UPDATE "Recipe" AS "r" SET "chefId" = ?, "updatedAt" = ? WHERE "r"."chefId" = ? AND ${ENGAGED_BY_ANOTHER_COOK}
+      `UPDATE "Recipe" AS "r" SET "chefId" = ?, "updatedAt" = ? WHERE "r"."chefId" = ? AND ${engagedByCookOtherThan("?")}
        RETURNING "id"`,
       DELETED_CHEF_ID,
       at,
@@ -217,6 +223,23 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
     // The account. Its cookbooks, shopping list, spoons, push subscriptions and devices,
     // Notifications, preferences, idempotency keys and sync tombstones cascade.
     [`DELETE FROM "User" WHERE "id" = ?`, id],
+    // With the account's forks, saves and cooks gone, the recipes only it was still engaged with, and
+    // any left over from before: their photos are queued, forks and planned meals let go, then they go.
+    photoCleanupRequestStatement(
+      ["imageUrl", "stylizedImageUrl", "sourceImageUrl"]
+        .map((column) => `SELECT "${column}" AS "url" FROM "RecipeCover" WHERE "recipeId" IN (${UNUSED_KEPT_RECIPES})`)
+        .join(" UNION "),
+      [],
+      "account_deleted",
+      now,
+      now,
+    ),
+    [`UPDATE "Recipe" SET "sourceRecipeId" = NULL, "updatedAt" = ? WHERE "sourceRecipeId" IN (${UNUSED_KEPT_RECIPES})`, at],
+    ...["PlanEntry", "HouseholdPlanEntry"].map((table): D1Query => [
+      `UPDATE "${table}" SET "updatedAt" = ? WHERE "recipeId" IN (${UNUSED_KEPT_RECIPES})`,
+      at,
+    ]),
+    [`DELETE FROM "Recipe" WHERE "id" IN (${UNUSED_KEPT_RECIPES})`],
   ];
 }
 

@@ -275,6 +275,66 @@ describe("deleteAccount", () => {
     expect(ids("Recipe", `"chefId" = ?`, DELETED_CHEF_ID)).toEqual(["ada-dish", "bob-dish"]);
   });
 
+  describe("a recipe the deleted-chef account keeps", () => {
+    const kept = () => ids("Recipe", `"chefId" = ?`, DELETED_CHEF_ID);
+    const engagements: Record<string, (cook: string) => void> = {
+      fork: (cook) => recipe(`${cook}-fork`, cook, "soup"),
+      cookbook: (cook) => { cookbook(`${cook}-book`, cook); save(`${cook}-book`, "soup", cook); },
+      save: (cook) => run(`INSERT INTO "SavedRecipe" ("userId", "recipeId") VALUES (?, 'soup')`, cook),
+      cook: (cook) => spoon(`${cook}-spoon`, cook, "soup"),
+    };
+
+    it.each(Object.keys(engagements))("stays while a cook's %s uses it, and goes when the last such cook deletes their account", async (kind) => {
+      for (const id of ["ann", "ben", "cat"]) user(id);
+      recipe("soup", "ann");
+      step("soup");
+      cover("soup-cover", "soup", "/photos/recipes/soup/cover.jpg", { active: true });
+      for (const cook of ["ben", "cat"]) engagements[kind]!(cook);
+
+      await deleteAccount(database.binding as never, "ann", { now: NOW });
+      expect(kept()).toEqual(["soup"]);
+      run(`DELETE FROM "PhotoCleanup"`);
+      await deleteAccount(database.binding as never, "ben", { now: NOW });
+      expect(kept()).toEqual(["soup"]);
+      await deleteAccount(database.binding as never, "cat", { now: NOW });
+
+      expect(ids("Recipe")).toEqual([]);
+      expect(ids("RecipeStep")).toEqual([]);
+      expect(ids("RecipeCover")).toEqual([]);
+      expect(all(`SELECT "key" FROM "PhotoCleanup"`)).toEqual([{ key: "recipes/soup/cover.jpg" }]);
+      expect(database.sqlite.pragma("foreign_key_check")).toEqual([]);
+    });
+
+    it("goes with the next deleted account when it was left over from before, and nobody else's recipe does", async () => {
+      for (const id of [DELETED_CHEF_ID, "ann", "grace"]) user(id);
+      recipe("left-over", DELETED_CHEF_ID);
+      recipe("grace-dish", "grace");
+      const before = "2026-01-01T00:00:00.000Z";
+      run(`INSERT INTO "MealPlan" ("id", "ownerId", "updatedAt") VALUES ('grace-plan', 'grace', ?)`, before);
+      run(`INSERT INTO "PlanEntry" ("id", "mealPlanId", "date", "mealType", "kind", "recipeId", "recipeTitle", "updatedAt") VALUES ('meal', 'grace-plan', '2026-12-28', 'dinner', 'recipe', 'left-over', 'Soup', ?)`, before);
+
+      await expect(deleteAccount(database.binding as never, "ann", { now: NOW })).resolves.toEqual({ reassignedRecipes: 0, deletedRecipes: 0 });
+
+      expect(ids("Recipe")).toEqual(["grace-dish"]);
+      expect(all(`SELECT "recipeId", "recipeTitle", "updatedAt" FROM "PlanEntry"`)).toEqual([{ recipeId: null, recipeTitle: "Soup", updatedAt: NOW.toISOString() }]);
+    });
+
+    it("goes when only another kept recipe was forked from it, and that fork stays for the cook who uses it", async () => {
+      for (const id of ["ann", "ben", "grace"]) user(id);
+      recipe("soup", "ann");
+      recipe("ben-fork", "ben", "soup");
+      recipe("grace-fork", "grace", "ben-fork");
+
+      await deleteAccount(database.binding as never, "ann", { now: NOW });
+      await deleteAccount(database.binding as never, "ben", { now: NOW });
+
+      expect(all(`SELECT "id", "chefId", "sourceRecipeId" FROM "Recipe" ORDER BY "id"`)).toEqual([
+        { id: "ben-fork", chefId: DELETED_CHEF_ID, sourceRecipeId: null },
+        { id: "grace-fork", chefId: "grace", sourceRecipeId: "ben-fork" },
+      ]);
+    });
+  });
+
   it("deletes an account with nothing in it", async () => {
     user("ada");
     await expect(deleteAccount(database.binding as never, "ada", { now: NOW })).resolves.toEqual({ reassignedRecipes: 0, deletedRecipes: 0 });
