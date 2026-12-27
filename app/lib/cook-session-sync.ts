@@ -7,7 +7,8 @@
 // saw (the "base") and treats everything that differs from the base as its own pending changes.
 // When the server has moved on, the pending changes are replayed on top of the server's state:
 // a changed scale or step wins over the server's, and checks and unchecks are applied item by
-// item, so two devices checking different ingredients both keep their checks.
+// item, so two devices checking different ingredients both keep their checks. A cook finished or
+// cleared elsewhere stays ended: a step changed here alone does not start it again.
 //
 // Recipe versions: two devices can have loaded different versions of the same recipe. A device
 // keeps checked ids and a current step it cannot show (they came from a newer or older version)
@@ -225,20 +226,27 @@ function mergeIds(base: string[], local: string[], remote: string[]): string[] {
   return merged;
 }
 
+function anythingChecked(progress: CookProgressValue): boolean {
+  return progress.checkedIngredientIds.length + progress.checkedStepOutputIds.length > 0;
+}
+
 /** Replays `local`'s changes since `base` on top of `remote` (see the merge rule above). */
 export function mergeCookProgress(
   base: CookProgressValue,
   local: CookProgressValue,
   remote: CookProgressValue,
 ): CookProgressValue {
-  const step = sameStep(local, base) ? remote : local;
-  return {
-    activeStepIndex: step.activeStepIndex,
-    activeStepId: step.activeStepId,
+  const merged = {
+    ...remote,
     scaleFactor: local.scaleFactor !== base.scaleFactor ? local.scaleFactor : remote.scaleFactor,
     checkedIngredientIds: mergeIds(base.checkedIngredientIds, local.checkedIngredientIds, remote.checkedIngredientIds),
     checkedStepOutputIds: mergeIds(base.checkedStepOutputIds, local.checkedStepOutputIds, remote.checkedStepOutputIds),
   };
+  // The cook had checks, and the server is at the first step with none: it was finished or cleared on another device. A
+  // page turned here belonged to that cook, and would put the recipe back in Cooking now. Checking something starts it again.
+  const ended = anythingChecked(base) && remote.activeStepIndex === 0 && !anythingChecked(merged);
+  const step = ended || sameStep(local, base) ? remote : local;
+  return { ...merged, activeStepIndex: step.activeStepIndex, activeStepId: step.activeStepId };
 }
 
 /** The fields of `to` that differ from `from`, as a protocol PATCH `changes` object. */
