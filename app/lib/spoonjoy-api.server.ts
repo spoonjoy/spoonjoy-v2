@@ -29,7 +29,7 @@ import {
   type AgentConnectionRequester,
 } from "~/lib/agent-connection.server";
 import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.server";
-import { RECIPE_PAGE_MAX_NOTES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
+import { RECIPE_PAGE_MAX_NOTES, RECIPE_VIEW_CHOICES, recipePageData, recipePageText, recipePageTree, type RecipePageInput } from "~/domains/cooking";
 import { changeCookProgress, readCookProgress, readRecipeView, type CookProgressEnv } from "~/domains/cooking/index.server";
 import type { UnitSystem } from "~/domains/food-knowledge";
 import {
@@ -82,6 +82,8 @@ import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { changeRecipeLayout } from "~/lib/api-v1-recipe-layout.server";
+import { API_V1_ERROR_STATUS } from "~/lib/api-v1-contract.server";
 import { blockChef, hidesChef, hidesContent, listBlockedChefs, loadViewerHides, ModerationError, unblockChef, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
 import { chefActivity, chefRef, type ChefRef } from "~/lib/chef-activity.server";
 import { DEFAULT_LIMIT as CHEF_LIST_PAGE, listFellowChefs, listKitchenVisitors, type FellowChefListResult } from "~/lib/fellow-chefs.server";
@@ -4080,6 +4082,20 @@ const updateCookProgressTool: SpoonjoyApiOperation = {
   },
 };
 
+const setRecipeLayoutTool: SpoonjoyApiOperation = {
+  ...declaredOperation("set_recipe_layout"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    // An agent may send null for a choice it leaves alone.
+    const given = Object.fromEntries(RECIPE_VIEW_CHOICES.flatMap((name) => (args[name] === undefined || args[name] === null ? [] : [[name, args[name]]])));
+    const changed = await changeRecipeLayout({ d1: d1Binding(context.env?.DB), ownerId: owner.id }, given);
+    if (!changed.ok) throw new ApiAuthError(changed.message, API_V1_ERROR_STATUS[changed.code]);
+    const { layout, updatedAt } = changed.data;
+    return json({ layout, updatedAt });
+  },
+};
+
 /** A chef as another chef's lists name them. */
 function chefLink(chef: ChefRef) {
   return { id: chef.id, username: chef.username, href: `/users/${chef.username}` };
@@ -4872,6 +4888,7 @@ const tools: SpoonjoyApiOperation[] = [
   getCookingNowTool,
   getCookProgressTool,
   updateCookProgressTool,
+  setRecipeLayoutTool,
   listHouseholdsTool,
   ...householdWriteTools,
   getChefTool,
@@ -4954,6 +4971,7 @@ const TOOL_ANNOTATIONS = {
   get_cooking_now: declaredAnnotations("get_cooking_now"),
   get_cook_progress: declaredAnnotations("get_cook_progress"),
   update_cook_progress: declaredAnnotations("update_cook_progress"),
+  set_recipe_layout: declaredAnnotations("set_recipe_layout"),
   list_households: declaredAnnotations("list_households"),
   create_household: declaredAnnotations("create_household"),
   rename_household: declaredAnnotations("rename_household"),

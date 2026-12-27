@@ -51,6 +51,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `get_cooking_now` | List the recipes the owner is in the middle of cooking, with the step and how much is checked. |
 | `get_cook_progress` | Read one recipe's cook: the current step, the scale, and each step's checklist. |
 | `update_cook_progress` | Turn a cook to a step by its id, check or uncheck items, or scale it. It changes the same session as the recipe page and the app, and keeps checks made there meanwhile. |
+| `set_recipe_layout` | Change the owner's Print and layout choices (mise en place, amounts in each step, next-time notes, larger text), which their recipes follow on every device. Choices left out stay as they are. |
 | `list_households` | List the owner's households, with their people, shared shopping lists and, for a household they own, the invites still open. |
 | `create_household`, `rename_household` | Start a household, or rename one the owner owns. |
 | `invite_to_household`, `turn_off_household_invite`, `join_household` | Make a link that lets one person join, turn an unused one off, or join with a link. |

@@ -197,6 +197,7 @@ describe("spoonjoy MCP tools", () => {
       "get_cooking_now",
       "get_cook_progress",
       "update_cook_progress",
+      "set_recipe_layout",
       "list_households",
       "create_household",
       "rename_household",
