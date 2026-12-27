@@ -16369,6 +16369,2178 @@ export const API_V1_PLAYGROUND_MANIFEST = {
       ]
     },
     {
+      "id": "GET /api/v1/organizers",
+      "operationId": "getApiV1Organizers",
+      "label": "Read tags, categories, tools and smart cookbooks",
+      "method": "GET",
+      "path": "/api/v1/organizers",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:read"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": false,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "invalid_cursor",
+          "insufficient_scope"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": null,
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "read",
+      "risk": "safe",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "version",
+          "in": "query",
+          "label": "Version",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "version",
+          "description": "The version from the last read. An answer with changed: false means nothing is different.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": null,
+      "responseStatuses": [
+        "200",
+        "401",
+        "403",
+        "405",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"changed\": true,\n    \"version\": \"189f2c41d07ab35e\",\n    \"organizers\": [\n      {\n        \"id\": \"organizer_1\",\n        \"version\": \"41d07ab35e189f2c\",\n        \"kind\": \"tag\",\n        \"name\": \"Weeknight\",\n        \"slug\": \"weeknight\"\n      }\n    ],\n    \"recipes\": [\n      {\n        \"recipeId\": \"recipe_1\",\n        \"version\": \"7ab35e189f2c41d0\",\n        \"organizerIds\": [\n          \"organizer_1\"\n        ]\n      }\n    ],\n    \"smartCookbooks\": [\n      {\n        \"id\": \"smart_cookbook_1\",\n        \"version\": \"5e189f2c41d07ab3\",\n        \"title\": \"Quick dinners\",\n        \"rules\": [\n          {\n            \"side\": \"with\",\n            \"organizerId\": \"organizer_1\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:read\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        },
+        {
+          "status": "429",
+          "name": "rate_limited",
+          "label": "Rate Limited",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"rate_limited\",\n    \"message\": \"Too many requests\",\n    \"status\": 429\n  }\n}"
+        },
+        {
+          "status": "500",
+          "name": "internal_error",
+          "label": "Internal Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"internal_error\",\n    \"message\": \"Internal error: Spoonjoy's server hit an unexpected fault\",\n    \"status\": 500\n  }\n}"
+        },
+        {
+          "status": "503",
+          "name": "temporarily_unavailable",
+          "label": "Temporarily Unavailable",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"temporarily_unavailable\",\n    \"message\": \"The database was briefly unavailable. Retry the same request after the Retry-After header, with the same clientMutationId for a write.\",\n    \"status\": 503,\n    \"details\": {\n      \"retryAfterSeconds\": 1\n    }\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "PATCH /api/v1/organizers/{organizerId}",
+      "operationId": "patchApiV1Organizer",
+      "label": "Rename a tag, category or tool",
+      "method": "PATCH",
+      "path": "/api/v1/organizers/{organizerId}",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "write",
+      "risk": "mutating",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "organizerId",
+          "in": "path",
+          "label": "Organizer Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "organizerId",
+          "description": "Id of a tag, category or tool from GET /api/v1/organizers.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-rename\",\n  \"name\": \"Weeknights\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-rename\",\n  \"name\": \"Weeknights\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "404",
+          "description": "Errors: not_found"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict, name_taken"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"organizer\": {\n      \"id\": \"organizer_1\",\n      \"version\": \"41d07ab35e189f2c\",\n      \"kind\": \"tag\",\n      \"name\": \"Weeknight\",\n      \"slug\": \"weeknight\"\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-rename\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "404",
+          "name": "not_found",
+          "label": "Not Found",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "DELETE /api/v1/organizers/{organizerId}",
+      "operationId": "deleteApiV1Organizer",
+      "label": "Delete a tag, category or tool",
+      "method": "DELETE",
+      "path": "/api/v1/organizers/{organizerId}",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody, query, or X-Client-Mutation-Id",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "destructive",
+      "risk": "destructive",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "organizerId",
+          "in": "path",
+          "label": "Organizer Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "organizerId",
+          "description": "Id of a tag, category or tool from GET /api/v1/organizers.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Client-Mutation-Id",
+          "in": "header",
+          "label": "X Client Mutation Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "delete:item_1:uuid-or-hash",
+          "description": "Optional chef-wide idempotency key for this delete. Prefer the JSON body clientMutationId when possible, and use the same value when retrying the exact same request after a timeout.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "clientMutationId",
+          "in": "query",
+          "label": "Client Mutation Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "clientMutationId",
+          "description": "Optional chef-wide idempotency key for DELETE retries when a client cannot send a JSON body.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "baseVersion",
+          "in": "query",
+          "label": "Base Version",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "baseVersion",
+          "description": "baseVersion for a DELETE sent without a JSON body.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": false,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"removed\": true,\n    \"id\": \"organizer_1\",\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-delete\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        },
+        {
+          "status": "409",
+          "name": "idempotency_in_progress",
+          "label": "Idempotency In Progress",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "POST /api/v1/organizers/{organizerId}/merge",
+      "operationId": "postApiV1OrganizerMerge",
+      "label": "Merge others of its kind into a tag, category or tool",
+      "method": "POST",
+      "path": "/api/v1/organizers/{organizerId}/merge",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "write",
+      "risk": "mutating",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "organizerId",
+          "in": "path",
+          "label": "Organizer Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "organizerId",
+          "description": "Id of a tag, category or tool from GET /api/v1/organizers.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-merge\",\n  \"organizerIds\": [\n    \"organizer_2\"\n  ]\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-merge\",\n  \"organizerIds\": [\n    \"organizer_2\"\n  ]\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "404",
+          "description": "Errors: not_found"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"organizer\": {\n      \"id\": \"organizer_1\",\n      \"version\": \"41d07ab35e189f2c\",\n      \"kind\": \"tag\",\n      \"name\": \"Weeknight\",\n      \"slug\": \"weeknight\"\n    },\n    \"mergedIds\": [\n      \"organizer_2\"\n    ],\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-merge\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "404",
+          "name": "not_found",
+          "label": "Not Found",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "PUT /api/v1/recipes/{id}/organizers",
+      "operationId": "putApiV1RecipeOrganizers",
+      "label": "Set a recipe's tags, categories and tools",
+      "method": "PUT",
+      "path": "/api/v1/recipes/{id}/organizers",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "write",
+      "risk": "mutating",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "label": "Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "recipe_1",
+          "description": "Spoonjoy resource id from a previous list response.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-organize\",\n  \"tags\": [\n    \"Weeknight\"\n  ],\n  \"tools\": [\n    \"Stand mixer\"\n  ],\n  \"baseVersion\": \"7ab35e189f2c41d0\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-organize\",\n  \"tags\": [\n    \"Weeknight\"\n  ],\n  \"tools\": [\n    \"Stand mixer\"\n  ],\n  \"baseVersion\": \"7ab35e189f2c41d0\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "404",
+          "description": "Errors: not_found"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"recipe\": {\n      \"recipeId\": \"recipe_1\",\n      \"version\": \"7ab35e189f2c41d0\",\n      \"organizerIds\": [\n        \"organizer_1\"\n      ]\n    },\n    \"organizers\": [\n      {\n        \"id\": \"organizer_1\",\n        \"version\": \"41d07ab35e189f2c\",\n        \"kind\": \"tag\",\n        \"name\": \"Weeknight\",\n        \"slug\": \"weeknight\"\n      }\n    ],\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organize\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "404",
+          "name": "not_found",
+          "label": "Not Found",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "POST /api/v1/smart-cookbooks",
+      "operationId": "postApiV1SmartCookbooks",
+      "label": "Make a smart cookbook",
+      "method": "POST",
+      "path": "/api/v1/smart-cookbooks",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody",
+        "retentionHours": 24,
+        "replayStatus": [
+          200,
+          201
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "write",
+      "risk": "mutating",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook\",\n  \"title\": \"Quick dinners\",\n  \"rules\": [\n    {\n      \"side\": \"with\",\n      \"organizerId\": \"organizer_1\"\n    }\n  ]\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook\",\n  \"title\": \"Quick dinners\",\n  \"rules\": [\n    {\n      \"side\": \"with\",\n      \"organizerId\": \"organizer_1\"\n    }\n  ]\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "201",
+        "400",
+        "401",
+        "403",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "201",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress, name_taken"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"created\": true,\n    \"smartCookbook\": {\n      \"id\": \"smart_cookbook_1\",\n      \"version\": \"5e189f2c41d07ab3\",\n      \"title\": \"Quick dinners\",\n      \"rules\": [\n        {\n          \"side\": \"with\",\n          \"organizerId\": \"organizer_1\"\n        }\n      ]\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-smart-cookbook\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "201",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"created\": true,\n    \"smartCookbook\": {\n      \"id\": \"smart_cookbook_1\",\n      \"version\": \"5e189f2c41d07ab3\",\n      \"title\": \"Quick dinners\",\n      \"rules\": [\n        {\n          \"side\": \"with\",\n          \"organizerId\": \"organizer_1\"\n        }\n      ]\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-smart-cookbook\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "PATCH /api/v1/smart-cookbooks/{smartCookbookId}",
+      "operationId": "patchApiV1SmartCookbook",
+      "label": "Change a smart cookbook's title or rules",
+      "method": "PATCH",
+      "path": "/api/v1/smart-cookbooks/{smartCookbookId}",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "write",
+      "risk": "mutating",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "smartCookbookId",
+          "in": "path",
+          "label": "Smart Cookbook Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "smartCookbookId",
+          "description": "Smart cookbook id from GET /api/v1/organizers.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook-edit\",\n  \"title\": \"Fast dinners\",\n  \"baseVersion\": \"5e189f2c41d07ab3\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook-edit\",\n  \"title\": \"Fast dinners\",\n  \"baseVersion\": \"5e189f2c41d07ab3\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "404",
+          "description": "Errors: not_found"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict, name_taken"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"smartCookbook\": {\n      \"id\": \"smart_cookbook_1\",\n      \"version\": \"5e189f2c41d07ab3\",\n      \"title\": \"Quick dinners\",\n      \"rules\": [\n        {\n          \"side\": \"with\",\n          \"organizerId\": \"organizer_1\"\n        }\n      ]\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-smart-cookbook-edit\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "404",
+          "name": "not_found",
+          "label": "Not Found",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "DELETE /api/v1/smart-cookbooks/{smartCookbookId}",
+      "operationId": "deleteApiV1SmartCookbook",
+      "label": "Delete a smart cookbook",
+      "method": "DELETE",
+      "path": "/api/v1/smart-cookbooks/{smartCookbookId}",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Organizers",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody, query, or X-Client-Mutation-Id",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "destructive",
+      "risk": "destructive",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "smartCookbookId",
+          "in": "path",
+          "label": "Smart Cookbook Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "smartCookbookId",
+          "description": "Smart cookbook id from GET /api/v1/organizers.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Client-Mutation-Id",
+          "in": "header",
+          "label": "X Client Mutation Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "delete:item_1:uuid-or-hash",
+          "description": "Optional chef-wide idempotency key for this delete. Prefer the JSON body clientMutationId when possible, and use the same value when retrying the exact same request after a timeout.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "clientMutationId",
+          "in": "query",
+          "label": "Client Mutation Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "clientMutationId",
+          "description": "Optional chef-wide idempotency key for DELETE retries when a client cannot send a JSON body.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "baseVersion",
+          "in": "query",
+          "label": "Base Version",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "baseVersion",
+          "description": "baseVersion for a DELETE sent without a JSON body.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": false,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"removed\": true,\n    \"id\": \"organizer_1\",\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-delete\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        },
+        {
+          "status": "409",
+          "name": "idempotency_in_progress",
+          "label": "Idempotency In Progress",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "GET /api/v1/saved-recipes",
+      "operationId": "getApiV1SavedRecipes",
+      "label": "List the recipes you saved",
+      "method": "GET",
+      "path": "/api/v1/saved-recipes",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Recipes",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:read"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": false,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "invalid_cursor",
+          "insufficient_scope"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": null,
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "read",
+      "risk": "safe",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "version",
+          "in": "query",
+          "label": "Version",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "version",
+          "description": "The version from the last read. An answer with changed: false means nothing is different.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": null,
+      "responseStatuses": [
+        "200",
+        "401",
+        "403",
+        "405",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"changed\": true,\n    \"version\": \"2c41d07ab35e189f\",\n    \"recipes\": [\n      {\n        \"id\": \"recipe_1\",\n        \"title\": \"Pasta\",\n        \"description\": \"Weeknight pasta\",\n        \"servings\": \"4\",\n        \"chef\": {\n          \"id\": \"chef_1\",\n          \"username\": \"ari\"\n        },\n        \"coverImageUrl\": \"https://spoonjoy.app/photos/recipes/recipe_1/cover.jpg\",\n        \"coverProvenanceLabel\": \"Original photo\",\n        \"coverSourceType\": \"chef-upload\",\n        \"coverVariant\": \"image\",\n        \"href\": \"/recipes/recipe_1\",\n        \"canonicalUrl\": \"https://spoonjoy.app/recipes/recipe_1\",\n        \"attribution\": {\n          \"creditText\": \"Pasta by ari on Spoonjoy\",\n          \"canonicalUrl\": \"https://spoonjoy.app/recipes/recipe_1\",\n          \"sourceUrl\": \"https://example.com/original-pasta\",\n          \"sourceHost\": \"example.com\",\n          \"sourceRecipe\": null\n        },\n        \"createdAt\": \"2026-06-01T00:00:00.000Z\",\n        \"updatedAt\": \"2026-06-01T00:00:00.000Z\",\n        \"inSaved\": true,\n        \"cookbooks\": [\n          {\n            \"id\": \"cookbook_1\",\n            \"title\": \"Weeknight\"\n          }\n        ]\n      }\n    ]\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:read\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        },
+        {
+          "status": "429",
+          "name": "rate_limited",
+          "label": "Rate Limited",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"rate_limited\",\n    \"message\": \"Too many requests\",\n    \"status\": 429\n  }\n}"
+        },
+        {
+          "status": "500",
+          "name": "internal_error",
+          "label": "Internal Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"internal_error\",\n    \"message\": \"Internal error: Spoonjoy's server hit an unexpected fault\",\n    \"status\": 500\n  }\n}"
+        },
+        {
+          "status": "503",
+          "name": "temporarily_unavailable",
+          "label": "Temporarily Unavailable",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"temporarily_unavailable\",\n    \"message\": \"The database was briefly unavailable. Retry the same request after the Retry-After header, with the same clientMutationId for a write.\",\n    \"status\": 503,\n    \"details\": {\n      \"retryAfterSeconds\": 1\n    }\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "PUT /api/v1/saved-recipes/{id}",
+      "operationId": "putApiV1SavedRecipe",
+      "label": "Keep a recipe in Saved",
+      "method": "PUT",
+      "path": "/api/v1/saved-recipes/{id}",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Recipes",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "write",
+      "risk": "mutating",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "label": "Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "id",
+          "description": "Spoonjoy resource id from a previous list response.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "404",
+          "description": "Errors: not_found"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"recipeId\": \"recipe_1\",\n    \"inSaved\": true,\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-save\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "404",
+          "name": "not_found",
+          "label": "Not Found",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        }
+      ]
+    },
+    {
+      "id": "DELETE /api/v1/saved-recipes/{id}",
+      "operationId": "deleteApiV1SavedRecipe",
+      "label": "Take a recipe out of Saved",
+      "method": "DELETE",
+      "path": "/api/v1/saved-recipes/{id}",
+      "profiles": [
+        "full"
+      ],
+      "tag": "Recipes",
+      "auth": "authenticated",
+      "scopes": [
+        "kitchen:write"
+      ],
+      "grantableScopes": [],
+      "acceptedOauthScopes": [],
+      "credentialModes": [
+        "session",
+        "bearer",
+        "oauth_pkce"
+      ],
+      "retryPolicy": {
+        "retryOn": [
+          "network_timeout",
+          "429",
+          "5xx",
+          "idempotency_in_progress"
+        ],
+        "retryAfterHeader": "Retry-After",
+        "preserveClientMutationId": true,
+        "doNotRetryUnchanged": [
+          "validation_error",
+          "insufficient_scope",
+          "idempotency_conflict"
+        ]
+      },
+      "cursorPolicy": null,
+      "idempotency": {
+        "key": "clientMutationId",
+        "location": "jsonBody, query, or X-Client-Mutation-Id",
+        "retentionHours": 24,
+        "replayStatus": [
+          200
+        ],
+        "conflictStatus": 409,
+        "inProgressRetryAfterSeconds": 2,
+        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
+      },
+      "personalTokenOnly": false,
+      "oauthNote": "",
+      "selfRevokeException": "",
+      "kind": "destructive",
+      "risk": "destructive",
+      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "label": "Id",
+          "required": true,
+          "defaultValue": "",
+          "placeholder": "id",
+          "description": "Spoonjoy resource id from a previous list response.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Client-Mutation-Id",
+          "in": "header",
+          "label": "X Client Mutation Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "delete:item_1:uuid-or-hash",
+          "description": "Optional chef-wide idempotency key for this delete. Prefer the JSON body clientMutationId when possible, and use the same value when retrying the exact same request after a timeout.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "clientMutationId",
+          "in": "query",
+          "label": "Client Mutation Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "clientMutationId",
+          "description": "Optional chef-wide idempotency key for DELETE retries when a client cannot send a JSON body.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "X-Request-Id",
+          "in": "header",
+          "label": "X Request Id",
+          "required": false,
+          "defaultValue": "",
+          "placeholder": "X-Request-Id",
+          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": {
+        "required": false,
+        "contentType": "application/json",
+        "fields": [],
+        "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}",
+        "examples": [
+          {
+            "name": "example",
+            "label": "Example",
+            "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}"
+          }
+        ]
+      },
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "405",
+        "409",
+        "429",
+        "500",
+        "503"
+      ],
+      "responseSummaries": [
+        {
+          "status": "200",
+          "description": "Success"
+        },
+        {
+          "status": "400",
+          "description": "Errors: invalid_json, validation_error"
+        },
+        {
+          "status": "401",
+          "description": "Errors: authentication_required, invalid_token"
+        },
+        {
+          "status": "403",
+          "description": "Errors: insufficient_scope"
+        },
+        {
+          "status": "405",
+          "description": "Errors: method_not_allowed"
+        },
+        {
+          "status": "409",
+          "description": "Errors: idempotency_conflict, idempotency_in_progress"
+        },
+        {
+          "status": "429",
+          "description": "Errors: rate_limited"
+        },
+        {
+          "status": "500",
+          "description": "Errors: internal_error"
+        },
+        {
+          "status": "503",
+          "description": "Errors: temporarily_unavailable"
+        }
+      ],
+      "responseExamples": [
+        {
+          "status": "200",
+          "name": "example",
+          "label": "Example",
+          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"recipeId\": \"recipe_1\",\n    \"inSaved\": false,\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-save\",\n      \"replayed\": false\n    }\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "invalid_json",
+          "label": "Invalid Json",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "400",
+          "name": "validation_error",
+          "label": "Validation Error",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "authentication_required",
+          "label": "Authentication Required",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "401",
+          "name": "invalid_token",
+          "label": "Invalid Token",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
+        },
+        {
+          "status": "403",
+          "name": "insufficient_scope",
+          "label": "Insufficient Scope",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
+        },
+        {
+          "status": "405",
+          "name": "method_not_allowed",
+          "label": "Method Not Allowed",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
+        },
+        {
+          "status": "409",
+          "name": "idempotency_in_progress",
+          "label": "Idempotency In Progress",
+          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
+        }
+      ]
+    },
+    {
       "id": "GET /api/v1/households",
       "operationId": "getApiV1Households",
       "label": "Read the households, their people and shared shopping lists",
@@ -19083,2178 +21255,6 @@ export const API_V1_PLAYGROUND_MANIFEST = {
           "name": "not_found",
           "label": "Not Found",
           "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "GET /api/v1/organizers",
-      "operationId": "getApiV1Organizers",
-      "label": "Read tags, categories, tools and smart cookbooks",
-      "method": "GET",
-      "path": "/api/v1/organizers",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:read"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": false,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "invalid_cursor",
-          "insufficient_scope"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": null,
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "read",
-      "risk": "safe",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "version",
-          "in": "query",
-          "label": "Version",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "version",
-          "description": "The version from the last read. An answer with changed: false means nothing is different.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": null,
-      "responseStatuses": [
-        "200",
-        "401",
-        "403",
-        "405",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"changed\": true,\n    \"version\": \"189f2c41d07ab35e\",\n    \"organizers\": [\n      {\n        \"id\": \"organizer_1\",\n        \"version\": \"41d07ab35e189f2c\",\n        \"kind\": \"tag\",\n        \"name\": \"Weeknight\",\n        \"slug\": \"weeknight\"\n      }\n    ],\n    \"recipes\": [\n      {\n        \"recipeId\": \"recipe_1\",\n        \"version\": \"7ab35e189f2c41d0\",\n        \"organizerIds\": [\n          \"organizer_1\"\n        ]\n      }\n    ],\n    \"smartCookbooks\": [\n      {\n        \"id\": \"smart_cookbook_1\",\n        \"version\": \"5e189f2c41d07ab3\",\n        \"title\": \"Quick dinners\",\n        \"rules\": [\n          {\n            \"side\": \"with\",\n            \"organizerId\": \"organizer_1\"\n          }\n        ]\n      }\n    ]\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:read\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        },
-        {
-          "status": "429",
-          "name": "rate_limited",
-          "label": "Rate Limited",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"rate_limited\",\n    \"message\": \"Too many requests\",\n    \"status\": 429\n  }\n}"
-        },
-        {
-          "status": "500",
-          "name": "internal_error",
-          "label": "Internal Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"internal_error\",\n    \"message\": \"Internal error: Spoonjoy's server hit an unexpected fault\",\n    \"status\": 500\n  }\n}"
-        },
-        {
-          "status": "503",
-          "name": "temporarily_unavailable",
-          "label": "Temporarily Unavailable",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"temporarily_unavailable\",\n    \"message\": \"The database was briefly unavailable. Retry the same request after the Retry-After header, with the same clientMutationId for a write.\",\n    \"status\": 503,\n    \"details\": {\n      \"retryAfterSeconds\": 1\n    }\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "PATCH /api/v1/organizers/{organizerId}",
-      "operationId": "patchApiV1Organizer",
-      "label": "Rename a tag, category or tool",
-      "method": "PATCH",
-      "path": "/api/v1/organizers/{organizerId}",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "write",
-      "risk": "mutating",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "organizerId",
-          "in": "path",
-          "label": "Organizer Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "organizerId",
-          "description": "Id of a tag, category or tool from GET /api/v1/organizers.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-rename\",\n  \"name\": \"Weeknights\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-rename\",\n  \"name\": \"Weeknights\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "404",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "404",
-          "description": "Errors: not_found"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict, name_taken"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"organizer\": {\n      \"id\": \"organizer_1\",\n      \"version\": \"41d07ab35e189f2c\",\n      \"kind\": \"tag\",\n      \"name\": \"Weeknight\",\n      \"slug\": \"weeknight\"\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-rename\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "404",
-          "name": "not_found",
-          "label": "Not Found",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "DELETE /api/v1/organizers/{organizerId}",
-      "operationId": "deleteApiV1Organizer",
-      "label": "Delete a tag, category or tool",
-      "method": "DELETE",
-      "path": "/api/v1/organizers/{organizerId}",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody, query, or X-Client-Mutation-Id",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "destructive",
-      "risk": "destructive",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "organizerId",
-          "in": "path",
-          "label": "Organizer Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "organizerId",
-          "description": "Id of a tag, category or tool from GET /api/v1/organizers.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Client-Mutation-Id",
-          "in": "header",
-          "label": "X Client Mutation Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "delete:item_1:uuid-or-hash",
-          "description": "Optional chef-wide idempotency key for this delete. Prefer the JSON body clientMutationId when possible, and use the same value when retrying the exact same request after a timeout.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "clientMutationId",
-          "in": "query",
-          "label": "Client Mutation Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "clientMutationId",
-          "description": "Optional chef-wide idempotency key for DELETE retries when a client cannot send a JSON body.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "baseVersion",
-          "in": "query",
-          "label": "Base Version",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "baseVersion",
-          "description": "baseVersion for a DELETE sent without a JSON body.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": false,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"removed\": true,\n    \"id\": \"organizer_1\",\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-delete\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        },
-        {
-          "status": "409",
-          "name": "idempotency_in_progress",
-          "label": "Idempotency In Progress",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "POST /api/v1/organizers/{organizerId}/merge",
-      "operationId": "postApiV1OrganizerMerge",
-      "label": "Merge others of its kind into a tag, category or tool",
-      "method": "POST",
-      "path": "/api/v1/organizers/{organizerId}/merge",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "write",
-      "risk": "mutating",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "organizerId",
-          "in": "path",
-          "label": "Organizer Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "organizerId",
-          "description": "Id of a tag, category or tool from GET /api/v1/organizers.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-merge\",\n  \"organizerIds\": [\n    \"organizer_2\"\n  ]\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-merge\",\n  \"organizerIds\": [\n    \"organizer_2\"\n  ]\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "404",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "404",
-          "description": "Errors: not_found"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"organizer\": {\n      \"id\": \"organizer_1\",\n      \"version\": \"41d07ab35e189f2c\",\n      \"kind\": \"tag\",\n      \"name\": \"Weeknight\",\n      \"slug\": \"weeknight\"\n    },\n    \"mergedIds\": [\n      \"organizer_2\"\n    ],\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-merge\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "404",
-          "name": "not_found",
-          "label": "Not Found",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "PUT /api/v1/recipes/{id}/organizers",
-      "operationId": "putApiV1RecipeOrganizers",
-      "label": "Set a recipe's tags, categories and tools",
-      "method": "PUT",
-      "path": "/api/v1/recipes/{id}/organizers",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "write",
-      "risk": "mutating",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "id",
-          "in": "path",
-          "label": "Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "recipe_1",
-          "description": "Spoonjoy resource id from a previous list response.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-organize\",\n  \"tags\": [\n    \"Weeknight\"\n  ],\n  \"tools\": [\n    \"Stand mixer\"\n  ],\n  \"baseVersion\": \"7ab35e189f2c41d0\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-organize\",\n  \"tags\": [\n    \"Weeknight\"\n  ],\n  \"tools\": [\n    \"Stand mixer\"\n  ],\n  \"baseVersion\": \"7ab35e189f2c41d0\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "404",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "404",
-          "description": "Errors: not_found"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"recipe\": {\n      \"recipeId\": \"recipe_1\",\n      \"version\": \"7ab35e189f2c41d0\",\n      \"organizerIds\": [\n        \"organizer_1\"\n      ]\n    },\n    \"organizers\": [\n      {\n        \"id\": \"organizer_1\",\n        \"version\": \"41d07ab35e189f2c\",\n        \"kind\": \"tag\",\n        \"name\": \"Weeknight\",\n        \"slug\": \"weeknight\"\n      }\n    ],\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organize\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "404",
-          "name": "not_found",
-          "label": "Not Found",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "POST /api/v1/smart-cookbooks",
-      "operationId": "postApiV1SmartCookbooks",
-      "label": "Make a smart cookbook",
-      "method": "POST",
-      "path": "/api/v1/smart-cookbooks",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200,
-          201
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "write",
-      "risk": "mutating",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook\",\n  \"title\": \"Quick dinners\",\n  \"rules\": [\n    {\n      \"side\": \"with\",\n      \"organizerId\": \"organizer_1\"\n    }\n  ]\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook\",\n  \"title\": \"Quick dinners\",\n  \"rules\": [\n    {\n      \"side\": \"with\",\n      \"organizerId\": \"organizer_1\"\n    }\n  ]\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "201",
-        "400",
-        "401",
-        "403",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "201",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress, name_taken"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"created\": true,\n    \"smartCookbook\": {\n      \"id\": \"smart_cookbook_1\",\n      \"version\": \"5e189f2c41d07ab3\",\n      \"title\": \"Quick dinners\",\n      \"rules\": [\n        {\n          \"side\": \"with\",\n          \"organizerId\": \"organizer_1\"\n        }\n      ]\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-smart-cookbook\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "201",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"created\": true,\n    \"smartCookbook\": {\n      \"id\": \"smart_cookbook_1\",\n      \"version\": \"5e189f2c41d07ab3\",\n      \"title\": \"Quick dinners\",\n      \"rules\": [\n        {\n          \"side\": \"with\",\n          \"organizerId\": \"organizer_1\"\n        }\n      ]\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-smart-cookbook\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "PATCH /api/v1/smart-cookbooks/{smartCookbookId}",
-      "operationId": "patchApiV1SmartCookbook",
-      "label": "Change a smart cookbook's title or rules",
-      "method": "PATCH",
-      "path": "/api/v1/smart-cookbooks/{smartCookbookId}",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "write",
-      "risk": "mutating",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "smartCookbookId",
-          "in": "path",
-          "label": "Smart Cookbook Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "smartCookbookId",
-          "description": "Smart cookbook id from GET /api/v1/organizers.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook-edit\",\n  \"title\": \"Fast dinners\",\n  \"baseVersion\": \"5e189f2c41d07ab3\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-smart-cookbook-edit\",\n  \"title\": \"Fast dinners\",\n  \"baseVersion\": \"5e189f2c41d07ab3\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "404",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "404",
-          "description": "Errors: not_found"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict, name_taken"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"smartCookbook\": {\n      \"id\": \"smart_cookbook_1\",\n      \"version\": \"5e189f2c41d07ab3\",\n      \"title\": \"Quick dinners\",\n      \"rules\": [\n        {\n          \"side\": \"with\",\n          \"organizerId\": \"organizer_1\"\n        }\n      ]\n    },\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-smart-cookbook-edit\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "404",
-          "name": "not_found",
-          "label": "Not Found",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "DELETE /api/v1/smart-cookbooks/{smartCookbookId}",
-      "operationId": "deleteApiV1SmartCookbook",
-      "label": "Delete a smart cookbook",
-      "method": "DELETE",
-      "path": "/api/v1/smart-cookbooks/{smartCookbookId}",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Organizers",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody, query, or X-Client-Mutation-Id",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "destructive",
-      "risk": "destructive",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "smartCookbookId",
-          "in": "path",
-          "label": "Smart Cookbook Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "smartCookbookId",
-          "description": "Smart cookbook id from GET /api/v1/organizers.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Client-Mutation-Id",
-          "in": "header",
-          "label": "X Client Mutation Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "delete:item_1:uuid-or-hash",
-          "description": "Optional chef-wide idempotency key for this delete. Prefer the JSON body clientMutationId when possible, and use the same value when retrying the exact same request after a timeout.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "clientMutationId",
-          "in": "query",
-          "label": "Client Mutation Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "clientMutationId",
-          "description": "Optional chef-wide idempotency key for DELETE retries when a client cannot send a JSON body.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "baseVersion",
-          "in": "query",
-          "label": "Base Version",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "baseVersion",
-          "description": "baseVersion for a DELETE sent without a JSON body.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": false,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-organizer-delete\",\n  \"baseVersion\": \"41d07ab35e189f2c\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress, edit_conflict"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"removed\": true,\n    \"id\": \"organizer_1\",\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-organizer-delete\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        },
-        {
-          "status": "409",
-          "name": "idempotency_in_progress",
-          "label": "Idempotency In Progress",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "GET /api/v1/saved-recipes",
-      "operationId": "getApiV1SavedRecipes",
-      "label": "List the recipes you saved",
-      "method": "GET",
-      "path": "/api/v1/saved-recipes",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Recipes",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:read"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": false,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "invalid_cursor",
-          "insufficient_scope"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": null,
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "read",
-      "risk": "safe",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "version",
-          "in": "query",
-          "label": "Version",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "version",
-          "description": "The version from the last read. An answer with changed: false means nothing is different.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": null,
-      "responseStatuses": [
-        "200",
-        "401",
-        "403",
-        "405",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"changed\": true,\n    \"version\": \"2c41d07ab35e189f\",\n    \"recipes\": [\n      {\n        \"id\": \"recipe_1\",\n        \"title\": \"Pasta\",\n        \"description\": \"Weeknight pasta\",\n        \"servings\": \"4\",\n        \"chef\": {\n          \"id\": \"chef_1\",\n          \"username\": \"ari\"\n        },\n        \"coverImageUrl\": \"https://spoonjoy.app/photos/recipes/recipe_1/cover.jpg\",\n        \"coverProvenanceLabel\": \"Original photo\",\n        \"coverSourceType\": \"chef-upload\",\n        \"coverVariant\": \"image\",\n        \"href\": \"/recipes/recipe_1\",\n        \"canonicalUrl\": \"https://spoonjoy.app/recipes/recipe_1\",\n        \"attribution\": {\n          \"creditText\": \"Pasta by ari on Spoonjoy\",\n          \"canonicalUrl\": \"https://spoonjoy.app/recipes/recipe_1\",\n          \"sourceUrl\": \"https://example.com/original-pasta\",\n          \"sourceHost\": \"example.com\",\n          \"sourceRecipe\": null\n        },\n        \"createdAt\": \"2026-06-01T00:00:00.000Z\",\n        \"updatedAt\": \"2026-06-01T00:00:00.000Z\",\n        \"inSaved\": true,\n        \"cookbooks\": [\n          {\n            \"id\": \"cookbook_1\",\n            \"title\": \"Weeknight\"\n          }\n        ]\n      }\n    ]\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:read\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        },
-        {
-          "status": "429",
-          "name": "rate_limited",
-          "label": "Rate Limited",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"rate_limited\",\n    \"message\": \"Too many requests\",\n    \"status\": 429\n  }\n}"
-        },
-        {
-          "status": "500",
-          "name": "internal_error",
-          "label": "Internal Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"internal_error\",\n    \"message\": \"Internal error: Spoonjoy's server hit an unexpected fault\",\n    \"status\": 500\n  }\n}"
-        },
-        {
-          "status": "503",
-          "name": "temporarily_unavailable",
-          "label": "Temporarily Unavailable",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"temporarily_unavailable\",\n    \"message\": \"The database was briefly unavailable. Retry the same request after the Retry-After header, with the same clientMutationId for a write.\",\n    \"status\": 503,\n    \"details\": {\n      \"retryAfterSeconds\": 1\n    }\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "PUT /api/v1/saved-recipes/{id}",
-      "operationId": "putApiV1SavedRecipe",
-      "label": "Keep a recipe in Saved",
-      "method": "PUT",
-      "path": "/api/v1/saved-recipes/{id}",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Recipes",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "write",
-      "risk": "mutating",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "id",
-          "in": "path",
-          "label": "Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "id",
-          "description": "Spoonjoy resource id from a previous list response.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": true,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "404",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "404",
-          "description": "Errors: not_found"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"recipeId\": \"recipe_1\",\n    \"inSaved\": true,\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-save\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "404",
-          "name": "not_found",
-          "label": "Not Found",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"not_found\",\n    \"message\": \"Resource not found\",\n    \"status\": 404\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        }
-      ]
-    },
-    {
-      "id": "DELETE /api/v1/saved-recipes/{id}",
-      "operationId": "deleteApiV1SavedRecipe",
-      "label": "Take a recipe out of Saved",
-      "method": "DELETE",
-      "path": "/api/v1/saved-recipes/{id}",
-      "profiles": [
-        "full"
-      ],
-      "tag": "Recipes",
-      "auth": "authenticated",
-      "scopes": [
-        "kitchen:write"
-      ],
-      "grantableScopes": [],
-      "acceptedOauthScopes": [],
-      "credentialModes": [
-        "session",
-        "bearer",
-        "oauth_pkce"
-      ],
-      "retryPolicy": {
-        "retryOn": [
-          "network_timeout",
-          "429",
-          "5xx",
-          "idempotency_in_progress"
-        ],
-        "retryAfterHeader": "Retry-After",
-        "preserveClientMutationId": true,
-        "doNotRetryUnchanged": [
-          "validation_error",
-          "insufficient_scope",
-          "idempotency_conflict"
-        ]
-      },
-      "cursorPolicy": null,
-      "idempotency": {
-        "key": "clientMutationId",
-        "location": "jsonBody, query, or X-Client-Mutation-Id",
-        "retentionHours": 24,
-        "replayStatus": [
-          200
-        ],
-        "conflictStatus": 409,
-        "inProgressRetryAfterSeconds": 2,
-        "retryBodyRule": "Persist and retry the same request, method, path and values included, for this clientMutationId. Spoonjoy ignores JSON key order and whitespace."
-      },
-      "personalTokenOnly": false,
-      "oauthNote": "",
-      "selfRevokeException": "",
-      "kind": "destructive",
-      "risk": "destructive",
-      "guide": "Requires an authenticated chef. Session mode uses your Spoonjoy login; Bearer mode uses a pasted sj_... token for external-client testing.",
-      "params": [
-        {
-          "name": "id",
-          "in": "path",
-          "label": "Id",
-          "required": true,
-          "defaultValue": "",
-          "placeholder": "id",
-          "description": "Spoonjoy resource id from a previous list response.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Client-Mutation-Id",
-          "in": "header",
-          "label": "X Client Mutation Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "delete:item_1:uuid-or-hash",
-          "description": "Optional chef-wide idempotency key for this delete. Prefer the JSON body clientMutationId when possible, and use the same value when retrying the exact same request after a timeout.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "clientMutationId",
-          "in": "query",
-          "label": "Client Mutation Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "clientMutationId",
-          "description": "Optional chef-wide idempotency key for DELETE retries when a client cannot send a JSON body.",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "X-Request-Id",
-          "in": "header",
-          "label": "X Request Id",
-          "required": false,
-          "defaultValue": "",
-          "placeholder": "X-Request-Id",
-          "description": "Optional client-generated request id. Spoonjoy echoes it in X-Request-Id and the REST envelope for logs, retries, and support.",
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "requestBody": {
-        "required": false,
-        "contentType": "application/json",
-        "fields": [],
-        "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}",
-        "examples": [
-          {
-            "name": "example",
-            "label": "Example",
-            "example": "{\n  \"clientMutationId\": \"device-uuid-save\"\n}"
-          }
-        ]
-      },
-      "responseStatuses": [
-        "200",
-        "400",
-        "401",
-        "403",
-        "405",
-        "409",
-        "429",
-        "500",
-        "503"
-      ],
-      "responseSummaries": [
-        {
-          "status": "200",
-          "description": "Success"
-        },
-        {
-          "status": "400",
-          "description": "Errors: invalid_json, validation_error"
-        },
-        {
-          "status": "401",
-          "description": "Errors: authentication_required, invalid_token"
-        },
-        {
-          "status": "403",
-          "description": "Errors: insufficient_scope"
-        },
-        {
-          "status": "405",
-          "description": "Errors: method_not_allowed"
-        },
-        {
-          "status": "409",
-          "description": "Errors: idempotency_conflict, idempotency_in_progress"
-        },
-        {
-          "status": "429",
-          "description": "Errors: rate_limited"
-        },
-        {
-          "status": "500",
-          "description": "Errors: internal_error"
-        },
-        {
-          "status": "503",
-          "description": "Errors: temporarily_unavailable"
-        }
-      ],
-      "responseExamples": [
-        {
-          "status": "200",
-          "name": "example",
-          "label": "Example",
-          "example": "{\n  \"ok\": true,\n  \"requestId\": \"req_example\",\n  \"data\": {\n    \"recipeId\": \"recipe_1\",\n    \"inSaved\": false,\n    \"mutation\": {\n      \"clientMutationId\": \"device-uuid-save\",\n      \"replayed\": false\n    }\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "invalid_json",
-          "label": "Invalid Json",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_json\",\n    \"message\": \"Invalid JSON body\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "400",
-          "name": "validation_error",
-          "label": "Validation Error",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"validation_error\",\n    \"message\": \"Request validation failed: a field is missing or malformed\",\n    \"status\": 400\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "authentication_required",
-          "label": "Authentication Required",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"authentication_required\",\n    \"message\": \"Authentication required\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "401",
-          "name": "invalid_token",
-          "label": "Invalid Token",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"invalid_token\",\n    \"message\": \"Invalid API token\",\n    \"status\": 401\n  }\n}"
-        },
-        {
-          "status": "403",
-          "name": "insufficient_scope",
-          "label": "Insufficient Scope",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"insufficient_scope\",\n    \"message\": \"Missing required scope: kitchen:write\",\n    \"status\": 403\n  }\n}"
-        },
-        {
-          "status": "405",
-          "name": "method_not_allowed",
-          "label": "Method Not Allowed",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"method_not_allowed\",\n    \"message\": \"Method not allowed\",\n    \"status\": 405\n  }\n}"
-        },
-        {
-          "status": "409",
-          "name": "idempotency_in_progress",
-          "label": "Idempotency In Progress",
-          "example": "{\n  \"ok\": false,\n  \"requestId\": \"req_example\",\n  \"error\": {\n    \"code\": \"idempotency_in_progress\",\n    \"message\": \"Idempotency key is already in progress; retry shortly\",\n    \"status\": 409,\n    \"details\": {\n      \"retryAfterSeconds\": 2\n    }\n  }\n}"
         }
       ]
     },

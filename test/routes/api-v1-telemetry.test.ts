@@ -1538,10 +1538,12 @@ describe("API v1 mutation and validation telemetry", () => {
     expectAccountOperation({ routeTemplate: "/api/v1/blocks/{chefId}", requestId: "req_account_operation_unblock", operation: "moderation.block.delete", status: 200, forbidden: [cookie, otherChef.id] });
 
     for (const [path, operation] of [["plan", "plan.read"], ["plan/sync", "plan.sync"], ["organizers", "organizers.read"], ["saved-recipes", "saved-recipes.read"], ["households", "households.read"]] as const) {
+      // Households are read with D1's own statements, and this request has no D1.
+      const status = path === "households" ? 503 : 200;
       const requestId = `req_account_operation_${operation}`;
       const read = await loader(routeArgs(apiRequest(`http://localhost/api/v1/${path}?from=2026-12-28&to=2026-12-28`, requestId, { Cookie: cookie }), path).args);
-      expect(read.status).toBe(200);
-      expectAccountOperation({ routeTemplate: `/api/v1/${path}`, requestId, operation, status: 200, forbidden: [cookie, "2026-12-28"] });
+      expect(read.status).toBe(status);
+      expectAccountOperation({ routeTemplate: `/api/v1/${path}`, requestId, operation, status, forbidden: [cookie, "2026-12-28"] });
     }
     const addMeal = apiJsonRequest("POST", "plan/entries", "req_account_operation_plan_add", { Cookie: cookie }, {
       clientMutationId: "telemetry-plan-add", kind: "note", date: "2026-12-28", mealType: "dinner", title: "Telemetry tacos",
