@@ -2389,7 +2389,10 @@ async function maybeCreateSpoonCover(
   }
 
   const previousActiveCover = await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
+  // The cover takes the cook's id, so when two tries of one request both get here only one makes it and asks for its
+  // drawing. The other answers with that cover.
   const cover = await createCover(input.db, {
+    id: input.spoon.id,
     recipeId: input.recipe.id,
     imageUrl: input.spoon.photoUrl,
     sourceType: "spoon",
@@ -2398,7 +2401,13 @@ async function maybeCreateSpoonCover(
     createdById: input.principal.id,
     sourceImageUrl: input.spoon.photoUrl,
     generationStatus: "processing",
+  }).catch((error: unknown) => {
+    if (isPrismaErrorCode(error, "P2002")) return null;
+    throw error;
   });
+  if (!cover) {
+    return (await existingSpoonCoverPayload(input.db, input.recipe, input.spoon, input.origin, requestD1(args.context)))!;
+  }
   await activateSpoonCoverForDecision(input.db, {
     recipeId: input.recipe.id,
     coverId: cover.id,
