@@ -531,7 +531,10 @@ describe("a change sent again weeks after its answer was lost", () => {
     }
     expect(await db.recipeSpoon.count()).toBe(1);
     expect(await db.recipeCover.count({ where: { recipeId: own.id } })).toBe(2);
-    expect(PHOTOS.delete).toHaveBeenCalledTimes(1);
+    // The stopped try's photo goes, and the one the cover shows now stays.
+    const [stopped, kept] = PHOTOS.put.mock.calls.map(([key]) => key);
+    expect(await PHOTOS.head(stopped!)).toBeNull();
+    expect(await PHOTOS.head(kept!)).toEqual({ key: kept });
   });
 
   it("keeps a finished cover it can't tell is finished, and finishes the same cover when noting it failed", async () => {
