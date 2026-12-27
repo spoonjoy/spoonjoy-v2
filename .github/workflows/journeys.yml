@@ -407,7 +407,9 @@ jobs:
           PARTS: 3
           # How Playwright shares the journeys out: part 1 also runs the census and part 2 the Move in
           # journeys, which slow its own, so part 3 takes the most and the parts end close together (#635).
-          PWTEST_SHARD_WEIGHTS: "8:42:50"
+          # Weigh a change here by how long the tests take, not by how many move: the first tests of part 3 are
+          # the desktop cooking journeys, and are long.
+          PWTEST_SHARD_WEIGHTS: "8:37:55"
           # Only the daily and hand-started runs time the 500-recipe move-in (tag @move-in-timed): its
           # 461 photos take the cleanup about 15 minutes to delete, too long for every pull request.
           TIME_LARGE_MOVE_IN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
