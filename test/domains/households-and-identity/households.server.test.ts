@@ -330,6 +330,98 @@ describe("membership", () => {
   });
 });
 
+describe("two owners at the same moment", () => {
+  /** A store where `meanwhile` happens between the first read of the members and the write decided from it. */
+  function racing(meanwhile: () => Promise<unknown>): typeof store {
+    let pending: (() => Promise<unknown>) | null = meanwhile;
+    return {
+      ...store,
+      members: async (householdId) => {
+        const read = await store.members(householdId);
+        const next = pending;
+        pending = null;
+        await next?.();
+        return read;
+      },
+    };
+  }
+
+  /** Ann and Ben own it, and Cal can only look. */
+  async function twoOwners() {
+    const id = await homeOf("ann");
+    for (const [userId, role] of [["ben", "member"], ["cal", "viewer"]] as const) {
+      const { token } = await inviteInto(id, { role });
+      await acceptInvite(store, { token, userId, userEmail: null, now });
+    }
+    await changeMemberRole(store, { householdId: id, userId: "ann", targetId: "ben", role: "owner" });
+    return id;
+  }
+
+  const roles = async (id: string) =>
+    Object.fromEntries((await store.members(id)).map((member) => [member.userId, member.role]));
+
+  it("lets one of two owners changing each other's role through, so an owner is left", async () => {
+    const id = await twoOwners();
+    const first = racing(() => changeMemberRole(store, { householdId: id, userId: "ben", targetId: "ann", role: "member" }));
+    expect(await changeMemberRole(first, { householdId: id, userId: "ann", targetId: "ben", role: "member" })).toEqual({
+      ok: false,
+      error: "Only an owner can change roles.",
+      forbidden: true,
+    });
+    expect(await roles(id)).toEqual({ ann: "member", ben: "owner", cal: "viewer" });
+  });
+
+  it("keeps the last owner in when both leave", async () => {
+    const id = await twoOwners();
+    const first = racing(() => leave(store, { householdId: id, userId: "ben" }));
+    expect(await leave(first, { householdId: id, userId: "ann" })).toEqual({
+      ok: false,
+      error: "Make someone else an owner before you leave.",
+      forbidden: true,
+    });
+    expect(await roles(id)).toEqual({ ann: "owner", cal: "viewer" });
+  });
+
+  it("lets the last person leave when the others went first", async () => {
+    const id = await homeOf("ann");
+    const { token } = await inviteInto(id);
+    await acceptInvite(store, { token, userId: "ben", userEmail: null, now });
+    expect((await leave(store, { householdId: id, userId: "ben" })).ok).toBe(true);
+    expect((await leave(store, { householdId: id, userId: "ann" })).ok).toBe(true);
+    expect(await store.household(id)).toBeNull();
+  });
+
+  it("doesn't take someone out who was just made an owner, or by someone who no longer is one", async () => {
+    const id = await twoOwners();
+    const promoted = racing(() => changeMemberRole(store, { householdId: id, userId: "ben", targetId: "cal", role: "owner" }));
+    expect(await removeFromHousehold(promoted, { householdId: id, userId: "ann", targetId: "cal" })).toEqual({
+      ok: false,
+      error: "Change their role before removing another owner.",
+      forbidden: true,
+    });
+    await changeMemberRole(store, { householdId: id, userId: "ann", targetId: "cal", role: "viewer" });
+    const demoted = racing(() => changeMemberRole(store, { householdId: id, userId: "ben", targetId: "ann", role: "member" }));
+    expect(await removeFromHousehold(demoted, { householdId: id, userId: "ann", targetId: "cal" })).toEqual({
+      ok: false,
+      error: "Only an owner can remove people.",
+      forbidden: true,
+    });
+    expect(await roles(id)).toEqual({ ann: "member", ben: "owner", cal: "viewer" });
+  });
+
+  it("asks to try again when the household changes under every try", async () => {
+    const id = await twoOwners();
+    const stale = await store.members(id);
+    await changeMemberRole(store, { householdId: id, userId: "ben", targetId: "ann", role: "member" });
+    const behind = { ...store, members: async () => stale };
+    const again = { ok: false, error: "The household just changed. Try again." };
+    expect(await changeMemberRole(behind, { householdId: id, userId: "ann", targetId: "ben", role: "member" })).toEqual(again);
+    expect(await removeFromHousehold(behind, { householdId: id, userId: "ann", targetId: "cal" })).toEqual(again);
+    expect(await leave(behind, { householdId: id, userId: "ben" })).toEqual(again);
+    expect(await roles(id)).toEqual({ ann: "member", ben: "owner", cal: "viewer" });
+  });
+});
+
 describe("joining races", () => {
   it("refuses the loser when two people race for an invite's last use", async () => {
     const id = await homeOf("ann");
