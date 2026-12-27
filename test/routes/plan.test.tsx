@@ -614,6 +614,22 @@ describe("meal plan route", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       });
 
+      it.each(["Recipe", "Note"])("can't add on the guessed day: a %s waits until the cook's own is known (#1501)", async (kind) => {
+        const add = kind === "Recipe" ? "Add to plan" : "Add note";
+        const sheet = await movedSheet(async (first) => {
+          await userEvent.click(within(first).getByRole("radio", { name: kind }));
+          if (kind === "Note") await userEvent.type(within(first).getByRole("textbox", { name: "Title" }), "Pizza night");
+          const held = within(first).getByRole("button", { name: add });
+          expect(held).toHaveAttribute("aria-busy", "true");
+          await userEvent.click(held);
+          await userEvent.type(within(first).getByRole("textbox", { name: kind === "Note" ? "Title" : "Scale" }), "{Enter}");
+          expect(await db.planEntry.count()).toBe(0);
+        });
+        await userEvent.click(within(sheet).getByRole("button", { name: add }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect((await db.planEntry.findMany()).map((entry) => entry.date)).toEqual([date]);
+      });
+
       it("keeps the meal, recipe and scale already chosen, and plans them on that day", async () => {
         const sheet = await movedSheet(async (first) => {
           await userEvent.selectOptions(within(first).getByRole("combobox", { name: "Meal" }), "lunch");
@@ -785,7 +801,10 @@ describe("meal plan route", () => {
       render(<Stub initialEntries={[linked ? `/plan?recipe=${pie.id}` : "/plan"]} />);
       if (!linked) await userEvent.click((await screen.findAllByRole("button", { name: /^Plan a meal for / }))[0]!);
       const sheet = await screen.findByRole("dialog");
-      await userEvent.click(within(sheet).getByRole("button", { name: "Add to plan" }));
+      const add = within(sheet).getByRole("button", { name: "Add to plan" });
+      // A link's Add waits while the page finds today in this machine's time zone.
+      await waitFor(() => expect(add).not.toHaveAttribute("aria-busy", "true"));
+      await userEvent.click(add);
       const remove = await screen.findByRole("button", { name: /^Remove Apple pie from / });
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
