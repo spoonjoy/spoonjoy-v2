@@ -4,7 +4,7 @@
 // ParityJourneys exactly.
 //
 // Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, recipe-checked,
-// cook-step, cookbook, chef, sign-in, kitchen-empty.
+// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
 // sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
 // native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
@@ -15,14 +15,14 @@
 //
 // Read-only: the chef's seeded kitchen and the newbie's empty one, opened in a fresh browser context
 // per device and scheme. Opening cook mode changes no saved progress (cooking.journey.ts's history
-// tests do the same as the chef). The two exceptions, recipe-checked and the cook journey, change cook
+// tests do the same as the chef). The exceptions, recipe-checked, cook-finish and the cook journey, change cook
 // progress as a scratch cook (COOK_SCRATCH). Desktop Chrome only, because each test builds its own devices, as
 // cooking-now-postures.desktop.journey.ts does. The shots go up as the parity-shots artifact.
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import type { Browser, BrowserContextOptions, Locator, Page, TestInfo } from "@playwright/test";
 import { pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
-import { resetCookProgress } from "./support/cook-progress";
+import { cookProgressSaved, resetCookProgress } from "./support/cook-progress";
 import { personaStorageStatePath, scratchForProject, scratchStorageStateForProject } from "./support/personas";
 
 const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
@@ -746,3 +746,49 @@ describeRecipeChecked(IPAD_LANDSCAPE, "light");
 describeRecipeChecked(IPAD_LANDSCAPE, "dark");
 describeRecipeChecked(DESKTOP, "light");
 describeRecipeChecked(DESKTOP, "dark");
+
+// Cook mode's last step with Finish cooking in view, as spoonjoy-apple's ParityCapture.cookFinish turns to it and shoots
+// it. Turning a step changes cook progress, so it cooks the chef's recipe as COOK_SCRATCH, from progress reset first, as
+// recipe-checked does. It stops short of finishing.
+function describeCookFinish(device: Device, scheme: Scheme) {
+  test.describe(`Parity capture: cook mode's last step, ${device.name}, ${scheme}`, () => {
+    test.use({ ...device.context, colorScheme: scheme, storageState: scratchStorageStateForProject(COOK_SCRATCH) });
+
+    test.beforeEach(async ({ page }, testInfo) => {
+      await resetCookProgress(page, LEMON_RICE_ID, scratchForProject(COOK_SCRATCH, testInfo.project.name).id);
+    });
+
+    test("turns to the last step, where Finish cooking is @mutates", async ({ page, verifyAfterReload }, testInfo) => {
+      const panel = page.getByTestId("cook-mode-panel");
+      const finish = panel.getByRole("button", { name: "Finish cooking", exact: true });
+
+      await open(page, LEMON_RICE, "Lemon Herb Rice");
+      await page.getByRole("link", { name: "Cook mode", exact: true }).click();
+      await expect(panel).toContainText("Step 1 of 3");
+      await panel.getByRole("button", { name: "Next step", exact: true }).click();
+      await expect(panel).toContainText("Step 2 of 3");
+      const onLastStep = cookProgressSaved(page, LEMON_RICE_ID, (progress) => progress.activeStepIndex === 2);
+      await panel.getByRole("button", { name: "Next step", exact: true }).click();
+      await onLastStep;
+      await expect(panel).toContainText("Step 3 of 3");
+      await expect(finish).toBeInViewport({ ratio: 1 });
+      await shoot(page, testInfo, "cook-finish", device, scheme);
+
+      await verifyAfterReload(async () => {
+        await expect(panel).toContainText("Step 3 of 3");
+        await expect(finish).toBeVisible();
+      });
+    });
+  });
+}
+
+describeCookFinish(IPHONE, "light");
+describeCookFinish(IPHONE, "dark");
+describeCookFinish(DUO_OPEN, "light");
+describeCookFinish(DUO_OPEN, "dark");
+describeCookFinish(IPAD, "light");
+describeCookFinish(IPAD, "dark");
+describeCookFinish(IPAD_LANDSCAPE, "light");
+describeCookFinish(IPAD_LANDSCAPE, "dark");
+describeCookFinish(DESKTOP, "light");
+describeCookFinish(DESKTOP, "dark");
