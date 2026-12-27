@@ -6,7 +6,8 @@ vi.mock("~/lib/analytics-server", async (importOriginal) => ({
 }));
 
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { useNavigate } from "react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub, createTestRecipe, createTestUser } from "../utils";
 import { db } from "~/lib/db.server";
@@ -588,14 +589,14 @@ describe("meal plan route", () => {
     });
 
     /** The page on its real loader and action, for the signed-in cook. A removal is saved at once; `answerRemove` holds back its answer. */
-    function livePlan(answerRemove: Promise<unknown> = Promise.resolve(), answerAdd: Promise<unknown> = Promise.resolve()) {
+    function livePlan(answerRemove: Promise<unknown> = Promise.resolve(), answerAdd: Promise<unknown> = Promise.resolve(), Component = PlanPage) {
       const signedIn = (request: Request, form?: FormData) => {
         const body = form ? { body: new URLSearchParams([...form].map(([name, value]) => [name, String(value)])) } : {};
         return { request: new UndiciRequest(request.url, { method: request.method, headers: { Cookie: cookie }, ...body }) as unknown as Request, context: { cloudflare: { env: ENV } }, params: {} } as never;
       };
       return createTestRoutesStub([{
         path: "/plan",
-        Component: PlanPage,
+        Component,
         loader: async ({ request }: { request: Request }) => loader(signedIn(request)),
         action: async ({ request }: { request: Request }) => {
           const form = await request.formData();
@@ -665,8 +666,26 @@ describe("meal plan route", () => {
 
       adding.open();
 
-      await screen.findByRole("button", { name: /^Remove Leftovers from / , hidden: true });
+      await screen.findByRole("button", { name: /^Remove Leftovers from /, hidden: true });
       expect(within(screen.getByRole("dialog")).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+    });
+
+    it("closes the sheet when the browser's Back goes to another week", async () => {
+      function PlanWithBack() {
+        const navigate = useNavigate();
+        return <><button type="button" onClick={() => void navigate(-1)}>Back</button><PlanPage /></>;
+      }
+      const Stub = livePlan(undefined, undefined, PlanWithBack);
+      render(<Stub initialEntries={["/plan?week=2026-11-25", "/plan"]} />);
+      await screen.findByRole("heading", { name: "Week of Dec 14" });
+      await userEvent.click((await screen.findAllByRole("button", { name: /^Plan a meal for / }))[0]!);
+      await screen.findByRole("dialog");
+
+      // The open sheet covers the page, so a pointer can't reach the stand-in for the browser's Back button.
+      fireEvent.click(screen.getByText("Back"));
+
+      expect(await screen.findByRole("heading", { name: "Week of Nov 23" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("keeps the sheet open while its meal is refused, and closes it once the corrected one is added", async () => {
