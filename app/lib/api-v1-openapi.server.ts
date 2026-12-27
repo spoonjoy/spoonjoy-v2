@@ -2847,9 +2847,9 @@ const exampleHousehold = {
   version: "d07ab35e189f2c41",
   name: "Home",
   myRole: "owner",
-  members: [{ userId: "chef_1", version: "b35e189f2c41d07a", username: "demo_chef", photoUrl: null, role: "owner" }],
+  members: [{ userId: "chef_1", version: "b35e189f2c41d07a", username: "jules", photoUrl: null, role: "owner" }],
   invites: [],
-  lists: [{ id: "list_1", version: "9f2c41d07ab35e18", name: "Groceries", canDelete: true, items: [{ id: "item_1", text: "2 lemons", checked: false, addedBy: "demo_chef" }] }],
+  lists: [{ id: "list_1", version: "9f2c41d07ab35e18", name: "Groceries", canDelete: true, items: [{ id: "item_1", text: "2 lemons", checked: false, addedBy: "jules" }] }],
 };
 const exampleOrganizer = { id: "organizer_1", version: "41d07ab35e189f2c", kind: "tag", name: "Weeknight", slug: "weeknight" };
 const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41d0", organizerIds: ["organizer_1"] };

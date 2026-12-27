@@ -757,9 +757,9 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
       "version": "d07ab35e189f2c41",
       "name": "Home",
       "myRole": "owner",
-      "members": [{ "userId": "chef_1", "version": "b35e189f2c41d07a", "username": "demo_chef", "photoUrl": null, "role": "owner" }],
+      "members": [{ "userId": "chef_1", "version": "b35e189f2c41d07a", "username": "jules", "photoUrl": null, "role": "owner" }],
       "invites": [{ "id": "invite_1", "role": "member", "email": null, "expiresAt": "2027-01-09T12:00:00.000Z" }],
-      "lists": [{ "id": "list_1", "version": "9f2c41d07ab35e18", "name": "Groceries", "canDelete": true, "items": [{ "id": "item_1", "text": "2 lemons", "checked": false, "addedBy": "demo_chef" }] }]
+      "lists": [{ "id": "list_1", "version": "9f2c41d07ab35e18", "name": "Groceries", "canDelete": true, "items": [{ "id": "item_1", "text": "2 lemons", "checked": false, "addedBy": "jules" }] }]
     }]
   }
 }
