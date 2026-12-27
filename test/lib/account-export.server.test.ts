@@ -167,6 +167,9 @@ describe("buildAccountExport", () => {
       account: { photoUrl: null, signInMethods: [] },
       recipes: [],
       cookbooks: [],
+      smartCookbooks: [],
+      savedRecipes: [],
+      mealPlan: null,
       shoppingList: [],
       cooks: [],
     });
@@ -186,6 +189,57 @@ describe("buildAccountExport", () => {
     expect(exported!.cookbooks[0]!.recipes).toEqual([]);
     expect(exported!.cooks).toMatchObject([{ recipeTitle: PRIVATE_RECIPE_TITLE, note: "Good crust" }]);
     expect(JSON.stringify(exported)).not.toContain("Hidden Pie");
+  });
+
+  it("includes smart cookbooks, saved recipes and the meal plan", async () => {
+    const { ada, bread, graceDish } = await arrange();
+    const weeknight = await db.organizer.findFirstOrThrow({ where: { ownerId: ada.id, slug: "weeknight" } });
+    await db.smartCookbook.create({
+      data: {
+        ownerId: ada.id,
+        title: "Quick",
+        rules: { create: [{ side: "without", organizerId: "deleted", position: 1 }, { side: "with", organizerId: weeknight.id, position: 0 }] },
+      },
+    });
+    const secret = await db.recipe.create({ data: { title: "Secret Stew", chefId: graceDish.chefId } });
+    const binned = await db.recipe.create({ data: { title: "Binned", chefId: graceDish.chefId, deletedAt: NOW } });
+    for (const recipeId of [graceDish.id, secret.id, binned.id]) await db.savedRecipe.create({ data: { userId: ada.id, recipeId, savedAt: NOW } });
+    const meal = { date: "2026-10-12", mealType: "dinner", kind: "recipe" };
+    await db.mealPlan.create({
+      data: {
+        ownerId: ada.id,
+        timeZone: "America/Los_Angeles",
+        entries: {
+          create: [
+            { ...meal, position: 0, recipeId: bread.id, recipeTitle: "Bread", scaleFactor: 2, cookedAt: NOW },
+            { ...meal, position: 1, recipeId: secret.id, recipeTitle: "Secret Stew", note: "Double the salt" },
+            { ...meal, position: 2, recipeTitle: "Long gone" },
+            { ...meal, date: "2026-10-11", mealType: "lunch", kind: "note", title: "Leftovers" },
+            { ...meal, kind: "note", title: "Taken off", deletedAt: NOW },
+          ],
+        },
+        rules: { create: [{ id: "rule", weekday: 1, organizerIds: JSON.stringify([weeknight.id, "deleted"]) }] },
+      },
+    });
+    await db.recipe.update({ where: { id: secret.id }, data: { visibility: "private" } });
+
+    const exported = await buildAccountExport(db, ada.id, ORIGIN, NOW);
+    expect(exported!.smartCookbooks).toMatchObject([
+      { title: "Quick", rules: [{ side: "with", kind: "tag", name: "Weeknight" }, { side: "without", kind: null, name: null }] },
+    ]);
+    expect(exported!.savedRecipes).toEqual([{ id: graceDish.id, title: "Soup", chef: "grace", savedAt: NOW.toISOString() }]);
+    expect(exported!.mealPlan).toMatchObject({
+      timeZone: "America/Los_Angeles",
+      firstDayOfWeek: 1,
+      entries: [
+        { date: "2026-10-11", mealType: "lunch", kind: "note", title: "Leftovers", recipeTitle: null, cookedAt: null },
+        { date: "2026-10-12", kind: "recipe", recipeId: bread.id, recipeTitle: "Bread", scaleFactor: 2, cookedAt: NOW.toISOString() },
+        { recipeTitle: PRIVATE_RECIPE_TITLE, note: "Double the salt" },
+        { recipeId: null, recipeTitle: "Long gone" },
+      ],
+      rules: [{ weekday: 1, mealType: null, organizers: [{ kind: "tag", name: "Weeknight" }, { kind: null, name: null }] }],
+    });
+    expect(JSON.stringify(exported)).not.toMatch(/Secret Stew|Binned|Taken off/);
   });
 
   it("returns null for a missing account", async () => {
