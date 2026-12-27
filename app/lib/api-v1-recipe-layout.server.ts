@@ -27,8 +27,9 @@ export async function changeRecipeLayout(
 
 /** A change from an app. It says how long ago the cook made it, so one sent late doesn't undo a newer one. */
 export async function changeRecipeLayoutFrom(db: RecipeViewDb, userId: string, { changedSecondsAgo = 0, ...body }: Record<string, unknown>) {
-  if (typeof changedSecondsAgo !== "number" || changedSecondsAgo < 0) {
-    return { ok: false, code: "validation_error", message: "changedSecondsAgo must be a number of seconds, 0 or more" } as const;
+  if (typeof changedSecondsAgo !== "number") {
+    return { ok: false, code: "validation_error", message: "changedSecondsAgo must be a number of seconds" } as const;
   }
-  return changeRecipeLayout(db, userId, body, changedSecondsAgo * 1000);
+  // A device whose clock was set back since the change works out less than nothing: it was just now.
+  return changeRecipeLayout(db, userId, body, Math.max(0, changedSecondsAgo) * 1000);
 }

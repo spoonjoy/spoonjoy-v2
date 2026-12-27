@@ -913,7 +913,7 @@ describe("API v1 OpenAPI document", () => {
     const document = buildApiV1OpenApiDocument();
     const op = operation(document, "/api/v1/me/recipe-layout", "PATCH");
     expect(op["x-idempotency"]).toBeUndefined();
-    expect(document.components.schemas.ChangeRecipeLayoutRequest).toMatchObject({ properties: { changedSecondsAgo: { type: "number", minimum: 0 } } });
+    expect(document.components.schemas.ChangeRecipeLayoutRequest).toMatchObject({ properties: { changedSecondsAgo: { type: "number", default: 0 } } });
     for (const method of ["GET", "PATCH"] as const) {
       expect(responseExample(document, "/api/v1/me/recipe-layout", method, "200").data).toEqual({
         layout: { miseEnPlace: true, stepAmounts: true, notes: true, largeText: true },
