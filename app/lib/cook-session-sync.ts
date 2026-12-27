@@ -243,9 +243,11 @@ export function mergeCookProgress(
     checkedStepOutputIds: mergeIds(base.checkedStepOutputIds, local.checkedStepOutputIds, remote.checkedStepOutputIds),
   };
   // The cook had checks, and the server is at the first step with none: it was finished or cleared on another device. A
-  // page turned here belonged to that cook, and would put the recipe back in Cooking now. Checking something starts it again.
-  const ended = anythingChecked(base) && remote.activeStepIndex === 0 && !anythingChecked(merged);
-  const step = ended || sameStep(local, base) ? remote : local;
+  // page turned here belonged to that cook, and would put the recipe back in Cooking now. Checking something starts it
+  // again, on the step where it was checked.
+  const ended = anythingChecked(base) && remote.activeStepIndex === 0 && !anythingChecked(remote);
+  const keepsLocalStep = ended ? anythingChecked(merged) : !sameStep(local, base);
+  const step = keepsLocalStep ? local : remote;
   return { ...merged, activeStepIndex: step.activeStepIndex, activeStepId: step.activeStepId };
 }
 

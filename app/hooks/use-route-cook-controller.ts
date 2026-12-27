@@ -295,6 +295,9 @@ export function useRouteCookController(
   const [checkedStepOutputs, setCheckedStepOutputs] = useState<Set<string>>(new Set());
   const [isCookMode, setIsCookMode] = useState(false);
   const [activeCookStepIndex, setActiveCookStepIndex] = useState(0);
+  // The step to save for every tab and device. It moves only when a page is turned, here or elsewhere: a tab that opens
+  // on its own, earlier step must not take the cook back to it.
+  const [savedStepIndex, setSavedStepIndex] = useState(0);
   const [loadedCookProgressRecipeId, setLoadedCookProgressRecipeId] = useState<string | null>(null);
   const pendingCookModeScroll = useRef(false);
   // Whether this tab has its own step for the recipe (sessionStorage), which another tab's or
@@ -311,12 +314,12 @@ export function useRouteCookController(
   }), [recipe, steps]);
 
   const cookProgress = useMemo<CookProgressValue>(() => ({
-    activeStepIndex: activeCookStepIndex,
-    activeStepId: steps[activeCookStepIndex]?.id ?? null,
+    activeStepIndex: savedStepIndex,
+    activeStepId: steps[savedStepIndex]?.id ?? null,
     scaleFactor,
     checkedIngredientIds: Array.from(checkedIngredients),
     checkedStepOutputIds: Array.from(checkedStepOutputs),
-  }), [activeCookStepIndex, steps, scaleFactor, checkedIngredients, checkedStepOutputs]);
+  }), [savedStepIndex, steps, scaleFactor, checkedIngredients, checkedStepOutputs]);
   // What this tab shows, for progress arriving from the account.
   const shown = useRef({ anyChecked: false, cookMode: false });
   useEffect(() => {
@@ -335,6 +338,7 @@ export function useRouteCookController(
     setScaleFactor(progress.scaleFactor);
     setCheckedIngredients(new Set(progress.checkedIngredientIds));
     setCheckedStepOutputs(new Set(progress.checkedStepOutputIds));
+    setSavedStepIndex(progress.activeStepIndex);
     if (!tabOwnsStep.current) setActiveCookStepIndex(progress.activeStepIndex);
   }, []);
   const syncStatus = useCookSessionSync({
@@ -415,6 +419,7 @@ export function useRouteCookController(
     setCheckedIngredients(new Set());
     setCheckedStepOutputs(new Set());
     setActiveCookStepIndex(0);
+    setSavedStepIndex(0);
 
     const storedProgress = cookSessionUserId
       ? readSyncedCookProgress(cookSessionUserId, recipe.id, cookProgressBounds)
@@ -424,6 +429,7 @@ export function useRouteCookController(
       setCheckedIngredients(storedProgress.checkedIngredientIds);
       setCheckedStepOutputs(storedProgress.checkedStepOutputIds);
       setActiveCookStepIndex(storedProgress.activeStepIndex);
+      setSavedStepIndex(storedProgress.activeStepIndex);
     }
     if (plannedScale !== null) setScaleFactor(plannedScale);
 
@@ -450,8 +456,8 @@ export function useRouteCookController(
     }
 
     writeCookProgress(recipe.id, {
-      activeStepIndex: activeCookStepIndex,
-      activeStepId: steps[activeCookStepIndex]?.id ?? null,
+      activeStepIndex: savedStepIndex,
+      activeStepId: steps[savedStepIndex]?.id ?? null,
       scaleFactor,
       checkedIngredientIds: checkedIngredients,
       checkedStepOutputIds: checkedStepOutputs,
@@ -460,7 +466,7 @@ export function useRouteCookController(
     recipe.id,
     loadedCookProgressRecipeId,
     cookSessionUserId,
-    activeCookStepIndex,
+    savedStepIndex,
     steps,
     scaleFactor,
     checkedIngredients,
@@ -468,13 +474,15 @@ export function useRouteCookController(
   ]);
 
   useEffect(() => {
-    setActiveCookStepIndex((current) => {
+    const withinRecipe = (current: number) => {
       if (steps.length === 0) {
         return 0;
       }
 
       return Math.min(current, steps.length - 1);
-    });
+    };
+    setActiveCookStepIndex(withinRecipe);
+    setSavedStepIndex(withinRecipe);
   }, [steps.length]);
 
   const scrollCookModeIntoView = useCallback(() => {
@@ -543,16 +551,18 @@ export function useRouteCookController(
 
   const cooking = !nothingInProgress(activeCookStepIndex, checkedIngredients.size + checkedStepOutputs.size);
   const finishCooking = useFinishCooking(recipe.id, cooking, () => {
-    const finished = { checkedIngredients, checkedStepOutputs, activeCookStepIndex };
+    const finished = { checkedIngredients, checkedStepOutputs, activeCookStepIndex, savedStepIndex };
     clearProgress();
     tabOwnsStep.current = false;
     setActiveCookStepIndex(0);
+    setSavedStepIndex(0);
     exitCookMode();
     return () => {
       setCheckedIngredients(finished.checkedIngredients);
       setCheckedStepOutputs(finished.checkedStepOutputs);
       tabOwnsStep.current = true;
       setActiveCookStepIndex(finished.activeCookStepIndex);
+      setSavedStepIndex(finished.savedStepIndex);
     };
   });
 
@@ -583,8 +593,8 @@ export function useRouteCookController(
     if (loadedCookProgressRecipeId !== recipe.id || cookSessionUserId) return;
     recordLocalCookingNow({
       recipe: { id: recipe.id, title: recipe.title, coverImageUrl },
-      activeStepId: steps[activeCookStepIndex]?.id ?? null,
-      activeStepIndex: activeCookStepIndex,
+      activeStepId: steps[savedStepIndex]?.id ?? null,
+      activeStepIndex: savedStepIndex,
       stepCount: steps.length,
       checkedIds: [...checkedIngredients, ...checkedStepOutputs],
       totalCount: cookProgressBounds.ingredientIds.size + cookProgressBounds.stepOutputIds.size,
@@ -597,7 +607,7 @@ export function useRouteCookController(
     recipe.title,
     coverImageUrl,
     steps,
-    activeCookStepIndex,
+    savedStepIndex,
     checkedIngredients,
     checkedStepOutputs,
     cookProgressBounds,
@@ -619,8 +629,10 @@ export function useRouteCookController(
     toggleStepOutput,
     setScale,
     goToStep: (index) => {
+      const step = clampStepIndex(index, steps.length);
       tabOwnsStep.current = true;
-      setActiveCookStepIndex(clampStepIndex(index, steps.length));
+      setActiveCookStepIndex(step);
+      setSavedStepIndex(step);
     },
     enterCookMode,
     exitCookMode,

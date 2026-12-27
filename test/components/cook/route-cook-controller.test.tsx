@@ -325,13 +325,57 @@ describe("each tab's own cooking state", () => {
       expect(result.current.activeStepIndex).toBe(step);
       expect([...result.current.checkedIngredientIds]).toEqual([]);
       // A tab that sent its old step again would list the recipe as cooking.
-      const saves = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
-      expect(saves.length > 0).toBe(step !== 0);
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
       unmount();
     } finally {
       vi.useRealTimers();
       fetchMock.mockRestore();
     }
+  });
+
+  it("shows a tab's own step without saving it over the account's, until a page is turned", async () => {
+    const further = { activeStepIndex: 2, activeStepId: fluff.id, scaleFactor: 1, checkedIngredientIds: [rinse.ingredients[0].id], checkedStepOutputIds: [] };
+    const state = { attemptId: "11111111-1111-4111-8111-111111111111", revision: 3, progress: further };
+    const saves: unknown[] = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method !== "PATCH") return new Response(JSON.stringify({ state }));
+      const { changes } = JSON.parse(String(init.body));
+      saves.push(changes);
+      return new Response(JSON.stringify({ state: { ...state, revision: 4, progress: { ...further, ...changes } } }));
+    });
+    writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode: "cook", activeStepIndex: 0, activeStepId: rinse.id });
+    writeSyncedCookCache("user-1", LOADER_DATA.recipe.id, { progress: further, server: state });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result, unmount } = renderHook(() => useRouteCookController({ ...LOADER_DATA, cookSessionUserId: "user-1" }), { wrapper });
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(result.current.activeStepIndex).toBe(0);
+      expect(saves).toEqual([]);
+
+      await act(async () => result.current.goToStep(1));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(result.current.activeStepIndex).toBe(1);
+      expect(saves).toEqual([{ activeStepIndex: 1, activeStepId: simmer.id }]);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("leaves the step this browser keeps for a signed-out cook alone when a tab on an earlier one loads", async () => {
+    saveSharedStep(2);
+    writeCookTab({ recipeId: LOADER_DATA.recipe.id, mode: "cook", activeStepIndex: 0, activeStepId: rinse.id });
+    const first = renderHook(() => useRouteCookController(LOADER_DATA), { wrapper });
+    await act(async () => undefined);
+    expect(first.result.current.activeStepIndex).toBe(0);
+    first.unmount();
+
+    window.sessionStorage.clear();
+    const fresh = renderHook(() => useRouteCookController(LOADER_DATA), { wrapper });
+    await act(async () => undefined);
+    expect(fresh.result.current.activeStepIndex).toBe(2);
   });
 
   it.each([
