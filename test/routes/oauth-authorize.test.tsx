@@ -412,7 +412,7 @@ describe("oauth.authorize route", () => {
     expect(await screen.findByRole("heading", { name: /connect claude to spoonjoy/i })).toBeInTheDocument();
     expect(screen.getByText("Unverified app")).toBeVisible();
     expect(screen.getAllByText("https://claude.ai")).toHaveLength(2);
-    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent?.replace(/\s+/g, " "))).toEqual([
       "Unverified appSends you back to https://claude.ai. Approve only if you recognize this site and started the connection.",
       "Claude can make broad kitchen changes. Approve only if this is the connection you started.",
     ]);
@@ -464,7 +464,7 @@ describe("oauth.authorize route", () => {
     });
     await screen.findByRole("heading", { name: "Connect Claude to Spoonjoy" });
     expect(screen.queryByText("Unverified app")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent?.replace(/\s+/g, " "))).toEqual([
       "Sends you back to https://claude.ai. Approve only if you started this connection.",
       ...(access ? [access] : []),
     ]);

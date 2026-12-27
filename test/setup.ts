@@ -48,8 +48,22 @@ import { configure } from "@testing-library/react";
 configure({ defaultIgnore: "script, style, [data-testid='recipe-print-page'] *" });
 import "./warning-policy";
 import { vi, beforeAll, expect } from "vitest";
+import { toHaveAccessibleDescription } from "@testing-library/jest-dom/matchers";
 import { refuseLongLikePatterns } from "./helpers/d1-like";
 import React from "react";
+
+// Ouro may join the last words of a description with a no-break space, which reads the same. A string
+// matches whatever kind of space is between its words, as with toHaveTextContent.
+expect.extend({
+  toHaveAccessibleDescription(element: Element, ...expected: unknown[]) {
+    const [words] = expected;
+    const anySpace = typeof words === "string" && words.trim() !== ""
+      ? [new RegExp(`^${words.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")}$`)]
+      : expected;
+    return (toHaveAccessibleDescription as unknown as (this: unknown, ...args: unknown[]) => { pass: boolean; message: () => string })
+      .apply(this, [element, ...anySpace]);
+  },
+});
 
 // happy-dom does not compile the app's Tailwind stylesheet. Supply its installed base
 // token here; CI's Ouro browser projects load the actual stylesheet and check the theme.

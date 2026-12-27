@@ -2,7 +2,6 @@
 // the Item field clears after a successful add (R-M3-3, ui-map bug 10), rapid taps on
 // different rows never undo each other (ui-map bug 11), and the dock's "Add" (a link to
 // /shopping-list#add-item) focuses the Item field, not only scrolls to it.
-import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

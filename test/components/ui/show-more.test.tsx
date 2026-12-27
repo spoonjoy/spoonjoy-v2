@@ -1,4 +1,3 @@
-import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLoaderData } from "react-router";
