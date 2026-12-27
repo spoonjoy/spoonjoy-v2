@@ -184,6 +184,35 @@ describe("ai-placeholder-cover.server scheduleAiPlaceholderCover", () => {
     await expectPlaceholderFailed("quota_exhausted");
   });
 
+  describe("for a live test's account", () => {
+    const makeCover = (email: string, extra: Partial<Parameters<typeof scheduleAiPlaceholderCover>[0]>) =>
+      db.user.update({ where: { id: userId }, data: { email } })
+        .then(() => scheduleAiPlaceholderCover({ db, userId, recipeId, coverId, title: "Pasta", description: null, logger: errorSpy, ...extra }));
+
+    it("pays for no cover and spends no quota", async () => {
+      const runner = makeRunner();
+      const analyticsFetchImpl = postHogFetchSpy();
+      await makeCover("codex-smoke-1@example.com", { runner, bucket: mockR2(), postHogConfig: { enabled: true, key: "ph_test", host: "https://posthog.example" }, analyticsFetchImpl });
+      expect(runner.textToImage).not.toHaveBeenCalled();
+      await expectPlaceholderFailed("test_account");
+      expect(await db.imageGenLedger.count({ where: { userId } })).toBe(0);
+      expect(postHogBodies(analyticsFetchImpl)).toEqual([
+        expect.objectContaining({ event: "spoonjoy.image_generation.skipped", properties: expect.objectContaining({ reason: "test_account" }) }),
+      ]);
+    });
+
+    it("still makes a real cover when the account is there to test covers", async () => {
+      const runner = makeRunner();
+      await makeCover("codex-cover-1@example.com", { runner, bucket: mockR2() });
+      expect(runner.textToImage).toHaveBeenCalledOnce();
+    });
+
+    it("still uses QA's sample pictures, which cost nothing", async () => {
+      await makeCover("codex-smoke-1@example.com", { env: { IMAGE_PROVIDER_PRIMARY: "sample" }, bucket: sampleR2() });
+      expect(await db.recipeCover.findUniqueOrThrow({ where: { id: coverId } })).toMatchObject({ status: "ready", generationStatus: "succeeded" });
+    });
+  });
+
   it("returns silently when no placeholder image provider is configured", async () => {
     const analyticsFetchImpl = postHogFetchSpy();
     await scheduleAiPlaceholderCover({
@@ -475,12 +504,12 @@ describe("ai-placeholder-cover.server scheduleAiPlaceholderCover", () => {
       description: null,
       runner,
       bucket: mockR2(),
-      timeLimits: { totalMs: 60, attemptTimeoutMs: 60 },
+      timeLimits: { totalMs: 500, attemptTimeoutMs: 500 },
       logger: errorSpy,
     });
 
     expect(Date.now() - started).toBeLessThan(5_000);
-    await expectPlaceholderFailed("ran out of its 60ms budget");
+    await expectPlaceholderFailed("ran out of its 500ms budget");
     // The provider request itself is aborted, not just abandoned.
     expect(providerSignal?.aborted).toBe(true);
     expect(errorSpy.error).toHaveBeenCalledWith("ai-placeholder cover generation failed", expect.anything());
