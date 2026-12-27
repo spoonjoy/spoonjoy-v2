@@ -116,7 +116,7 @@ const triggerClass =
   "rounded-ouro-control-md border border-solid border-input bg-transparent text-start text-base text-foreground sm:pointer-fine:text-sm " +
   "font-[inherit] cursor-pointer select-none [-webkit-tap-highlight-color:transparent] " +
   "outline-ring outline-offset-2 focus-visible:outline-2 " +
-  "transition-[border-color,background-color] duration-(--ouro-duration-fast) ease-[ease] " +
+  "transition-[border-color] duration-(--ouro-duration-fast) ease-[ease] " +
   "pointer-fine:hover:not-data-disabled:border-(--ouro-ring-hover) not-data-disabled:active:bg-accent/60 aria-invalid:border-destructive " +
   "data-disabled:cursor-not-allowed data-disabled:opacity-50 dark:bg-input/30 " +
   "[&_[data-placeholder]]:text-muted-foreground [&>svg]:size-ouro-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";

@@ -355,15 +355,25 @@ const itemsFix = '<Menu trigger={…} items={[{ label: "Edit", onClick: edit }]}
 // Stryker disable next-line StringLiteral: production only, where devThrow leaves the fix out; the tests run in development.
 const noFix = "";
 
+/** The JSX a part's error shows, by the part's name. Read in development; a production build drops it. */
+const menuPartShapes: Record<string, string> = {
+  MenuItem: "<MenuItem>Edit</MenuItem>",
+  MenuCheckboxItem: "<MenuCheckboxItem>Pin</MenuCheckboxItem>",
+  MenuRadioGroup: '<MenuRadioGroup><MenuRadioItem value="a">A</MenuRadioItem></MenuRadioGroup>',
+  MenuGroup: '<MenuGroup label="Recipe">…</MenuGroup>',
+  MenuSub: '<MenuSub label="Share">…</MenuSub>',
+  MenuSeparator: "<MenuSeparator />",
+};
+
 /** Throws in development, with the JSX the item belongs in, unless it sits inside a Menu. */
-function useMenuPart(part: string, inner: string): { sheet: boolean } {
+function useMenuPart(part: string): { sheet: boolean } {
   const context = useContext(MenuContext);
   if (!context) {
     devThrow(
       part,
       "must be rendered inside <Menu>",
       process.env.NODE_ENV !== "production"
-        ? `<Menu trigger={<Button>Actions</Button>}>${inner}</Menu>`
+        ? `<Menu trigger={<Button>Actions</Button>}>${menuPartShapes[part]}</Menu>`
         : /* istanbul ignore next @preserve -- production only */ "",
     );
   }
@@ -1042,7 +1052,7 @@ export function MenuItem(props: MenuItemProps): JSX.Element {
   const { children, onClick, href, current, shortcut, tone: toneProp, disabled, axAction, onSelect, variant, asChild, checked } = props;
   const platform = usePlatform();
   const reason = useDisabledReason(props, undefined);
-  useMenuPart("MenuItem", "<MenuItem>Edit</MenuItem>");
+  useMenuPart("MenuItem");
   const tone = toneProp === "destructive" ? "destructive" : undefined;
   useDevWarnings(
     "MenuItem",
@@ -1126,7 +1136,7 @@ export interface MenuCheckboxItemProps {
  */
 export function MenuCheckboxItem({ children, shortcut, onCheckedChange, axAction, ...rest }: MenuCheckboxItemProps): JSX.Element {
   const platform = usePlatform();
-  useMenuPart("MenuCheckboxItem", "<MenuCheckboxItem>Pin</MenuCheckboxItem>");
+  useMenuPart("MenuCheckboxItem");
   useDevWarnings(
     "MenuCheckboxItem",
     process.env.NODE_ENV !== "production" ? () => [shortcutWarning("MenuCheckboxItem", shortcut)] : /* istanbul ignore next @preserve -- production only */ undefined,
@@ -1173,7 +1183,7 @@ export interface MenuRadioGroupProps {
  * </MenuRadioGroup>
  */
 export function MenuRadioGroup({ children, label, onValueChange, ...rest }: MenuRadioGroupProps): JSX.Element {
-  useMenuPart("MenuRadioGroup", '<MenuRadioGroup><MenuRadioItem value="a">A</MenuRadioItem></MenuRadioGroup>');
+  useMenuPart("MenuRadioGroup");
   return (
     <BaseMenu.RadioGroup {...rest} {...(onValueChange ? { onValueChange: (next: string) => onValueChange(next) } : {})}>
       {label !== undefined && <BaseMenu.GroupLabel data-slot="menu-label" className={menuGroupLabelClass}>{label}</BaseMenu.GroupLabel>}
@@ -1258,7 +1268,7 @@ export interface MenuGroupProps {
  * </MenuGroup>
  */
 export function MenuGroup({ label, children }: MenuGroupProps): JSX.Element {
-  useMenuPart("MenuGroup", '<MenuGroup label="Recipe">…</MenuGroup>');
+  useMenuPart("MenuGroup");
   useDevWarnings(
     "MenuGroup",
     process.env.NODE_ENV !== "production"
@@ -1315,7 +1325,7 @@ export interface MenuSubProps {
  * </MenuSub>
  */
 export function MenuSub({ label, icon, children, disabled, backLabel = "Back" }: MenuSubProps): JSX.Element {
-  const { sheet } = useMenuPart("MenuSub", '<MenuSub label="Share">…</MenuSub>');
+  const { sheet } = useMenuPart("MenuSub");
   // Owned here, so the Back item can close only this submenu.
   const [open, setOpen] = useState(false);
   // Once the submenu closes other than by the pointer leaving (the left arrow, Escape, a press), a pointer resting on its item
@@ -1392,6 +1402,6 @@ export function MenuSub({ label, icon, children, disabled, backLabel = "Back" }:
  * <MenuItem tone="destructive" onClick={remove}>Delete</MenuItem>
  */
 export function MenuSeparator(): JSX.Element {
-  useMenuPart("MenuSeparator", "<MenuSeparator />");
+  useMenuPart("MenuSeparator");
   return <BaseMenu.Separator data-slot="menu-separator" className={menuSeparatorClass} />;
 }

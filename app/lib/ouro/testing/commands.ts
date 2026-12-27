@@ -620,12 +620,16 @@ interface FrameAt {
   watched: boolean | "unknown" | "frame";
   /** Chromium had not answered by the time limit. */
   unanswered?: boolean;
+  /** The frame there navigated while Chromium was being asked, so the answer is about a document that is gone. */
+  stale?: boolean;
   where: string;
   url?: string;
   frameId?: string | undefined;
   /** Chromium's id for the frame's element, when the point is on a frame in another process. */
   node?: number;
 }
+/** What Chromium says of a node or a world whose document was replaced after the hit test found it. */
+const STALE_NODE = /Cannot find context with specified id|Node with given id does not belong to the document|No node with given id found|No node found for given backend id/;
 /** One frame's answer to a `TOUCH_WATCH` call, or why the call failed. */
 interface FrameAnswer<T> {
   frame: Frame;
@@ -869,7 +873,8 @@ async function frameAtPoint(session: CDPSession, { x, y }: { x: number; y: numbe
     }
   } catch (error) {
     lap("failed");
-    return { watched: "unknown", where: (error instanceof Error ? error.message : String(error)).split("\n")[0]! };
+    const where = (error instanceof Error ? error.message : String(error)).split("\n")[0]!;
+    return STALE_NODE.test(where) ? { watched: false, stale: true, where: `navigating (${where})` } : { watched: "unknown", where };
   } finally {
     if (trace) traceStep(trace, `asked Chromium: ${took.join(", ")}`);
   }
@@ -1121,7 +1126,8 @@ async function watchTarget(
         traceStep(trace, "waited for every frame's watch");
         return { calls };
       }
-      const soon = inside === false ? new Promise<void>((resolve) => setTimeout(resolve, TOUCH_POLL_MS)) : change;
+      // A frame that navigated during the question may have announced its change before the kit listened for it.
+      const soon = inside === false || at.stale ? new Promise<void>((resolve) => setTimeout(resolve, TOUCH_POLL_MS)) : change;
       const expired = await within(Promise.race([change, soon]), deadline, "expired").then(
         () => false,
         () => true,

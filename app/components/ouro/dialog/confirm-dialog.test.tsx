@@ -87,6 +87,12 @@ describe("ConfirmDialog", () => {
     expect(document.getElementById(describedBy)!.textContent).toBe("This can't be undone.");
   });
 
+  it("describes itself by nothing when it has no description", async () => {
+    const element = await open({ description: undefined });
+    expect(element.querySelector("[data-slot=dialog-description]")).toBeNull();
+    expect(element.hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it("gives Cancel focus on open", async () => {
     await open();
     expect(document.activeElement).toBe(button("Cancel").element());
