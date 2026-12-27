@@ -118,7 +118,8 @@ function DaySection({ day, today, lastMade, onAdd }: DayProps) {
   );
 }
 
-type Adding = { date: string; kind: "recipe" | "note"; formKey: string };
+/** `linkedOn` is the plan's today when a recipe's link opened the sheet; a day's own Add leaves it out. */
+type Adding = { date: string; kind: "recipe" | "note"; formKey: string; linkedOn?: string };
 
 const ADD_KINDS = [
   { value: "recipe", label: "Recipe" },
@@ -240,7 +241,10 @@ export function WeekPlan({ week, recipes, chosenRecipeId, answer, canEdit }: Wee
   const defaultDay = week.days.some((day) => day.date === week.today) ? week.today : week.start;
   const firstKind = recipes.length > 0 ? "recipe" : "note";
   // A recipe's "Plan this meal" link opens the sheet on that recipe.
-  const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: defaultDay, kind: "recipe", formKey } : null);
+  const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: defaultDay, kind: "recipe", formKey, linkedOn: week.today } : null);
+  // The page loads again once the browser says what day it is for the cook: the link's sheet moves to that day, even
+  // when it falls in another week.
+  if (chosenRecipeId && adding?.linkedOn && adding.linkedOn !== week.today) setAdding({ ...adding, date: defaultDay, formKey, linkedOn: week.today });
   const open = adding?.formKey === formKey ? adding : null;
   const onAdd = canEdit ? (date: string) => setAdding({ date, kind: firstKind, formKey }) : null;
 
