@@ -262,6 +262,7 @@ describe("/developers/playground", () => {
       "Shopping List",
       "Meal Plan",
       "Organizers",
+      "Households",
       "Tokens",
       "OAuth",
       "Agent Approval",
