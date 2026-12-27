@@ -24,7 +24,8 @@ export interface OrganizerStore {
   linksTo(organizerIds: readonly string[]): Promise<OrganizerLink[]>;
   /** Adds and removes links, and deletes organizers, in one batch. */
   apply(change: { add: OrganizerLink[]; remove: OrganizerLink[]; deleteIds?: string[] }): Promise<void>;
-  rename(organizer: Organizer): Promise<void>;
+  /** Gives this organizer its new name; false when it is no longer as `from` was read, or the new name was just taken. */
+  rename(from: Organizer, to: Organizer): Promise<boolean>;
   /** How many live recipes carry each of these organizers; an organizer with none may be missing. */
   liveRecipeCounts(organizerIds: readonly string[]): Promise<Map<string, number>>;
   /** The live recipes carrying an organizer, most recently changed first. */
@@ -84,17 +85,23 @@ async function owned(store: OrganizerStore, ownerId: string, organizerId: string
   return organizer && organizer.ownerId === ownerId ? organizer : null;
 }
 
+/**
+ * Renames an organizer of the owner's. When another change gets in between reading it and writing, it starts over from
+ * how things are now. With `seenName`, one renamed to something else since the caller read it is not found.
+ */
 export async function renameOrganizerById(
   store: OrganizerStore,
   ownerId: string,
   organizerId: string,
   name: unknown,
+  seenName?: string,
 ): Promise<RenameResult | { ok: false; reason: "not-found" }> {
   const organizer = await owned(store, ownerId, organizerId);
   if (!organizer) return { ok: false, reason: "not-found" };
   const result = renameOrganizer(organizer, name, await store.organizersOf(ownerId, organizer.kind));
-  if (result.ok) await store.rename(result.organizer);
-  return result;
+  if (!result.ok) return result;
+  if (seenName !== undefined && organizer.name !== seenName && organizer.name !== result.organizer.name) return { ok: false, reason: "not-found" };
+  return (await store.rename(organizer, result.organizer)) ? result : renameOrganizerById(store, ownerId, organizerId, name, seenName);
 }
 
 /** Merges `mergedIds` into `keepId`: their recipes move onto the kept organizer and they are deleted. Same owner, same kind. */

@@ -1,6 +1,8 @@
 // @vitest-environment node
 // A cook's tags, categories and tools by tool: list them, set a recipe's, and find recipes by them.
+import type { PrismaClient } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { renameNamedOrganizer } from "~/domains/kitchen/adapters/organizer-tools.server";
 import { createApiCredential, authenticateApiToken } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { callSpoonjoyMcpTool, type SpoonjoyMcpContext } from "~/lib/mcp/spoonjoy-tools.server";
@@ -118,6 +120,72 @@ describe("tags, categories and tools by tool", () => {
     await expect(rename({ name: "Fast", newName: "Speedy" })).rejects.toThrow('There is no tag named "Fast". Use one of: Quick, School nights.');
     await expect(rename({ kind: "colour" })).rejects.toMatchObject({ status: 400 });
     await expect((await signedIn()).call("rename_recipe_organizer", { kind: "tag", name: "Quick", newName: "Mine" })).rejects.toThrow("The person has no tag yet.");
+  });
+
+  describe("when another change lands just before a rename is written", () => {
+    /** The database, with `change` run once, just before (or after) the first rename is written. */
+    const interrupted = (change: () => Promise<unknown>, when: "before" | "after" = "before") => {
+      let ran = false;
+      return db.$extends({
+        query: {
+          organizer: {
+            async $allOperations({ operation, args, query }) {
+              if (ran || !operation.startsWith("update")) return query(args);
+              ran = true;
+              if (when === "before") await change();
+              const result = await query(args);
+              if (when === "after") await change();
+              return result;
+            },
+          },
+        },
+      }) as unknown as PrismaClient;
+    };
+    const kitchen = async (...tags: string[]) => {
+      const { user, call, recipe } = await signedIn();
+      await call("organize_recipe", { recipeId: (await recipe("Lemon rice", "2026-01-01")).id, tags });
+      const names = async () => (await call("list_recipe_organizers")).tags.map(({ name }) => name).sort();
+      return { ownerId: user.id, names, rename: (name: string, newName: string) => call("rename_recipe_organizer", { kind: "tag", name, newName }) };
+    };
+
+    it("leaves the other agent's new name, and says which names there are now", async () => {
+      const { ownerId, names, rename } = await kitchen("Quick", "Cosy");
+      const racing = interrupted(() => rename("Quick", "Fast"));
+      const answer = await renameNamedOrganizer(racing, ownerId, { kind: "tag", name: "Quick", newName: "Speedy" });
+      expect(answer).toMatchObject({ ok: false, status: 400, message: expect.stringContaining('There is no tag named "Quick". Use one of: ') });
+      expect(answer).toMatchObject({ message: expect.stringContaining("Fast") });
+      expect(await names()).toEqual(["Cosy", "Fast"]);
+    });
+
+    it("says the name is taken when another one just got it", async () => {
+      const { ownerId, names, rename } = await kitchen("Quick", "Cosy");
+      const racing = interrupted(() => rename("Cosy", "Speedy"));
+      expect(await renameNamedOrganizer(racing, ownerId, { kind: "tag", name: "Quick", newName: "Speedy" })).toEqual({
+        ok: false, status: 400, message: "There is already a tag named that. Use merge_recipe_organizers to make the two one.",
+      });
+      expect(await names()).toEqual(["Quick", "Speedy"]);
+    });
+
+    it("counts it as done when both asked for the same name, and refuses when it was deleted", async () => {
+      const { ownerId, names, rename } = await kitchen("Quick", "Cosy");
+      const same = interrupted(() => rename("Quick", "Speedy"));
+      const organizer = { kind: "tag", name: "Speedy", recipeCount: 1, href: "/tags/speedy" };
+      expect(await renameNamedOrganizer(same, ownerId, { kind: "tag", name: "Quick", newName: "Speedy" })).toMatchObject({ ok: true, organizer });
+      const gone = interrupted(() => db.organizer.deleteMany({ where: { ownerId, name: "Speedy" } }));
+      expect(await renameNamedOrganizer(gone, ownerId, { kind: "tag", name: "Speedy", newName: "Fast" })).toMatchObject({
+        ok: false, message: 'There is no tag named "Speedy". Use one of: Cosy.',
+      });
+      expect(await names()).toEqual(["Cosy"]);
+    });
+
+    it("answers what it did when the tag is renamed again straight after, on no recipe", async () => {
+      const { ownerId } = await kitchen("Quick");
+      await db.recipeOrganizer.deleteMany();
+      const after = interrupted(() => db.organizer.updateMany({ where: { ownerId }, data: { name: "Later", slug: "later" } }), "after");
+      expect(await renameNamedOrganizer(after, ownerId, { kind: "tag", name: "Quick", newName: "Speedy" })).toEqual({
+        ok: true, renamed: true, organizer: { kind: "tag", name: "Speedy", recipeCount: 0, href: "/tags/speedy" },
+      });
+    });
   });
 
   it("merges one into another of its kind, with its recipes and smart cookbooks", async () => {

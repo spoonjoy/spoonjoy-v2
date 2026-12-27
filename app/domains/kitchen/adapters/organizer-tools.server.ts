@@ -102,27 +102,31 @@ export async function organizeRecipeWithPrisma(db: PrismaClient, ownerId: string
 /** One of the cook's organizers as a caller names it: its kind, and its name in any capitals. */
 type NamedOrganizer = { kind: unknown; name: unknown };
 
-/** An organizer as `listOrganizersWithPrisma` gives it, with its kind. */
-async function counted(db: PrismaClient, ownerId: string, kind: OrganizerKind, slug: string) {
-  const { organizer, recipeCount } = (await listOrganizers(prismaOrganizerStore(db), ownerId, kind)).find((each) => each.organizer.slug === slug)!;
-  return { kind, name: organizer.name, recipeCount, href: organizerHref(organizer) };
+/** An organizer as `listOrganizersWithPrisma` gives it, with its kind. It may have changed again since it was read. */
+async function counted(db: PrismaClient, organizer: Organizer) {
+  const recipeCount = (await prismaOrganizerStore(db).liveRecipeCounts([organizer.id])).get(organizer.id) ?? 0;
+  return { kind: organizer.kind, name: organizer.name, recipeCount, href: organizerHref(organizer) };
 }
 
 // Each change below looks everything up once and retries only its writes, so a write that landed though its answer was
 // lost still reports what it did.
 
 /** Renames one of the cook's organizers everywhere it is used. Asked again, it finds the new name and changes nothing. */
-export async function renameNamedOrganizer(db: PrismaClient, ownerId: string, { newName, ...named }: NamedOrganizer & { newName: string }) {
+export async function renameNamedOrganizer(db: PrismaClient, ownerId: string, { newName, ...named }: NamedOrganizer & { newName: string }): Promise<
+  { ok: true; renamed: boolean; message?: string; organizer: Awaited<ReturnType<typeof counted>> } | NamedOrganizersRefusal
+> {
   if (containsObjectionableContent(newName)) return refuse(OBJECTIONABLE_CONTENT_MESSAGE);
   const owned = await ownedBy(db, ownerId);
   const found = organizerNamed("the request", named, owned);
   if ("ok" in found) {
     // A repeat after a lost answer looks like this, and so does a mistyped name: the message says which names there are.
     const already = owned.find((organizer) => organizer.kind === parseOrganizerKind(named.kind) && organizer.name === normalizeOrganizerName(newName));
-    return already ? { ok: true as const, renamed: false, message: found.message, organizer: await counted(db, ownerId, already.kind, already.slug) } : found;
+    return already ? { ok: true as const, renamed: false, message: found.message, organizer: await counted(db, already) } : found;
   }
-  const result = await retryD1Write({ scope: "organizer.rename.mcp" }, () => renameOrganizerById(prismaOrganizerStore(db), ownerId, found.id, newName));
-  if (result.ok) return { ok: true as const, renamed: true, organizer: await counted(db, ownerId, found.kind, result.organizer.slug) };
+  const result = await retryD1Write({ scope: "organizer.rename.mcp" }, () => renameOrganizerById(prismaOrganizerStore(db), ownerId, found.id, newName, found.name));
+  if (result.ok) return { ok: true as const, renamed: true, organizer: await counted(db, result.organizer) };
+  // Another agent renamed or deleted it first: asking again says which names there are now.
+  if (result.reason === "not-found") return renameNamedOrganizer(db, ownerId, { ...named, newName });
   return refuse(
     result.reason === "taken"
       ? `There is already a ${found.kind} named that. Use merge_recipe_organizers to make the two one.`
@@ -138,7 +142,7 @@ export async function mergeNamedOrganizers(db: PrismaClient, ownerId: string, { 
   const from = organizerNamed("the request", named, owned);
   if ("ok" in from) {
     // A repeat after a lost answer looks like this, and so does a mistyped name: the message says which names there are.
-    return { ok: true as const, merged: false, message: from.message, organizer: await counted(db, ownerId, keep.kind, keep.slug) };
+    return { ok: true as const, merged: false, message: from.message, organizer: await counted(db, keep) };
   }
   if (from.id === keep.id) return refuse(`Those are the same ${keep.kind}. Give two different ones.`);
   await retryD1Write({ scope: "organizer.merge.mcp" }, async () => {
@@ -146,7 +150,7 @@ export async function mergeNamedOrganizers(db: PrismaClient, ownerId: string, { 
     await repointSmartCookbooks(prismaSmartCookbookStore(db), ownerId, [from.id], keep.id);
     await mergeOrganizers(prismaOrganizerStore(db), ownerId, keep.id, [from.id]);
   });
-  return { ok: true as const, merged: true, organizer: await counted(db, ownerId, keep.kind, keep.slug) };
+  return { ok: true as const, merged: true, organizer: await counted(db, keep) };
 }
 
 /** Deletes one of the cook's organizers and names the smart cookbooks whose rules used it: one that needed it is now empty. */

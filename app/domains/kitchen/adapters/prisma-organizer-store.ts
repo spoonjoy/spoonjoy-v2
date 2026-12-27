@@ -18,12 +18,14 @@ function toOrganizer(row: OrganizerRow): Organizer {
   return { ...row, kind: parseOrganizerKind(row.kind) as OrganizerKind };
 }
 
-/** Runs an insert, treating a unique-constraint failure (Prisma's P2002) as the row already being there. */
-async function insertOnce(insert: () => Promise<unknown>): Promise<void> {
+/** Runs a write; false when a unique constraint (Prisma's P2002) refused it because such a row is already there. */
+async function unlessTaken(write: () => Promise<unknown>): Promise<boolean> {
   try {
-    await insert();
+    await write();
+    return true;
   } catch (error) {
     if ((error as { code?: unknown }).code !== "P2002") throw error;
+    return false;
   }
 }
 
@@ -52,7 +54,7 @@ export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
       return recipe?.chefId ?? null;
     },
     async create(ownerId, kind, organizers) {
-      for (const { name, slug } of organizers) await insertOnce(() => db.organizer.create({ data: { ownerId, kind, name, slug }, select: { id: true } }));
+      for (const { name, slug } of organizers) await unlessTaken(() => db.organizer.create({ data: { ownerId, kind, name, slug }, select: { id: true } }));
       const slugs = organizers.map((organizer) => organizer.slug);
       const rows = await db.organizer.findMany({ where: { ownerId, kind, slug: { in: slugs } }, select: ORGANIZER_SELECT });
       return slugs.map((slug) => toOrganizer(rows.find((row) => row.slug === slug)!));
@@ -68,12 +70,16 @@ export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
       return db.recipeOrganizer.findMany({ where: { organizerId: { in: [...organizerIds] } }, select: { recipeId: true, organizerId: true } });
     },
     async apply({ add, remove, deleteIds = [] }) {
-      for (const link of add) await insertOnce(() => db.recipeOrganizer.create({ data: link, select: { recipeId: true } }));
+      for (const link of add) await unlessTaken(() => db.recipeOrganizer.create({ data: link, select: { recipeId: true } }));
       for (const link of remove) await db.recipeOrganizer.deleteMany({ where: link });
       if (deleteIds.length) await db.organizer.deleteMany({ where: { id: { in: deleteIds } } });
     },
-    async rename({ id, name, slug }) {
-      await db.organizer.update({ where: { id }, data: { name, slug } });
+    async rename(from, { name, slug }) {
+      let renamed = 0;
+      const free = await unlessTaken(async () => {
+        renamed = (await db.organizer.updateMany({ where: { id: from.id, name: from.name }, data: { name, slug } })).count;
+      });
+      return free && renamed > 0;
     },
     async liveRecipeCounts(organizerIds) {
       const rows = await db.recipeOrganizer.groupBy({
