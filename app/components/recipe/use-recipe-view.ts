@@ -17,6 +17,7 @@ export type RecipeViewSaveStatus = "idle" | "saving" | "saved" | "failed";
 
 interface SaveAnswer {
   success?: boolean;
+  recipeView?: RecipeViewChoices;
   error?: string;
 }
 
@@ -29,7 +30,7 @@ export const NO_SAVE_ANSWER = "Your layout wasn't saved: Spoonjoy sent no answer
  * open doesn't put back what they have since changed on another device.
  */
 export function useRecipeView(saved: RecipeViewChoices, { canSave }: { canSave: boolean }) {
-  const [view, setView] = useState(saved);
+  const [chosen, setChosen] = useState(saved);
   const [unsaved, setUnsaved] = useState<Partial<RecipeViewChoices>>({});
   const [asked, setAsked] = useState(false);
   const fetcher = useFetcher<SaveAnswer>({ key: "recipe-view" });
@@ -43,8 +44,10 @@ export function useRecipeView(saved: RecipeViewChoices, { canSave }: { canSave: 
     if (fetcher.state !== "idle") status = "saving";
     else status = fetcher.data?.success === true ? "saved" : "failed";
   }
+  // Once saved, the page follows what is kept, which has the changes the cook made on other devices too.
+  const view = (status === "saved" ? fetcher.data?.recipeView : null) ?? chosen;
   const change = (next: RecipeViewChoices) => {
-    setView(next);
+    setChosen(next);
     if (!canSave) return;
     const changed = Object.fromEntries(RECIPE_VIEW_CHOICES.flatMap((choice) => (next[choice] === view[choice] ? [] : [[choice, next[choice]]])));
     // A save still on its way, or one that failed, goes along with this one.

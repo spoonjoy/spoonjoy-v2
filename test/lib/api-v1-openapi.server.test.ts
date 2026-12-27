@@ -909,11 +909,11 @@ describe("API v1 OpenAPI document", () => {
     }
   });
 
-  it("tells a client to date a layout change, so it can be sent late or again without a key", () => {
+  it("tells a client to say how long ago a layout change was made, so it can be sent late or again without a key", () => {
     const document = buildApiV1OpenApiDocument();
     const op = operation(document, "/api/v1/me/recipe-layout", "PATCH");
     expect(op["x-idempotency"]).toBeUndefined();
-    expect(document.components.schemas.ChangeRecipeLayoutRequest).toMatchObject({ required: ["changedAt"], properties: { changedAt: { format: "date-time" } } });
+    expect(document.components.schemas.ChangeRecipeLayoutRequest).toMatchObject({ properties: { changedSecondsAgo: { type: "number", minimum: 0 } } });
     for (const method of ["GET", "PATCH"] as const) {
       expect(responseExample(document, "/api/v1/me/recipe-layout", method, "200").data).toEqual({
         layout: { miseEnPlace: true, stepAmounts: true, notes: true, largeText: true },
