@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
 import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
-import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
+import { changeRecipeView, readRecipeView, readSavedRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
 import { createTestUser } from "../../utils";
@@ -84,6 +84,50 @@ describe("a person's saved recipe view on D1", () => {
     await saveRecipeView(binding, "cook", plain);
     expect(await readRecipeView(binding, "cook")).toEqual(plain);
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 1 });
+  });
+
+  describe("changing some of the choices", () => {
+    const change = (binding: unknown, choices: Parameters<typeof changeRecipeView>[2], allows?: Parameters<typeof changeRecipeView>[3]) =>
+      changeRecipeView(binding as never, "cook", choices, allows);
+
+    /** The database, where `meanwhile` happens just before each save this makes, up to `times` of them. */
+    function racing(meanwhile: (time: number) => Promise<unknown>, times = 1) {
+      let time = 0;
+      return {
+        ...database.binding,
+        batch: async (statements: Parameters<MigratedSqlite["binding"]["batch"]>[0]) => {
+          if (statements.length > 1 && time < times) await meanwhile(time++);
+          return database.binding.batch(statements);
+        },
+      };
+    }
+
+    it("leaves the others as they are, and says when it changed", async () => {
+      expect(await readSavedRecipeView(database.binding as never, "cook")).toEqual({ choices: DEFAULT_RECIPE_VIEW, updatedAt: null });
+      const first = await change(database.binding, { notes: false });
+      expect(first).toEqual({ applied: true, view: { choices: { ...DEFAULT_RECIPE_VIEW, notes: false }, updatedAt: expect.any(Date) } });
+      const second = await change(database.binding, { largeText: true });
+      expect(second.view.choices).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+      expect(await readSavedRecipeView(database.binding as never, "cook")).toEqual(second.view);
+    });
+
+    it("keeps both when another device changes a different choice at the same moment", async () => {
+      const phone = racing(() => change(database.binding, { notes: false }));
+      expect((await change(phone, { largeText: true })).applied).toBe(true);
+      expect(await readRecipeView(database.binding as never, "cook")).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+    });
+
+    it("writes nothing when it is already so, whatever else is asked", async () => {
+      expect(await change(database.binding, { notes: true }, async () => false)).toEqual({ applied: true, view: { choices: DEFAULT_RECIPE_VIEW, updatedAt: null } });
+      expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 0 });
+    });
+
+    it("leaves the view alone when the caller no longer allows it, or it changes under every try", async () => {
+      await change(database.binding, { notes: false });
+      expect(await change(database.binding, { notes: true }, async () => false)).toMatchObject({ applied: false, view: { choices: { notes: false } } });
+      const busy = racing((time) => change(database.binding, { miseEnPlace: time % 2 === 1 }), 3);
+      expect(await change(busy, { largeText: true })).toMatchObject({ applied: false, view: { choices: { miseEnPlace: false, notes: false, largeText: false } } });
+    });
   });
 
   it("goes with the account, as the migration says", async () => {
