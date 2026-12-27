@@ -550,8 +550,10 @@ describe("warning command policy", () => {
     const signalPath = `${tempDir}/child.signal`;
     const childCode = [
       "const fs = require('node:fs')",
-      `fs.writeFileSync(${JSON.stringify(pidPath)}, String(process.pid))`,
       `process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(signalPath)}, 'SIGTERM'); process.exit(0) })`,
+      // The pid file says the child is ready for the signal, so it comes after the handler, and appears whole.
+      `fs.writeFileSync(${JSON.stringify(`${pidPath}.part`)}, String(process.pid))`,
+      `fs.renameSync(${JSON.stringify(`${pidPath}.part`)}, ${JSON.stringify(pidPath)})`,
       "setInterval(() => {}, 60_000)",
     ].join(";");
     const wrapped = spawn(
