@@ -93,9 +93,11 @@ describe("API v1 recipe layout", () => {
     expect(await change({ notes: "no" })).toMatchObject({ status: 400, error: { message: "notes must be true or false" } });
     expect(await change({})).toMatchObject({ status: 400, error: { message: "Send at least one of miseEnPlace, stepAmounts, notes, largeText" } });
     expect(await change({ fontSize: 20 })).toMatchObject({ status: 400 });
-    for (const changedSecondsAgo of [-1, "60", null]) {
-      expect(await change({ changedSecondsAgo, notes: false })).toMatchObject({ status: 400, error: { message: "changedSecondsAgo must be a number of seconds, 0 or more" } });
+    for (const changedSecondsAgo of ["60", null]) {
+      expect(await change({ changedSecondsAgo, notes: false })).toMatchObject({ status: 400, error: { message: "changedSecondsAgo must be a number of seconds" } });
     }
+    // A device whose clock was set back works out less than nothing.
+    expect(await change({ changedSecondsAgo: -90, notes: false })).toMatchObject({ status: 200, data: { layout: { notes: false } } });
     const reader = await signedIn(["kitchen:read"]);
     expect(await reader.change({ notes: false })).toMatchObject({ status: 403, error: { code: "insufficient_scope" } });
   });

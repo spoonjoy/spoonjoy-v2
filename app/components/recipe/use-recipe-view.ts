@@ -32,17 +32,18 @@ export const NO_SAVE_ANSWER = "Your layout wasn't saved: Spoonjoy sent no answer
 export function useRecipeView(saved: RecipeViewChoices, { canSave }: { canSave: boolean }) {
   const [chosen, setChosen] = useState(saved);
   const [unsaved, setUnsaved] = useState<Partial<RecipeViewChoices>>({});
-  const [asked, setAsked] = useState(false);
+  // The answer that was already here when the last save was sent, so it isn't read as that save's own.
+  const [sent, setSent] = useState<{ before: SaveAnswer | undefined } | null>(null);
   const fetcher = useFetcher<SaveAnswer>({ key: "recipe-view" });
   const save = (change: Partial<RecipeViewChoices>) => {
     fetcher.submit(recipeViewFormData(change), { method: "post" });
     setUnsaved(change);
-    setAsked(true);
+    setSent({ before: fetcher.data });
   };
   let status: RecipeViewSaveStatus = "idle";
-  if (asked) {
-    if (fetcher.state !== "idle") status = "saving";
-    else status = fetcher.data?.success === true ? "saved" : "failed";
+  if (sent) {
+    if (fetcher.state !== "idle" || fetcher.data === sent.before) status = "saving";
+    else status = fetcher.data!.success === true ? "saved" : "failed";
   }
   // Once saved, the page follows what is kept, which has the changes the cook made on other devices too.
   const view = (status === "saved" ? fetcher.data?.recipeView : null) ?? chosen;

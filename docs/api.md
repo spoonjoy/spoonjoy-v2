@@ -745,9 +745,9 @@ The four choices a cook makes under Print and layout. Each recipe they print or 
 
 `PATCH /api/v1/me/recipe-layout` takes the choices to change, at least one, and answers `{ layout }` with all four as they now stand. The ones left out stay as they are.
 
-**Changes made offline.** Send `changedSecondsAgo`, how long ago the cook made the change. For each choice Spoonjoy keeps the one the cook made last, whichever device sends first, so a late change is still a `200`, and `layout` shows what stands. Give each change its own time and only what the cook changed then. If they changed the same choice more than once, send only the last. Left out, `changedSecondsAgo` is 0. Choices made within five seconds of each other count as made together, and the one that arrives last is kept.
+**Changes made offline.** Send `changedSecondsAgo`, how long ago the cook made the change. For each choice Spoonjoy keeps the one the cook made last, whichever device sends first, so a late change is still a `200`, and `layout` shows what stands. Give each change its own time and only what the cook changed then. If they changed the same choice more than once, send only the last. Left out or less than 0, `changedSecondsAgo` is 0. Choices made within five seconds of each other count as made together, and the one that arrives last is kept.
 
-**Sending again.** This write takes no `clientMutationId`. If the answer is lost, or is `temporarily_unavailable`, send the change again with `changedSecondsAgo` worked out for the new moment: a change that is already saved changes nothing, and a newer one stays.
+**Sending again.** This write takes no `clientMutationId`. If the answer is lost, or is `temporarily_unavailable`, send the change again with `changedSecondsAgo` worked out for the new moment: a change that is already saved changes nothing, and one made more than five seconds later stays.
 
 ## Saved recipes
 

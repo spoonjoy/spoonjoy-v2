@@ -2085,7 +2085,7 @@ const schemas = {
   RecipeLayout: objectSchema([...RECIPE_VIEW_CHOICES], recipeLayoutProperties),
   RecipeLayoutData: objectSchema(["layout"], { layout: ref("RecipeLayout") }),
   ChangeRecipeLayoutRequest: { ...objectSchema([], {
-    changedSecondsAgo: { type: "number", minimum: 0, default: 0, description: "How long ago the cook made the change, worked out again each time it is sent. A choice they have changed since then stays as it is." },
+    changedSecondsAgo: { type: "number", default: 0, description: "How long ago the cook made the change, worked out again each time it is sent. A choice they have changed since then, by more than five seconds, stays as it is. Less than 0 counts as 0." },
     ...recipeLayoutProperties,
   }), description: "Send the choices to change, at least one. The others stay as they are. To send a change again, add the time that has passed to changedSecondsAgo." },
   RecipeLayoutEnvelope: successEnvelope(ref("RecipeLayoutData")),
