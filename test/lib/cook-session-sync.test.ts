@@ -121,6 +121,9 @@ describe("cook progress values", () => {
 
     expect(mergeCookProgress(base, progress({ activeStepIndex: 1, checkedIngredientIds: ["rice", "lemon"] }), progress()))
       .toEqual(progress({ activeStepIndex: 1, checkedIngredientIds: ["lemon"] }));
+    // Checking alone starts the cook again on the step it was made at, not on the first.
+    expect(mergeCookProgress(base, progress({ activeStepIndex: 2, checkedIngredientIds: ["rice", "lemon"] }), progress()))
+      .toEqual(progress({ activeStepIndex: 2, checkedIngredientIds: ["lemon"] }));
     expect(mergeCookProgress(base, turned, progress({ activeStepIndex: 1 })).activeStepIndex).toBe(1);
     expect(mergeCookProgress(base, turned, progress({ checkedIngredientIds: ["stock"] })).activeStepIndex).toBe(1);
     expect(mergeCookProgress(base, turned, progress({ checkedStepOutputIds: ["use-1"] })).activeStepIndex).toBe(1);
