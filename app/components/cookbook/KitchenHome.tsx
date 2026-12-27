@@ -9,6 +9,8 @@ import { Item } from "~/components/ouro/item/item";
 import { ItemGroup } from "~/components/ouro/item/item-group";
 import { Text } from "~/components/ouro/text/text";
 import { Avatar } from "~/components/ouro/avatar/avatar";
+import { CookingNowTimer } from "~/components/cooking-now/CookingNow";
+import { cookTimerScope } from "~/lib/cook-timers";
 import { CookbookPage } from "~/components/cookbook/page";
 import { HERO_IMAGE_PROPS, listImageProps } from "~/lib/image-loading";
 import { CoverProvenanceBadge } from "~/components/recipe/CoverProvenanceBadge";
@@ -134,7 +136,7 @@ export function KitchenHome({
             <>
               {counter ? (
                 <div className="mt-8">
-                  <OnTheCounter recipe={counter} />
+                  <OnTheCounter recipe={counter} userId={kitchenUser.id} />
                 </div>
               ) : null}
 
@@ -215,7 +217,7 @@ function TableIsSet() {
  * charcoal, with no backdrop, and Ouro UI's Cover sits above the text: native lays its initial under the shade, but text
  * under a shade fails the page's contrast check, so here the letter stays clear of it.
  */
-function OnTheCounter({ recipe }: { recipe: KitchenRecipe }) {
+function OnTheCounter({ recipe, userId }: { recipe: KitchenRecipe; userId: string }) {
   const servingsLabel = formatServingsLabel(recipe.servings);
   const photo = recipe.coverImageUrl;
   return (
@@ -246,6 +248,10 @@ function OnTheCounter({ recipe }: { recipe: KitchenRecipe }) {
           {recipe.title}
         </h2>
         {servingsLabel ? <p className="mt-2 font-sj-ui text-sm font-semibold text-[var(--sj-on-photo-muted)]">{servingsLabel}</p> : null}
+        {/* The cook's running timer, as a card in the Cooking now strip counts it down. */}
+        <p className="mt-2 font-sj-ui text-sm font-semibold empty:hidden">
+          <CookingNowTimer scope={cookTimerScope(userId, recipe.id)} className="text-[var(--sj-on-photo)]" />
+        </p>
         <div className="mt-5 flex flex-wrap gap-3">
           <Button href={`/recipes/${recipe.id}#cook`} startIcon={Play}>Start cooking</Button>
           <Button href={`/recipes/${recipe.id}`} variant="outline" tone="secondary" startIcon={BookOpen} aria-label={`Recipe: ${recipe.title}`}>Recipe</Button>

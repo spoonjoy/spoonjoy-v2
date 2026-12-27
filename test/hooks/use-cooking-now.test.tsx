@@ -127,7 +127,7 @@ describe("useCookingNow", () => {
         window.localStorage.setItem(timerKey, JSON.stringify({ status: "running", duration: 60, endsAt: Date.now() + 60_000 }));
         noteTimerCook(userId, {
           recipe: { id: "r2", title: "Pea Soup", coverImageUrl: null },
-          activeStepId: "s1", activeStepIndex: 0, stepCount: 2, totalCount: 3, inProgress: false,
+          activeStepId: "s1", activeStepIndex: 0, stepCount: 2, totalCount: 3,
         });
       });
       expect(result.current.entries.map((entry) => entry.recipe.id)).toEqual(["r2", ...account]);

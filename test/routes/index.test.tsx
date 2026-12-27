@@ -1100,7 +1100,7 @@ describe("Kitchen Index Route", () => {
         );
         noteTimerCook("u1", {
           recipe: { ...startedRecipe, coverImageUrl: null },
-          activeStepId: "s1", activeStepIndex: 0, stepCount: 3, totalCount: 4, inProgress: false,
+          activeStepId: "s1", activeStepIndex: 0, stepCount: 3, totalCount: 4,
         });
         const Stub = createTestRoutesStub([{
           path: "/",
@@ -1119,6 +1119,7 @@ describe("Kitchen Index Route", () => {
       it("puts the cook's own recipe on the counter, ahead of their newest", async () => {
         openKitchen({ id: "old", title: "Old Stew" }, {});
         expect(await within(await screen.findByRole("region", { name: "On the counter" })).findByRole("heading", { name: "Old Stew" })).toBeInTheDocument();
+        expect(within(screen.getByRole("region", { name: "On the counter" })).getByTestId("cooking-now-timer")).toHaveTextContent(/Timer 1[45]:/);
         expect(screen.queryByRole("region", { name: "Cooking now" })).toBeNull();
       });
 

@@ -6,7 +6,7 @@ import { useCookSessionSync } from "~/hooks/use-cook-session-sync";
 import { cookTimerScope, cookTimers } from "~/lib/cook-timers";
 import { storedCookAutoStartMemory, useCookAutoStart } from "~/lib/cook/auto-timer";
 import { useFinishCooking } from "~/lib/cook/finish-cooking";
-import { endTimerCook, endTimerCookFinishedElsewhere, noteTimerCook } from "~/lib/cook/timer-cook";
+import { endTimerCook, endTimerCookFinishedElsewhere, noteAccountCook, noteTimerCook } from "~/lib/cook/timer-cook";
 import { useScreenWakeLock } from "~/hooks/use-screen-wake-lock";
 import {
   DEFAULT_COOK_PROGRESS,
@@ -331,7 +331,7 @@ export function useRouteCookController(
     // put the recipe back in Cooking now. A tab in cook mode with nothing checked can't tell that from another device
     // turning back to the first step, so it stays where the cook is reading.
     const nothing = nothingInProgress(progress.activeStepIndex, progress.checkedIngredientIds.length + progress.checkedStepOutputIds.length);
-    if (nothing) endTimerCookFinishedElsewhere(cookSessionUserId, recipe.id);
+    if (nothing && cookSessionUserId !== null) endTimerCookFinishedElsewhere(cookSessionUserId, recipe.id);
     if (
       nothing &&
       (shown.current.anyChecked || !shown.current.cookMode)
@@ -602,10 +602,10 @@ export function useRouteCookController(
     });
   }, [loadedCookProgressRecipeId, recipe.id, cookMode, activeCookStepIndex, steps]);
 
-  // Signed out, the Cooking now list lives in this browser; signed in, the account keeps it.
+  // Signed out, the Cooking now list lives in this browser; signed in, the account keeps it and this follows along.
   useEffect(() => {
-    if (loadedCookProgressRecipeId !== recipe.id || cookSessionUserId) return;
-    recordLocalCookingNow({
+    if (loadedCookProgressRecipeId !== recipe.id) return;
+    const write = {
       recipe: { id: recipe.id, title: recipe.title, coverImageUrl },
       activeStepId: steps[savedStepIndex]?.id ?? null,
       activeStepIndex: savedStepIndex,
@@ -613,7 +613,9 @@ export function useRouteCookController(
       checkedIds: [...checkedIngredients, ...checkedStepOutputs],
       totalCount: cookProgressBounds.ingredientIds.size + cookProgressBounds.stepOutputIds.size,
       now: Date.now(),
-    });
+    };
+    if (cookSessionUserId) noteAccountCook(cookSessionUserId, write);
+    else recordLocalCookingNow(write);
   }, [
     loadedCookProgressRecipeId,
     cookSessionUserId,
@@ -636,7 +638,6 @@ export function useRouteCookController(
       activeStepIndex: activeCookStepIndex,
       stepCount: steps.length,
       totalCount: cookProgressBounds.ingredientIds.size + cookProgressBounds.stepOutputIds.size,
-      inProgress: !nothingInProgress(savedStepIndex, checkedIngredients.size + checkedStepOutputs.size),
     });
   }, [
     loadedCookProgressRecipeId,
@@ -646,9 +647,6 @@ export function useRouteCookController(
     coverImageUrl,
     steps,
     activeCookStepIndex,
-    savedStepIndex,
-    checkedIngredients,
-    checkedStepOutputs,
     cookProgressBounds,
   ]);
   useEffect(noteTimers, [noteTimers]);

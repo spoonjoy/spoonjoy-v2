@@ -70,7 +70,7 @@ interface LocalCookingNowRow {
   progressKey: string;
 }
 
-type LocalCookingNowRows = Record<string, LocalCookingNowRow>;
+export type LocalCookingNowRows = Record<string, LocalCookingNowRow>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

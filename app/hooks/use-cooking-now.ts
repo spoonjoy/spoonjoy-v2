@@ -7,7 +7,7 @@ import {
 } from "~/lib/cooking-now";
 import { readTimerCooks, TIMER_COOKS_CHANGED_EVENT, withTimerCooks } from "~/lib/cook/timer-cook";
 import { isCookTimerStorageKey } from "~/lib/cook-timers";
-import { timerCooksStorageKey } from "~/lib/cook-session-sync";
+import { accountCookingNowStorageKey, timerCooksStorageKey } from "~/lib/cook-session-sync";
 
 export interface CookingNowState {
   entries: CookingNowEntry[];
@@ -50,7 +50,10 @@ export function useTimerCooks(userId: string | null, refreshKey: string = ""): C
       setEntries(next.length === 0 ? NO_ENTRIES : next);
     };
     const onStorage = ({ key }: StorageEvent) => {
-      if (key === null || key === timerCooksStorageKey(userId) || isCookTimerStorageKey(key)) read();
+      if (
+        key === null || key === timerCooksStorageKey(userId) ||
+        (userId !== null && key === accountCookingNowStorageKey(userId)) || isCookTimerStorageKey(key)
+      ) read();
     };
     read();
     window.addEventListener("storage", onStorage);
