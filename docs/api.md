@@ -25,6 +25,7 @@ Available now:
 - Owner-scoped recipe cover candidate management for the authenticated chef's recipes
 - Owner-scoped shopping-list read, sync, add, recipe-add, check, clear, and remove
 - Owner-scoped meal plan read, sync, entry changes, shopping-list adds, and calendar link
+- Full account export: the same file as Download my data
 - Native account profile, profile-photo, notification-preference, APNs device, token, and OAuth app connection settings
 - Native Apple app sign-in token exchange
 - Session-created and bearer-created API tokens

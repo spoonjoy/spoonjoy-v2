@@ -313,6 +313,7 @@ export const API_V1_PLAYGROUND_MANIFEST = {
       "Owner-scoped recipe cover candidate management",
       "owner-scoped shopping-list read, sync, item writes, recipe adds, and clear actions",
       "Owner-scoped meal plan read, sync, entry changes, shopping-list adds, and calendar link",
+      "Full account export: the same file as Download my data",
       "native account profile, profile-photo, notification-preference, APNs device, token, and OAuth app connection settings",
       "session-created and bearer-created API tokens",
       "OAuth/PKCE delegated access",
@@ -324,7 +325,6 @@ export const API_V1_PLAYGROUND_MANIFEST = {
       "Recipe export endpoints beyond the current create, edit, delete, fork, import, step, spoon, and cover surfaces",
       "Private recipe-library endpoints",
       "Inventory or pantry stock APIs",
-      "Full account export APIs",
       "Canonical unit registry or density-based ingredient conversion",
       "webhooks, REST Hooks, SSE, and event subscriptions",
       "Arbitrary bulk shopping-list import or batch mutation endpoints"
