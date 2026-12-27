@@ -1,0 +1,14 @@
+{
+  "name": "household-invite-preview-unknown",
+  "endpoint": "POST /api/v1/household-invites/preview",
+  "status": 400,
+  "body": {
+    "ok": false,
+    "requestId": "opaque_220",
+    "error": {
+      "code": "validation_error",
+      "message": "This invite link doesn't work. Ask for a new one.",
+      "status": 400
+    }
+  }
+}

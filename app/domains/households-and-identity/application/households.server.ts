@@ -179,15 +179,24 @@ export async function emailInvite(
   return { ok: true, value: { to } };
 }
 
-/** What an invite link joins, for the page that offers to join; null when the token matches no invite. */
+/**
+ * What an invite link joins, for whoever offers to join; null when the token matches no invite. Given a `viewerId`, it
+ * also has the household's id when they are in it already.
+ */
 export async function previewInvite(
   store: HouseholdStore,
   token: string,
   now: Date,
-): Promise<{ householdName: string; role: HouseholdRole; status: InviteStatus } | null> {
+  viewerId?: string,
+): Promise<{ householdName: string; role: HouseholdInvite["role"]; status: InviteStatus; householdId?: string } | null> {
   const invite = await store.inviteByTokenHash(await hashInviteToken(token));
-  return invite ? { householdName: invite.householdName, role: invite.role, status: inviteStatus(invite, now) } : null;
+  if (!invite) return null;
+  const { householdName, role, householdId } = invite;
+  const isIn = viewerId !== undefined && (await store.members(householdId)).some(({ userId }) => userId === viewerId);
+  return { householdName, role, status: inviteStatus(invite, now), ...(isIn ? { householdId } : {}) };
 }
+
+export const UNKNOWN_INVITE = "This invite link doesn't work. Ask for a new one.";
 
 const REFUSAL: Record<Exclude<InviteStatus, "usable">, string> = {
   expired: "This invite has expired. Ask for a new one.",
@@ -201,7 +210,7 @@ export async function acceptInvite(
   { token, userId, userEmail, now }: { token: string; userId: string; userEmail: string | null; now: Date },
 ): Promise<Validated<{ householdId: string; joined: boolean }>> {
   const invite = await store.inviteByTokenHash(await hashInviteToken(token));
-  if (!invite) return fail("This invite link doesn't work. Ask for a new one.");
+  if (!invite) return fail(UNKNOWN_INVITE);
   const members = await store.members(invite.householdId);
   if (members.some((member) => member.userId === userId)) {
     return { ok: true, value: { householdId: invite.householdId, joined: false } };

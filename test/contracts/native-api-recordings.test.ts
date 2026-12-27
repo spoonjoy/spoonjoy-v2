@@ -34,6 +34,7 @@ import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1 } from "../helpers/sqlite-d1";
 import {
   COOK_SESSION_RECORDING_PREFIX,
+  FIXED_TIMESTAMP,
   createRecordingNormalizer,
   serializeRecording as serialize,
   type Recording,
@@ -285,6 +286,132 @@ async function recordMealPlan(db: PrismaClientType, chefId: string, token: strin
     body: { clientMutationId: "cm_plan_shopping", from: "2026-06-01", to: "2026-06-07" },
     endpoint: "POST /api/v1/plan/shopping-list",
   });
+}
+
+/**
+ * Random UUIDs that count up instead. Some rows get random UUIDs and some lists are ordered by id, so random ones would
+ * shuffle those lists between runs; counting up keeps creation order and makes every recording repeatable.
+ */
+function countUpUuids(group: string) {
+  let made = 0;
+  vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+    made += 1;
+    return `${group}-0000-4000-8000-${made.toString(16).padStart(12, "0")}` as `${string}-${string}-${string}-${string}-${string}`;
+  });
+}
+
+/**
+ * Households, their invites and their shared lists. A `version` is a hash of what it covers, ids and dates included, so
+ * the people have fixed ids, the clock stands still and UUIDs start again: an answer recorded above can't change these.
+ */
+async function recordHouseholds(db: PrismaClientType) {
+  countUpUuids("00000001");
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(FIXED_TIMESTAMP) });
+  const wait = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
+
+  type Cook = { id: string; token: string };
+  const cook = async (number: number, username: string): Promise<Cook> => {
+    const id = `c${String(number).padStart(24, "0")}`;
+    await db.user.create({ data: { id, username, email: `${username}@example.test` } });
+    return { id, token: (await createApiCredential(db, id, "Contract household", { scopes: ["kitchen:read", "kitchen:write"] })).token };
+  };
+  const owner = await cook(1, "contract_owner");
+  const member = await cook(2, "contract_member");
+  const viewer = await cook(3, "contract_viewer");
+  const stranger = await cook(4, "contract_stranger");
+
+  const read = (name: string, as: Cook, query: Record<string, string> = {}) =>
+    api(name, "GET", "households", { token: as.token, query, endpoint: "GET /api/v1/households" });
+  /** Sends a write, with a clientMutationId of its own unless `body` has one. Things change a second apart, so their order is clear. */
+  const write = (name: string, as: Cook, [method, apiPath, endpointPath]: [Method, string, string], body: Record<string, unknown> = {}, status = 200) => {
+    wait(1000);
+    return api(name, method, apiPath, {
+      token: as.token,
+      body: { clientMutationId: `cm_${name}`, ...body },
+      endpoint: `${method} /api/v1/${endpointPath}`,
+      status,
+    });
+  };
+  /** A write the recordings need to have happened, but don't show. */
+  const setUp: typeof write = async (...args) => {
+    const answer = await write(...args);
+    recordings.pop();
+    return answer;
+  };
+  const look = (name: string, as: Cook, inviteUrl: string, status = 200) =>
+    api(name, "POST", "household-invites/preview", { token: as.token, body: { inviteUrl }, endpoint: "POST /api/v1/household-invites/preview", status });
+
+  await read("households-read-empty", owner);
+
+  const started = await write("household-create", owner, ["POST", "households", "households"], { name: "Contract Kitchen" }, 201);
+  const home = `households/${started.data.household.id}`;
+  const homePath = "households/{householdId}";
+  const rename = ["PATCH", home, homePath] as [Method, string, string];
+  const firstVersion = started.data.household.version;
+  await write("household-rename", owner, rename, { name: "Lemon House", baseVersion: firstVersion });
+  await write("household-rename-edit-conflict", owner, rename, { name: "Garlic House", baseVersion: firstVersion }, 409);
+
+  // Letting people in. A resend answers the invite without its link, which only the first answer holds.
+  const makeInvite = ["POST", `${home}/invites`, `${homePath}/invites`] as [Method, string, string];
+  const join = ["POST", "household-invites/accept", "household-invites/accept"] as [Method, string, string];
+  const memberInvite = await write("household-invite-create", owner, makeInvite, { role: "member" }, 201);
+  await write("household-invite-create-again", owner, makeInvite, { clientMutationId: "cm_household-invite-create", role: "member" }, 201);
+  const memberLink = memberInvite.data.invite.url as string;
+  await look("household-invite-preview", member, memberLink);
+  await write("household-invite-accept", member, join, { inviteUrl: memberLink });
+  await write("household-invite-accept-already-in", member, join, { inviteUrl: memberLink });
+  await look("household-invite-preview-already-in", member, memberLink);
+  await look("household-invite-preview-used", stranger, memberLink);
+  const viewerInvite = await setUp("household-invite-create-viewer", owner, makeInvite, { role: "viewer" }, 201);
+  await setUp("household-invite-accept-viewer", viewer, join, { inviteUrl: viewerInvite.data.invite.url });
+
+  // Shared lists and their items.
+  const lists = ["POST", `${home}/lists`, `${homePath}/lists`] as [Method, string, string];
+  const made = await write("household-list-create", member, lists, { name: "Groceries" }, 201);
+  const list = `${home}/lists/${made.data.listId}`;
+  const listPath = `${homePath}/lists/{listId}`;
+  const items = ["POST", `${list}/items`, `${listPath}/items`] as [Method, string, string];
+  const item = (method: Method, itemId: string) => [method, `${list}/items/${itemId}`, `${listPath}/items/{itemId}`] as [Method, string, string];
+  const lemons = await write("household-list-item-add", member, items, { text: "2 lemons" }, 201);
+  await write("household-list-item-add-again", member, items, { clientMutationId: "cm_household-list-item-add", text: "2 lemons" }, 201);
+  await setUp("household-list-item-add-salt", owner, items, { text: "Salt" }, 201);
+  await write("household-list-item-check", owner, item("PATCH", lemons.data.itemId), { checked: true });
+  await write("household-list-item-add-view-only", viewer, items, { text: "Chocolate" }, 403);
+  await write("household-list-item-add-not-in-household", stranger, items, { text: "Chocolate" }, 404);
+
+  // Everything at once, as an owner sees it, and then only that nothing changed.
+  const spareInvite = await setUp("household-invite-create-spare", owner, makeInvite, { role: "viewer" }, 201);
+  const everything = await read("households-read", owner);
+  await read("households-read-unchanged", owner, { version: everything.data.version });
+
+  const spare = ["DELETE", `${home}/invites/${spareInvite.data.invite.id}`, `${homePath}/invites/{inviteId}`] as [Method, string, string];
+  await write("household-invite-turn-off", owner, spare);
+  await look("household-invite-preview-turned-off", stranger, spareInvite.data.invite.url);
+
+  // The member adds an item, the owner takes it off, and then the member's phone sends its changes again.
+  const herbs = await setUp("household-list-item-add-herbs", member, items, { text: "Oregano" }, 201);
+  await write("household-list-item-remove", owner, item("DELETE", herbs.data.itemId));
+  await write("household-list-item-add-again-after-removal", member, items, { clientMutationId: "cm_household-list-item-add-herbs", text: "Oregano" }, 201);
+  await write("household-list-item-check-gone", member, item("PATCH", herbs.data.itemId), { checked: true }, 404);
+  await write("household-list-item-remove-already-gone", member, item("DELETE", herbs.data.itemId));
+
+  const oldList = everything.data.households[0].lists[0].version;
+  await setUp("household-list-item-uncheck", owner, item("PATCH", lemons.data.itemId), { checked: false });
+  const removeList = ["DELETE", list, listPath] as [Method, string, string];
+  await write("household-list-delete-edit-conflict", member, removeList, { baseVersion: oldList }, 409);
+  await write("household-list-delete", member, removeList);
+  await write("household-list-item-add-list-deleted", member, items, { text: "Bread" }, 404);
+
+  // The people in it.
+  const person = (method: Method, { id }: Cook) => [method, `${home}/members/${id}`, `${homePath}/members/{userId}`] as [Method, string, string];
+  await write("household-member-role-update", owner, person("PATCH", viewer), { role: "member" });
+  await write("household-member-remove", owner, person("DELETE", viewer));
+  await write("household-leave", member, person("DELETE", member));
+
+  const oldInvite = await setUp("household-invite-create-old", owner, makeInvite, { role: "member" }, 201);
+  wait(15 * 24 * 60 * 60 * 1000);
+  await look("household-invite-preview-expired", stranger, oldInvite.data.invite.url);
+  await look("household-invite-preview-unknown", stranger, `${ORIGIN}/join/not-an-invite`, 400);
 }
 
 async function recordNativeSession() {
@@ -839,7 +966,7 @@ async function recordNativeSession() {
     env: { SPOONJOY_NATIVE_KILL_SWITCHES: "{\"cook-session-sync\":\"Cook sessions are being repaired\"}" },
   });
 
-  // Placeholders are numbered in order, so the meal plan goes last and renumbers no recording above. The chef
+  // Placeholders are numbered in order, so the meal plan and then households go last and renumber no recording above. The chef
   // signs in again, because disconnecting the app revoked the first token.
   const signInAgain = await api("auth-password-native-again", "POST", "auth/password/native", {
     body: { emailOrUsername: "contract_chef", password: CHEF_PASSWORD },
@@ -848,6 +975,7 @@ async function recordNativeSession() {
   });
   recordings.pop();
   await recordMealPlan(db, chefUser.id, signInAgain.data.access_token, recipeId);
+  await recordHouseholds(db);
 }
 
 describe("native API recordings", () => {
@@ -856,17 +984,12 @@ describe("native API recordings", () => {
     mocked.db = await getLocalDb();
     d1Binding = sqliteD1().binding;
     photoBucket = mockPhotoBucket();
-    // Some rows get random UUIDs and some lists are ordered by id, so random UUIDs would shuffle those
-    // lists between runs. Sequential UUIDs keep creation order and make every recording repeatable.
-    let uuidCounter = 0;
-    vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
-      uuidCounter += 1;
-      return `00000000-0000-4000-8000-${uuidCounter.toString(16).padStart(12, "0")}` as `${string}-${string}-${string}-${string}-${string}`;
-    });
+    countUpUuids("00000000");
     await recordNativeSession();
   }, 120_000);
 
   afterAll(async () => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     await cleanupDatabase();
   });
@@ -882,6 +1005,11 @@ describe("native API recordings", () => {
       expect(operation, `${recording.endpoint} is missing from the OpenAPI document`).toBeDefined();
       expect(Object.keys(operation!.responses), `${recording.endpoint} does not declare ${recording.status}`).toContain(String(recording.status));
     }
+  });
+
+  it("records no invite link that works", () => {
+    const links = serialize(recordings).match(/\/join\/[^"]+/g);
+    expect(new Set(links)).toEqual(new Set(["/join/invite_token_001"]));
   });
 
   it("matches the committed recordings", () => {

@@ -567,6 +567,7 @@ describe("API v1 mutation and validation telemetry", () => {
     { method: "DELETE", splat: "households/private-entry-id/members/private-entry-id", template: "/api/v1/households/{householdId}/members/{userId}", operation: "households.remove-member" },
     { method: "POST", splat: "households/private-entry-id/invites", template: "/api/v1/households/{householdId}/invites", operation: "households.invite" },
     { method: "DELETE", splat: "households/private-entry-id/invites/private-entry-id", template: "/api/v1/households/{householdId}/invites/{inviteId}", operation: "households.revoke-invite" },
+    { method: "POST", splat: "household-invites/preview", template: "/api/v1/household-invites/preview", operation: "households.preview-invite" },
     { method: "POST", splat: "household-invites/accept", template: "/api/v1/household-invites/accept", operation: "households.join" },
     { method: "POST", splat: "households/private-entry-id/lists", template: "/api/v1/households/{householdId}/lists", operation: "household-lists.create" },
     { method: "DELETE", splat: "households/private-entry-id/lists/private-entry-id", template: "/api/v1/households/{householdId}/lists/{listId}", operation: "household-lists.delete" },

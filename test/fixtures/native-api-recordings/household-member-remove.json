@@ -1,0 +1,41 @@
+{
+  "name": "household-member-remove",
+  "endpoint": "DELETE /api/v1/households/{householdId}/members/{userId}",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_213",
+    "data": {
+      "removed": true,
+      "id": "id_030",
+      "household": {
+        "id": "uuid_028",
+        "version": "440719765648a802",
+        "name": "Lemon House",
+        "myRole": "owner",
+        "members": [
+          {
+            "userId": "id_028",
+            "version": "b5fc3efab88190f9",
+            "username": "contract_owner",
+            "photoUrl": null,
+            "role": "owner"
+          },
+          {
+            "userId": "id_029",
+            "version": "66da55b831bbebc1",
+            "username": "contract_member",
+            "photoUrl": null,
+            "role": "member"
+          }
+        ],
+        "invites": [],
+        "lists": []
+      },
+      "mutation": {
+        "clientMutationId": "opaque_214",
+        "replayed": false
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "households-read-unchanged",
+  "endpoint": "GET /api/v1/households",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_193",
+    "data": {
+      "changed": false,
+      "version": "058f01944a67e568"
+    }
+  }
+}

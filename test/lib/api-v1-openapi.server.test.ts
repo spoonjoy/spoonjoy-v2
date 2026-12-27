@@ -89,6 +89,7 @@ const OPERATION_SCOPES = {
   "DELETE /api/v1/households/{householdId}/members/{userId}": ["kitchen:write"],
   "POST /api/v1/households/{householdId}/invites": ["kitchen:write"],
   "DELETE /api/v1/households/{householdId}/invites/{inviteId}": ["kitchen:write"],
+  "POST /api/v1/household-invites/preview": ["kitchen:write"],
   "POST /api/v1/household-invites/accept": ["kitchen:write"],
   "POST /api/v1/households/{householdId}/lists": ["kitchen:write"],
   "DELETE /api/v1/households/{householdId}/lists/{listId}": ["kitchen:write"],

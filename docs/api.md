@@ -577,6 +577,7 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `DELETE` | `/api/v1/households/{householdId}/members/{userId}` | Authenticated chef | `kitchen:write` |
 | `POST` | `/api/v1/households/{householdId}/invites` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/households/{householdId}/invites/{inviteId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/household-invites/preview` | Authenticated chef | `kitchen:write` |
 | `POST` | `/api/v1/household-invites/accept` | Authenticated chef | `kitchen:write` |
 | `POST` | `/api/v1/households/{householdId}/lists` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/households/{householdId}/lists/{listId}` | Authenticated chef | `kitchen:write` |
@@ -805,6 +806,7 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `DELETE .../members/{userId}` | | Takes someone out. With the caller's own id, leaves, and `household` is `null`. The last owner can't leave while others are in it |
 | `POST .../invites` | `role?` (`member` or `viewer`) | Makes a link that lets one person in, for 14 days |
 | `DELETE .../invites/{inviteId}` | | Turns the link off |
+| `POST /api/v1/household-invites/preview` | `inviteUrl`, and no `clientMutationId` | Says what a link joins and changes nothing ("Looking at an invite", below) |
 | `POST /api/v1/household-invites/accept` | `inviteUrl` | Joins with a link; `joined` is `false` when the caller was in it already |
 | `POST .../lists` | `name` | Makes a shared list; its id is `listId` |
 | `DELETE .../lists/{listId}` | `baseVersion?` | Deletes the list and its items |
@@ -813,6 +815,19 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `DELETE .../lists/{listId}/items/{itemId}` | | Takes it off the list |
 
 **An invite's link is shown once.** `invite.url` is only in the first answer, and Spoonjoy doesn't store it. If that answer was lost, a resend has `url: null`: turn that invite off and make another with a new `clientMutationId`.
+
+**Looking at an invite.** `POST /api/v1/household-invites/preview` answers what a link joins without using it. It is a `POST` so that the link, which lets anyone in, stays out of addresses and logs.
+
+```json
+{ "invite": { "status": "usable", "householdName": "Home", "role": "member", "householdId": null } }
+```
+
+- `status` is `usable`, `expired`, `used` or `revoked` (an owner turned it off).
+- `role` is what the invite lets someone join as: `member` or `viewer`.
+- `householdId` is set only when the caller is in the household already, whatever the `status`: open that household instead of offering to join.
+- `householdName` and `role` are `null` when the invite can't be used, unless the caller is in the household.
+- A link that matches no invite answers `400 validation_error`.
+- An invite mailed to one address reads as `usable` to everyone. Joining with another address's account is refused, with the reason to show.
 
 **The meal plan.** The routes under Meal plan work on the household's plan when their address has `household={householdId}`.
 

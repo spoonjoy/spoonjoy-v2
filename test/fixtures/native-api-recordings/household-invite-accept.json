@@ -1,0 +1,40 @@
+{
+  "name": "household-invite-accept",
+  "endpoint": "POST /api/v1/household-invites/accept",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_169",
+    "data": {
+      "joined": true,
+      "household": {
+        "id": "uuid_028",
+        "version": "440719765648a802",
+        "name": "Lemon House",
+        "myRole": "member",
+        "members": [
+          {
+            "userId": "id_028",
+            "version": "b5fc3efab88190f9",
+            "username": "contract_owner",
+            "photoUrl": null,
+            "role": "owner"
+          },
+          {
+            "userId": "id_029",
+            "version": "66da55b831bbebc1",
+            "username": "contract_member",
+            "photoUrl": null,
+            "role": "member"
+          }
+        ],
+        "invites": [],
+        "lists": []
+      },
+      "mutation": {
+        "clientMutationId": "opaque_170",
+        "replayed": false
+      }
+    }
+  }
+}

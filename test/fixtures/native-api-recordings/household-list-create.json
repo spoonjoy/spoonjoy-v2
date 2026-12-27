@@ -1,0 +1,56 @@
+{
+  "name": "household-list-create",
+  "endpoint": "POST /api/v1/households/{householdId}/lists",
+  "status": 201,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_179",
+    "data": {
+      "created": true,
+      "listId": "uuid_031",
+      "household": {
+        "id": "uuid_028",
+        "version": "440719765648a802",
+        "name": "Lemon House",
+        "myRole": "member",
+        "members": [
+          {
+            "userId": "id_028",
+            "version": "b5fc3efab88190f9",
+            "username": "contract_owner",
+            "photoUrl": null,
+            "role": "owner"
+          },
+          {
+            "userId": "id_029",
+            "version": "66da55b831bbebc1",
+            "username": "contract_member",
+            "photoUrl": null,
+            "role": "member"
+          },
+          {
+            "userId": "id_030",
+            "version": "01983953ddc27911",
+            "username": "contract_viewer",
+            "photoUrl": null,
+            "role": "viewer"
+          }
+        ],
+        "invites": [],
+        "lists": [
+          {
+            "id": "uuid_031",
+            "name": "Groceries",
+            "canDelete": true,
+            "items": [],
+            "version": "77f386f35ea42587"
+          }
+        ]
+      },
+      "mutation": {
+        "clientMutationId": "opaque_180",
+        "replayed": false
+      }
+    }
+  }
+}

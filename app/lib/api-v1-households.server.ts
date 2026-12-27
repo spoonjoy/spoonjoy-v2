@@ -12,9 +12,11 @@ import {
   getHousehold,
   inviteStatus,
   leave,
+  previewInvite,
   removeFromHousehold,
   renameHousehold,
   revokeInvite,
+  UNKNOWN_INVITE,
   type HouseholdStore,
   type HouseholdView,
 } from "~/domains/households-and-identity";
@@ -225,13 +227,34 @@ export function turnOffHouseholdInvite(caller: HouseholdApiCaller, householdId: 
   });
 }
 
+/** The token in a whole invite link, or in its last part alone; null when there is none. */
+function inviteToken({ inviteUrl }: Body): string | null {
+  if (typeof inviteUrl !== "string" || !inviteUrl.trim()) return null;
+  return inviteUrl.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1)!;
+}
+
+const noInviteUrl = () => refused("validation_error", "inviteUrl must be the invite link");
+
+export const HOUSEHOLD_INVITE_PREVIEW_FIELDS = ["inviteUrl"] as const;
+
+/** What an invite joins, without using it. As on the join page, one that can't be used doesn't say whose it was. */
+export async function previewHouseholdInvite(caller: HouseholdApiCaller, body: Body) {
+  const token = inviteToken(body);
+  if (token === null) return noInviteUrl();
+  const invite = await previewInvite(stores(caller).households, token, new Date(), caller.userId);
+  if (!invite) return refused("validation_error", UNKNOWN_INVITE);
+  const { status, householdName, role, householdId = null } = invite;
+  const shown = status === "usable" || householdId !== null;
+  return { ok: true as const, data: { invite: { status, householdName: shown ? householdName : null, role: shown ? role : null, householdId } } };
+}
+
 export const HOUSEHOLD_ACCEPT_FIELDS = ["clientMutationId", "inviteUrl"] as const;
 
 /** Joins with a whole invite link, or its last part alone. */
 export async function acceptHouseholdInvite(caller: HouseholdApiCaller, body: Body) {
-  if (typeof body.inviteUrl !== "string" || !body.inviteUrl.trim()) return refused("validation_error", "inviteUrl must be the invite link");
+  const token = inviteToken(body);
+  if (token === null) return noInviteUrl();
   const { households: store } = stores(caller);
-  const token = body.inviteUrl.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1)!;
   const userEmail = await store.emailOf(caller.userId);
   // Someone who is in the household already is let through without spending a use, so a second try is safe.
   const accepted = await retryD1Write({ scope: "household.join" }, () => acceptInvite(store, { token, userId: caller.userId, userEmail, now: new Date() }));

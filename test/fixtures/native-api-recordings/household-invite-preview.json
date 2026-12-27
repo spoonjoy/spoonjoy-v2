@@ -1,0 +1,17 @@
+{
+  "name": "household-invite-preview",
+  "endpoint": "POST /api/v1/household-invites/preview",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_168",
+    "data": {
+      "invite": {
+        "status": "usable",
+        "householdName": "Lemon House",
+        "role": "member",
+        "householdId": null
+      }
+    }
+  }
+}
