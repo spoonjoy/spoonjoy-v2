@@ -24,6 +24,7 @@ Available now:
 - Public recipe spoon history plus authenticated recipe spoon create, update, and delete
 - Owner-scoped recipe cover candidate management for the authenticated chef's recipes
 - Owner-scoped shopping-list read, sync, add, recipe-add, check, clear, and remove
+- Owner-scoped meal plan read, sync, entry changes, shopping-list adds, and calendar link
 - Native account profile, profile-photo, notification-preference, APNs device, token, and OAuth app connection settings
 - Native Apple app sign-in token exchange
 - Session-created and bearer-created API tokens
@@ -36,7 +37,6 @@ Not in API v1 yet:
 - Recipe export endpoints beyond the current create, edit, delete, fork, import, step, spoon, and cover surfaces
 - Private recipe-library endpoints
 - Inventory or pantry stock APIs
-- Meal plan or "today's recipes" APIs
 - Full account export APIs
 - Canonical unit registry or density-based ingredient conversion
 - webhooks, REST Hooks, SSE, and event subscriptions
@@ -621,6 +621,8 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 ## Meal plan
 
 A cook's meal plan holds recipes and notes on calendar days. These routes let a client keep its own copy, change it offline and send the changes later.
+
+`timeZone` is where the cook last opened their plan on the website, and `UTC` until they have. An app on the cook's own device should take today's date from the device.
 
 `GET /api/v1/plan?from=2026-06-01&to=2026-06-28` answers the planned meals from one day to another, both included, at most 92 days:
 
