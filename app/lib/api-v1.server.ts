@@ -234,7 +234,9 @@ import {
   handleNativePasswordSignIn,
   NativePasswordAuthError,
 } from "~/lib/native-password-auth.server";
-import { notifyForkOfMyRecipe } from "~/lib/notification-triggers.server";
+import type { NotificationDispatchDeps } from "~/lib/notification-dispatch.server";
+import { fanoutFellowChefOriginCook } from "~/lib/notification-fanout.server";
+import { notifyCookbookSaveOfMine, notifyForkOfMyRecipe, notifySpoonOnMyRecipe } from "~/lib/notification-triggers.server";
 import { buildSourceSha, deploymentMetadataFromEnv } from "~/lib/build-info.server";
 import { nativeConfigData } from "~/lib/native-kill-switches.server";
 import { DEFAULT_RETRY_AFTER_SECONDS, enforceAuthRateLimit, enforceRateLimit } from "~/lib/rate-limit.server";
@@ -2461,6 +2463,41 @@ async function existingSpoonCoverPayload(db: ApiV1Db, recipe: RecipeForApiV1Spoo
   };
 }
 
+/** Sends a notification after a write, in the background when the host allows it. */
+async function sendApiV1Notification(args: ApiV1RouteArgs, send: (deps: NotificationDispatchDeps) => Promise<unknown>) {
+  try {
+    const env = args.context.cloudflare?.env ?? {};
+    const waitUntil = apiV1WaitUntilFor(args);
+    const task = send({
+      vapid: getVapidConfig(env as VapidEnv),
+      nativePush: getNativePushConfig(env as NativePushEnv),
+      waitUntil,
+      postHogConfig: resolvePostHogServerConfig(env),
+    });
+    if (waitUntil) waitUntil(task);
+    else await task;
+  } catch {
+    // VAPID is optional in local/dev environments; missing push config must not break the write.
+  }
+}
+
+/** Tells the recipe's chef about a cook, and fellow chefs about a chef's first cook of their own recipe. */
+async function notifyApiV1Cook(
+  args: ApiV1RouteArgs,
+  input: { db: ApiV1Db; principal: ApiPrincipal; recipe: { id: string; title: string }; spoonId: string; isOriginCook: boolean },
+) {
+  const { db, principal, recipe, spoonId } = input;
+  await sendApiV1Notification(args, (deps) =>
+    notifySpoonOnMyRecipe(db, { recipeId: recipe.id, spoonerId: principal.id, spoonId }, deps));
+  if (!input.isOriginCook) return;
+  await sendApiV1Notification(args, (deps) => fanoutFellowChefOriginCook(db, {
+    spoonerId: principal.id,
+    recipeId: recipe.id,
+    recipeTitle: recipe.title,
+    spoonerUsername: principal.username,
+  }, deps));
+}
+
 async function recipeSpoonCreateData(
   args: ApiV1RouteArgs,
   input: {
@@ -2489,6 +2526,8 @@ async function recipeSpoonCreateData(
     isOriginCook: input.isOriginCook,
     useAsRecipeCover: input.useAsRecipeCover,
   });
+  // Also reached when a cook is recovered, because the first try may have stopped before notifying.
+  await notifyApiV1Cook(args, { ...input, recipe });
   return {
     spoon: spoonPayload(spoon, origin),
     isOriginCook: input.isOriginCook,
@@ -2934,6 +2973,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
     let uploadedImageUrl: string | null = null;
     let createdCoverId: string | null = null;
     let createdSpoonId: string | null = null;
+    let isOriginCook = false;
     let finishedMarked = false;
 
     try {
@@ -2975,6 +3015,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
           throw mapSpoonDomainErrorForApiV1(error);
         }
         createdSpoonId = created.spoon.id;
+        isOriginCook = created.isOriginCook;
         const coverId = createdCover.id;
         // Sets a fixed value by id, so it runs again after a transient D1 error.
         createdCover = await retryD1Write({ scope: "cover.link_spoon" }, () => db.recipeCover.update({
@@ -3014,18 +3055,18 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
         });
       }
 
-      return {
-        status: 201,
-        data: await recipeImageUploadData(args, {
-          db,
-          principal,
-          recipeId,
-          coverId: createdCover.id,
-          spoonId: createdSpoonId,
-          clientMutationId,
-          previousActiveCover,
-        }),
-      };
+      const data = await recipeImageUploadData(args, {
+        db,
+        principal,
+        recipeId,
+        coverId: createdCover.id,
+        spoonId: createdSpoonId,
+        clientMutationId,
+        previousActiveCover,
+      });
+      // Last, because a failure above undoes the cook.
+      if (createdSpoonId) await notifyApiV1Cook(args, { db, principal, recipe, spoonId: createdSpoonId, isOriginCook });
+      return { status: 201, data };
     } catch (error) {
       // A step after the marker failed. Undo the marker before undoing the upload; if the marker
       // cannot be removed, keep the upload whole, so recovery's answer that it is done stays true.
@@ -3856,6 +3897,10 @@ async function handleCookbookRecipeAdd(
       const activationError = productActivationPendingApiV1Error(error);
       if (activationError) throw activationError;
       throw error;
+    }
+
+    if (added) {
+      await sendApiV1Notification(args, (deps) => notifyCookbookSaveOfMine(db, { recipeId, actorId: principal.id }, deps));
     }
 
     const cookbook = await loadExistingCookbookById(db, cookbookId, await apiReader(principal, { db }));
@@ -7423,43 +7468,6 @@ async function handleRecipeDelete(args: ApiV1RouteArgs, requestId: string, princ
   }));
 }
 
-async function notifyNativeRecipeFork(
-  args: ApiV1RouteArgs,
-  db: ApiV1WriteDb,
-  input: {
-    appliedTitle: string;
-    forkerId: string;
-    forkedRecipeId: string;
-    sourceChefId: string;
-    sourceRecipeId: string;
-  },
-) {
-  try {
-    const env = args.context.cloudflare?.env ?? {};
-    const vapid = getVapidConfig(env as VapidEnv);
-    const nativePush = getNativePushConfig(env as NativePushEnv);
-    const waitUntil = apiV1WaitUntilFor(args);
-    const notifyTask = notifyForkOfMyRecipe(
-      db,
-      {
-        forkedRecipeId: input.forkedRecipeId,
-        sourceRecipeId: input.sourceRecipeId,
-        forkerId: input.forkerId,
-        sourceChefId: input.sourceChefId,
-        appliedTitle: input.appliedTitle,
-      },
-      { vapid, nativePush, waitUntil },
-    );
-    if (waitUntil) {
-      waitUntil(notifyTask);
-    } else {
-      await notifyTask;
-    }
-  } catch {
-    // VAPID is optional in local/dev environments; missing push config must not break a fork.
-  }
-}
-
 async function handleRecipeFork(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, sourceRecipeId: string) {
   const body = await parseApiV1JsonBody(args.request);
   const parsed = parseNativeRecipeForkBody(body);
@@ -7473,13 +7481,13 @@ async function handleRecipeFork(args: ApiV1RouteArgs, requestId: string, princip
       recipeId: reservation.id,
       d1: requestD1(args.context),
     }));
-    await notifyNativeRecipeFork(args, db, {
+    await sendApiV1Notification(args, (deps) => notifyForkOfMyRecipe(db, {
       appliedTitle: forked.data.fork.appliedTitle,
       forkerId: principal.id,
       forkedRecipeId: forked.data.recipeId,
       sourceChefId: forked.data.fork.sourceChef.id,
       sourceRecipeId: forked.data.fork.sourceRecipeId,
-    });
+    }, deps));
     const recipe = await serializedRecipeOrThrow(db, forked.data.recipeId, origin);
     return {
       status: forked.status,
