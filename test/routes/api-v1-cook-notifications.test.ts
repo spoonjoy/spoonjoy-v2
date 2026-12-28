@@ -94,9 +94,16 @@ describe("API v1 notifies chefs about cooks and saves, as the website does", () 
       await db.recipe.create({ data: createTestRecipe(chef.id) }),
     ];
 
-    expect((await post(`recipes/${logged.id}/spoons`, token, { clientMutationId: "first-cook" })).status).toBe(201);
+    expect((await post(`recipes/${logged.id}/spoons`, token, { clientMutationId: "first-cook", note: "Finally" })).status).toBe(201);
 
-    const PHOTOS = { put: vi.fn(async () => undefined), get: vi.fn(async () => null), delete: vi.fn(async () => undefined) };
+    const stored = new Set<string>();
+    const find = async (key: string) => (stored.has(key) ? { key } : null);
+    const PHOTOS = {
+      put: vi.fn(async (key: string) => void stored.add(key)),
+      get: vi.fn(find),
+      head: vi.fn(find),
+      delete: vi.fn(async (key: string) => void stored.delete(key)),
+    };
     const upload = (postAsSpoon: boolean) => {
       const form = new UndiciFormData();
       form.append("clientMutationId", `photo-${postAsSpoon}`);
