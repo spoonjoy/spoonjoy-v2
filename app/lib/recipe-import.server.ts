@@ -120,6 +120,30 @@ const SAFE_FETCH_TO_IMPORT: Record<
   "not-html": { code: "not-html", status: 415 },
 };
 
+/** How long an import may take to read its source, longer than its waits on the page and the model add up to. */
+const EXTRACTION_LIMIT_MS = 6 * 60_000;
+/** The same for reading the ingredient lines. */
+const INGREDIENT_PARSE_LIMIT_MS = 2 * 60_000;
+
+/**
+ * `work`, or a timeout error once `limitMs` has passed. A provider that starts to answer and never finishes would
+ * otherwise hold an import open for good. An import given up here has written nothing and never will.
+ */
+async function endWithin<T>(limitMs: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new ImportRecipeError("fetch-timeout", 504, "Reading the recipe took too long")),
+      limitMs,
+    );
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ImportRecipeOptions {
   url: string;
   chefId: string;
@@ -757,10 +781,10 @@ async function persistRecipe(
   // Parse every ingredient line in one call, outside the transaction.
   const allIngredients = draft.ingredients.length === 0
     ? []
-    : await ingredientParser(
+    : await endWithin(INGREDIENT_PARSE_LIMIT_MS, ingredientParser(
       draft.ingredients.map((line) => line.replace(/\s*\n\s*/g, " ")).join("\n"),
       env,
-    );
+    ));
 
   const id = recipeId ?? `recipe_import_${crypto.randomUUID()}`;
   const namedIngredients = allIngredients.map((ingredient) => ({
@@ -1104,8 +1128,8 @@ export async function importRecipeFromUrl(
   await consumeImportQuota(deps, chefId);
 
   // 2. Fetch + extract — web vs. video pipeline by hostname.
-  let extraction: ExtractionOutput;
-  if (sourceKind === "web") {
+  const extract = async (): Promise<ExtractionOutput> => {
+    if (sourceKind !== "web") return runVideoExtraction(parsedUrl, sourceKind, chefId, deps);
     let fetched;
     try {
       fetched = await fetchRecipeHtml(url, { fetchImpl: deps.fetchImpl });
@@ -1115,16 +1139,9 @@ export async function importRecipeFromUrl(
       }
       throw err;
     }
-    extraction = await runExtraction(
-      url,
-      fetched.html,
-      fetched.ogImageUrl,
-      chefId,
-      deps,
-    );
-  } else {
-    extraction = await runVideoExtraction(parsedUrl, sourceKind, chefId, deps);
-  }
+    return runExtraction(url, fetched.html, fetched.ogImageUrl, chefId, deps);
+  };
+  const extraction = await endWithin(EXTRACTION_LIMIT_MS, extract());
 
   return completeImportFromExtraction({
     chefId,
@@ -1149,7 +1166,7 @@ export async function importRecipeFromSource(
       const text = ensureNonblankText(options.source.text, "source.text");
       await consumeImportQuota(deps, chefId);
       const sourceUrl = options.source.sourceUrl ?? null;
-      const extraction = await runTextExtraction(text, sourceUrl, chefId, deps);
+      const extraction = await endWithin(EXTRACTION_LIMIT_MS, runTextExtraction(text, sourceUrl, chefId, deps));
       return completeImportFromExtraction({
         chefId,
         sourceUrl,
@@ -1164,12 +1181,12 @@ export async function importRecipeFromSource(
       ensureRecipePhoto(options.source.photo, options.source.contentType);
       // A dry run still makes the vision call, so it spends a photo import too.
       await consumeImportQuota(deps, chefId, "import-photo");
-      const extraction = await runPhotoExtraction(
+      const extraction = await endWithin(EXTRACTION_LIMIT_MS, runPhotoExtraction(
         options.source.photo,
         options.source.contentType,
         chefId,
         deps,
-      );
+      ));
       return completeImportFromExtraction({
         chefId,
         sourceUrl: null,
@@ -1182,13 +1199,13 @@ export async function importRecipeFromSource(
     case "json-ld": {
       await consumeImportQuota(deps, chefId);
       const sourceUrl = options.source.sourceUrl ?? null;
-      const extraction = await runExtraction(
+      const extraction = await endWithin(EXTRACTION_LIMIT_MS, runExtraction(
         sourceUrl,
         jsonLdHtml(options.source.jsonLd),
         null,
         chefId,
         deps,
-      );
+      ));
       return completeImportFromExtraction({
         chefId,
         sourceUrl,

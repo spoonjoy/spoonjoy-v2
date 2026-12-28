@@ -64,6 +64,30 @@ describe("recipe import when D1's connection drops", () => {
     expect(recipes[0]!.steps).toHaveLength(1);
   });
 
+  it("gives up, writing no recipe, when a provider never finishes answering", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const never = vi.fn(() => new Promise<never>(() => {}));
+      const stalled = async (work: Promise<unknown>, waiting: () => void, limitMs: number) => {
+        const settled = work.then(() => "imported", (error: unknown) => error);
+        await vi.waitFor(waiting);
+        await vi.advanceTimersByTimeAsync(limitMs);
+        expect(await settled).toMatchObject({ name: "ImportRecipeError", code: "fetch-timeout", status: 504 });
+      };
+      await stalled(importRecipeFromSource(
+        { chefId, source: { type: "url", url: "https://example.com/rice" } },
+        { db, env: { DB: d1.binding }, ingredientParser, fetchImpl: async () => new Response(new ReadableStream({ pull: never }), { headers: { "content-type": "text/html" } }) },
+      ), () => expect(never).toHaveBeenCalledTimes(1), 6 * 60_000);
+      await stalled(importRecipeFromSource(
+        { chefId, source: { type: "json-ld", jsonLd: jsonLd("Lemon Rice"), sourceUrl: "https://example.com/rice" } },
+        { db, env: { DB: d1.binding }, ingredientParser: never },
+      ), () => expect(never).toHaveBeenCalledTimes(2), 2 * 60_000);
+      expect(await db.recipe.count({ where: { chefId } })).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gives up after four lost tries, writing no recipe", async () => {
     const flaky = flakyD1(d1.binding);
     flaky.failNext(RECIPE_BATCH, "lost", "lost", "lost", "lost");

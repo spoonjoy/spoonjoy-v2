@@ -2271,6 +2271,13 @@ async function recoverRecipeImport(
   };
 }
 
+/**
+ * An import with no answer after this long has stopped, usually because its app disconnected, so the next resend runs
+ * it again. Longer than an import can run: it gives up reading its source after six minutes and its ingredient lines
+ * after two more (recipe-import.server.ts).
+ */
+const IMPORT_STOPPED_AFTER_MS = 10 * 60_000;
+
 async function handleRecipeImport(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, ["clientMutationId", "source", "dryRun"]);
@@ -2321,6 +2328,7 @@ async function handleRecipeImport(args: ApiV1RouteArgs, requestId: string, princ
       throw error;
     }
   }, {
+    stoppedAfterMs: IMPORT_STOPPED_AFTER_MS,
     deleteReservationOnWriteError: false,
     hasRecoverableWrite: async (db, record) => Boolean(await db.recipe.findFirst({
       where: {
@@ -4899,6 +4907,8 @@ type ApiV1IdempotentMutationOptions = {
     record: ApiIdempotencyKey,
   ) => Promise<boolean>;
   recoverInFlight?: ApiV1IdempotentRecovery;
+  /** How long after it started a try with no answer has stopped, for an operation that can't run for a day. */
+  stoppedAfterMs?: number;
   /** Brings a saved answer's data up to date before a resend gets it. */
   refreshReplay?: (saved: Record<string, unknown>) => Promise<Record<string, unknown>>;
 };
@@ -5185,6 +5195,7 @@ export async function runIdempotentApiV1Mutation(
     operation,
     requestHash,
     ttlMs: isLateResendOperation(operation) ? LATE_RESEND_TTL_MS : IDEMPOTENCY_TTL_MS,
+    stoppedAfterMs: options.stoppedAfterMs,
   });
 
   if (reservation.status === "replay") {
@@ -5219,7 +5230,7 @@ export async function runIdempotentApiV1Mutation(
 
   if (reservation.resumed) {
     // This retry took over the key of a write that failed because D1 was briefly unavailable, or
-    // that stopped a day or more ago. That write may have committed after all; if so, answer it.
+    // that stopped without an answer. That write may have committed after all; if so, answer it.
     let recovered: ApiV1IdempotentMutationResult | null;
     try {
       recovered = await recoverTakenOver(args, principal, db, reservation.record, clientMutationId, options);
@@ -5269,9 +5280,10 @@ export async function runIdempotentApiV1Mutation(
     await deleteIdempotencyReservationAfterWriteError({
       keepReservationForRecovery,
       // Deleting by id is idempotent: a try whose answer was lost leaves nothing to delete.
+      // A resend that has taken the key over since stamped it with a new time, and keeps it.
       deleteReservation: () => retryD1Write(
         { scope: "api_v1.idempotency_release_after_error" },
-        () => db.apiIdempotencyKey.deleteMany({ where: { id: reservation.record.id } }),
+        () => db.apiIdempotencyKey.deleteMany({ where: { id: reservation.record.id, updatedAt: reservation.record.updatedAt } }),
       ),
     });
     throw error;
