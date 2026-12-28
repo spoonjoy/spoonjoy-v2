@@ -118,7 +118,7 @@ export const deleteHouseholdList = defineAction({
   consent: "write",
   label: "Delete shared list",
   description: "Delete a shopping list your household shares.",
-  agent: "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so tell the person what was on it.",
+  agent: "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so read it with get_shopping_list first, and tell the person what was on it.",
   input: { listId: field.string({ label: "List", description: "The list's id, from list_households." }), ownerEmail },
   output: {},
   destructive: true,
