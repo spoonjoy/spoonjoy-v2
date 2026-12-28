@@ -73,7 +73,7 @@ export class GitHub {
   }
 
   private fallBack(why: string) {
-    console.log(JSON.stringify({ event: "github-app-not-used", why }));
+    if (this.env.GITHUB_APP_PRIVATE_KEY) console.log(JSON.stringify({ event: "github-app-not-used", why }));
     this.signedInAs = `the shared token, because ${why}`;
     return this.env.GITHUB_TOKEN!;
   }
@@ -87,7 +87,7 @@ export class GitHub {
       response = await this.send(method, path, body);
     }
     if (!response.ok) {
-      throw new Error(`GitHub ${method} ${path} returned ${response.status}${limits(response.headers)}`);
+      throw new Error(`GitHub ${method} ${path} returned ${response.status}${limits(response.headers)}, signed in as ${this.signedInAs}`);
     }
     return response.status === 204 ? null : ((await response.json()) as T);
   }
