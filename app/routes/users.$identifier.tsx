@@ -2,7 +2,7 @@ import { Card } from "~/components/ouro/card/card";
 import type { Route } from "./+types/users.$identifier";
 import { kitchenPageTitle } from "~/lib/seo-titles";
 import { chefDisplayName } from "~/lib/username";
-import { Form, redirect, useLoaderData } from "react-router";
+import { redirect, useLoaderData } from "react-router";
 import { Settings } from "lucide-react";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { getUserId } from "~/lib/session.server";
@@ -26,7 +26,7 @@ import { useAppendingList } from "~/hooks/use-appending-list";
 import { SpoonsStrip } from "~/components/recipe/SpoonsStrip";
 import { LocalDate } from "~/components/ouro/local-date/local-date";
 import { resolveChefAvatarUrl } from "~/lib/chef-avatar";
-import { clearCookProgressCache } from "~/lib/cook-session-sync";
+import { LogOutButton } from "~/components/navigation/log-out-button";
 import { CookbookPage } from "~/components/cookbook/page";
 import { ROW_PHOTO_SIZES, photoSources } from "~/lib/photo-variants";
 import { countLabel } from "~/lib/count-label";
@@ -289,9 +289,7 @@ export default function UserProfile() {
                 <Settings data-slot="icon" className="size-4" />
                 Settings
               </Button>
-              <Form method="post" action="/logout" onSubmit={clearCookProgressCache}>
-                <Button type="submit" variant="soft" tone="destructive">Log out</Button>
-              </Form>
+              <LogOutButton variant="soft" tone="destructive">Log out</LogOutButton>
             </div>
           ) : isAuthenticated ? (
             <div className="flex items-center gap-2">

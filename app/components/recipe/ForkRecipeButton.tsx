@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useFetcher } from "react-router";
+import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Button } from "~/components/ouro/button/button";
 import { Text } from "~/components/ouro/text/text";
@@ -71,9 +72,17 @@ export function ForkRecipeDialog({
       setSubmittedToken(null);
     }
   }
+  const sendFork = useFormElsewhere(fetcher, "routes/recipes.$id.fork", () => setSubmittedToken(forkToken));
   const failure = submittedToken === forkToken && fetcher.state === "idle" && typeof fetcher.data?.error === "string"
     ? fetcher.data.error
     : null;
+
+  // Only closing comes through here: the trigger opens the dialog. It stops a fork whose request hasn't left yet. Once it has, Cancel couldn't stop it.
+  const changeOpen = (next: boolean) => {
+    sendFork.cancel();
+    onOpenChange(next);
+  };
+  const asked = fetcher.state !== "idle";
 
   const submitLabel = isOwner ? "Make variation" : "Fork";
   const dialogTitle = isOwner
@@ -86,14 +95,14 @@ export function ForkRecipeDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="md" title={dialogTitle}
+    <Dialog open={open} onOpenChange={changeOpen} size="md" title={dialogTitle}
       footer={<>
-        <Button variant="outline" tone="secondary" type="button" onClick={() => onOpenChange(false)}>
+        <Button variant="outline" tone="secondary" type="button" disabled={asked} onClick={() => changeOpen(false)}>
           Cancel
         </Button>
-        <fetcher.Form method="post" action={`/recipes/${recipeId}/fork`} onSubmit={() => setSubmittedToken(forkToken)}>
+        <fetcher.Form method="post" action={`/recipes/${recipeId}/fork`} onSubmit={sendFork.onSubmit}>
           <input type="hidden" name="forkToken" value={forkToken} />
-          <Button type="submit" disabled={fetcher.state !== "idle"}>{submitLabel}</Button>
+          <Button type="submit" loading={sendFork.loading || asked} loadingLabel={isOwner ? "Making the variation" : "Forking"}>{submitLabel}</Button>
         </fetcher.Form>
       </>}>
       <div>

@@ -1,10 +1,10 @@
 // The desktop bar: Ouro HX's Navbar with Spoonjoy's links and account actions. Its own module, so
 // a browser test can hold it to the real fonts (test/ouro/app-navbar-room.test.tsx).
-import { Form, useLocation, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { House } from "lucide-react";
 import type { OAuthProvider } from "~/lib/env.server";
 import { useAccountHref } from "~/hooks/use-redirect-hash";
-import { clearCookProgressCache } from "~/lib/cook-session-sync";
+import { LogOutButton } from "~/components/navigation/log-out-button";
 import { Button } from "~/components/ouro/button/button";
 import { ColorSchemeToggle } from "~/components/ouro/color-scheme-toggle/color-scheme-toggle";
 import { Link } from "~/components/ouro/link/link";
@@ -115,9 +115,7 @@ export function AppNavbar({
             </Button>
           </Tooltip>
           <Button href="/account/settings" variant="outline" tone="secondary" aria-current={currentNav === "account" ? "page" : undefined}>Account</Button>
-          <Form method="post" action="/logout" className="m-0" onSubmit={clearCookProgressCache}>
-            <Button type="submit" variant="outline" tone="secondary">Log out</Button>
-          </Form>
+          <LogOutButton variant="outline" tone="secondary">Log out</LogOutButton>
         </>
       ) : (
         <>
