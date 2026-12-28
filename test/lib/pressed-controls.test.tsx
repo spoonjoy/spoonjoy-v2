@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { Form, createMemoryRouter, redirect, RouterProvider, useFetcher, useNavigation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
+import { Dialog } from "~/components/ouro/dialog/dialog";
+import { Sheet } from "~/components/ouro/sheet/sheet";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
@@ -22,12 +24,16 @@ const scrollBy = vi.fn(({ top }: ScrollToOptions) => {
   for (const name of Object.keys(tops)) tops[name] -= top!;
 });
 
+const scrollInside = vi.fn();
+
 beforeEach(() => {
   tops = {};
   lefts = {};
   heights = {};
   messageHeight = MESSAGE_HEIGHT;
   scrollBy.mockClear();
+  scrollInside.mockClear();
+  vi.spyOn(Element.prototype, "scrollBy").mockImplementation(scrollInside);
   stopped = vi.fn();
   vi.stubGlobal("scrollBy", scrollBy);
   vi.stubGlobal("ResizeObserver", class {
@@ -43,7 +49,9 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const name = this.textContent ?? "";
     const top = tops[name];
-    return top === undefined ? new DOMRect(896, WINDOW_HEIGHT - 24, 360, 0) : new DOMRect(lefts[name] ?? 1000, top, 160, heights[name] ?? 44);
+    // Whatever has no place of its own is the toaster's viewport: 24 from the window's bottom, or as far as it is raised.
+    const fromBottom = parseFloat((this as HTMLElement).style.bottom) || 24;
+    return top === undefined ? new DOMRect(896, WINDOW_HEIGHT - fromBottom, 360, 0) : new DOMRect(lefts[name] ?? 1000, top, 160, heights[name] ?? 44);
   });
 });
 
@@ -67,6 +75,13 @@ function Item({ name }: { name: string }) {
 }
 
 function Page() {
+  const [adding, setAdding] = useState<"sheet" | "dialog" | null>(null);
+  const layer = {
+    title: "Add a meal",
+    // The style stands in for HX's stylesheet, which keeps the sheet itself fixed.
+    footer: <Form method="post" style={{ position: "fixed" }}><button type="submit">Add from footer</button></Form>,
+    children: <Form method="post"><p>Scale</p><button type="submit">Add note</button></Form>,
+  };
   const [confirming, setConfirming] = useState(false);
   const [askingInline, setAskingInline] = useState(false);
   const saving = useNavigation().state !== "idle";
@@ -82,6 +97,10 @@ function Page() {
       <Item name="Tick rice" />
       <Item name="Tick beans" />
       <button type="button" onClick={() => setConfirming(true)}>Delete list</button>
+      <button type="button" onClick={() => setAdding("sheet")}>Open sheet</button>
+      <button type="button" onClick={() => setAdding("dialog")}>Open dialog</button>
+      <Sheet open={adding === "sheet"} onOpenChange={() => setAdding(null)} {...layer} />
+      <Dialog open={adding === "dialog"} onOpenChange={() => setAdding(null)} {...layer} />
       <ul aria-label="People">
         <li>
           ben
@@ -132,7 +151,8 @@ describe("the lost-request message and the control that was pressed", () => {
     expect(scrolls()).toEqual([106]);
 
     fireEvent.click(button("Save photo"));
-    await waitFor(() => expect(scrolls()).toEqual([106, 76]));
+    // 12 more this time, for the edge of "Saved" behind the message.
+    await waitFor(() => expect(scrolls()).toEqual([106, 88]));
   });
 
   it.each([
@@ -196,6 +216,71 @@ describe("the lost-request message and the control that was pressed", () => {
     await waitFor(() => expect(keptClear()).toEqual([]));
   });
 
+  it.each(["sheet", "dialog"])("stays in its place while an open %s gets room and scrolls its covered button clear, and the page behind keeps still", async (kind) => {
+    tops = { [`Open ${kind}`]: 800, "ScaleAdd note": 300, "Add note": 830 };
+    heights = { "ScaleAdd note": 600 };
+    await openPage(lost);
+    fireEvent.click(button(`Open ${kind}`));
+    fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+    await message();
+    const body = scrollInside.mock.contexts[0] as HTMLElement;
+    expect(body.textContent).toBe("ScaleAdd note");
+    expect(scrollInside.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
+    // From the window's bottom to 8 above the message.
+    expect(body.style.paddingBottom).toBe("132px");
+    messageHeight = 160;
+    resized();
+    expect(body.style.paddingBottom).toBe("192px");
+    expect(lift()).toBe("");
+    expect(keptClear()).toEqual([]);
+    expect(scrolls()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(body.style.paddingBottom).toBe(""));
+  });
+
+  it("leaves a sheet beside the message as it is", async () => {
+    tops = { "ScaleAdd note": 300, "Add note": 830 };
+    heights = { "ScaleAdd note": 600 };
+    lefts = { "ScaleAdd note": 500, "Add note": 500 };
+    await openPage(lost);
+    fireEvent.click(button("Open sheet"));
+    const add = await screen.findByRole("button", { name: "Add note" });
+    fireEvent.click(add);
+    await message();
+    expect(scrollInside).not.toHaveBeenCalled();
+    expect(add.closest<HTMLElement>("[data-ouro-sheet-content]")!.style.paddingBottom).toBe("");
+  });
+
+  it("rises above a button in a sheet's footer, then brings what opened the sheet into reach once it closes", async () => {
+    tops = { "Open sheet": 830, "Add from footer": 830 };
+    await openPage(lost);
+    fireEvent.click(button("Open sheet"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add from footer" }));
+    await message();
+    await waitFor(() => expect(lift()).toBe("78px"));
+    expect(scrolls()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(scrolls()).toEqual([106]));
+    expect(keptClear()).toEqual([]);
+  });
+
+  it("allows for the edges of older toasts that stick out above it", async () => {
+    tops = { "Save name": 830 };
+    await openPage(lost);
+    act(() => { toast("Saved", { duration: Infinity }); });
+    await screen.findAllByText("Saved");
+    fireEvent.click(button("Save name"));
+    await message();
+    expect(scrolls()).toEqual([118]);
+    const room = () => document.documentElement.style.getPropertyValue("--sj-message-height");
+    expect(room()).toBe("112px");
+    act(() => { toast("Shared", { duration: Infinity }); });
+    await waitFor(() => expect(room()).toBe("124px"));
+    expect(scrolls()).toEqual([118]);
+  });
+
   it("comes back down for later messages once the person closes it", async () => {
     tops = { "Log it": 830 };
     await openPage(lost);
@@ -212,7 +297,7 @@ describe("the lost-request message and the control that was pressed", () => {
     act(() => { toast("Saved", { duration: Infinity }); });
     const dismiss = await screen.findByRole("button", { name: "Dismiss" });
     fireEvent.click(button("Save name"));
-    await waitFor(() => expect(scrolls()).toEqual([106]));
+    await waitFor(() => expect(scrolls()).toEqual([118]));
     const [[pressed]] = pressedControls();
     fireEvent.click(screen.getByText("Some words"));
     fireEvent.click(screen.getByLabelText("Hidden twin"));
