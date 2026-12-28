@@ -4,6 +4,7 @@ import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Button } from "~/components/ouro/button/button";
 import { Text } from "~/components/ouro/text/text";
+import { newBrowserId } from "~/lib/browser-id";
 
 export interface ForkRecipeButtonProps {
   recipeId: string;
@@ -68,7 +69,7 @@ export function ForkRecipeDialog({
   if (open !== openedFor) {
     setOpenedFor(open);
     if (open) {
-      setForkToken(crypto.randomUUID());
+      setForkToken(newBrowserId());
       setSubmittedToken(null);
     }
   }

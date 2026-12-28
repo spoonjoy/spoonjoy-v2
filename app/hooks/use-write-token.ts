@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useActionData } from "react-router";
+import { newBrowserId } from "~/lib/browser-id";
 
 /**
  * A form's write token: the same submission carries the same token, so a resubmit (after the
@@ -10,7 +11,7 @@ import { useActionData } from "react-router";
  */
 export function useWriteToken(): [token: string, renew: () => void] {
   const [token, setToken] = useState("");
-  const renew = useCallback(() => setToken(crypto.randomUUID()), []);
+  const renew = useCallback(() => setToken(newBrowserId()), []);
   useEffect(renew, [renew]);
   return [token, renew];
 }

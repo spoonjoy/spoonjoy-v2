@@ -44,6 +44,7 @@ import { SegmentedControl } from "~/components/ouro/segmented-control/segmented-
 import { useWriteToken } from "~/hooks/use-write-token";
 import { SwipeActions } from "~/components/ouro/swipe-actions/swipe-actions";
 import { claim } from "~/lib/ouro/claims";
+import { newBrowserId } from "~/lib/browser-id";
 
 export { __internal__, parseShoppingItemFallback };
 
@@ -217,7 +218,7 @@ export default function ShoppingList() {
     () =>
       registerShoppingListWebMcpTools(browserModelContext(navigator), {
         fetch: (...args) => fetch(...args),
-        newMutationId: () => crypto.randomUUID(),
+        newMutationId: newBrowserId,
         onAdded: () => void reloadQuietly(),
       }),
     [reloadQuietly]

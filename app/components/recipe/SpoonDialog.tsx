@@ -18,6 +18,7 @@ import {
 } from "~/lib/recipe-image";
 import { localDateTimeToIso } from "~/lib/cooked-at";
 import { claim } from "~/lib/ouro/claims";
+import { newBrowserId } from "~/lib/browser-id";
 
 /* istanbul ignore next -- @preserve backdrop closes are intentionally ignored while a post is in flight */
 function ignoreCloseWhilePosting() {}
@@ -56,7 +57,7 @@ export function SpoonDialog({
   const [spoonToken, setSpoonToken] = useState("");
 
   useEffect(() => {
-    if (isOpen) setSpoonToken(crypto.randomUUID());
+    if (isOpen) setSpoonToken(newBrowserId());
   }, [isOpen]);
 
   useEffect(() => {
