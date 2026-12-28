@@ -104,6 +104,7 @@ describe("security-relevant writes on a D1 binding", () => {
       providerUsername: "Cook",
       email: "Cook@Example.com",
       name: "Home Cook",
+      emailVerified: true,
       ...overrides,
     });
 
@@ -130,9 +131,9 @@ describe("security-relevant writes on a D1 binding", () => {
     });
 
     it("starts the account verified only when the provider vouched for the email, on both paths", async () => {
-      await createOAuthUser(db, data({ providerUserId: "pv", email: "prisma-verified@example.com", emailVerified: true }));
-      await createOAuthUser(db, data({ providerUserId: "dv", email: "d1-verified@example.com", emailVerified: true }), d1.binding);
-      await createOAuthUser(db, data({ providerUserId: "du", email: "d1-unverified@example.com" }), d1.binding);
+      await createOAuthUser(db, data({ providerUserId: "pv", email: "prisma-verified@example.com" }));
+      await createOAuthUser(db, data({ providerUserId: "dv", email: "d1-verified@example.com" }), d1.binding);
+      await createOAuthUser(db, data({ providerUserId: "du", email: "d1-unverified@example.com", emailVerified: false }), d1.binding, { SPOONJOY_SELF_HOSTED: "true", SPOONJOY_SIGNUPS: "open" });
 
       const verifiedAt = async (email: string) =>
         (await db.user.findUniqueOrThrow({ where: { email }, select: { emailVerifiedAt: true } })).emailVerifiedAt;

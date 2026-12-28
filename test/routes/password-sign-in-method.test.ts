@@ -50,7 +50,7 @@ describe("password sign-in method", () => {
     const password = "Valid-Test-Password-42!";
     const response = await signupAction({
       request: post("/signup", { email: faker.internet.email(), username: `su_${faker.string.alphanumeric(10)}`, password, confirmPassword: password }),
-      context: { cloudflare: { env: null } },
+      context: { cloudflare: { env: { NODE_ENV: "development" } } },
       params: {},
     } as any) as Response;
 

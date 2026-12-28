@@ -101,7 +101,7 @@ export function OAuthError({ error, className }: OAuthErrorProps) {
     account_exists: 'An account with this email already exists. Please log in to link your account.',
     account_exists_unverified: 'An account with this email already exists. Sign in to it the way you usually do, then link this sign-in from Account settings.',
     email_required: 'An email address is required to create an account. Please allow email access and try again.',
-    email_unverified: 'Your OAuth provider must return a verified email address before Spoonjoy can use it for sign-in.',
+    email_unverified: "That provider hasn't confirmed your email address. Confirm it there and try again, or sign up with your email.",
     invalid_state: 'Your sign-in session expired, or its security check didn\'t match. Start sign-in again.',
     invalid_code: 'The OAuth provider did not return a usable authorization code. Please try again.',
     invalid_id_token: "Your sign-in provider's answer didn't pass Spoonjoy's security checks. Start sign-in again, or ask this server's owner to check its sign-in settings.",

@@ -70,6 +70,8 @@ const LEFT_OUT: Record<string, string> = {
   AppAttestKey: "a key the Apple app made to show it's the real app, tied to no account",
   AppAttestChallenge: "random text the Apple app signs once, tied to no account",
   EmailOutbox: PLUMBING,
+  SignUpCode: PLUMBING,
+  SignUpCodeSend: PLUMBING,
   ApiIdempotencyKey: PLUMBING,
   ApiMutationTombstone: PLUMBING,
   NativeSyncTombstone: PLUMBING,

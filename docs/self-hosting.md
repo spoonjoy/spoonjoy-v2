@@ -62,7 +62,7 @@ Notifications on iPhone, iPad and Mac go through the Spoonjoy push relay at `htt
 
 A new server needs no setup before you sign in:
 
-- **Password.** Sign up at `/signup` with an email, a username and a password.
+- **Password.** Sign up at `/signup` with an email, a username and a password. Your server makes the account at once and mails no code, even with mail set up: [who can sign up](#who-can-sign-up) is yours to set. On spoonjoy.app a new account waits for a code mailed to its address.
 - **Passkeys.** Add one under Account settings, then sign in with it. Browsers only offer passkeys on an `https://` address or on `localhost`, so reach the server through a reverse proxy, Tailscale or Cloudflare Tunnel to use them from other devices.
 - **Sign in with Apple from the Spoonjoy apps.** The server checks the app's Apple identity token against Apple's public keys and the app's bundle ID, so it needs no Apple secret.
 

@@ -1,6 +1,7 @@
 import { inspect } from "node:util";
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
+import bcrypt from "bcryptjs";
 import { describe, expect, it, vi } from "vitest";
 
 import * as smokeHelpers from "../../scripts/smoke-live-helpers.mjs";
@@ -19,6 +20,7 @@ import {
   buildMcpCanaryIssueBody,
   buildMcpCanaryLegacyRefreshInsertD1Args,
   buildMcpCanaryStepSummary,
+  buildDisposableUserInsertD1Args,
   buildMcpCanaryUserLookupD1Args,
   buildMcpOAuthAuditSummary,
   buildMcpOAuthInvariantAuditD1Args,
@@ -698,6 +700,18 @@ describe("smoke-live helpers", () => {
       "--command",
       "SELECT 1;",
     ]);
+  });
+
+  it("writes a smoke run's account straight to D1, and only a disposable one", () => {
+    const account = { email: "codex-smoke-1@example.com", username: "codex_smoke_1", password: "a password for smoke" };
+    const args = buildDisposableUserInsertD1Args(account, { targetEnv: "production" });
+    const values = /VALUES \('([^']+)', '([^']+)', '([^']+)', '([^']+)', '([^']+)', /.exec(args.at(-1) ?? "");
+
+    expect(args.slice(0, -1)).toEqual(["exec", "wrangler", "d1", "execute", "spoonjoy", "--remote", "--command"]);
+    expect(values?.slice(2, 4)).toEqual([account.email, account.username]);
+    expect(bcrypt.compareSync(account.password, values?.[4] ?? "")).toBe(true);
+    expect(values?.[4].startsWith(values[5])).toBe(true);
+    expect(() => buildDisposableUserInsertD1Args({ ...account, email: "ari@example.com" }, { targetEnv: "production" })).toThrow(/codex-/);
   });
 
   it("builds MCP canary D1 lookup, legacy insert, resource query, and cleanup args", () => {
@@ -1546,7 +1560,7 @@ describe("smoke-live helpers", () => {
     expect(source).toContain('serviceWorkers: "block"');
     expect(source).toContain("env: buildBrowserEnvironment(process.env)");
     expect(source).toContain("env: buildD1CommandEnvironment(process.env)");
-    expect(source).toContain('new URL("/signup", baseUrl).toString(), { waitUntil: "commit" }');
+    expect(source).toContain('new URL("/login", baseUrl).toString(), { waitUntil: "commit" }');
     expect(source).toContain('await page.goto(authorizeUrl.toString(), { waitUntil: "commit" })');
     expect(source).toContain("completeConsentSubmission({");
     const screenshotSource = source.match(/async function screenshot\([\s\S]*?\n}\n/)?.[0] ?? "";

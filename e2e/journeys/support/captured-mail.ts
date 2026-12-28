@@ -14,7 +14,7 @@ import type { Page, TestInfo } from "@playwright/test";
 
 const execFileAsync = promisify(execFile);
 
-export type CapturedMailPurpose = "reset_password" | "household_invite" | "move_in_finished";
+export type CapturedMailPurpose = "verify_email" | "reset_password" | "household_invite" | "move_in_finished";
 
 export interface CapturedMail {
   text: string;
@@ -48,6 +48,13 @@ export function mailFromD1Output(stdout: string): CapturedMail | null {
 export function resetLinkPath(text: string): string {
   const match = text.match(/https:\/\/[^\s/]+(\/reset-password\?token=[A-Za-z0-9_-]+)/);
   if (!match) throw new Error("The captured reset mail has no reset link.");
+  return match[1];
+}
+
+/** The code in a sign-up mail. */
+export function signUpCode(text: string): string {
+  const match = text.match(/\bType (\d{6}) /);
+  if (!match) throw new Error("The captured sign-up mail has no code.");
   return match[1];
 }
 

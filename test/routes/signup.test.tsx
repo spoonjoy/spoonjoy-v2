@@ -11,7 +11,11 @@ import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
 import { INVITE_ONLY_MESSAGE, createServerInvite, serverAdminId, setSignupMode } from "~/lib/server-access.server";
+import { SIGN_UP_MESSAGES } from "~/domains/households-and-identity";
 import { held } from "../helpers/held";
+
+// Local development without mail, where a password sign-up makes its account at once.
+const LOCAL = { NODE_ENV: "development" };
 
 // Helper to extract data from React Router's data() response
 function extractResponseData(response: any): { data: any; status: number } {
@@ -95,7 +99,7 @@ describe("Signup Route", () => {
       await expect(
         loader({
           request,
-          context: { cloudflare: { env: null } },
+          context: { cloudflare: { env: LOCAL } },
           params: {},
         } as any)
       ).rejects.toSatisfy((error: any) => {
@@ -111,7 +115,7 @@ describe("Signup Route", () => {
 
       const result = await loader({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -162,7 +166,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -185,7 +189,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -211,7 +215,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -229,7 +233,7 @@ describe("Signup Route", () => {
         formData.set("confirmPassword", password);
         return action({
           request: new Request("http://localhost:3000/signup", { method: "POST", body: formData }),
-          context: { cloudflare: { env: null } },
+          context: { cloudflare: { env: LOCAL } },
           params: {},
         } as unknown as Parameters<typeof action>[0]);
       };
@@ -257,7 +261,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -284,7 +288,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -310,7 +314,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -336,7 +340,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -363,7 +367,7 @@ describe("Signup Route", () => {
         formData.set("confirmPassword", "Valid-Test-Password-42!");
         return action({
           request: new Request("http://localhost:3000/signup", { method: "POST", body: formData }),
-          context: { cloudflare: { env: null } },
+          context: { cloudflare: { env: LOCAL } },
           params: {},
         } as any);
       }
@@ -441,7 +445,7 @@ describe("Signup Route", () => {
 
         const response = await action({
           request: new Request("http://localhost:3000/signup", { method: "POST", body: formData }),
-          context: { cloudflare: { env: null } },
+          context: { cloudflare: { env: LOCAL } },
           params: {},
         } as any);
 
@@ -471,7 +475,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -498,7 +502,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -524,7 +528,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -549,7 +553,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -572,7 +576,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -595,7 +599,7 @@ describe("Signup Route", () => {
 
       const response = await action({
         request,
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any);
 
@@ -631,7 +635,7 @@ describe("Signup Route", () => {
       formData.set("confirmPassword", "Valid-Test-Password-42!");
       return action({
         request: new Request(url, { method: "POST", body: formData }),
-        context: { cloudflare: { env: null } },
+        context: { cloudflare: { env: LOCAL } },
         params: {},
       } as any) as Promise<Response>;
     }
@@ -740,18 +744,42 @@ describe("Signup Route", () => {
     });
   });
 
-  it("on spoonjoy.app lets everyone sign up and records no admin or switch", async () => {
-    for (let i = 0; i < 2; i++) {
-      const formData = new FormData();
-      formData.set("email", `cook-${faker.string.alphanumeric(10)}@example.com`.toLowerCase());
-      formData.set("username", `cook_${faker.string.alphanumeric(10)}`);
-      formData.set("password", "Valid-Test-Password-42!");
-      formData.set("confirmPassword", "Valid-Test-Password-42!");
-      const response = await action({ request: new Request("http://localhost:3000/signup", { method: "POST", body: formData }), context: { cloudflare: { env: { SPOONJOY_SIGNUPS: "invite" } } }, params: {} } as never);
-      expect((response as Response).status).toBe(302);
+  describe("the code step", () => {
+    const steps: Array<Record<string, FormDataEntryValue>> = [];
+    function renderStep(answer: unknown) {
+      steps.length = 0;
+      const Stub = createTestRoutesStub([{
+        path: "/signup",
+        Component: Signup,
+        loader: () => ({ oauthProviders: ["google"], codeSentTo: "new-cook@example.com" }),
+        action: async ({ request }: { request: Request }) => {
+          steps.push(Object.fromEntries(await request.formData()));
+          return answer;
+        },
+      }]);
+      render(<Stub initialEntries={["/signup"]} />);
     }
-    expect(await db.user.count()).toBe(2);
-    expect(await db.serverSetting.count()).toBe(0);
+
+    it("asks for the code in place of the form, and shows a wrong one under its field", async () => {
+      renderStep({ errors: { code: SIGN_UP_MESSAGES.wrong } });
+      expect(await screen.findByRole("heading", { level: 1, name: "Check your email" })).toBeInTheDocument();
+      expect(screen.getByText(/We sent a code to new-cook@example.com/)).toBeInTheDocument();
+      expect(screen.queryByLabelText(requiredLabel("Email"))).not.toBeInTheDocument();
+      const field = screen.getByLabelText(requiredLabel("Code"));
+      expect(field).toHaveAttribute("autocomplete", "one-time-code");
+      await userEvent.type(field, "123456");
+      await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+      expect(await screen.findByText(SIGN_UP_MESSAGES.wrong)).toBeInTheDocument();
+      expect(steps).toEqual([{ step: "code", code: "123456" }]);
+    });
+
+    it("sends a new code, and goes back to change the details", async () => {
+      renderStep({ codeSent: true });
+      await userEvent.click(await screen.findByRole("button", { name: "Send a new code" }));
+      expect(await screen.findByText("A new code is on its way.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Change my details" }));
+      await waitFor(() => expect(steps).toEqual([{ step: "resend" }, { step: "change" }]));
+    });
   });
 
   describe("component", () => {

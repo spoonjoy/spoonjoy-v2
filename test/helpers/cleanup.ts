@@ -118,6 +118,8 @@ export async function cleanupDatabase() {
   await db.planEntry.deleteMany({});
   await db.mealPlan.deleteMany({});
   await db.oAuth.deleteMany({});
+  await db.signUpCode.deleteMany({});
+  await db.signUpCodeSend.deleteMany({});
   await db.serverInvite.deleteMany({});
   await db.serverSetting.deleteMany({});
   await db.user.deleteMany({});

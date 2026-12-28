@@ -16,6 +16,7 @@ import {
   buildMcpCanaryCleanupD1Args,
   buildMcpCanaryConnectionResourceD1Args,
   buildMcpCanaryLegacyRefreshInsertD1Args,
+  buildDisposableUserInsertD1Args,
   buildMcpCanaryUserLookupD1Args,
   buildUserCountD1Args,
   buildWorkerVersionRequestHeaders,
@@ -195,27 +196,26 @@ async function runWranglerD1(args) {
   return { stdout, stderr };
 }
 
-async function signupDisposableUser(page, { baseUrl, email, username, password, responseTracker }) {
+async function signInDisposableUser(page, { baseUrl, email, username, password, responseTracker, targetEnv }) {
+  await runWranglerD1(buildDisposableUserInsertD1Args({ email, username, password }, { targetEnv }));
   const pageCheckpoint = responseTracker.checkpoint();
-  await page.goto(new URL("/signup", baseUrl).toString(), { waitUntil: "commit" });
-  responseTracker.assertSince(pageCheckpoint, "signup page load");
-  await expect(page.getByRole("heading", { name: /sign up/i })).toBeVisible({ timeout: 15_000 });
-  await page.locator('input[name="email"]:visible').fill(email);
-  await page.locator('input[name="username"]:visible').fill(username);
+  await page.goto(new URL("/login", baseUrl).toString(), { waitUntil: "commit" });
+  responseTracker.assertSince(pageCheckpoint, "login page load");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible({ timeout: 15_000 });
+  await page.locator('input[name="identifier"]:visible').fill(email);
   await page.locator('input[name="password"]:visible').fill(password);
-  await page.locator('input[name="confirmPassword"]:visible').fill(password);
   const submitCheckpoint = responseTracker.checkpoint();
-  const signupResponse = page.waitForResponse((response) => isRouteActionResponse({
+  const loginResponse = page.waitForResponse((response) => isRouteActionResponse({
     baseUrl,
     responseUrl: response.url(),
-    routePath: "/signup",
+    routePath: "/login",
     requestMethod: response.request().method(),
   }), { timeout: 20_000 });
-  await page.getByRole("button", { name: /sign up/i }).first().click();
-  await signupResponse;
-  await page.waitForURL((url) => !url.pathname.startsWith("/signup"), { timeout: 20_000 });
+  await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
+  await loginResponse;
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20_000 });
   await page.waitForLoadState("domcontentloaded");
-  responseTracker.assertSince(submitCheckpoint, "signup submission");
+  responseTracker.assertSince(submitCheckpoint, "login submission");
 }
 
 async function registerClaudeClient(request, baseUrl, workerVersionId) {
@@ -707,10 +707,11 @@ async function runCanaryAttempt({ baseUrl, includeLegacyDbProbe, outDir, shouldC
       });
     });
 
+    // Recovery evidence is checked by this name (MCP_CANARY_REQUIRED_CHECK_NAMES).
     await check("signup disposable user", async () => {
       canaryMutationStarted = true;
-      await signupDisposableUser(page, { baseUrl, email, username, password, responseTracker });
-      report.screenshots.push(await screenshot(page, outDir, "00-after-signup"));
+      await signInDisposableUser(page, { baseUrl, email, username, password, responseTracker, targetEnv });
+      report.screenshots.push(await screenshot(page, outDir, "00-after-sign-in"));
     });
 
     await check("protected-resource metadata", async () => {

@@ -54,7 +54,7 @@ QA resources:
 - `wrangler.json`'s `env.qa` adds the `global_fetch_strictly_public` compatibility flag, which production doesn't have. It is the one place QA's runtime differs from production's. The Move in journeys move a kitchen in from a stand-in server, `workers/move-in-stand-in`, which each Journeys run deploys as `<the run's QA Worker>-stand-in` on the same account's workers.dev (`node scripts/qa-run-scope.mjs stand-in`). Cloudflare supports a Worker fetching another Worker on the same zone only with this flag or a service binding ([Fetch](https://developers.cloudflare.com/workers/runtime-apis/fetch/)), and a service binding would skip the network path the journey is there to prove. Production only fetches cook servers in other accounts, where the flag makes no difference (`test/config/qa-worker-fetch.test.ts`).
 - Disposable seed namespace: `codex-qa-seed-`
 - Disposable smoke users: `codex-smoke-...@example.com`
-- Test accounts on the live site sign up as `codex-...@example.com`, so OpenAI is never paid for a cover nobody will see: their recipes keep the plain placeholder (`isTestAccountEmail`, `app/domains/platform/model/test-account.ts`). Make every live test account that way. For a test of covers themselves, sign up as `codex-cover-...@example.com`, which gets real, paid covers.
+- Test accounts on the live site use `codex-...@example.com`. `/signup` there mails a code that nobody can read at those addresses, so write the account to D1 instead, as the smoke runs do (`buildDisposableUserInsertD1Args`, `scripts/smoke-live-helpers.mjs`), then log in. With such an address OpenAI is never paid for a cover nobody will see: their recipes keep the plain placeholder (`isTestAccountEmail`, `app/domains/platform/model/test-account.ts`). Make every live test account that way. For a test of covers themselves, use `codex-cover-...@example.com`, which gets real, paid covers.
 
 First-time QA resource creation:
 
@@ -269,6 +269,7 @@ For local OAuth or AI testing, mirror the same names in `.dev.vars`:
 
 ```bash
 SESSION_SECRET=local-dev-secret-change-me
+NODE_ENV=development
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 GITHUB_CLIENT_ID=your-github-client-id

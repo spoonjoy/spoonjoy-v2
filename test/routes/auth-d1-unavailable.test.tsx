@@ -46,7 +46,7 @@ describe("signing up", () => {
     form.set("confirmPassword", "Valid-Test-Password-42!");
     return signupAction({
       request: new UndiciRequest("http://localhost:3000/signup", { method: "POST", body: form }),
-      context: { cloudflare: { env: null } },
+      context: { cloudflare: { env: { NODE_ENV: "development" } } },
       params: {},
     } as never);
   }

@@ -5,8 +5,8 @@
 import { test, expect } from "./support/journey";
 import { expectNoHydrationErrors } from "./support/hydration";
 import { pathUrl, waitForHydration } from "./support/navigation";
-import { createDisposableJourneyUser, fillSecret } from "./support/secret";
-import { requiredLabel } from "./support/forms";
+import { createDisposableJourneyUser } from "./support/secret";
+import { enterMailedCode, submitSignUp } from "./support/sign-up";
 import { stepScaleUp } from "./support/recipe-scale";
 
 const LEMON_RICE = "/recipes/qa-kitchen-recipe-lemon-rice";
@@ -21,11 +21,8 @@ test.describe("Recipe list action on iPhone", () => {
     // Sign up as the throwaway user.
     await page.goto("/signup");
     await waitForHydration(page);
-    await page.getByLabel(requiredLabel("Email"), { exact: true }).fill(user.email);
-    await page.getByLabel(requiredLabel("Username"), { exact: true }).fill(user.username);
-    await fillSecret(page.getByLabel(requiredLabel("Password"), { exact: true }), user.password);
-    await fillSecret(page.getByLabel(requiredLabel("Confirm password"), { exact: true }), user.password);
-    await page.getByRole("button", { name: "Sign up", exact: true }).click();
+    await submitSignUp(page, user);
+    await enterMailedCode(page, user.email);
     // A new account with nowhere to return to lands in its own Kitchen (product audit 2026-10-09,
     // finding 11: it used to land in the public recipe box).
     await expect(page).toHaveURL(pathUrl("/"));
