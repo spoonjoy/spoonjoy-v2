@@ -156,7 +156,7 @@ export function NotificationsSection({
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <Text tone="muted">Get a ping when fellow chefs cook, fork, or save your recipes.</Text>
+          <Text tone="muted">Get a ping when someone cooks or forks your recipe, or saves it to a cookbook.</Text>
           <Button type="button" onClick={onEnable} disabled={busy}>
             Enable notifications
           </Button>
