@@ -286,7 +286,7 @@ describe("recipe editor routes on a D1 binding", () => {
 
   describe("recipe edit page save precondition", () => {
     const LATER = new Date("2026-02-01T00:00:00.000Z");
-    const CONFLICT = "This recipe changed after you opened it, maybe in another tab or the app. Nothing was saved. Save again to keep your version, or reload the page to see the other changes.";
+    const CONFLICT = "This recipe changed after you opened it, maybe by an earlier try to save it, in another tab or in the app. This save changed nothing. Save again to keep your version, or reload the page to see what is saved.";
 
     /** Someone else's save after this page loaded the recipe at OLD. */
     const otherSave = (seeded: Seeded) => db.recipe.update({
@@ -311,6 +311,47 @@ describe("recipe editor routes on a D1 binding", () => {
       const again = await withD1Routes(() => act("edit", mine, fields(LATER.toISOString()), env()));
       expect(responseStatus(again)).toBe(302);
       await expect(graph(mine)).resolves.toMatchObject({ title: "My title", description: "Mine", servings: "4" });
+    });
+
+    const photo = (size = 9) => new File([PNG.slice(0, 8), new Uint8Array(size - 8)], "cover.png", { type: "image/png" });
+
+    it.each([
+      ["Prisma", () => ({ PHOTOS: photos() })],
+      ["a D1 binding", () => ({ DB: d1.binding, PHOTOS: photos() })],
+    ])("answers its own earlier save, sent again after a lost answer, as saved on %s, and still refuses changed words", async (_label, env) => {
+      const cases: Array<{ first: Record<string, string | File>; changed: Record<string, string | File> }> = [
+        { first: {}, changed: { servings: "6" } },
+        { first: { visibility: "private" }, changed: { visibility: "public" } },
+        { first: { clearImage: "true" }, changed: { title: "Another title" } },
+        { first: { image: photo() }, changed: { image: photo(10) } },
+      ];
+      for (const { first, changed } of cases) {
+        const mine = await seedRecipe(`Sent twice ${crypto.randomUUID()}`);
+        const send = (fields: Record<string, string | File>) => withD1Routes(() => post("edit", mine, () => ({
+          title: " My title ", description: "Mine", servings: "4", expectedUpdatedAt: OLD.toISOString(), saveToken: "edit-page-opened", ...fields,
+        }), env()));
+        expect(await send(first)).toBe(302);
+        const saved = await graph(mine);
+        expect(await send(first)).toBe(302);
+        expect(await send({ ...first, ...changed })).toBe(409);
+        await expect(graph(mine)).resolves.toEqual(saved);
+        await db.recipe.update({ where: { id: mine.recipe.id }, data: { title: `Done ${crypto.randomUUID()}` } });
+      }
+    });
+
+    it("answers its own save as saved when the first send lands while the second is being saved", async () => {
+      const mine = await seedRecipe("Sent twice at once");
+      const fields = () => ({ title: "My title", description: "Mine", expectedUpdatedAt: OLD.toISOString(), saveToken: "edit-page-opened", image: photo() });
+      const first = async () => {
+        const { action } = await import("~/routes/recipes.$id.edit");
+        return action({
+          request: new UndiciRequest(`http://localhost:3000/recipes/${mine.recipe.id}/edit`, { method: "POST", headers: { Cookie: cookie }, body: form(fields()) }) as never,
+          context: { cloudflare: { env: { DB: d1.binding, PHOTOS: photos() } } },
+          params: { id: mine.recipe.id },
+        } as never);
+      };
+      expect(await withD1Routes(() => post("edit", mine, fields, { DB: racing(first), PHOTOS: photos() }))).toBe(302);
+      expect((await graph(mine)).covers).toHaveLength(1);
     });
 
     it("saves when the recipe is unchanged since the page loaded it", async () => {
@@ -470,6 +511,78 @@ describe("recipe editor routes on a D1 binding", () => {
     ])("saves a step %s and its output uses as the Prisma path does", async (_label, stepTitle) => {
       const { statuses } = await expectParity("step", () => ({ stepTitle, description: "Bake it hot", usesSteps: "2" }), 2);
       expect(statuses).toEqual([302, 302]);
+    });
+  });
+
+  describe("sent again after a lost answer", () => {
+    const order = async (seeded: Seeded) => (await graph(seeded)).steps.map((step) => step.position);
+
+    it.each([
+      ["Prisma", () => ({})],
+      ["a D1 binding", () => ({ DB: d1.binding })],
+    ])("moves a step one place on %s, and refuses when it has moved elsewhere since", async (_label, env) => {
+      const seeded = await seedRecipe(`Moved ${crypto.randomUUID()}`);
+      const before = await order(seeded);
+      const move = (index: number, from: number, direction: string) => withD1Routes(() => post("edit", seeded, ({ steps }) => ({
+        intent: "reorderStep", stepId: steps[index]!.id, stepNum: String(from), direction,
+      }), env()));
+
+      expect(await move(1, 2, "up")).toBe(200);
+      const moved = await order(seeded);
+      expect(moved).toEqual([before[1], before[0], ...before.slice(2)]);
+      expect(await move(1, 2, "up")).toBe(200);
+      expect(await order(seeded)).toEqual(moved);
+      expect(await move(0, 1, "down")).toBe(200);
+      expect(await order(seeded)).toEqual(moved);
+      // Drawn at 3, now at 1: neither where it was nor where the button would put it.
+      expect(await move(1, 3, "down")).toBe(409);
+      expect(await order(seeded)).toEqual(moved);
+    });
+
+    it("says a step moved when the first send lands while the second is being saved", async () => {
+      const seeded = await seedRecipe("Moved twice at once");
+      const first = () => post("edit", seeded, fields, { DB: d1.binding });
+      const fields = ({ steps }: Seeded) => ({ intent: "reorderStep", stepId: steps[1]!.id, stepNum: "2", direction: "up" });
+      expect(await withD1Routes(() => post("edit", seeded, fields, { DB: racing(first) }))).toBe(200);
+      expect((await order(seeded)).slice(0, 2)).toEqual([1, 0]);
+    });
+
+    it.each([
+      ["Prisma", () => ({})],
+      ["a D1 binding", () => ({ DB: d1.binding })],
+    ])("says an ingredient is added when it is in the step as sent on %s, and refuses another amount, unit or step", async (_label, env) => {
+      const seeded = await seedRecipe(`Added ${crypto.randomUUID()}`);
+      const one = (changed: Record<string, string> = {}, step = 0) => withD1Routes(() => post("step", seeded, () => ({
+        intent: "addIngredient", quantity: "2", unitName: "Tbsp", ingredientName: "Saffron", ...changed,
+      }), env(), step));
+      expect(await one()).toBe(200);
+      const added = await graph(seeded);
+      expect(await one()).toBe(200);
+      expect(await one({ quantity: "3" })).toBe(400);
+      expect(await one({ unitName: "cup" })).toBe(400);
+      expect(await one({}, 1)).toBe(400);
+      expect(await graph(seeded)).toEqual(added);
+
+      const batch = (quantity: number) => withD1Routes(() => post("step", seeded, () => ({
+        intent: "addIngredients",
+        ingredientsJson: JSON.stringify([{ quantity: 1, unit: "cup", ingredientName: "Broth" }, { quantity, unit: "tsp", ingredientName: "Thyme" }]),
+      }), env()));
+      expect(await batch(1)).toBe(200);
+      const both = await graph(seeded);
+      expect(await batch(1)).toBe(200);
+      expect(await batch(2)).toBe(400);
+      expect(await graph(seeded)).toEqual(both);
+    });
+
+    it("says ingredients are added when the first send lands while the second is being saved", async () => {
+      for (const fields of [
+        { intent: "addIngredient", quantity: "2", unitName: "tbsp", ingredientName: "saffron" },
+        { intent: "addIngredients", ingredientsJson: JSON.stringify([{ quantity: 1, unit: "cup", ingredientName: "broth" }]) },
+      ]) {
+        const seeded = await seedRecipe(`Added twice at once ${crypto.randomUUID()}`);
+        const first = () => post("step", seeded, () => fields, { DB: d1.binding });
+        expect(await withD1Routes(() => post("step", seeded, () => fields, { DB: racing(first) }))).toBe(200);
+      }
     });
   });
 

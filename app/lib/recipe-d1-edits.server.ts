@@ -111,6 +111,24 @@ export async function ingredientAlreadyInRecipe(
   return existing?.ingredientRef.name ?? null;
 }
 
+/**
+ * Whether the step already has every one of these ingredients, each with this amount and unit: the same add sent again
+ * after its answer was lost finds them there, and is told they are added.
+ */
+export async function stepHasIngredients(
+  db: PrismaClient,
+  recipeId: string,
+  stepNum: number,
+  rows: ReadonlyArray<{ quantity: number; unitName: string; ingredientName: string }>,
+): Promise<boolean> {
+  const there = await db.ingredient.findMany({
+    where: { recipeId, stepNum, ingredientRef: { name: { in: rows.map((row) => row.ingredientName) } } },
+    select: { quantity: true, unit: { select: { name: true } }, ingredientRef: { select: { name: true } } },
+  });
+  return rows.every((row) => there.some(({ quantity, unit, ingredientRef }) =>
+    quantity === row.quantity && unit.name === row.unitName && ingredientRef.name === row.ingredientName));
+}
+
 export type RecipeEditCover =
   | { kind: "upload"; coverId: string; imageUrl: string; createdById: string }
   | { kind: "clear" }
