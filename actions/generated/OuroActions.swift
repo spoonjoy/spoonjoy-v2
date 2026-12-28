@@ -3236,8 +3236,8 @@ public struct AddShoppingListItemIntent: AppIntent {
     public var name: String
     @Parameter(title: "Quantity", description: "How many or how much, as a number above 0. Leave it out when it doesn't matter.")
     public var quantity: Double?
-    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
-    public var listId: String?
+    @Parameter(title: "Shared list", description: "A list your household shares. Leave it out for your own list.")
+    public var listId: SharedShoppingListEntity?
     @Parameter(title: "Unit", description: "The unit for the quantity, such as grams, cups or cans. Leave it out for a plain count.")
     public var unit: String?
 
@@ -3247,12 +3247,12 @@ public struct AddShoppingListItemIntent: AppIntent {
         self.init()
         self.name = input.name
         self.quantity = input.quantity
-        self.listId = input.listId
+        self.listId = input.listId.map { SharedShoppingListEntity(id: $0) }
         self.unit = input.unit
     }
 
     public var input: AddShoppingListItemInput {
-        AddShoppingListItemInput(name: name, quantity: quantity, listId: listId, unit: unit)
+        AddShoppingListItemInput(name: name, quantity: quantity, listId: listId?.id, unit: unit)
     }
 
     @MainActor
@@ -3360,18 +3360,18 @@ public struct GetShoppingListIntent: AppIntent {
     public static let title: LocalizedStringResource = "Get shopping list"
     public static let description = IntentDescription("See your shopping list.")
 
-    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
-    public var listId: String?
+    @Parameter(title: "Shared list", description: "A list your household shares. Leave it out for your own list.")
+    public var listId: SharedShoppingListEntity?
 
     public init() {}
 
     public init(_ input: GetShoppingListInput) {
         self.init()
-        self.listId = input.listId
+        self.listId = input.listId.map { SharedShoppingListEntity(id: $0) }
     }
 
     public var input: GetShoppingListInput {
-        GetShoppingListInput(listId: listId)
+        GetShoppingListInput(listId: listId?.id)
     }
 
     @MainActor
@@ -3607,8 +3607,8 @@ public struct SetShoppingListItemCheckedIntent: AppIntent {
     public static let title: LocalizedStringResource = "Check shopping-list item"
     public static let description = IntentDescription("Tick an item off your shopping list, or put it back.")
 
-    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
-    public var listId: String?
+    @Parameter(title: "Shared list", description: "A list your household shares. Leave it out for your own list.")
+    public var listId: SharedShoppingListEntity?
     @Parameter(title: "Item", description: "The item's id, from get_shopping_list.")
     public var itemId: String
     @Parameter(title: "Checked", description: "True to check the item off, false to uncheck it.")
@@ -3618,13 +3618,13 @@ public struct SetShoppingListItemCheckedIntent: AppIntent {
 
     public init(_ input: SetShoppingListItemCheckedInput) {
         self.init()
-        self.listId = input.listId
+        self.listId = input.listId.map { SharedShoppingListEntity(id: $0) }
         self.itemId = input.itemId
         self.checked = input.checked
     }
 
     public var input: SetShoppingListItemCheckedInput {
-        SetShoppingListItemCheckedInput(listId: listId, itemId: itemId, checked: checked)
+        SetShoppingListItemCheckedInput(listId: listId?.id, itemId: itemId, checked: checked)
     }
 
     @MainActor
@@ -3734,8 +3734,8 @@ public struct RemoveShoppingListItemIntent: AppIntent {
     public static let title: LocalizedStringResource = "Remove shopping-list item"
     public static let description = IntentDescription("Take an item off your shopping list.")
 
-    @Parameter(title: "Shared list", description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.")
-    public var listId: String?
+    @Parameter(title: "Shared list", description: "A list your household shares. Leave it out for your own list.")
+    public var listId: SharedShoppingListEntity?
     @Parameter(title: "Item", description: "The item's id, from get_shopping_list.")
     public var itemId: String
 
@@ -3743,12 +3743,12 @@ public struct RemoveShoppingListItemIntent: AppIntent {
 
     public init(_ input: RemoveShoppingListItemInput) {
         self.init()
-        self.listId = input.listId
+        self.listId = input.listId.map { SharedShoppingListEntity(id: $0) }
         self.itemId = input.itemId
     }
 
     public var input: RemoveShoppingListItemInput {
-        RemoveShoppingListItemInput(listId: listId, itemId: itemId)
+        RemoveShoppingListItemInput(listId: listId?.id, itemId: itemId)
     }
 
     @MainActor
