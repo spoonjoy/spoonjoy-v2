@@ -10,8 +10,9 @@ import {
   type UnitSystem,
 } from "~/domains/food-knowledge";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLoaderData, Form, useSubmit, useFetchers, useActionData, useLocation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
+import { useLoaderData, Form, useSubmit, useFetchers, useActionData, useLocation, type ShouldRevalidateFunctionArgs } from "react-router";
 import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
+import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
 import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { controls } from "../../actions/generated/web";
 import { browserModelContext, registerShoppingListWebMcpTools } from "~/lib/webmcp-actions";
@@ -57,6 +58,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const list = await loadShoppingList({ request, context });
   // The units the cook picked on a recipe or here; the page uses them only while unit conversion is on.
   return { ...list, unitSystem: unitSystemFromCookie(request.headers.get("Cookie")) };
+}
+
+// A failed reload after an agent adds an item keeps the list and a half-typed item (#1616).
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -206,17 +212,15 @@ export default function ShoppingList() {
   }, [actionData, renewAddItemToken, renewAddRecipeToken]);
 
   // An agent in the person's browser adds with the same declared action as the Add to list button.
-  const revalidator = useRevalidator();
-  const revalidate = useRef(revalidator.revalidate);
-  revalidate.current = revalidator.revalidate;
+  const reloadQuietly = useQuietReload();
   useEffect(
     () =>
       registerShoppingListWebMcpTools(browserModelContext(navigator), {
         fetch: (...args) => fetch(...args),
         newMutationId: () => crypto.randomUUID(),
-        onAdded: () => void revalidate.current(),
+        onAdded: () => void reloadQuietly(),
       }),
-    []
+    [reloadQuietly]
   );
 
   // "Add item" at the top is a link to #add-item: bring the Item field into view with focus, ready
