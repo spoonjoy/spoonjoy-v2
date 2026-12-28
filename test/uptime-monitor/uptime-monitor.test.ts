@@ -59,7 +59,6 @@ function env(kv: UptimeEnv["STATE"], token: string | null = "test-token"): Uptim
     RECIPE_PATH: "/recipes/r1",
     GITHUB_REPOSITORY: "spoonjoy/spoonjoy-v2",
     APP_REPOSITORY: "spoonjoy/spoonjoy-apple",
-    ALERT_ASSIGNEE: "arimendelow",
     GITHUB_TOKEN: token ?? undefined,
     STATE: kv,
   };
@@ -81,7 +80,7 @@ describe("uptime monitor", () => {
     expect(kv.put).not.toHaveBeenCalled();
   });
 
-  it("opens one assigned issue after two consecutive failing minutes, then comments and closes it on recovery", async () => {
+  it("opens one issue after two consecutive failing minutes, then comments and closes it on recovery", async () => {
     const { kv, store } = memoryKv();
     let outage: Outage = { "/health/ready": 503 };
     const net = fakeFetch(() => outage);
@@ -96,8 +95,10 @@ describe("uptime monitor", () => {
     expect(net.github[0]).toMatchObject({
       method: "POST",
       url: "https://api.github.com/repos/spoonjoy/spoonjoy-v2/issues",
-      body: { title: ISSUE_TITLE, assignees: ["arimendelow"] },
+      body: { title: ISSUE_TITLE },
     });
+    // The hand-out of new issues skips one that is assigned already.
+    expect(net.github[0].body).not.toHaveProperty("assignees");
     expect((net.github[0].body as { body: string }).body).toContain("D1 and R2 readiness");
 
     // Still down: no duplicate issue.

@@ -42,7 +42,7 @@ describe("hourly checks", () => {
     monitor.names();
     for (const time of ["05:25:00", "05:50:00"]) await monitor.minute(time);
     expect(monitor.names()).toEqual([]);
-    expect(await monitor.page()).toContain(`${CANARY}, due hourly at :23\n  last started: 2026-12-28T05:23:05.000Z\n  last failure: none kept`);
+    expect(await monitor.page()).toContain(`${CANARY}, due hourly at :23\n  last started: 2026-12-28T05:23:05.000Z\n  signed in to GitHub as: the shared token, because the app's key is not set\n  last failure: none kept`);
   });
 
   it("tries a refused start again every five minutes until GitHub takes it, and says why it was refused", async () => {
