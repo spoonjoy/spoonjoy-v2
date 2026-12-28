@@ -177,9 +177,9 @@ describe("spoonjoy-api PostHog config threading", () => {
     async function run(posthog: boolean, scheduled: Promise<unknown>[]) {
       const { principal: spooner } = await makeUser(db);
       const { principal: fellow } = await makeUser(db);
-      const fellowRecipe = await makeRecipe(db, fellow.id);
-      // Spooner previously engaged with the fellow chef (spooned their recipe).
-      await db.recipeSpoon.create({ data: { chefId: spooner.id, recipeId: fellowRecipe.id, note: "yum" } });
+      const olderRecipe = await makeRecipe(db, spooner.id);
+      // The fellow chef has cooked one of the spooner's recipes.
+      await db.recipeSpoon.create({ data: { chefId: fellow.id, recipeId: olderRecipe.id, note: "yum" } });
       await givePushSubscription(db, fellow.id);
       // Spooner origin-cooks their OWN new recipe → fan-out to the fellow chef.
       const ownRecipe = await makeRecipe(db, spooner.id);

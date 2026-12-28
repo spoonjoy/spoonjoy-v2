@@ -4534,8 +4534,8 @@ const createSpoonTool: SpoonjoyApiOperation = {
       );
     }
 
-    // Fan-out fellow_chef_origin_cook to every chef the spooner has previously
-    // engaged with — runs only when the spoon was an origin cook, and not again on a replay.
+    // Fan-out fellow_chef_origin_cook to every chef who has cooked, forked
+    // or saved one of the spooner's recipes — runs only when the spoon was an origin cook, and not again on a replay.
     if (result.isOriginCook && !replayedSpoon) {
       try {
         const env = context.env ?? {};
