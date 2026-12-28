@@ -3,7 +3,7 @@ import { getRequestDb } from "~/lib/route-platform.server";
 import { getUserId } from "~/lib/session.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { d1UnavailableJsonResponse } from "~/lib/push-route-errors.server";
-import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { saveNotificationPreferences } from "~/domains/households-and-identity";
 
 const PREFERENCE_KEYS = [
   "notifySpoonOnMyRecipe",
@@ -55,14 +55,9 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 
   const db = await getRequestDb(context);
-  let pref;
+  let preferences;
   try {
-    // An upsert of fixed values by the user's id: running it again leaves the same row.
-    pref = await retryD1Write({ scope: "notification_preference.save" }, () => db.notificationPreference.upsert({
-      where: { userId },
-      create: { userId, ...patch },
-      update: patch,
-    }));
+    preferences = await saveNotificationPreferences(db, userId, patch);
   } catch (error) {
     const unavailable = d1UnavailableJsonResponse(error);
     if (unavailable) return unavailable;
@@ -73,15 +68,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     return jsonError(500, "Failed to update notification preferences");
   }
 
-  return Response.json(
-    {
-      notifySpoonOnMyRecipe: pref.notifySpoonOnMyRecipe,
-      notifyForkOfMyRecipe: pref.notifyForkOfMyRecipe,
-      notifyCookbookSaveOfMine: pref.notifyCookbookSaveOfMine,
-      notifyFellowChefOriginCook: pref.notifyFellowChefOriginCook,
-    },
-    { status: 200 },
-  );
+  return Response.json(preferences, { status: 200 });
 }
 
 function capturePreferencesFailure(

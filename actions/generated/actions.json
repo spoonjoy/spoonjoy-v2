@@ -1865,7 +1865,7 @@
       "consent": "write",
       "label": "Start photo upload",
       "description": "Get a link to upload a photo to.",
-      "agent": "Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image or create_recipe_cover_from_upload, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.",
+      "agent": "Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image, create_recipe_cover_from_upload or set_profile_photo, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -3043,6 +3043,155 @@
         }
       },
       "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "get_notification_settings",
+      "consent": "read",
+      "label": "Notification settings",
+      "description": "See which notifications you get.",
+      "agent": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {}
+    },
+    {
+      "id": "update_notification_settings",
+      "consent": "write",
+      "label": "Change notifications",
+      "description": "Turn kinds of notification on or off.",
+      "agent": "Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.",
+      "input": {
+        "cooks": {
+          "label": "Cooks",
+          "description": "Whether to notify the person when someone cooks their recipe. Leave it out to keep it as it is.",
+          "optional": true,
+          "kind": "boolean"
+        },
+        "forks": {
+          "label": "Forks",
+          "description": "Whether to notify the person when someone forks their recipe. Leave it out to keep it as it is.",
+          "optional": true,
+          "kind": "boolean"
+        },
+        "cookbookSaves": {
+          "label": "Saves to cookbooks",
+          "description": "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is.",
+          "optional": true,
+          "kind": "boolean"
+        },
+        "fellowChefFirstCooks": {
+          "label": "New recipes by fellow chefs",
+          "description": "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time. Leave it out to keep it as it is.",
+          "optional": true,
+          "kind": "boolean"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "change_username",
+      "consent": "consequential",
+      "label": "Change username",
+      "description": "Change the name other chefs see and your profile's address.",
+      "agent": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "input": {
+        "username": {
+          "label": "Username",
+          "description": "The new username: 3 to 50 letters, numbers, periods, underscores or hyphens.",
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "idempotent": true
+    },
+    {
+      "id": "set_profile_photo",
+      "consent": "write",
+      "label": "Set profile photo",
+      "description": "Add or replace your profile photo.",
+      "agent": "Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
+      "input": {
+        "uploadId": {
+          "label": "Upload",
+          "description": "The uploadId from start_photo_upload, after the photo was PUT to its putUrl. Use this or imageBase64, not both.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        },
+        "imageBase64": {
+          "label": "Image",
+          "description": "The photo's bytes, base64-encoded. Use this or uploadId, not both; prefer uploadId, which keeps the bytes out of the conversation.",
+          "optional": true,
+          "kind": "string"
+        },
+        "mimeType": {
+          "label": "Type",
+          "description": "The photo's type. Required with imageBase64; with uploadId, Spoonjoy reads it from the bytes.",
+          "values": [
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+          ],
+          "optional": true,
+          "kind": "enum"
+        },
+        "filename": {
+          "label": "File name",
+          "description": "The photo's file name, such as me.jpg. Required with imageBase64; optional with uploadId.",
+          "optional": true,
+          "kind": "string"
+        },
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true
+    },
+    {
+      "id": "remove_profile_photo",
+      "consent": "write",
+      "label": "Remove profile photo",
+      "description": "Go back to having no profile photo.",
+      "agent": "Remove and delete the person's profile photo. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
+      "input": {
+        "ownerEmail": {
+          "label": "Owner",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves.",
+          "optional": true,
+          "protocolOnly": true,
+          "kind": "string"
+        }
+      },
+      "output": {},
+      "destructive": true,
       "idempotent": true
     },
     {

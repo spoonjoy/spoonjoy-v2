@@ -86,6 +86,11 @@ export const componentAx = {
     { id: "list-blocked-chefs", summary: "See the chefs you have blocked.", effect: "private", agent: true },
     { id: "block-chef", summary: "Stop seeing a chef anywhere in Spoonjoy.", effect: "private", agent: true },
     { id: "unblock-chef", summary: "See a chef you blocked again.", effect: "private", agent: true },
+    { id: "get-notification-settings", summary: "See which notifications you get.", effect: "private", agent: true },
+    { id: "update-notification-settings", summary: "Turn kinds of notification on or off.", effect: "private", agent: true },
+    { id: "change-username", summary: "Change the name other chefs see and your profile's address.", effect: "others", agent: true },
+    { id: "set-profile-photo", summary: "Add or replace your profile photo.", effect: "private", agent: true },
+    { id: "remove-profile-photo", summary: "Go back to having no profile photo.", effect: "private", agent: true },
     { id: "approve-agent-connection", summary: "Let this agent, app or device use your Spoonjoy account.", effect: "private", personOnly: "You can't approve access to the person's Spoonjoy account; only they can." },
   ],
 } as const;
@@ -172,6 +177,11 @@ export const twins = {
     "list-blocked-chefs": "spoonjoy list-blocked-chefs",
     "block-chef": "spoonjoy block-chef",
     "unblock-chef": "spoonjoy unblock-chef",
+    "get-notification-settings": "spoonjoy get-notification-settings",
+    "update-notification-settings": "spoonjoy update-notification-settings",
+    "change-username": "spoonjoy change-username",
+    "set-profile-photo": "spoonjoy set-profile-photo",
+    "remove-profile-photo": "spoonjoy remove-profile-photo",
   },
   refuseAs: {
     "approve-agent-connection": "spoonjoy connection approve",
@@ -259,6 +269,11 @@ export const controls = {
   "list-blocked-chefs": { label: "Blocked chefs", description: "See the chefs you have blocked.", consent: "read", props: { "data-ax-action": "list-blocked-chefs" } },
   "block-chef": { label: "Block chef", description: "Stop seeing a chef anywhere in Spoonjoy.", consent: "write", props: { "data-ax-action": "block-chef" } },
   "unblock-chef": { label: "Unblock chef", description: "See a chef you blocked again.", consent: "write", props: { "data-ax-action": "unblock-chef" } },
+  "get-notification-settings": { label: "Notification settings", description: "See which notifications you get.", consent: "read", props: { "data-ax-action": "get-notification-settings" } },
+  "update-notification-settings": { label: "Change notifications", description: "Turn kinds of notification on or off.", consent: "write", props: { "data-ax-action": "update-notification-settings" } },
+  "change-username": { label: "Change username", description: "Change the name other chefs see and your profile's address.", consent: "consequential", props: { "data-ax-action": "change-username" } },
+  "set-profile-photo": { label: "Set profile photo", description: "Add or replace your profile photo.", consent: "write", props: { "data-ax-action": "set-profile-photo" } },
+  "remove-profile-photo": { label: "Remove profile photo", description: "Go back to having no profile photo.", consent: "write", props: { "data-ax-action": "remove-profile-photo" } },
   "approve-agent-connection": { label: "Approve access", description: "Let this agent, app or device use your Spoonjoy account.", consent: "person-only", props: { "data-ax-action": "approve-agent-connection" } },
 } as const;
 
@@ -342,6 +357,11 @@ export const cliInput: Readonly<Record<string, Readonly<Record<string, string>>>
   "list-blocked-chefs": { "owner-email": "ownerEmail" },
   "block-chef": { "chef-id": "chefId", "owner-email": "ownerEmail" },
   "unblock-chef": { "chef-id": "chefId", "owner-email": "ownerEmail" },
+  "get-notification-settings": { "owner-email": "ownerEmail" },
+  "update-notification-settings": { "cookbook-saves": "cookbookSaves", "fellow-chef-first-cooks": "fellowChefFirstCooks", "owner-email": "ownerEmail" },
+  "change-username": { "owner-email": "ownerEmail" },
+  "set-profile-photo": { "upload-id": "uploadId", "image-base64": "imageBase64", "mime-type": "mimeType", "owner-email": "ownerEmail" },
+  "remove-profile-photo": { "owner-email": "ownerEmail" },
 };
 
 // A list, group or one-of field comes in on the CLI as one JSON string; fromCli parses it.

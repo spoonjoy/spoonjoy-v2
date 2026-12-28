@@ -730,9 +730,19 @@ describe("handleMcpHttpRequest", () => {
     );
     await expect(response.json()).resolves.toEqual({
       error: "insufficient_scope",
-      message: "Additional authorization is required for this tool.",
+      message: "create_recipe needs kitchen:write, which this connection doesn't have. Nothing was done. Fix: connect Spoonjoy again in your MCP client and have the person allow it.",
       required_scopes: ["kitchen:write"],
     });
+  });
+
+  it("lets a connection that may only change the account start a photo upload", async () => {
+    const start = (token: string) => handleMcpHttpRequest({
+      request: rpcRequest(init(77, "tools/call", { name: "start_photo_upload", arguments: {} }), bearer(token)),
+      db,
+      cloudflareEnv: { SPOONJOY_BASE_URL: "https://spoonjoy.app" },
+    });
+    expect((await start((await mintCredential({ scopes: ["account:write"] })).token)).status).toBe(200);
+    expect((await start((await mintCredential({ scopes: ["account:read"] })).token)).status).toBe(403);
   });
 
   it("omits already granted scopes from a multi-scope step-up challenge", async () => {

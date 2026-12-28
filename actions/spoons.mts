@@ -85,7 +85,7 @@ export const startPhotoUpload = defineAction({
   consent: "write",
   label: "Start photo upload",
   description: "Get a link to upload a photo to.",
-  agent: `Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example \`curl -fsS -T /mnt/user-data/uploads/<name> "<putUrl>"\` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image or create_recipe_cover_from_upload, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.`,
+  agent: `Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example \`curl -fsS -T /mnt/user-data/uploads/<name> "<putUrl>"\` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image, create_recipe_cover_from_upload or set_profile_photo, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.`,
   input: { ownerEmail },
   output: {},
 });

@@ -122,11 +122,13 @@ import {
   resolvePersonalTokenExpiry,
   type ApiPrincipal,
 } from "~/lib/api-auth.server";
+import { profilePhotoStorage } from "~/lib/account-settings.server";
 import {
-  DEFAULT_NOTIFICATION_PREFERENCES,
-  deleteAvatarBestEffort,
+  readNotificationPreferences,
+  saveNotificationPreferences,
+  setProfilePhoto,
   type NotificationPreferenceFlags,
-} from "~/lib/account-settings.server";
+} from "~/domains/households-and-identity";
 import { saveAccountIdentity } from "~/lib/account-identity.server";
 import { sampleApiEvent } from "~/lib/api-v1-event-sampling.server";
 import { isValidEmail, normalizeEmail } from "~/lib/email";
@@ -5830,18 +5832,6 @@ function booleanField(body: Record<string, unknown>, field: keyof NotificationPr
   return value;
 }
 
-async function notificationPreferencesFor(db: ApiV1Db, userId: string): Promise<NotificationPreferenceFlags> {
-  const row = await db.notificationPreference.findUnique({ where: { userId } });
-  return row
-    ? {
-        notifySpoonOnMyRecipe: row.notifySpoonOnMyRecipe,
-        notifyForkOfMyRecipe: row.notifyForkOfMyRecipe,
-        notifyCookbookSaveOfMine: row.notifyCookbookSaveOfMine,
-        notifyFellowChefOriginCook: row.notifyFellowChefOriginCook,
-      }
-    : DEFAULT_NOTIFICATION_PREFERENCES;
-}
-
 async function handleAccountRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   return withApiV1Telemetry(
     apiV1PrivateSuccess(requestId, await accountProfilePayload(args, principal.id)),
@@ -5947,22 +5937,13 @@ async function handleAccountPhotoUpload(args: ApiV1RouteArgs, requestId: string,
       throw new ApiV1Error("validation_error", imageError, { field: "photo" });
     }
 
-    const previous = await db.user.findUnique({
-      where: { id: principal.id },
-      select: { photoUrl: true },
-    });
-    const normalizedPhoto = await normalizeAccountPhotoFile(photo);
+    const storage = profilePhotoStorage(args.context);
     const photoUrl = await storeImage({
-      bucket: args.context.cloudflare?.env?.PHOTOS,
-      file: normalizedPhoto,
+      bucket: storage.bucket,
+      file: await normalizeAccountPhotoFile(photo),
       namespace: `profiles/${principal.id}`,
     });
-    await retryAccountD1Write({ scope: "account.set_photo" }, () => db.user.update({
-      where: { id: principal.id },
-      data: { photoUrl },
-    }));
-    // The replaced photo's stored file is no longer referenced (see account settings' upload).
-    await deleteAvatarBestEffort(args.context, principal.id, previous?.photoUrl);
+    await setProfilePhoto(db, storage, principal.id, photoUrl);
 
     return {
       status: 200,
@@ -5978,27 +5959,7 @@ async function handleAccountPhotoRemove(args: ApiV1RouteArgs, requestId: string,
   const idempotencyBody = { clientMutationId };
 
   return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "account.photo.remove", async (db) => {
-    const user = await db.user.findUnique({
-      where: { id: principal.id },
-      select: { photoUrl: true },
-    });
-    const env = args.context.cloudflare?.env;
-    const postHogConfig = env
-      ? resolvePostHogServerConfig(env)
-      : ({ enabled: false, reason: "missing-key" } as const);
-
-    await deleteStoredImageWithCapture({
-      bucket: env?.PHOTOS,
-      imageUrl: user?.photoUrl,
-      event: "spoonjoy.storage.avatar_delete_failed",
-      postHogConfig,
-      waitUntil: apiV1WaitUntilFor(args),
-      distinctId: principal.id,
-    });
-    await retryAccountD1Write({ scope: "account.remove_photo" }, () => db.user.update({
-      where: { id: principal.id },
-      data: { photoUrl: null },
-    }));
+    await setProfilePhoto(db, profilePhotoStorage(args.context), principal.id, null);
 
     return {
       status: 200,
@@ -6358,7 +6319,7 @@ async function handleNativeChefsRead(args: ApiV1RouteArgs, requestId: string, pr
 async function handleNotificationPreferencesRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const db = await getRequestDb(args.context);
   return withApiV1Telemetry(
-    apiV1PrivateSuccess(requestId, await notificationPreferencesFor(db, principal.id)),
+    apiV1PrivateSuccess(requestId, await readNotificationPreferences(db, principal.id)),
     { idempotencyOutcome: "none" },
   );
 }
@@ -6384,14 +6345,7 @@ async function handleNotificationPreferencesUpdate(args: ApiV1RouteArgs, request
     clientMutationId,
     ...preferences,
   }, clientMutationId, "account.notification-preferences.update", async (db) => {
-    await retryAccountD1Write({ scope: "notification_preference.save" }, () => db.notificationPreference.upsert({
-      where: { userId: principal.id },
-      create: {
-        userId: principal.id,
-        ...preferences,
-      },
-      update: preferences,
-    }));
+    await saveNotificationPreferences(db, principal.id, preferences);
 
     return {
       status: 200,
