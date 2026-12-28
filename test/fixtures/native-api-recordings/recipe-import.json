@@ -7,7 +7,7 @@
     "requestId": "opaque_094",
     "data": {
       "recipe": {
-        "id": "id_020",
+        "id": "id_019",
         "title": "Garlic Bread",
         "description": null,
         "servings": "4",
@@ -19,11 +19,11 @@
         "coverProvenanceLabel": null,
         "coverSourceType": null,
         "coverVariant": null,
-        "href": "/recipes/id_020",
-        "canonicalUrl": "http://localhost/recipes/id_020",
+        "href": "/recipes/id_019",
+        "canonicalUrl": "http://localhost/recipes/id_019",
         "attribution": {
           "creditText": "Garlic Bread by contract_chef on Spoonjoy",
-          "canonicalUrl": "http://localhost/recipes/id_020",
+          "canonicalUrl": "http://localhost/recipes/id_019",
           "sourceUrl": "https://recipes.example/garlic-bread",
           "sourceHost": "recipes.example",
           "sourceRecipe": null

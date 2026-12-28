@@ -9,7 +9,7 @@
       "revoked": true,
       "revokedCount": 1,
       "device": {
-        "id": "id_021",
+        "id": "id_020",
         "deviceId": "opaque_107",
         "platform": "ios",
         "environment": "development",
@@ -24,7 +24,7 @@
       },
       "devices": [
         {
-          "id": "id_021",
+          "id": "id_020",
           "deviceId": "opaque_107",
           "platform": "ios",
           "environment": "development",

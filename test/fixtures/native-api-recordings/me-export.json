@@ -20,7 +20,7 @@
       },
       "recipes": [
         {
-          "id": "id_020",
+          "id": "id_019",
           "title": "Garlic Bread",
           "description": null,
           "servings": "4",
@@ -30,7 +30,7 @@
           "createdAt": "2026-01-01T00:00:00.000Z",
           "updatedAt": "2026-01-01T00:00:00.000Z",
           "deletedAt": null,
-          "url": "http://localhost/recipes/id_020",
+          "url": "http://localhost/recipes/id_019",
           "steps": [],
           "tags": [],
           "categories": [],
@@ -108,7 +108,7 @@
               "createdAt": "2026-01-01T00:00:00.000Z"
             },
             {
-              "id": "id_013",
+              "id": "id_012",
               "active": false,
               "status": "ready",
               "sourceType": "spoon",
@@ -118,7 +118,7 @@
               "createdAt": "2026-01-01T00:00:00.000Z"
             },
             {
-              "id": "id_014",
+              "id": "id_013",
               "active": false,
               "status": "ready",
               "sourceType": "spoon",
@@ -140,17 +140,17 @@
           ]
         },
         {
-          "id": "id_016",
+          "id": "id_015",
           "title": "Tomato Herb Soup, my way",
           "description": "A simple soup.",
           "servings": "2",
           "sourceUrl": null,
           "visibility": "public",
-          "forkedFromRecipeId": "id_015",
+          "forkedFromRecipeId": "id_014",
           "createdAt": "2026-01-01T00:00:00.000Z",
           "updatedAt": "2026-01-01T00:00:00.000Z",
           "deletedAt": null,
-          "url": "http://localhost/recipes/id_016",
+          "url": "http://localhost/recipes/id_015",
           "steps": [
             {
               "stepNum": 1,
@@ -176,7 +176,7 @@
       ],
       "cookbooks": [
         {
-          "id": "id_017",
+          "id": "id_016",
           "title": "Weeknight Dinners",
           "createdAt": "2026-01-01T00:00:00.000Z",
           "recipes": [
