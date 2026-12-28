@@ -319,6 +319,22 @@ describe("answerStaticAsset", () => {
     expect(isSampleCover("/photos/other.jpg")).toBe(false);
   });
 
+  it("does not retry a sample cover's other errors and stops after the last 404", async () => {
+    const coverUrl = () => ({ url: () => "https://example.test/photos/samples/covers/squash-soup.jpg" });
+    const error = route(502, 200);
+    error.request = coverUrl;
+    await answerStaticAsset(error as never, async () => undefined, () => undefined, () => false, () => undefined);
+    expect(error.fetch).toHaveBeenCalledTimes(1);
+
+    const missing = route(404, 404, 404, 404, 404, 404, 200);
+    missing.request = coverUrl;
+    const wait = vi.fn(async () => undefined);
+    await answerStaticAsset(missing as never, wait, () => undefined, () => false, () => undefined);
+    expect(missing.fetch).toHaveBeenCalledTimes(6);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([...BUILT_FILE_404_RETRY_DELAYS_MS]);
+    expect((missing.fulfill.mock.calls[0] as unknown as [{ response: { status(): number } }])[0].response.status()).toBe(404);
+  });
+
   it("hands the page the first answer that is not 502, 503 or 504, waiting before each new try", async () => {
     const assets = route(502, 503, 200);
     const wait = vi.fn(async () => undefined);
@@ -747,7 +763,7 @@ describe("answerDataRequest", () => {
   });
 
   it("leaves a form with a file to the browser, since WebKit hides the file's bytes from Playwright", async () => {
-    const data = upload(302);
+    const data = upload(404);
 
     await answerDataRequest(data as never, async () => undefined, () => undefined);
 
