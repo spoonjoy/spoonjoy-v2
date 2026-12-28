@@ -2935,7 +2935,7 @@
     {
       "name": "remove_household_member",
       "title": "Remove from household",
-      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so tell the person when that will happen.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3000,7 +3000,7 @@
     {
       "name": "delete_household_list",
       "title": "Delete shared list",
-      "description": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "description": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so tell the person what was on it.",
       "inputSchema": {
         "type": "object",
         "properties": {

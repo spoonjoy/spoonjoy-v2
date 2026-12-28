@@ -65,12 +65,15 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
     expect(report.claims.find((claim) => claim.id === "action.gate-source")).toMatchObject({ tier: "must", holds: true });
   });
 
-  it("lets an agent delete, rename and revoke without asking first, and still marks each as destructive", () => {
+  it("lets an agent delete, rename and revoke without asking first, and still marks each as destructive", async () => {
+    const declared = JSON.parse((await generated()).get("mcp.json")!).tools as Array<{ name: string }>;
     expect(spoonjoyActions.actions.filter((action) => action.consent === "consequential" || action.consent === "person-only").map((action) => action.id)).toEqual(["approve_agent_connection"]);
     for (const name of ["revoke_api_token", "change_username", "delete_cookbook", "merge_recipe_organizers", "delete_recipe_organizer", "delete_recipe", "delete_spoon"]) {
       const tool = listSpoonjoyMcpTools().find((candidate) => candidate.name === name);
       expect(tool?.annotations, name).toMatchObject({ destructiveHint: true, openWorldHint: true });
-      expect(tool, name).not.toHaveProperty("_meta");
+      const projected = declared.find((candidate) => candidate.name === name);
+      expect(projected, name).toBeDefined();
+      expect(projected, name).not.toHaveProperty("_meta");
     }
   });
 
