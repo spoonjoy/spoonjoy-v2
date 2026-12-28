@@ -58,6 +58,8 @@
     },
     "patchedDependencies": {
       "@prisma/adapter-d1@6.19.2": "patches/@prisma__adapter-d1@6.19.2.patch",
+      "miniflare@4.20260507.1": "patches/miniflare@4.20260507.1.patch",
+      "miniflare@5.20260820.0-alpha": "patches/miniflare@5.20260820.0-alpha.patch",
       "react-router@7.18.5": "patches/react-router@7.18.5.patch",
       "zod@4.6.6": "patches/zod@4.6.6.patch"
     }
@@ -188,6 +190,7 @@
     "isbot": "^5.1.33",
     "lucide-react": "^0.563.0",
     "motion": "^12.29.2",
+    "node-app-attest": "2.2.0",
     "openai": "^6.17.0",
     "posthog-js": "1.418.10",
     "react": "^19.2.3",

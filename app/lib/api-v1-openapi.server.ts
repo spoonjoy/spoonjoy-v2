@@ -16,6 +16,7 @@ import { MAX_HOUSEHOLD_LIST_ITEM_LENGTH, MAX_HOUSEHOLD_LIST_NAME_LENGTH } from "
 import { MAX_ORGANIZERS_PER_REQUEST, NO_ORGANIZERS_VERSION } from "~/lib/api-v1-organizers.server";
 import { MAX_PLAN_DAYS, MAX_SHOPPING_DAYS } from "~/lib/api-v1-plan.server";
 import { NATIVE_FEATURES, NATIVE_KILL_SWITCH_REASON_MAX_LENGTH } from "~/lib/native-kill-switches.server";
+import { DEFAULT_RECIPE_VIEW, RECIPE_VIEW_CHOICES, type RecipeViewChoices } from "~/domains/cooking";
 import { PRODUCT_ACTIVATION_PENDING_MESSAGE } from "~/lib/saved-recipe-cutover.server";
 
 // UpdateAccountProfileRequest. A JSON Schema pattern/minLength/maxLength on username would reject
@@ -129,6 +130,7 @@ const mealTypeSchema = { type: "string", enum: MEAL_TYPES.map(({ id }) => id) };
 const baseVersionSchema = { type: "string", minLength: 1, description: "Optional precondition: the entry's version as the client last saw it. If the entry has changed since, it stays as it is and the answer is 409 edit_conflict with the current entry in error.details.entry." };
 const householdNameSchema = { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_NAME_LENGTH };
 const householdInviteRoleSchema = { type: "string", enum: ["member", "viewer"] };
+const inviteUrlSchema = { type: "string", minLength: 1, description: "The whole invite link, or its last part." };
 const exportedOrganizerKindSchema = { type: ["string", "null"], description: "tag, category or tool. Null when it has been deleted, so no recipe matches it." };
 const organizerNameSchema = { type: "string", minLength: 1, maxLength: ORGANIZER_NAME_MAX_LENGTH };
 const organizerNamesSchema = { type: "array", items: organizerNameSchema, maxItems: MAX_ORGANIZERS_PER_REQUEST };
@@ -154,6 +156,14 @@ function objectSchema(required: string[], properties: Record<string, JsonSchema>
     ...extra,
   };
 }
+
+/** What a change made, or null when it was deleted, or stopped being the caller's to read, before the change was sent again. */
+function unlessGone(name: string): JsonSchema {
+  return { oneOf: [ref(name), { type: "null" }], description: "Null only in the answer to a change sent again, when this has been deleted since; its id is then given on its own." };
+}
+
+/** Its id, given only when the thing itself is null. */
+const goneIdSchema: JsonSchema = { ...idSchema, description: "Given only when what it names is null because it has been deleted since." };
 
 function arrayOf(schema: JsonSchema): JsonSchema {
   return { type: "array", items: schema };
@@ -193,6 +203,12 @@ const notificationPreferenceRequired = [
   "notifyFellowChefOriginCook",
 ];
 
+const recipeLayoutProperties = {
+  miseEnPlace: { type: "boolean", description: "Everything to get out, scaled and combined, above the steps." },
+  stepAmounts: { type: "boolean", description: "Each step lists its own amounts." },
+  notes: { type: "boolean", description: "The next-time notes from the cook's own cooks of the recipe." },
+  largeText: { type: "boolean", description: "Larger text, to read from across the counter." },
+} satisfies Record<keyof RecipeViewChoices, object>;
 const recipeSummaryRequired = ["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt"];
 const recipeSummaryProperties = {
   id: idSchema,
@@ -423,6 +439,18 @@ const schemas = {
   NativeKillSwitch: objectSchema(["off", "reason"], {
     off: { const: true, description: "Always true: a feature that is on is left out of killSwitches." },
     reason: { type: ["string", "null"], maxLength: NATIVE_KILL_SWITCH_REASON_MAX_LENGTH, description: "Why the operator switched the feature off, for diagnostics. Never shown as an error." },
+  }),
+  NativeAppChallengeData: objectSchema(["challenge", "expiresInSeconds"], {
+    challenge: { type: "string", description: "Random text for the app to sign once with App Attest." },
+    expiresInSeconds: { type: "integer", minimum: 1 },
+  }),
+  NativeAppKeyRequest: objectSchema(["key", "challenge", "attestation"], {
+    key: { type: "string", minLength: 1, maxLength: 128, description: "The App Attest key id the device made." },
+    challenge: { type: "string", minLength: 1, maxLength: 128, description: "A challenge from POST /api/v1/native/app-challenge, used once." },
+    attestation: { type: "string", minLength: 1, maxLength: 20000, description: "Apple's attestation for the key, in base64." },
+  }),
+  NativeAppKeyData: objectSchema(["kept"], {
+    kept: { type: "boolean", description: "False when Apple's certificate does not show that the Spoonjoy app made the key. The app can still sign in." },
   }),
   NativeConfigData: objectSchema(["killSwitches", "features"], {
     killSwitches: {
@@ -1508,7 +1536,8 @@ const schemas = {
   }),
   CreateRecipeData: objectSchema(["created", "recipe", "mutation"], {
     created: { type: "boolean" },
-    recipe: ref("RecipeDetail"),
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateRecipeData: objectSchema(["updated", "recipe", "mutation"], {
@@ -1522,14 +1551,17 @@ const schemas = {
     mutation: ref("MutationMetadata"),
   }),
   ForkRecipeData: objectSchema(["fork", "recipe", "mutation"], {
-    fork: ref("RecipeForkMetadata"),
-    recipe: ref("RecipeDetail"),
+    fork: { oneOf: [ref("RecipeForkMetadata"), { type: "null" }], description: "Null only in the answer to a change sent again, when either recipe has been deleted since or the source is no longer the caller's to read." },
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   CreateRecipeStepData: objectSchema(["created", "step", "recipe", "mutation"], {
     created: { type: "boolean" },
-    step: ref("RecipeStep"),
-    recipe: ref("RecipeDetail"),
+    step: unlessGone("RecipeStep"),
+    stepId: goneIdSchema,
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateRecipeStepData: objectSchema(["updated", "step", "recipe", "mutation"], {
@@ -1546,9 +1578,12 @@ const schemas = {
   }),
   CreateRecipeStepIngredientData: objectSchema(["created", "ingredient", "step", "recipe", "mutation"], {
     created: { type: "boolean" },
-    ingredient: ref("RecipeIngredient"),
-    step: ref("RecipeStep"),
-    recipe: ref("RecipeDetail"),
+    ingredient: unlessGone("RecipeIngredient"),
+    ingredientId: goneIdSchema,
+    step: unlessGone("RecipeStep"),
+    stepId: goneIdSchema,
+    recipe: unlessGone("RecipeDetail"),
+    recipeId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   DeleteRecipeStepIngredientData: objectSchema(["deleted", "ingredient", "step", "recipe", "mutation"], {
@@ -1578,7 +1613,8 @@ const schemas = {
     spoons: arrayOf(ref("RecipeSpoon")),
   }),
   RecipeSpoonMutationData: objectSchema(["spoon", "mutation"], {
-    spoon: ref("RecipeSpoon"),
+    spoon: unlessGone("RecipeSpoon"),
+    spoonId: goneIdSchema,
     isOriginCook: { type: "boolean" },
     activeCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
     previousActiveCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
@@ -1604,6 +1640,7 @@ const schemas = {
   }),
   RecipeImageUploadData: objectSchema(["spoon", "activeCover", "previousActiveCover", "createdCover", "generationStatus", "mutation"], {
     spoon: { oneOf: [ref("RecipeSpoon"), { type: "null" }] },
+    spoonId: goneIdSchema,
     activeCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
     previousActiveCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
     createdCover: { oneOf: [ref("RecipeCover"), { type: "null" }] },
@@ -1612,6 +1649,7 @@ const schemas = {
   }),
   RecipeImportData: objectSchema(["recipe", "importCode", "blockers", "mutation"], {
     recipe: { oneOf: [ref("RecipeDetail"), { type: "null" }] },
+    recipeId: goneIdSchema,
     importCode: nullableStringSchema,
     blockers: arrayOf(ref("RecipeImportBlocker")),
     confidence: { type: ["string", "null"], enum: ["high", "medium", "low", null] },
@@ -1631,7 +1669,8 @@ const schemas = {
   CookbookDetailData: objectSchema(["cookbook"], { cookbook: ref("CookbookDetail") }),
   CreateCookbookData: objectSchema(["created", "cookbook", "mutation"], {
     created: { type: "boolean" },
-    cookbook: ref("CookbookDetail"),
+    cookbook: unlessGone("CookbookDetail"),
+    cookbookId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateCookbookData: objectSchema(["updated", "cookbook", "mutation"], {
@@ -1735,7 +1774,8 @@ const schemas = {
   CreateShoppingItemData: objectSchema(["created", "updated", "item", "mutation"], {
     created: { type: "boolean" },
     updated: { type: "boolean" },
-    item: ref("ShoppingItem"),
+    item: unlessGone("ShoppingItem"),
+    itemId: goneIdSchema,
     mutation: ref("MutationMetadata"),
   }),
   UpdateShoppingItemData: objectSchema(["item", "mutation"], {
@@ -1747,7 +1787,11 @@ const schemas = {
     item: ref("ShoppingItem"),
     mutation: ref("MutationMetadata"),
   }),
-  MealPlanSummary: objectSchema(["id", "kind"], { id: idSchema, kind: { const: "cook" } }),
+  MealPlanSummary: objectSchema(["id", "kind"], {
+    id: idSchema,
+    kind: { type: "string", enum: ["cook", "household"] },
+    householdId: { ...idSchema, description: "Whose plan it is, on a household's." },
+  }),
   PlannedRecipe: objectSchema(["id", "title", "coverImageUrl", "state"], {
     id: { ...nullableStringSchema, description: "Null once the recipe went with its cook's account." },
     title: { type: "string", description: "The recipe's title now, or the one it was planned with when state isn't available." },
@@ -1821,7 +1865,8 @@ const schemas = {
     title: { type: "string" },
   }),
   AddRecipeIngredientsToShoppingListData: objectSchema(["recipe", "created", "updated", "items", "mutation"], {
-    recipe: ref("ShoppingRecipeMutationSummary"),
+    recipe: unlessGone("ShoppingRecipeMutationSummary"),
+    recipeId: goneIdSchema,
     created: { type: "integer", minimum: 0 },
     updated: { type: "integer", minimum: 0 },
     items: arrayOf(ref("ShoppingItem")),
@@ -1886,6 +1931,8 @@ const schemas = {
   RevokeTokenEnvelope: successEnvelope(ref("RevokeTokenData")),
   NativeTelemetryEnvelope: successEnvelope(ref("NativeTelemetryData")),
   NativeConfigEnvelope: successEnvelope(ref("NativeConfigData")),
+  NativeAppChallengeEnvelope: successEnvelope(ref("NativeAppChallengeData")),
+  NativeAppKeyEnvelope: successEnvelope(ref("NativeAppKeyData")),
   NativeAccountSyncEnvelope: successEnvelope(ref("NativeAccountSyncData")),
   ShoppingListEnvelope: successEnvelope(ref("ShoppingListData")),
   ShoppingListSyncEnvelope: successEnvelope(ref("ShoppingListSyncData")),
@@ -1898,6 +1945,7 @@ const schemas = {
     clientMutationId: shortTextSchema,
     from: localDateSchema,
     to: { ...localDateSchema, description: `The last day to shop for, YYYY-MM-DD, at most ${MAX_SHOPPING_DAYS} days in all.` },
+    listId: { ...idSchema, description: "Which of the household's shopping lists, for a household's plan. The caller's own plan goes on their own list." },
   }),
   PlanShoppingListData: objectSchema(["plan", "added", "missing", "mutation"], {
     plan: ref("MealPlanSummary"),
@@ -1977,6 +2025,14 @@ const schemas = {
     household: ref("Household"),
     mutation: ref("MutationMetadata"),
   }),
+  HouseholdInvitePreviewData: objectSchema(["invite"], {
+    invite: objectSchema(["status", "householdName", "role", "householdId"], {
+      status: { type: "string", enum: ["usable", "expired", "used", "revoked"], description: "revoked: an owner turned it off. usable: it still works, though one mailed to an address lets in only that address's account." },
+      householdName: { type: ["string", "null"], description: "Null when the invite can't be used, unless the caller is in the household." },
+      role: { anyOf: [householdInviteRoleSchema, { type: "null" }], description: "What the invite lets someone join as. Null when householdName is." },
+      householdId: { type: ["string", "null"], description: "Set only when the caller is in the household already, whatever the status." },
+    }),
+  }),
   JoinHouseholdData: objectSchema(["joined", "household", "mutation"], {
     joined: { type: "boolean", description: "False when the caller was in it already." },
     household: ref("Household"),
@@ -1992,7 +2048,8 @@ const schemas = {
     baseVersion: organizerBaseVersionSchema,
   }),
   InviteToHouseholdRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, role: { ...householdInviteRoleSchema, default: "member" } }),
-  JoinHouseholdRequest: objectSchema(["clientMutationId", "inviteUrl"], { clientMutationId: shortTextSchema, inviteUrl: { type: "string", minLength: 1, description: "The whole invite link, or its last part." } }),
+  PreviewHouseholdInviteRequest: objectSchema(["inviteUrl"], { inviteUrl: inviteUrlSchema }),
+  JoinHouseholdRequest: objectSchema(["clientMutationId", "inviteUrl"], { clientMutationId: shortTextSchema, inviteUrl: inviteUrlSchema }),
   CreateHouseholdListRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_NAME_LENGTH } }),
   DeleteHouseholdListRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, baseVersion: organizerBaseVersionSchema }),
   CreateHouseholdListItemRequest: objectSchema(["clientMutationId", "text"], { clientMutationId: shortTextSchema, text: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_ITEM_LENGTH, description: "What to buy, as someone would write it." } }),
@@ -2075,6 +2132,13 @@ const schemas = {
     version: { type: "string", description: "Send it back as ?version= to ask whether anything changed." },
     recipes: { type: "array", items: ref("SavedRecipe"), description: "Every recipe the caller keeps in Saved or in a cookbook, last saved first." },
   }),
+  RecipeLayout: objectSchema([...RECIPE_VIEW_CHOICES], recipeLayoutProperties),
+  RecipeLayoutData: objectSchema(["layout"], { layout: ref("RecipeLayout") }),
+  ChangeRecipeLayoutRequest: { ...objectSchema([], {
+    changedSecondsAgo: { type: "number", default: 0, description: "How long ago the cook made the change, worked out again each time it is sent. A choice they have changed since then, by more than five seconds, stays as it is. Less than 0 counts as 0." },
+    ...recipeLayoutProperties,
+  }), description: "Send the choices to change, at least one. The others stay as they are. To send a change again, add the time that has passed to changedSecondsAgo." },
+  RecipeLayoutEnvelope: successEnvelope(ref("RecipeLayoutData")),
   SaveRecipeRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
   SaveRecipeData: objectSchema(["recipeId", "inSaved", "mutation"], {
     recipeId: idSchema,
@@ -2088,6 +2152,7 @@ const schemas = {
   CreateHouseholdEnvelope: successEnvelope(ref("CreateHouseholdData")),
   HouseholdRemovedEnvelope: successEnvelope(ref("HouseholdRemovedData")),
   HouseholdInviteEnvelope: successEnvelope(ref("HouseholdInviteData")),
+  HouseholdInvitePreviewEnvelope: successEnvelope(ref("HouseholdInvitePreviewData")),
   JoinHouseholdEnvelope: successEnvelope(ref("JoinHouseholdData")),
   CreateHouseholdListEnvelope: successEnvelope(ref("CreateHouseholdListData")),
   CreateHouseholdListItemEnvelope: successEnvelope(ref("CreateHouseholdListItemData")),
@@ -2156,6 +2221,7 @@ const queryParameters = {
   cursor: { name: "cursor", in: "query", required: false, description: "Opaque pagination cursor returned as nextCursor. Catalog cursors are v1.* values; shopping-list sync also accepts an ISO timestamp only to start a sync.", schema: { type: "string" }, examples: { catalog: { value: "v1.cursor_from_nextCursor" }, sync: { value: "v1.cursor_or_iso_bootstrap" } } },
   limit: { name: "limit", in: "query", required: false, description: "Page size from 1 to 50. Defaults to 20.", schema: { type: "integer", minimum: 1, maximum: 50, default: 20 } },
   plan: { name: "plan", in: "query", required: false, description: "Which plan, by its id. The caller's own when left out.", schema: idSchema },
+  planHousehold: { name: "household", in: "query", required: false, description: "Use this household's plan, by the household's id, instead of the caller's own.", schema: idSchema },
   planFrom: { name: "from", in: "query", required: true, description: "The first day to read, YYYY-MM-DD.", schema: { type: "string", format: "date" } },
   planTo: { name: "to", in: "query", required: true, description: `The last day to read, YYYY-MM-DD, at most ${MAX_PLAN_DAYS} days in all.`, schema: { type: "string", format: "date" } },
   planCursor: { name: "cursor", in: "query", required: false, description: "syncCursor from GET /api/v1/plan or nextCursor from the last sync. The whole plan from its first change when left out.", schema: { type: "string" } },
@@ -2209,6 +2275,12 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   },
   "/api/v1/native/config": {
     GET: { operationId: "getApiV1NativeConfig", tags: ["Native"], summary: "Read which Spoonjoy Apple app features the server has switched off", auth: "optional", scopes: [], success: { 200: "NativeConfigEnvelope" }, errors: ["method_not_allowed", "rate_limited", "internal_error"] },
+  },
+  "/api/v1/native/app-challenge": {
+    POST: { operationId: "postApiV1NativeAppChallenge", tags: ["Native"], summary: "Get random text for the Spoonjoy Apple app to sign with App Attest", auth: "optional", scopes: [], success: { 201: "NativeAppChallengeEnvelope" }, errors: ["not_found", "method_not_allowed", "rate_limited", "internal_error"] },
+  },
+  "/api/v1/native/app-key": {
+    POST: { operationId: "postApiV1NativeAppKey", tags: ["Native"], summary: "Keep an App Attest key the Spoonjoy Apple app made on a device", auth: "optional", scopes: [], success: { 201: "NativeAppKeyEnvelope" }, errors: ["invalid_json", "validation_error", "not_found", "method_not_allowed", "rate_limited", "internal_error"], requestBody: "NativeAppKeyRequest" },
   },
   "/api/v1/search": {
     GET: { operationId: "getApiV1Search", tags: ["Search"], summary: "Search recipes, cookbooks, chefs, and authorized private shopping-list items", auth: "optional", scopes: [], success: { 200: "SearchEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.searchQuery, queryParameters.searchQ, queryParameters.scope, queryParameters.limit] },
@@ -2368,20 +2440,20 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
     POST: { operationId: "postApiV1ShoppingListClearAll", tags: ["Shopping List"], summary: "Clear all shopping-list items", auth: "bearer", scopes: ["shopping_list:write"], success: { 200: "ClearShoppingItemsEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], requestBody: "ClearShoppingListRequest" },
   },
   "/api/v1/plan": {
-    GET: { operationId: "getApiV1Plan", tags: ["Meal Plan"], summary: "Read the days of the meal plan", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.planFrom, queryParameters.planTo, queryParameters.plan] },
+    GET: { operationId: "getApiV1Plan", tags: ["Meal Plan"], summary: "Read the days of the meal plan", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.planFrom, queryParameters.planTo, queryParameters.plan, queryParameters.planHousehold] },
   },
   "/api/v1/plan/sync": {
-    GET: { operationId: "getApiV1PlanSync", tags: ["Meal Plan"], summary: "Sync meal plan changes", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanSyncEnvelope" }, errors: ["invalid_cursor", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.planCursor, queryParameters.limit, queryParameters.plan] },
+    GET: { operationId: "getApiV1PlanSync", tags: ["Meal Plan"], summary: "Sync meal plan changes", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanSyncEnvelope" }, errors: ["invalid_cursor", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.planCursor, queryParameters.limit, queryParameters.plan, queryParameters.planHousehold] },
   },
   "/api/v1/plan/entries": {
-    POST: { operationId: "postApiV1PlanEntries", tags: ["Meal Plan"], summary: "Plan a recipe or a note", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "CreatePlanEntryEnvelope", 201: "CreatePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "recipe_unavailable", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan], requestBody: "CreatePlanEntryRequest" },
+    POST: { operationId: "postApiV1PlanEntries", tags: ["Meal Plan"], summary: "Plan a recipe or a note", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "CreatePlanEntryEnvelope", 201: "CreatePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "recipe_unavailable", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.plan, queryParameters.planHousehold], requestBody: "CreatePlanEntryRequest" },
   },
   "/api/v1/plan/entries/{entryId}": {
-    PATCH: { operationId: "patchApiV1PlanEntry", tags: ["Meal Plan"], summary: "Move a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MovePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.entryId, queryParameters.plan], requestBody: "MovePlanEntryRequest" },
-    DELETE: { operationId: "deleteApiV1PlanEntry", tags: ["Meal Plan"], summary: "Remove a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "DeletePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.entryId), queryParameters.planBaseVersion, queryParameters.plan], requestBody: "DeletePlanEntryRequest", requestBodyRequired: false },
+    PATCH: { operationId: "patchApiV1PlanEntry", tags: ["Meal Plan"], summary: "Move a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "MovePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [pathParameters.entryId, queryParameters.plan, queryParameters.planHousehold], requestBody: "MovePlanEntryRequest" },
+    DELETE: { operationId: "deleteApiV1PlanEntry", tags: ["Meal Plan"], summary: "Remove a planned meal", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "DeletePlanEntryEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.entryId), queryParameters.planBaseVersion, queryParameters.plan, queryParameters.planHousehold], requestBody: "DeletePlanEntryRequest", requestBodyRequired: false },
   },
   "/api/v1/plan/shopping-list": {
-    POST: { operationId: "postApiV1PlanShoppingList", tags: ["Meal Plan"], summary: "Add planned meals to the shopping list", auth: "bearer", scopes: ["kitchen:read", "shopping_list:write"], success: { 200: "PlanShoppingListEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan], requestBody: "PlanShoppingListRequest" },
+    POST: { operationId: "postApiV1PlanShoppingList", tags: ["Meal Plan"], summary: "Add planned meals to the shopping list", auth: "bearer", scopes: ["kitchen:read", "shopping_list:write"], success: { 200: "PlanShoppingListEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "not_allowed", "temporarily_unavailable", "internal_error"], parameters: [queryParameters.plan, queryParameters.planHousehold], requestBody: "PlanShoppingListRequest" },
   },
   "/api/v1/plan/calendar-feed": {
     GET: { operationId: "getApiV1PlanCalendarFeed", tags: ["Meal Plan"], summary: "Say whether the plan has a calendar link", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "PlanCalendarFeedEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "not_found", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.plan] },
@@ -2408,6 +2480,10 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
     PATCH: { operationId: "patchApiV1SmartCookbook", tags: ["Organizers"], summary: "Change a smart cookbook's title or rules", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "SmartCookbookEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_found", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "name_taken", "method_not_allowed", "rate_limited", "internal_error"], parameters: [pathParameters.smartCookbookId], requestBody: "UpdateSmartCookbookRequest" },
     DELETE: { operationId: "deleteApiV1SmartCookbook", tags: ["Organizers"], summary: "Delete a smart cookbook", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "OrganizerRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "edit_conflict", "method_not_allowed", "rate_limited", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.smartCookbookId), queryParameters.organizerBaseVersion], requestBody: "DeleteOrganizerRequest", requestBodyRequired: false },
   },
+  "/api/v1/me/recipe-layout": {
+    GET: { operationId: "getApiV1RecipeLayout", tags: ["Recipes"], summary: "Read how your recipes are laid out", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
+    PATCH: { operationId: "patchApiV1RecipeLayout", tags: ["Recipes"], summary: "Change how your recipes are laid out", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "ChangeRecipeLayoutRequest" },
+  },
   "/api/v1/saved-recipes": {
     GET: { operationId: "getApiV1SavedRecipes", tags: ["Recipes"], summary: "List the recipes you saved", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "SavedRecipesEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.savedRecipesVersion] },
   },
@@ -2431,6 +2507,9 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   },
   "/api/v1/households/{householdId}/invites/{inviteId}": {
     DELETE: { operationId: "deleteApiV1HouseholdInvite", tags: ["Households"], summary: "Turn an invite off", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdRemovedEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "not_allowed", "not_found", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], parameters: [...deleteIdempotencyParameters(pathParameters.householdId, pathParameters.householdInviteId)], requestBody: "HouseholdDeleteRequest", requestBodyRequired: false },
+  },
+  "/api/v1/household-invites/preview": {
+    POST: { operationId: "postApiV1HouseholdInvitePreview", tags: ["Households"], summary: "See what an invite link joins, without using it", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "HouseholdInvitePreviewEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "PreviewHouseholdInviteRequest" },
   },
   "/api/v1/household-invites/accept": {
     POST: { operationId: "postApiV1HouseholdInviteAccept", tags: ["Households"], summary: "Join a household with an invite link", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "JoinHouseholdEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "idempotency_conflict", "idempotency_in_progress", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "JoinHouseholdRequest" },
@@ -2923,6 +3002,7 @@ const exampleRecipeOrganizers = { recipeId: "recipe_1", version: "7ab35e189f2c41
 const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab3", title: "Quick dinners", rules: [{ side: "with", organizerId: "organizer_1" }] };
 
 const responseExamples: Record<string, unknown> = {
+  RecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: { layout: { ...DEFAULT_RECIPE_VIEW, largeText: true } } },
   SavedRecipesEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -2934,6 +3014,7 @@ const responseExamples: Record<string, unknown> = {
   CreateHouseholdEnvelope: { ok: true, requestId: "req_example", data: { created: true, household: exampleHousehold, mutation: exampleMutation } },
   HouseholdRemovedEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "item_2", household: exampleHousehold, mutation: exampleMutation } },
   HouseholdInviteEnvelope: { ok: true, requestId: "req_example", data: { created: true, invite: { id: "invite_1", url: "https://spoonjoy.app/join/EXAMPLE", role: "member", expiresAt: "2027-01-09T12:00:00.000Z" }, household: exampleHousehold, mutation: exampleMutation } },
+  HouseholdInvitePreviewEnvelope: { ok: true, requestId: "req_example", data: { invite: { status: "usable", householdName: "Home", role: "member", householdId: null } } },
   JoinHouseholdEnvelope: { ok: true, requestId: "req_example", data: { joined: true, household: exampleHousehold, mutation: exampleMutation } },
   CreateHouseholdListEnvelope: { ok: true, requestId: "req_example", data: { created: true, listId: "list_1", household: exampleHousehold, mutation: exampleMutation } },
   CreateHouseholdListItemEnvelope: { ok: true, requestId: "req_example", data: { created: true, itemId: "item_1", household: exampleHousehold, mutation: exampleMutation } },
@@ -3445,6 +3526,8 @@ const responseExamples: Record<string, unknown> = {
     requestId: "req_example",
     data: { killSwitches: { "cook-session-sync": { off: true, reason: "Cook sessions are being repaired" } }, features: [...NATIVE_FEATURES] },
   },
+  NativeAppChallengeEnvelope: { ok: true, requestId: "req_example", data: { challenge: "q0Zb8mJ1c2VxYV9leGFtcGxlX2NoYWxsZW5nZQ", expiresInSeconds: 600 } },
+  NativeAppKeyEnvelope: { ok: true, requestId: "req_example", data: { kept: true } },
   TokenListEnvelope: { ok: true, requestId: "req_example", data: { tokens: [exampleCredential] } },
   CreateTokenEnvelope: { ok: true, requestId: "req_example", data: { token: "sj_secret", credential: exampleCredential } },
   RevokeTokenEnvelope: { ok: true, requestId: "req_example", data: { revoked: true, credential: { ...exampleCredential, revokedAt: exampleTimestamp } } },
@@ -3563,11 +3646,13 @@ const responseExamples: Record<string, unknown> = {
 };
 
 const requestExamples: Record<string, unknown> = {
+  ChangeRecipeLayoutRequest: { changedSecondsAgo: 5400, largeText: true },
   SaveRecipeRequest: { clientMutationId: "device-uuid-save" },
   CreateHouseholdRequest: { clientMutationId: "device-uuid-household", name: "Home" },
   RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },
   SetHouseholdRoleRequest: { clientMutationId: "device-uuid-household-role", role: "member", baseVersion: "b35e189f2c41d07a" },
   InviteToHouseholdRequest: { clientMutationId: "device-uuid-household-invite", role: "member" },
+  PreviewHouseholdInviteRequest: { inviteUrl: "https://spoonjoy.app/join/EXAMPLE" },
   JoinHouseholdRequest: { clientMutationId: "device-uuid-household-join", inviteUrl: "https://spoonjoy.app/join/EXAMPLE" },
   CreateHouseholdListRequest: { clientMutationId: "device-uuid-household-list", name: "Groceries" },
   DeleteHouseholdListRequest: { clientMutationId: "device-uuid-household-list-delete", baseVersion: "9f2c41d07ab35e18" },
@@ -3676,6 +3761,11 @@ const requestExamples: Record<string, unknown> = {
   NativePasswordSignInRequest: {
     emailOrUsername: "ari@spoonjoy.app",
     password: "correct horse battery staple",
+  },
+  NativeAppKeyRequest: {
+    key: "SC86LZmoFbL/KxWfezr7ihgEdLHK8ZrDbTwMtAkBCbM=",
+    challenge: "q0Zb8mJ1c2VxYV9leGFtcGxlX2NoYWxsZW5nZQ",
+    attestation: "o2NmbXRvYXBwbGUtYXBwYXR0ZXN0",
   },
   NativeDiagnosticsRequest: {
     kind: "crash",

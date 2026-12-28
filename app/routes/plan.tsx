@@ -11,19 +11,21 @@ import {
   makeFeedLink,
   parseLocalDate,
   prismaFeedLinkStore,
-  prismaPlanStore,
   type PlanActionAnswer,
   plannableRecipes,
   revokeFeedLink,
 } from "~/domains/planning";
+import { planStoreOn } from "~/domains/planning/index.server";
+import { requestD1 } from "~/lib/d1-read.server";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { requireUserId } from "~/lib/session.server";
-import { shoppingListRecipeAdder } from "~/lib/shopping-list.server";
+import { ownListForPlan } from "~/lib/shopping-list.server";
 import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.server";
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
-import { usePlanTimeZone } from "~/hooks/use-plan-time-zone";
+import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
+import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { AddWeekButton, WeekLinks, WeekListAnswer, WeekPlan } from "~/components/plan/week-plan";
@@ -48,14 +50,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const params = new URL(request.url).searchParams;
   const asked = parseLocalDate(params.get("week"));
   // ?recipe=<id> opens the page to plan that recipe, any chef's the cook may read, so a recipe's page can link here.
-  const store = prismaPlanStore(db);
+  const store = planStoreOn(requestD1(context), db);
   const [week, { recipes, chosenRecipeId }] = await Promise.all([
     getWeek(store, { cook: userId }, asked, new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
     plannableRecipes(store, { cook: userId }, params.get("recipe")),
   ]);
   // After the week, which makes a new cook's plan, so two lookups never both try to make it.
   const feedMadeAt = await feedLinkMadeAt(store, prismaFeedLinkStore(db), userId);
-  return { week, recipes, chosenRecipeId, feedMadeAt: feedMadeAt?.toISOString() ?? null };
+  return { week, weekNamed: asked !== null, recipes, chosenRecipeId, feedMadeAt: feedMadeAt?.toISOString() ?? null };
 }
 
 /** Reports a failure the plan can't answer to PostHog, without holding up the response. */
@@ -75,12 +77,18 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
+
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await plannerUser(request, context);
   const fields = planFieldsOf(await request.formData());
   const intent = fields.intent ?? "";
   const db = await getRequestDb(context);
-  const store = prismaPlanStore(db);
+  const store = planStoreOn(requestD1(context), db);
   try {
     if (intent === "make-feed-link") {
       const links = prismaFeedLinkStore(db);
@@ -98,7 +106,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       const day = parseLocalDate(fields.week);
       if (!day) return planRefused(intent, "Choose a week to shop for.");
       const { start } = await getWeek(store, { cook: userId }, day);
-      const list = await shoppingListRecipeAdder(context, userId);
+      const list = await ownListForPlan(context, userId);
       const added = await addPlannedMealsToList(store, list, { cook: userId }, { from: start, to: addDays(start, 6) });
       return data({ intent, added });
     }
@@ -112,10 +120,10 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function PlanPage() {
-  const { week, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
+  const { week, weekNamed, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
-  usePlanTimeZone(week.timeZone);
+  const today = usePlanToday(week);
 
   return (
     <CookbookPage>
@@ -139,7 +147,7 @@ export default function PlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
+          <WeekPlan week={week} today={today} weekNamed={weekNamed} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
         </div>
       </section>
     </CookbookPage>

@@ -24,9 +24,12 @@ export interface HouseholdStore {
   insertInvite(invite: HouseholdInvite, row: { createdById: string; tokenHash: string; now: Date }): Promise<void>;
   /** Spends one use of the invite and adds the member, atomically; false when the invite stopped working meanwhile. */
   join(row: { inviteId: string; householdId: string; userId: string; role: HouseholdRole; now: Date }): Promise<boolean>;
-  /** Sets the role; given a `from`, only if that is still their role. */
-  setRole(householdId: string, userId: string, role: HouseholdRole, from?: HouseholdRole): Promise<void>;
-  deleteMember(householdId: string, userId: string): Promise<void>;
+  /** Sets the role; given a `from`, only if that is still their role. False, changing nothing, when `actorId` is no longer an owner. */
+  setRole(row: { householdId: string; actorId: string; userId: string; role: HouseholdRole; from?: HouseholdRole }): Promise<boolean>;
+  /** Takes someone out; false, changing nothing, when `actorId` is no longer an owner or `userId` has become one. */
+  removeMember(row: { householdId: string; actorId: string; userId: string }): Promise<boolean>;
+  /** Ends `userId`'s own membership; false, changing nothing, when that would leave the others without an owner. */
+  leave(householdId: string, userId: string): Promise<boolean>;
   revokeInvite(householdId: string, inviteId: string, now: Date): Promise<void>;
   /** The account's email address, lowercased, or null when it has none. */
   emailOf(userId: string): Promise<string | null>;

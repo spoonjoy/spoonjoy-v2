@@ -7,3 +7,11 @@ export * from "./application/households.server";
 export { chefIdsFromD1Rows, chefIdsSharingWithD1Query, d1HouseholdStore } from "./adapters/d1-household-store.server";
 export { householdsRequest, kitchenHouseholds } from "./adapters/households-route.server";
 export { prismaHouseholdChefIds, type HouseholdMemberReader } from "./adapters/prisma-household-chef-ids.server";
+export {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  readNotificationPreferences,
+  saveNotificationPreferences,
+  setProfilePhoto,
+  type NotificationPreferenceFlags,
+  type ProfilePhotoStorage,
+} from "./adapters/account-settings-writes.server";

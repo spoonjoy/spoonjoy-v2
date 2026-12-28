@@ -1,0 +1,46 @@
+{
+  "name": "household-invite-create-again",
+  "endpoint": "POST /api/v1/households/{householdId}/invites",
+  "status": 201,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_167",
+    "data": {
+      "created": true,
+      "invite": {
+        "id": "uuid_029",
+        "url": null,
+        "role": "member",
+        "expiresAt": "2026-01-01T00:00:00.000Z"
+      },
+      "household": {
+        "id": "uuid_028",
+        "version": "440719765648a802",
+        "name": "Lemon House",
+        "myRole": "owner",
+        "members": [
+          {
+            "userId": "id_027",
+            "version": "b5fc3efab88190f9",
+            "username": "contract_owner",
+            "photoUrl": null,
+            "role": "owner"
+          }
+        ],
+        "invites": [
+          {
+            "id": "uuid_029",
+            "role": "member",
+            "email": null,
+            "expiresAt": "2026-01-01T00:00:00.000Z"
+          }
+        ],
+        "lists": []
+      },
+      "mutation": {
+        "clientMutationId": "opaque_166",
+        "replayed": true
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
-import { DEFAULT_RECIPE_VIEW } from "~/domains/cooking";
+import { DEFAULT_RECIPE_VIEW, recipeViewRun } from "~/domains/cooking";
 import { readRecipeView, saveRecipeView } from "~/domains/cooking/index.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { migratedSqliteD1, type MigratedSqlite } from "../../helpers/migrated-sqlite";
@@ -84,6 +84,81 @@ describe("a person's saved recipe view on D1", () => {
     await saveRecipeView(binding, "cook", plain);
     expect(await readRecipeView(binding, "cook")).toEqual(plain);
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "RecipeView"`).get()).toEqual({ n: 1 });
+  });
+
+  describe("keeping the last choice the person made", () => {
+    const HOUR = 3_600_000;
+    const save = (choices: Parameters<typeof saveRecipeView>[2], hoursAgo = 0, binding: unknown = database.binding) =>
+      saveRecipeView(binding as never, "cook", choices, hoursAgo * HOUR);
+    const saved = () => readRecipeView(database.binding as never, "cook");
+    const row = () => database.sqlite.prepare(`SELECT "run", "updatedAt" FROM "RecipeView"`).get();
+
+    /** The database, where `meanwhile` happens just before each save this makes, up to `times` of them. */
+    function racing(meanwhile: (time: number) => Promise<unknown>, times = 1) {
+      let time = 0;
+      return {
+        ...database.binding,
+        batch: async (statements: Parameters<MigratedSqlite["binding"]["batch"]>[0]) => {
+          if (statements.length > 1 && time < times) await meanwhile(time++);
+          return database.binding.batch(statements);
+        },
+      };
+    }
+
+    it("keeps two devices' different choices, whichever was made or sent first", async () => {
+      await save({ notes: false }, 2);
+      expect(await save({ largeText: true }, 3)).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+      expect(await saved()).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+    });
+
+    it("keeps the later of two choices about the same thing when the earlier is sent last", async () => {
+      await save({ largeText: true }, 2);
+      expect(await save({ largeText: false, notes: false }, 3)).toEqual({ ...DEFAULT_RECIPE_VIEW, largeText: true, notes: false });
+    });
+
+    it("lets a choice changed there and back stand over one made in between", async () => {
+      await save({ largeText: true }, 2);
+      await save({ largeText: false }, 1);
+      expect((await save({ largeText: true }, 1.5))!.largeText).toBe(false);
+      // Choosing what is already so is a choice too.
+      await save({ notes: true }, 1);
+      expect((await save({ notes: false }, 1.5))!.notes).toBe(true);
+    });
+
+    it("writes nothing when a change is sent again, or when none is given", async () => {
+      expect(await save({})).toEqual(DEFAULT_RECIPE_VIEW);
+      expect(row()).toBeUndefined();
+      await save({ notes: false }, 2);
+      const before = row();
+      expect(await save({ notes: false }, 2)).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false });
+      expect(row()).toEqual(before);
+    });
+
+    it("keeps the one that arrives last of two made within seconds, however long each took to arrive", async () => {
+      const seconds = 1 / 3600;
+      await save({ largeText: true }, 0);
+      expect((await save({ largeText: false }, 2 * seconds))!.largeText).toBe(false);
+      expect((await save({ largeText: true }, 60 * seconds))!.largeText).toBe(false);
+    });
+
+    it("dates the choices of a row saved before their times were kept by when it was saved", async () => {
+      database.sqlite
+        .prepare(`INSERT INTO "RecipeView" ("userId", "run", "updatedAt") VALUES (?, ?, ?)`)
+        .run("cook", JSON.stringify(recipeViewRun({ ...DEFAULT_RECIPE_VIEW, notes: false })), new Date(Date.now() - 2 * HOUR).toISOString());
+      expect((await save({ notes: true }, 3))!.notes).toBe(false);
+      expect((await save({ notes: true }, 1))!.notes).toBe(true);
+      expect((await save({ largeText: true }, 3))!.largeText).toBe(false);
+    });
+
+    it("keeps both when another device saves a different choice at the same moment", async () => {
+      await save({ largeText: true }, 0, racing(() => save({ notes: false })));
+      expect(await saved()).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true });
+    });
+
+    it("answers null, and saves nothing, when other changes land under every try", async () => {
+      expect(await save({ largeText: true }, 0, racing((time) => save({ notes: time % 2 === 1 }), 3))).toBeNull();
+      expect(await saved()).toEqual({ ...DEFAULT_RECIPE_VIEW, notes: false });
+    });
   });
 
   it("goes with the account, as the migration says", async () => {

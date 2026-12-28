@@ -59,11 +59,6 @@ export function recipeViewFromStored(stored: string | null | undefined): RecipeV
   return choicesFromValues(carryRun(RECIPE_PAGE_FLUID, parsed).values);
 }
 
-/** The run as it is stored: plain JSON. */
-export function storedRecipeView(choices: RecipeViewChoices): string {
-  return JSON.stringify(recipeViewRun(choices));
-}
-
 /** The composed tree the page draws for this recipe and these choices. */
 export function recipePageTree(data: RecipePageData, choices: RecipeViewChoices): ComposedNode {
   const shown = renderFluid(RECIPE_PAGE_FLUID, data as unknown as Json, recipeViewRun(choices), 0);

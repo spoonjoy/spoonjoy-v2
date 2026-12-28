@@ -19,6 +19,8 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   return { invite: await previewInvite(store, params.token, new Date()) };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, store } = await householdsRequest(request, context);
   const userEmail = await store.emailOf(userId);

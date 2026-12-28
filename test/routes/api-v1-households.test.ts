@@ -5,9 +5,10 @@ import { Request as UndiciRequest } from "undici";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { OBJECTIONABLE_TERMS } from "~/lib/objectionable-terms";
+import { neverStill } from "../helpers/changing-household";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
-import { createTestUser } from "../utils";
+import { createTestUser, getOrCreateIngredientRef, getOrCreateUnit } from "../utils";
 
 // The fake D1 holds the dates Prisma's own SQLite engine wrote, which its D1 adapter can't read. So Prisma reads the
 // test database itself, and the households' own D1 statements run on the fake.
@@ -38,9 +39,9 @@ describe("API v1 households", () => {
     await cleanupDatabase();
   });
 
-  async function signedIn(user: { photoUrl?: string } = {}) {
+  async function signedIn(user: { photoUrl?: string } = {}, scopes = ["kitchen:read", "kitchen:write", "shopping_list:write"]) {
     const cook = await db.user.create({ data: { ...createTestUser(), ...user } });
-    const { token } = await createApiCredential(db, cook.id, "Home app", { scopes: ["kitchen:read", "kitchen:write"] });
+    const { token } = await createApiCredential(db, cook.id, "Home app", { scopes });
     const raw = async (method: string, path: string, body?: Json, env: unknown = { DB: d1.binding }) => {
       const request = new UndiciRequest(`http://localhost/api/v1/${path}`, {
         method,
@@ -177,6 +178,65 @@ describe("API v1 households", () => {
     expect(await (await signedIn()).write("POST", "household-invites/accept", { inviteUrl: spare.url })).toMatchObject({ status: 400 });
   });
 
+  describe("looking at an invite", () => {
+    const look = "household-invites/preview";
+    const hidden = { householdName: null, role: null, householdId: null };
+
+    it("says whose household it is and how you'd join, without using the invite", async () => {
+      const { owner, guest, id, home } = await sharedHome();
+      const stranger = await signedIn();
+      const { data: { invite } } = await owner.write("POST", `${home}/invites`, { role: "viewer" });
+      const usable = { status: "usable", householdName: "Home", role: "viewer" };
+      for (const inviteUrl of [invite.url, ` ${invite.url}/?from=mail#top `, invite.url.split("/").at(-1)]) {
+        expect(await stranger.raw("POST", look, { inviteUrl })).toEqual({ status: 200, data: { invite: { ...usable, householdId: null } }, error: undefined });
+      }
+      expect((await guest.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { ...usable, householdId: id } });
+      expect((await stranger.read()).households).toEqual([]);
+      expect((await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).data).toMatchObject({ joined: true, household: { myRole: "viewer" } });
+    });
+
+    it("says why one can't be used, and whose it was only to someone in the household", async () => {
+      const { owner, guest, id, home } = await sharedHome();
+      const stranger = await signedIn();
+      const invites = [];
+      for (let made = 0; made < 3; made += 1) invites.push((await owner.write("POST", `${home}/invites`)).data.invite);
+      const [used, off, old] = invites;
+      await (await signedIn()).write("POST", "household-invites/accept", { inviteUrl: used.url });
+      await owner.write("DELETE", `${home}/invites/${off.id}`);
+      await db.householdInvite.update({ where: { id: old.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      for (const [{ url: inviteUrl }, status] of [[used, "used"], [off, "revoked"], [old, "expired"]] as const) {
+        expect((await stranger.raw("POST", look, { inviteUrl })).data).toEqual({ invite: { ...hidden, status } });
+        expect((await guest.raw("POST", look, { inviteUrl })).data).toEqual({ invite: { status, householdName: "Home", role: "member", householdId: id } });
+      }
+    });
+
+    it("reads an invite mailed to someone else as usable, as the join page does, and joining with it is refused", async () => {
+      const { owner, home } = await sharedHome();
+      const stranger = await signedIn();
+      const { data: { invite } } = await owner.write("POST", `${home}/invites`);
+      await db.householdInvite.update({ where: { id: invite.id }, data: { email: "invited@example.test" } });
+      expect((await stranger.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { status: "usable", householdName: "Home", role: "member", householdId: null } });
+      expect(await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).toMatchObject({ status: 400, error: { message: "This invite was sent to a different email address." } });
+    });
+
+    it("refuses what isn't an invite link, and never repeats what was sent", async () => {
+      const { raw } = await signedIn();
+      const unknown = await raw("POST", look, { inviteUrl: "https://spoonjoy.app/join/not-an-invite" });
+      expect(unknown).toMatchObject({ status: 400, error: { code: "validation_error", message: "This invite link doesn't work. Ask for a new one." } });
+      expect(JSON.stringify(unknown)).not.toContain("not-an-invite");
+      for (const body of [{}, { inviteUrl: " " }, { inviteUrl: 7 }]) {
+        expect(await raw("POST", look, body)).toMatchObject({ status: 400, error: { message: "inviteUrl must be the invite link" } });
+      }
+      expect(await raw("POST", look, { inviteUrl: "x", token: "y" })).toMatchObject({ status: 400, error: { details: { fields: ["token"] } } });
+    });
+
+    it("takes the scope joining takes, and only a POST, so no link is ever in an address", async () => {
+      const reader = await signedIn({}, ["kitchen:read"]);
+      expect(await reader.raw("POST", look, { inviteUrl: "x" })).toMatchObject({ status: 403, error: { code: "insufficient_scope" } });
+      expect(await (await signedIn()).raw("GET", look)).toMatchObject({ status: 405 });
+    });
+  });
+
   it("renames it and changes a role, unless someone else did first", async () => {
     const { owner, guest, home } = await sharedHome();
     const [{ version, members }] = (await owner.read()).households;
@@ -249,6 +309,18 @@ describe("API v1 households", () => {
     for (let time = 0; time < 2; time += 1) {
       expect((await owner.write("DELETE", list)).data).toMatchObject({ removed: true, id: listId, household: { lists: [{ name: "Party" }] } });
     }
+  });
+
+  it("says to try again, not that the request was wrong, when the household changes under every try", async () => {
+    const { owner, guest, home } = await sharedHome();
+    const them = `${home}/members/${guest.cook.id}`;
+    const busy = { status: 503, error: { code: "temporarily_unavailable", message: "The household just changed. Try again.", details: { retryAfterSeconds: 1 } } };
+    const changing = { DB: neverStill(d1.binding) };
+    const promote = { clientMutationId: "promote", role: "owner" };
+    expect(await owner.raw("PATCH", them, promote, changing)).toMatchObject(busy);
+    expect(await owner.raw("DELETE", them, { clientMutationId: "out" }, changing)).toMatchObject(busy);
+    // The same request goes through once the household is still.
+    expect(await owner.raw("PATCH", them, promote)).toMatchObject({ status: 200, data: { household: { members: [{}, { role: "owner" }] } } });
   });
 
   it("answers a removal as done when the database made it and its answer was lost", async () => {
@@ -356,6 +428,80 @@ describe("API v1 households", () => {
     ] as const) {
       expect(await guest.write(method, path, body), `${method} ${path}`).toMatchObject({ status: 403, error: { code: "not_allowed" } });
     }
+  });
+
+  it("plans meals on the household's plan, apart from each cook's own", async () => {
+    const { owner, guest, id } = await sharedHome();
+    const recipe = await db.recipe.create({ data: { title: "Lemon rice", chefId: owner.cook.id, visibility: "household" } });
+    const days = "from=2026-11-23&to=2026-11-29";
+    const on = `household=${id}`;
+    const meal = { kind: "recipe", date: "2026-11-25", mealType: "dinner", recipeId: recipe.id, clientMutationId: "dinner" };
+
+    // The owner's household recipe, planned by someone else in the household.
+    const added = await guest.raw("POST", `plan/entries?${on}`, meal);
+    expect(added).toMatchObject({ status: 201, data: { created: true, entry: { recipe: { title: "Lemon rice", state: "available" }, addedBy: { id: guest.cook.id } } } });
+    // The same clientMutationId on another plan is another change, not a resend.
+    expect(await guest.raw("POST", "plan/entries", meal)).toMatchObject({ status: 409, error: { code: "idempotency_conflict" } });
+
+    const { data: plan } = await owner.raw("GET", `plan?${on}&${days}`);
+    expect(plan.plan).toEqual({ id: expect.any(String), kind: "household", householdId: id });
+    expect(plan.entries).toEqual([added.data.entry]);
+    expect((await guest.raw("GET", `plan?${days}`)).data).toMatchObject({ plan: { kind: "cook" }, entries: [] });
+
+    const entry = `plan/entries/${added.data.id}?${on}`;
+    const moved = await owner.write("PATCH", entry, { mealType: "lunch", baseVersion: added.data.entry.version });
+    expect(moved.data.entry.mealType).toBe("lunch");
+    expect((await guest.raw("GET", `plan/sync?${on}&cursor=${plan.syncCursor}`)).data).toMatchObject({ changes: [{ action: "upsert", entry: { mealType: "lunch" } }], hasMore: false });
+    expect(await guest.write("DELETE", entry, { baseVersion: added.data.entry.version })).toMatchObject({ status: 409, error: { code: "edit_conflict" } });
+    expect((await guest.write("DELETE", entry)).data.removed).toBe(true);
+    expect((await owner.raw("GET", `plan?${on}&${days}`)).data.entries).toEqual([]);
+    expect((await owner.raw("GET", `plan/sync?${on}`)).data.changes).toMatchObject([{ action: "delete", id: added.data.id }]);
+  });
+
+  it("shops for the household's plan onto the shared list it names", async () => {
+    const { owner, id, listId } = await sharedHome();
+    const unit = await getOrCreateUnit(db, "whole");
+    const lime = await getOrCreateIngredientRef(db, "lime");
+    const recipe = await db.recipe.create({ data: { title: "Lime rice", chefId: owner.cook.id } });
+    await db.recipeStep.create({ data: { recipeId: recipe.id, stepNum: 1, description: "Squeeze" } });
+    await db.ingredient.create({ data: { recipeId: recipe.id, stepNum: 1, quantity: 2, unitId: unit.id, ingredientRefId: lime.id } });
+    const day = "2026-11-25";
+    const shop = `plan/shopping-list?household=${id}`;
+    await owner.write("POST", `plan/entries?household=${id}`, { kind: "recipe", date: day, mealType: "dinner", recipeId: recipe.id });
+
+    expect((await owner.write("POST", shop, { from: day, to: day, listId })).data).toMatchObject({ plan: { kind: "household" }, added: 1, missing: 0 });
+    expect((await owner.write("POST", shop, { from: day, to: day, listId })).data).toMatchObject({ added: 0 });
+    expect((await owner.read()).households[0].lists[0].items.map((item: Json) => item.text)).toEqual(["2 lemons", "2 whole lime"]);
+
+    expect(await owner.write("POST", shop, { from: day, to: "soon", listId })).toMatchObject({ status: 400 });
+    expect(await owner.write("POST", shop, { from: day, to: day })).toMatchObject({ status: 400, error: { message: "listId must be one of the household's shopping lists" } });
+    expect(await owner.write("POST", shop, { from: day, to: day, listId: "gone" })).toMatchObject({ status: 404 });
+    expect(await owner.write("POST", "plan/shopping-list", { from: day, to: day, listId })).toMatchObject({ status: 400, error: { message: "listId is only for a household's plan" } });
+  });
+
+  it("keeps a token for the cook's own shopping list off a household's", async () => {
+    const shopper = await signedIn({}, ["kitchen:read", "shopping_list:write"]);
+    const { id, listId } = await sharedHome();
+    await db.householdMember.create({ data: { householdId: id, userId: shopper.cook.id, role: "member" } });
+    const days = { from: "2026-11-25", to: "2026-11-25" };
+    expect(await shopper.write("POST", `plan/shopping-list?household=${id}`, { ...days, listId })).toMatchObject({ status: 403, error: { code: "insufficient_scope" } });
+    expect((await shopper.write("POST", "plan/shopping-list", days)).status).toBe(200);
+  });
+
+  it("lets a view-only person read the household's plan, and nobody outside it", async () => {
+    const { owner, guest, id, listId } = await sharedHome("viewer");
+    const days = "from=2026-11-23&to=2026-11-29";
+    const note = { kind: "note", date: "2026-11-25", mealType: "dinner", title: "Leftovers" };
+    await owner.write("POST", `plan/entries?household=${id}`, note);
+    expect((await guest.raw("GET", `plan?household=${id}&${days}`)).data.entries).toMatchObject([{ title: "Leftovers" }]);
+    expect(await guest.write("POST", `plan/entries?household=${id}`, note)).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect(await (await signedIn()).raw("GET", `plan?household=${id}&${days}`)).toMatchObject({ status: 404, error: { code: "not_found" } });
+    const { data: { entries: [{ id: entryId }] } } = await owner.raw("GET", `plan?household=${id}&${days}`);
+    expect(await guest.write("PATCH", `plan/entries/${entryId}?household=${id}`, { mealType: "lunch" })).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect(await guest.write("DELETE", `plan/entries/${entryId}?household=${id}`)).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect(await guest.write("POST", `plan/shopping-list?household=${id}`, { from: note.date, to: note.date, listId })).toMatchObject({ status: 403, error: { code: "not_allowed" } });
+    expect((await owner.raw("GET", `plan?household=${id}&${days}`)).data.entries).toMatchObject([{ title: "Leftovers", mealType: "dinner" }]);
+    expect(await owner.raw("GET", `plan/calendar-feed?household=${id}`)).toMatchObject({ status: 400, error: { message: "A household's plan has no calendar link" } });
   });
 
   it("answers 405 for a method a household path doesn't take", async () => {

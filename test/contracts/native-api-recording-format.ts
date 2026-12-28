@@ -34,6 +34,8 @@ export const COOK_SESSION_RECORDING_PREFIX = "cook-session-";
 export const FIXED_TIMESTAMP = "2026-01-01T00:00:00.000Z";
 
 const DYNAMIC_PATTERNS: Array<{ kind: string; pattern: RegExp }> = [
+  // First, so no other pattern finds an ID inside one.
+  { kind: "invite_token", pattern: /(?<=\/join\/)[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g },
   { kind: "access_token", pattern: /\bsj_[A-Za-z0-9_-]{8,}/g },
   { kind: "refresh_token", pattern: /\bort_[A-Za-z0-9_-]{8,}/g },
   { kind: "uuid", pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },

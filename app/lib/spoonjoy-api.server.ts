@@ -1,4 +1,6 @@
+import { agentConnectionScopeFix } from "~/lib/oauth-scope-labels";
 import { settleStuckCoverGenerations, stuckCoverStore } from "~/lib/recipe-cover-stuck.server";
+import { buildAccountExport } from "~/lib/account-export.server";
 import { gateAccountCreation, type ServerAccessEnv } from "~/lib/server-access.server";
 import { D1WriteUnavailableError, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
 import type {
@@ -73,16 +75,29 @@ import {
   type SmartCookbookView,
 } from "~/domains/kitchen/index.server";
 import { likeContainsSearch, type FlagEnv } from "~/domains/platform";
-import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, prismaPlanStore, removeEntry, type PlanEntry, type PlanScope } from "~/domains/planning";
+import { addEntry, feedLinkMadeAt, getWeek, isOnList, parseLocalDate, prismaFeedLinkStore, removeEntry, type PlanEntry, type PlanScope } from "~/domains/planning";
+import { planStoreOn } from "~/domains/planning/index.server";
 import { makeCalendarLink, removeCalendarLink, shopForDays, type PlanApiCaller } from "~/lib/api-v1-plan.server";
-import { clearShoppingListOf, recipeAdderOn } from "~/lib/shopping-list.server";
+import { clearShoppingListOf, ownListForPlanOn } from "~/lib/shopping-list.server";
 import { listCookingNow } from "~/lib/cooking-now.server";
 import { matchesSavedRecipeQuery, readSavedRecipesWithPrisma } from "~/lib/collection-reads.server";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { cookRecipeVisibilityDefault } from "~/lib/recipe-create.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import { d1Binding, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { changeRecipeLayout } from "~/lib/api-v1-recipe-layout.server";
+import { API_V1_ERROR_STATUS } from "~/lib/api-v1-contract.server";
 import { blockChef, hidesChef, hidesContent, listBlockedChefs, loadViewerHides, ModerationError, unblockChef, withoutHidden, type ViewerHides } from "~/lib/moderation.server";
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  readNotificationPreferences,
+  saveNotificationPreferences,
+  setProfilePhoto,
+  type NotificationPreferenceFlags,
+  type ProfilePhotoStorage,
+} from "~/domains/households-and-identity";
+import { saveAccountIdentity } from "~/lib/account-identity.server";
+import { normalizeUsername, USERNAME_HINT, usernameFormatError } from "~/lib/username";
 import { chefActivity, chefRef, type ChefRef } from "~/lib/chef-activity.server";
 import { DEFAULT_LIMIT as CHEF_LIST_PAGE, listFellowChefs, listKitchenVisitors, type FellowChefListResult } from "~/lib/fellow-chefs.server";
 import { readChefProfileWithPrisma } from "~/lib/chef-profile-reads.server";
@@ -126,7 +141,7 @@ import {
   setActiveRecipeCover,
   type RecipeCoverVariant,
 } from "~/lib/recipe-cover.server";
-import { uploadFoodImage } from "~/lib/image-upload-tools.server";
+import { uploadFoodImage, type FoodImageUploadNamespace, type FoodImageUploadResult } from "~/lib/image-upload-tools.server";
 import { photoUploadIsUsable, photoUploadSigningSecret, PHOTO_UPLOAD_REFUSAL, startPhotoUpload, spendPhotoUpload } from "~/lib/photo-upload-link.server";
 import { FOOD_IMAGE_TYPES } from "~/lib/recipe-image";
 import { validateSpoonPhotoAssignment } from "~/lib/recipe-image-assignment.server";
@@ -255,6 +270,8 @@ export interface SpoonjoyMcpToolDescriptor extends SpoonjoyApiOperationInfo {
 }
 
 interface SpoonjoyApiOperation extends SpoonjoyApiOperationInfo {
+  /** A scope that lets a caller in on its own, in place of requiredScopes. */
+  sufficientScope?: string;
   handle(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<unknown>;
 }
 
@@ -1565,6 +1582,10 @@ function withRaceRetry<T>(attempt: () => Promise<T>): Promise<T> {
 
 const RECIPE_CHANGED_DURING_REQUEST_MESSAGE = "This recipe changed while this request ran; reload it and try again.";
 
+/** Whether this caller may change anything: a connection only when the person allowed it a scope that writes. */
+const canWrite = ({ principal, defaultOwnerEmail }: SpoonjoyApiContext) =>
+  principal ? principal.scopes.some((scope) => scope.endsWith(":write")) : Boolean(defaultOwnerEmail);
+
 const healthTool: SpoonjoyApiOperation = {
   ...declaredOperation("health"),
   async handle(_args, context) {
@@ -1574,7 +1595,7 @@ const healthTool: SpoonjoyApiOperation = {
       authenticated: Boolean(context.principal),
       authSource: context.principal?.source ?? null,
       defaultOwnerEmail: context.defaultOwnerEmail ?? null,
-      writable: Boolean(context.principal ?? context.defaultOwnerEmail),
+      writable: canWrite(context),
     });
   },
 };
@@ -1601,7 +1622,6 @@ const authStatusTool: SpoonjoyApiOperation = {
           select: { id: true, email: true, username: true },
         })
       : null;
-    const writable = Boolean(context.principal ?? defaultOwnerEmail);
 
     return json({
       authenticated: Boolean(context.principal),
@@ -1610,10 +1630,11 @@ const authStatusTool: SpoonjoyApiOperation = {
       defaultOwner: defaultOwner
         ? { id: defaultOwner.id, email: defaultOwner.email, username: defaultOwner.username }
         : null,
-      writable,
+      writable: canWrite(context),
+      scopes: context.principal?.scopes ?? null,
       standards: ["Custom Spoonjoy delegated approval link", "MCP OAuth authorization"],
-      guidance: writable
-        ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials."
+      guidance: context.principal ?? defaultOwnerEmail
+        ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials. Scopes are what the person allowed this connection to do: a tool that needs another is refused, and the refusal says what to do about it."
         : "Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything, connect Spoonjoy: call the tool that saves it, and the refusal asks your MCP client to connect, where the person signs in and allows it. Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection for an approval link. Never ask for their password.",
     });
   },
@@ -3146,8 +3167,9 @@ function photoUploadIdArgument(args: Record<string, unknown>, other: "imageBase6
 async function uploadFoodImageForOwner(
   args: Record<string, unknown>,
   context: SpoonjoyApiContext,
-  namespace: "recipes" | "spoons",
-){
+  namespace: FoodImageUploadNamespace,
+  forPhoto: (stored: FoodImageUploadResult, owner: { id: string; username: string }) => Promise<unknown> = async (stored) => json(stored),
+): Promise<unknown> {
   const email = requireOwnerEmail(args, context);
   const uploadId = photoUploadIdArgument(args, "imageBase64");
   const owner = await getOrCreateOwner(context, email);
@@ -3159,9 +3181,9 @@ async function uploadFoodImageForOwner(
       filename: optionalString(args.filename),
       bucket: context.bucket,
       allowLocalImageFallback: context.allowLocalImageFallback,
-    }, async (stored) => stored);
+    }, (stored) => forPhoto(stored, owner));
   }
-  return uploadFoodImage({
+  return forPhoto(await uploadFoodImage({
     imageBase64: requiredString(args, "imageBase64"),
     mimeType: requiredString(args, "mimeType"),
     filename: requiredString(args, "filename"),
@@ -3169,12 +3191,14 @@ async function uploadFoodImageForOwner(
     namespace,
     bucket: context.bucket,
     allowLocalImageFallback: context.allowLocalImageFallback,
-  });
+  }), owner);
 }
 
 const startPhotoUploadTool: SpoonjoyApiOperation = {
   ...declaredOperation("start_photo_upload"),
   requiredScopes: ["kitchen:write"],
+  // It only makes a link; the tool that spends the upload checks its own scope. A profile photo needs account:write.
+  sufficientScope: "account:write",
   async handle(args, context) {
     const email = requireOwnerEmail(args, context);
     const owner = await getOrCreateOwner(context, email);
@@ -3191,7 +3215,7 @@ const uploadRecipeImageTool: SpoonjoyApiOperation = {
   ...declaredOperation("upload_recipe_image"),
   requiredScopes: ["kitchen:write"],
   async handle(args, context) {
-    return json(await uploadFoodImageForOwner(args, context, "recipes"));
+    return uploadFoodImageForOwner(args, context, "recipes");
   },
 };
 
@@ -3199,7 +3223,7 @@ const uploadSpoonPhotoTool: SpoonjoyApiOperation = {
   ...declaredOperation("upload_spoon_photo"),
   requiredScopes: ["kitchen:write"],
   async handle(args, context) {
-    return json(await uploadFoodImageForOwner(args, context, "spoons"));
+    return uploadFoodImageForOwner(args, context, "spoons");
   },
 };
 
@@ -3210,6 +3234,10 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
     const email = requireOwnerEmail(args, context);
     const recipeId = requiredString(args, "recipeId");
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
+    const scaleFactor = args.scaleFactor ?? 1;
+    if (typeof scaleFactor !== "number" || !Number.isFinite(scaleFactor) || scaleFactor <= 0) {
+      throw new Error("scaleFactor must be a number greater than 0. Fix: send a positive number or leave it out.");
+    }
 
     const owner = await getOrCreateOwner(context, email);
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
@@ -3233,14 +3261,14 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         categoryKey: null,
         iconKey: null,
       })),
-      1,
+      scaleFactor,
     );
     const nativeD1 = asCompatibleD1Database(context.env?.DB);
     // Quantities add up, so on D1 the batch writes once under a key: the caller's idempotencyKey,
     // so a repeat of the call adds nothing more, or else this request's own, so a retry after a
     // transient D1 error within it adds nothing more.
     const writeKey = nativeD1
-      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: { recipeId } })
+      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: scaleFactor === 1 ? { recipeId } : { recipeId, scaleFactor } })
       : null;
     // The winning try noted the items it created; the tool answers counts, not items.
     const replay = async (createdIds: string[]) => ({
@@ -3928,7 +3956,7 @@ const getMealPlanTool: SpoonjoyApiOperation = {
     const asked = optionalString(args.week);
     const week = asked === undefined ? null : parseLocalDate(asked);
     if (asked !== undefined && !week) throw new ApiAuthError("week must be a day as YYYY-MM-DD", 400);
-    const store = prismaPlanStore(context.db);
+    const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "read");
     const plan = await getWeek(store, scope, week);
     // Only a person's own plan has a calendar link.
@@ -4080,6 +4108,17 @@ const updateCookProgressTool: SpoonjoyApiOperation = {
   },
 };
 
+const setRecipeLayoutTool: SpoonjoyApiOperation = {
+  ...declaredOperation("set_recipe_layout"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const changed = await changeRecipeLayout(d1Binding(context.env?.DB) ?? context.db, owner.id, args);
+    if (!changed.ok) throw new ApiAuthError(changed.message, API_V1_ERROR_STATUS[changed.code]);
+    return json(changed.data);
+  },
+};
+
 /** A chef as another chef's lists name them. */
 function chefLink(chef: ChefRef) {
   return { id: chef.id, username: chef.username, href: `/users/${chef.username}` };
@@ -4138,6 +4177,144 @@ const unblockChefTool: SpoonjoyApiOperation = {
     const viewer = await getOrCreateOwner(context, requireOwnerEmail(args, context));
     await unblockChef(context.db, viewer.id, requiredString(args, "chefId"));
     return json({ unblocked: true });
+  },
+};
+
+/** The four notification kinds by the names the tools give them. */
+const NOTIFICATION_SETTINGS = {
+  cooks: "notifySpoonOnMyRecipe",
+  forks: "notifyForkOfMyRecipe",
+  cookbookSaves: "notifyCookbookSaveOfMine",
+  fellowChefFirstCooks: "notifyFellowChefOriginCook",
+} as const satisfies Record<string, keyof NotificationPreferenceFlags>;
+type NotificationSetting = keyof typeof NOTIFICATION_SETTINGS;
+const NOTIFICATION_SETTING_NAMES = Object.keys(NOTIFICATION_SETTINGS) as NotificationSetting[];
+
+/** Browsers and Apple devices a notification would be sent to now, as notification-dispatch.server.ts picks them. */
+async function registeredDeviceCount(context: SpoonjoyApiContext, userId: string): Promise<number> {
+  const browsers = await context.db.pushSubscription.count({ where: { userId } });
+  if (!getNativePushConfig(context.env as NativePushEnv | null | undefined)) return browsers;
+  return browsers + await context.db.nativePushDevice.count({ where: { userId, revokedAt: null, sealedToken: { not: null } } });
+}
+
+async function notificationSettingsAnswer(context: SpoonjoyApiContext, userId: string | null, flags: NotificationPreferenceFlags) {
+  const registeredDevices = userId ? await registeredDeviceCount(context, userId) : 0;
+  return {
+    settings: Object.fromEntries(NOTIFICATION_SETTING_NAMES.map((name) => [name, flags[NOTIFICATION_SETTINGS[name]]])),
+    registeredDevices,
+    ...(registeredDevices === 0 && {
+      note: `No browser or device of theirs is set up to get notifications, so none arrive yet. The person turns them on under Notifications at ${siteOrigin(context)}/account/settings, in the browser that should get them.`,
+    }),
+  };
+}
+
+const getNotificationSettingsTool: SpoonjoyApiOperation = {
+  ...declaredOperation("get_notification_settings"),
+  requiredScopes: ["account:read"],
+  async handle(args, context) {
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    const flags = owner ? await readNotificationPreferences(context.db, owner.id) : DEFAULT_NOTIFICATION_PREFERENCES;
+    return json(await notificationSettingsAnswer(context, owner?.id ?? null, flags));
+  },
+};
+
+const updateNotificationSettingsTool: SpoonjoyApiOperation = {
+  ...declaredOperation("update_notification_settings"),
+  requiredScopes: ["account:write"],
+  async handle(args, context) {
+    const changes: Partial<NotificationPreferenceFlags> = {};
+    for (const name of NOTIFICATION_SETTING_NAMES) {
+      if (hasArgument(args, name)) changes[NOTIFICATION_SETTINGS[name]] = optionalBooleanArgument(args, name);
+    }
+    if (Object.keys(changes).length === 0) {
+      throw new ApiAuthError(`Nothing to change. Fix: pass true or false for at least one of ${NOTIFICATION_SETTING_NAMES.join(", ")}.`, 400);
+    }
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    return json(await notificationSettingsAnswer(context, owner.id, await saveNotificationPreferences(context.db, owner.id, changes)));
+  },
+};
+
+const changeUsernameTool: SpoonjoyApiOperation = {
+  ...declaredOperation("change_username"),
+  requiredScopes: ["account:write"],
+  async handle(args, context) {
+    const username = normalizeUsername(args.username);
+    const malformed = usernameFormatError(username);
+    if (malformed) throw new ApiAuthError(`${malformed}. Nothing changed. Fix: ask the person for a username of ${USERNAME_HINT}`, 400);
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const profileUrl = `${siteOrigin(context)}/users/${username}`;
+    if (username === owner.username) return json({ changed: false, username, profileUrl, note: "That is already their username, so nothing changed." });
+    const saved = await saveAccountIdentity(context.db, { userId: owner.id, email: owner.email, username, emailChanged: false, usernameChanged: true });
+    if (saved !== "saved") throw new ApiAuthError(`The username ${username} is taken. Nothing changed. Fix: ask the person for another.`, 409);
+    return json({
+      changed: true,
+      username,
+      previousUsername: owner.username,
+      profileUrl,
+      note: `They sign in with ${username} or their email from now on, and links to /users/${owner.username} no longer open their profile.`,
+    });
+  },
+};
+
+function profilePhotoStorageOf(context: SpoonjoyApiContext): ProfilePhotoStorage {
+  return { bucket: context.bucket, postHogConfig: resolvePostHogServerConfig(context.env ?? {}), waitUntil: context.waitUntil };
+}
+
+const setProfilePhotoTool: SpoonjoyApiOperation = {
+  ...declaredOperation("set_profile_photo"),
+  requiredScopes: ["account:write"],
+  async handle(args, context) {
+    // The account is saved while the upload is held, so a save that fails leaves the uploadId good for a retry.
+    return uploadFoodImageForOwner(args, context, "profiles", async (stored, owner) => {
+      const replaced = await setProfilePhoto(context.db, profilePhotoStorageOf(context), owner.id, stored.imageUrl);
+      return json({
+        photoUrl: new URL(stored.imageUrl, siteOrigin(context)).href,
+        replacedPrevious: replaced !== null,
+        profileUrl: `${siteOrigin(context)}/users/${owner.username}`,
+      });
+    });
+  },
+};
+
+const removeProfilePhotoTool: SpoonjoyApiOperation = {
+  ...declaredOperation("remove_profile_photo"),
+  requiredScopes: ["account:write"],
+  async handle(args, context) {
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    const removed = await setProfilePhoto(context.db, profilePhotoStorageOf(context), owner.id, null);
+    return json({ removed: removed !== null });
+  },
+};
+
+// The answer carries the whole export into the agent's conversation, so it stops at a size and points at the same
+// export as a file.
+const ACCOUNT_EXPORT_MAX_BYTES = 1024 * 1024;
+
+const exportAccountTool: SpoonjoyApiOperation = {
+  ...declaredOperation("export_account"),
+  requiredScopes: ["account:read", "kitchen:read"],
+  async handle(_args, context) {
+    if (context.principal?.source !== "bearer") {
+      throw new ApiAuthError("Sign in with an OAuth or API credential with account:read and kitchen:read to export your data.", 401);
+    }
+    const origin = siteOrigin(context);
+    const asFile = `The person can get the same copy as a file with Download my data at ${origin}/account/settings.`;
+    let exported;
+    let bytes: number;
+    try {
+      exported = await buildAccountExport(context.db, context.principal.id, origin, new Date());
+      bytes = new TextEncoder().encode(JSON.stringify(exported, null, 2)).byteLength;
+    } catch (error) {
+      if (isD1Unavailable(error)) throw error;
+      // The cause can quote the person's own data, so only its kind is logged and the answer leaves it out.
+      console.error("export_account failed", (error as Error).name);
+      throw new ApiAuthError(`Spoonjoy's account export failed while preparing your data. Try again later. ${asFile}`, 500);
+    }
+    if (!exported) throw new ApiAuthError("Spoonjoy found no account for this export. Sign in again and retry.", 404);
+    if (bytes > ACCOUNT_EXPORT_MAX_BYTES) {
+      throw new ApiAuthError(`This account's export is over 1 MB, too large for this tool, so nothing was returned. ${asFile}`, 413);
+    }
+    return exported;
   },
 };
 
@@ -4223,7 +4400,7 @@ const planMealTool: SpoonjoyApiOperation = {
       note: args.note,
       scaleFactor: args.scaleFactor,
     };
-    const store = prismaPlanStore(context.db);
+    const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "edit-shared");
     const planned = await retryD1Write({ scope: "plan_entry.add.mcp" }, () => addEntry(store, scope, entryId, input));
     if (!planned.ok) throw new ApiAuthError(planned.error, 400);
@@ -4237,7 +4414,7 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
   async handle(args, context) {
     const owner = await mealPlanner(args, context);
     const entryId = requiredString(args, "entryId");
-    const store = prismaPlanStore(context.db);
+    const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "edit-shared");
     const removed = await retryD1Write({ scope: "plan_entry.remove.mcp" }, () => removeEntry(store, scope, entryId));
     return json({ removed });
@@ -4245,9 +4422,9 @@ const removeMealPlanEntryTool: SpoonjoyApiOperation = {
 };
 
 /** The caller whose own plan a tool changes, for the rules the plan's API v1 routes share. */
-async function planToolCaller(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<Pick<PlanApiCaller, "db" | "viewer">> {
+async function planToolCaller(args: Record<string, unknown>, context: SpoonjoyApiContext): Promise<Pick<PlanApiCaller, "db" | "d1" | "viewer">> {
   const owner = await mealPlanner(args, context);
-  return { db: context.db, viewer: { id: owner.id } };
+  return { db: context.db, d1: d1Binding(context.env?.DB), viewer: { id: owner.id } };
 }
 
 const shopForMealPlanTool: SpoonjoyApiOperation = {
@@ -4260,8 +4437,8 @@ const shopForMealPlanTool: SpoonjoyApiOperation = {
     if (listId && !householdId) throw new ApiAuthError("listId goes with householdId: a household's plan is shopped for onto its own list", 400);
     const openList = householdId
       ? () => sharedListForPlan(householdCallerOf(context, owner.id), householdId, listId)
-      : () => recipeAdderOn(d1Binding(context.env?.DB), () => context.db, owner.id);
-    const shopped = await shopForDays(context.db, await planScopeOf(args, context, owner.id, "edit-shared"), openList, args);
+      : () => ownListForPlanOn(d1Binding(context.env?.DB), () => context.db, owner.id);
+    const shopped = await shopForDays({ db: context.db, d1: d1Binding(context.env?.DB) }, await planScopeOf(args, context, owner.id, "edit-shared"), openList, args);
     if (!shopped.ok) throw new ApiAuthError(shopped.message, 400);
     return json(shopped.data);
   },
@@ -4399,8 +4576,8 @@ const createSpoonTool: SpoonjoyApiOperation = {
       );
     }
 
-    // Fan-out fellow_chef_origin_cook to every chef the spooner has previously
-    // engaged with — runs only when the spoon was an origin cook, and not again on a replay.
+    // Fan-out fellow_chef_origin_cook to every chef who has cooked, forked
+    // or saved one of the spooner's recipes — runs only when the spoon was an origin cook, and not again on a replay.
     if (result.isOriginCook && !replayedSpoon) {
       try {
         const env = context.env ?? {};
@@ -4872,6 +5049,7 @@ const tools: SpoonjoyApiOperation[] = [
   getCookingNowTool,
   getCookProgressTool,
   updateCookProgressTool,
+  setRecipeLayoutTool,
   listHouseholdsTool,
   ...householdWriteTools,
   getChefTool,
@@ -4879,6 +5057,12 @@ const tools: SpoonjoyApiOperation[] = [
   listBlockedChefsTool,
   blockChefTool,
   unblockChefTool,
+  getNotificationSettingsTool,
+  updateNotificationSettingsTool,
+  changeUsernameTool,
+  setProfilePhotoTool,
+  removeProfilePhotoTool,
+  exportAccountTool,
 ];
 
 /**
@@ -4954,6 +5138,7 @@ const TOOL_ANNOTATIONS = {
   get_cooking_now: declaredAnnotations("get_cooking_now"),
   get_cook_progress: declaredAnnotations("get_cook_progress"),
   update_cook_progress: declaredAnnotations("update_cook_progress"),
+  set_recipe_layout: declaredAnnotations("set_recipe_layout"),
   list_households: declaredAnnotations("list_households"),
   create_household: declaredAnnotations("create_household"),
   rename_household: declaredAnnotations("rename_household"),
@@ -4969,6 +5154,12 @@ const TOOL_ANNOTATIONS = {
   list_blocked_chefs: declaredAnnotations("list_blocked_chefs"),
   block_chef: declaredAnnotations("block_chef"),
   unblock_chef: declaredAnnotations("unblock_chef"),
+  get_notification_settings: declaredAnnotations("get_notification_settings"),
+  update_notification_settings: declaredAnnotations("update_notification_settings"),
+  change_username: declaredAnnotations("change_username"),
+  set_profile_photo: declaredAnnotations("set_profile_photo"),
+  remove_profile_photo: declaredAnnotations("remove_profile_photo"),
+  export_account: declaredAnnotations("export_account"),
 } satisfies Record<string, McpToolAnnotations>;
 
 /**
@@ -4991,12 +5182,22 @@ export function listSpoonjoyApiOperations(): SpoonjoyMcpToolDescriptor[] {
   });
 }
 
+function missingScopes(tool: SpoonjoyApiOperation, granted: readonly string[]): string[] {
+  if (tool.sufficientScope && granted.includes(tool.sufficientScope)) return [];
+  return (tool.requiredScopes ?? []).filter((scope) => !granted.includes(scope));
+}
+
+/** The scopes a caller granted `granted` still needs to call the tool; none for a name that is no tool. */
+export function missingToolScopes(name: string, granted: readonly string[]): string[] {
+  return tools.filter((tool) => tool.name === name).flatMap((tool) => missingScopes(tool, granted));
+}
+
 function assertToolScopes(tool: SpoonjoyApiOperation, context: SpoonjoyApiContext) {
-  if (!context.principal || !tool.requiredScopes?.length) return;
-  const principalScopes = new Set(context.principal.scopes);
-  const missing = tool.requiredScopes.find((scope) => !principalScopes.has(scope));
-  if (missing) {
-    throw new ApiAuthError(`Missing required scope: ${missing}`, 403);
+  if (!context.principal) return;
+  const { scopes } = context.principal;
+  const missing = missingScopes(tool, scopes);
+  if (missing.length > 0) {
+    throw new ApiAuthError(`Missing required scope: ${missing.join(" and ")}. Nothing was done. ${agentConnectionScopeFix(missing, scopes)}`, 403);
   }
 }
 

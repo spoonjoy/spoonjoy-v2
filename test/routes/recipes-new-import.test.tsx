@@ -13,6 +13,7 @@ import EditRecipe, { loader as editLoader } from "~/routes/recipes.$id.edit";
 import * as sessionImport from "~/lib/recipe-import-session.server";
 import { IMPORT_MESSAGES } from "~/lib/recipe-import-session.server";
 import { ImportedRecipeNotice, RecipeImportPanel } from "~/components/recipe/RecipeImportPanel";
+import { held } from "../helpers/held";
 
 // HX FileField writes the files it keeps back into its input, which user-event's upload stub
 // does not allow, so choose the file the way the system picker does: set the input's files and
@@ -227,7 +228,7 @@ describe("RecipeImportPanel", () => {
     expect(await screen.findByText("You already brought this one in as “Soup”.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/recipes/r-soup");
     expect(screen.getByLabelText(requiredLabel("Recipe link"))).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText(requiredLabel("Recipe link"))).toHaveAccessibleDescription("Any recipe page, or a YouTube or TikTok video with the recipe in its description. You already brought this one in as “Soup”. Open it");
+    expect(screen.getByLabelText(requiredLabel("Recipe link"))).toHaveAccessibleDescription(held("Any recipe page, or a YouTube or TikTok video with the recipe in its\u00a0description. You already brought this one in as “Soup”. Open it"));
 
     await user.click(screen.getByRole("radio", { name: "Paste text" }));
     expect(screen.queryByText("You already brought this one in as “Soup”.")).not.toBeInTheDocument();

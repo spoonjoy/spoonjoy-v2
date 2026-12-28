@@ -121,7 +121,7 @@ extension ClearShoppingListInput: ReinsInput {
 }
 
 extension AddRecipeToShoppingListInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "scaleFactor": .number], required: ["recipeId"]) }
 }
 
 extension ListCookbooksInput: ReinsInput {
@@ -260,6 +260,10 @@ extension UpdateCookProgressInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "stepId": .string, "scaleFactor": .number], required: ["recipeId"]) }
 }
 
+extension SetRecipeLayoutInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["miseEnPlace": .boolean, "stepAmounts": .boolean, "notes": .boolean, "largeText": .boolean], required: []) }
+}
+
 extension ListHouseholdsInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
@@ -318,6 +322,30 @@ extension BlockChefInput: ReinsInput {
 
 extension UnblockChefInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["chefId": .string], required: ["chefId"]) }
+}
+
+extension GetNotificationSettingsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension UpdateNotificationSettingsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["cooks": .boolean, "forks": .boolean, "cookbookSaves": .boolean, "fellowChefFirstCooks": .boolean], required: []) }
+}
+
+extension ChangeUsernameInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["username": .string], required: ["username"]) }
+}
+
+extension SetProfilePhotoInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["imageBase64": .string, "mimeType": .oneOf(["image/jpeg", "image/png", "image/webp"]), "filename": .string], required: []) }
+}
+
+extension RemoveProfilePhotoInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension ExportAccountInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
 
 extension ApproveAgentConnectionInput: ReinsInput {
@@ -645,6 +673,11 @@ extension ReinsAction {
         ReinsAction("updateCookProgress", "Move a cook along", input: UpdateCookProgressInput.self) { input in _ = try await UpdateCookProgressAction.run(input) }
     }
 
+    /// Print and layout: Choose what your recipes show when you print or cook from them.
+    public static func setRecipeLayout() -> ReinsAction {
+        ReinsAction("setRecipeLayout", "Print and layout", input: SetRecipeLayoutInput.self) { input in _ = try await SetRecipeLayoutAction.run(input) }
+    }
+
     /// Households: See the households you share with the people you cook with.
     public static func listHouseholds() -> ReinsAction {
         ReinsAction("listHouseholds", "Households", input: ListHouseholdsInput.self) { input in _ = try await ListHouseholdsAction.run(input) }
@@ -700,7 +733,7 @@ extension ReinsAction {
         ReinsAction("getChef", "Chef", input: GetChefInput.self) { input in _ = try await GetChefAction.run(input) }
     }
 
-    /// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+    /// Chef activity: See who cooked or forked your recipes or saved them to a cookbook, and whose you did.
     public static func getChefActivity() -> ReinsAction {
         ReinsAction("getChefActivity", "Chef activity", input: GetChefActivityInput.self) { input in _ = try await GetChefActivityAction.run(input) }
     }
@@ -718,6 +751,36 @@ extension ReinsAction {
     /// Unblock chef: See a chef you blocked again.
     public static func unblockChef() -> ReinsAction {
         ReinsAction("unblockChef", "Unblock chef", input: UnblockChefInput.self) { input in _ = try await UnblockChefAction.run(input) }
+    }
+
+    /// Notification settings: See which notifications you get.
+    public static func getNotificationSettings() -> ReinsAction {
+        ReinsAction("getNotificationSettings", "Notification settings", input: GetNotificationSettingsInput.self) { input in _ = try await GetNotificationSettingsAction.run(input) }
+    }
+
+    /// Change notifications: Turn kinds of notification on or off.
+    public static func updateNotificationSettings() -> ReinsAction {
+        ReinsAction("updateNotificationSettings", "Change notifications", input: UpdateNotificationSettingsInput.self) { input in _ = try await UpdateNotificationSettingsAction.run(input) }
+    }
+
+    /// Change username: Change the name other chefs see and your profile's address.
+    public static func changeUsername() -> ReinsAction {
+        ReinsAction("changeUsername", "Change username", input: ChangeUsernameInput.self) { input in _ = try await ChangeUsernameAction.run(input) }
+    }
+
+    /// Set profile photo: Add or replace your profile photo.
+    public static func setProfilePhoto() -> ReinsAction {
+        ReinsAction("setProfilePhoto", "Set profile photo", input: SetProfilePhotoInput.self) { input in _ = try await SetProfilePhotoAction.run(input) }
+    }
+
+    /// Remove profile photo: Go back to having no profile photo.
+    public static func removeProfilePhoto() -> ReinsAction {
+        ReinsAction("removeProfilePhoto", "Remove profile photo", input: RemoveProfilePhotoInput.self) { input in _ = try await RemoveProfilePhotoAction.run(input) }
+    }
+
+    /// Download my data: Get a copy of your own recipes, plans, lists and cooks.
+    public static func exportAccount() -> ReinsAction {
+        ReinsAction("exportAccount", "Download my data", input: ExportAccountInput.self) { input in _ = try await ExportAccountAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.

@@ -6,6 +6,8 @@ import {
   oauthTokenTelemetryFor,
   type OAuthTokenTelemetryMetadata,
 } from "~/lib/oauth-routes.server";
+import { checkAppProof, type AppProof } from "~/lib/app-attest.server";
+import { spoonjoyAppAttestId, withAppProofAnswer } from "~/lib/app-proof.server";
 import { enforceRateLimit, rateLimitedResponse, type RateLimitScope } from "~/lib/rate-limit.server";
 import {
   captureEvent,
@@ -22,6 +24,7 @@ function observeOAuthTokenResponse(
     startedAt: number;
     telemetry?: OAuthTokenTelemetryMetadata;
     rateLimitScope?: RateLimitScope;
+    appProof?: AppProof;
   },
 ): Response {
   const cloudflare = args.context.cloudflare;
@@ -48,6 +51,8 @@ function observeOAuthTokenResponse(
       resource: telemetry.resource,
       token_lifetime: telemetry.tokenLifetime,
       refresh_refusal: telemetry.refusal,
+      // Only for a sign-in that ends in the app. Every other client would only ever be "missing".
+      app_proof: telemetry.fromApp ? input.appProof : undefined,
       request_bytes: requestContentBytes(args.request),
       origin_host: safeHeaderHost(args.request.headers.get("Origin")),
       referrer_host: safeHeaderHost(args.request.headers.get("Referer")),
@@ -104,10 +109,14 @@ export async function action({ request, context }: Route.ActionArgs) {
     });
   }
 
+  // Runs beside the exchange, and starts before the exchange reads the body they share.
+  const proof = checkAppProof(request, spoonjoyAppAttestId(cfEnv), () => getRequestDb(context));
   const db = await getRequestDb(context);
   const response = await handleOAuthToken(request, db, cfEnv);
+  const appProof = await proof;
   return observeOAuthTokenResponse({ request, context }, {
-    response: applyOAuthCorsHeaders(response),
+    response: withAppProofAnswer(applyOAuthCorsHeaders(response), appProof),
     startedAt,
+    appProof,
   });
 }

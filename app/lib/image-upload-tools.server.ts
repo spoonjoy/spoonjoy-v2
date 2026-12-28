@@ -10,7 +10,7 @@ import {
 } from "~/lib/recipe-image";
 
 export type FoodImageMimeType = (typeof FOOD_IMAGE_TYPES)[number];
-export type FoodImageUploadNamespace = "recipes" | "spoons";
+export type FoodImageUploadNamespace = "recipes" | "spoons" | "profiles";
 
 export interface FoodImageUploadInput {
   imageBase64: string;

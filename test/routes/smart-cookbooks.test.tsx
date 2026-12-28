@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "~/lib/db.server";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { toast } from "~/lib/ouro/toast";
 import { OBJECTIONABLE_CONTENT_MESSAGE, OBJECTIONABLE_TERMS } from "~/lib/objectionable-terms";
 import NewSmartCookbook, { action as newAction, loader as newLoader, meta as newMeta } from "~/routes/cookbooks.smart.new";
 import SmartCookbookPage, { action as pageAction, loader as pageLoader, meta as pageMeta } from "~/routes/cookbooks.smart.$id";
@@ -391,6 +394,35 @@ describe("smart cookbooks", () => {
     render(<Stub initialEntries={["/cookbooks/two"]} />);
     expect(await screen.findByText("2 cookbooks")).toBeTruthy();
     expect(screen.getByText("With Quick")).toBeTruthy();
+  });
+
+  it("keep a corrected new cookbook's words when its answer is lost", async () => {
+    let sent = 0;
+    const Stub = createTestRoutesStub([{
+      path: "/cookbooks/smart/new",
+      Component: () => <><NewSmartCookbook /><Toaster /></>,
+      loader: () => ({ choices: [], titleMaxLength: 80 }),
+      action: (args) => keepPageWhenLost({
+        ...args,
+        serverAction: async () => {
+          sent += 1;
+          if (sent === 1) return { error: "You already have a smart cookbook with this title.", values: { title: "Quick", with: [], without: [] } };
+          throw new TypeError("Failed to fetch");
+        },
+      } as never),
+    }]);
+    render(<Stub initialEntries={["/cookbooks/smart/new"]} />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Quick" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create smart cookbook" }));
+    await screen.findByText("You already have a smart cookbook with this title.");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Quick dinners" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create smart cookbook" }));
+
+    await waitFor(() => expect(screen.queryByText("You already have a smart cookbook with this title.")).toBeNull());
+    expect(sent).toBe(2);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Quick dinners");
+    act(() => toast.dismiss());
   });
 
   it("change the rules and rename from the page, show a refusal, and delete only after asking", async () => {

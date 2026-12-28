@@ -18,7 +18,7 @@
     },
     {
       "name": "auth_status",
-      "description": "Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.",
+      "description": "Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -1209,6 +1209,11 @@
             "type": "string",
             "description": "The recipe whose ingredients to add, by id."
           },
+          "scaleFactor": {
+            "type": "number",
+            "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
+            "minimum": 0
+          },
           "idempotencyKey": {
             "type": "string",
             "description": "Optional. Send the same key again when retrying this exact call, such as after a timeout, and the items are added once."
@@ -1774,7 +1779,7 @@
     },
     {
       "name": "start_photo_upload",
-      "description": "Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image or create_recipe_cover_from_upload, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.",
+      "description": "Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image, create_recipe_cover_from_upload or set_profile_photo, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2486,6 +2491,41 @@
       }
     },
     {
+      "name": "set_recipe_layout",
+      "description": "Change the person's Print and layout choices, which every recipe they print or cook from follows, on every device. Give only the choices to change; the rest stay. Use it when they ask for larger text, or to hide or show the mise en place, each step's amounts or their own next-time notes. Answers with all four as they now are; print_recipe's layout shows them without changing any.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "miseEnPlace": {
+            "type": "boolean",
+            "description": "Everything to get out, scaled and combined, above the steps."
+          },
+          "stepAmounts": {
+            "type": "boolean",
+            "description": "Each step lists its own amounts."
+          },
+          "notes": {
+            "type": "boolean",
+            "description": "The next-time notes from the person's own cooks of the recipe."
+          },
+          "largeText": {
+            "type": "boolean",
+            "description": "Larger text, to read from across the counter."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
       "name": "list_households",
       "description": "List the person's households: each one's people and their roles, its shared shopping lists, and, when the person owns it, the invites still waiting to be used. An owner manages people, a member changes the shared lists and meal plan, and a viewer reads them. Read a shared list with get_shopping_list's listId, and the shared meal plan with get_meal_plan's householdId.",
       "inputSchema": {
@@ -2804,7 +2844,7 @@
     },
     {
       "name": "get_chef_activity",
-      "description": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
+      "description": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked or forked their recipes or saved them to a cookbook (direction inbound), and whose recipes they did the same with (direction outbound). It is private to them. A recipe someone keeps in Saved without a cookbook is private to that person, so it is not here: do not say nobody saved a recipe. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2893,6 +2933,158 @@
       },
       "annotations": {
         "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "get_notification_settings",
+      "description": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). On Spoonjoy's settings page the switches are named, in that order, \"Someone cooks my recipe\", \"Someone forks my recipe\", \"Someone saves my recipe to a cookbook\" and \"A fellow chef cooks a new recipe of their own\": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "update_notification_settings",
+      "description": "Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cooks": {
+            "type": "boolean",
+            "description": "Whether to notify the person when someone cooks their recipe. Leave it out to keep it as it is."
+          },
+          "forks": {
+            "type": "boolean",
+            "description": "Whether to notify the person when someone forks their recipe. Leave it out to keep it as it is."
+          },
+          "cookbookSaves": {
+            "type": "boolean",
+            "description": "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is."
+          },
+          "fellowChefFirstCooks": {
+            "type": "boolean",
+            "description": "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe. Leave it out to keep it as it is."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "change_username",
+      "description": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "The new username: 3 to 50 letters, numbers, periods, underscores or hyphens."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": true
+      }
+    },
+    {
+      "name": "set_profile_photo",
+      "description": "Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "description": "The uploadId from start_photo_upload, after the photo was PUT to its putUrl. Use this or imageBase64, not both."
+          },
+          "imageBase64": {
+            "type": "string",
+            "description": "The photo's bytes, base64-encoded. Use this or uploadId, not both; prefer uploadId, which keeps the bytes out of the conversation."
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "The photo's type. Required with imageBase64; with uploadId, Spoonjoy reads it from the bytes.",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "filename": {
+            "type": "string",
+            "description": "The photo's file name, such as me.jpg. Required with imageBase64; optional with uploadId."
+          },
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "remove_profile_photo",
+      "description": "Remove and delete the person's profile photo. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ownerEmail": {
+            "type": "string",
+            "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "consequentialHint": false
+      }
+    },
+    {
+      "name": "export_account",
+      "description": "Get a copy of what the signed-in person put into Spoonjoy, as one JSON document: profile and email, their own recipes, cookbooks, saved recipes, their own meal plan and shopping list, and cooks with their notes. It leaves out a household's plan and lists, which get_meal_plan and get_shopping_list read. A recipe with a deletedAt date is one they deleted. It is private: save it only where the person asked. Photos are links, not files. The whole copy comes back in this answer, about 4 KB a recipe, so when they have more than a few dozen recipes, or only want the file, send them to Download my data in Account settings on their Spoonjoy site instead (/account/settings): it saves the same copy as a file. A copy over 1 MB is refused. Needs account:read and kitchen:read.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
         "consequentialHint": false
       }
     }

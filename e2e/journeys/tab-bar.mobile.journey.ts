@@ -29,6 +29,11 @@ const TAB_PAGES: ReadonlyArray<readonly [path: string, currentTab: string]> = [
   ["/saved-recipes", "Recipes"],
   ["/recipes", "Recipes"],
   ["/recipes/qa-kitchen-recipe-lemon-rice", "Recipes"],
+  // My Recipes' "Browse my recipes by" leads to these lists, and each list to its own pages.
+  ["/tags", "Recipes"],
+  ["/tags/weeknight", "Recipes"],
+  ["/categories", "Recipes"],
+  ["/tools/saucepan", "Recipes"],
   ["/cookbooks", "Cookbooks"],
   ["/cookbooks/qa-kitchen-cookbook-weeknight", "Cookbooks"],
   ["/plan", "Plan"],
@@ -88,8 +93,16 @@ async function expectDockClearsMain(page: Page, path: string): Promise<void> {
   expect(room.y, `${path}: top of the tab bar's room against the dock's top edge`).toBeLessThanOrEqual(dockBox.y);
   expect(room.y + room.height, `${path}: the tab bar's room reaches the bottom of the screen`).toBeGreaterThanOrEqual(viewport.height - 1);
 
-  const lastBox = await boxOf(main.locator(FOCUSABLE).filter({ visible: true }).last(), `${path} last focusable element in main`);
-  expect(lastBox.y + lastBox.height, `${path}: bottom edge of the last focusable element in main`).toBeLessThanOrEqual(dockBox.y);
+  // The plan loads again once the browser says what day it is for the cook, and early on a Monday that swaps the whole
+  // week, buttons and all. So each try scrolls to the end and finds the last control afresh.
+  const last = main.locator(FOCUSABLE).filter({ visible: true }).last();
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const box = await last.boundingBox();
+      return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+    }, `${path}: bottom edge of the last focusable element in main`)
+    .toBeLessThanOrEqual(dockBox.y);
 }
 
 test.describe("Tab bar on iPhone", () => {

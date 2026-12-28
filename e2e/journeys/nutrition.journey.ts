@@ -17,7 +17,8 @@ test.describe("Nutrition", () => {
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 1, name: "Lemon Herb Rice", exact: true })).toBeVisible();
     await expect(nutrition.getByRole("heading", { level: 2, name: "Nutrition", exact: true })).toBeVisible();
-    await expect(nutrition.getByText(/^Per serving, from \d+ of \d+ ingredients?\.$/)).toBeVisible();
+    // Ouro UI's Text may hold the last word to the one before it with a no-break space.
+    await expect(nutrition.getByText(/^Per serving, from \d+ of \d+[ \u00a0]ingredients?\.$/)).toBeVisible();
     await expect(nutrition.getByText(/^\d+ kcal$/)).toBeVisible();
     await expect(nutrition.getByRole("link", { name: "USDA FoodData Central", exact: true })).toHaveAttribute("href", "https://fdc.nal.usda.gov/");
 

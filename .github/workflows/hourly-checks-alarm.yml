@@ -1,0 +1,63 @@
+name: Hourly Checks Alarm
+
+# The uptime monitor Worker (workers/uptime-monitor) starts the MCP OAuth canary and the D1 audit each
+# hour. GitHub refused nearly every canary start from 04:23Z on 2026-12-27, and nothing said so: a check
+# that never runs never fails. This keeps one open issue while either hasn't been started for three hours, and closes
+# it when both are again. The runs that start here come from GitHub's side, so a Worker that is down, or
+# whose token GitHub refuses, can't silence it. It counts only the runs the Worker marked as its own,
+# because the six-hourly backstops and runs started by hand would hide that the hourly ones stopped.
+on:
+  workflow_run:
+    workflows: [MCP OAuth Canary, MCP OAuth D1 Audit, Production Deploy]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "37 * * * *"
+
+permissions:
+  actions: read
+  issues: write
+
+concurrency:
+  group: hourly-checks-alarm
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Open, update or close the missing-check issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="Hourly production checks have stopped starting"
+          label="hourly-check-missing"
+          oldest="$(jq -nr 'now - 3 * 3600 | todate')"
+          missing=""
+          for workflow in mcp-oauth-canary.yml mcp-oauth-d1-audit.yml; do
+            started="$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=workflow_dispatch&branch=main&per_page=50" --jq 'first(.workflow_runs[] | select(.display_title | endswith("(uptime monitor)")) | .created_at) // empty')"
+            if [[ "$started" < "$oldest" ]]; then
+              missing="$missing
+          - \`$workflow\`: last started by it ${started:-not in the last 50 runs}"
+            fi
+          done
+          gh label create "$label" --force --color B60205 --description "An hourly production check isn't being started"
+          issue="$(gh issue list --state open --label "$label" --json number --jq 'first | .number // empty')"
+          if [ -z "$missing" ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --reason completed --comment "Both checks are being started again."
+            fi
+            exit 0
+          fi
+          body="The uptime monitor Worker should start each of these every hour, and hasn't for more than three:
+          $missing
+
+          What GitHub answered the Worker is at https://spoonjoy-uptime-monitor.mendelow-studio.workers.dev/checks. To run a check now: \`gh workflow run <file>\`. This issue closes by itself once the Worker starts both again; a run started by hand doesn't count."
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --label "$label" --body "$body"
+          fi

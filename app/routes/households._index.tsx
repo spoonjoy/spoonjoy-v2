@@ -20,6 +20,8 @@ import {
   householdsRequest,
   listHouseholds,
 } from "~/domains/households-and-identity";
+import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
+import { useWriteToken } from "~/hooks/use-write-token";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
 
 export function meta() {
@@ -38,6 +40,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const { userId, store } = await householdsRequest(request, context);
   const form = await request.formData();
@@ -46,7 +50,10 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (containsObjectionableContent(name)) {
     return data({ error: OBJECTIONABLE_CONTENT_MESSAGE }, { status: 400 });
   }
-  const made = await createHousehold(store, { userId, name, now: new Date() });
+  // Sent again after a lost answer, the same form opens the household the first one made.
+  const token = formWriteToken(form.get("token"));
+  const id = token ? await idForWriteToken("household", userId, token) : undefined;
+  const made = await createHousehold(store, { id, userId, name, now: new Date() });
   if (!made.ok) return data({ error: made.error }, { status: 400 });
   return redirect(`/households/${made.value.id}`);
 }
@@ -58,6 +65,7 @@ function people(count: number): string {
 export default function HouseholdsIndex() {
   const { households, maxNameLength } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
+  const [token] = useWriteToken();
 
   return (
     <CookbookPage>
@@ -98,6 +106,7 @@ export default function HouseholdsIndex() {
           <SectionHeader id="new-household" title="New household" />
           <Form method="post" render={<RouterForm />} className="mt-4 gap-4">
             <input type="hidden" name="intent" value="create" />
+            <input type="hidden" name="token" value={token} />
             {actionData?.error ? <Alert tone="destructive" title={actionData.error} /> : null}
             <TextField
               label="Household name"

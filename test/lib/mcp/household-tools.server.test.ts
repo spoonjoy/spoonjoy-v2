@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticateApiToken, createApiCredential } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, type SpoonjoyMcpContext } from "~/lib/mcp/spoonjoy-tools.server";
+import { neverStill } from "../../helpers/changing-household";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../../helpers/sqlite-d1";
 import { createTestUser, getOrCreateIngredientRef, getOrCreateUnit } from "../../utils";
@@ -215,5 +216,12 @@ describe("household tools", () => {
     expect(JSON.parse(await callSpoonjoyMcpTool("list_households", {}, local))).toEqual({ households: [] });
     await expect(callSpoonjoyMcpTool("list_households", {}, { ...context, env: null } as SpoonjoyMcpContext)).rejects.toMatchObject({ message: "This server has no households.", status: 503 });
     await expect(callSpoonjoyMcpTool("list_households", {}, { ...context, env: {} } as SpoonjoyMcpContext)).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("says to try again when the household changes under every try", async () => {
+    const { owner, guest, householdId } = await sharedHome();
+    owner.context.env = { DB: neverStill(d1.binding) } as unknown as typeof owner.context.env;
+    await expect(owner.call("set_household_role", { householdId, userId: guest.user.id, role: "viewer" }))
+      .rejects.toMatchObject({ message: "The household just changed. Try again.", status: 503 });
   });
 });

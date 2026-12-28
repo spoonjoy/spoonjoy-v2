@@ -3,7 +3,8 @@
 // on the cookbook, remove it, rename the cookbook, and delete it. The user also forks a seeded
 // recipe and adds its own fork from the cookbook page's "Recipe" select. On a phone the tab bar stays on the
 // cookbook list and a cookbook's page, and hides on the new-cookbook form and the title editor
-// (R-M3-2); a rename closes the editor with a short confirmation (R-M3-3).
+// (R-M3-2); a rename closes the editor with a short confirmation (R-M3-3). A new cookbook whose answer is
+// lost keeps the page and its title, and creating it again makes one cookbook (#1534).
 //
 // Both device projects run this file at the same time as the same scratch user, so every cookbook
 // here has a name unique to this device and run, and the tests assert only on their own cookbooks,
@@ -323,5 +324,40 @@ test.describe("Cookbooks", () => {
     // The list counts it too.
     await page.goto("/cookbooks");
     await expect(cookbookRow(page, title)).toContainText("1 recipe");
+  });
+
+  test("a new cookbook whose answer is lost keeps its title, and creating it again makes one @mutates", async ({ page, verifyAfterReload, expectAccessible, expectConsoleError }) => {
+    const title = `Journey lost answer ${uniqueSuffix()}`;
+    const titleField = page.getByRole("textbox", { name: /Cookbook Title/ });
+    const createButton = page.getByRole("button", { name: "Create cookbook", exact: true });
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const formRequest = (url: URL) => url.pathname === "/cookbooks/new.data";
+
+    await page.goto("/cookbooks/new");
+    await waitForHydration(page);
+    await titleField.fill(title);
+
+    // The server makes the cookbook, and the connection drops before its answer comes back.
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/cookbooks\/new\.data/, optional: true });
+    await page.route(formRequest, async (route) => {
+      await route.fetch({ maxRedirects: 0 });
+      await route.abort("connectionreset");
+    });
+    await createButton.click();
+    await expect(lostMessage).toBeVisible();
+    await expect(titleField).toHaveValue(title);
+    await expectAccessible();
+
+    await page.unroute(formRequest);
+    await createButton.click();
+    await expect(page).toHaveURL(COOKBOOK_URL);
+    await expect(cookbookHeading(page, title)).toBeVisible();
+    await expect(lostMessage).toHaveCount(0);
+
+    await page.goto("/cookbooks");
+    await expect(cookbookLink(page, title)).toHaveCount(1);
+    await verifyAfterReload(async () => {
+      await expect(cookbookLink(page, title)).toHaveCount(1);
+    });
   });
 });

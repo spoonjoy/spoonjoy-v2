@@ -3,6 +3,7 @@
 import { createElement, useId, type HTMLAttributes, type JSX, type MouseEvent, type ReactNode, type Ref } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { RouterLink, safeRel } from "~/lib/ouro/router-link";
 import { followStretchedLink, raiseControlsClass, stretchedLinkClass } from "~/lib/ouro/stretched-link";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
@@ -537,7 +538,7 @@ export function Item(props: ItemProps): JSX.Element {
       </div>
       {description && (
         <div data-slot="item-description" id={interactive ? descriptionId : undefined} data-ouro-text="" className="text-sm text-muted-foreground">
-          {description}
+          {holdLastWords(description)}
         </div>
       )}
     </div>,

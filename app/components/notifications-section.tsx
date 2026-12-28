@@ -44,11 +44,20 @@ const FAILURE_COPY: Record<string, string> = {
 const PREF_LABELS: Array<{
   key: keyof NotificationPreferenceFlags;
   label: string;
+  description?: string;
 }> = [
-  { key: "notifySpoonOnMyRecipe", label: "Spoons on my recipes" },
-  { key: "notifyForkOfMyRecipe", label: "Forks of my recipes" },
-  { key: "notifyCookbookSaveOfMine", label: "Saves to cookbooks" },
-  { key: "notifyFellowChefOriginCook", label: "Origin cooks by fellow chefs" },
+  { key: "notifySpoonOnMyRecipe", label: "Someone cooks my recipe" },
+  { key: "notifyForkOfMyRecipe", label: "Someone forks my recipe" },
+  {
+    key: "notifyCookbookSaveOfMine",
+    label: "Someone saves my recipe to a cookbook",
+    description: "A save without a cookbook is private, so you won't hear about it.",
+  },
+  {
+    key: "notifyFellowChefOriginCook",
+    label: "A fellow chef cooks a new recipe of their own",
+    description: "Fellow chefs are the people whose recipes you've cooked, forked or saved to a cookbook.",
+  },
 ];
 
 export function NotificationsSection({
@@ -147,7 +156,7 @@ export function NotificationsSection({
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <Text tone="muted">Get a ping when fellow chefs cook, fork, or save your recipes.</Text>
+          <Text tone="muted">Get a ping when someone cooks or forks your recipe, or saves it to a cookbook.</Text>
           <Button type="button" onClick={onEnable} disabled={busy}>
             Enable notifications
           </Button>
@@ -155,10 +164,11 @@ export function NotificationsSection({
       )}
 
       <Fieldset legend="What to notify me about" className="mt-6 gap-3">
-        {PREF_LABELS.map(({ key, label }) => (
+        {PREF_LABELS.map(({ key, label, description }) => (
           <Switch
             key={key}
             label={label}
+            description={description}
             checked={prefs[key]}
             disabled={!subscribed}
             onCheckedChange={(next) => onTogglePreference(key, next)}

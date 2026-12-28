@@ -231,7 +231,7 @@ describe("/developers/playground", () => {
         { name: "cookedAt", required: false, accept: "" },
       ],
     });
-    expect(data.manifest.operations.length).toBe(118);
+    expect(data.manifest.operations.length).toBe(123);
   });
 
   it("uses the configured public origin for playground OG URLs", async () => {

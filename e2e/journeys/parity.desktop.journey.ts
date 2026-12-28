@@ -3,11 +3,12 @@
 // same screen (desk task spoonjoy/web-native-visual-parity, plan Task 4). The names match the native
 // ParityJourneys exactly.
 //
-// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, recipe-checked,
-// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty.
-// The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
-// sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
-// native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
+// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), everyone-recipes, saved-recipes,
+// chefs (the desktop bar's other pages), recipe, recipe-checked, cook-step, cook-finish, cookbook, chef, sign-in,
+// kitchen-empty, tags, households, recipe-edit, settings.
+// The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), and the app has no tags or
+// households pages yet, so the sheet shows those sides as labelled gaps. Devices, each the size in points of the
+// simulator the native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
 // fails a pair whose two sides differ in points): iphone (420 x 912), duo-open (the iPhone Duo open
 // and held like a book, 951 x 669; app/lib/fold.ts), ipad (iPad Pro 13-inch, 1032 x 1376),
 // ipad-landscape (the same iPad on its side, 1376 x 1032) and desktop (1440 x 900). Schemes: light
@@ -32,6 +33,10 @@ const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
 const COOK_SCRATCH = 17;
 const WEEKNIGHT = "/cookbooks/qa-kitchen-cookbook-weeknight";
 const CHEF_PROFILE = "/users/qa_kitchen_chef";
+// The chef's tags (the seed's Weeknight) and households (none: the household journeys use scratch accounts).
+const TAGS = "/tags";
+const HOUSEHOLDS = "/households";
+const SETTINGS = "/account/settings";
 // The native capture opens spoonjoy://search?q=lemon, the same search.
 const SEARCH_LEMON = "/search?q=lemon";
 
@@ -58,6 +63,14 @@ const TAB_SCREENS: TabScreen[] = [
     heading: "Find the thing you meant to cook.",
     ready: (page) => expect(seededRecipeLink(page.getByRole("region", { name: "Search results" }), "Lemon Herb Rice", LEMON_RICE)).toBeVisible(),
   },
+];
+
+// The pages the desktop bar links to beyond the tab bar's, each with its own screen in the app (everyoneRecipes,
+// savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here.
+const BAR_SCREENS: TabScreen[] = [
+  { screen: "everyone-recipes", path: "/recipes", heading: "Recipes worth opening." },
+  { screen: "saved-recipes", path: "/saved-recipes", heading: "Saved Recipes" },
+  { screen: "chefs", path: "/chefs", heading: "Chefs" },
 ];
 
 type Scheme = "light" | "dark";
@@ -115,7 +128,12 @@ async function imagesNotShown(page: Page): Promise<string[]> {
 }
 
 async function shoot(page: Page, testInfo: TestInfo, screen: string, device: Device, scheme: Scheme) {
-  const name = parityShotName(screen, device.name, scheme);
+  await capture(page, testInfo, parityShotName(screen, device.name, scheme));
+}
+
+// The viewport as <name>.png, attached to the test. Only a parity-* name goes up in the parity-shots artifact, where
+// spoonjoy-apple's sheet fails on a screen it doesn't list, so a picture of anything but a screen takes another name.
+async function capture(page: Page, testInfo: TestInfo, name: string) {
   const path = testInfo.outputPath(`${name}.png`);
   // A lazy cover still on its way, or one that failed, would go up as an empty tile beside the app's photo, so the
   // shot waits for the images in view and fails naming any that never arrive.
@@ -160,7 +178,7 @@ async function withContext(
 }
 
 async function chefScreens(page: Page, testInfo: TestInfo, device: Device, scheme: Scheme) {
-  for (const { screen, path, heading, ready } of TAB_SCREENS) {
+  for (const { screen, path, heading, ready } of [...TAB_SCREENS, ...BAR_SCREENS]) {
     await open(page, path, heading);
     await ready?.(page);
     await shoot(page, testInfo, screen, device, scheme);
@@ -179,6 +197,18 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
 
   await open(page, CHEF_PROFILE, "qa_kitchen_chef");
   await shoot(page, testInfo, "chef", device, scheme);
+
+  // The app has neither page yet, so the sheet shows each beside its product gap.
+  await open(page, TAGS, "Your tags");
+  await shoot(page, testInfo, "tags", device, scheme);
+  await open(page, HOUSEHOLDS, "Cook together");
+  await shoot(page, testInfo, "households", device, scheme);
+
+  // Read-only: the editor saves nothing until its Save is pressed.
+  await open(page, `${LEMON_RICE}/edit`, "Edit Recipe");
+  await shoot(page, testInfo, "recipe-edit", device, scheme);
+  await open(page, SETTINGS, "Account settings");
+  await shoot(page, testInfo, "settings", device, scheme);
 }
 
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
@@ -241,10 +271,25 @@ test.describe("Parity capture: the tab bar's pages", () => {
   });
 });
 
+// The desktop bar links to more pages than the phone's tab bar, and a link with no screen here is a page the sheet never
+// pairs. Households and Settings are shot in chefScreens.
+test.describe("Parity capture: the desktop bar's pages", () => {
+  test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
+
+  test("shoots the page behind each link in the bar", async ({ page }) => {
+    await open(page, "/", "My Kitchen");
+    const links = page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link");
+    await expect(links.first()).toBeVisible();
+    const bar = await links.evaluateAll((anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname));
+    const shot = new Set([...TAB_SCREENS, ...BAR_SCREENS].map(({ path }) => path).concat(HOUSEHOLDS, SETTINGS).map((path) => new URL(path, "https://spoonjoy.test").pathname));
+    expect([...new Set(bar)].filter((path) => !shot.has(path)), "bar links whose page the capture never shoots").toEqual([]);
+  });
+});
+
 // The Cookbooks shelf loads its covers lazily, and a cover still on its way when the shot is taken shows as an empty
 // tile under its "AI generated" badge, which the sheet then pairs with the app's photo (Journeys run 50642594670,
 // desktop dark; run 50517969285, iPad on its side, dark). Here every image arrives three seconds late, and none may
-// still be missing once shoot() has its shot.
+// still be missing once capture() has its shot. The shelf is the cookbooks screen, so this picture isn't a parity shot.
 test.describe("Parity capture: images in view", () => {
   test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
 
@@ -254,7 +299,7 @@ test.describe("Parity capture: images in view", () => {
       await route.fallback();
     });
     await open(page, "/cookbooks", "Cookbooks");
-    await shoot(page, testInfo, "slow-covers", DESKTOP, "light");
+    await capture(page, testInfo, "slow-covers-desktop-light");
     expect(await imagesNotShown(page)).toEqual([]);
   });
 });

@@ -535,6 +535,36 @@ describe("Avatar", () => {
     expect((await render(<Avatar name={null} alt="" />)).avatar.getAttribute("aria-hidden")).toBe("true");
     expect(warn).not.toHaveBeenCalled();
   });
+
+  it("draws the icon or initials it was given while the name loads, in every shape", async () => {
+    const icon = <svg data-test-icon="" />;
+    for (const shape of ["circle", "square", "agent"] as const) {
+      const withIcon = (await render(<Avatar name={null} icon={icon} size="lg" shape={shape} />)).avatar;
+      const withInitials = (await render(<Avatar name={null} initials="AL" size="lg" shape={shape === "agent" ? "circle" : shape} />)).avatar;
+      expect(withIcon.querySelector("[data-test-icon]")).not.toBeNull();
+      // The icon takes the size it has beside a name.
+      const named = (await render(<Avatar name="Ana Lind" icon={icon} size="lg" shape={shape} />)).avatar;
+      expect(withIcon.querySelector("[data-test-icon]")!.getBoundingClientRect().width).toBe(named.querySelector("[data-test-icon]")!.getBoundingClientRect().width);
+      expect(withInitials.querySelector("[data-ouro-avatar-initials]")?.getAttribute("data-ouro-avatar-initials")).toBe("AL");
+      for (const avatar of [withIcon, withInitials]) {
+        expect(avatar.querySelector('[data-ouro="skeleton"]')).toBeNull();
+        expect(getComputedStyle(surface(avatar)).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+        expect(avatar.getAttribute("aria-label")).toBe("Name loading");
+        expect(avatar.getAttribute("data-name-loading")).toBe("");
+      }
+    }
+    // Nothing to draw is still the placeholder: an agent draws no initials, and a group's members wait for its name.
+    const nothingToDraw = [
+      <Avatar key="empty" name={null} icon={null} initials="" />,
+      <Avatar key="false" name={null} icon={false} />,
+      <Avatar key="agent" name={null} shape="agent" initials="AL" />,
+      <Avatar key="group" name={null} icon={icon} members={[{ name: "Ana Lind" }, { name: "Ben Ito" }]} />,
+    ];
+    for (const node of nothingToDraw) {
+      expect((await render(node)).avatar.querySelector('[data-ouro="skeleton"]')).not.toBeNull();
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
 });
 
 // Colors as the browser resolves them, through a 1px canvas, as in the theme's contrast test.

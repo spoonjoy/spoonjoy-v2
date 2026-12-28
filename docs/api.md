@@ -155,6 +155,7 @@ Supported entry points:
 - Cooking now, the recipes the signed-in cook has in progress: `GET /api/v1/cooking-now` (see Cooking now below)
 - Households: `GET` and `POST /api/v1/households`, and the writes to their people, invites and shared shopping lists (see Households below)
 - Tags, categories, tools and smart cookbooks: `GET /api/v1/organizers`, `PATCH` and `DELETE /api/v1/organizers/{organizerId}`, `POST /api/v1/organizers/{organizerId}/merge`, `PUT /api/v1/recipes/{id}/organizers`, `POST /api/v1/smart-cookbooks`, and `PATCH` and `DELETE /api/v1/smart-cookbooks/{smartCookbookId}` (see their section below)
+- Recipe layout, what the cook's recipes show when they print or cook from them: `GET` and `PATCH /api/v1/me/recipe-layout` (see Recipe layout below)
 - Saved recipes: `GET /api/v1/saved-recipes`, and `PUT` and `DELETE /api/v1/saved-recipes/{id}` (see Saved recipes below)
 - The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH` and `DELETE /api/v1/plan/entries/{entryId}`, `POST /api/v1/plan/shopping-list`, and `GET`, `POST` and `DELETE /api/v1/plan/calendar-feed` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
@@ -451,7 +452,7 @@ Fine-grained REST scopes are attached to bearer tokens and OAuth-issued API cred
 
 | Scope | Purpose |
 | --- | --- |
-| `account:read` | Read the authenticated owner's account profile and notification preference settings. |
+| `account:read` | Read the authenticated owner's account profile and notification preference settings. With `kitchen:read`, download their account export (`GET /api/v1/me/export`, or `export_account` over MCP). |
 | `account:write` | Update the authenticated owner's profile, profile photo, notification preference settings, and APNs device registrations. |
 | `kitchen:read` | Read the authenticated owner's broad kitchen state, including public recipes, public cookbooks, and shopping-list reads. |
 | `kitchen:write` | Create, update, delete, fork, import, spoon, and cover owner recipes, and write the authenticated owner's shopping list when granted through OAuth kitchen consent. |
@@ -482,6 +483,8 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/native/telemetry` | Authenticated chef | `account:read` |
 | `POST` | `/api/v1/native/diagnostics` | Optional (Spoonjoy Apple app) | none |
 | `GET` | `/api/v1/native/config` | None (public) | none |
+| `POST` | `/api/v1/native/app-challenge` | None (Spoonjoy Apple app) | none |
+| `POST` | `/api/v1/native/app-key` | None (Spoonjoy Apple app) | none |
 | `GET` | `/api/v1/search` | Optional | `shopping_list:read` only for private shopping-list results |
 | `GET` | `/api/v1/recipes` | Optional | `recipes:read` when authenticated |
 | `POST` | `/api/v1/recipes` | Authenticated chef | `kitchen:write` |
@@ -564,6 +567,8 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/smart-cookbooks` | Authenticated chef | `kitchen:write` |
 | `PATCH` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
+| `GET` | `/api/v1/me/recipe-layout` | Authenticated chef | `kitchen:read` |
+| `PATCH` | `/api/v1/me/recipe-layout` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/saved-recipes` | Authenticated chef | `kitchen:read` |
 | `PUT` | `/api/v1/saved-recipes/{id}` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/saved-recipes/{id}` | Authenticated chef | `kitchen:write` |
@@ -574,6 +579,7 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `DELETE` | `/api/v1/households/{householdId}/members/{userId}` | Authenticated chef | `kitchen:write` |
 | `POST` | `/api/v1/households/{householdId}/invites` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/households/{householdId}/invites/{inviteId}` | Authenticated chef | `kitchen:write` |
+| `POST` | `/api/v1/household-invites/preview` | Authenticated chef | `kitchen:write` |
 | `POST` | `/api/v1/household-invites/accept` | Authenticated chef | `kitchen:write` |
 | `POST` | `/api/v1/households/{householdId}/lists` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/households/{householdId}/lists/{listId}` | Authenticated chef | `kitchen:write` |
@@ -583,6 +589,16 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
+
+## App Attest
+
+The Spoonjoy Apple app can prove that a sign-in comes from the real app on a real device, with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). Spoonjoy only counts the answer. It refuses nobody, and other clients can ignore all of this.
+
+1. `POST /api/v1/native/app-challenge` answers `201` with `{ "challenge": "...", "expiresInSeconds": 600 }`. Each challenge works once.
+2. `POST /api/v1/native/app-key` takes `{ "key", "challenge", "attestation" }` once per key and answers `201` with `{ "kept": true }`, or `false` when Apple's certificate doesn't show that the Spoonjoy app made the key. The key is kept without an account, with only the day it was last used, and is dropped after 90 days unused.
+3. `POST /api/v1/auth/apple/native`, `POST /api/v1/auth/password/native` and the `authorization_code` exchange at `POST /oauth/token` read an `X-App-Proof` header: base64 JSON of `{ "key", "challenge", "assertion" }`. The assertion signs the challenge, method, path and the body's SHA-256 in hex, joined by newlines. An app with no proof sends why instead: `unsupported`, `unavailable`, `failed` or `late`.
+
+The answer carries `X-App-Proof: unknown` when Spoonjoy no longer has the key, so the app makes another. What each proof said is the `app_proof` property described in [`analytics-privacy.md`](analytics-privacy.md). A server with no valid `APPLE_TEAM_ID`, such as a self-hosted one, answers `404` to the first two and checks nothing.
 
 ## Native kill switches
 
@@ -677,7 +693,8 @@ A cook's meal plan holds recipes and notes on calendar days. These routes let a 
 - `date` is a day with no time zone. `mealType` is `breakfast`, `lunch`, `dinner`, `side`, `snack`, `drink` or `dessert`. A `note` entry has `recipe: null` and says what it says in `title` and `note`.
 - `recipe.state` is `available`, `deleted`, or `unavailable` when its cook no longer shares it with the caller. For the last two, `title` is the one it was planned with and `coverImageUrl` is null. `recipe.id` is null once the recipe went with its cook's account.
 - `syncCursor` is opaque: send it back unchanged. For a plan that never had an entry it is a plain timestamp, `1970-01-01T00:00:00.000Z`, not a `v1...` one.
-- Each route takes an optional `plan` query parameter, a plan's `id`. Leave it out for the caller's own plan, which is the one these routes open today; another id is `not_found`.
+- Each route takes an optional `plan` query parameter, a plan's `id`. Leave it out for the caller's own plan; another id is `not_found`.
+- A household has a plan too. Add `household={householdId}` to any of these routes but the calendar link's to use it: `plan` is then `{ "id", "kind": "household", "householdId" }`. Everyone in the household reads it. A view-only member's change answers `403 not_allowed`, and a household the caller isn't in answers `404`.
 
 **Keeping a copy.** `GET /api/v1/plan/sync?cursor=...&limit=20` answers what changed anywhere in the plan since the cursor, oldest first: `changes: [{ action: "upsert" | "delete", id, changedAt, entry }]`, `nextCursor` and `hasMore`. Start from the `syncCursor` of your first `GET /api/v1/plan`, and keep that cursor when you read more days later, so changes to the days you already have aren't missed. A recipe that is renamed, deleted, made private or given a new cover changes the entries that use it. Leaving a household can also make a recipe `unavailable`, and sync does not report that; reading the days again shows it. Cursors and `limit` follow the same rules as `GET /api/v1/shopping-list/sync`, `invalid_cursor` included.
 
@@ -689,7 +706,7 @@ A cook's meal plan holds recipes and notes on calendar days. These routes let a 
 
 **When someone else changed it first.** Send the `version` you last saw as `baseVersion`. If the entry has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details.entry`; a move of a removed entry answers `409 edit_conflict` with `entry: null`. A move that is already made is done, not a conflict. Moving one meal renumbers its neighbours, which show up in sync, but `version` leaves `position` out, so that doesn't make a queued change fail. For several queued changes to one entry, use the `version` from each answer as the next `baseVersion`.
 
-**Shopping for planned days.** `POST /api/v1/plan/shopping-list` takes `{ clientMutationId, from, to }`, at most 7 days, and adds what those meals need to the caller's shopping list. It answers `added`, how many meals went on the list, and `missing`, how many had a recipe that is gone. Each meal remembers how much of it is already on the list, so sending the same days again, or from two devices, adds only what isn't there yet. Those entries change to `onShoppingList: true`, which sync reports.
+**Shopping for planned days.** `POST /api/v1/plan/shopping-list` takes `{ clientMutationId, from, to }`, at most 7 days, and adds what those meals need to the caller's shopping list. It answers `added`, how many meals went on the list, and `missing`, how many had a recipe that is gone. Each meal remembers how much of it is already on the list, so sending the same days again, or from two devices, adds only what isn't there yet. Those entries change to `onShoppingList: true`, which sync reports. A household's plan goes on one of the household's shared lists instead: send its `listId`, with a token that also has `kitchen:write`.
 
 **The calendar link.** A calendar app can follow the plan at a private address. `POST /api/v1/plan/calendar-feed` makes one and answers `201` with `link: { createdAt, url, webcalUrl }`; open `webcalUrl` to subscribe on the device. Anyone who has the address can read the plan. Spoonjoy keeps only a hash of it, so this is the one time it is shown, and making another turns off the one before (`replaced: true`). It takes no `clientMutationId`: if the answer gets lost, make another. `GET` answers `link: { createdAt }`, or `link: null` when there is none, and `DELETE` turns the link off.
 
@@ -726,6 +743,25 @@ A cook sorts their own recipes with tags, categories and tools. The API calls al
 **Smart cookbooks.** `POST /api/v1/smart-cookbooks` takes `{ clientMutationId, title, rules }`. The answer is `201`, or `200` with `created: false` when the cook already has one with that title and those rules. Another one with the same title answers `409 name_taken`. `PATCH /api/v1/smart-cookbooks/{smartCookbookId}` takes `{ clientMutationId, title?, rules?, baseVersion? }`, where `rules` replaces the whole list, and `DELETE` deletes the cookbook and leaves its recipes.
 
 **When something else changed it first.** Send the `version` you last saw as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the current one in `error.details`. A change that is already made is done, not a conflict, and deleting what is already gone answers `removed: true`. Both deletes take `clientMutationId` and `baseVersion` in a JSON body or in the address.
+
+## Recipe layout
+
+The four choices a cook makes under Print and layout. Each recipe they print or cook from follows them, on whichever device they use, so an app that follows them shows the recipe the way the website does.
+
+`GET /api/v1/me/recipe-layout` answers `{ layout }`, with the defaults for a cook who never changed them:
+
+| Choice | What it shows | Default |
+| --- | --- | --- |
+| `miseEnPlace` | Everything to get out, scaled and combined, above the steps | `true` |
+| `stepAmounts` | Each step's own amounts | `true` |
+| `notes` | The next-time notes from the cook's own cooks of the recipe | `true` |
+| `largeText` | Larger text, to read from across the counter | `false` |
+
+`PATCH /api/v1/me/recipe-layout` takes the choices to change, at least one, and answers `{ layout }` with all four as they now stand. The ones left out stay as they are.
+
+**Changes made offline.** Send `changedSecondsAgo`, how long ago the cook made the change. For each choice Spoonjoy keeps the one the cook made last, whichever device sends first, so a late change is still a `200`, and `layout` shows what stands. Give each change its own time and only what the cook changed then. If they changed the same choice more than once, send only the last. Left out or less than 0, `changedSecondsAgo` is 0. Choices made within five seconds of each other count as made together, and the one that arrives last is kept.
+
+**Sending again.** This write takes no `clientMutationId`. If the answer is lost, or is `temporarily_unavailable`, send the change again with `changedSecondsAgo` worked out for the new moment: a change that is already saved changes nothing, and one made more than five seconds later stays.
 
 ## Saved recipes
 
@@ -782,6 +818,7 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `DELETE .../members/{userId}` | | Takes someone out. With the caller's own id, leaves, and `household` is `null`. The last owner can't leave while others are in it |
 | `POST .../invites` | `role?` (`member` or `viewer`) | Makes a link that lets one person in, for 14 days |
 | `DELETE .../invites/{inviteId}` | | Turns the link off |
+| `POST /api/v1/household-invites/preview` | `inviteUrl`, and no `clientMutationId` | Says what a link joins and changes nothing ("Looking at an invite", below) |
 | `POST /api/v1/household-invites/accept` | `inviteUrl` | Joins with a link; `joined` is `false` when the caller was in it already |
 | `POST .../lists` | `name` | Makes a shared list; its id is `listId` |
 | `DELETE .../lists/{listId}` | `baseVersion?` | Deletes the list and its items |
@@ -790,6 +827,21 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `DELETE .../lists/{listId}/items/{itemId}` | | Takes it off the list |
 
 **An invite's link is shown once.** `invite.url` is only in the first answer, and Spoonjoy doesn't store it. If that answer was lost, a resend has `url: null`: turn that invite off and make another with a new `clientMutationId`.
+
+**Looking at an invite.** `POST /api/v1/household-invites/preview` answers what a link joins without using it. It is a `POST` so that the link, which lets anyone in, stays out of addresses and logs.
+
+```json
+{ "invite": { "status": "usable", "householdName": "Home", "role": "member", "householdId": null } }
+```
+
+- `status` is `usable`, `expired`, `used` or `revoked` (an owner turned it off).
+- `role` is what the invite lets someone join as: `member` or `viewer`.
+- `householdId` is set only when the caller is in the household already, whatever the `status`: open that household instead of offering to join.
+- `householdName` and `role` are `null` when the invite can't be used, unless the caller is in the household.
+- A link that matches no invite answers `400 validation_error`.
+- An invite mailed to one address reads as `usable` to everyone. Joining with another address's account is refused, with the reason to show.
+
+**The meal plan.** The routes under Meal plan work on the household's plan when their address has `household={householdId}`.
 
 **When someone else changed it first.** Send the `version` you last saw of the household, person or list as `baseVersion`. If it has changed since, it stays as it is and the answer is `409 edit_conflict` with the household in `error.details`. A list's version changes with its items, so a delete can't take away something added since. Checking an item sets it to the value sent, so it needs no version.
 
@@ -817,7 +869,9 @@ Chefs report objectionable content to Spoonjoy's moderators and block chefs. Bot
 
 Store the returned `nextCursor` for a page only after applying every item in that response durably. Use `limit` from 1 to 50 for small payloads; `hasMore: true` means continue immediately with that checkpoint to drain the backlog. It is okay for crash-prone clients to checkpoint after each fully applied page, as long as local apply is idempotent and no cursor is persisted before all rows in that page are durable. Poll conservatively because webhooks, REST Hooks, SSE, and event subscriptions are not in v1 yet.
 
-Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, organizer and smart cookbook writes, writes to Saved, household writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours, and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
+Idempotent owner mutations use `clientMutationId`. This applies to profile display-field updates, profile photo upload/remove, notification preference updates, APNs device registration/revocation after a system token exists, recipe create/update/delete/fork/import, recipe step and ingredient edits, cookbook writes, shopping-list writes, meal plan writes, organizer and smart cookbook writes, writes to Saved, household writes, recipe spoon writes, and recipe-cover writes. The idempotency key is scoped to the chef, retained for 24 hours (90 days for a change that makes something, below), and bound to method, path, and a canonicalized parsed JSON body; multipart profile-photo and recipe-image uploads are bound to the mutation id plus uploaded file digest, size, type, and field values. Persist the same request values for each mutation id before sending it; whitespace and object key order are ignored, while changed method, path, or body values return a conflict. A write retried after an OAuth access-token refresh still replays instead of duplicating because both credentials resolve to the same chef. Reusing the same mutation id with the same completed request body returns the recorded response with `mutation.replayed: true`; a concurrent retry can return `409 idempotency_in_progress` with `Retry-After: 2` and `error.details.retryAfterSeconds`. Wait at least that long, then retry the same request. Reusing a mutation id with a different method, path, or body returns `409 idempotency_conflict`.
+
+**How long a change can wait.** A change that makes something can be sent again for 90 days after it was first sent, with the same `clientMutationId` and body, and is made once. That covers creating, importing or forking a recipe, adding a step or an ingredient, logging a cook, uploading, creating, generating or regenerating a cover, creating a cookbook, adding a shopping-list item, and adding a recipe's ingredients to the shopping list. An offline queue can rely on it: send whatever is less than 90 days old, and ask the person before sending anything older. For these the server keeps ids rather than a copy of the answer, so a replay has the first answer's status and ids and shows each thing as it is now. Something deleted since, or a recipe no longer shared with the caller, is `null` with its id beside it (`recipeId`, `cookbookId`, `stepId`, `ingredientId`, `spoonId` or `itemId`), and it isn't made again. The exception is a change whose first answer was lost inside Spoonjoy too, before it could be recorded. A step or ingredient deleted since is then added back. A cover, or a recipe's ingredients added to the list, can be refused (`404 not_found` or `400 validation_error`) when what it came from is gone, archived or no longer shared with the caller. A replayed fork's `fork` is `null` when either recipe is gone. An import that made nothing (a dry run, or a missing provider) is kept for 24 hours. Every other write is kept for 24 hours too. Sending an edit, a deletion or a setting again after that makes no second one, but it can undo a change made since. Meal plan and household writes have their own rules, given with them above.
 
 Any operation can return `503 temporarily_unavailable` with `Retry-After: 1` and `error.details.retryAfterSeconds` when Spoonjoy's database stops answering for a moment and the server's own retries run out. Wait at least `Retry-After` seconds, then send the same request again; for a write, keep the same `clientMutationId` and body. Changing the mutation id on retry can apply the write twice. The legacy tools API (`/api/*`) returns the same status, header and `error.code`, and MCP tool calls return a JSON-RPC error `-32002` whose `data` is `{ "code": "temporarily_unavailable", "status": 503, "retryable": true, "retryAfterSeconds": 1 }`, with a `Retry-After` header on the HTTP 200 response. The tools API and MCP have no mutation id, so they answer this only when a second call cannot apply a write twice: the tool reads only or is idempotent, or Spoonjoy's own retries showed the write did not apply. Otherwise the call fails as an internal error, and you should read the current state before calling it again.
 
@@ -1227,7 +1281,7 @@ jq -n --arg cursor "$next_cursor" '{cursor:$cursor}' > "$state_tmp"
 mv "$state_tmp" "$state"
 ```
 
-For imports, generate chef-wide deterministic `clientMutationId` values such as `shopping-import:<source-system>:<source-row-id>:<body-hash>`. Retry timeouts, `429`, and `5xx` with the same mutation id and body; honor `Retry-After` on `429` and `503 temporarily_unavailable`. Do not retry validation, scope, or idempotency-conflict errors unchanged. Import is not a durable set-desired-state API: idempotency rows expire after 24 hours, and POST can add quantity to an existing matching item. PATCH and DELETE use server write order and do not accept client timestamps or version preconditions in v1.
+For imports, generate chef-wide deterministic `clientMutationId` values such as `shopping-import:<source-system>:<source-row-id>:<body-hash>`. Retry timeouts, `429`, and `5xx` with the same mutation id and body; honor `Retry-After` on `429` and `503 temporarily_unavailable`. Do not retry validation, scope, or idempotency-conflict errors unchanged. Import is not a durable set-desired-state API: a POST's idempotency row expires after 90 days, and after that POST can add quantity to an existing matching item. PATCH and DELETE use server write order and do not accept client timestamps or version preconditions in v1.
 
 ```bash
 curl -fsS -X PATCH 'https://spoonjoy.app/api/v1/shopping-list/items/item_123' \

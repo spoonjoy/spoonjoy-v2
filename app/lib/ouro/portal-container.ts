@@ -1,9 +1,9 @@
 "use client";
 
-export { PortalScope, usePortalContainer };
+export { PortalScope, usePageEnd, usePortalContainer };
 export type { PortalContainerProps };
 
-import { createContext, createElement, useContext, useRef, useState, useSyncExternalStore, type JSX, type ReactNode, type RefObject } from "react";
+import { createContext, createElement, useContext, useLayoutEffect, useState, useSyncExternalStore, type JSX, type ReactNode, type RefObject } from "react";
 import { devWarn } from "~/lib/ouro/dev";
 import { holdPageScroll } from "~/lib/ouro/page-scroll-hold";
 import { useOuro } from "~/lib/ouro/use-ouro";
@@ -23,13 +23,40 @@ const InsidePortal = createContext(false);
  * @internal
  */
 function PortalScope({ children }: { children: ReactNode }): JSX.Element {
-  return createElement(InsidePortal.Provider, { value: true }, children);
+  return createElement(InsidePortal, { value: true }, children);
+}
+
+/** The page's lasting last element, which layers share. */
+let pageEnd: HTMLElement | undefined;
+
+/**
+ * Keeps an empty `<template>` in `<body>` after the app, from when a layer that portals there first mounts, open
+ * or closed, and for good. Without it the app's root is the last child until a layer opens and again once it
+ * closes, and WebKit then restyles everything in the app when any rule reads `:where(.x > :not(:last-child))`, as
+ * Tailwind's `space-y-*` and `divide-*` do. A layer mounted closed adds it before its first paint; one that
+ * mounts as it opens still costs that one restyle. A layer inside another portal, or given a container, adds none.
+ * Returns whether the layer is inside another portal.
+ *
+ * @internal
+ * @claim "Keeps an empty" registry/ouro/lib/ouro/portal-container.test.tsx verify:testExists(registry/ouro/lib/ouro/portal-container.test.tsx::usePageEnd > keeps the app from being the last child of body before, while and after a layer is open)
+ * @claim "Without it the app's root is" registry/ouro/lib/ouro/portal-container.test.tsx verify:testExists(registry/ouro/lib/ouro/portal-container.test.tsx::usePageEnd > keeps the app from being the last child of body before, while and after a layer is open)
+ * @claim "A layer inside another portal, or given a container, adds none" registry/ouro/lib/ouro/portal-container.test.tsx verify:testExists(registry/ouro/lib/ouro/portal-container.test.tsx::usePageEnd > adds nothing for a layer inside another portal, or one that renders into a container)
+ * @claim "WebKit then restyles everything in the" https://github.com/ourostack/ouro-ui/issues/2742 verify:urlOk(https://github.com/ourostack/ouro-ui/issues/2742)
+ * @claim "`space-y-*` and `divide-*` do" https://tailwindcss.com/docs/margin#adding-space-between-children verify:urlOk(https://tailwindcss.com/docs/margin#adding-space-between-children)
+ */
+function usePageEnd(elsewhere?: unknown): boolean {
+  const nested = useContext(InsidePortal);
+  // After every render: it is one check, and puts back an element something else cleared away.
+  useLayoutEffect(() => {
+    if (!nested && !elsewhere && !pageEnd?.isConnected) document.body.append((pageEnd = document.createElement("template")));
+  });
+  return nested;
 }
 
 /** The props {@link usePortalContainer} gives a Base UI `Portal`. */
 interface PortalContainerProps {
-  container?: HTMLElement;
-  ref?: (node: HTMLDivElement | null) => void;
+  container: HTMLElement | undefined;
+  ref: (node: HTMLDivElement | null) => void;
 }
 
 // Nothing announces a ref's element, so the subscription does nothing; its cleanup does nothing either.
@@ -49,7 +76,7 @@ const landmark =
 /**
  * The props for a floating layer's Base UI `Portal`: OuroProvider's `portalContainer`, and
  * in development a ref that warns when the open popup lands outside every landmark of a
- * page that has a `<main>`. Inside another Ouro UI portal it gives neither. With
+ * page that has a `<main>`. Inside another Ouro UI portal it gives no container and never warns. With
  * `holdPage`, for a layer that takes focus (Menu, Popover, Select, Combobox), the ref also
  * keeps the page where it is while the layer is open (`holdPageScroll`), inside another
  * portal too; such a layer spreads `holdPageAtPress` on its trigger, so the hold starts at the
@@ -64,7 +91,6 @@ const landmark =
  */
 function usePortalContainer(component: string, holdPage = false): PortalContainerProps {
   const { portalContainer } = useOuro();
-  const nested = useContext(InsidePortal);
   // Base UI reads its container once, as the portal mounts. A ref's element can commit after this
   // popup's portal (a popup open at once, ahead of <div ref={popups} /> in the page), so the element
   // is passed, and passed again once the ref holds it: React reads the snapshot again after commit
@@ -74,18 +100,17 @@ function usePortalContainer(component: string, holdPage = false): PortalContaine
     () => resolve(portalContainer),
     () => undefined,
   );
-  const letGo = useRef<(() => void) | undefined>(undefined);
-  // One pair of ref callbacks for the layer's life: its component and holdPage are fixed where it calls this.
-  const [refs] = useState(() => {
-    const hold = (node: HTMLDivElement | null) => {
-      letGo.current?.();
-      letGo.current = node ? holdPageScroll(node) : undefined;
-    };
-    const check = (node: HTMLDivElement | null) => {
-      if (holdPage) hold(node);
+  const nested = usePageEnd(container);
+  // One ref callback for the layer's life: its component and holdPage are fixed where it calls this, and moving it
+  // into or out of a portal mounts it anew.
+  const [ref] = useState(() => {
+    let letGo: (() => void) | undefined;
+    return (node: HTMLDivElement | null) => {
+      letGo?.();
+      letGo = holdPage && node ? holdPageScroll(node) : undefined;
       /* istanbul ignore else @preserve -- the else path exists only in production bundles; scripts/dev-strip.test.mjs covers it */
       if (process.env.NODE_ENV !== "production") {
-        if (!node || !document.querySelector('main, [role="main"]') || node.parentElement!.closest(landmark)) return;
+        if (nested || !node || !document.querySelector('main, [role="main"]') || node.parentElement!.closest(landmark)) return;
         devWarn(
           component,
           "the open popup renders outside every landmark, so screen reader users who move by landmark miss it",
@@ -93,9 +118,7 @@ function usePortalContainer(component: string, holdPage = false): PortalContaine
         );
       }
     };
-    return { hold, check };
   });
-  // A layer inside another portal (a dialog's, say) holds the page itself.
-  if (nested) return holdPage ? { ref: refs.hold } : {};
-  return { ...(container ? { container } : {}), ref: refs.check };
+  // Inside another portal (a dialog's, say) Base UI keeps the layer there itself.
+  return { container: nested ? undefined : container, ref };
 }

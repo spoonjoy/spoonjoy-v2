@@ -91,6 +91,8 @@ export type ServerSettingsActionData =
   | { intent: string; success: true; link?: string; made?: BackupMade; restored?: BackupRestored }
   | { intent: string; success: false; error: string };
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const { env, userId, db } = await requireAdmin(request, context);
   const form = await request.formData();

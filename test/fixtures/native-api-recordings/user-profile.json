@@ -18,14 +18,14 @@
       "isOwner": true,
       "recipes": [
         {
-          "id": "id_016",
+          "id": "id_015",
           "title": "Tomato Herb Soup, my way",
           "description": "A simple soup.",
           "servings": "2",
           "coverImageUrl": null,
           "coverProvenanceLabel": null,
-          "href": "/recipes/id_016",
-          "canonicalUrl": "http://localhost/recipes/id_016"
+          "href": "/recipes/id_015",
+          "canonicalUrl": "http://localhost/recipes/id_015"
         },
         {
           "id": "id_004",
@@ -42,7 +42,7 @@
       "recipesNextCursor": null,
       "cookbooks": [
         {
-          "id": "id_017",
+          "id": "id_016",
           "title": "Weeknight Dinners",
           "recipeCount": 1,
           "recipes": [
@@ -55,8 +55,8 @@
               "canonicalUrl": "http://localhost/recipes/id_004"
             }
           ],
-          "href": "/cookbooks/id_017",
-          "canonicalUrl": "http://localhost/cookbooks/id_017"
+          "href": "/cookbooks/id_016",
+          "canonicalUrl": "http://localhost/cookbooks/id_016"
         }
       ],
       "recentSpoons": [

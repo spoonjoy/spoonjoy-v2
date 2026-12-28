@@ -6,17 +6,21 @@ vi.mock("~/lib/analytics-server", async (importOriginal) => ({
 }));
 
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { useNavigate } from "react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
+import { redirect, useLoaderData, useNavigate } from "react-router";
+import { act as reactAct, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub, createTestRecipe, createTestUser } from "../utils";
 import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { D1WriteUnavailableError, D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
-import PlanPage, { action, loader, meta } from "~/routes/plan";
+import PlanPage, { action, clientLoader, loader, meta } from "~/routes/plan";
 import { WeekListAnswer } from "~/components/plan/week-plan";
 import { errorsFor } from "~/domains/planning";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { toast } from "~/lib/ouro/toast";
+import { Toaster } from "~/components/ouro/toast/toaster";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { captureException } from "~/lib/analytics-server";
 
@@ -386,7 +390,7 @@ describe("meal plan route", () => {
           const fields = Object.fromEntries(await request.formData()) as Record<string, string>;
           const result = await act(fields);
           // The route redirects to the week it added to; the stub stays on this week.
-          return result instanceof Response ? null : result;
+          return result instanceof Response ? redirect("/plan") : result;
         },
       }]);
       render(<Stub initialEntries={["/plan"]} />);
@@ -565,36 +569,170 @@ describe("meal plan route", () => {
       document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
     });
 
+    describe.each([
+      { case: "in the same week", at: "2026-12-17T02:00:00Z", guessed: "Thursday, Dec 17", own: "Wednesday, Dec 16", date: "2026-12-16" },
+      { case: "in another week", at: "2026-12-21T02:00:00Z", guessed: "Monday, Dec 21", own: "Sunday, Dec 20", date: "2026-12-20" },
+    ])("a recipe's link when the server guesses another day, $case", ({ at, guessed, own, date }) => {
+      let pie: string;
+      let tart: string;
+
+      beforeEach(async () => {
+        vi.setSystemTime(new Date(at));
+        vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
+        document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+        pie = (await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } })).id;
+        tart = (await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Plum tart" } })).id;
+      });
+
+      afterEach(() => {
+        document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+      });
+
+      /** Opens the link's sheet, holding the page's second load, the one made for the cook's own day, until `answerSecond`. */
+      async function linkedSheet({ cookies = true } = {}) {
+        const second = gate();
+        const asked = (url: string, init: { method?: string; body?: URLSearchParams } = {}) =>
+          ({ request: new UndiciRequest(url, { ...init, headers: { Cookie: cookies ? `${cookie}; ${document.cookie}` : cookie } }) as unknown as Request, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} }) as never;
+        const loads = vi.fn(async ({ request }: { request: Request }) => {
+          if (loads.mock.calls.length === 2) await second.opened;
+          return { ...(await loader(asked(request.url))), load: loads.mock.calls.length };
+        });
+        const Stub = createTestRoutesStub([{
+          path: "/plan",
+          Component: () => <><p>Load {useLoaderData<{ load: number }>().load}</p><PlanPage /></>,
+          loader: loads,
+          action: async ({ request }: { request: Request }) =>
+            action(asked(request.url, { method: "POST", body: new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])) })),
+        }]);
+        const titles = new Set<string>();
+        const watcher = new MutationObserver(() => {
+          for (const heading of document.querySelectorAll("[role=dialog] h2")) titles.add(heading.textContent!);
+        });
+        watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+        render(<Stub initialEntries={[`/plan?recipe=${pie}`]} />);
+        const sheet = await screen.findByRole("dialog");
+        watcher.disconnect();
+        const answerSecond = async () => {
+          second.open();
+          await screen.findByText("Load 2");
+          expect(screen.getByRole("region", { name: cookies ? own : guessed, hidden: true })).toBeInTheDocument();
+        };
+        return { sheet, titles: [...titles], answerSecond };
+      }
+
+      it.each(["Recipe", "Note"])("adds a %s on the cook's own day from the sheet's first frame, before the page loads again (#1501)", async (kind) => {
+        const { sheet, titles } = await linkedSheet();
+        expect(titles).toEqual([`Add to ${own}`]);
+        await userEvent.click(within(sheet).getByRole("radio", { name: kind }));
+        if (kind === "Note") await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+        await userEvent.click(within(sheet).getByRole("button", { name: kind === "Recipe" ? "Add to plan" : "Add note" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect((await db.planEntry.findMany()).map((entry) => entry.date)).toEqual([date]);
+      });
+
+      it("adds on the cook's own day with cookies off, when the server never learns it (#1501)", async () => {
+        const { sheet, answerSecond } = await linkedSheet({ cookies: false });
+        await answerSecond();
+        expect(screen.getByRole("dialog", { name: `Add to ${own}` })).toBe(sheet);
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add to plan" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        const planned = await screen.findByRole("region", { name: own });
+        expect(within(planned).getByText("Today")).toBeInTheDocument();
+        expect((await db.planEntry.findMany()).map((entry) => entry.date)).toEqual([date]);
+      });
+
+      it("keeps the sheet open, with the meal, recipe and scale already chosen, when the page loads again", async () => {
+        const { sheet, answerSecond } = await linkedSheet();
+        await userEvent.selectOptions(within(sheet).getByRole("combobox", { name: "Meal" }), "lunch");
+        await userEvent.selectOptions(within(sheet).getByRole("combobox", { name: "Recipe" }), tart);
+        await userEvent.clear(within(sheet).getByRole("textbox", { name: "Scale" }));
+        await userEvent.type(within(sheet).getByRole("textbox", { name: "Scale" }), "3");
+        await answerSecond();
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add to plan" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(await db.planEntry.findMany({ select: { date: true, mealType: true, recipeId: true, scaleFactor: true } })).toEqual([{ date, mealType: "lunch", recipeId: tart, scaleFactor: 3 }]);
+      });
+
+      it("keeps a note's meal, title and text already typed when the page loads again", async () => {
+        const { sheet, answerSecond } = await linkedSheet();
+        await userEvent.click(within(sheet).getByRole("radio", { name: "Note" }));
+        await userEvent.selectOptions(within(sheet).getByRole("combobox", { name: "Meal" }), "lunch");
+        await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+        await userEvent.type(within(sheet).getByRole("textbox", { name: "Note" }), "Bring salad");
+        await answerSecond();
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(await db.planEntry.findMany({ select: { date: true, mealType: true, title: true, note: true } })).toEqual([{ date, mealType: "lunch", title: "Pizza night", note: "Bring salad" }]);
+      });
+
+      it("keeps the sheet and its words on the cook's own day when loading again fails (#1603)", async () => {
+        const asked = (request: Request, body?: URLSearchParams) =>
+          ({ request: new UndiciRequest(request.url, { ...(body ? { method: "POST", body } : {}), headers: { Cookie: cookie } }), context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} }) as never;
+        const failed = gate();
+        const loads = vi.fn(async (request: Request) => {
+          if (loads.mock.calls.length !== 2) return loader(asked(request));
+          await failed.opened;
+          throw new Error("Unexpected Server Error");
+        });
+        const Stub = createTestRoutesStub([{
+          path: "/plan",
+          Component: PlanPage,
+          loader: (args) => clientLoader({ request: args.request, serverLoader: (() => loads(args.request)) as never }),
+          action: async ({ request }: { request: Request }) =>
+            action(asked(request, new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])))),
+        }]);
+        render(<Stub initialEntries={[`/plan?recipe=${pie}`]} />);
+        const sheet = await screen.findByRole("dialog", { name: `Add to ${own}` });
+        await userEvent.click(within(sheet).getByRole("radio", { name: "Note" }));
+        await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+        await waitFor(() => expect(loads).toHaveBeenCalledTimes(2));
+        await reactAct(async () => failed.open());
+        expect(screen.getByRole("dialog", { name: `Add to ${own}` })).toBe(sheet);
+        expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(await db.planEntry.findMany({ select: { date: true, title: true } })).toEqual([{ date, title: "Pizza night" }]);
+      });
+
+      it("opens the sheet only once a page the server drew knows the cook's own day", async () => {
+        const url = `/plan?recipe=${pie}`;
+        const request = new UndiciRequest(`http://localhost:3000${url}`, { headers: { Cookie: cookie } }) as unknown as Request;
+        const loaded = await loader({ request, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} } as never);
+        const Stub = createTestRoutesStub([{ id: "plan", path: "/plan", Component: PlanPage, loader: () => loaded }]);
+        const page = <Stub initialEntries={[url]} hydrationData={{ loaderData: { plan: loaded } }} />;
+        const container = document.body.appendChild(document.createElement("div"));
+        container.innerHTML = renderToString(page);
+        expect(within(within(container).getByRole("region", { name: guessed })).getByText("Today")).toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        render(page, { container, hydrate: true });
+        expect(await screen.findByRole("dialog")).toHaveAccessibleName(`Add to ${own}`);
+      });
+    });
+
     it.each([
-      { case: "in the same week", at: "2026-12-17T02:00:00Z", guessed: "Thursday, Dec 17", own: "Wednesday, Dec 16" },
-      { case: "in another week", at: "2026-12-21T02:00:00Z", guessed: "Monday, Dec 21", own: "Sunday, Dec 20" },
-    ])("keeps the sheet a recipe's link opened, and moves it to the cook's own day, $case", async ({ at, guessed, own }) => {
-      vi.setSystemTime(new Date(at));
-      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
-      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
-      const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
-      let answerSecond = () => {};
-      const held = new Promise<void>((resolve) => { answerSecond = resolve; });
-      let loads = 0;
+      { case: "the cook's own day when that week has it", server: "Asia/Tokyo", browser: "America/Los_Angeles", day: "Sunday, Dec 20" },
+      { case: "the week's first day when the cook's own is in another", server: "America/Los_Angeles", browser: "Asia/Tokyo", day: "Monday, Dec 14" },
+    ])("opens a link that names a week on $case, whatever the server guesses (#1501)", async ({ server, browser, day }) => {
+      vi.setSystemTime(new Date("2026-12-21T02:00:00Z"));
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: browser } as Intl.ResolvedDateTimeFormatOptions);
+      const pie = await db.recipe.create({ data: createTestRecipe(chefId) });
       const Stub = createTestRoutesStub([{
         path: "/plan",
         Component: PlanPage,
-        loader: async ({ request }: { request: Request }) => {
-          if (++loads === 2) await held;
-          const asked = new UndiciRequest(request.url, { headers: { Cookie: `${cookie}; ${document.cookie}` } }) as unknown as Request;
-          return loader({ request: asked, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} } as never);
-        },
+        loader: async ({ request }: { request: Request }) =>
+          loader({ request: new UndiciRequest(request.url, { headers: { Cookie: cookie } }), context: { cloudflare: { env: ENV, timeZone: server } }, params: {} } as never),
       }]);
-      render(<Stub initialEntries={[`/plan?recipe=${pie.id}`]} />);
-      expect(await screen.findByRole("dialog", { name: `Add to ${guessed}` })).toBeTruthy();
-
-      answerSecond();
-
-      const sheet = await screen.findByRole("dialog", { name: `Add to ${own}` });
-      expect((within(sheet).getByRole("combobox", { name: "Recipe" }) as HTMLSelectElement).value).toBe(pie.id);
-      await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      render(<Stub initialEntries={[`/plan?week=2026-12-16&recipe=${pie.id}`]} />);
+      expect(await screen.findByRole("dialog")).toHaveAccessibleName(`Add to ${day}`);
       document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+    });
+
+    it("plans on the server's day when the browser names no real time zone", async () => {
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Etc/Unknown" } as Intl.ResolvedDateTimeFormatOptions);
+      const pie = await db.recipe.create({ data: createTestRecipe(chefId) });
+      const Stub = livePlan();
+      render(<Stub initialEntries={[`/plan?recipe=${pie.id}`]} />);
+      expect(await screen.findByRole("dialog")).toHaveAccessibleName("Add to Wednesday, Dec 16");
     });
 
     /** The page on its real loader and action, for the signed-in cook. A removal is saved at once; `answerRemove` holds back its answer. */
@@ -700,6 +838,44 @@ describe("meal plan route", () => {
       expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("   Tacos");
     });
 
+    it("keeps the sheet and its words when the add's answer is lost, and adding again plans the meal once", async () => {
+      let lost = 0;
+      const signedIn = (request: Request, form?: FormData) => {
+        const body = form ? { body: new URLSearchParams([...form].map(([name, value]) => [name, String(value)])) } : {};
+        return { request: new UndiciRequest(request.url, { method: request.method, headers: { Cookie: cookie }, ...body }) as unknown as Request, context: { cloudflare: { env: ENV } }, params: {} } as never;
+      };
+      const Stub = createTestRoutesStub([{
+        path: "/plan",
+        Component: () => <><PlanPage /><Toaster /></>,
+        loader: async ({ request }: { request: Request }) => loader(signedIn(request)),
+        action: async (args) => {
+          const form = await args.request.formData();
+          const serverAction = async () => {
+            const saved = await action(signedIn(args.request, form));
+            // The server saves the meal, and the connection drops before its answer arrives.
+            if (lost++ === 0) throw new TypeError("Failed to fetch");
+            return saved;
+          };
+          return keepPageWhenLost({ ...args, serverAction } as never);
+        },
+      }]);
+      render(<Stub initialEntries={["/plan"]} />);
+      const sheet = await openNoteSheet();
+      await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+      await waitFor(() => expect(lost).toBe(1));
+      await waitFor(() => expect(within(sheet).getByRole("button", { name: "Add note" })).not.toHaveAttribute("aria-busy", "true"));
+      expect(screen.getByRole("dialog")).toBe(sheet);
+      expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+
+      await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+
+      expect(await screen.findAllByRole("button", { name: /^Remove Pizza night from / })).toHaveLength(1);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await db.planEntry.count()).toBe(1);
+      reactAct(() => toast.dismiss());
+    });
+
     it("closes the sheet when the browser's Back goes to another week", async () => {
       function PlanWithBack() {
         const navigate = useNavigate();
@@ -738,6 +914,8 @@ describe("meal plan route", () => {
       { from: "a day's own button", linked: false },
       { from: "a recipe's link", linked: true },
     ])("keeps the sheet closed when a meal added from $from is removed again", async ({ linked }) => {
+      // The plan's own time zone, so the page loads once on any machine.
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
       const pie = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Apple pie" } });
       const Stub = livePlan();
       render(<Stub initialEntries={[linked ? `/plan?recipe=${pie.id}` : "/plan"]} />);

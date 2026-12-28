@@ -42,7 +42,7 @@ import {
   type ParsedIngredient,
 } from "~/lib/ingredient-parse.server";
 import { parseIngredientsWithRulesFallback } from "~/lib/ingredient-parse-fallback.server";
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { importRecipeForSession, parseSessionImportForm } from "~/lib/recipe-import-session.server";
 import { RecipeImportPanel, type RecipeImportActionData } from "~/components/recipe/RecipeImportPanel";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
@@ -85,6 +85,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);
   return { visibilityDefault: await cookVisibilityDefault(context, userId) };
 }
+
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
 
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);
@@ -405,6 +407,9 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
   const navigation = useNavigation();
   const submitInFlightRef = useRef(false);
   const [submitStarted, setSubmitStarted] = useState(false);
+  // A save lost at once can end before React renders it submitting, with the same `null` data as the loss before it.
+  // Counting finished saves lets the effect below see that one end too.
+  const [finishedSaves, setFinishedSaves] = useState(0);
   // One recipe per opening of the page: a save after a 503, or a double tap, writes it once.
   const [recipeToken] = useWriteToken();
   const isLoading = saveFetcher.state === "submitting" || navigation.state === 'submitting' ||
@@ -418,7 +423,7 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
     // Present the actual completed save after its fields are enabled again. While
     // revalidating, retain the previous accepted response rather than stale projections.
     if (saveFetcher.state === "idle") setSaveAnswer(saveFetcher.data);
-  }, [navigation.state, saveFetcher.state, saveFetcher.data]);
+  }, [navigation.state, saveFetcher.state, saveFetcher.data, finishedSaves]);
 
   const handleCancel = () => {
     navigate("/recipes");
@@ -441,7 +446,9 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
     formData.set("steps", JSON.stringify(recipeData.steps));
     if (recipeData.visibility) formData.set("visibility", recipeData.visibility);
     if (recipeData.imageFile) formData.set("image", recipeData.imageFile);
-    saveFetcher.submit(formData, { method: "post", encType: "multipart/form-data" });
+    // A transition, as React Router's own updates are, so the page doesn't take the save as finished before its result shows.
+    void saveFetcher.submit(formData, { method: "post", encType: "multipart/form-data" })
+      .finally(() => startTransition(() => setFinishedSaves((count) => count + 1)));
   };
 
   return (

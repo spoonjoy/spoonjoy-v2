@@ -4,6 +4,7 @@
 // works offline needs. api-v1.server.ts routes to it, authorizes the caller and makes each write safe to send again.
 import {
   acceptInvite,
+  can,
   changeMemberRole,
   createHousehold,
   createInvite,
@@ -11,15 +12,18 @@ import {
   getHousehold,
   inviteStatus,
   leave,
+  previewInvite,
   removeFromHousehold,
   renameHousehold,
   revokeInvite,
+  UNKNOWN_INVITE,
   type HouseholdStore,
   type HouseholdView,
 } from "~/domains/households-and-identity";
 import {
   addHouseholdListItem,
   createHouseholdList,
+  d1HouseholdListRecipes,
   d1HouseholdListStore,
   deleteHouseholdList,
   householdListsInFull,
@@ -27,11 +31,12 @@ import {
   setHouseholdListItemChecked,
   type HouseholdListStore,
 } from "~/domains/pantry-and-shopping";
+import type { ShoppingListPort } from "~/domains/planning";
 import { contentVersion } from "~/domains/platform";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
 import type { PlanApiResult as ApiResult } from "~/lib/api-v1-plan.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
-import { idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
+import { D1_WRITE_RETRY_AFTER_SECONDS, idForWriteToken, retryD1Write } from "~/lib/d1-write-retry.server";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 
 export type HouseholdApiCaller = {
@@ -51,7 +56,8 @@ function refused(code: ApiV1ErrorCode, message: string, details?: unknown) {
 const missing = (resource: string, id: string) => refused("not_found", `You have no ${resource.replaceAll("_", " ")} with that id`, { resource, id });
 
 /** The household rules' own refusal, in this API's terms. */
-function refusal({ error, forbidden }: { error: string; forbidden?: true }) {
+function refusal({ error, forbidden, unavailable }: { error: string; forbidden?: true; unavailable?: true }) {
+  if (unavailable) return refused("temporarily_unavailable", error, { retryAfterSeconds: D1_WRITE_RETRY_AFTER_SECONDS });
   return refused(forbidden ? "not_allowed" : "validation_error", error);
 }
 
@@ -221,13 +227,34 @@ export function turnOffHouseholdInvite(caller: HouseholdApiCaller, householdId: 
   });
 }
 
+/** The token in a whole invite link, or in its last part alone; null when there is none. */
+function inviteToken({ inviteUrl }: Body): string | null {
+  if (typeof inviteUrl !== "string" || !inviteUrl.trim()) return null;
+  return inviteUrl.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1)!;
+}
+
+const noInviteUrl = () => refused("validation_error", "inviteUrl must be the invite link");
+
+export const HOUSEHOLD_INVITE_PREVIEW_FIELDS = ["inviteUrl"] as const;
+
+/** What an invite joins, without using it. As on the join page, one that can't be used doesn't say whose it was. */
+export async function previewHouseholdInvite(caller: HouseholdApiCaller, body: Body) {
+  const token = inviteToken(body);
+  if (token === null) return noInviteUrl();
+  const invite = await previewInvite(stores(caller).households, token, new Date(), caller.userId);
+  if (!invite) return refused("validation_error", UNKNOWN_INVITE);
+  const { status, householdName, role, householdId = null } = invite;
+  const shown = status === "usable" || householdId !== null;
+  return { ok: true as const, data: { invite: { status, householdName: shown ? householdName : null, role: shown ? role : null, householdId } } };
+}
+
 export const HOUSEHOLD_ACCEPT_FIELDS = ["clientMutationId", "inviteUrl"] as const;
 
 /** Joins with a whole invite link, or its last part alone. */
 export async function acceptHouseholdInvite(caller: HouseholdApiCaller, body: Body) {
-  if (typeof body.inviteUrl !== "string" || !body.inviteUrl.trim()) return refused("validation_error", "inviteUrl must be the invite link");
+  const token = inviteToken(body);
+  if (token === null) return noInviteUrl();
   const { households: store } = stores(caller);
-  const token = body.inviteUrl.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1)!;
   const userEmail = await store.emailOf(caller.userId);
   // Someone who is in the household already is let through without spending a use, so a second try is safe.
   const accepted = await retryD1Write({ scope: "household.join" }, () => acceptInvite(store, { token, userId: caller.userId, userEmail, now: new Date() }));
@@ -304,4 +331,15 @@ export function removeHouseholdItem(caller: HouseholdApiCaller, householdId: str
       removeHouseholdListItem(stores(caller).lists, { householdId, listId, itemId, userId: caller.userId }));
     return gone.ok ? answer(caller, householdId, { removed: true as const, id: itemId }) : refusal(gone);
   });
+}
+
+/** The household whose meal plan the caller names, and whether they may change it. Everyone in it reads the plan. */
+export function householdForPlan(caller: HouseholdApiCaller, householdId: string) {
+  return inHousehold(caller, householdId, async ({ id, me }) => ({ ok: true as const, data: { id, canEdit: can(me, "edit-shared") } }));
+}
+
+/** One of the household's lists, for its planned meals to go on, or null when it has no such list. */
+export async function sharedListForPlanDays(caller: HouseholdApiCaller, householdId: string, listId: string): Promise<ShoppingListPort | null> {
+  const list = await stores(caller).lists.list(householdId, listId);
+  return list && d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId });
 }

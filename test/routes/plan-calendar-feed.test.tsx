@@ -176,13 +176,36 @@ describe("the meal plan's calendar link", () => {
       expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
       await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
       await waitFor(async () => expect(within(await sheet()).getByRole("status")).toHaveTextContent("Made a new calendar link; the old one no longer works."));
+      // Each answer shows before the page's reload; waiting for the reload keeps its update inside the test's act() (#1091).
+      await waitFor(() => expect(loads).toBe(3));
 
       await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
       await waitFor(async () => expect(within(await sheet()).getByRole("status")).toHaveTextContent("Turned off your calendar link. Calendars subscribed to it stop getting your plan."));
+      await waitFor(() => expect(loads).toBe(4));
       // The turn-off button is gone, so the focus lands on the button that makes a new link.
       expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toHaveFocus();
       expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
       expect(await db.calendarFeed.count()).toBe(0);
+    });
+
+    it("changes once when a link is made or turned off, before the page has loaded again", async () => {
+      const user = userEvent.setup();
+      async function open(answer: PlanActionAnswer, madeAt: string | null) {
+        cleanup();
+        const Stub = createTestRoutesStub([{ path: "/plan", Component: () => <CalendarFeed madeAt={madeAt} answer={answer} /> }]);
+        render(<Stub initialEntries={["/plan"]} />);
+        await user.click(await screen.findByRole("button", { name: "Add to calendar" }));
+        return within(await sheet());
+      }
+
+      const made = await open({ intent: "make-feed-link", feedUrl: "https://spoonjoy.app/calendar/abc.ics", replaced: false }, null);
+      expect(made.getByRole("textbox", { name: "Calendar link" })).toBeTruthy();
+      expect(made.getByRole("button", { name: "Turn off link" })).toBeTruthy();
+
+      const off = await open({ intent: "revoke-feed-link", revoked: true }, "2026-12-01T00:00:00.000Z");
+      expect(off.queryByRole("button", { name: "Turn off link" })).toBeNull();
+      expect(off.queryByText(/You made your link on/)).toBeNull();
+      expect(off.getByRole("button", { name: "Make a calendar link" })).toBeTruthy();
     });
 
     it("says when there was no link to turn off, and shows a refusal as an alert", async () => {

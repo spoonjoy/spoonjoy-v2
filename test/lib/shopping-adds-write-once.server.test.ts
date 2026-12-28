@@ -118,6 +118,27 @@ describe("repeating a tool add with its idempotencyKey on D1", () => {
     await expect(call(d1.binding)).resolves.toMatchObject({ created: 1, updated: 1 });
     expect(await quantities()).toEqual({ "once flour": 3, "once egg": 3 });
   });
+
+  it("replays the same scale once and treats a different scale as a different request", async () => {
+    const recipeId = await seedRecipe();
+    const call = (scaleFactor: number) => callSpoonjoyApiOperation(
+      "add_recipe_to_shopping_list", { recipeId, scaleFactor, idempotencyKey: "scaled" }, context(d1.binding),
+    );
+
+    await call(2);
+    await call(2);
+    expect(await quantities()).toEqual({ "once flour": 5, "once egg": 6 });
+    await call(0.5);
+    expect(await quantities()).toEqual({ "once flour": 6, "once egg": 7.5 });
+  });
+
+  it("replays an omitted scale as explicit 1", async () => {
+    const recipeId = await seedRecipe();
+    const args = { recipeId, idempotencyKey: "default-scale" };
+    await callSpoonjoyApiOperation("add_recipe_to_shopping_list", args, context(d1.binding));
+    await callSpoonjoyApiOperation("add_recipe_to_shopping_list", { ...args, scaleFactor: 1 }, context(d1.binding));
+    expect(await quantities()).toEqual({ "once flour": 3, "once egg": 3 });
+  });
 });
 
 describe("the add_recipe_to_shopping_list tool on D1", () => {

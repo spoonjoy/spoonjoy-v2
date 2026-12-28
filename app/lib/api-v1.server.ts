@@ -67,18 +67,22 @@ import {
   HOUSEHOLD_CREATE_FIELDS,
   HOUSEHOLD_DELETE_FIELDS,
   HOUSEHOLD_INVITE_FIELDS,
+  HOUSEHOLD_INVITE_PREVIEW_FIELDS,
   HOUSEHOLD_ITEM_CHECK_FIELDS,
   HOUSEHOLD_ITEM_FIELDS,
   HOUSEHOLD_LIST_DELETE_FIELDS,
   HOUSEHOLD_LIST_FIELDS,
   HOUSEHOLD_RENAME_FIELDS,
   HOUSEHOLD_ROLE_FIELDS,
+  householdForPlan,
   householdNow,
   inviteToHousehold,
+  previewHouseholdInvite,
   readHouseholdsInFull,
   removeHouseholdItem,
   removeHouseholdList,
   removeHouseholdMember,
+  sharedListForPlanDays,
   startHousehold,
   turnOffHouseholdInvite,
   type HouseholdApiCaller,
@@ -100,12 +104,13 @@ import {
   SMART_COOKBOOK_UPDATE_FIELDS,
   type OrganizerCaller,
 } from "~/lib/api-v1-organizers.server";
+import { changeRecipeLayoutFrom, readRecipeLayout, RECIPE_LAYOUT_FIELDS } from "~/lib/api-v1-recipe-layout.server";
 import { keepInSaved, readSaved, SAVED_RECIPE_FIELDS, takeOutOfSaved } from "~/lib/api-v1-saved-recipes.server";
 import { appLaunchFrom, likeContainsSearch } from "~/domains/platform";
 import { recipeViewerFor, type RecipeViewerSources } from "~/lib/recipe-viewer.server";
 import { d1WriteBatch } from "~/lib/d1-write.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
-import { shoppingListRecipeAdder } from "~/lib/shopping-list.server";
+import { ownListForPlan } from "~/lib/shopping-list.server";
 import { putShoppingListItemOnceOnD1, type D1ShoppingItemPut } from "~/lib/shopping-list-d1-actions.server";
 import type { AppLoadContext } from "react-router";
 import {
@@ -117,11 +122,13 @@ import {
   resolvePersonalTokenExpiry,
   type ApiPrincipal,
 } from "~/lib/api-auth.server";
+import { profilePhotoStorage } from "~/lib/account-settings.server";
 import {
-  DEFAULT_NOTIFICATION_PREFERENCES,
-  deleteAvatarBestEffort,
+  readNotificationPreferences,
+  saveNotificationPreferences,
+  setProfilePhoto,
   type NotificationPreferenceFlags,
-} from "~/lib/account-settings.server";
+} from "~/domains/households-and-identity";
 import { saveAccountIdentity } from "~/lib/account-identity.server";
 import { sampleApiEvent } from "~/lib/api-v1-event-sampling.server";
 import { isValidEmail, normalizeEmail } from "~/lib/email";
@@ -141,11 +148,19 @@ import {
   idempotencyCompletionFailureSummary,
   hashIdempotencyRequest,
   IDEMPOTENCY_RETRY_AFTER_SECONDS,
+  IDEMPOTENCY_TTL_MS,
   idempotencyClientKey,
   releaseIdempotencyKeyForRetry,
   replayIdempotencyResponse,
   reserveIdempotencyKey,
 } from "~/lib/api-idempotency.server";
+import {
+  isLateResendOperation,
+  isLateResendSaved,
+  keptForLateResend,
+  LATE_RESEND_TTL_MS,
+  type LateResendSaved,
+} from "~/lib/late-resend.server";
 import { D1_WRITE_RETRY_AFTER_SECONDS, isD1Unavailable } from "~/lib/d1-write-retry.server";
 import {
   buildApiV1ConnectorOpenApiDocument,
@@ -219,9 +234,19 @@ import {
   handleNativePasswordSignIn,
   NativePasswordAuthError,
 } from "~/lib/native-password-auth.server";
-import { notifyForkOfMyRecipe } from "~/lib/notification-triggers.server";
+import type { NotificationDispatchDeps } from "~/lib/notification-dispatch.server";
+import { fanoutFellowChefOriginCook } from "~/lib/notification-fanout.server";
+import { notifyCookbookSaveOfMine, notifyForkOfMyRecipe, notifySpoonOnMyRecipe } from "~/lib/notification-triggers.server";
 import { buildSourceSha, deploymentMetadataFromEnv } from "~/lib/build-info.server";
 import { nativeConfigData } from "~/lib/native-kill-switches.server";
+import {
+  APP_ATTEST_CHALLENGE_MS,
+  checkAppProof,
+  createAppAttestChallenge,
+  keepAppAttestKey,
+  type AppProof,
+} from "~/lib/app-attest.server";
+import { spoonjoyAppAttestId, withAppProofAnswer } from "~/lib/app-proof.server";
 import { DEFAULT_RETRY_AFTER_SECONDS, enforceAuthRateLimit, enforceRateLimit } from "~/lib/rate-limit.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import {
@@ -281,6 +306,7 @@ import {
   archiveRecipeCover,
   clearActiveRecipeCover,
   createCover,
+  createCoverOnce,
   startRecipeCoverRegeneration,
   getRecipeCoverDisplay,
   getRecipeCoverProvenanceLabel,
@@ -298,7 +324,7 @@ import {
   updateSpoon,
   type UpdateSpoonPatch,
 } from "~/lib/recipe-spoon.server";
-import { activateSpoonCoverForDecision } from "~/lib/spoon-cover-activation.server";
+import { activateSpoonCoverForDecision, SAVED_COVER_CHOICE_RESOURCE, type SpoonCoverChoice } from "~/lib/spoon-cover-activation.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { decideSpoonCoverCreation } from "~/lib/spoon-cover-decision.server";
 import { validateSpoonPhotoAssignment } from "~/lib/recipe-image-assignment.server";
@@ -403,6 +429,8 @@ export class ApiV1Error extends Error {
   status: number;
   details?: unknown;
   principal?: ApiPrincipal | null;
+  /** What a refused sign-in's App Attest proof said, for the answer to carry. */
+  appProof?: AppProof;
 
   constructor(code: ApiV1ErrorCode, message: string, details?: unknown) {
     super(message);
@@ -693,6 +721,10 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "auth.password.native.sign-in";
     case "GET native-config":
       return "native.config.read";
+    case "POST native-app-challenge":
+      return "native.app-challenge.create";
+    case "POST native-app-key":
+      return "native.app-key.create";
     case "POST native-telemetry":
       return "native.telemetry.capture";
     case "GET search":
@@ -851,6 +883,8 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "households.invite";
     case "DELETE household-invite":
       return "households.revoke-invite";
+    case "POST household-invite-preview":
+      return "households.preview-invite";
     case "POST household-invite-accept":
       return "households.join";
     case "POST household-lists":
@@ -879,6 +913,10 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "smart-cookbooks.update";
     case "DELETE smart-cookbook":
       return "smart-cookbooks.delete";
+    case "GET recipe-layout":
+      return "recipe-layout.read";
+    case "PATCH recipe-layout":
+      return "recipe-layout.change";
     case "GET saved-recipes":
       return "saved-recipes.read";
     case "PUT saved-recipe":
@@ -1669,6 +1707,7 @@ type RecipeCoverOwnerRow = {
 };
 
 type RecipeForApiV1SpoonCoverRow = RecipeCoverOwnerRow & {
+  updatedAt: Date;
   activeCover: {
     id: string;
     recipeId: string;
@@ -1756,6 +1795,7 @@ async function loadActiveRecipeForSpoons(db: ApiV1Db, recipeId: string, reader?:
       activeCoverId: true,
       activeCoverVariant: true,
       coverMode: true,
+      updatedAt: true,
       activeCover: {
         select: {
           id: true,
@@ -2330,6 +2370,18 @@ async function handleRecipeSpoonList(args: ApiV1RouteArgs, requestId: string, pr
   }, 200, principal ? authenticatedPublicCacheHeaders() : publicCacheHeaders());
 }
 
+type SpoonCoverData = {
+  activeCover: Awaited<ReturnType<typeof activeFullCoverPayload>>;
+  previousActiveCover: Awaited<ReturnType<typeof activeFullCoverPayload>>;
+  createdCover: ReturnType<typeof fullCoverPayload> | null;
+  generationStatus: string | null;
+};
+
+/**
+ * Makes a cook's photo the recipe's cover: makes the cover, makes it active, then asks for its drawing. `unfinished` is
+ * the cover an earlier try of the same request made without getting that far; it is finished instead of made again.
+ * `firstTry` says no earlier try can have seen the recipe before this one did.
+ */
 async function maybeCreateSpoonCover(
   args: ApiV1RouteArgs,
   input: {
@@ -2340,9 +2392,13 @@ async function maybeCreateSpoonCover(
     spoon: RecipeSpoon;
     isOriginCook: boolean;
     useAsRecipeCover: boolean;
+    reservation: ApiIdempotencyKey;
+    firstTry: boolean;
+    unfinished: RecipeCover | null;
   },
-) {
-  if (!input.spoon.photoUrl) {
+): Promise<SpoonCoverData> {
+  const photoUrl = input.unfinished?.imageUrl ?? input.spoon.photoUrl;
+  if (!photoUrl) {
     return {
       activeCover: await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context)),
       previousActiveCover: null,
@@ -2357,7 +2413,7 @@ async function maybeCreateSpoonCover(
     hasPhoto: true,
     useAsRecipeCover: input.useAsRecipeCover,
   });
-  if (!decision.shouldCreateCover) {
+  if (!decision.shouldCreateCover && !input.unfinished) {
     return {
       activeCover: await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context)),
       previousActiveCover: null,
@@ -2367,45 +2423,71 @@ async function maybeCreateSpoonCover(
   }
 
   const previousActiveCover = await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
-  const cover = await createCover(input.db, {
+  // The cover takes the cook's id, so when two tries of one request both get here only one makes it. The other finds it,
+  // and finishes it if it still needs finishing.
+  const cover = input.unfinished ?? await createCover(input.db, {
+    id: input.spoon.id,
     recipeId: input.recipe.id,
-    imageUrl: input.spoon.photoUrl,
+    imageUrl: photoUrl,
     sourceType: "spoon",
     sourceSpoonId: input.spoon.id,
     status: "processing",
     createdById: input.principal.id,
-    sourceImageUrl: input.spoon.photoUrl,
+    sourceImageUrl: photoUrl,
     generationStatus: "processing",
+  }).catch((error: unknown) => {
+    if (isPrismaErrorCode(error, "P2002")) return null;
+    throw error;
   });
-  await activateSpoonCoverForDecision(input.db, {
-    recipeId: input.recipe.id,
-    coverId: cover.id,
-    decision,
-    previousActiveCoverId: input.recipe.activeCoverId,
-  });
-  await queueApiRecipeCoverStylization(args, {
-    db: input.db,
-    userId: input.principal.id,
-    recipeId: input.recipe.id,
-    coverId: cover.id,
-    rawPhotoUrl: input.spoon.photoUrl,
-    recipeTitle: input.recipe.title,
-    sourceType: "spoon",
-    activateWhenReady: false,
-    suppressAutoActivation: false,
-  });
+  if (!cover) return await spoonCoverData(args, { ...input, firstTry: false });
+  // The first try makes its cover active. A later one does so only if the recipe's cover choice is still the one the first
+  // try found, or nobody has made one (auto-seed), and the write itself checks that. Otherwise the cook's newer choice
+  // stays, and the photo is still drawn. This reads the first try's choice only now, because loading the active cover
+  // above can settle it, which moves the saved choice along.
+  let activated = false;
+  if (decision.shouldCreateCover && input.recipe.activeCoverId !== cover.id) {
+    activated = await activateSpoonCoverForDecision(input.db, {
+      recipeId: input.recipe.id,
+      coverId: cover.id,
+      decision,
+      previousActiveCoverId: input.recipe.activeCoverId,
+      onlyFrom: input.firstTry && !input.unfinished ? undefined : await savedCoverChoice(input.db, input.reservation, input.recipe.id),
+    });
+  }
+  if (await claimCoverDrawing(input.db, input.reservation, cover.id)) {
+    if (input.unfinished) {
+      // The stuck-drawing check times a drawing from here, instead of from when the cover was made. The drawing is asked
+      // for even if this fails.
+      await Promise.allSettled([startRecipeCoverRegeneration(input.db, cover, {
+        createdById: input.principal.id,
+        rawPhotoUrl: photoUrl,
+        promptAddition: null,
+      })]);
+    }
+    await queueApiRecipeCoverStylization(args, {
+      db: input.db,
+      userId: input.principal.id,
+      recipeId: input.recipe.id,
+      coverId: cover.id,
+      rawPhotoUrl: photoUrl,
+      recipeTitle: input.recipe.title,
+      sourceType: "spoon",
+      activateWhenReady: false,
+      suppressAutoActivation: false,
+    });
+  }
 
   const nextRecipe = await loadActiveRecipeForSpoons(input.db, input.recipe.id);
   const createdCover = await input.db.recipeCover.findFirstOrThrow({ where: { id: cover.id, recipeId: input.recipe.id } });
   return {
     activeCover: await activeFullCoverPayload(input.db, nextRecipe, input.origin, requestD1(args.context)),
-    previousActiveCover,
+    previousActiveCover: activated ? previousActiveCover : null,
     createdCover: fullCoverPayload(createdCover, nextRecipe, input.origin),
     generationStatus: createdCover.generationStatus,
   };
 }
 
-async function isRecoveredOriginCook(db: ApiV1Db, recipe: RecipeForApiV1SpoonCoverRow, spoon: RecipeSpoon, principal: ApiPrincipal) {
+async function isRecoveredOriginCook(db: ApiV1Db, recipe: { id: string; chefId: string }, spoon: RecipeSpoon, principal: ApiPrincipal) {
   if (recipe.chefId !== principal.id || spoon.chefId !== principal.id || spoon.recipeId !== recipe.id) return false;
   const earlierSpoon = await db.recipeSpoon.findFirst({
     where: {
@@ -2421,22 +2503,67 @@ async function isRecoveredOriginCook(db: ApiV1Db, recipe: RecipeForApiV1SpoonCov
   return !earlierSpoon;
 }
 
-async function existingSpoonCoverPayload(db: ApiV1Db, recipe: RecipeForApiV1SpoonCoverRow, spoon: RecipeSpoon, origin: string, d1: D1ReadDatabase | null) {
-  const existingCover = await db.recipeCover.findFirst({
-    where: {
-      recipeId: recipe.id,
-      sourceSpoonId: spoon.id,
-    },
+/** The answer about a cook's cover: the one it already has, finished first if an earlier try left it half made, or a new one. */
+async function spoonCoverData(
+  args: ApiV1RouteArgs,
+  input: Omit<Parameters<typeof maybeCreateSpoonCover>[1], "unfinished">,
+): Promise<SpoonCoverData> {
+  const { db, origin, spoon } = input;
+  const covers = await db.recipeCover.findMany({
+    where: { recipeId: input.recipe.id, sourceSpoonId: spoon.id },
     orderBy: { createdAt: "desc" },
   });
-  if (!existingCover) return null;
-  const nextRecipe = await loadActiveRecipeForSpoons(db, recipe.id);
+  // The cover this request makes has the cook's id. Any other was made from the cook later, or before covers took that id.
+  const own = covers.find((cover) => cover.id === spoon.id);
+  // A cover the cook archived or had drawn again since is theirs now, so it is left as it is.
+  if (own && !own.archivedAt && !own.generationStartedAt &&
+    !(await writeFinished(db, input.reservation, WRITE_FINISHED_RESOURCE.recipeCover, own.id))) {
+    return await maybeCreateSpoonCover(args, { ...input, unfinished: own });
+  }
+  const existingCover = own ?? covers[0];
+  if (!existingCover) return await maybeCreateSpoonCover(args, { ...input, unfinished: null });
+  const nextRecipe = await loadActiveRecipeForSpoons(db, input.recipe.id);
   return {
-    activeCover: await activeFullCoverPayload(db, nextRecipe, origin, d1),
+    activeCover: await activeFullCoverPayload(db, nextRecipe, origin, requestD1(args.context)),
     previousActiveCover: null,
     createdCover: fullCoverPayload(existingCover, nextRecipe, origin),
     generationStatus: existingCover.generationStatus,
   };
+}
+
+/** Sends a notification after a write, in the background when the host allows it. */
+async function sendApiV1Notification(args: ApiV1RouteArgs, send: (deps: NotificationDispatchDeps) => Promise<unknown>) {
+  try {
+    const env = args.context.cloudflare?.env ?? {};
+    const waitUntil = apiV1WaitUntilFor(args);
+    const task = send({
+      vapid: getVapidConfig(env as VapidEnv),
+      nativePush: getNativePushConfig(env as NativePushEnv),
+      waitUntil,
+      postHogConfig: resolvePostHogServerConfig(env),
+    });
+    if (waitUntil) waitUntil(task);
+    else await task;
+  } catch {
+    // VAPID is optional in local/dev environments; missing push config must not break the write.
+  }
+}
+
+/** Tells the recipe's chef about a cook, and fellow chefs about a chef's first cook of their own recipe. */
+async function notifyApiV1Cook(
+  args: ApiV1RouteArgs,
+  input: { db: ApiV1Db; principal: ApiPrincipal; recipe: { id: string; title: string }; spoonId: string; isOriginCook: boolean },
+) {
+  const { db, principal, recipe, spoonId } = input;
+  await sendApiV1Notification(args, (deps) =>
+    notifySpoonOnMyRecipe(db, { recipeId: recipe.id, spoonerId: principal.id, spoonId }, deps));
+  if (!input.isOriginCook) return;
+  await sendApiV1Notification(args, (deps) => fanoutFellowChefOriginCook(db, {
+    spoonerId: principal.id,
+    recipeId: recipe.id,
+    recipeTitle: recipe.title,
+    spoonerUsername: principal.username,
+  }, deps));
 }
 
 async function recipeSpoonCreateData(
@@ -2449,6 +2576,8 @@ async function recipeSpoonCreateData(
     clientMutationId: string;
     isOriginCook: boolean;
     useAsRecipeCover: boolean;
+    reservation: ApiIdempotencyKey;
+    firstTry: boolean;
   },
 ) {
   const origin = publicContentOrigin(args);
@@ -2457,8 +2586,7 @@ async function recipeSpoonCreateData(
     where: { id: input.spoonId, recipeId: input.recipeId },
     include: { chef: { select: API_V1_SPOON_CHEF_SELECT } },
   });
-  const existingCoverData = await existingSpoonCoverPayload(input.db, recipe, spoon, origin, requestD1(args.context));
-  const coverData = existingCoverData ?? await maybeCreateSpoonCover(args, {
+  const coverData = await spoonCoverData(args, {
     db: input.db,
     origin,
     principal: input.principal,
@@ -2466,7 +2594,11 @@ async function recipeSpoonCreateData(
     spoon,
     isOriginCook: input.isOriginCook,
     useAsRecipeCover: input.useAsRecipeCover,
+    reservation: input.reservation,
+    firstTry: input.firstTry,
   });
+  // Also reached when a cook is recovered, because the first try may have stopped before notifying.
+  await notifyApiV1Cook(args, { ...input, recipe });
   return {
     spoon: spoonPayload(spoon, origin),
     isOriginCook: input.isOriginCook,
@@ -2506,6 +2638,8 @@ async function recoverRecipeSpoonCreate(
       clientMutationId: input.clientMutationId,
       isOriginCook: await isRecoveredOriginCook(input.db, recipe, spoon, input.principal),
       useAsRecipeCover: input.useAsRecipeCover,
+      reservation: input.record,
+      firstTry: false,
     }),
   };
 }
@@ -2548,7 +2682,8 @@ async function handleRecipeSpoonCreate(args: ApiV1RouteArgs, requestId: string, 
   const photoUrl = optionalNullableString(body.photoUrl, "photoUrl", 2048);
   const useAsRecipeCover = optionalBoolean(body.useAsRecipeCover, "useAsRecipeCover");
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "recipes.spoons.create", async (db, reservation) => {
-    await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
+    const recipe = await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
+    const firstTry = useAsRecipeCover && await saveCoverChoice(db, reservation, recipe);
     let created: Awaited<ReturnType<typeof createSpoon>>;
     try {
       created = await createSpoon(db, {
@@ -2573,6 +2708,8 @@ async function handleRecipeSpoonCreate(args: ApiV1RouteArgs, requestId: string, 
         clientMutationId,
         isOriginCook: created.isOriginCook,
         useAsRecipeCover,
+        reservation,
+        firstTry,
       }),
     };
   }, {
@@ -2619,7 +2756,7 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
   };
 
   return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.spoons.create", async (db, reservation) => {
-    await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
+    const recipe = await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
 
     if (!hasUploadedImageFile(photo)) {
       throw new ApiV1Error("validation_error", "Please select a photo to upload", { field: "photo", reason: "missing" });
@@ -2635,6 +2772,7 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
       throw new ApiV1Error("validation_error", photoError, { field: "photo" });
     }
 
+    const firstTry = useAsRecipeCover && await saveCoverChoice(db, reservation, recipe);
     const photoUrl = await storeImage({
       bucket: apiV1CloudflareFor(args)?.env?.PHOTOS,
       file: photo,
@@ -2669,6 +2807,8 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
         clientMutationId,
         isOriginCook: created.isOriginCook,
         useAsRecipeCover,
+        reservation,
+        firstTry,
       }),
     };
   }, recipeSpoonCreateRecoveryOptions(args, { principal, recipeId, clientMutationId, useAsRecipeCover }));
@@ -2784,13 +2924,18 @@ async function recoverRecipeImageUpload(
     attempt: ApiV1RecoveryAttempt;
   },
 ): Promise<ApiV1IdempotentMutationResult | null> {
-  await loadOwnedCoverRecipe(input.db, input.principal, input.recipeId);
+  const recipe = await loadOwnedCoverRecipe(input.db, input.principal, input.recipeId);
   // Without the marker the upload may have stopped (or may still be running) before its spoon,
   // activation or job: the cover row alone is not an upload.
   if (!await writeFinished(input.db, input.record, WRITE_FINISHED_RESOURCE.recipeImageUpload, input.record.id)) {
-    const abandoned = !input.attempt.stopped
-      && Date.now() - input.record.createdAt.getTime() >= ABANDONED_UPLOAD_AFTER_MS;
-    if (abandoned) await releaseAbandonedRecipeImageUpload(args, input);
+    if (input.attempt.takenOver) {
+      // The upload before this one has stopped, however recently, and its own clean-up may have failed too. This retry
+      // keeps the key and uploads afresh under the same ids, so nothing of that one may be left.
+      await undoAbandonedRecipeImageUpload(args, input);
+    } else if (!input.attempt.stopped && Date.now() - input.record.updatedAt.getTime() >= ABANDONED_UPLOAD_AFTER_MS) {
+      await undoAbandonedRecipeImageUpload(args, input);
+      await releaseAbandonedUploadKey(input.db, input.record.id);
+    }
     return null;
   }
   const cover = await input.db.recipeCover.findFirst({
@@ -2799,32 +2944,41 @@ async function recoverRecipeImageUpload(
       recipeId: input.recipeId,
       createdById: input.principal.id,
     },
-    select: { id: true, sourceSpoonId: true },
+    select: { id: true, sourceSpoonId: true, sourceSpoon: true },
   });
   if (!cover) return null;
 
-  return {
-    status: 201,
-    data: await recipeImageUploadData(args, {
+  const data = await recipeImageUploadData(args, {
+    db: input.db,
+    principal: input.principal,
+    recipeId: input.recipeId,
+    coverId: cover.id,
+    spoonId: cover.sourceSpoonId,
+    clientMutationId: input.clientMutationId,
+    previousActiveCover: null,
+  });
+  // The first try may have stopped before notifying.
+  if (cover.sourceSpoon) {
+    await notifyApiV1Cook(args, {
       db: input.db,
       principal: input.principal,
-      recipeId: input.recipeId,
-      coverId: cover.id,
-      spoonId: cover.sourceSpoonId,
-      clientMutationId: input.clientMutationId,
-      previousActiveCover: null,
-    }),
-  };
+      recipe,
+      spoonId: cover.sourceSpoon.id,
+      isOriginCook: await isRecoveredOriginCook(input.db, recipe, cover.sourceSpoon, input.principal),
+    });
+  }
+  return { status: 201, data };
 }
 
 /**
- * An upload that stopped before its marker and never cleaned up after itself (its Worker died)
- * would hold its key in flight for the key's whole lifetime. Undo what it left, as its own
- * cleanup would have, and release the key, so the client's next retry runs the upload afresh.
- * Its cover id is the key's id. The recipe's earlier active cover is not known here, so if the
- * stopped upload had activated its cover, the recipe is left with no active cover.
+ * An upload that stopped before its marker and never cleaned up after itself (its Worker died, or
+ * the clean-up failed) would hold its key in flight for the key's whole lifetime. Undo what it left,
+ * as its own cleanup would have, so that with the key released, or taken over, a retry runs the
+ * upload afresh. Its cover and its cook both have the key's id, so a cook is found even when it was
+ * never linked to the cover, or the cover has already gone. The recipe's earlier active cover is not
+ * known here, so if the stopped upload had activated its cover, the recipe is left with no active cover.
  */
-async function releaseAbandonedRecipeImageUpload(
+async function undoAbandonedRecipeImageUpload(
   args: ApiV1RouteArgs,
   input: { db: ApiV1Db; principal: ApiPrincipal; recipeId: string; record: ApiIdempotencyKey },
 ) {
@@ -2832,22 +2986,24 @@ async function releaseAbandonedRecipeImageUpload(
     where: { id: input.record.id, recipeId: input.recipeId, createdById: input.principal.id },
     select: { imageUrl: true, sourceSpoonId: true },
   });
+  // Spoon first, then cover, then photo, and the caller's key last. A failed delete throws, the key stays held,
+  // and the next retry repeats only what is left: the cover row still points at the photo
+  // until it goes, so neither the spoon nor the photo is ever orphaned.
+  // Each delete is by id, so it runs again after a transient D1 error.
+  // An upload from before cooks took the key's id is found by its cover's link.
+  const spoonIds = [input.record.id, cover?.sourceSpoonId].filter((id) => typeof id === "string");
+  await retryD1Write({ scope: "upload.release_spoon" }, () =>
+    input.db.recipeSpoon.deleteMany({ where: { id: { in: spoonIds }, chefId: input.principal.id, recipeId: input.recipeId } }));
   if (cover) {
-    // Spoon first, then cover, then photo, then key. A failed delete throws, the key stays held,
-    // and the next retry repeats only what is left: the cover row still points at the photo
-    // until it goes, so neither the spoon nor the photo is ever orphaned.
-    // Each delete is by id, so it runs again after a transient D1 error.
-    const spoonId = cover.sourceSpoonId;
-    if (spoonId) {
-      await retryD1Write({ scope: "upload.release_spoon" }, () =>
-        input.db.recipeSpoon.deleteMany({ where: { id: spoonId, recipeId: input.recipeId } }));
-    }
     await retryD1Write({ scope: "upload.release_cover" }, () =>
       input.db.recipeCover.deleteMany({ where: { id: input.record.id, recipeId: input.recipeId } }));
     await cleanupUploadedRecipeImageObject(args, input.principal, cover.imageUrl);
   }
+}
+
+async function releaseAbandonedUploadKey(db: ApiV1Db, id: string) {
   await retryD1Write({ scope: "upload.release_key" }, () =>
-    input.db.apiIdempotencyKey.deleteMany({ where: { id: input.record.id, responseStatus: null } }));
+    db.apiIdempotencyKey.deleteMany({ where: { id, responseStatus: null } }));
 }
 
 async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, recipeId: string) {
@@ -2903,6 +3059,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
     let uploadedImageUrl: string | null = null;
     let createdCoverId: string | null = null;
     let createdSpoonId: string | null = null;
+    let isOriginCook = false;
     let finishedMarked = false;
 
     try {
@@ -2933,6 +3090,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
         let created: Awaited<ReturnType<typeof createSpoon>>;
         try {
           created = await createSpoon(db, {
+            id: reservation.id,
             chefId: principal.id,
             recipeId,
             photoUrl: uploadedImageUrl,
@@ -2944,6 +3102,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
           throw mapSpoonDomainErrorForApiV1(error);
         }
         createdSpoonId = created.spoon.id;
+        isOriginCook = created.isOriginCook;
         const coverId = createdCover.id;
         // Sets a fixed value by id, so it runs again after a transient D1 error.
         createdCover = await retryD1Write({ scope: "cover.link_spoon" }, () => db.recipeCover.update({
@@ -2983,18 +3142,18 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
         });
       }
 
-      return {
-        status: 201,
-        data: await recipeImageUploadData(args, {
-          db,
-          principal,
-          recipeId,
-          coverId: createdCover.id,
-          spoonId: createdSpoonId,
-          clientMutationId,
-          previousActiveCover,
-        }),
-      };
+      const data = await recipeImageUploadData(args, {
+        db,
+        principal,
+        recipeId,
+        coverId: createdCover.id,
+        spoonId: createdSpoonId,
+        clientMutationId,
+        previousActiveCover,
+      });
+      // Last, because a failure above undoes the cook.
+      if (createdSpoonId) await notifyApiV1Cook(args, { db, principal, recipe, spoonId: createdSpoonId, isOriginCook });
+      return { status: 201, data };
     } catch (error) {
       // A step after the marker failed. Undo the marker before undoing the upload; if the marker
       // cannot be removed, keep the upload whole, so recovery's answer that it is done stays true.
@@ -3008,6 +3167,12 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
       throw error;
     }
   }, {
+    // A failed upload whose clean-up failed too keeps its key, so a retry undoes what is left instead of adding to it.
+    deleteReservationOnWriteError: false,
+    hasRecoverableWrite: async (db, { id }) => Boolean(
+      await db.recipeCover.findUnique({ where: { id }, select: { id: true } })
+        ?? await db.recipeSpoon.findUnique({ where: { id }, select: { id: true } }),
+    ),
     recoverInFlight: async (db, record, attempt) => recoverRecipeImageUpload(args, {
       db,
       principal,
@@ -3094,11 +3259,12 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
   const promptAddition = optionalPromptAddition(body.promptAddition);
   const idempotencyBody = { clientMutationId, imageUrl, activate, generateEditorial, promptAddition };
 
-  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.covers.create", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.covers.create", async (db, reservation) => {
     const recipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const previousActiveCover = await activeFullCoverPayload(db, recipe, origin, requestD1(args.context));
     await validateApiV1RecipeCoverImageUrl(args, principal, imageUrl);
-    const cover = await createCover(db, {
+    const cover = await createCoverOnce(db, {
+      id: reservation.id,
       recipeId,
       imageUrl,
       sourceType: "chef-upload",
@@ -3119,6 +3285,7 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
     }
 
     if (generateEditorial) {
+      await markCoverBeforeQueueing(db, reservation, cover.id);
       await queueApiRecipeCoverStylization(args, {
         db,
         userId: principal.id,
@@ -3136,6 +3303,8 @@ async function handleRecipeCoverCreate(args: ApiV1RouteArgs, requestId: string, 
           coverMode: "manual",
         } : undefined,
       });
+    } else {
+      await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     }
 
     const nextRecipe = await loadOwnedCoverRecipe(db, principal, recipeId);
@@ -3161,11 +3330,12 @@ async function handleRecipeCoverGenerate(args: ApiV1RouteArgs, requestId: string
   const activateWhenReady = optionalBoolean(body.activateWhenReady, "activateWhenReady");
   const idempotencyBody = { clientMutationId, promptAddition, activateWhenReady };
 
-  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.covers.generate", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.covers.generate", async (db, reservation) => {
     const origin = publicContentOrigin(args);
     const recipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const previousActiveCover = await activeFullCoverPayload(db, recipe, origin, requestD1(args.context));
-    const cover = await createCover(db, {
+    const cover = await createCoverOnce(db, {
+      id: reservation.id,
       recipeId,
       imageUrl: "",
       sourceType: "ai-placeholder",
@@ -3177,6 +3347,7 @@ async function handleRecipeCoverGenerate(args: ApiV1RouteArgs, requestId: string
       promptAddition,
     });
 
+    await markCoverBeforeQueueing(db, reservation, cover.id);
     await queueApiRecipePlaceholderGeneration(args, {
       db,
       userId: principal.id,
@@ -3315,7 +3486,7 @@ async function handleRecipeCoverRegenerate(args: ApiV1RouteArgs, requestId: stri
   const activateWhenReady = optionalBoolean(body.activateWhenReady, "activateWhenReady");
   const idempotencyBody = { clientMutationId, coverId, promptAddition, activateWhenReady };
 
-  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.covers.regenerate", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.covers.regenerate", async (db, reservation) => {
     const origin = publicContentOrigin(args);
     const recipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const previousActiveCover = await activeFullCoverPayload(db, recipe, origin, requestD1(args.context));
@@ -3330,7 +3501,8 @@ async function handleRecipeCoverRegenerate(args: ApiV1RouteArgs, requestId: stri
     if (!rawPhotoUrl.trim()) {
       throw new ApiV1Error("validation_error", "Cover has no source image");
     }
-    const regeneration = await startRecipeCoverRegeneration(db, cover, { createdById: principal.id, rawPhotoUrl, promptAddition });
+    const regeneration = await startRecipeCoverRegeneration(db, cover, { createdById: principal.id, rawPhotoUrl, promptAddition, childCoverId: reservation.id });
+    await markCoverBeforeQueueing(db, reservation, regeneration.coverId);
     await queueApiRecipeCoverStylization(args, {
       db,
       userId: principal.id,
@@ -3371,7 +3543,7 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
   const activate = optionalBoolean(body.activate, "activate");
   const generateEditorial = optionalBoolean(body.generateEditorial, "generateEditorial", true);
 
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "recipes.covers.from-spoon", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "recipes.covers.from-spoon", async (db, reservation) => {
     const origin = publicContentOrigin(args);
     const recipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const previousActiveCover = await activeFullCoverPayload(db, recipe, origin, requestD1(args.context));
@@ -3382,7 +3554,8 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
     if (!spoon?.photoUrl) {
       throw new ApiV1Error("not_found", "Spoon photo not found", { resource: "recipe_spoon", spoonId });
     }
-    const cover = await createCover(db, {
+    const cover = await createCoverOnce(db, {
+      id: reservation.id,
       recipeId,
       imageUrl: spoon.photoUrl,
       sourceType: "spoon",
@@ -3392,7 +3565,11 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
       sourceImageUrl: spoon.photoUrl,
       generationStatus: generateEditorial ? "processing" : "none",
     });
+    if (activate && !generateEditorial) {
+      await setActiveRecipeCover(db, { recipeId, coverId: cover.id, variant: "image" }, requestD1(args.context));
+    }
     if (generateEditorial) {
+      await markCoverBeforeQueueing(db, reservation, cover.id);
       await queueApiRecipeCoverStylization(args, {
         db,
         userId: principal.id,
@@ -3409,8 +3586,8 @@ async function handleRecipeCoverFromSpoon(args: ApiV1RouteArgs, requestId: strin
           coverMode: recipe.coverMode,
         } : undefined,
       });
-    } else if (activate) {
-      await setActiveRecipeCover(db, { recipeId, coverId: cover.id, variant: "image" }, requestD1(args.context));
+    } else {
+      await markWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCover, cover.id);
     }
     const nextRecipe = await loadOwnedCoverRecipe(db, principal, recipeId);
     const createdCover = await db.recipeCover.findFirstOrThrow({ where: { id: cover.id, recipeId } });
@@ -3815,6 +3992,10 @@ async function handleCookbookRecipeAdd(
       throw error;
     }
 
+    if (added) {
+      await sendApiV1Notification(args, (deps) => notifyCookbookSaveOfMine(db, { recipeId, actorId: principal.id }, deps));
+    }
+
     const cookbook = await loadExistingCookbookById(db, cookbookId, await apiReader(principal, { db }));
     return {
       status: added ? 201 : 200,
@@ -4174,12 +4355,23 @@ async function handleShoppingListSync(args: ApiV1RouteArgs, requestId: string, p
 
 async function planCaller(args: ApiV1RouteArgs, principal: ApiPrincipal, db: ApiV1WriteDb): Promise<PlanApiCaller> {
   const origin = publicContentOrigin(args);
+  const { searchParams } = new URL(args.request.url);
+  const householdId = searchParams.get("household");
+  const household = householdId === null ? null : planDataOrThrow(await householdForPlan(householdApiCaller(args, principal), householdId));
   return {
     db,
+    d1: requestD1(args.context),
+    household,
     viewer: { id: principal.id, householdChefIds: (await apiReader(principal, { db }))?.householdChefIds },
-    planId: new URL(args.request.url).searchParams.get("plan"),
+    planId: searchParams.get("plan"),
     coverUrl: (cover) => recipeCoverApiFields(cover, origin).coverImageUrl,
   };
+}
+
+/** What a plan write's saved answer is kept for: the same change to another plan, named in the address, is another change. */
+function planMutationBody(args: ApiV1RouteArgs, body: Record<string, unknown>): Record<string, unknown> {
+  const household = new URL(args.request.url).searchParams.get("household");
+  return household === null ? body : { ...body, household };
 }
 
 function planDataOrThrow<T>(result: PlanApiResult<T>): T {
@@ -4209,7 +4401,7 @@ async function handlePlanEntryCreate(args: ApiV1RouteArgs, requestId: string, pr
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, PLAN_ENTRY_CREATE_FIELDS);
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.entries.create", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.entries.create", async (db) => {
     const data = planDataOrThrow(await addPlanEntry(await planCaller(args, principal, db), clientMutationId, body));
     return { status: data.created ? 201 : 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
@@ -4219,7 +4411,7 @@ async function handlePlanEntryMove(args: ApiV1RouteArgs, requestId: string, prin
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, PLAN_ENTRY_MOVE_FIELDS);
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.entries.move", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.entries.move", async (db) => {
     const data = planDataOrThrow(await movePlanEntry(await planCaller(args, principal, db), entryId, body));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
@@ -4235,7 +4427,7 @@ async function handlePlanEntryDelete(args: ApiV1RouteArgs, requestId: string, pr
   );
   const baseVersion = body.baseVersion ?? searchParams.get("baseVersion") ?? undefined;
   const idempotencyBody = { clientMutationId, ...(baseVersion === undefined ? {} : { baseVersion }) };
-  return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "plan.entries.delete", async (db) => {
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, idempotencyBody), clientMutationId, "plan.entries.delete", async (db) => {
     const data = planDataOrThrow(await removePlanEntry(await planCaller(args, principal, db), entryId, baseVersion));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
@@ -4244,10 +4436,15 @@ async function handlePlanEntryDelete(args: ApiV1RouteArgs, requestId: string, pr
 async function handlePlanShoppingList(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, PLAN_SHOPPING_FIELDS);
+  // shopping_list:write is for the cook's own list. A household's list takes what its own routes take.
+  if (new URL(args.request.url).searchParams.has("household") && !principalHasScope(principal, "kitchen:write")) {
+    throw withApiV1ErrorPrincipal(new ApiV1Error("insufficient_scope", "Missing required scope: kitchen:write"), principal);
+  }
   const clientMutationId = nonblankString(body.clientMutationId, "clientMutationId");
-  return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "plan.shopping-list", async (db) => {
-    const openList = () => shoppingListRecipeAdder(args.context, principal.id);
-    const data = planDataOrThrow(await shopForPlan(await planCaller(args, principal, db), openList, body));
+  return await runIdempotentApiV1Mutation(args, requestId, principal, planMutationBody(args, body), clientMutationId, "plan.shopping-list", async (db) => {
+    const openOwnList = () => ownListForPlan(args.context, principal.id);
+    const openSharedList = (householdId: string, listId: string) => sharedListForPlanDays(householdApiCaller(args, principal), householdId, listId);
+    const data = planDataOrThrow(await shopForPlan(await planCaller(args, principal, db), openOwnList, openSharedList, body));
     return { status: 200, data: { ...data, mutation: { clientMutationId, replayed: false } } };
   });
 }
@@ -4283,6 +4480,14 @@ async function handleSavedRecipesRead(args: ApiV1RouteArgs, requestId: string, p
       .map((recipe) => recipeSummary({ ...recipe, ...recipeCoverApiFields(recipe, origin) }, origin));
   });
   return apiV1PrivateSuccess(requestId, saved);
+}
+
+async function handleRecipeLayout(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const db = requestD1(args.context) ?? await getRequestDb(args.context);
+  if (args.request.method === "GET") return apiV1PrivateSuccess(requestId, await readRecipeLayout(db, principal.id));
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, RECIPE_LAYOUT_FIELDS);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await changeRecipeLayoutFrom(db, principal.id, body)));
 }
 
 /** What a write to the caller's organizers, smart cookbooks or Saved does, or null when the request is not one. */
@@ -4349,6 +4554,13 @@ function householdApiCaller(args: ApiV1RouteArgs, principal: ApiPrincipal): Hous
 async function handleHouseholdsRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const caller = householdApiCaller(args, principal);
   return apiV1PrivateSuccess(requestId, planDataOrThrow(await readHouseholdsInFull(caller, new URL(args.request.url).searchParams.get("version"))));
+}
+
+/** Reads an invite. It is a POST so that the link, which lets anyone in, stays out of addresses and the logs that keep them. */
+async function handleHouseholdInvitePreview(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, HOUSEHOLD_INVITE_PREVIEW_FIELDS);
+  return apiV1PrivateSuccess(requestId, planDataOrThrow(await previewHouseholdInvite(householdApiCaller(args, principal), body)));
 }
 
 type HouseholdWrite = {
@@ -4672,9 +4884,10 @@ type ApiV1IdempotentRecovery = (
 /**
  * `stopped` is true when the attempt that reserved the key is known to have stopped: recovery
  * runs in that attempt's own request after its write threw. A retry that finds the key in flight
- * cannot know whether the first attempt is still running.
+ * cannot know whether the first attempt is still running. `takenOver` is true for a retry that holds
+ * the key of an earlier request, which has stopped too: what that request left is this one's to undo.
  */
-type ApiV1RecoveryAttempt = { stopped: boolean };
+type ApiV1RecoveryAttempt = { stopped: boolean; takenOver?: boolean };
 type ApiV1IdempotentMutationOptions = {
   beforeWrite?: (
     db: ApiV1WriteDb,
@@ -4743,16 +4956,173 @@ function apiV1RecoveredReplayResponse(
   }), { idempotencyOutcome: "replayed", operation });
 }
 
+/** What a mutation's key keeps of its answer: ids only for one kept for a late resend (late-resend.server.ts). */
+function savedIdempotentAnswer(reservation: ApiIdempotencyKey, requestId: string, result: ApiV1IdempotentMutationResult) {
+  const { status } = result;
+  if (!isLateResendOperation(reservation.operation)) {
+    return { status, body: idempotentMutationBody(requestId, result.savedData ?? result.data) };
+  }
+  const kept = result.savedData ?? keptForLateResend(result.data);
+  return kept
+    ? { status, body: idempotentMutationBody(requestId, kept) }
+    // It made nothing, so sending it again later makes no second one.
+    : {
+      status,
+      body: idempotentMutationBody(requestId, result.data),
+      expiresAt: new Date(reservation.createdAt.getTime() + IDEMPOTENCY_TTL_MS),
+    };
+}
+
 async function completeRecoveredIdempotencyKey(
   db: ApiV1WriteDb,
   reservation: ApiIdempotencyKey,
   requestId: string,
   result: ApiV1IdempotentMutationResult,
 ) {
-  await completeIdempotencyKey(db, reservation.id, {
-    status: result.status,
-    body: idempotentMutationBody(requestId, result.data),
-  });
+  await completeIdempotencyKey(db, reservation.id, savedIdempotentAnswer(reservation, requestId, result));
+}
+
+/**
+ * What an operation kept for a late resend has already made under this key, for a key whose answer was never saved.
+ * The row has the key's id, so it is found however it was edited or deleted since, where the operation's own recovery
+ * wants it as it was first made. An upload is left to its own recovery, which knows whether it finished.
+ */
+async function findMadeByLateResend(
+  principal: ApiPrincipal,
+  db: ApiV1Db,
+  reservation: ApiIdempotencyKey,
+  clientMutationId: string,
+): Promise<LateResendSaved | null> {
+  const { id, operation } = reservation;
+  const found = (made: Partial<LateResendSaved>, coversOf: string | null = null): LateResendSaved =>
+    ({ ...made, idsOnly: { coversOf }, mutation: { clientMutationId, replayed: false } });
+  const chefId = principal.id;
+  switch (operation) {
+    case "recipes.create":
+    case "recipes.import":
+    case "recipes.fork": {
+      if (!await db.recipe.findFirst({ where: { id, chefId }, select: { id: true } })) return null;
+      const recipe = { id, summary: false };
+      if (operation === "recipes.create") return found({ created: true, recipe });
+      if (operation === "recipes.fork") return found({ fork: { titleWasSuffixed: false }, recipe });
+      return found({ importCode: null, blockers: [], confidence: null, source: null, existingRecipeId: null, coverPending: false, recipe });
+    }
+    case "recipes.steps.create": {
+      const step = await db.recipeStep.findFirst({ where: { id, recipe: { chefId } }, select: { recipeId: true } });
+      return step && found({ created: true, step: { id }, recipe: { id: step.recipeId, summary: false } });
+    }
+    case "recipes.steps.ingredients.create": {
+      const ingredient = await db.ingredient.findFirst({ where: { id, recipeStep: { recipe: { chefId } } }, select: { recipeId: true, recipeStep: { select: { id: true } } } });
+      return ingredient && found({
+        created: true,
+        ingredient: { id },
+        step: { id: ingredient.recipeStep.id },
+        recipe: { id: ingredient.recipeId, summary: false },
+      });
+    }
+    case "recipes.spoons.create": {
+      const spoon = await db.recipeSpoon.findFirst({ where: { id, chefId }, select: { recipeId: true } });
+      return spoon && found({ spoon: { id }, isOriginCook: false }, spoon.recipeId);
+    }
+    case "cookbooks.create": {
+      const cookbook = await db.cookbook.findFirst({ where: { id, authorId: chefId }, select: { id: true } })
+        ?? await db.nativeSyncTombstone.findFirst({ where: { accountId: chefId, resourceType: "cookbook", resourceId: id }, select: { id: true } });
+      return cookbook && found({ created: true, cookbook: { id } });
+    }
+    case "recipes.covers.create":
+    case "recipes.covers.generate":
+    case "recipes.covers.regenerate":
+    case "recipes.covers.from-spoon": {
+      const { resourceType } = WRITE_FINISHED_RESOURCE.recipeCover;
+      const finished = await db.apiMutationTombstone.findFirst({ where: { idempotencyKeyId: id, resourceType }, select: { resourceId: true } });
+      const cover = finished && await db.recipeCover.findUnique({ where: { id: finished.resourceId }, select: { id: true, recipeId: true } });
+      // Without its marker, a cover may not have been made active, or its drawing asked for: the write runs again and
+      // finishes the same cover (createCoverOnce).
+      return cover && found({ createdCover: { id: cover.id } }, cover.recipeId);
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * The first answer of a change sent again, read from what it made as that is now. What has been deleted since, or is
+ * no longer the cook's to read, is null, with its id beside it (`recipeId`, `itemId` and so on), and isn't made again.
+ */
+async function answerLateResend(
+  args: ApiV1RouteArgs,
+  principal: ApiPrincipal,
+  db: ApiV1Db,
+  saved: LateResendSaved,
+): Promise<Record<string, unknown>> {
+  const { idsOnly: { coversOf }, recipe, cookbook, step, ingredient, spoon, item, items, previousActiveCover, createdCover, fork, ...answer } = saved;
+  const origin = publicContentOrigin(args);
+  const viewer = await apiReader(principal, { db });
+  const put = (name: string, id: string, made: unknown) => {
+    answer[name] = made ?? null;
+    if (!made) answer[`${name}Id`] = id;
+  };
+
+  if (recipe?.summary) {
+    put("recipe", recipe.id, await db.recipe.findFirst({
+      where: { id: recipe.id, deletedAt: null, ...readableRecipeWhere(viewer) },
+      select: { id: true, title: true },
+    }));
+  } else if (recipe) {
+    const row = await loadRecipeById(db, recipe.id);
+    const readable = row && withReadableSource(row, viewer);
+    const detail = readable && recipeDetail(readable, origin);
+    put("recipe", recipe.id, detail);
+    if (step) put("step", step.id, detail && findSerializedStep(detail, step.id));
+    if (step && ingredient) put("ingredient", ingredient.id, detail && findSerializedIngredient(detail, step.id, ingredient.id)?.ingredient);
+    if (fork) {
+      const source = readable?.sourceRecipe;
+      answer.fork = readable && source && !source.deletedAt
+        ? { appliedTitle: readable.title, sourceChef: { id: source.chef.id, username: source.chef.username }, sourceRecipeId: source.id, titleWasSuffixed: fork.titleWasSuffixed }
+        : null;
+    }
+  }
+  if (cookbook) {
+    const row = await loadCookbookById(db, cookbook.id, viewer);
+    put("cookbook", cookbook.id, row && cookbookDetail(row, origin, await apiViewerHides(args, principal)));
+  }
+
+  // In the first answer's order, without any taken off the list since.
+  const itemsNow = async (listed: Array<{ id: string }>) => {
+    const rows = await db.shoppingListItem.findMany({
+      where: { id: { in: listed.map(({ id }) => id) }, deletedAt: null },
+      include: { unit: true, ingredientRef: true },
+    });
+    return listed.flatMap(({ id }) => rows.filter((row) => row.id === id).map(shoppingItem));
+  };
+  if (item) put("item", item.id, (await itemsNow([item]))[0]);
+  if (items) answer.items = await itemsNow(items);
+
+  if (spoon) {
+    const row = await db.recipeSpoon.findFirst({ where: { id: spoon.id, deletedAt: null }, include: { chef: { select: API_V1_SPOON_CHEF_SELECT } } });
+    put("spoon", spoon.id, row && spoonPayload(row, origin));
+  } else if (spoon === null) {
+    answer.spoon = null;
+  }
+  if (coversOf) {
+    const d1 = requestD1(args.context);
+    const owner = await db.recipe.findFirst({ where: { id: coversOf, deletedAt: null, ...readableRecipeWhere(viewer) } });
+    const coverNow = async (id: string | undefined) => {
+      const row = owner && id ? await db.recipeCover.findFirst({ where: { id, recipeId: owner.id } }) : null;
+      const [settled] = await settleStuckCoverGenerations(stuckCoverStore(db, d1), coversOf, [row]);
+      return settled;
+    };
+    const created = await coverNow(createdCover?.id);
+    const previous = await coverNow(previousActiveCover?.id);
+    answer.activeCover = owner && await activeFullCoverPayload(db, owner, origin, d1);
+    answer.previousActiveCover = previous && fullCoverPayload(previous, {
+      activeCoverId: previous.id,
+      activeCoverVariant: previousActiveCover!.activeVariant,
+    }, origin);
+    answer.createdCover = created && fullCoverPayload(created, owner!, origin);
+    answer.generationStatus = created && created.generationStatus;
+  }
+  return answer;
 }
 
 function normalizeApiV1IdempotentMutationOptions(
@@ -4761,6 +5131,32 @@ function normalizeApiV1IdempotentMutationOptions(
   return typeof optionsOrRecovery === "function"
     ? { deleteReservationOnWriteError: false, recoverInFlight: optionsOrRecovery }
     : optionsOrRecovery ?? {};
+}
+
+/** What the write under a key this retry has taken over made, as any later resend will be answered, or null when it made nothing. */
+async function recoverTakenOver(
+  args: ApiV1RouteArgs,
+  principal: ApiPrincipal,
+  db: ApiV1WriteDb,
+  reservation: ApiIdempotencyKey,
+  clientMutationId: string,
+  options: ApiV1IdempotentMutationOptions,
+): Promise<ApiV1IdempotentMutationResult | null> {
+  let own: ApiV1IdempotentMutationResult | null = null;
+  try {
+    own = await options.recoverInFlight?.(db, reservation, { stopped: true, takenOver: true }) ?? null;
+  } catch (error) {
+    // The operation refuses what the cook may no longer do, such as log a cook of a recipe that has gone private.
+    // Whether that write was already made is still to be asked; if it wasn't, writing is refused the same way.
+    if (!(error instanceof ApiV1Error)) throw error;
+  }
+  if (!isLateResendOperation(reservation.operation)) return own;
+  const savedData = own ? keptForLateResend(own.data) : await findMadeByLateResend(principal, db, reservation, clientMutationId);
+  return savedData && {
+    status: own?.status ?? (reservation.operation === "recipes.covers.regenerate" ? 200 : 201),
+    data: await answerLateResend(args, principal, db, savedData),
+    savedData,
+  };
 }
 
 export async function runIdempotentApiV1Mutation(
@@ -4788,12 +5184,16 @@ export async function runIdempotentApiV1Mutation(
     key: clientMutationId,
     operation,
     requestHash,
+    ttlMs: isLateResendOperation(operation) ? LATE_RESEND_TTL_MS : IDEMPOTENCY_TTL_MS,
   });
 
   if (reservation.status === "replay") {
     const replay = replayIdempotencyResponse(reservation.record, requestId);
     const saved = replay.body as { data: Record<string, unknown> };
-    const body = options.refreshReplay ? { ...saved, data: await options.refreshReplay(saved.data) } : saved;
+    const refresh = isLateResendSaved(saved.data)
+      ? (data: Record<string, unknown>) => answerLateResend(args, principal, db, data as LateResendSaved)
+      : options.refreshReplay;
+    const body = refresh ? { ...saved, data: await refresh(saved.data) } : saved;
     return withApiV1Telemetry(Response.json(body, {
       status: replay.status,
       headers: apiV1PrivateHeaders(requestId),
@@ -4818,9 +5218,16 @@ export async function runIdempotentApiV1Mutation(
   }
 
   if (reservation.resumed) {
-    // This retry took over the key of a write that failed because D1 was briefly unavailable.
-    // That write may have committed after all; if the operation finds it, answer it.
-    const recovered = await options.recoverInFlight?.(db, reservation.record, { stopped: true });
+    // This retry took over the key of a write that failed because D1 was briefly unavailable, or
+    // that stopped a day or more ago. That write may have committed after all; if so, answer it.
+    let recovered: ApiV1IdempotentMutationResult | null;
+    try {
+      recovered = await recoverTakenOver(args, principal, db, reservation.record, clientMutationId, options);
+    } catch (error) {
+      // Nothing was written, so the next retry can take the key over at once.
+      await Promise.allSettled([releaseIdempotencyKeyForRetry(db, reservation.record.id)]);
+      throw error;
+    }
     if (recovered) {
       await completeRecoveredIdempotencyKey(db, reservation.record, requestId, recovered);
       return apiV1RecoveredReplayResponse(requestId, operation, recovered);
@@ -4872,10 +5279,11 @@ export async function runIdempotentApiV1Mutation(
 
   const responseBody = idempotentMutationBody(requestId, result.data);
   // The write has committed: answer it as committed even if its response cannot be saved.
-  const completionFailure = await completeCommittedIdempotencyKey(db, reservation.record.id, {
-    status: result.status,
-    body: result.savedData ? idempotentMutationBody(requestId, result.savedData) : responseBody,
-  });
+  const completionFailure = await completeCommittedIdempotencyKey(
+    db,
+    reservation.record.id,
+    savedIdempotentAnswer(reservation.record, requestId, result),
+  );
   if (completionFailure) reportIdempotencyCompletionFailure(args, requestId, operation, completionFailure);
 
   return withApiV1Telemetry(Response.json(responseBody, {
@@ -4894,6 +5302,7 @@ function apiV1ShoppingWriteKey(principal: ApiPrincipal, operation: string, clien
     operation,
     token: `${idempotencyClientKey(principal)}:${clientMutationId}`,
     request: body,
+    ttlMs: LATE_RESEND_TTL_MS,
   });
 }
 
@@ -5100,8 +5509,9 @@ async function handleShoppingAddFromRecipe(args: ApiV1RouteArgs, requestId: stri
       const items: ShoppingItemRow[] = [];
       for (const requested of requestedRows) {
         const identity = { shoppingListId: list.id, ingredientRefId: requested.ingredientRefId, unitId: requested.unitId };
+        // An ingredient the recipe gained since the add isn't on the list.
         const found = await findCompatibleShoppingListItem(db, identity);
-        items.push(await db.shoppingListItem.findUniqueOrThrow({ where: { id: found!.id }, include: { unit: true, ingredientRef: true } }));
+        if (found) items.push(await db.shoppingListItem.findUniqueOrThrow({ where: { id: found.id }, include: { unit: true, ingredientRef: true } }));
       }
       const created = items.filter((item) => createdIds.includes(item.id)).length;
       return { items, metadata: { created, updated: items.length - created } };
@@ -5561,18 +5971,6 @@ function booleanField(body: Record<string, unknown>, field: keyof NotificationPr
   return value;
 }
 
-async function notificationPreferencesFor(db: ApiV1Db, userId: string): Promise<NotificationPreferenceFlags> {
-  const row = await db.notificationPreference.findUnique({ where: { userId } });
-  return row
-    ? {
-        notifySpoonOnMyRecipe: row.notifySpoonOnMyRecipe,
-        notifyForkOfMyRecipe: row.notifyForkOfMyRecipe,
-        notifyCookbookSaveOfMine: row.notifyCookbookSaveOfMine,
-        notifyFellowChefOriginCook: row.notifyFellowChefOriginCook,
-      }
-    : DEFAULT_NOTIFICATION_PREFERENCES;
-}
-
 async function handleAccountRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   return withApiV1Telemetry(
     apiV1PrivateSuccess(requestId, await accountProfilePayload(args, principal.id)),
@@ -5678,22 +6076,13 @@ async function handleAccountPhotoUpload(args: ApiV1RouteArgs, requestId: string,
       throw new ApiV1Error("validation_error", imageError, { field: "photo" });
     }
 
-    const previous = await db.user.findUnique({
-      where: { id: principal.id },
-      select: { photoUrl: true },
-    });
-    const normalizedPhoto = await normalizeAccountPhotoFile(photo);
+    const storage = profilePhotoStorage(args.context);
     const photoUrl = await storeImage({
-      bucket: args.context.cloudflare?.env?.PHOTOS,
-      file: normalizedPhoto,
+      bucket: storage.bucket,
+      file: await normalizeAccountPhotoFile(photo),
       namespace: `profiles/${principal.id}`,
     });
-    await retryAccountD1Write({ scope: "account.set_photo" }, () => db.user.update({
-      where: { id: principal.id },
-      data: { photoUrl },
-    }));
-    // The replaced photo's stored file is no longer referenced (see account settings' upload).
-    await deleteAvatarBestEffort(args.context, principal.id, previous?.photoUrl);
+    await setProfilePhoto(db, storage, principal.id, photoUrl);
 
     return {
       status: 200,
@@ -5709,27 +6098,7 @@ async function handleAccountPhotoRemove(args: ApiV1RouteArgs, requestId: string,
   const idempotencyBody = { clientMutationId };
 
   return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "account.photo.remove", async (db) => {
-    const user = await db.user.findUnique({
-      where: { id: principal.id },
-      select: { photoUrl: true },
-    });
-    const env = args.context.cloudflare?.env;
-    const postHogConfig = env
-      ? resolvePostHogServerConfig(env)
-      : ({ enabled: false, reason: "missing-key" } as const);
-
-    await deleteStoredImageWithCapture({
-      bucket: env?.PHOTOS,
-      imageUrl: user?.photoUrl,
-      event: "spoonjoy.storage.avatar_delete_failed",
-      postHogConfig,
-      waitUntil: apiV1WaitUntilFor(args),
-      distinctId: principal.id,
-    });
-    await retryAccountD1Write({ scope: "account.remove_photo" }, () => db.user.update({
-      where: { id: principal.id },
-      data: { photoUrl: null },
-    }));
+    await setProfilePhoto(db, profilePhotoStorage(args.context), principal.id, null);
 
     return {
       status: 200,
@@ -6089,7 +6458,7 @@ async function handleNativeChefsRead(args: ApiV1RouteArgs, requestId: string, pr
 async function handleNotificationPreferencesRead(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const db = await getRequestDb(args.context);
   return withApiV1Telemetry(
-    apiV1PrivateSuccess(requestId, await notificationPreferencesFor(db, principal.id)),
+    apiV1PrivateSuccess(requestId, await readNotificationPreferences(db, principal.id)),
     { idempotencyOutcome: "none" },
   );
 }
@@ -6115,14 +6484,7 @@ async function handleNotificationPreferencesUpdate(args: ApiV1RouteArgs, request
     clientMutationId,
     ...preferences,
   }, clientMutationId, "account.notification-preferences.update", async (db) => {
-    await retryAccountD1Write({ scope: "notification_preference.save" }, () => db.notificationPreference.upsert({
-      where: { userId: principal.id },
-      create: {
-        userId: principal.id,
-        ...preferences,
-      },
-      update: preferences,
-    }));
+    await saveNotificationPreferences(db, principal.id, preferences);
 
     return {
       status: 200,
@@ -6737,15 +7099,22 @@ function ingredientMatchesCreateInput(
  * spoon, an activation or a job that did not happen.
  */
 const WRITE_FINISHED_RESOURCE = {
+  recipeCover: { operation: "recipes.covers", resourceType: "recipe_cover" },
   recipeImageUpload: { operation: "recipes.image.upload", resourceType: "recipe_cover" },
   recipeCreate: { operation: "recipes.create", resourceType: "recipe" },
 } as const;
 
-/** How long after its reservation an unfinished write is taken to have stopped. */
+/**
+ * The recipe's cover choice as the first try of a cook sent as the cover found it, saved before that try logs the cook.
+ * It is kept under the recipe's id, where settling a stuck cover finds it (see recipe-cover-stuck.server).
+ */
+const COVER_CHOICE_BEFORE = { operation: "recipes.spoons.create", resourceType: SAVED_COVER_CHOICE_RESOURCE } as const;
+
+/** How long after its key was last taken an unfinished write is taken to have stopped. */
 export const UNFINISHED_WRITE_STOPPED_AFTER_MS = 30_000;
 
 /**
- * How long after its reservation an unfinished upload is taken to be abandoned. An upload runs
+ * How long after its key was last taken an unfinished upload is taken to be abandoned. An upload runs
  * inside its request, not in waitUntil, so it gets far longer than 30 seconds before its rows are
  * undone: releasing a live upload would let its own later cleanup overwrite the retry's cover.
  */
@@ -6765,8 +7134,9 @@ async function createMarker(
   db: ApiV1WriteDb,
   scope: string,
   reservation: ApiIdempotencyKey,
-  marker: (typeof WRITE_FINISHED_RESOURCE)[keyof typeof WRITE_FINISHED_RESOURCE],
+  marker: (typeof WRITE_FINISHED_RESOURCE)[keyof typeof WRITE_FINISHED_RESOURCE] | typeof COVER_CHOICE_BEFORE,
   resourceId: string,
+  payload: string | null = null,
 ): Promise<void> {
   const id = crypto.randomUUID();
   await retryD1Write(
@@ -6783,11 +7153,62 @@ async function createMarker(
           operation: marker.operation,
           resourceType: marker.resourceType,
           resourceId,
+          payload,
         },
       });
       return true;
     },
   );
+}
+
+/**
+ * Records that a cover is made and its drawing is about to be asked for. A failed marker fails the write, so a drawing
+ * is never asked for without one: the retry finishes the same cover, and asks for one drawing.
+ */
+async function markCoverBeforeQueueing(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, coverId: string): Promise<void> {
+  await createMarker(db, "api_marker.cover", reservation, WRITE_FINISHED_RESOURCE.recipeCover, coverId);
+}
+
+/** The recipe's cover choice the first try found, or null when none was saved. */
+async function savedCoverChoice(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, recipeId: string): Promise<SpoonCoverChoice | null> {
+  const saved = await findMutationTombstone(db, reservation, { ...COVER_CHOICE_BEFORE, resourceId: recipeId });
+  if (!saved) return null;
+  const choice = JSON.parse(saved.payload!) as Omit<SpoonCoverChoice, "updatedAt"> & { updatedAt: string };
+  return { ...choice, updatedAt: new Date(choice.updatedAt) };
+}
+
+/**
+ * Saves the recipe's cover choice for a later try, and answers whether this try is the first. A try that took over the
+ * key is not. If the try before it saved nothing and the recipe has changed since the request first arrived, the change
+ * may be the cook's newer choice, so this try saves nothing either, and none makes the photo the cover.
+ */
+async function saveCoverChoice(
+  db: ApiV1WriteDb,
+  reservation: ApiIdempotencyKey,
+  recipe: SpoonCoverChoice & { id: string },
+): Promise<boolean> {
+  const { activeCoverId, activeCoverVariant, coverMode, updatedAt } = recipe;
+  const tookOver = reservation.updatedAt > reservation.createdAt;
+  if (tookOver && updatedAt >= reservation.createdAt) return false;
+  try {
+    await createMarker(db, "api_marker.cover_choice", reservation, COVER_CHOICE_BEFORE, recipe.id,
+      JSON.stringify({ activeCoverId, activeCoverVariant, coverMode, updatedAt }));
+    return !tookOver;
+  } catch (error) {
+    if (isPrismaErrorCode(error, "P2002")) return false;
+    throw error;
+  }
+}
+
+/** Records it as markCoverBeforeQueueing does. False when another try of the same request already has. */
+async function claimCoverDrawing(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, coverId: string): Promise<boolean> {
+  try {
+    await markCoverBeforeQueueing(db, reservation, coverId);
+    return true;
+  } catch (error) {
+    if (isPrismaErrorCode(error, "P2002")) return false;
+    throw error;
+  }
 }
 
 /**
@@ -6912,7 +7333,8 @@ async function recoverNativeRecipeCreate(
     // attempt may still be running (it schedules right after its commit), the retry waits; once
     // it has stopped, recovery schedules the placeholder itself, so the answer is true. Recovery
     // claims the marker first, so two late retries never both schedule (each run spends quota).
-    const stopped = attempt.stopped || Date.now() - reservation.createdAt.getTime() >= UNFINISHED_WRITE_STOPPED_AFTER_MS;
+    // The key's updatedAt is when it was last taken, so a retry that took it over counts as running from then.
+    const stopped = attempt.stopped || Date.now() - reservation.updatedAt.getTime() >= UNFINISHED_WRITE_STOPPED_AFTER_MS;
     if (!stopped) return null;
     const claim = await claimWriteFinished(db, reservation, WRITE_FINISHED_RESOURCE.recipeCreate, reservation.id);
     const placeholder = claim === "taken" ? null : await db.recipeCover.findFirst({
@@ -7191,43 +7613,6 @@ async function handleRecipeDelete(args: ApiV1RouteArgs, requestId: string, princ
   }));
 }
 
-async function notifyNativeRecipeFork(
-  args: ApiV1RouteArgs,
-  db: ApiV1WriteDb,
-  input: {
-    appliedTitle: string;
-    forkerId: string;
-    forkedRecipeId: string;
-    sourceChefId: string;
-    sourceRecipeId: string;
-  },
-) {
-  try {
-    const env = args.context.cloudflare?.env ?? {};
-    const vapid = getVapidConfig(env as VapidEnv);
-    const nativePush = getNativePushConfig(env as NativePushEnv);
-    const waitUntil = apiV1WaitUntilFor(args);
-    const notifyTask = notifyForkOfMyRecipe(
-      db,
-      {
-        forkedRecipeId: input.forkedRecipeId,
-        sourceRecipeId: input.sourceRecipeId,
-        forkerId: input.forkerId,
-        sourceChefId: input.sourceChefId,
-        appliedTitle: input.appliedTitle,
-      },
-      { vapid, nativePush, waitUntil },
-    );
-    if (waitUntil) {
-      waitUntil(notifyTask);
-    } else {
-      await notifyTask;
-    }
-  } catch {
-    // VAPID is optional in local/dev environments; missing push config must not break a fork.
-  }
-}
-
 async function handleRecipeFork(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, sourceRecipeId: string) {
   const body = await parseApiV1JsonBody(args.request);
   const parsed = parseNativeRecipeForkBody(body);
@@ -7241,13 +7626,13 @@ async function handleRecipeFork(args: ApiV1RouteArgs, requestId: string, princip
       recipeId: reservation.id,
       d1: requestD1(args.context),
     }));
-    await notifyNativeRecipeFork(args, db, {
+    await sendApiV1Notification(args, (deps) => notifyForkOfMyRecipe(db, {
       appliedTitle: forked.data.fork.appliedTitle,
       forkerId: principal.id,
       forkedRecipeId: forked.data.recipeId,
       sourceChefId: forked.data.fork.sourceChef.id,
       sourceRecipeId: forked.data.fork.sourceRecipeId,
-    });
+    }, deps));
     const recipe = await serializedRecipeOrThrow(db, forked.data.recipeId, origin);
     return {
       status: forked.status,
@@ -7845,7 +8230,8 @@ interface NativeSignInOutcome {
   failed(reason: string): void;
 }
 
-function nativeSignInSinks(args: ApiV1RouteArgs): { capture: SignInEventCapture; identify: SignInIdentifyCapture } {
+/** Sends each sign-in event once the app's proof is read, with what it said. */
+function nativeSignInSinks(args: ApiV1RouteArgs, proof: Promise<AppProof>): { capture: SignInEventCapture; identify: SignInIdentifyCapture } {
   const env = apiV1CloudflareFor(args)?.env as PostHogServerEnv | undefined;
   const ignore = () => undefined;
   if (!env) return { capture: ignore, identify: ignore };
@@ -7853,7 +8239,9 @@ function nativeSignInSinks(args: ApiV1RouteArgs): { capture: SignInEventCapture;
   const waitUntil = apiV1WaitUntilFor(args);
   const schedule = (task: Promise<void>) => waitUntil?.(task);
   return {
-    capture: (event, distinctId, properties) => schedule(captureEvent(config, { event, distinctId, properties })),
+    capture: (event, distinctId, properties) => schedule(proof.then((app_proof) => (
+      captureEvent(config, { event, distinctId, properties: { ...properties, app_proof } })
+    ))),
     identify: (distinctId, anonDistinctId) => schedule(captureIdentify(config, { distinctId, anonDistinctId })),
   };
 }
@@ -7871,7 +8259,9 @@ async function withNativeSignInOutcome(
   method: SignInOutcomeMethod,
   handle: (outcome: NativeSignInOutcome) => Promise<Response>,
 ): Promise<Response> {
-  const { capture, identify } = nativeSignInSinks(args);
+  // Runs beside the sign-in, and starts before the handler reads the body they share.
+  const proof = checkAppProof(args.request, spoonjoyAppAttestId(args.context.cloudflare?.env), () => getRequestDb(args.context));
+  const { capture, identify } = nativeSignInSinks(args, proof);
   const accountSignIns: Promise<void>[] = [];
   let reported = false;
   const outcome: NativeSignInOutcome = {
@@ -7888,13 +8278,42 @@ async function withNativeSignInOutcome(
     },
   };
   try {
-    return await handle(outcome);
+    return withAppProofAnswer(await handle(outcome), await proof);
   } catch (error) {
     if (!reported) outcome.failed(nativeSignInFailureReason(error));
+    if (error instanceof ApiV1Error) error.appProof = await proof;
     throw error;
   } finally {
     await Promise.all(accountSignIns);
   }
+}
+
+function requireAppAttestId(args: ApiV1RouteArgs) {
+  const app = spoonjoyAppAttestId(args.context.cloudflare?.env);
+  if (!app) throw new ApiV1Error("not_found", "This server doesn't check the Spoonjoy app");
+  return app;
+}
+
+async function handleNativeAppChallengeRequest(args: ApiV1RouteArgs, requestId: string) {
+  requireAppAttestId(args);
+  const challenge = await createAppAttestChallenge(await getRequestDb(args.context));
+  return withApiV1Telemetry(
+    apiV1SamePartyPrivateSuccess(requestId, { challenge, expiresInSeconds: APP_ATTEST_CHALLENGE_MS / 1000 }, 201, {}),
+    { idempotencyOutcome: "none" },
+  );
+}
+
+async function handleNativeAppKeyRequest(args: ApiV1RouteArgs, requestId: string) {
+  const app = requireAppAttestId(args);
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, ["key", "challenge", "attestation"]);
+  const offered = {
+    key: nonblankString(body.key, "key", 128),
+    challenge: nonblankString(body.challenge, "challenge", 128),
+    attestation: nonblankString(body.attestation, "attestation", 20_000),
+  };
+  const kept = await keepAppAttestKey(await getRequestDb(args.context), app, offered);
+  return withApiV1Telemetry(apiV1SamePartyPrivateSuccess(requestId, { kept }, 201, {}), { idempotencyOutcome: "none" });
 }
 
 async function handleNativeAppleSignInRequest(args: ApiV1RouteArgs, requestId: string, outcome: NativeSignInOutcome) {
@@ -8520,6 +8939,20 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, { requestId, path, response, startedAt });
     }
 
+    if ((path === "native/app-challenge" || path === "native/app-key") && args.request.method !== "POST") {
+      throw new ApiV1Error("method_not_allowed", "Method not allowed", { allow: "POST" });
+    }
+
+    if (args.request.method === "POST" && path === "native/app-challenge") {
+      const response = await handleNativeAppChallengeRequest(args, requestId);
+      return observeApiV1Response(args, { requestId, path, response, startedAt });
+    }
+
+    if (args.request.method === "POST" && path === "native/app-key") {
+      const response = await handleNativeAppKeyRequest(args, requestId);
+      return observeApiV1Response(args, { requestId, path, response, startedAt });
+    }
+
     if (path === "native/telemetry" && args.request.method !== "POST") {
       throw new ApiV1Error("method_not_allowed", "Method not allowed", { allow: "POST" });
     }
@@ -8982,6 +9415,12 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 
+    if ((args.request.method === "GET" || args.request.method === "PATCH") && path === "me/recipe-layout") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleRecipeLayout(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
     if (args.request.method === "GET" && path === "saved-recipes") {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handleSavedRecipesRead(args, requestId, principal);
@@ -8991,6 +9430,12 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if (args.request.method === "GET" && path === "households") {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handleHouseholdsRead(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if (args.request.method === "POST" && path === "household-invites/preview") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleHouseholdInvitePreview(args, requestId, principal);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 
@@ -9048,7 +9493,7 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, {
         requestId,
         path,
-        response,
+        response: withAppProofAnswer(response, error.appProof),
         startedAt,
         principal: error.principal ?? telemetryPrincipal,
         telemetry: { errorCode: error.code },

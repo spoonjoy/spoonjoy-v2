@@ -59,6 +59,8 @@ export type NotifySpoonOnMyRecipeDeps = NotificationDispatchDeps;
 export interface NotifySpoonOnMyRecipeInput {
   recipeId: string;
   spoonerId: string;
+  /** The cook's id, from a caller that may run this again for the same cook: it notifies once. */
+  spoonId?: string;
 }
 
 export async function notifySpoonOnMyRecipe(
@@ -86,6 +88,7 @@ export async function notifySpoonOnMyRecipe(
         actorId: spooner.id,
         recipientId: recipe.chefId,
         kind: "spoon_on_my_recipe",
+        triggerKey: input.spoonId,
         payload: {
           recipeId: recipe.id,
           recipeTitle: recipe.title,

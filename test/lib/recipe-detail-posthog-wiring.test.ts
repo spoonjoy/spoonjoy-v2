@@ -172,14 +172,14 @@ describe("recipe-detail createSpoon — PostHog config threading (fanoutFellowCh
   });
 
   it("captures fan-out push failures for fellow chefs when POSTHOG_KEY is set", async () => {
-    // Spooner origin-cooks their OWN new recipe; a fellow chef they previously
-    // engaged with (spooned) gets fanned out. That fellow chef has a push sub,
+    // Spooner origin-cooks their OWN new recipe; a chef who has cooked one of
+    // their recipes gets fanned out. That fellow chef has a push sub,
     // so the dispatch reaches send_failed with the threaded config.
     const spooner = await makeUser();
     const fellow = await makeUser();
     await givePushSubscription(fellow.id);
-    const fellowRecipe = await db.recipe.create({ data: { title: "Fellow Dish", chefId: fellow.id } });
-    await db.recipeSpoon.create({ data: { chefId: spooner.id, recipeId: fellowRecipe.id, note: "yum" } });
+    const olderRecipe = await db.recipe.create({ data: { title: "Older Dish", chefId: spooner.id } });
+    await db.recipeSpoon.create({ data: { chefId: fellow.id, recipeId: olderRecipe.id, note: "yum" } });
     const ownRecipe = await db.recipe.create({ data: { title: "Spooner Origin Dish", chefId: spooner.id } });
     const scheduled: Promise<unknown>[] = [];
 
@@ -204,8 +204,8 @@ describe("recipe-detail createSpoon — PostHog config threading (fanoutFellowCh
     const spooner = await makeUser();
     const fellow = await makeUser();
     await givePushSubscription(fellow.id);
-    const fellowRecipe = await db.recipe.create({ data: { title: "Fellow Dish 2", chefId: fellow.id } });
-    await db.recipeSpoon.create({ data: { chefId: spooner.id, recipeId: fellowRecipe.id, note: "yum" } });
+    const olderRecipe = await db.recipe.create({ data: { title: "Older Dish 2", chefId: spooner.id } });
+    await db.recipeSpoon.create({ data: { chefId: fellow.id, recipeId: olderRecipe.id, note: "yum" } });
     const ownRecipe = await db.recipe.create({ data: { title: "Spooner Origin Dish 2", chefId: spooner.id } });
     const scheduled: Promise<unknown>[] = [];
 

@@ -476,12 +476,11 @@ test("a touchstart into a busy cross-origin frame is sent only once that frame's
 });
 
 // A check that the command never hangs, not of what it does: whether the frame's empty document
-// gets the watcher depends on timing and the network, so either outcome passes.
+// gets the watcher depends on timing, so either outcome passes.
 test("a touch into an iframe that never loads does not hang", async () => {
-  // A non-routable address: the connection hangs, so the frame keeps its first, empty document,
-  // which Playwright cannot evaluate in. Where the network refuses it at once, the frame shows an
-  // error page instead; either way the touch must end within the bound.
-  await frameAt(document.body, 300, { src: "http://10.255.255.1/" });
+  // The connection hangs, so the frame keeps its first, empty document. An outside address will not do: where the
+  // network refuses it, an error page can replace that document as the touch is sent, and the touch is lost.
+  await frameAt(document.body, 300, { src: await commands.silentAddress() });
   const started = performance.now();
   const outcome = await tapAt(window, 100, 350).then(
     () => "handled",

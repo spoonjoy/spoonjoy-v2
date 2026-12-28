@@ -13,6 +13,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | Tool | Purpose |
 | --- | --- |
 | `health` | Check server readiness, auth source, and whether owner-scoped writes are available. |
+| `export_account` | Return the authenticated person's private account export, including recipes and notes. |
 | `start_agent_connection` | Create a browser approval link for delegated agent access. |
 | `poll_agent_connection` | Poll a pending delegated connection and receive the one-time API token after approval. |
 | `create_api_token` | Create an owner-scoped Spoonjoy API token; the secret is returned once and stored hashed. |
@@ -29,7 +30,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `start_photo_upload` | Get a signed, single-use upload link (`putUrl`) for one JPG/PNG/WebP photo, so a photo file can be sent with `curl -T` instead of as base64. |
 | `upload_recipe_image` | Store a JPG/PNG/WebP photo, from an `uploadId` or base64 bytes, and receive a Spoonjoy image URL for recipe cover assignment. |
 | `upload_spoon_photo` | Store a JPG/PNG/WebP photo, from an `uploadId` or base64 bytes, and receive a Spoonjoy image URL for spoon photo assignment. |
-| `add_recipe_to_shopping_list` | Add all recipe ingredients to the owner shopping list. Each one adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
+| `add_recipe_to_shopping_list` | Add all recipe ingredients to the owner shopping list. Optional `scaleFactor` multiplies quantities (a finite number above 0; defaults to 1). Each one adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
 | `list_cookbooks` | List cookbooks owned by the configured owner, with active recipe counts and cover recipes. |
 | `get_cookbook` | Fetch one owner-scoped cookbook by `cookbookId`, `title`, or `cookbookTitle`. |
 | `create_cookbook` | Create or return an existing owner-scoped cookbook by exact title. |
@@ -48,9 +49,13 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `set_smart_cookbook_rules` | Replace a smart cookbook's `with` or `without` rules. A side left out keeps its rules. |
 | `get_chef_activity` | Read who cooked, forked or saved the owner's recipes, and whose they did, as the Chefs page shows it. |
 | `list_blocked_chefs`, `block_chef`, `unblock_chef` | See, block or unblock a chef for the owner, who asks for that exact chef. They need `account:read` or `account:write`. A report is sent by the person, on Spoonjoy. |
+| `get_notification_settings`, `update_notification_settings` | Read which of the four kinds of notification the owner gets and how many of their browsers and Apple devices are set up for them, and turn kinds on or off. They need `account:read` and `account:write`. |
+| `change_username` | Change the owner's username to the exact name they asked for. It needs `account:write`. |
+| `set_profile_photo`, `remove_profile_photo` | Set the owner's profile photo from an `uploadId` or `imageBase64`, or remove it. The photo it replaces is deleted. They need `account:write`. |
 | `get_cooking_now` | List the recipes the owner is in the middle of cooking, with the step and how much is checked. |
 | `get_cook_progress` | Read one recipe's cook: the current step, the scale, and each step's checklist. |
 | `update_cook_progress` | Turn a cook to a step by its id, check or uncheck items, or scale it. It changes the same session as the recipe page and the app, and keeps checks made there meanwhile. |
+| `set_recipe_layout` | Change the owner's Print and layout choices (mise en place, amounts in each step, next-time notes, larger text), which their recipes follow on every device. Choices left out stay as they are. |
 | `list_households` | List the owner's households, with their people, shared shopping lists and, for a household they own, the invites still open. |
 | `create_household`, `rename_household` | Start a household, or rename one the owner owns. |
 | `invite_to_household`, `turn_off_household_invite`, `join_household` | Make a link that lets one person join, turn an unused one off, or join with a link. |
@@ -86,9 +91,9 @@ An agent that holds a photo as a file, such as a claude.ai chat whose attachment
 
 1. Call `start_photo_upload`. It returns `{ uploadId, putUrl, expiresAt, maxBytes, mimeTypes }`.
 2. Send the file's raw bytes to `putUrl` with no `Authorization` header, for example `curl -fsS -T /mnt/user-data/uploads/<name> "$putUrl"`. The link is signed (HMAC-SHA256 over the upload id and expiry), lasts 15 minutes and takes one photo of at most `maxBytes` (5 MB), whose bytes must be a JPEG, PNG or WebP whatever its `Content-Type` says. A rejected photo leaves the link usable for the right file.
-3. Pass `uploadId` to `upload_spoon_photo`, `upload_recipe_image` or `create_recipe_cover_from_upload`, once, before `expiresAt`.
+3. Pass `uploadId` to `upload_spoon_photo`, `upload_recipe_image`, `create_recipe_cover_from_upload` or `set_profile_photo`, once, before `expiresAt`.
 
-An upload belongs to the account that started it. Another account's upload, an expired or used one, one not sent yet and one that never existed all get the same `404` answer. The sandbox must be allowed to reach `spoonjoy.app`; in claude.ai that is Settings → Capabilities → Code execution and file creation → Additional allowed domains.
+`start_photo_upload` needs `kitchen:write` or `account:write`; the tool that takes the `uploadId` checks its own scope. An upload belongs to the account that started it. Another account's upload, an expired or used one, one not sent yet and one that never existed all get the same `404` answer. The sandbox must be allowed to reach `spoonjoy.app`; in claude.ai that is Settings → Capabilities → Code execution and file creation → Additional allowed domains.
 
 Accepted image MIME types are exactly `image/jpeg`, `image/png`, and `image/webp`; GIF bytes are rejected even if mislabeled. Upload tools store production images under owner-scoped `/photos/recipes/<ownerId>/uploads/...` or `/photos/spoons/<ownerId>/uploads/...` keys. Local/test data URL fallbacks are available only when the server is explicitly configured for local image fallback; production-like missing R2 buckets reject image uploads.
 
@@ -105,6 +110,10 @@ Spoonjoy supports three MCP auth modes:
 - Trusted local/Ouro bootstrap mode: set `SPOONJOY_MCP_USER_EMAIL`. This is useful for the Ouroboros harness and local development, especially when the value comes from Ouro vault. It is not a remote auth boundary by itself; it is a trusted local stdio identity assertion.
 
 When a token is present, Spoonjoy derives ownership from the authenticated principal. Agents should omit `ownerEmail` after delegated auth; the token is the owner selector. Tool calls that try to override `ownerEmail` to another user are rejected with `403`. Without a token, owner-scoped tools require either `SPOONJOY_MCP_USER_EMAIL` or an explicit `ownerEmail`. For an owner email without an account, the read tools answer an empty kitchen and the first write makes the account.
+
+`export_account` is an exception: it accepts no owner selector and requires an OAuth or API token with both `account:read` and `kitchen:read`; the trusted local email fallback cannot export. Device connections started with `start_agent_connection` cannot grant `account:read`, so use OAuth or a personal API token with both scopes instead. The result is the same JSON export as `GET /api/v1/me/export`, including private account details and notes; photos are URLs, not downloaded image files. Treat the result as private.
+
+The HTTP and stdio MCP transports return the export inline as one JSON-RPC response, not a file or a stream of pages. Spoonjoy limits this tool's pretty-printed JSON export to 1,048,576 UTF-8 bytes; larger exports return an error without partial data. This is a Spoonjoy budget, not a guarantee of any client's capacity: JSON-RPC escaping adds overhead and clients may have smaller limits. If the export is too large or the client cannot accept it, the person can use **Download my data** at `https://spoonjoy.app/account/settings`. At about 4 KB a recipe, many chat clients run out of room at a few dozen recipes, so agents should offer that link early.
 
 API token lifecycle is available through MCP itself (`create_api_token`, `list_api_tokens`, `revoke_api_token`) and through API v1 at `/api/v1/tokens`. The raw token is returned once; save it in the MCP client's secret store or in Ouro vault.
 

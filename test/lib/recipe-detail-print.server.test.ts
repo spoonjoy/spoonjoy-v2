@@ -123,9 +123,24 @@ describe("saving the view from the recipe page", () => {
     expect(await readRecipeView(db, cookId)).toEqual(kept);
   });
 
-  it("reads a missing choice as off, on Prisma", async () => {
-    const answer = await save({ miseEnPlace: "true" }, null);
-    expect(answer).toMatchObject({ recipeView: { miseEnPlace: true, stepAmounts: false, notes: false, largeText: false } });
+  it("changes only the choices posted, so one made on another device since stays, on Prisma", async () => {
+    await saveRecipeView(db, cookId, { notes: false });
+    const answer = await save({ largeText: "true" }, null);
+    expect(answer).toMatchObject({ recipeView: { ...DEFAULT_RECIPE_VIEW, notes: false, largeText: true } });
+  });
+
+  it("answers 503 when other changes land under every try", async () => {
+    let turn = true;
+    const busy = {
+      ...d1.binding,
+      batch: async (statements: Parameters<SqliteD1["binding"]["batch"]>[0]) => {
+        if (statements.length > 1) await saveRecipeView(d1.binding as never, cookId, { notes: (turn = !turn) });
+        return d1.binding.batch(statements);
+      },
+    };
+    const answer = (await save({ largeText: "true" }, { DB: busy })) as { init?: { status?: number } };
+    expect(answer.init?.status).toBe(503);
+    expect((await readRecipeView(db, cookId)).largeText).toBe(false);
   });
 
   // A D1 binding that answers the session check and throws on anything else, as a failing save sees it.

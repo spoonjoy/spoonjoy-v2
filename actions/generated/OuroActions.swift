@@ -95,6 +95,7 @@ public enum OuroActions {
         "get_cooking_now": .read,
         "get_cook_progress": .read,
         "update_cook_progress": .write,
+        "set_recipe_layout": .write,
         "list_households": .read,
         "create_household": .write,
         "rename_household": .write,
@@ -110,6 +111,12 @@ public enum OuroActions {
         "list_blocked_chefs": .read,
         "block_chef": .write,
         "unblock_chef": .write,
+        "get_notification_settings": .read,
+        "update_notification_settings": .write,
+        "change_username": .consequential,
+        "set_profile_photo": .write,
+        "remove_profile_photo": .write,
+        "export_account": .read,
         "approve_agent_connection": .personOnly,
     ]
 
@@ -231,7 +238,7 @@ public enum AuthStatusAction {
 
 public struct AuthStatusIntent: AppIntent {
     public static let title: LocalizedStringResource = "Authentication status"
-    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.")
+    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.")
 
     public init() {}
 
@@ -2852,10 +2859,12 @@ extension ClearShoppingListButton where Label == Text {
 public struct AddRecipeToShoppingListInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
     public var recipeId: String
+    public var scaleFactor: Double?
     public var idempotencyKey: String?
-    public init(ownerEmail: String? = nil, recipeId: String, idempotencyKey: String? = nil) {
+    public init(ownerEmail: String? = nil, recipeId: String, scaleFactor: Double? = nil, idempotencyKey: String? = nil) {
         self.ownerEmail = ownerEmail
         self.recipeId = recipeId
+        self.scaleFactor = scaleFactor
         self.idempotencyKey = idempotencyKey
     }
 }
@@ -2887,16 +2896,19 @@ public struct AddRecipeToShoppingListIntent: AppIntent {
 
     @Parameter(title: "Recipe", description: "The recipe whose ingredients to add, by id.")
     public var recipeId: String
+    @Parameter(title: "Scale", description: "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.")
+    public var scaleFactor: Double?
 
     public init() {}
 
     public init(_ input: AddRecipeToShoppingListInput) {
         self.init()
         self.recipeId = input.recipeId
+        self.scaleFactor = input.scaleFactor
     }
 
     public var input: AddRecipeToShoppingListInput {
-        AddRecipeToShoppingListInput(recipeId: recipeId)
+        AddRecipeToShoppingListInput(recipeId: recipeId, scaleFactor: scaleFactor)
     }
 
     @MainActor
@@ -4276,7 +4288,7 @@ public enum StartPhotoUploadAction {
 
 public struct StartPhotoUploadIntent: AppIntent {
     public static let title: LocalizedStringResource = "Start photo upload"
-    public static let description = IntentDescription("Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image or create_recipe_cover_from_upload, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.")
+    public static let description = IntentDescription("Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image, create_recipe_cover_from_upload or set_profile_photo, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.")
 
     public init() {}
 
@@ -6165,6 +6177,106 @@ extension UpdateCookProgressButton where Label == Text {
     }
 }
 
+// MARK: set_recipe_layout (write)
+
+public struct SetRecipeLayoutInput: Codable, Sendable, Hashable {
+    public var miseEnPlace: Bool?
+    public var stepAmounts: Bool?
+    public var notes: Bool?
+    public var largeText: Bool?
+    public var ownerEmail: String?
+    public init(miseEnPlace: Bool? = nil, stepAmounts: Bool? = nil, notes: Bool? = nil, largeText: Bool? = nil, ownerEmail: String? = nil) {
+        self.miseEnPlace = miseEnPlace
+        self.stepAmounts = stepAmounts
+        self.notes = notes
+        self.largeText = largeText
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct SetRecipeLayoutOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Print and layout: Choose what your recipes show when you print or cook from them.
+@MainActor
+public enum SetRecipeLayoutAction {
+    public static let id = "set_recipe_layout"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SetRecipeLayoutInput) async throws -> SetRecipeLayoutOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SetRecipeLayoutInput, Result<SetRecipeLayoutOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SetRecipeLayoutInput) async throws -> SetRecipeLayoutOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SetRecipeLayoutIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Print and layout"
+    public static let description = IntentDescription("Change the person's Print and layout choices, which every recipe they print or cook from follows, on every device. Give only the choices to change; the rest stay. Use it when they ask for larger text, or to hide or show the mise en place, each step's amounts or their own next-time notes. Answers with all four as they now are; print_recipe's layout shows them without changing any.")
+
+    @Parameter(title: "Mise en place at the top", description: "Everything to get out, scaled and combined, above the steps.")
+    public var miseEnPlace: Bool?
+    @Parameter(title: "Amounts in each step", description: "Each step lists its own amounts.")
+    public var stepAmounts: Bool?
+    @Parameter(title: "Your next-time notes", description: "The next-time notes from the person's own cooks of the recipe.")
+    public var notes: Bool?
+    @Parameter(title: "Larger text", description: "Larger text, to read from across the counter.")
+    public var largeText: Bool?
+
+    public init() {}
+
+    public init(_ input: SetRecipeLayoutInput) {
+        self.init()
+        self.miseEnPlace = input.miseEnPlace
+        self.stepAmounts = input.stepAmounts
+        self.notes = input.notes
+        self.largeText = input.largeText
+    }
+
+    public var input: SetRecipeLayoutInput {
+        SetRecipeLayoutInput(miseEnPlace: miseEnPlace, stepAmounts: stepAmounts, notes: notes, largeText: largeText)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SetRecipeLayoutOutput, any Error>
+        do { result = .success(try await SetRecipeLayoutAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SetRecipeLayoutAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for set_recipe_layout: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SetRecipeLayoutButton<Label: View>: View {
+    public let input: SetRecipeLayoutInput
+    let label: Label
+
+    public init(_ input: SetRecipeLayoutInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SetRecipeLayoutIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Choose what your recipes show when you print or cook from them."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SetRecipeLayoutButton where Label == Text {
+    public init(_ input: SetRecipeLayoutInput) {
+        self.init(input) { Text(verbatim: "Print and layout") }
+    }
+}
+
 // MARK: list_households (read)
 
 public struct ListHouseholdsInput: Codable, Sendable, Hashable {
@@ -7170,7 +7282,7 @@ public struct GetChefActivityOutput: Codable, Sendable, Hashable {
     }
 }
 
-/// Chef activity: See who cooked, forked or saved your recipes, and whose you did.
+/// Chef activity: See who cooked or forked your recipes or saved them to a cookbook, and whose you did.
 @MainActor
 public enum GetChefActivityAction {
     public static let id = "get_chef_activity"
@@ -7188,7 +7300,7 @@ public enum GetChefActivityAction {
 
 public struct GetChefActivityIntent: AppIntent {
     public static let title: LocalizedStringResource = "Chef activity"
-    public static let description = IntentDescription("Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked, forked or saved their recipes (direction inbound) and whose recipes they did the same with (direction outbound). It is private to them. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.")
+    public static let description = IntentDescription("Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked or forked their recipes or saved them to a cookbook (direction inbound), and whose recipes they did the same with (direction outbound). It is private to them. A recipe someone keeps in Saved without a cookbook is private to that person, so it is not here: do not say nobody saved a recipe. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.")
 
     @Parameter(title: "Limit", description: "The most results to return, 1 to 25.")
     public var limit: Double?
@@ -7228,7 +7340,7 @@ public struct GetChefActivityButton<Label: View>: View {
 
     public var body: some View {
         Button(intent: GetChefActivityIntent(input)) { label }
-            .accessibilityHint(Text(verbatim: "See who cooked, forked or saved your recipes, and whose you did."))
+            .accessibilityHint(Text(verbatim: "See who cooked or forked your recipes or saved them to a cookbook, and whose you did."))
     }
 }
 
@@ -7485,6 +7597,540 @@ public struct UnblockChefButton<Label: View>: View {
 extension UnblockChefButton where Label == Text {
     public init(_ input: UnblockChefInput) {
         self.init(input) { Text(verbatim: "Unblock chef") }
+    }
+}
+
+// MARK: get_notification_settings (read)
+
+public struct GetNotificationSettingsInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct GetNotificationSettingsOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Notification settings: See which notifications you get.
+@MainActor
+public enum GetNotificationSettingsAction {
+    public static let id = "get_notification_settings"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (GetNotificationSettingsInput) async throws -> GetNotificationSettingsOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (GetNotificationSettingsInput, Result<GetNotificationSettingsOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: GetNotificationSettingsInput) async throws -> GetNotificationSettingsOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct GetNotificationSettingsIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Notification settings"
+    public static let description = IntentDescription("See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). On Spoonjoy's settings page the switches are named, in that order, \"Someone cooks my recipe\", \"Someone forks my recipe\", \"Someone saves my recipe to a cookbook\" and \"A fellow chef cooks a new recipe of their own\": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.")
+
+    public init() {}
+
+    public init(_ input: GetNotificationSettingsInput) {
+        self.init()
+    }
+
+    public var input: GetNotificationSettingsInput {
+        GetNotificationSettingsInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<GetNotificationSettingsOutput, any Error>
+        do { result = .success(try await GetNotificationSettingsAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = GetNotificationSettingsAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for get_notification_settings: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct GetNotificationSettingsButton<Label: View>: View {
+    public let input: GetNotificationSettingsInput
+    let label: Label
+
+    public init(_ input: GetNotificationSettingsInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: GetNotificationSettingsIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See which notifications you get."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension GetNotificationSettingsButton where Label == Text {
+    public init(_ input: GetNotificationSettingsInput) {
+        self.init(input) { Text(verbatim: "Notification settings") }
+    }
+}
+
+// MARK: update_notification_settings (write)
+
+public struct UpdateNotificationSettingsInput: Codable, Sendable, Hashable {
+    public var cooks: Bool?
+    public var forks: Bool?
+    public var cookbookSaves: Bool?
+    public var fellowChefFirstCooks: Bool?
+    public var ownerEmail: String?
+    public init(cooks: Bool? = nil, forks: Bool? = nil, cookbookSaves: Bool? = nil, fellowChefFirstCooks: Bool? = nil, ownerEmail: String? = nil) {
+        self.cooks = cooks
+        self.forks = forks
+        self.cookbookSaves = cookbookSaves
+        self.fellowChefFirstCooks = fellowChefFirstCooks
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct UpdateNotificationSettingsOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Change notifications: Turn kinds of notification on or off.
+@MainActor
+public enum UpdateNotificationSettingsAction {
+    public static let id = "update_notification_settings"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (UpdateNotificationSettingsInput) async throws -> UpdateNotificationSettingsOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (UpdateNotificationSettingsInput, Result<UpdateNotificationSettingsOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: UpdateNotificationSettingsInput) async throws -> UpdateNotificationSettingsOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct UpdateNotificationSettingsIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Change notifications"
+    public static let description = IntentDescription("Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.")
+
+    @Parameter(title: "Someone cooks my recipe", description: "Whether to notify the person when someone cooks their recipe. Leave it out to keep it as it is.")
+    public var cooks: Bool?
+    @Parameter(title: "Someone forks my recipe", description: "Whether to notify the person when someone forks their recipe. Leave it out to keep it as it is.")
+    public var forks: Bool?
+    @Parameter(title: "Someone saves my recipe to a cookbook", description: "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is.")
+    public var cookbookSaves: Bool?
+    @Parameter(title: "A fellow chef cooks a new recipe of their own", description: "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe. Leave it out to keep it as it is.")
+    public var fellowChefFirstCooks: Bool?
+
+    public init() {}
+
+    public init(_ input: UpdateNotificationSettingsInput) {
+        self.init()
+        self.cooks = input.cooks
+        self.forks = input.forks
+        self.cookbookSaves = input.cookbookSaves
+        self.fellowChefFirstCooks = input.fellowChefFirstCooks
+    }
+
+    public var input: UpdateNotificationSettingsInput {
+        UpdateNotificationSettingsInput(cooks: cooks, forks: forks, cookbookSaves: cookbookSaves, fellowChefFirstCooks: fellowChefFirstCooks)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<UpdateNotificationSettingsOutput, any Error>
+        do { result = .success(try await UpdateNotificationSettingsAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = UpdateNotificationSettingsAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for update_notification_settings: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct UpdateNotificationSettingsButton<Label: View>: View {
+    public let input: UpdateNotificationSettingsInput
+    let label: Label
+
+    public init(_ input: UpdateNotificationSettingsInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: UpdateNotificationSettingsIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Turn kinds of notification on or off."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension UpdateNotificationSettingsButton where Label == Text {
+    public init(_ input: UpdateNotificationSettingsInput) {
+        self.init(input) { Text(verbatim: "Change notifications") }
+    }
+}
+
+// MARK: change_username (consequential)
+
+public struct ChangeUsernameInput: Codable, Sendable, Hashable {
+    public var username: String
+    public var ownerEmail: String?
+    public init(username: String, ownerEmail: String? = nil) {
+        self.username = username
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct ChangeUsernameOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Change username: Change the name other chefs see and your profile's address.
+@MainActor
+public enum ChangeUsernameAction {
+    public static let id = "change_username"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ChangeUsernameInput) async throws -> ChangeUsernameOutput)?
+    /// How the intent asks the person before it acts. Unset, the system asks. A test sets it: return to
+    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
+    public static var confirm: (@MainActor @Sendable (ChangeUsernameInput) async throws -> Void)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ChangeUsernameInput, Result<ChangeUsernameOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ChangeUsernameInput) async throws -> ChangeUsernameOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ChangeUsernameIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Change username"
+    public static let description = IntentDescription("Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.")
+
+    @Parameter(title: "Username", description: "The new username: 3 to 50 letters, numbers, periods, underscores or hyphens.")
+    public var username: String
+
+    public init() {}
+
+    public init(_ input: ChangeUsernameInput) {
+        self.init()
+        self.username = input.username
+    }
+
+    public var input: ChangeUsernameInput {
+        ChangeUsernameInput(username: username)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Consequential: the person says yes before it acts.
+        if let confirm = ChangeUsernameAction.confirm { try await confirm(self.input) } else { try await requestConfirmation() }
+        let input = self.input
+        let result: Result<ChangeUsernameOutput, any Error>
+        do { result = .success(try await ChangeUsernameAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ChangeUsernameAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for change_username: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ChangeUsernameButton<Label: View>: View {
+    public let input: ChangeUsernameInput
+    let label: Label
+
+    public init(_ input: ChangeUsernameInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ChangeUsernameIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Change the name other chefs see and your profile's address."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ChangeUsernameButton where Label == Text {
+    public init(_ input: ChangeUsernameInput) {
+        self.init(input) { Text(verbatim: "Change username") }
+    }
+}
+
+// MARK: set_profile_photo (write)
+
+public enum SetProfilePhotoMimeTypeValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case imageJpeg = "image/jpeg"
+    case imagePng = "image/png"
+    case imageWebp = "image/webp"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Type"
+    public static let caseDisplayRepresentations: [SetProfilePhotoMimeTypeValue: DisplayRepresentation] = [
+        .imageJpeg: "image/jpeg",
+        .imagePng: "image/png",
+        .imageWebp: "image/webp",
+    ]
+}
+
+public struct SetProfilePhotoInput: Codable, Sendable, Hashable {
+    public var uploadId: String?
+    public var imageBase64: String?
+    public var mimeType: SetProfilePhotoMimeTypeValue?
+    public var filename: String?
+    public var ownerEmail: String?
+    public init(uploadId: String? = nil, imageBase64: String? = nil, mimeType: SetProfilePhotoMimeTypeValue? = nil, filename: String? = nil, ownerEmail: String? = nil) {
+        self.uploadId = uploadId
+        self.imageBase64 = imageBase64
+        self.mimeType = mimeType
+        self.filename = filename
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct SetProfilePhotoOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Set profile photo: Add or replace your profile photo.
+@MainActor
+public enum SetProfilePhotoAction {
+    public static let id = "set_profile_photo"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SetProfilePhotoInput) async throws -> SetProfilePhotoOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SetProfilePhotoInput, Result<SetProfilePhotoOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SetProfilePhotoInput) async throws -> SetProfilePhotoOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SetProfilePhotoIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Set profile photo"
+    public static let description = IntentDescription("Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.")
+
+    @Parameter(title: "Image", description: "The photo's bytes, base64-encoded. Use this or uploadId, not both; prefer uploadId, which keeps the bytes out of the conversation.")
+    public var imageBase64: String?
+    @Parameter(title: "Type", description: "The photo's type. Required with imageBase64; with uploadId, Spoonjoy reads it from the bytes.")
+    public var mimeType: SetProfilePhotoMimeTypeValue?
+    @Parameter(title: "File name", description: "The photo's file name, such as me.jpg. Required with imageBase64; optional with uploadId.")
+    public var filename: String?
+
+    public init() {}
+
+    public init(_ input: SetProfilePhotoInput) {
+        self.init()
+        self.imageBase64 = input.imageBase64
+        self.mimeType = input.mimeType
+        self.filename = input.filename
+    }
+
+    public var input: SetProfilePhotoInput {
+        SetProfilePhotoInput(imageBase64: imageBase64, mimeType: mimeType, filename: filename)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SetProfilePhotoOutput, any Error>
+        do { result = .success(try await SetProfilePhotoAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SetProfilePhotoAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for set_profile_photo: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SetProfilePhotoButton<Label: View>: View {
+    public let input: SetProfilePhotoInput
+    let label: Label
+
+    public init(_ input: SetProfilePhotoInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SetProfilePhotoIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Add or replace your profile photo."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SetProfilePhotoButton where Label == Text {
+    public init(_ input: SetProfilePhotoInput) {
+        self.init(input) { Text(verbatim: "Set profile photo") }
+    }
+}
+
+// MARK: remove_profile_photo (write)
+
+public struct RemoveProfilePhotoInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct RemoveProfilePhotoOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Remove profile photo: Go back to having no profile photo.
+@MainActor
+public enum RemoveProfilePhotoAction {
+    public static let id = "remove_profile_photo"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (RemoveProfilePhotoInput) async throws -> RemoveProfilePhotoOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (RemoveProfilePhotoInput, Result<RemoveProfilePhotoOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: RemoveProfilePhotoInput) async throws -> RemoveProfilePhotoOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct RemoveProfilePhotoIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Remove profile photo"
+    public static let description = IntentDescription("Remove and delete the person's profile photo. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.")
+
+    public init() {}
+
+    public init(_ input: RemoveProfilePhotoInput) {
+        self.init()
+    }
+
+    public var input: RemoveProfilePhotoInput {
+        RemoveProfilePhotoInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<RemoveProfilePhotoOutput, any Error>
+        do { result = .success(try await RemoveProfilePhotoAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = RemoveProfilePhotoAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for remove_profile_photo: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct RemoveProfilePhotoButton<Label: View>: View {
+    public let input: RemoveProfilePhotoInput
+    let label: Label
+
+    public init(_ input: RemoveProfilePhotoInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: RemoveProfilePhotoIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Go back to having no profile photo."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension RemoveProfilePhotoButton where Label == Text {
+    public init(_ input: RemoveProfilePhotoInput) {
+        self.init(input) { Text(verbatim: "Remove profile photo") }
+    }
+}
+
+// MARK: export_account (read)
+
+public struct ExportAccountInput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+public struct ExportAccountOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Download my data: Get a copy of your own recipes, plans, lists and cooks.
+@MainActor
+public enum ExportAccountAction {
+    public static let id = "export_account"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ExportAccountInput) async throws -> ExportAccountOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ExportAccountInput, Result<ExportAccountOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ExportAccountInput) async throws -> ExportAccountOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ExportAccountIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Download my data"
+    public static let description = IntentDescription("Get a copy of what the signed-in person put into Spoonjoy, as one JSON document: profile and email, their own recipes, cookbooks, saved recipes, their own meal plan and shopping list, and cooks with their notes. It leaves out a household's plan and lists, which get_meal_plan and get_shopping_list read. A recipe with a deletedAt date is one they deleted. It is private: save it only where the person asked. Photos are links, not files. The whole copy comes back in this answer, about 4 KB a recipe, so when they have more than a few dozen recipes, or only want the file, send them to Download my data in Account settings on their Spoonjoy site instead (/account/settings): it saves the same copy as a file. A copy over 1 MB is refused. Needs account:read and kitchen:read.")
+
+    public init() {}
+
+    public init(_ input: ExportAccountInput) {
+        self.init()
+    }
+
+    public var input: ExportAccountInput {
+        ExportAccountInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ExportAccountOutput, any Error>
+        do { result = .success(try await ExportAccountAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ExportAccountAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for export_account: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ExportAccountButton<Label: View>: View {
+    public let input: ExportAccountInput
+    let label: Label
+
+    public init(_ input: ExportAccountInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ExportAccountIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Get a copy of your own recipes, plans, lists and cooks."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ExportAccountButton where Label == Text {
+    public init(_ input: ExportAccountInput) {
+        self.init(input) { Text(verbatim: "Download my data") }
     }
 }
 

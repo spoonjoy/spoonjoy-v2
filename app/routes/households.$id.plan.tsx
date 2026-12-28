@@ -11,17 +11,18 @@ import {
   getWeek,
   parseLocalDate,
   plannableRecipes,
-  prismaPlanStore,
   type PlanActionAnswer,
   type PlanScope,
 } from "~/domains/planning";
+import { planStoreOn } from "~/domains/planning/index.server";
 import { d1HouseholdListRecipes, d1HouseholdListStore, getHouseholdList, listHouseholdLists } from "~/domains/pantry-and-shopping";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { d1UnavailableWebResponse } from "~/lib/d1-write-retry.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
-import { usePlanTimeZone } from "~/hooks/use-plan-time-zone";
+import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
+import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { Link } from "~/components/ouro/link/link";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -41,7 +42,7 @@ async function householdPlan(request: Request, context: Route.LoaderArgs["contex
   const [household, householdChefIds] = await Promise.all([getHousehold(store, householdId, userId), householdChefIdsFor(store, userId)]);
   if (!household) throw new Response("Household not found", { status: 404 });
   const scope: PlanScope = { household: household.id, actingCook: userId, householdChefIds };
-  return { userId, household, scope, plans: prismaPlanStore(await getRequestDb(context)) };
+  return { userId, household, scope, plans: planStoreOn(requestD1(context), await getRequestDb(context)) };
 }
 
 function householdLists(context: Route.LoaderArgs["context"]) {
@@ -51,15 +52,16 @@ function householdLists(context: Route.LoaderArgs["context"]) {
 export async function loader({ request, context, params }: Route.LoaderArgs) {
   const { household, scope, plans } = await householdPlan(request, context, params.id);
   const search = new URL(request.url).searchParams;
+  const asked = parseLocalDate(search.get("week"));
   const canEdit = can(household.me, "edit-shared");
   const [week, { recipes, chosenRecipeId }, shared] = await Promise.all([
-    getWeek(plans, scope, parseLocalDate(search.get("week")), new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
+    getWeek(plans, scope, asked, new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
     plannableRecipes(plans, scope, search.get("recipe")),
     // Only someone who can change the lists is offered one to shop the week onto.
     canEdit ? listHouseholdLists(householdLists(context), { householdId: household.id, userId: household.me.userId }) : null,
   ]);
   const lists = shared?.lists.map(({ id, name }) => ({ id, name })) ?? [];
-  return { household: { id: household.id, name: household.name }, canEdit, week, recipes, chosenRecipeId, lists };
+  return { household: { id: household.id, name: household.name }, canEdit, week, weekNamed: asked !== null, recipes, chosenRecipeId, lists };
 }
 
 /** Reports a failure the plan can't answer to PostHog, without holding up the response. */
@@ -79,6 +81,12 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
+
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, household, scope, plans } = await householdPlan(request, context, params.id);
   const fields = planFieldsOf(await request.formData());
@@ -91,7 +99,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const list = await getHouseholdList(householdLists(context), { householdId: household.id, listId: fields.listId ?? "", userId });
       if (!list) return planRefused(intent, "Choose one of the household's shopping lists.");
       const { start } = await getWeek(plans, scope, day);
-      const onList = d1HouseholdListRecipes(requestD1(context) as D1ReadDatabase, { listId: list.id, userId, now: new Date() });
+      const onList = d1HouseholdListRecipes(requestD1(context) as D1ReadDatabase, { listId: list.id, userId });
       const week = { from: start, to: addDays(start, 6) };
       // The list writes the new meals together, so chicken stock in two of them is one line.
       const added = await addPlannedMealsToList(plans, onList, scope, week);
@@ -107,10 +115,10 @@ export async function action({ request, context, params }: Route.ActionArgs) {
 }
 
 export default function HouseholdPlanPage() {
-  const { household, canEdit, week, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
+  const { household, canEdit, week, weekNamed, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
-  usePlanTimeZone(week.timeZone);
+  const today = usePlanToday(week);
   const basePath = `/households/${household.id}/plan`;
   return (
     <CookbookPage>
@@ -139,7 +147,7 @@ export default function HouseholdPlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
+          <WeekPlan week={week} today={today} weekNamed={weekNamed} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
         </div>
       </section>
     </CookbookPage>

@@ -40,6 +40,8 @@ function isCrossOriginPost(request: Request, baseUrl: string | undefined): boole
   return origin !== resolveIssuerOrigin(request.url, baseUrl);
 }
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const env = context.cloudflare?.env;
   if (isCrossOriginPost(request, env?.SPOONJOY_BASE_URL)) {

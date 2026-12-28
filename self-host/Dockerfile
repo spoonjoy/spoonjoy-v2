@@ -7,11 +7,14 @@ ARG SPOONJOY_VERSION=dev
 # workerd verifies the Worker's outbound HTTPS (Apple's sign-in keys, AI providers, OAuth) against
 # the system's CA certificates, which the slim base leaves out.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates patch \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/self-host
 COPY self-host/package.json self-host/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# The fix pnpm gives the app's own Miniflare, which npm doesn't apply (#944).
+COPY patches/miniflare@4.20260507.1.patch /tmp/miniflare.patch
+RUN patch -p1 -d node_modules/miniflare < /tmp/miniflare.patch
 
 WORKDIR /app
 COPY build ./build

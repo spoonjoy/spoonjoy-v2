@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { NotificationsSection } from "~/components/notifications-section";
+import { getNotificationSettings, updateNotificationSettings } from "../../actions/account.mts";
 
 vi.mock("~/lib/push-client", () => ({
   isPushSupported: vi.fn(),
@@ -143,23 +144,37 @@ describe("NotificationsSection", () => {
 });
 
 describe("NotificationsSection — preference toggles", () => {
-  it("renders four labelled toggles when push is supported", () => {
+  it("names each switch as the agent tools name it", () => {
     (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
     renderWithToast({ initiallySubscribed: true });
-    expect(screen.getByRole("switch", { name: /spoons on my recipes/i })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: /forks of my recipes/i })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: /saves to cookbooks/i })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: /origin cooks by fellow chefs/i })).toBeInTheDocument();
+    const { cooks, forks, cookbookSaves, fellowChefFirstCooks } = updateNotificationSettings.input;
+    const names = [cooks, forks, cookbookSaves, fellowChefFirstCooks].map((setting) => setting.label);
+    expect(screen.getAllByRole("switch")).toHaveLength(names.length);
+    for (const name of names) {
+      expect(screen.getByRole("switch", { name })).toBeInTheDocument();
+      expect(getNotificationSettings.agent).toContain(`"${name}"`);
+    }
+  });
+
+  it("says a private save sends nothing, and who a fellow chef is", () => {
+    (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
+    renderWithToast({ initiallySubscribed: true });
+    expect(screen.getByRole("switch", { name: "Someone saves my recipe to a cookbook" })).toHaveAccessibleDescription(
+      /^A save without a cookbook is private, so you won't hear about\sit\.$/,
+    );
+    expect(screen.getByRole("switch", { name: "A fellow chef cooks a new recipe of their own" })).toHaveAccessibleDescription(
+      /^Fellow chefs are the people whose recipes you've cooked, forked or saved to a\scookbook\.$/,
+    );
   });
 
   it("defaults all four toggles to ON when initialPreferences match defaults", () => {
     (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
     renderWithToast({ initiallySubscribed: true });
     for (const name of [
-      /spoons on my recipes/i,
-      /forks of my recipes/i,
-      /saves to cookbooks/i,
-      /origin cooks by fellow chefs/i,
+      "Someone cooks my recipe",
+      "Someone forks my recipe",
+      "Someone saves my recipe to a cookbook",
+      "A fellow chef cooks a new recipe of their own",
     ]) {
       const sw = screen.getByRole("switch", { name });
       expect(sw.getAttribute("aria-checked")).toBe("true");
@@ -178,10 +193,10 @@ describe("NotificationsSection — preference toggles", () => {
       },
     });
     for (const name of [
-      /spoons on my recipes/i,
-      /forks of my recipes/i,
-      /saves to cookbooks/i,
-      /origin cooks by fellow chefs/i,
+      "Someone cooks my recipe",
+      "Someone forks my recipe",
+      "Someone saves my recipe to a cookbook",
+      "A fellow chef cooks a new recipe of their own",
     ]) {
       const sw = screen.getByRole("switch", { name });
       expect(sw.getAttribute("aria-checked")).toBe("false");
@@ -191,7 +206,7 @@ describe("NotificationsSection — preference toggles", () => {
   it("toggling a switch sends PATCH /api/push/preferences with only the changed key", async () => {
     (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
     renderWithToast({ initiallySubscribed: true });
-    const sw = screen.getByRole("switch", { name: /spoons on my recipes/i });
+    const sw = screen.getByRole("switch", { name: "Someone cooks my recipe" });
     fireEvent.click(sw);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0];
@@ -206,7 +221,7 @@ describe("NotificationsSection — preference toggles", () => {
     (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
     fetchMock.mockResolvedValueOnce(new Response("nope", { status: 500 }));
     renderWithToast({ initiallySubscribed: true });
-    const sw = screen.getByRole("switch", { name: /forks of my recipes/i });
+    const sw = screen.getByRole("switch", { name: "Someone forks my recipe" });
     fireEvent.click(sw);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     // Rolled back to ON.
@@ -220,7 +235,7 @@ describe("NotificationsSection — preference toggles", () => {
     (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
     fetchMock.mockRejectedValueOnce(new Error("offline"));
     renderWithToast({ initiallySubscribed: true });
-    const sw = screen.getByRole("switch", { name: /saves to cookbooks/i });
+    const sw = screen.getByRole("switch", { name: "Someone saves my recipe to a cookbook" });
     fireEvent.click(sw);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
@@ -236,17 +251,17 @@ describe("NotificationsSection — preference toggles", () => {
     });
     renderWithToast({ initiallySubscribed: false });
     // Section renders the unsupported message — toggles must NOT render.
-    expect(screen.queryByRole("switch", { name: /spoons on my recipes/i })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Someone cooks my recipe" })).toBeNull();
   });
 
   it("disables toggles when the user has no subscription (initiallySubscribed=false)", () => {
     (isPushSupported as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ supported: true });
     renderWithToast({ initiallySubscribed: false });
     for (const name of [
-      /spoons on my recipes/i,
-      /forks of my recipes/i,
-      /saves to cookbooks/i,
-      /origin cooks by fellow chefs/i,
+      "Someone cooks my recipe",
+      "Someone forks my recipe",
+      "Someone saves my recipe to a cookbook",
+      "A fellow chef cooks a new recipe of their own",
     ]) {
       const sw = screen.getByRole("switch", { name });
       expect(sw).toBeDisabled();

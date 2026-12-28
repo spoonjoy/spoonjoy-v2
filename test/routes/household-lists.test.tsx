@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
@@ -91,6 +91,24 @@ describe("/households/:id/lists", () => {
     expect(payload(await call(listsLoader, { id: "h1" }, "ben")).canEdit).toBe(true);
     expect(listsMeta({ data: { household: { name: "The Lee kitchen" } } } as never)).toEqual([{ title: "Shopping lists - The Lee kitchen - Spoonjoy" }]);
     expect(listsMeta({ data: undefined } as never)).toEqual([{ title: "Shopping lists - Spoonjoy" }]);
+  });
+
+  it("makes one list, and adds an item once, when the same form is sent again after a lost answer", async () => {
+    const send = async () =>
+      ((await call(listsAction, { id: "h1" }, "ann", { intent: "create", name: "Groceries", token: "list-form" })) as Response).headers.get("Location")!;
+    const place = await send();
+    expect(await send()).toBe(place);
+    expect(payload(await call(listsLoader, { id: "h1" }, "ann")).lists).toHaveLength(1);
+
+    const listId = place.split("/").pop()!;
+    const add = (text: string, token: string) => call(listAction, { id: "h1", listId }, "ann", { intent: "add", text, token });
+    await add("milk", "first-form");
+    await add("milk", "first-form");
+    // Other words, or the same ones from the next form, are another item.
+    await add("oat milk", "first-form");
+    await add("milk", "second-form");
+    const texts = payload(await call(listLoader, { id: "h1", listId }, "ann")).list.items.map((item: { text: string }) => item.text);
+    expect(texts).toEqual(["milk", "oat milk", "milk"]);
   });
 
   it("says why a list can't be made", async () => {
@@ -207,6 +225,32 @@ describe("household list pages", () => {
     expect(await screen.findByText("View-only members can't change shared lists.")).toBeTruthy();
   });
 
+  it("gives the next item a token of its own once an item is in", async () => {
+    const tokens: string[] = [];
+    const Stub = createTestRoutesStub([
+      {
+        path: "/households/:id/lists/:listId",
+        Component: ListPage,
+        loader: () => ({ household: { id: "h1", name: "Home" }, list: { id: "l1", name: "Groceries", canEdit: true, canDelete: true, items: [] } }),
+        action: async ({ request }: { request: Request }) => {
+          tokens.push(String((await request.formData()).get("token")));
+          return { done: "added" };
+        },
+      },
+    ]);
+    const user = userEvent.setup();
+    const { container } = render(<Stub initialEntries={["/households/h1/lists/l1"]} />);
+    const token = () => container.querySelector<HTMLInputElement>('input[name="token"]')!.value;
+    await user.type(await screen.findByRole("textbox", { name: "Add an item" }), "butter");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(tokens).toHaveLength(1));
+    await waitFor(() => expect(token()).not.toBe(tokens[0]));
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(tokens).toHaveLength(2));
+    expect(tokens[1]).toMatch(/\S/);
+    expect(tokens[1]).not.toBe(tokens[0]);
+  });
+
   it("lets a member check items off, remove them and delete the list, and shows view-only members the items alone", async () => {
     const submitted: Record<string, string>[] = [];
     const items = [
@@ -236,7 +280,7 @@ describe("household list pages", () => {
     expect(submitted[1]).toEqual({ intent: "remove", itemId: "i2" });
     await user.type(screen.getByRole("textbox", { name: "Add an item" }), "bread");
     await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(submitted[2]).toEqual({ intent: "add", text: "bread" });
+    expect(submitted[2]).toEqual({ intent: "add", text: "bread", token: expect.any(String) });
     expect(await screen.findByText("Keep it under 200 characters.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Delete list" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete Groceries?" });

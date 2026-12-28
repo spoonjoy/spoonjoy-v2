@@ -59,6 +59,11 @@ describe("network failure results", () => {
   it.each([
     "Failed to fetch",
     "Load failed",
+    "The Internet connection appears to be offline.",
+    "The network connection was lost.",
+    "The request timed out.",
+    "Could not connect to the server.",
+    "A server with the specified hostname could not be found.",
     "NetworkError when attempting to fetch resource.",
     "Peer failed to perform TLS handshake: Error receiving data: Connection reset by peer",
     "Error receiving data: Connection reset by peer",

@@ -42,7 +42,8 @@ export async function readLimitedTextBody(
     if (done) break;
     total += value.byteLength;
     if (total > maxBytes) {
-      await reader.cancel();
+      // Not awaited: on a clone's body it waits until the other copy is read or cancelled too.
+      void Promise.allSettled([reader.cancel()]);
       throw new RequestBodyTooLargeError();
     }
     chunks.push(value);

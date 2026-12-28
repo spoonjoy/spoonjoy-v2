@@ -13,6 +13,7 @@ import {
   type Ref,
 } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
+import { holdLastWords } from "~/lib/ouro/hold-last-words";
 import { checkOpenMode, type TriggerOrOpen } from "~/lib/ouro/open-mode";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { serverElement } from "~/lib/ouro/server-element";
@@ -516,6 +517,7 @@ export function DialogFrame({
 
   // The server and hydration render the dialog form; the client corrects it after.
   const SheetFrame = sheet?.SheetFrame;
+  const descriptionNode = description !== undefined && <DialogDescription>{holdLastWords(description)}</DialogDescription>;
   const presented = asSheet && SheetFrame ? (
     <SheetFrame
       title={title}
@@ -564,7 +566,7 @@ export function DialogFrame({
                 <>
                   <div data-slot="dialog-heading" title={title} className="grid min-w-0 flex-1 gap-1">
                     <DialogTitle visuallyHidden={hideTitle} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</DialogTitle>
-                    {description !== undefined && <DialogDescription>{description}</DialogDescription>}
+                    {descriptionNode}
                   </div>
                   <div data-slot="dialog-actions" className="flex min-w-0 flex-wrap items-center justify-end gap-2 *:max-w-full">
                     {actions}
@@ -573,7 +575,7 @@ export function DialogFrame({
               ) : (
                 <>
                   <DialogTitle visuallyHidden={hideTitle}>{title}</DialogTitle>
-                  {description !== undefined && <DialogDescription>{description}</DialogDescription>}
+                  {descriptionNode}
                 </>
               )}
             </div>

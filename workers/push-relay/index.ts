@@ -1,11 +1,12 @@
 /**
- * Spoonjoy push relay: the one place that holds Apple's push key (APNs), so any Spoonjoy server,
+ * Spoonjoy push relay: the one place that holds Apple's push keys (APNs), so any Spoonjoy server,
  * spoonjoy.app or one someone runs at home, can notify the Spoonjoy iPhone, iPad and Mac app.
  *
- *   GET  /health       whether the relay is up, and whether its Apple key and relay keys are set.
+ *   GET  /health       whether the relay is up, and whether its Apple keys and relay keys are set.
  *   POST /v1/servers   a server registers its address and gets a relay key, limited per IP address.
  *   POST /v1/send      with that key as a bearer token: one notification to one device. The relay
- *                      signs Apple's provider token (ES256, one per 30-minute window), sends to
+ *                      signs Apple's provider token (ES256, one per key and 30-minute window)
+ *                      with the key for the send's environment, sends to
  *                      api.push.apple.com or api.sandbox.push.apple.com and answers with Apple's
  *                      status. `revoke: true` means Apple says the token is dead, so the server
  *                      stops sending to that device.
@@ -15,8 +16,12 @@
  * and by IP address, each per Cloudflare location. Payloads and tokens pass through and are never
  * logged, and the Worker records no invocation logs (wrangler.json), so request headers aren't kept
  * either. A server id listed in
- * REVOKED_SERVER_IDS is refused. Until APNS_KEY_P8 and APNS_KEY_ID are set (APNS_TEAM_ID is a var),
- * sending answers 503 not_configured; until RELAY_KEY_SECRET is set, so does registering.
+ * REVOKED_SERVER_IDS is refused.
+ *
+ * Apple limits a key made for a single app to one of its two services, so there are two keys:
+ * APNS_KEY_P8 and APNS_KEY_ID for production, APNS_SANDBOX_KEY_P8 and APNS_SANDBOX_KEY_ID for
+ * development (APNS_TEAM_ID, a var, is for both). Until an environment's key is set, a send to it
+ * answers 503 not_configured; until RELAY_KEY_SECRET is set, so does registering.
  */
 
 /** The Workers Rate Limiting binding (wrangler.json `ratelimits`). */
@@ -27,12 +32,16 @@ export interface RateLimiter {
 export interface RelayEnv {
   /** The app's bundle id, which APNs calls the topic. */
   APNS_TOPIC: string;
-  /** The Apple developer team that owns the key. */
+  /** The Apple developer team that owns the keys. */
   APNS_TEAM_ID?: string;
-  /** The APNs auth key's id (the XXXXXXXXXX in AuthKey_XXXXXXXXXX.p8). */
+  /** The production APNs auth key's id (the XXXXXXXXXX in AuthKey_XXXXXXXXXX.p8). */
   APNS_KEY_ID?: string;
-  /** The APNs auth key: the .p8 file's PEM text. */
+  /** The production APNs auth key: the .p8 file's PEM text. */
   APNS_KEY_P8?: string;
+  /** The sandbox APNs auth key's id. */
+  APNS_SANDBOX_KEY_ID?: string;
+  /** The sandbox APNs auth key: the .p8 file's PEM text. */
+  APNS_SANDBOX_KEY_P8?: string;
   /** Signs relay keys. */
   RELAY_KEY_SECRET?: string;
   /** Server ids, separated by commas, whose keys the relay refuses. */
@@ -88,8 +97,19 @@ const KEY_LABEL = "spoonjoy push relay key v1";
  * also gives it for a good token sent to the other environment's host.
  */
 const DEAD_TOKEN_REASONS = new Set(["DeviceTokenNotForTopic", "Unregistered"]);
-/** Apple's reasons that mean the relay's own key or token is at fault. */
-const PROVIDER_TOKEN_REASONS = new Set(["ExpiredProviderToken", "InvalidProviderToken", "MissingProviderToken", "TooManyProviderTokenUpdates"]);
+/**
+ * Apple's reasons that mean the relay's own key or token is at fault. For a key sent to the service
+ * it isn't for, Apple answers BadEnvironmentKeyInToken; its docs say BadEnvironmentKeyIdInToken.
+ */
+const PROVIDER_TOKEN_REASONS = new Set([
+  "BadEnvironmentKeyIdInToken",
+  "BadEnvironmentKeyInToken",
+  "ExpiredProviderToken",
+  "InvalidProviderToken",
+  "MissingProviderToken",
+  "TooManyProviderTokenUpdates",
+  "UnrelatedKeyIdInToken",
+]);
 
 const encoder = new TextEncoder();
 
@@ -118,8 +138,18 @@ function present(value: string | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-export function apnsConfigured(env: RelayEnv): boolean {
-  return Boolean(present(env.APNS_KEY_P8) && present(env.APNS_KEY_ID) && present(env.APNS_TEAM_ID));
+type ApnsKey = { teamId: string; keyId: string; p8: string };
+
+/** Apple's key for one of its services, or null until it's set. */
+function apnsKey(env: RelayEnv, environment: ApnsEnvironment): ApnsKey | null {
+  const teamId = present(env.APNS_TEAM_ID);
+  const keyId = present(environment === "production" ? env.APNS_KEY_ID : env.APNS_SANDBOX_KEY_ID);
+  const p8 = present(environment === "production" ? env.APNS_KEY_P8 : env.APNS_SANDBOX_KEY_P8);
+  return teamId && keyId && p8 ? { teamId, keyId, p8 } : null;
+}
+
+export function apnsConfigured(env: RelayEnv, environment: ApnsEnvironment): boolean {
+  return apnsKey(env, environment) !== null;
 }
 
 // ---- Relay keys --------------------------------------------------------------------------------
@@ -153,11 +183,12 @@ function revokedServers(env: RelayEnv): Set<string> {
 // ---- Apple's provider token --------------------------------------------------------------------
 
 type CachedProviderToken = { token: string; window: number; identity: string };
-let cachedProviderToken: CachedProviderToken | null = null;
+/** One token per environment, so one per key: a send to one service never renews the other key's token. */
+const cachedProviderTokens = new Map<ApnsEnvironment, CachedProviderToken>();
 
-/** Forget the cached provider token (tests). */
+/** Forget the cached provider tokens (tests). */
 export function resetProviderTokenCache(): void {
-  cachedProviderToken = null;
+  cachedProviderTokens.clear();
 }
 
 async function importApnsKey(p8: string): Promise<CryptoKey> {
@@ -166,18 +197,16 @@ async function importApnsKey(p8: string): Promise<CryptoKey> {
 }
 
 /**
- * Apple's provider token: a JWT signed with the team's APNs key (ES256), issued at the start of the
- * current 30-minute window (PROVIDER_TOKEN_WINDOW_MS) and reused until the window ends.
+ * Apple's provider token for one of its services: a JWT signed with that service's key (ES256),
+ * issued at the start of the current 30-minute window (PROVIDER_TOKEN_WINDOW_MS) and reused until
+ * the window ends.
  */
-export async function providerToken(env: RelayEnv, now: number): Promise<string> {
-  const teamId = present(env.APNS_TEAM_ID)!;
-  const keyId = present(env.APNS_KEY_ID)!;
-  const p8 = present(env.APNS_KEY_P8)!;
+export async function providerToken(env: RelayEnv, environment: ApnsEnvironment, now: number): Promise<string> {
+  const { teamId, keyId, p8 } = apnsKey(env, environment)!;
   const identity = `${teamId}.${keyId}.${p8}`;
   const window = Math.floor(now / PROVIDER_TOKEN_WINDOW_MS) * PROVIDER_TOKEN_WINDOW_MS;
-  if (cachedProviderToken && cachedProviderToken.identity === identity && cachedProviderToken.window === window) {
-    return cachedProviderToken.token;
-  }
+  const cached = cachedProviderTokens.get(environment);
+  if (cached?.identity === identity && cached.window === window) return cached.token;
   const header = base64url(encoder.encode(JSON.stringify({ alg: "ES256", kid: keyId })));
   const claims = base64url(encoder.encode(JSON.stringify({ iss: teamId, iat: window / 1000 })));
   const signingInput = `${header}.${claims}`;
@@ -186,7 +215,7 @@ export async function providerToken(env: RelayEnv, now: number): Promise<string>
     await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, await importApnsKey(p8), encoder.encode(signingInput)),
   );
   const token = `${signingInput}.${base64url(signature)}`;
-  cachedProviderToken = { token, window, identity };
+  cachedProviderTokens.set(environment, { token, window, identity });
   return token;
 }
 
@@ -319,13 +348,15 @@ async function send(request: Request, env: RelayEnv, deps: RelayDeps): Promise<R
   if (!(await env.SEND_TOKEN_LIMITER.limit({ key: `token:${await sha256Hex(parsed.token)}` })).success) {
     return refuse(429, "rate_limited", "Too many notifications to this device; try again in a minute.");
   }
-  if (!apnsConfigured(env)) return refuse(503, "not_configured", "This relay has no Apple push key yet.");
+  if (!apnsConfigured(env, parsed.environment)) {
+    return refuse(503, "not_configured", `This relay has no Apple push key for ${parsed.environment} yet.`);
+  }
 
   let token: string;
   try {
-    token = await providerToken(env, deps.now());
+    token = await providerToken(env, parsed.environment, deps.now());
   } catch (error) {
-    deps.log(JSON.stringify({ event: "apns-key-unreadable", error: error instanceof Error ? error.name : "Error" }));
+    deps.log(JSON.stringify({ event: "apns-key-unreadable", environment: parsed.environment, error: error instanceof Error ? error.name : "Error" }));
     return refuse(503, "misconfigured", "This relay's Apple push key can't be read.");
   }
   let response: Response;
@@ -349,7 +380,8 @@ export async function handle(request: Request, env: RelayEnv, deps: RelayDeps): 
     return json({
       ok: true,
       service: "spoonjoy-push-relay",
-      apns: apnsConfigured(env) ? "configured" : "not configured",
+      apns: apnsConfigured(env, "production") ? "configured" : "not configured",
+      apnsSandbox: apnsConfigured(env, "development") ? "configured" : "not configured",
       registration: present(env.RELAY_KEY_SECRET) ? "open" : "not configured",
     });
   }

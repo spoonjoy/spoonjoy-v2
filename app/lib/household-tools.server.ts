@@ -46,11 +46,11 @@ export function householdCaller(DB: unknown, userId: string, origin: string): Ho
   return { d1, userId, origin };
 }
 
-type Refusal = { ok: false; error: string; forbidden?: true };
+type Refusal = { ok: false; error: string; forbidden?: true; unavailable?: true };
 
 /** The value, or the rule's own words as the tool's refusal. */
 function allowed<T>(result: { ok: true; value: T } | Refusal): T {
-  if (!result.ok) throw new ApiAuthError(result.error, result.forbidden ? 403 : 400);
+  if (!result.ok) throw new ApiAuthError(result.error, result.forbidden ? 403 : result.unavailable ? 503 : 400);
   return result.value;
 }
 
@@ -193,5 +193,5 @@ export async function householdPlanScope({ d1, userId }: HouseholdCaller, househ
 export async function sharedListForPlan(caller: HouseholdCaller, householdId: string, listId: string | undefined): Promise<ShoppingListPort> {
   const list = listId && await getHouseholdList(d1HouseholdListStore(caller.d1), { householdId, listId, userId: caller.userId });
   if (!list) throw new ApiAuthError("Give listId, one of the household's shopping lists from list_households", 400);
-  return d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId, now: new Date() });
+  return d1HouseholdListRecipes(caller.d1, { listId: list.id, userId: caller.userId });
 }

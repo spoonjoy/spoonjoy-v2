@@ -33,6 +33,8 @@ export async function loader({ context }: Route.LoaderArgs): Promise<LoaderData>
 
 const UNAVAILABLE_MESSAGE = "Password reset by email isn't available right now.";
 
+export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
 export async function action({ request, context }: Route.ActionArgs) {
   const env = getCloudflareEnv(context);
   const rateLimit = await enforceAuthRateLimit(request, env?.AUTH_IP_RATE_LIMITER);

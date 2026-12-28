@@ -194,7 +194,7 @@ describe("spoonjoy-api spoon operations", () => {
         filename: "raw.png",
       }, context)).rejects.toMatchObject({
         status: 403,
-        message: "Missing required scope: kitchen:write",
+        message: expect.stringContaining("Missing required scope: kitchen:write. Nothing was done."),
       });
     });
 
@@ -580,7 +580,7 @@ describe("spoonjoy-api spoon operations", () => {
         "list_recipe_spoon_images",
         { recipeId: recipe.id },
         { db, principal: { ...chef, scopes: ["recipes:read"] } },
-      )).rejects.toMatchObject({ status: 403, message: "Missing required scope: kitchen:write" });
+      )).rejects.toMatchObject({ status: 403, message: expect.stringContaining("Missing required scope: kitchen:write. Nothing was done.") });
     });
 
     it("returns empty public cover metadata when the active cover is not displayable", async () => {
@@ -2627,17 +2627,16 @@ describe("spoonjoy-api spoon operations", () => {
     });
 
     it("fans out fellow_chef_origin_cook to each fellow chef on an origin-cook spoon", async () => {
-      // spooner has previously cooked recipes owned by fellowA + fellowB.
+      // fellowA + fellowB have cooked an older recipe of the spooner's.
       const { principal: spooner } = await makeUser(db);
       const { principal: fellowA } = await makeUser(db);
       const { principal: fellowB } = await makeUser(db);
-      const recipeA = await makeRecipe(db, fellowA.id);
-      const recipeB = await makeRecipe(db, fellowB.id);
+      const olderRecipe = await makeRecipe(db, spooner.id);
       await db.recipeSpoon.create({
-        data: { chefId: spooner.id, recipeId: recipeA.id, note: "y" },
+        data: { chefId: fellowA.id, recipeId: olderRecipe.id, note: "y" },
       });
       await db.recipeSpoon.create({
-        data: { chefId: spooner.id, recipeId: recipeB.id, note: "y" },
+        data: { chefId: fellowB.id, recipeId: olderRecipe.id, note: "y" },
       });
       // Spooner's own new recipe (no prior spoons => origin-cook candidate).
       const ownRecipe = await makeRecipe(db, spooner.id);
@@ -2675,6 +2674,11 @@ describe("spoonjoy-api spoon operations", () => {
       // Pre-seed a non-deleted spoon for the cook so this isn't an origin cook by the cook's perspective.
       await db.recipeSpoon.create({
         data: { chefId: cook.id, recipeId: recipe.id, note: "prior" },
+      });
+      // The chef cooks from this cook, so would hear of an origin cook.
+      const cooksRecipe = await makeRecipe(db, cook.id);
+      await db.recipeSpoon.create({
+        data: { chefId: chef.id, recipeId: cooksRecipe.id, note: "y" },
       });
       const captured: Promise<unknown>[] = [];
       await callSpoonjoyApiOperation(

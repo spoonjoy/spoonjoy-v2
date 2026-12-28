@@ -23,6 +23,9 @@ const SECRET = "relay-secret-for-tests";
 
 let p8 = "";
 let publicKey: CryptoKey;
+// Apple's key for its sandbox: a second key, since Apple limits one made for a single app to one service.
+let sandboxP8 = "";
+let sandboxPublicKey: CryptoKey;
 
 function pem(bytes: ArrayBuffer): string {
   const b64 = Buffer.from(bytes).toString("base64");
@@ -33,6 +36,9 @@ beforeAll(async () => {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   p8 = pem(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   publicKey = pair.publicKey;
+  const sandbox = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  sandboxP8 = pem(await crypto.subtle.exportKey("pkcs8", sandbox.privateKey));
+  sandboxPublicKey = sandbox.publicKey;
 });
 
 afterEach(() => {
@@ -57,6 +63,8 @@ function relayEnv(overrides: Partial<RelayEnv> = {}): RelayEnv {
     APNS_TEAM_ID: "TEAM123456",
     APNS_KEY_ID: "KEY1234567",
     APNS_KEY_P8: p8,
+    APNS_SANDBOX_KEY_ID: "SANDBOX123",
+    APNS_SANDBOX_KEY_P8: sandboxP8,
     RELAY_KEY_SECRET: SECRET,
     REVOKED_SERVER_IDS: "",
     REGISTER_LIMITER: limiter(),
@@ -113,13 +121,18 @@ function decodePart(part: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<string, unknown>;
 }
 
+async function signedBy(token: string, key: CryptoKey): Promise<boolean> {
+  const [header, claims, signature] = token.split(".");
+  return crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(signature, "base64url"), new TextEncoder().encode(`${header}.${claims}`));
+}
+
 describe("the push relay's health", () => {
-  it("says whether its Apple key and relay keys are set", async () => {
+  it("says whether each of its Apple keys and its relay keys are set", async () => {
     const deps = relayDeps(apple().fetch);
     const configured = await handle(new Request("https://push.spoonjoy.app/health"), relayEnv(), deps);
     expect(configured.status).toBe(200);
     expect(configured.headers.get("cache-control")).toBe("no-store");
-    expect(await configured.json()).toEqual({ ok: true, service: "spoonjoy-push-relay", apns: "configured", registration: "open" });
+    expect(await configured.json()).toEqual({ ok: true, service: "spoonjoy-push-relay", apns: "configured", apnsSandbox: "configured", registration: "open" });
 
     const bare = await handle(
       new Request("https://push.spoonjoy.app/health", { method: "HEAD" }),
@@ -128,9 +141,11 @@ describe("the push relay's health", () => {
     );
     expect(bare.status).toBe(200);
     const missingTeam = await handle(new Request("https://push.spoonjoy.app/health"), relayEnv({ APNS_TEAM_ID: "" }), deps);
-    expect(await missingTeam.json()).toMatchObject({ apns: "not configured" });
-    const unset = await handle(new Request("https://push.spoonjoy.app/health"), relayEnv({ APNS_KEY_P8: undefined, RELAY_KEY_SECRET: undefined }), deps);
-    expect(await unset.json()).toEqual({ ok: true, service: "spoonjoy-push-relay", apns: "not configured", registration: "not configured" });
+    expect(await missingTeam.json()).toMatchObject({ apns: "not configured", apnsSandbox: "not configured" });
+    const productionOnly = await handle(new Request("https://push.spoonjoy.app/health"), relayEnv({ APNS_SANDBOX_KEY_ID: undefined }), deps);
+    expect(await productionOnly.json()).toMatchObject({ apns: "configured", apnsSandbox: "not configured" });
+    const unset = await handle(new Request("https://push.spoonjoy.app/health"), relayEnv({ APNS_KEY_P8: undefined, APNS_SANDBOX_KEY_P8: undefined, RELAY_KEY_SECRET: undefined }), deps);
+    expect(await unset.json()).toEqual({ ok: true, service: "spoonjoy-push-relay", apns: "not configured", apnsSandbox: "not configured", registration: "not configured" });
   });
 
   it("answers 404 elsewhere and 405 to the wrong method", async () => {
@@ -215,28 +230,36 @@ describe("Apple's provider token", () => {
     const env = relayEnv();
     const windowStart = 1_800_000_000_000 - (1_800_000_000_000 % PROVIDER_TOKEN_WINDOW_MS);
     const now = windowStart + 7 * 60_000;
-    const token = await providerToken(env, now);
-    const [header, claims, signature] = token.split(".");
+    const token = await providerToken(env, "production", now);
+    const [header, claims] = token.split(".");
     expect(decodePart(header)).toEqual({ alg: "ES256", kid: "KEY1234567" });
     expect(decodePart(claims)).toEqual({ iss: "TEAM123456", iat: windowStart / 1000 });
-    const valid = await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
-      publicKey,
-      Buffer.from(signature, "base64url"),
-      new TextEncoder().encode(`${header}.${claims}`),
-    );
-    expect(valid).toBe(true);
+    expect(await signedBy(token, publicKey)).toBe(true);
 
-    expect(await providerToken(env, windowStart + PROVIDER_TOKEN_WINDOW_MS - 1)).toBe(token);
-    const renewed = await providerToken(env, windowStart + PROVIDER_TOKEN_WINDOW_MS);
+    expect(await providerToken(env, "production", windowStart + PROVIDER_TOKEN_WINDOW_MS - 1)).toBe(token);
+    const renewed = await providerToken(env, "production", windowStart + PROVIDER_TOKEN_WINDOW_MS);
     expect(renewed).not.toBe(token);
     expect(decodePart(renewed.split(".")[1]).iat).toBe((windowStart + PROVIDER_TOKEN_WINDOW_MS) / 1000);
     // A new key id, or a new key under the same id, makes a new token at once.
-    const rotated = await providerToken({ ...env, APNS_KEY_ID: "KEY7654321" }, windowStart + PROVIDER_TOKEN_WINDOW_MS);
+    const rotated = await providerToken({ ...env, APNS_KEY_ID: "KEY7654321" }, "production", windowStart + PROVIDER_TOKEN_WINDOW_MS);
     expect(decodePart(rotated.split(".")[0]).kid).toBe("KEY7654321");
     const other = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-    const rekeyed = await providerToken({ ...env, APNS_KEY_ID: "KEY7654321", APNS_KEY_P8: pem(await crypto.subtle.exportKey("pkcs8", other.privateKey)) }, windowStart + PROVIDER_TOKEN_WINDOW_MS);
+    const rekeyed = await providerToken({ ...env, APNS_KEY_ID: "KEY7654321", APNS_KEY_P8: pem(await crypto.subtle.exportKey("pkcs8", other.privateKey)) }, "production", windowStart + PROVIDER_TOKEN_WINDOW_MS);
     expect(rekeyed).not.toBe(rotated);
+  });
+
+  it("is kept once per key, so sends that switch between Apple's two services renew neither key's token", async () => {
+    const env = relayEnv();
+    const { calls, fetch: fetchImpl } = apple();
+    const key = await relayKey();
+    for (const environment of ["production", "development", "production", "development"]) {
+      await handle(sendRequest(key, { token: TOKEN, environment, payload: ALERT }), env, relayDeps(fetchImpl));
+    }
+    const tokens = calls.map((call) => call.headers.authorization.replace(/^bearer /, ""));
+    expect(tokens.map((token) => decodePart(token.split(".")[0]).kid)).toEqual(["KEY1234567", "SANDBOX123", "KEY1234567", "SANDBOX123"]);
+    expect(tokens.slice(2)).toEqual(tokens.slice(0, 2));
+    expect(await signedBy(tokens[0], publicKey)).toBe(true);
+    expect(await signedBy(tokens[1], sandboxPublicKey)).toBe(true);
   });
 });
 
@@ -266,7 +289,7 @@ describe("sending a notification", () => {
       "apns-collapse-id": "event-1",
       "apns-expiration": "1800086400",
     });
-    expect(authorization).toBe(`bearer ${await providerToken(env, deps.now())}`);
+    expect(authorization).toBe(`bearer ${await providerToken(env, "production", deps.now())}`);
     // The log names the server and Apple's answer, never the token or the payload.
     const serverId = key.split(".")[1];
     expect(deps.lines).toEqual([JSON.stringify({ event: "sent", serverId, environment: "production", status: 200, reason: null })]);
@@ -315,6 +338,10 @@ describe("sending a notification", () => {
     [403, "InvalidProviderToken", "provider-token-refused"],
     [403, "ExpiredProviderToken", "provider-token-refused"],
     [429, "TooManyProviderTokenUpdates", "provider-token-refused"],
+    // A key sent to the service it isn't for: the first is what Apple answers, the second what its docs say.
+    [403, "BadEnvironmentKeyInToken", "provider-token-refused"],
+    [403, "BadEnvironmentKeyIdInToken", "provider-token-refused"],
+    [403, "UnrelatedKeyIdInToken", "provider-token-refused"],
     [403, "Forbidden", "sent"],
   ])("passes on Apple's %i %s once, without trying again, logged as %s", async (status, reason, event) => {
     const { calls, fetch: fetchImpl } = apple(appleRefusal(status, reason));
@@ -336,7 +363,7 @@ describe("sending a notification", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: "misconfigured" });
     expect(calls).toHaveLength(0);
-    expect(JSON.parse(deps.lines[0])).toMatchObject({ event: "apns-key-unreadable" });
+    expect(JSON.parse(deps.lines[0])).toMatchObject({ event: "apns-key-unreadable", environment: "production" });
 
     const odd = relayDeps(apple().fetch);
     const importKey = crypto.subtle.importKey.bind(crypto.subtle);
@@ -344,7 +371,7 @@ describe("sending a notification", () => {
       format === "pkcs8" ? Promise.reject("plain") : (importKey as (...args: unknown[]) => Promise<CryptoKey>)(format, ...rest)) as typeof crypto.subtle.importKey);
     const second = await handle(sendRequest(await relayKey(), { token: TOKEN, environment: "production", payload: ALERT }), relayEnv(), odd);
     expect(second.status).toBe(503);
-    expect(JSON.parse(odd.lines[0])).toEqual({ event: "apns-key-unreadable", error: "Error" });
+    expect(JSON.parse(odd.lines[0])).toEqual({ event: "apns-key-unreadable", environment: "production", error: "Error" });
   });
 
   it("answers 502 when Apple can't be reached, naming only the error's kind", async () => {
@@ -360,16 +387,19 @@ describe("sending a notification", () => {
     expect(odd.lines[0]).toContain('"error":"Error"');
   });
 
-  it("answers 503 not_configured, after checking the key and the request, until the Apple key is set", async () => {
+  it.each([
+    ["production", { APNS_KEY_P8: undefined }, "development"],
+    ["development", { APNS_SANDBOX_KEY_P8: undefined }, "production"],
+  ])("answers 503 not_configured to a %s send until that service's Apple key is set, and never uses the other key", async (environment, missing, other) => {
     const { calls, fetch: fetchImpl } = apple();
-    const response = await handle(
-      sendRequest(await relayKey(), { token: TOKEN, environment: "production", payload: ALERT }),
-      relayEnv({ APNS_KEY_P8: undefined }),
-      relayDeps(fetchImpl),
-    );
+    const env = relayEnv(missing);
+    const key = await relayKey();
+    const response = await handle(sendRequest(key, { token: TOKEN, environment, payload: ALERT }), env, relayDeps(fetchImpl));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: "not_configured" });
     expect(calls).toHaveLength(0);
+    // The key that is set still sends to its own service.
+    expect((await handle(sendRequest(key, { token: TOKEN, environment: other, payload: ALERT }), env, relayDeps(fetchImpl))).status).toBe(200);
   });
 
   it("refuses a missing, malformed, foreign or revoked relay key", async () => {

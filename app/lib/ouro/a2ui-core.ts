@@ -1,6 +1,6 @@
 export const COMPOSED_VERSION = "1";
 
-// Vendored from ourostack/ouro-ui-core v1.15.2: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, joined into one file by scripts/core-bundle.mts
+// Vendored from ourostack/ouro-ui-core v1.17.8: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, joined into one file by scripts/core-bundle.mts
 // with the imports between them taken out. Never edit it: run `node scripts/core-bundle.mts --update <tag>`.
 
 // COMPOSED_VERSION above is the version of Ouro's composed-UI tree. (No comment goes before the first statement:
@@ -766,7 +766,7 @@ export interface PersonPress {
   label: string;
   by: "person";
   confirmed?: true;
-  /** How the press that sends it arrived, when the renderer knows: for the app's record of the call. */
+  /** How the press that sends it arrived, when the renderer knows: for the app's record of the call. For a consequential action that is the press that confirmed it, not the one that opened its confirm sheet. */
   origin?: PressOrigin;
 }
 
@@ -791,7 +791,8 @@ export function resolveButton(button: ComposedNode, data: Json): ComposedNode {
  * What pressing a composed button asks the app to do (after confirming, for a consequential one). A person-only button
  * never asks: it hands the person to the app's own screen. An adapter wraps it in its format's message. With `data`,
  * an input bound to a field the person filled in is read from it (resolveButton). With `origin`, the press says how it
- * arrived; every origin sends the same action and input.
+ * arrived; every origin sends the same action and input. A confirmed press passes the origin of the press on the confirm
+ * sheet's button.
  */
 export function personPress(button: ComposedNode, confirmed?: boolean, data?: Json, origin?: PressOrigin): PersonPress {
   const p = (data === undefined ? button : resolveButton(button, data)).props;

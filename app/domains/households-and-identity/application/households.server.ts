@@ -179,15 +179,24 @@ export async function emailInvite(
   return { ok: true, value: { to } };
 }
 
-/** What an invite link joins, for the page that offers to join; null when the token matches no invite. */
+/**
+ * What an invite link joins, for whoever offers to join; null when the token matches no invite. Given a `viewerId`, it
+ * also has the household's id when they are in it already.
+ */
 export async function previewInvite(
   store: HouseholdStore,
   token: string,
   now: Date,
-): Promise<{ householdName: string; role: HouseholdRole; status: InviteStatus } | null> {
+  viewerId?: string,
+): Promise<{ householdName: string; role: HouseholdInvite["role"]; status: InviteStatus; householdId?: string } | null> {
   const invite = await store.inviteByTokenHash(await hashInviteToken(token));
-  return invite ? { householdName: invite.householdName, role: invite.role, status: inviteStatus(invite, now) } : null;
+  if (!invite) return null;
+  const { householdName, role, householdId } = invite;
+  const isIn = viewerId !== undefined && (await store.members(householdId)).some(({ userId }) => userId === viewerId);
+  return { householdName, role, status: inviteStatus(invite, now), ...(isIn ? { householdId } : {}) };
 }
+
+export const UNKNOWN_INVITE = "This invite link doesn't work. Ask for a new one.";
 
 const REFUSAL: Record<Exclude<InviteStatus, "usable">, string> = {
   expired: "This invite has expired. Ask for a new one.",
@@ -201,7 +210,7 @@ export async function acceptInvite(
   { token, userId, userEmail, now }: { token: string; userId: string; userEmail: string | null; now: Date },
 ): Promise<Validated<{ householdId: string; joined: boolean }>> {
   const invite = await store.inviteByTokenHash(await hashInviteToken(token));
-  if (!invite) return fail("This invite link doesn't work. Ask for a new one.");
+  if (!invite) return fail(UNKNOWN_INVITE);
   const members = await store.members(invite.householdId);
   if (members.some((member) => member.userId === userId)) {
     return { ok: true, value: { householdId: invite.householdId, joined: false } };
@@ -228,26 +237,40 @@ export async function revokeInvite(
   return done;
 }
 
+/**
+ * Checks the rules, then writes. A write that finds the household changed since the check does nothing and answers
+ * false, and the rules are checked again on the household as it is now, so two owners acting at once can't leave it
+ * without one.
+ */
+async function whileItHolds(check: () => Promise<Validated<unknown>>, write: () => Promise<boolean>): Promise<Validated<null>> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const allowed = await check();
+    if (!allowed.ok) return allowed;
+    if (await write()) return done;
+  }
+  return { ok: false, error: "The household just changed. Try again.", unavailable: true };
+}
+
 export async function changeMemberRole(
   store: HouseholdStore,
   { householdId, userId, targetId, role, from }: { householdId: string; userId: string; targetId: string; role: unknown; from?: HouseholdRole },
 ): Promise<Validated<null>> {
   const parsed = parseHouseholdRole(role);
   if (!parsed) return fail("Choose owner, member or view-only.");
-  const changed = changeRole(await store.members(householdId), userId, targetId, parsed);
-  if (!changed.ok) return changed;
-  await store.setRole(householdId, targetId, parsed, from);
-  return done;
+  return whileItHolds(
+    async () => changeRole(await store.members(householdId), userId, targetId, parsed),
+    () => store.setRole({ householdId, actorId: userId, userId: targetId, role: parsed, from }),
+  );
 }
 
 export async function removeFromHousehold(
   store: HouseholdStore,
   { householdId, userId, targetId }: { householdId: string; userId: string; targetId: string },
 ): Promise<Validated<null>> {
-  const removed = removeMember(await store.members(householdId), userId, targetId);
-  if (!removed.ok) return removed;
-  await store.deleteMember(householdId, targetId);
-  return done;
+  return whileItHolds(
+    async () => removeMember(await store.members(householdId), userId, targetId),
+    () => store.removeMember({ householdId, actorId: userId, userId: targetId }),
+  );
 }
 
 /** Leaves a household. The last person to leave deletes it (the migration's trigger). */
@@ -255,10 +278,10 @@ export async function leave(
   store: HouseholdStore,
   { householdId, userId }: { householdId: string; userId: string },
 ): Promise<Validated<null>> {
-  const left = leaveHousehold(await store.members(householdId), userId);
-  if (!left.ok) return left;
-  await store.deleteMember(householdId, userId);
-  return done;
+  return whileItHolds(
+    async () => leaveHousehold(await store.members(householdId), userId),
+    () => store.leave(householdId, userId),
+  );
 }
 
 /** The cooks who share a household with `userId`: Kitchen's canRead takes this as the viewer's householdChefIds. */

@@ -30,6 +30,8 @@ const OPERATION_SCOPES = {
   "POST /api/v1/native/telemetry": [],
   "POST /api/v1/native/diagnostics": [],
   "GET /api/v1/native/config": [],
+  "POST /api/v1/native/app-challenge": [],
+  "POST /api/v1/native/app-key": [],
   "GET /api/v1/search": [],
   "GET /api/v1/recipes": ["recipes:read"],
   "POST /api/v1/recipes": ["kitchen:write"],
@@ -77,6 +79,8 @@ const OPERATION_SCOPES = {
   "DELETE /api/v1/me/photo": ["account:write"],
   "GET /api/v1/me/chefs": ["kitchen:read"],
   "GET /api/v1/cooking-now": ["kitchen:read"],
+  "GET /api/v1/me/recipe-layout": ["kitchen:read"],
+  "PATCH /api/v1/me/recipe-layout": ["kitchen:write"],
   "GET /api/v1/saved-recipes": ["kitchen:read"],
   "PUT /api/v1/saved-recipes/{id}": ["kitchen:write"],
   "DELETE /api/v1/saved-recipes/{id}": ["kitchen:write"],
@@ -87,6 +91,7 @@ const OPERATION_SCOPES = {
   "DELETE /api/v1/households/{householdId}/members/{userId}": ["kitchen:write"],
   "POST /api/v1/households/{householdId}/invites": ["kitchen:write"],
   "DELETE /api/v1/households/{householdId}/invites/{inviteId}": ["kitchen:write"],
+  "POST /api/v1/household-invites/preview": ["kitchen:write"],
   "POST /api/v1/household-invites/accept": ["kitchen:write"],
   "POST /api/v1/households/{householdId}/lists": ["kitchen:write"],
   "DELETE /api/v1/households/{householdId}/lists/{listId}": ["kitchen:write"],
@@ -904,6 +909,18 @@ describe("API v1 OpenAPI document", () => {
       expect(op["x-idempotency"]).toMatchObject({ key: "clientMutationId", replayStatus: [200], conflictStatus: 409 });
       expect(op["x-retry-policy"]).toMatchObject({ preserveClientMutationId: true, retryOn: expect.arrayContaining(["idempotency_in_progress"]) });
       expect(responseExample(document, "/api/v1/saved-recipes/{id}", method, "200").data).toMatchObject({ inSaved });
+    }
+  });
+
+  it("tells a client to say how long ago a layout change was made, so it can be sent late or again without a key", () => {
+    const document = buildApiV1OpenApiDocument();
+    const op = operation(document, "/api/v1/me/recipe-layout", "PATCH");
+    expect(op["x-idempotency"]).toBeUndefined();
+    expect(document.components.schemas.ChangeRecipeLayoutRequest).toMatchObject({ properties: { changedSecondsAgo: { type: "number", default: 0 } } });
+    for (const method of ["GET", "PATCH"] as const) {
+      expect(responseExample(document, "/api/v1/me/recipe-layout", method, "200").data).toEqual({
+        layout: { miseEnPlace: true, stepAmounts: true, notes: true, largeText: true },
+      });
     }
   });
 
