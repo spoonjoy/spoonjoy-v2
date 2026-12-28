@@ -47,7 +47,7 @@ async function callApi(deps: AddDeps, path: string, body?: Record<string, unknow
 
 const failed = (text: string): WebMcpToolResult => ({ content: [{ type: "text", text }], isError: true });
 
-type HouseholdsAnswer = { data: { households: Array<{ id: string; lists: Array<{ id: string }> }> } };
+type HouseholdsAnswer = { data: { households: Array<{ id: string; lists: Array<{ id: string; name: string }> }> } };
 
 async function addShoppingListItem(input: Record<string, unknown>, deps: AddDeps): Promise<WebMcpToolResult> {
   const { listId, name, quantity, unit } = input;
@@ -55,20 +55,27 @@ async function addShoppingListItem(input: Record<string, unknown>, deps: AddDeps
   const body: Record<string, unknown> = {
     clientMutationId: typeof input.idempotencyKey === "string" ? input.idempotencyKey : deps.newMutationId(),
   };
-  if (listId === undefined) {
+  if (listId === undefined || listId === null) {
     body.name = name;
     for (const key of ["quantity", "unit", "categoryKey", "iconKey"] as const) {
       if (input[key] !== undefined) body[key] = input[key];
     }
   } else {
+    // The shared list's API gets one finished line of text, so what MCP refuses in its parts is refused here.
+    if (typeof name !== "string" || !name.trim()) return failed("name is required. Nothing was added.");
+    const amount = quantity ?? null;
+    if (amount !== null && !(typeof amount === "number" && amount > 0)) return failed("quantity must be a number above 0. Nothing was added.");
     const answer = await callApi(deps, "/api/v1/households");
     if (!answer.ok) return failed(answer.text);
     const { households } = (JSON.parse(answer.text) as HouseholdsAnswer).data;
     const household = households.find(({ lists }) => lists.some(({ id }) => id === listId));
-    if (!household) return failed("Shopping list not found. Nothing was added. Get the list's id from list_households, or leave listId out for the person's own list.");
+    if (!household) {
+      const theirs = households.flatMap(({ lists }) => lists.map(({ id, name }) => `${name} (${id})`)).join(", ") || "none";
+      return failed(`Shopping list not found. Nothing was added. The person's shared lists: ${theirs}. Leave listId out for their own list.`);
+    }
     path = `/api/v1/households/${household.id}/lists/${listId}/items`;
-    // A shared list's item is one line of text, with the amount in front as MCP's add writes it.
-    body.text = [typeof quantity === "number" ? formatQuantity(quantity) : null, unit, name].filter(Boolean).join(" ");
+    // The amount goes in front, as MCP's add writes it.
+    body.text = [amount === null ? null : formatQuantity(amount), unit, name.trim()].filter(Boolean).join(" ");
   }
   // ownerEmail is for a local MCP server with nobody signed in; here the signed-in person always acts as themselves.
   const added = await callApi(deps, path, body);
