@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse, createMemoryRouter, redirect, useLoaderData, useRevalidator } from "react-router";
+import { Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse, createMemoryRouter, redirect, useFetcher, useLoaderData, useRevalidator, useSubmit } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
@@ -10,16 +10,21 @@ function openPage() {
   const root = vi.fn(async (): Promise<unknown> => null);
   const page = vi.fn(async (): Promise<unknown> => ({ dish: "Soup" }));
   const other = vi.fn(async (): Promise<unknown> => null);
+  const save = vi.fn(async (): Promise<unknown> => null);
   function Page() {
     const { dish } = useLoaderData<{ dish: string }>();
     const reload = useQuietReload();
     const { revalidate } = useRevalidator();
+    const submit = useSubmit();
+    const fetcher = useFetcher();
     return (
       <>
         <h1>{dish}</h1>
         <input aria-label="Note" />
         <button onClick={() => void reload()}>Reload quietly</button>
         <button onClick={() => void revalidate()}>Reload</button>
+        <button onClick={() => void submit(null, { method: "post" })}>Save with a form</button>
+        <button onClick={() => void fetcher.submit(null, { method: "post" })}>Save with a fetcher</button>
       </>
     );
   }
@@ -31,12 +36,12 @@ function openPage() {
     hydrateFallbackElement: <p>Loading</p>,
     errorElement: <p>Error page</p>,
     children: [
-      { path: "page", Component: Page, loader: (args) => keepPageWhenReloadFails({ ...args, serverLoader: page as never }) },
+      { path: "page", Component: Page, action: save, loader: (args) => keepPageWhenReloadFails({ ...args, serverLoader: page as never }) },
       { path: "other", element: <h1>Other</h1>, loader: other },
     ],
   }], { initialEntries: ["/page?week=1"] });
   render(<RouterProvider router={router} />);
-  return { root, page, other, router };
+  return { root, page, other, save, router };
 }
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -105,6 +110,20 @@ describe("a quiet reload", () => {
 
     page.mockRejectedValueOnce(new Error("Unexpected Server Error"));
     act(() => void router.navigate("/page?week=1"));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
+
+  it.each(["Save with a form", "Save with a fetcher"])("shows that the load after a save failed, when it starts during one: %s", async (button) => {
+    const { page, save, router } = openPage();
+    await screen.findByRole("heading", { name: "Soup" });
+    let saved = () => {};
+    save.mockReturnValue(new Promise((resolve) => { saved = () => resolve(null); }));
+    press(button);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect([router.state.navigation.state, ...[...router.state.fetchers.values()].map(({ state }) => state)]).toContain("submitting"));
+    page.mockRejectedValue(new Error("Unexpected Server Error"));
+    press("Reload quietly");
+    await act(async () => saved());
     expect(await screen.findByText("Error page")).toBeInTheDocument();
   });
 });
