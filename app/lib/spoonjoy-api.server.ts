@@ -1,3 +1,4 @@
+import { agentConnectionScopeFix } from "~/lib/oauth-scope-labels";
 import { settleStuckCoverGenerations, stuckCoverStore } from "~/lib/recipe-cover-stuck.server";
 import { gateAccountCreation, type ServerAccessEnv } from "~/lib/server-access.server";
 import { D1WriteUnavailableError, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
@@ -1632,7 +1633,7 @@ const authStatusTool: SpoonjoyApiOperation = {
       scopes: context.principal?.scopes ?? null,
       standards: ["Custom Spoonjoy delegated approval link", "MCP OAuth authorization"],
       guidance: context.principal ?? defaultOwnerEmail
-        ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials. Scopes are what the person allowed this connection to do: a tool that needs another is refused, and the refusal says what to have them allow."
+        ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials. Scopes are what the person allowed this connection to do: a tool that needs another is refused, and the refusal says what to do about it."
         : "Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything, connect Spoonjoy: call the tool that saves it, and the refusal asks your MCP client to connect, where the person signs in and allows it. Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection for an approval link. Never ask for their password.",
     });
   },
@@ -5154,9 +5155,10 @@ export function missingToolScopes(name: string, granted: readonly string[]): str
 
 function assertToolScopes(tool: SpoonjoyApiOperation, context: SpoonjoyApiContext) {
   if (!context.principal) return;
-  const [missing] = missingScopes(tool, context.principal.scopes);
-  if (missing) {
-    throw new ApiAuthError(`Missing required scope: ${missing}`, 403);
+  const { scopes } = context.principal;
+  const missing = missingScopes(tool, scopes);
+  if (missing.length > 0) {
+    throw new ApiAuthError(`Missing required scope: ${missing.join(" and ")}. Nothing was done. ${agentConnectionScopeFix(missing, scopes)}`, 403);
   }
 }
 
