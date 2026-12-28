@@ -622,7 +622,8 @@ describe("meal plan route", () => {
           await userEvent.click(within(first).getByRole("radio", { name: kind }));
           if (kind === "Note") await userEvent.type(within(first).getByRole("textbox", { name: "Title" }), "Pizza night");
           const held = within(first).getByRole("button", { name: add });
-          expect(held).toHaveAttribute("aria-busy", "true");
+          // The page starts its second load from an effect, so the button turns busy a render after the sheet opens.
+          await waitFor(() => expect(held).toHaveAttribute("aria-busy", "true"));
           await userEvent.click(held);
           await userEvent.type(within(first).getByRole("textbox", { name: kind === "Note" ? "Title" : "Scale" }), "{Enter}");
           expect(await db.planEntry.count()).toBe(0);
