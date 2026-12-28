@@ -4,7 +4,8 @@
 
 export type ServerBackup = { name: string; kind: "auto" | "manual" | "before-restore"; size: number; createdAt: string };
 export type ServerBackups = { schedule: string | null; keep: number; backups: ServerBackup[] };
-export type BackupMade = { name: string; rows: number; photos: number };
+/** `madeAt` is there when an earlier send of the same press made the backup, a few minutes ago at most. */
+export type BackupMade = { name: string; rows: number; photos: number; madeAt?: string };
 export type BackupRestored = { rows: number; photos: number; createdAt: string; savedFirst: string | null };
 
 type HostEnv = Pick<Env, "SELF_HOST" | "SPOONJOY_SELF_HOSTED"> | null | undefined;
@@ -29,7 +30,8 @@ export function serverBackups(env: HostEnv) {
   const backupPath = (name: string) => `/backups/${encodeURIComponent(name)}`;
   return {
     list: () => ask<ServerBackups>("/backups"),
-    backUpNow: () => ask<BackupMade>("/backups", { method: "POST" }),
+    /** `key` names the press: sent again with the same one within a few minutes, it answers with the backup already made. */
+    backUpNow: (key: string | null) => ask<BackupMade>(key ? `/backups?key=${encodeURIComponent(key)}` : "/backups", { method: "POST" }),
     restore: (name: string) => ask<BackupRestored>(`${backupPath(name)}/restore`, { method: "POST" }),
     /** The server's answer as it is: the file, or a 404 for a backup it doesn't have. */
     download: (name: string) => binding.fetch(`${HOST}${backupPath(name)}`),
