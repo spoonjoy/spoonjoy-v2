@@ -436,6 +436,70 @@ describe("Timer", () => {
     }
   });
 
+  it("wraps a caption wider than the timer, so its words stay on screen", async () => {
+    vi.useRealTimers();
+    for (const variant of ["plain", "ring"] as const) {
+      const { host, caption } = await render(<Timer label="Rice" duration={600} variant={variant} hint="Tap to start or check both" />);
+      host.style.width = "144px";
+      const line = parseFloat(getComputedStyle(caption()).lineHeight);
+      const words = document.createRange();
+      words.selectNodeContents(caption());
+      const [text, frame] = [words.getBoundingClientRect(), host.getBoundingClientRect()];
+      expect(text.left).toBeGreaterThanOrEqual(frame.left);
+      expect(text.right).toBeLessThanOrEqual(frame.right);
+      expect(caption().clientHeight).toBeGreaterThanOrEqual(line * 2);
+      // Under the ring the lines are centred; the plain timer's start at its edge.
+      for (const row of words.getClientRects()) {
+        if (variant === "ring") expect(Math.abs((row.left + row.right) / 2 - (frame.left + frame.right) / 2)).toBeLessThan(1);
+        else expect(Math.abs(row.left - frame.left)).toBeLessThan(1);
+      }
+    }
+  });
+
+  it("keeps its buttons where they are when a caption of two lines becomes one, or one becomes two", async () => {
+    for (const variant of ["plain", "ring"] as const) {
+      for (const texts of [
+        { label: "Rice", hint: "Tap to start or check both" },
+        { label: "Simmer the tomato and basil sauce", hint: "Start" },
+        { label: "Rice", labels: { done: "Take the rice off the heat now" } },
+      ]) {
+        const { host, primary, secondary, caption } = await render(<Timer duration={2} variant={variant} {...texts} />);
+        host.style.width = "144px";
+        // Measured against the timer itself, which keeps its height too.
+        const at = (button: HTMLButtonElement) => button.getBoundingClientRect().top - host.getBoundingClientRect().top;
+        const start = at(primary());
+        const lines = new Set([caption().textContent]);
+        await press(primary());
+        lines.add(caption().textContent);
+        expect(at(primary())).toBe(start);
+        const cancel = at(secondary()!);
+        await advance(2_000);
+        lines.add(caption().textContent);
+        expect(lines.size).toBeGreaterThan(1);
+        expect(at(primary())).toBe(start);
+        expect(at(secondary()!)).toBe(cancel);
+      }
+    }
+  });
+
+  it("holds its caption's longest line without adding words to the page, beside the plain timer's time", async () => {
+    for (const variant of ["plain", "ring"] as const) {
+      const { host, caption } = await render(<Timer label="Rice" duration={600} variant={variant} hint="Start" labels={{ done: "Take the rice off the heat now" }} />);
+      host.style.width = "144px";
+      const place = caption().parentElement!.getBoundingClientRect();
+      const box = caption().getBoundingClientRect();
+      expect(place.height).toBeGreaterThan(box.height + 10);
+      // The spare room is away from the time: above a plain timer's caption, below the ring's.
+      if (variant === "plain") expect(Math.abs(place.bottom - box.bottom)).toBeLessThan(1);
+      else expect(Math.abs(place.top - box.top)).toBeLessThan(1);
+      expect(host.textContent).not.toContain("Take the rice");
+      for (const line of host.querySelectorAll("[data-ouro-timer-line]")) {
+        expect(line.getAttribute("aria-hidden")).toBe("true");
+        expect(getComputedStyle(line).visibility).toBe("hidden");
+      }
+    }
+  });
+
   it("falls back to the label caption while idle when hint is omitted or empty", async () => {
     for (const variant of ["plain", "ring"] as const) {
       const omitted = await render(<Timer label="Rice" duration={600} variant={variant} />);

@@ -4,6 +4,7 @@ import type { BrowserCommand } from "vitest/node";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { hrtime } from "node:process";
 import { mkdir, writeFile } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export interface EmulateMediaOptions {
@@ -1823,6 +1824,22 @@ export const throttleCpu: BrowserCommand<[number]> = async (ctx, rate) => {
   await session?.send("Emulation.setCPUThrottlingRate", { rate });
 };
 
+let silent: Promise<string> | undefined;
+
+/**
+ * The address of a server on this machine that accepts a connection and holds it open without replying, for a test of
+ * a page or frame that is still loading. Use it instead of an outside address, which a network can refuse at once.
+ */
+export const silentAddress: BrowserCommand<[]> = () =>
+  (silent ??= new Promise((resolve, reject) => {
+    const server = createServer((socket) => {
+      // Read and drop what the browser sends, so the socket closes when the browser lets go of it.
+      socket.on("error", () => {}).resume().unref();
+    });
+    server.once("error", reject).listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`));
+    server.unref();
+  }));
+
 export const commands = {
   saveTimeline,
   compositedLayers,
@@ -1846,6 +1863,7 @@ export const commands = {
   resetPageZoom,
   restoreTouch,
   setPageZoom,
+  silentAddress,
   tap,
   throttleCpu,
   touchDrag,
@@ -1878,6 +1896,7 @@ declare module "vitest/browser" {
     resetPageZoom: () => Promise<void>;
     restoreTouch: () => Promise<void>;
     setPageZoom: (scale: number) => Promise<void>;
+    silentAddress: () => Promise<string>;
     throttleCpu: (rate: number) => Promise<void>;
     compositedLayers: () => Promise<CompositedLayer[]>;
   }
