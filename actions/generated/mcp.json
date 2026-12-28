@@ -3216,7 +3216,7 @@
     {
       "name": "set_profile_photo",
       "title": "Set profile photo",
-      "description": "Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. Copies of a deleted photo can still open at its direct link for up to a day, so say so if they want it gone for privacy. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
+      "description": "Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3258,7 +3258,7 @@
     {
       "name": "remove_profile_photo",
       "title": "Remove profile photo",
-      "description": "Remove and delete the person's profile photo. Copies of a deleted photo can still open at its direct link for up to a day, so say so if they want it gone for privacy. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
+      "description": "Remove and delete the person's profile photo. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
       "inputSchema": {
         "type": "object",
         "properties": {

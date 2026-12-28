@@ -49,7 +49,7 @@ export const changeUsername = defineAction({
   idempotent: true,
 });
 
-const OLD_PHOTO_LINK = "Copies of a deleted photo can still open at its direct link for up to a day, so say so if they want it gone for privacy.";
+const OLD_PHOTO_LINK = "A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act.";
 
 export const setProfilePhoto = defineAction({
   id: "set_profile_photo",
