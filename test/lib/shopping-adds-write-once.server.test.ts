@@ -131,6 +131,14 @@ describe("repeating a tool add with its idempotencyKey on D1", () => {
     await call(0.5);
     expect(await quantities()).toEqual({ "once flour": 6, "once egg": 7.5 });
   });
+
+  it("replays an omitted scale as explicit 1", async () => {
+    const recipeId = await seedRecipe();
+    const args = { recipeId, idempotencyKey: "default-scale" };
+    await callSpoonjoyApiOperation("add_recipe_to_shopping_list", args, context(d1.binding));
+    await callSpoonjoyApiOperation("add_recipe_to_shopping_list", { ...args, scaleFactor: 1 }, context(d1.binding));
+    expect(await quantities()).toEqual({ "once flour": 3, "once egg": 3 });
+  });
 });
 
 describe("the add_recipe_to_shopping_list tool on D1", () => {
