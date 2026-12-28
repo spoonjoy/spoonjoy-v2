@@ -36,6 +36,12 @@ describe("self-host runtime pins", () => {
     expect(selfHostLock.packages["node_modules/workerd"]?.version).toBe(wranglerDependency("workerd"));
   });
 
+  it("patches the image's Miniflare as pnpm patches wrangler's", () => {
+    const app = JSON.parse(readFileSync("package.json", "utf8")) as { pnpm: { patchedDependencies: Record<string, string> } };
+    const patch = app.pnpm.patchedDependencies[`miniflare@${wranglerDependency("miniflare")}`];
+    expect(readFileSync("self-host/Dockerfile", "utf8")).toContain(`COPY ${patch} /tmp/miniflare.patch\nRUN patch -p1 -d node_modules/miniflare < /tmp/miniflare.patch\n`);
+  });
+
   it("overrides Miniflare's own packages with the versions the app holds", () => {
     const app = (JSON.parse(readFileSync("package.json", "utf8")) as { pnpm: { overrides: Record<string, string> } }).pnpm.overrides;
     expect(selfHostPackage.overrides).toEqual({ sharp: app.sharp, undici: app.undici, ws: app["ws@8"] });
