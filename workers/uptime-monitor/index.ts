@@ -6,12 +6,13 @@
  * opens one GitHub issue assigned to the operator; when every probe passes
  * again it comments and closes that issue. Once an hour it also dispatches each
  * workflow in WORKFLOW_CRONS, because GitHub's own `schedule:` trigger dropped
- * about 80% of their hourly runs. It also hears when a released Apple app can't open (launches.ts).
+ * about 80% of their hourly runs; checks.ts makes up a start that was missed. It also hears when a released Apple app can't open (launches.ts).
  *
  * It is deliberately independent of the app Worker and of GitHub Actions
  * scheduling, so neither an app outage nor a skipped GitHub cron can silence it.
  */
 
+import { WORKFLOW_CRONS, checksPage, startCheck, startMissedChecks } from "./checks";
 import { GitHub } from "./github";
 import { launchesPage, openMissedIssues, recordLaunch, type LaunchWatchEnv } from "./launches";
 
@@ -29,7 +30,7 @@ export interface UptimeEnv extends LaunchWatchEnv {
 }
 
 /** Minimal Cron Trigger types; this Worker does not share the app's d.ts. */
-export type ScheduledEventLike = { cron: string };
+export type ScheduledEventLike = { cron: string; scheduledTime: number };
 export type WaitUntilContext = { waitUntil(promise: Promise<unknown>): void };
 
 export type ProbeResult = { name: string; url: string; ok: boolean; status: number | null; ms: number; detail?: string };
@@ -43,11 +44,6 @@ export type MonitorState = {
 export const STATE_KEY = "uptime-state";
 export const FAILURES_BEFORE_ALERT = 2;
 export const PROBE_TIMEOUT_MS = 10_000;
-/** Half an hour apart, because the audit waits for a running canary to finish. */
-export const WORKFLOW_CRONS: Record<string, string> = {
-  "23 * * * *": "mcp-oauth-canary.yml",
-  "53 * * * *": "mcp-oauth-d1-audit.yml",
-};
 export const ISSUE_TITLE = "Production uptime check failing";
 
 const EMPTY_STATE: MonitorState = { consecutiveFailures: 0, failingSince: null, issueNumber: null };
@@ -196,29 +192,15 @@ export async function runUptimeCheck(
   return { healthy, results, state: next };
 }
 
-export async function dispatchWorkflow(
-  env: UptimeEnv,
-  workflow: string,
-  { fetchImpl = fetch, log = console.log }: { fetchImpl?: Fetch; log?: (...args: unknown[]) => void } = {},
-) {
-  if (!env.GITHUB_TOKEN) {
-    log(JSON.stringify({ event: "workflow-dispatch-disabled", reason: "GITHUB_TOKEN is not set" }));
-    return { dispatched: false, reason: "GITHUB_TOKEN is not set" };
-  }
-  const github = new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl);
-  await github.request("POST", `/actions/workflows/${workflow}/dispatches`, { ref: "main" });
-  log(JSON.stringify({ event: "workflow-dispatched", workflow }));
-  return { dispatched: true };
-}
-
 export default {
   async scheduled(controller: ScheduledEventLike, env: UptimeEnv, ctx: WaitUntilContext) {
     const workflow = WORKFLOW_CRONS[controller.cron];
     if (workflow) {
-      ctx.waitUntil(dispatchWorkflow(env, workflow));
+      ctx.waitUntil(startCheck(env, workflow));
       ctx.waitUntil(openMissedIssues(env));
       return;
     }
+    ctx.waitUntil(startMissedChecks(env, controller.scheduledTime));
     await runUptimeCheck(env);
   },
 
@@ -228,6 +210,7 @@ export default {
       return Response.json({ result: await recordLaunch(env, await request.json()) });
     }
     if (pathname === "/launches") return new Response(await launchesPage(env), { headers: { "content-type": "text/plain" } });
+    if (pathname === "/checks") return new Response(await checksPage(env), { headers: { "content-type": "text/plain" } });
     return new Response("spoonjoy uptime monitor\n", { headers: { "content-type": "text/plain" } });
   },
 };

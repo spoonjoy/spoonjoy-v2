@@ -1,5 +1,13 @@
 type Fetch = typeof fetch;
 
+/** Which of GitHub's limits refused a request, if one did. */
+function limits(headers: Headers) {
+  const wait = headers.get("retry-after");
+  if (wait) return `, asking to wait ${wait} s`;
+  if (headers.get("x-ratelimit-remaining") !== "0") return "";
+  return `, with none of its ${headers.get("x-ratelimit-limit")} requests left until ${new Date(Number(headers.get("x-ratelimit-reset")) * 1000).toISOString()}`;
+}
+
 export class GitHub {
   constructor(
     private readonly repository: string,
@@ -22,7 +30,7 @@ export class GitHub {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
-      throw new Error(`GitHub ${method} ${path} returned ${response.status}`);
+      throw new Error(`GitHub ${method} ${path} returned ${response.status}${limits(response.headers)}`);
     }
     return response.status === 204 ? null : ((await response.json()) as T);
   }
