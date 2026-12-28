@@ -99,6 +99,8 @@ describe("WebMCP tools from Spoonjoy's declared actions", () => {
     it.each([
       [{ name: "tomatoes", quantity: 2, unit: "cans" }, "2 cans tomatoes"],
       [{ name: "oat milk", quantity: null }, "oat milk"],
+      [{ name: "milk", quantity: 2, unit: " cans " }, "2 cans milk"],
+      [{ name: "milk", quantity: 2, unit: 5 }, "2 milk"],
     ])("adds %j to that list, as the line MCP writes, and not to the person's own", async (item, text) => {
       const { result, d, calls } = await add({ ...item, listId: "l2", idempotencyKey: "retry-7" }, new Response(households), new Response('{"ok":true}', { status: 201 }));
 

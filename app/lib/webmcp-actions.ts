@@ -75,7 +75,7 @@ async function addShoppingListItem(input: Record<string, unknown>, deps: AddDeps
     }
     path = `/api/v1/households/${household.id}/lists/${listId}/items`;
     // The amount goes in front, as MCP's add writes it.
-    body.text = [amount === null ? null : formatQuantity(amount), unit, name.trim()].filter(Boolean).join(" ");
+    body.text = [amount === null ? null : formatQuantity(amount), typeof unit === "string" && unit.trim(), name.trim()].filter(Boolean).join(" ");
   }
   // ownerEmail is for a local MCP server with nobody signed in; here the signed-in person always acts as themselves.
   const added = await callApi(deps, path, body);
