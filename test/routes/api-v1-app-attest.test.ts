@@ -19,6 +19,7 @@ import { action as tokenAction } from "~/routes/oauth.token";
 import real from "../fixtures/app-attest/real-attestation.json";
 import { makeAppAttestDevice } from "../helpers/app-attest";
 import { cleanupDatabase } from "../helpers/cleanup";
+import { expectConsoleWarning } from "../warning-policy";
 
 const PASSWORD = "correct horse battery staple";
 const SIGN_IN = "auth/password/native";
@@ -147,7 +148,10 @@ describe("App Attest on the app's sign-ins", () => {
   });
 
   it("lets people in when the check breaks or hangs", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const error of ["Error", "unknown", "RequestBodyTooLargeError"]) {
+      expectConsoleWarning(JSON.stringify({ event: "app_attest.check_failed", error }));
+    }
+    expectConsoleWarning(JSON.stringify({ event: "app_attest.check_slow" }));
     const app = { teamIdentifier: "TEAMID1234", bundleIdentifier: "app.spoonjoy" };
     const device = await makeAppAttestDevice();
     const proof = await device.sign("/sign-in", "{}", "any");
@@ -156,12 +160,10 @@ describe("App Attest on the app's sign-ins", () => {
     await expect(checkAppProof(request(), app, () => Promise.reject(new Error("D1 is down")))).resolves.toBe("error");
     await expect(checkAppProof(request(), app, () => Promise.reject("D1 is down"))).resolves.toBe("error");
     await expect(checkAppProof(request("a".repeat(70_000)), app, async () => db)).resolves.toBe("error");
-    expect(vi.mocked(console.warn).mock.calls.at(-1)?.[0]).toContain("RequestBodyTooLargeError");
     vi.useFakeTimers();
     const hung = checkAppProof(request(), app, () => new Promise(() => undefined));
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(hung).resolves.toBe("error");
-    vi.mocked(console.warn).mockRestore();
   });
 
   it.each([
