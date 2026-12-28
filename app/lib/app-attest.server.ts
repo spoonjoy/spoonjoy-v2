@@ -69,14 +69,19 @@ export async function keepAppAttestKey(
     console.info(JSON.stringify({ event: "app_attest.key_refused", reason: (error as Error).message }));
     return false;
   }
-  const now = Date.now();
-  await db.appAttestKey.deleteMany({ where: { usedOn: { lt: day(now - UNUSED_KEY_MS) } } });
+  const usedOn = day(Date.now());
   await db.appAttestKey.upsert({
     where: { keyId: offered.key },
-    create: { keyId: offered.key, publicKey, usedOn: day(now) },
-    update: { usedOn: day(now) },
+    create: { keyId: offered.key, publicKey, usedOn },
+    update: { usedOn },
   });
   return true;
+}
+
+/** Deletes keys no sign-in has used for 90 days. The scheduled cleanup runs it, so it never waits on another device. */
+export async function deleteUnusedAppAttestKeys(db: Pick<AppAttestDb, "appAttestKey">): Promise<number> {
+  const { count } = await db.appAttestKey.deleteMany({ where: { usedOn: { lte: day(Date.now() - UNUSED_KEY_MS) } } });
+  return count;
 }
 
 /** What the app signs: the challenge, and the request it goes with. */

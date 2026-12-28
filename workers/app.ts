@@ -10,6 +10,7 @@ import { qaErrorLogsEnabled } from "../app/lib/qa-error-logs.server";
 import { isolateColoReport, isolateRequestReport } from "../app/lib/slow-call.server";
 import { getDb } from "../app/lib/db.server";
 import { jobRegistry, type Jobs } from "../app/domains/platform";
+import { deleteUnusedAppAttestKeys } from "../app/lib/app-attest.server";
 import { deleteExpiredIdempotencyKeys } from "../app/lib/api-idempotency.server";
 import { cloudflarePlatform, consumeJobBatch, d1JobKeys, expireDoneJobKeys, jobKeysDatabase, queueJobs, replayJobMessages } from "../app/domains/platform/index.server";
 import { classifyMcpTransportRequest } from "../app/lib/mcp/http-mcp-protocol.server";
@@ -432,6 +433,12 @@ export default {
       ctx.waitUntil(
         deleteExpiredIdempotencyKeys(jobKeys).catch((error: unknown) =>
           captureException(resolvePostHogServerConfig(env), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "idempotency-keys" } }),
+        ),
+      );
+      // And the App Attest keys no sign-in has used for 90 days, as the privacy page promises.
+      ctx.waitUntil(
+        getDb({ DB: env.DB as D1Database }).then(deleteUnusedAppAttestKeys).catch((error: unknown) =>
+          captureException(resolvePostHogServerConfig(env), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "app-attest-keys" } }),
         ),
       );
     }
