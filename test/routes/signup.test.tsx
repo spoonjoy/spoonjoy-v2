@@ -891,7 +891,7 @@ describe("Signup Route", () => {
     it("asks for the code in place of the form, and shows a wrong one under its field", async () => {
       renderStep({ errors: { code: SIGN_UP_MESSAGES.wrong } });
       expect(await screen.findByRole("heading", { level: 1, name: "Check your email" })).toBeInTheDocument();
-      expect(screen.getByText(/We sent a 6-digit code to new-cook@example.com/)).toBeInTheDocument();
+      expect(screen.getByText(/We sent a code to new-cook@example.com/)).toBeInTheDocument();
       expect(screen.queryByLabelText(requiredLabel("Email"))).not.toBeInTheDocument();
       const field = screen.getByLabelText(requiredLabel("Code"));
       expect(field).toHaveAttribute("autocomplete", "one-time-code");

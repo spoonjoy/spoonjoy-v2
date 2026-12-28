@@ -76,7 +76,7 @@ test.describe("New user", () => {
       await page.goto("/signup?redirectTo=%2Faccount%2Fsettings");
       await waitForHydration(page);
       await submitSignUp(page, user);
-      await expect(page.getByText(`We sent a 6-digit code to ${user.email}.`)).toBeVisible();
+      await expect(page.getByText(`We sent a code to ${user.email}.`)).toBeVisible();
       await expectAccessible();
 
       // Going to the mail app and back can reload the page: the code is still asked for.

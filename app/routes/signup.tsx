@@ -277,7 +277,7 @@ function CodeStep({ email, answer }: { email: string; answer: ActionData | undef
     <AuthPage {...LEAD} formTitle="Check your email">
       <div className="w-full max-w-sm">
         <Text tone="muted" className="mt-4">
-          We sent a 6-digit code to {email}. It works for 15 minutes.
+          We sent a code to {email}. {claim("It works for 15 minutes.", { source: { file: "app/domains/households-and-identity/model/sign-up-code.ts" }, verify: [{ fileLine: "app/domains/households-and-identity/model/sign-up-code.ts", pattern: "^export const SIGN_UP_CODE_TTL_MS = 15 \\* 60 \\* 1000;$" }] })}
         </Text>
         {answer?.codeSent ? <Alert tone="success" title="A new code is on its way." description="The one before it no longer works." className="mt-6" /> : null}
         <Form method="post" errors={formErrors} render={<RouterForm />} className="mt-6 gap-6">
