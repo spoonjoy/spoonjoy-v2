@@ -1,7 +1,8 @@
 import type { Route } from "./+types/signup";
 import { Form as RouterForm, redirect, data, useActionData, useLoaderData } from "react-router";
 import { getRequestDb } from "~/lib/route-platform.server";
-import { createUser, emailExists } from "~/lib/auth.server";
+import { authenticateUser, createUser, emailExists } from "~/lib/auth.server";
+import { recordAccountSignIn } from "~/lib/account-activity.server";
 import { D1_WRITE_UNAVAILABLE_MESSAGE, d1UnavailableHeaders, isD1Unavailable } from "~/lib/d1-write-retry.server";
 import { findUsernameConflict } from "~/lib/account-identity.server";
 import { isValidEmail, normalizeEmail } from "~/lib/email";
@@ -151,13 +152,13 @@ async function codeStep(step: string, formData: FormData, { request, context }: 
   }
 }
 
-/** Signs a new account in and sends it on. */
-async function signIn(userId: string, request: Request, env: Parameters<typeof createUserSession>[2]): Promise<Response> {
+/** Signs an account in and sends it on. A new account starts at session version 0. */
+async function signIn(userId: string, request: Request, env: Parameters<typeof createUserSession>[2], sessionVersion = 0): Promise<Response> {
   // A new account lands where it came from (the recipe someone tapped Save on, an app asking for
   // access), sanitised as log-in does, or else in its own Kitchen, which starts with what to do
-  // first. A new account starts at session version 0.
+  // first.
   const redirectTo = sanitizeSessionRedirect(new URL(request.url).searchParams.get("redirectTo"), "/");
-  const response = await createUserSession(userId, redirectTo, env, request, { sessionVersion: 0, signInMethod: "password" });
+  const response = await createUserSession(userId, redirectTo, env, request, { sessionVersion, signInMethod: "password" });
   // The connector consent screen must load as a document, as after log-in.
   if (new URL(redirectTo, "https://spoonjoy.app").pathname === "/oauth/authorize") {
     response.headers.set("X-Remix-Reload-Document", "true");
@@ -219,6 +220,16 @@ export async function action({ request, context }: Route.ActionArgs) {
     const usernameInUse = await findUsernameConflict(database, username);
     if (usernameInUse) {
       errors.username = "This username is already taken";
+    }
+  }
+
+  // The same form sent again after its answer was lost: the account it asks for is there, under this email and username
+  // and with this password, so it signs in, as logging in with them would. Anyone else gets the answers below.
+  if (errors.email && errors.username && !errors.password && !errors.confirmPassword) {
+    const made = await authenticateUser(database, email, password);
+    if (made?.username === username) {
+      await recordAccountSignIn(context.cloudflare?.env, made.id, "password");
+      return signIn(made.id, request, context.cloudflare?.env, made.sessionVersion);
     }
   }
 

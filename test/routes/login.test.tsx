@@ -7,6 +7,7 @@ import { db } from "~/lib/db.server";
 import { loader, action, meta } from "~/routes/login";
 import Login from "~/routes/login";
 import { createUser } from "~/lib/auth.server";
+import { rememberPasswordChanged } from "~/lib/password-changed-notice.server";
 import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
@@ -50,6 +51,27 @@ describe("Login Route", () => {
   });
 
   describe("loader", () => {
+    it("says a password change landed when it sent the person here, once, and to no one who just has the address", async () => {
+      const load = (search: string, cookie?: string) => loader({
+        request: new UndiciRequest(`http://localhost:3000/login${search}`, cookie ? { headers: { Cookie: cookie } } : {}),
+        context: { cloudflare: { env: null } },
+        params: {},
+      } as unknown as Parameters<typeof loader>[0]);
+      expect(await load("")).not.toHaveProperty("passwordChanged");
+      expect(await load("?passwordChanged=1")).not.toHaveProperty("passwordChanged");
+      expect(await load("", "__password_changed=dHJ1ZQ==")).not.toHaveProperty("passwordChanged");
+
+      const setCookie = await rememberPasswordChanged(null, new Request("http://localhost:3000/account/settings"));
+      expect(setCookie).toMatch(/Max-Age=60;.*HttpOnly/);
+      const result = await load("", setCookie.split(";")[0]) as unknown as { data: Record<string, unknown>; init: { headers: Record<string, string> } };
+      expect(result.data).toMatchObject({ passwordChanged: true, passwordReset: false });
+      expect(result.init.headers["Set-Cookie"]).toMatch(/^__password_changed=.*Max-Age=0/);
+      const Stub = createTestRoutesStub([{ path: "/login", Component: Login, loader: () => result.data }]);
+      render(<Stub initialEntries={["/login"]} />);
+      expect(await screen.findByText("Your password was changed.")).toBeInTheDocument();
+      expect(screen.getByText("Log in with the new one.")).toBeInTheDocument();
+    });
+
     it("shows the server owner's OpenID Connect button, with its label, only when it is configured", async () => {
       const env = {
         SPOONJOY_OIDC_ISSUER: "https://auth.example.test/application/o/spoonjoy/",

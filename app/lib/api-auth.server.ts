@@ -307,12 +307,17 @@ export async function createApiCredential(
  * through Prisma as the same single statement. Like the other fences, this relies on D1 read
  * replication being off. An environment-configured owner carries neither a version nor a
  * token, so nothing is fenced.
+ *
+ * A caller that may send the same form twice gives the credential's `id`. There is then one
+ * credential: the second answer carries a new secret for it, with what was asked for last, and
+ * the first secret, whose answer was lost, stops working. Only hashes are stored, so the first
+ * one can't be shown again.
  */
 export async function createApiCredentialForPrincipal(
   db: PrismaClientType,
   principal: Pick<ApiPrincipal, "id" | "sessionVersion" | "credentialId">,
   name: string,
-  options: { expiresAt?: Date | null; scopes?: string | string[] | null; d1?: D1ReadDatabase | null } = {},
+  options: { expiresAt?: Date | null; scopes?: string | string[] | null; d1?: D1ReadDatabase | null; id?: string } = {},
 ): Promise<CreatedApiCredential> {
   const guards: string[] = [];
   const guardValues: unknown[] = [];
@@ -327,15 +332,20 @@ export async function createApiCredentialForPrincipal(
   if (guards.length === 0) return createApiCredential(db, principal.id, name, options);
 
   const token = generateApiToken();
-  const id = crypto.randomUUID();
+  const tokenHash = await hashApiToken(token);
+  const id = options.id ?? crypto.randomUUID();
   const at = d1Timestamp(new Date());
   const query: D1Query = [
     `INSERT INTO "ApiCredential" ("id", "userId", "name", "tokenHash", "tokenPrefix", "scopes", "expiresAt", "createdAt", "updatedAt")
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guards.join(" AND ")}`,
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guards.join(" AND ")}
+     ON CONFLICT ("id") DO UPDATE SET
+       "name" = excluded."name", "tokenHash" = excluded."tokenHash", "tokenPrefix" = excluded."tokenPrefix",
+       "scopes" = excluded."scopes", "expiresAt" = excluded."expiresAt", "createdAt" = excluded."createdAt",
+       "updatedAt" = excluded."updatedAt", "lastUsedAt" = NULL, "revokedAt" = NULL`,
     id,
     principal.id,
     name.trim(),
-    await hashApiToken(token),
+    tokenHash,
     token.slice(0, 12),
     normalizeCredentialScopes(options.scopes),
     options.expiresAt ? d1Timestamp(options.expiresAt) : null,
@@ -345,13 +355,13 @@ export async function createApiCredentialForPrincipal(
   ];
   const [sql, ...values] = query;
   const d1 = options.d1;
-  // The id and secret are chosen before the first try, so a retry after a transient D1 error
-  // fails on the id when an earlier try committed, and that try's row is the one answered, with
-  // the secret this request holds (see `createApiCredential`).
+  // The id and secret are chosen before the first try, so after a transient D1 error the row an
+  // earlier try committed is known by both, and is the one answered, with the secret this request
+  // holds (see `createApiCredential`).
   const inserted = await retryD1Write({
     scope: "api_credential.create_fenced",
     applied: async () => {
-      const row = await db.apiCredential.findUnique({ where: { id }, select: { revokedAt: true } });
+      const row = await db.apiCredential.findUnique({ where: { id, tokenHash }, select: { revokedAt: true } });
       if (!row) return null;
       // Signed out everywhere after the earlier try committed: the token it wrote is already revoked.
       if (row.revokedAt) throw signedOutError();

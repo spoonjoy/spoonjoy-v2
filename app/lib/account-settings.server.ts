@@ -3,7 +3,7 @@ import { data, redirect } from "react-router";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import { readAccountSettingsFromD1, readAccountSettingsWithPrisma } from "~/lib/account-settings-reads.server";
-import { createUserSessionCookie, destroyUserSession, getSessionAuthenticatedAt, getSessionIdentity, getSessionSignIn, requireUserId } from "~/lib/session.server";
+import { createUserSessionCookie, destroyUserSession, getSessionAuthenticatedAt, getSessionIdentity, getSessionSignIn, getUserId, requireUserId } from "~/lib/session.server";
 import { ApiAuthError, createApiCredentialForPrincipal, resolvePersonalTokenExpiry } from "~/lib/api-auth.server";
 import { isRecentSignIn, verifyAccountOwnerProof } from "~/lib/account-reauthentication.server";
 import { AccountDeletionError, deleteAccount } from "~/lib/account-deletion.server";
@@ -24,6 +24,7 @@ import { normalizeUsername, usernameFormatError } from "~/lib/username";
 import { isValidEmail, normalizeEmail } from "~/lib/email";
 import { saveAccountIdentity } from "~/lib/account-identity.server";
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
+import { rememberPasswordChanged } from "~/lib/password-changed-notice.server";
 import { changePasswordKeepingConnections, revokeAllAccountAccess } from "~/lib/account-revocation.server";
 import { endPasswordResetLinksAfterPasswordChange } from "~/lib/password-reset.server";
 import {
@@ -31,6 +32,8 @@ import {
   D1_WRITE_UNAVAILABLE_MESSAGE,
   d1UnavailableHeaders,
   d1UnavailablePageError,
+  formWriteToken,
+  idForWriteToken,
   isD1Unavailable,
   retryD1Write,
 } from "~/lib/d1-write-retry.server";
@@ -378,10 +381,38 @@ export async function handleAccountSettingsAction(args: AccountSettingsRouteArgs
   }
 }
 
+/**
+ * Whether a signed-out visitor sent a password change that already landed. Changing the password ends the session it was
+ * sent from, so when the answer, with its new session, is lost, the same form comes back signed out. It is told so only
+ * for the account its old session names and only with that account's password, on log-in's limit, so it learns nothing
+ * logging in wouldn't say, and it is not signed in.
+ */
+async function sentPasswordChangeAgain({ request, context }: AccountSettingsRouteArgs): Promise<boolean> {
+  const env = getCloudflareEnv(context);
+  const sentFrom = await getSessionIdentity(request, env);
+  if (!sentFrom || (await getUserId(request, env))) return false;
+  const form = await imageUploadFormDataWithinLimit(request);
+  if (form?.get("intent") !== "changePassword") return false;
+  if (!(await enforceAuthRateLimit(request, env?.AUTH_IP_RATE_LIMITER)).allowed) return false;
+  const user = await (await getRequestDb(context)).user.findUnique({
+    where: { id: sentFrom.userId },
+    select: { hashedPassword: true, salt: true },
+  });
+  if (!user?.hashedPassword) return false;
+  return verifyStoredPassword(String(form.get("newPassword")), { hashedPassword: user.hashedPassword, salt: user.salt });
+}
+
 async function handleAccountSettingsIntent({
   request,
   context,
 }: AccountSettingsRouteArgs): Promise<AccountSettingsActionResponse> {
+  if (await sentPasswordChangeAgain({ request, context })) {
+    const { pathname, search } = new URL(request.url);
+    const signIn = new URLSearchParams({ redirectTo: `${pathname}${search}` });
+    const signedOut = await destroyUserSession(request, `/login?${signIn}`, getCloudflareEnv(context));
+    signedOut.headers.append("Set-Cookie", await rememberPasswordChanged(getCloudflareEnv(context), request));
+    throw signedOut;
+  }
   const userId = await requireUserId(request, "/login", getCloudflareEnv(context));
 
   const database = await getRequestDb(context);
@@ -689,13 +720,15 @@ async function handleAccountSettingsIntent({
     const identity = await getSessionIdentity(request, getCloudflareEnv(context));
     /* istanbul ignore if -- @preserve requireUserId read this same cookie a moment ago. */
     if (!identity) throw new Error("The session that requireUserId accepted has no identity");
+    const sent = formWriteToken(formData.get("token"));
+    const id = sent ? await idForWriteToken("api-token", userId, sent) : undefined;
     try {
       // Fenced on this session's version, like the API's own token call: sign out everywhere wins.
       const created = await createApiCredentialForPrincipal(
         database,
         { id: userId, sessionVersion: identity.sessionVersion },
         name,
-        { scopes: made.scopes, expiresAt: resolvePersonalTokenExpiry(made.expiresInDays), d1 },
+        { scopes: made.scopes, expiresAt: resolvePersonalTokenExpiry(made.expiresInDays), d1, id },
       );
       // The answer carries the secret, so no cache and no back-and-forward history keeps it.
       return data<AccountSettingsActionResult>(
@@ -875,6 +908,10 @@ async function handleAccountSettingsIntent({
     // Verify current password
     const isValid = await verifyStoredPassword(currentPassword, { hashedPassword: user.hashedPassword, salt: user.salt });
     if (!isValid) {
+      // The same form sent again after its answer was lost: the new password is the account's already.
+      if (await verifyStoredPassword(newPassword, { hashedPassword: user.hashedPassword, salt: user.salt })) {
+        return { success: true, intent: "changePassword", message: "Your password was already changed to this one." };
+      }
       return {
         success: false,
         error: "invalid_current_password",

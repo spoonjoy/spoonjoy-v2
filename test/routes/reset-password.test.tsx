@@ -5,8 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { faker } from "@faker-js/faker";
 import { createTestRoutesStub, requiredLabel } from "../utils";
 import { db } from "~/lib/db.server";
-import { createUser, verifyStoredPassword } from "~/lib/auth.server";
-import { requestPasswordReset } from "~/lib/password-reset.server";
+import { createUser, hashPassword, verifyStoredPassword } from "~/lib/auth.server";
+import { invalidatePasswordResetTokens, requestPasswordReset } from "~/lib/password-reset.server";
 import ResetPassword, { action, loader, meta } from "~/routes/reset-password";
 import { cleanupDatabase } from "../helpers/cleanup";
 
@@ -72,6 +72,39 @@ describe("reset-password route", () => {
 
     expect(await submit({ token, password: "another-password-1", confirmPassword: "another-password-1" })).toEqual({ status: 400, data: { state: "invalid" } });
     expect(await load(`?token=${token}`)).toEqual({ state: "invalid" });
+  });
+
+  it("says the password is reset when the same form is sent again after a lost answer, and nothing more", async () => {
+    const token = await mailedToken();
+    const same = { token, password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD };
+    expect((await submit(same)).data).toEqual({ state: "done" });
+    const user = await db.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(await submit(same)).toEqual({ status: 200, data: { state: "done" } });
+    expect(await db.user.findUniqueOrThrow({ where: { id: userId } })).toEqual(user);
+
+    // The password alone, or the link alone, says nothing.
+    expect((await submit({ ...same, token: "x" })).data).toEqual({ state: "invalid" });
+    // A link replaced by a newer one was never used to set a password.
+    const replaced = await mailedToken();
+    await mailedToken();
+    expect((await submit({ ...same, token: replaced })).data).toEqual({ state: "invalid" });
+    await db.user.update({ where: { id: userId }, data: { hashedPassword: null, salt: null } });
+    expect((await submit(same)).data).toEqual({ state: "invalid" });
+  });
+
+  it("doesn't claim a reset for an unused link that an ordinary password change ended, or for a used one past its time", async () => {
+    const token = await mailedToken();
+    const same = { token, password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD };
+    // Settings changes the password, and with it ends the link.
+    await db.user.update({ where: { id: userId }, data: await hashPassword(NEW_PASSWORD) });
+    await invalidatePasswordResetTokens(db, userId);
+    expect((await submit(same)).data).toEqual({ state: "invalid" });
+
+    const used = { ...same, token: await mailedToken() };
+    expect((await submit(used)).data).toEqual({ state: "done" });
+    expect((await submit(used)).data).toEqual({ state: "done" });
+    await db.accountEmailToken.updateMany({ where: { userId }, data: { expiresAt: new Date(Date.now() - 1) } });
+    expect((await submit(used)).data).toEqual({ state: "invalid" });
   });
 
   it("puts password problems on the fields", async () => {

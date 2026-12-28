@@ -481,7 +481,7 @@ describe("Account settings - revocable sessions", () => {
           expiresAt: new Date(Date.now() + 60_000),
         },
       });
-      const liveLinks = () => db.accountEmailToken.count({ where: { userId, purpose: "reset_password", usedAt: null } });
+      const liveLinks = () => db.accountEmailToken.count({ where: { userId, purpose: "reset_password", usedAt: null, expiresAt: { gt: new Date() } } });
 
       await liveLink();
       let session = thisBrowser;
