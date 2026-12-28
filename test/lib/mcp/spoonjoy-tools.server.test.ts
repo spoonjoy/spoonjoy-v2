@@ -2300,6 +2300,24 @@ describe("spoonjoy MCP tools", () => {
     expect(second.shoppingList.items[0]).toMatchObject({ name: "sugar", quantity: 2, checked: false });
   });
 
+  it("adds scaled recipe quantities to existing shopping items", async () => {
+    const recipe = parseJson(await callSpoonjoyMcpTool("create_recipe", {
+      title: "Scaled Cake",
+      steps: [{ description: "Mix", ingredients: [{ name: "Sugar", quantity: 2, unit: "Cup" }] }],
+    }, context));
+
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id }, context);
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 0.5 }, context);
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 2 }, context);
+    const list = parseJson(await callSpoonjoyMcpTool("get_shopping_list", {}, context));
+    expect(list.shoppingList.items[0]).toMatchObject({ name: "sugar", quantity: 7 });
+  });
+
+  it.each([0, -1, Infinity, NaN, "2"])("rejects invalid recipe scale %s before writing", async (scaleFactor) => {
+    await expect(callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: "unused", scaleFactor }, context))
+      .rejects.toThrow("scaleFactor must be a number greater than 0");
+  });
+
   it("handles a recipe with no ingredients without touching the shopping list", async () => {
     // The batched path short-circuits both the existing-items findMany and
     // the transaction when there's nothing to add. This guards both empty
