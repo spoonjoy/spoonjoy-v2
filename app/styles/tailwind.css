@@ -404,6 +404,15 @@ body {
   font-feature-settings: "liga" 1, "kern" 1;
 }
 
+/* While the message for a lost request shows, the page has room at its end to scroll everything above
+   it: the message's height, which pressed-controls.ts measures, the gap below it and one above it. The
+   tab bar keeps its own room in the page. */
+@media screen {
+  body:has([data-ouro-toast-id="lost-request"]) {
+    padding-bottom: calc(var(--sj-message-height, 0px) + max(1.5rem, env(safe-area-inset-bottom)) + 0.5rem);
+  }
+}
+
 ::selection {
   background: color-mix(in srgb, var(--sj-brass) 35%, transparent);
   color: var(--sj-ink);
