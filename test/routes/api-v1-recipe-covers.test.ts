@@ -11,6 +11,7 @@ import {
 } from "~/lib/recipe-image";
 import * as recipeCoverModule from "~/lib/recipe-cover.server";
 import * as recipeCoverServiceModule from "~/lib/recipe-cover-service.server";
+import * as backgroundTaskModule from "~/lib/background-task.server";
 import * as recipeSpoonModule from "~/lib/recipe-spoon.server";
 import { SpoonValidationError } from "~/lib/recipe-spoon.server";
 import { cleanupDatabase } from "../helpers/cleanup";
@@ -30,6 +31,25 @@ function backgroundContext(env: Record<string, unknown> | null = null) {
           void promise.catch(() => undefined);
         },
       },
+    },
+  };
+}
+
+function holdCoverJobs() {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const jobs: Promise<unknown>[] = [];
+  const deferred = vi.spyOn(backgroundTaskModule, "deferBackgroundTask").mockImplementation((task) => {
+    const job = gate.then(task);
+    jobs.push(job);
+    return job;
+  });
+  return {
+    deferred,
+    async release() {
+      deferred.mockRestore();
+      release();
+      await Promise.allSettled(jobs);
     },
   };
 }
@@ -243,6 +263,7 @@ async function createCoverFixture(db: Awaited<ReturnType<typeof getLocalDb>>) {
 
 describe("API v1 recipe cover management", () => {
   let db: Awaited<ReturnType<typeof getLocalDb>>;
+  let heldJobs: ReturnType<typeof holdCoverJobs> | undefined;
 
   beforeEach(async () => {
     await cleanupDatabase();
@@ -250,6 +271,8 @@ describe("API v1 recipe cover management", () => {
   });
 
   afterEach(async () => {
+    await heldJobs?.release();
+    heldJobs = undefined;
     vi.restoreAllMocks();
     vi.doUnmock("~/lib/recipe-cover.server");
     await cleanupDatabase();
@@ -294,14 +317,7 @@ describe("API v1 recipe cover management", () => {
   it("uploads a first recipe photo, preserves the original on a Spoon, and starts editorial cover generation by default", async () => {
     const fixture = await createFirstPhotoFixture(db);
     const photoBucket = mockPhotoBucket();
-    let job: Promise<unknown>;
-    const context = backgroundContext({ PHOTOS: photoBucket.bucket });
-    context.cloudflare.ctx.waitUntil = (promise) => { job = promise; };
-    const schedule = recipeCoverServiceModule.scheduleRecipeCoverStylization;
-    vi.spyOn(recipeCoverServiceModule, "scheduleRecipeCoverStylization").mockImplementation(async (...args) => {
-      await schedule(...args);
-      await job;
-    });
+    heldJobs = holdCoverJobs();
     const formData = recipeImageForm({
       clientMutationId: "first-photo-spoon-editorial",
       photo: photoFile("first-photo.png"),
@@ -316,10 +332,11 @@ describe("API v1 recipe cover management", () => {
     const response = await action(routeArgs(
       recipeImageUploadRequest(fixture.recipe.id, fixture.ownerKitchenWrite.token, "req_recipe_image_first_photo", formData),
       `recipes/${fixture.recipe.id}/image`,
-      context,
+      backgroundContext({ PHOTOS: photoBucket.bucket }),
     ));
     const payload = await readJson(response);
 
+    expect(heldJobs.deferred).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(201);
     expect(photoBucket.bucket.put).toHaveBeenCalledTimes(1);
     const uploadedKey = vi.mocked(photoBucket.bucket.put).mock.calls[0][0] as string;
@@ -376,6 +393,37 @@ describe("API v1 recipe cover management", () => {
       activeCoverId: payload.data.createdCover.id,
       activeCoverVariant: "image",
       coverMode: "manual",
+    });
+  });
+
+  it("reports a completed cover job when it finishes before the upload reads the cover", async () => {
+    const fixture = await createFirstPhotoFixture(db);
+    const photoBucket = mockPhotoBucket();
+    let job!: Promise<unknown>;
+    const context = backgroundContext({ PHOTOS: photoBucket.bucket });
+    context.cloudflare.ctx.waitUntil = (promise) => { job = promise; };
+    const schedule = recipeCoverServiceModule.scheduleRecipeCoverStylization;
+    vi.spyOn(recipeCoverServiceModule, "scheduleRecipeCoverStylization").mockImplementation(async (...args) => {
+      await schedule(...args);
+      await job;
+    });
+
+    const response = await action(routeArgs(
+      recipeImageUploadRequest(fixture.recipe.id, fixture.ownerKitchenWrite.token, "req_recipe_image_finished", recipeImageForm({
+        clientMutationId: "first-photo-finished",
+        photo: photoFile(),
+      })),
+      `recipes/${fixture.recipe.id}/image`,
+      context,
+    ));
+
+    expect(response.status).toBe(201);
+    expect(await readJson(response)).toMatchObject({
+      data: {
+        activeCover: { generationStatus: "failed", failureReason: "missing_image_provider_config" },
+        createdCover: { generationStatus: "failed", failureReason: "missing_image_provider_config" },
+        generationStatus: "failed",
+      },
     });
   });
 
@@ -541,6 +589,7 @@ describe("API v1 recipe cover management", () => {
   it("can queue editorial generation for an uploaded photo without activating the cover", async () => {
     const fixture = await createFirstPhotoFixture(db);
     const photoBucket = mockPhotoBucket();
+    heldJobs = holdCoverJobs();
     const formData = recipeImageForm({
       clientMutationId: "first-photo-editorial-inactive",
       photo: photoFile("inactive-editorial.png"),
@@ -556,6 +605,7 @@ describe("API v1 recipe cover management", () => {
     ));
     const payload = await readJson(response);
 
+    expect(heldJobs.deferred).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(201);
     const uploadedKey = vi.mocked(photoBucket.bucket.put).mock.calls[0][0] as string;
     expect(payload).toMatchObject({
@@ -2117,6 +2167,7 @@ describe("API v1 recipe cover management", () => {
 
   it("queues AI placeholder generation through waitUntil for polling", async () => {
     const fixture = await createCoverFixture(db);
+    heldJobs = holdCoverJobs();
     const url = `http://localhost/api/v1/recipes/${fixture.recipe.id}/covers/generate`;
     const imageGenRunner = {
       textToImage: vi.fn(async () => ({ bytes: PNG_BYTES, contentType: "image/png" })),
@@ -2129,6 +2180,7 @@ describe("API v1 recipe cover management", () => {
     }), `recipes/${fixture.recipe.id}/covers/generate`, { ...backgroundContext({ PHOTOS: bucket }), imageGenRunner }));
     const payload = await readJson(response);
 
+    expect(heldJobs.deferred).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(201);
     expect(payload).toMatchObject({
       ok: true,
@@ -2248,6 +2300,7 @@ describe("API v1 recipe cover management", () => {
 
   it("rejects regenerating covers that have no source image", async () => {
     const fixture = await createCoverFixture(db);
+    heldJobs = holdCoverJobs();
     const emptySourceCover = await db.recipeCover.create({
       data: {
         recipeId: fixture.recipe.id,
@@ -2324,6 +2377,7 @@ describe("API v1 recipe cover management", () => {
     const fallbackSourcePayload = await readJson(fallbackSourceResponse);
     const updatedFallbackCover = await db.recipeCover.findUniqueOrThrow({ where: { id: fallbackSourceCover.id } });
 
+    expect(heldJobs.deferred).toHaveBeenCalledTimes(1);
     expect(fallbackSourceResponse.status).toBe(200);
     expect(fallbackSourcePayload).toMatchObject({
       ok: true,
@@ -2661,6 +2715,7 @@ describe("API v1 recipe cover management", () => {
 
   it("creates covers from spoon photos and regenerates editorial variants through waitUntil", async () => {
     const fixture = await createCoverFixture(db);
+    heldJobs = holdCoverJobs();
     const createUrl = `http://localhost/api/v1/recipes/${fixture.recipe.id}/covers/from-spoon/${fixture.spoon.id}`;
     const createSplat = `recipes/${fixture.recipe.id}/covers/from-spoon/${fixture.spoon.id}`;
 
@@ -2822,6 +2877,9 @@ describe("API v1 recipe cover management", () => {
       },
     });
 
+    expect(heldJobs.deferred).toHaveBeenCalledTimes(4);
+    await heldJobs.release();
+    heldJobs = undefined;
     const syncResponse = await action(routeArgs(jsonRequest(createUrl, "POST", fixture.ownerKitchenWrite.token, "req_cover_from_spoon_sync_editorial", {
       clientMutationId: "cover-from-spoon-sync-editorial",
       activate: false,
