@@ -603,6 +603,25 @@ describe("a cook's photo that becomes the recipe's cover, sent again", () => {
     await expectOneFinishedCover(drawing);
   });
 
+  it("makes the photo the cover when the first try saved the recipe's cover choice but could not log the cook", async () => {
+    const drawing = spyOnDrawing();
+    const flaky = failNext(db, "recipeSpoon", "create", any, ...GIVE_UP);
+    const cook = cookWithPhoto(photoBucket().bucket);
+    expect((await cook("req_cook_cover_unlogged")).status).toBe(503);
+    expect(flaky.failures()).toBe(4);
+    await expect(rows()).resolves.toMatchObject({ covers: [], spoons: [] });
+    const saved = { where: { resourceType: "recipe_cover_choice" } };
+    const choices = await db.apiMutationTombstone.findMany(saved);
+    expect(choices).toHaveLength(1);
+
+    const resent = await cook("req_cook_cover_unlogged_again");
+
+    expect(resent.status).toBe(201);
+    expect(resent.body.data.activeCover?.id).toBe(resent.body.data.createdCover.id);
+    await expectOneFinishedCover(drawing);
+    await expect(db.apiMutationTombstone.findMany(saved)).resolves.toEqual(choices);
+  });
+
   it("keeps the cook's newer choice when the first try could not save the one before it", async () => {
     const drawing = spyOnDrawing();
     await choose((await readyCover("before")).id);
