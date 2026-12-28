@@ -13,7 +13,7 @@ export const getNotificationSettings = defineAction({
   consent: "read",
   label: "Notification settings",
   description: "See which notifications you get.",
-  agent: `See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (${FELLOW_CHEFS}). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.`,
+  agent: `See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (${FELLOW_CHEFS}). On Spoonjoy's settings page the switches are named, in that order, "Someone cooks my recipe", "Someone forks my recipe", "Someone saves my recipe to a cookbook" and "A fellow chef cooks a new recipe of their own": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.`,
   input: { ownerEmail },
   output: {},
 });
@@ -25,10 +25,10 @@ export const updateNotificationSettings = defineAction({
   description: "Turn kinds of notification on or off.",
   agent: `Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.`,
   input: {
-    cooks: setting("Cooks", "someone cooks their recipe"),
-    forks: setting("Forks", "someone forks their recipe"),
-    cookbookSaves: setting("Saves to cookbooks", "someone saves their recipe to a cookbook"),
-    fellowChefFirstCooks: setting("New recipes by fellow chefs", FELLOW_CHEFS),
+    cooks: setting("Someone cooks my recipe", "someone cooks their recipe"),
+    forks: setting("Someone forks my recipe", "someone forks their recipe"),
+    cookbookSaves: setting("Someone saves my recipe to a cookbook", "someone saves their recipe to a cookbook"),
+    fellowChefFirstCooks: setting("A fellow chef cooks a new recipe of their own", FELLOW_CHEFS),
     ownerEmail,
   },
   output: {},
@@ -49,12 +49,14 @@ export const changeUsername = defineAction({
   idempotent: true,
 });
 
+const OLD_PHOTO_LINK = "A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act.";
+
 export const setProfilePhoto = defineAction({
   id: "set_profile_photo",
   consent: "write",
   label: "Set profile photo",
   description: "Add or replace your profile photo.",
-  agent: `Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. ${PHOTO_UPLOAD_STEPS}`,
+  agent: `Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. ${OLD_PHOTO_LINK} It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. ${PHOTO_UPLOAD_STEPS}`,
   input: {
     uploadId: photoUploadId,
     imageBase64: photoImageBase64,
@@ -71,7 +73,7 @@ export const removeProfilePhoto = defineAction({
   consent: "write",
   label: "Remove profile photo",
   description: "Go back to having no profile photo.",
-  agent: "Remove and delete the person's profile photo. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
+  agent: `Remove and delete the person's profile photo. ${OLD_PHOTO_LINK} Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.`,
   input: { ownerEmail },
   output: {},
   destructive: true,

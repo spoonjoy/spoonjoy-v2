@@ -100,6 +100,7 @@ export const addRecipeToShoppingList = defineAction({
   input: {
     ownerEmail,
     recipeId: field.string({ label: "Recipe", description: "The recipe whose ingredients to add, by id." }),
+    scaleFactor: field.number({ label: "Scale", description: "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.", optional: true, min: 0 }),
     idempotencyKey: idempotencyKey("Optional. Send the same key again when retrying this exact call, such as after a timeout, and the items are added once."),
   },
   output: {},

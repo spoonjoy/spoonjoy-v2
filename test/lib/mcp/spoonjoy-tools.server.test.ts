@@ -8,6 +8,7 @@ import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, type SpoonjoyMcpContext } fr
 import { ACTIVE_RECIPE_TITLE_CONFLICT_ERROR } from "~/lib/recipe-title-uniqueness.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { sqliteD1 } from "../../helpers/sqlite-d1";
+import { createTestUser } from "../../utils";
 
 function parseJson(text: string) {
   return JSON.parse(text) as Record<string, any>;
@@ -1542,6 +1543,25 @@ describe("spoonjoy MCP tools", () => {
     });
   });
 
+  it("says what a connection may do, and that a read-only one can't write", async () => {
+    const user = await context.db.user.create({ data: createTestUser() });
+    const status = async (tool: string, scopes: string[]) => {
+      const { token } = await createApiCredential(context.db, user.id, "Limited", { scopes });
+      const principal = await authenticateApiToken(context.db, token);
+      return parseJson(await callSpoonjoyMcpTool(tool, {}, { db: context.db, principal }));
+    };
+
+    expect(await status("auth_status", ["account:read"])).toMatchObject({
+      authenticated: true, writable: false, scopes: ["account:read"], guidance: expect.stringContaining("the refusal says what to do about it"),
+    });
+    expect(await status("health", ["account:read"])).toMatchObject({ authenticated: true, writable: false });
+
+    const kitchen = await status("auth_status", ["kitchen:write"]);
+    expect(kitchen.writable).toBe(true);
+    expect(kitchen.scopes).toContain("kitchen:write");
+    expect(kitchen.scopes).not.toContain("account:write");
+  });
+
   it("starts and polls delegated agent connections over MCP", async () => {
     const user = await context.db.user.create({
       data: { email: uniqueEmail("delegated"), username: faker.internet.username() },
@@ -2279,6 +2299,25 @@ describe("spoonjoy MCP tools", () => {
     const second = parseJson(await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id }, context));
     expect(second).toMatchObject({ created: 0, updated: 1 });
     expect(second.shoppingList.items[0]).toMatchObject({ name: "sugar", quantity: 2, checked: false });
+  });
+
+  it("adds scaled recipe quantities to existing shopping items", async () => {
+    const recipe = parseJson(await callSpoonjoyMcpTool("create_recipe", {
+      title: "Scaled Cake",
+      steps: [{ description: "Mix", ingredients: [{ name: "Sugar", quantity: 2, unit: "Cup" }] }],
+    }, context));
+
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id }, context);
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 0.5 }, context);
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 2 }, context);
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 100 }, context);
+    const list = parseJson(await callSpoonjoyMcpTool("get_shopping_list", {}, context));
+    expect(list.shoppingList.items[0]).toMatchObject({ name: "sugar", quantity: 207 });
+  });
+
+  it.each([0, -1, Infinity, NaN, "2"])("rejects invalid recipe scale %s before writing", async (scaleFactor) => {
+    await expect(callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: "unused", scaleFactor }, context))
+      .rejects.toThrow("scaleFactor must be a number greater than 0");
   });
 
   it("handles a recipe with no ingredients without touching the shopping list", async () => {

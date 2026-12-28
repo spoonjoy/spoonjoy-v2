@@ -33,6 +33,7 @@ import { Heading } from "~/components/ouro/text/heading";
 import { Button } from "~/components/ouro/button/button";
 import { Text } from "~/components/ouro/text/text";
 import { OAUTH_FORM_ACTION_ORIGIN_HEADER } from "~/lib/security-headers.server";
+import { OAUTH_SCOPE_LABELS } from "~/lib/oauth-scope-labels";
 import { safeOAuthClientDisplayName } from "~/lib/oauth-client-metadata";
 import { claim } from "~/lib/ouro/claims";
 
@@ -246,18 +247,6 @@ export async function action({ request, context }: Route.ActionArgs) {
   });
 }
 
-const SCOPE_LABELS: Record<string, string> = {
-  "account:read": "Read your profile, notification settings, and blocked chefs; with kitchen access, get a copy of your email, recipes, meal plan, and cooks",
-  "account:write": "Update your profile, photo, and notification settings, and block or unblock chefs",
-  "cookbooks:read": "Read public cookbook data",
-  "kitchen:read": "Read recipes, cookbooks, and your shopping list",
-  "kitchen:write": "Add, edit, and remove kitchen data",
-  "public:read": "Read public Spoonjoy data",
-  "recipes:read": "Read public recipe data",
-  "shopping_list:read": "Read your shopping list",
-  "shopping_list:write": "Add, check, and remove shopping-list items",
-};
-
 function ConnectorConsentShell({ children }: { children: ReactNode }) {
   return (
     <div className="px-5 py-8 sm:px-8 sm:py-10">
@@ -270,7 +259,7 @@ function ConnectorConsentShell({ children }: { children: ReactNode }) {
 
 function scopeItems(scope: string): string[] {
   const scopes = scope.split(" ").filter(Boolean);
-  return Array.from(new Set(scopes.map((item) => SCOPE_LABELS[item] ?? item)));
+  return Array.from(new Set(scopes.map((item) => OAUTH_SCOPE_LABELS[item] ?? item)));
 }
 
 export default function OAuthAuthorize() {

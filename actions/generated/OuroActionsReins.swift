@@ -121,7 +121,7 @@ extension ClearShoppingListInput: ReinsInput {
 }
 
 extension AddRecipeToShoppingListInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string], required: ["recipeId"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["recipeId": .string, "scaleFactor": .number], required: ["recipeId"]) }
 }
 
 extension ListCookbooksInput: ReinsInput {

@@ -194,7 +194,7 @@ describe("spoonjoy-api spoon operations", () => {
         filename: "raw.png",
       }, context)).rejects.toMatchObject({
         status: 403,
-        message: "Missing required scope: kitchen:write",
+        message: expect.stringContaining("Missing required scope: kitchen:write. Nothing was done."),
       });
     });
 
@@ -580,7 +580,7 @@ describe("spoonjoy-api spoon operations", () => {
         "list_recipe_spoon_images",
         { recipeId: recipe.id },
         { db, principal: { ...chef, scopes: ["recipes:read"] } },
-      )).rejects.toMatchObject({ status: 403, message: "Missing required scope: kitchen:write" });
+      )).rejects.toMatchObject({ status: 403, message: expect.stringContaining("Missing required scope: kitchen:write. Nothing was done.") });
     });
 
     it("returns empty public cover metadata when the active cover is not displayable", async () => {

@@ -70,14 +70,14 @@ describe("recipe page actions on D1", () => {
 
   describe("addRecipeToCookbookOnD1", () => {
     it("saves the recipe in one round trip, and saving it again only touches the cookbook", async () => {
-      await addRecipeToCookbookOnD1(d1.binding, { userId: chefId, cookbookId, recipeId });
+      expect(await addRecipeToCookbookOnD1(d1.binding, { userId: chefId, cookbookId, recipeId })).toBe(true);
       expect(d1.roundTrips()).toBe(1);
       expect(await memberships()).toEqual([{ recipeId, addedById: chefId }]);
       const touched = await cookbookUpdatedAt();
       expect(touched).toBeGreaterThan(new Date("2020-01-01T00:00:00Z").getTime());
 
       await db.cookbook.update({ where: { id: cookbookId }, data: { updatedAt: new Date("2020-01-01T00:00:00Z") } });
-      await addRecipeToCookbookOnD1(d1.binding, { userId: chefId, cookbookId, recipeId });
+      expect(await addRecipeToCookbookOnD1(d1.binding, { userId: chefId, cookbookId, recipeId })).toBe(false);
       expect(await memberships()).toHaveLength(1);
       expect(await cookbookUpdatedAt()).toBeGreaterThan(new Date("2020-01-01T00:00:00Z").getTime());
     });
@@ -230,7 +230,7 @@ describe("recipe page actions on D1", () => {
     it.each<FlakyOutcome>(["lost", "lost-answer", "late"])("saves to and takes out of a cookbook as one run would (%s)", async (outcome) => {
       const flaky = flakyD1(d1.binding);
       flaky.failNext(/INSERT INTO "RecipeInCookbook"/, outcome);
-      await addRecipeToCookbookOnD1(flaky.binding, { userId: chefId, cookbookId, recipeId });
+      expect(await addRecipeToCookbookOnD1(flaky.binding, { userId: chefId, cookbookId, recipeId })).toBe(true);
       expect(await membership()).toBe(1);
 
       flaky.failNext(/DELETE FROM "RecipeInCookbook"/, outcome);

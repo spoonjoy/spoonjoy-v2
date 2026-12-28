@@ -238,7 +238,7 @@ public enum AuthStatusAction {
 
 public struct AuthStatusIntent: AppIntent {
     public static let title: LocalizedStringResource = "Authentication status"
-    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.")
+    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.")
 
     public init() {}
 
@@ -2859,10 +2859,12 @@ extension ClearShoppingListButton where Label == Text {
 public struct AddRecipeToShoppingListInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
     public var recipeId: String
+    public var scaleFactor: Double?
     public var idempotencyKey: String?
-    public init(ownerEmail: String? = nil, recipeId: String, idempotencyKey: String? = nil) {
+    public init(ownerEmail: String? = nil, recipeId: String, scaleFactor: Double? = nil, idempotencyKey: String? = nil) {
         self.ownerEmail = ownerEmail
         self.recipeId = recipeId
+        self.scaleFactor = scaleFactor
         self.idempotencyKey = idempotencyKey
     }
 }
@@ -2894,16 +2896,19 @@ public struct AddRecipeToShoppingListIntent: AppIntent {
 
     @Parameter(title: "Recipe", description: "The recipe whose ingredients to add, by id.")
     public var recipeId: String
+    @Parameter(title: "Scale", description: "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.")
+    public var scaleFactor: Double?
 
     public init() {}
 
     public init(_ input: AddRecipeToShoppingListInput) {
         self.init()
         self.recipeId = input.recipeId
+        self.scaleFactor = input.scaleFactor
     }
 
     public var input: AddRecipeToShoppingListInput {
-        AddRecipeToShoppingListInput(recipeId: recipeId)
+        AddRecipeToShoppingListInput(recipeId: recipeId, scaleFactor: scaleFactor)
     }
 
     @MainActor
@@ -7627,7 +7632,7 @@ public enum GetNotificationSettingsAction {
 
 public struct GetNotificationSettingsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Notification settings"
-    public static let description = IntentDescription("See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.")
+    public static let description = IntentDescription("See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). On Spoonjoy's settings page the switches are named, in that order, \"Someone cooks my recipe\", \"Someone forks my recipe\", \"Someone saves my recipe to a cookbook\" and \"A fellow chef cooks a new recipe of their own\": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.")
 
     public init() {}
 
@@ -7716,13 +7721,13 @@ public struct UpdateNotificationSettingsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Change notifications"
     public static let description = IntentDescription("Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.")
 
-    @Parameter(title: "Cooks", description: "Whether to notify the person when someone cooks their recipe. Leave it out to keep it as it is.")
+    @Parameter(title: "Someone cooks my recipe", description: "Whether to notify the person when someone cooks their recipe. Leave it out to keep it as it is.")
     public var cooks: Bool?
-    @Parameter(title: "Forks", description: "Whether to notify the person when someone forks their recipe. Leave it out to keep it as it is.")
+    @Parameter(title: "Someone forks my recipe", description: "Whether to notify the person when someone forks their recipe. Leave it out to keep it as it is.")
     public var forks: Bool?
-    @Parameter(title: "Saves to cookbooks", description: "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is.")
+    @Parameter(title: "Someone saves my recipe to a cookbook", description: "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is.")
     public var cookbookSaves: Bool?
-    @Parameter(title: "New recipes by fellow chefs", description: "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe. Leave it out to keep it as it is.")
+    @Parameter(title: "A fellow chef cooks a new recipe of their own", description: "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe. Leave it out to keep it as it is.")
     public var fellowChefFirstCooks: Bool?
 
     public init() {}
@@ -7916,7 +7921,7 @@ public enum SetProfilePhotoAction {
 
 public struct SetProfilePhotoIntent: AppIntent {
     public static let title: LocalizedStringResource = "Set profile photo"
-    public static let description = IntentDescription("Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.")
+    public static let description = IntentDescription("Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.")
 
     @Parameter(title: "Image", description: "The photo's bytes, base64-encoded. Use this or uploadId, not both; prefer uploadId, which keeps the bytes out of the conversation.")
     public var imageBase64: String?
@@ -8005,7 +8010,7 @@ public enum RemoveProfilePhotoAction {
 
 public struct RemoveProfilePhotoIntent: AppIntent {
     public static let title: LocalizedStringResource = "Remove profile photo"
-    public static let description = IntentDescription("Remove and delete the person's profile photo. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.")
+    public static let description = IntentDescription("Remove and delete the person's profile photo. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.")
 
     public init() {}
 

@@ -5,15 +5,13 @@
  * Anyone can send the reports it hears, so it believes one only about a build that spoonjoy-apple's TestFlight workflow
  * recorded sending to Apple (a deployment in its `testflight-builds` environment), and opens at most one issue a build.
  */
-import { GitHub } from "./github";
+import { GitHub, canSignIn, type GitHubSignIn } from "./github";
 
-export interface LaunchWatchEnv {
+export interface LaunchWatchEnv extends GitHubSignIn {
   /** owner/repo that receives alert issues. */
   GITHUB_REPOSITORY: string;
   /** The Apple apps' owner/repo, whose deployments say which builds were released. */
   APP_REPOSITORY: string;
-  ALERT_ASSIGNEE?: string;
-  GITHUB_TOKEN?: string;
   STATE: {
     get(key: string): Promise<string | null>;
     put(key: string, value: string): Promise<void>;
@@ -43,7 +41,8 @@ async function releases(env: LaunchWatchEnv, { fetchImpl = fetch, now = Date.now
   const kept = await readJson<{ at: number; builds: Release[] }>(env, RELEASES_KEY);
   if (kept && (now() - kept.at < RELEASES_FRESH_MS || !missing(kept.builds))) return kept.builds;
   if (!env.GITHUB_TOKEN) return kept?.builds ?? [];
-  const deployments = await new GitHub(env.APP_REPOSITORY, env.GITHUB_TOKEN, fetchImpl).request<
+  // The app is installed on GITHUB_REPOSITORY only, so the token reads this one.
+  const deployments = await new GitHub(env.APP_REPOSITORY, { GITHUB_TOKEN: env.GITHUB_TOKEN }, fetchImpl).request<
     Array<{ created_at: string; payload: { build?: number; platform?: string } }>
   >("GET", "/deployments?environment=testflight-builds&per_page=100");
   const builds = (deployments ?? []).map(({ created_at: sent, payload }): Release => ({
@@ -57,9 +56,9 @@ async function releases(env: LaunchWatchEnv, { fetchImpl = fetch, now = Date.now
 
 /** Opens the issue and remembers its number. A test's trouble is never kept: `openMissedIssues` would take it for a real one. */
 async function openIssue(env: LaunchWatchEnv, build: { platform: Platform; build: string }, launches: Launches, trouble: Trouble, test: boolean, fetchImpl: typeof fetch) {
-  if (!env.GITHUB_TOKEN) return;
+  if (!canSignIn(env)) return;
   const name = `Spoonjoy ${trouble.version} (${build.build}) for ${NAMES[build.platform]}`;
-  const issue = await new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl).request("POST", "/issues", {
+  const issue = await new GitHub(env.GITHUB_REPOSITORY, env, fetchImpl).request("POST", "/issues", {
     title: `${test ? "Test: " : ""}${name} can't open on some devices`,
     body: [
       ...(test ? ["This is a test of the alert. The report was made up, and nothing is wrong with the app.", ""] : []),
@@ -71,7 +70,6 @@ async function openIssue(env: LaunchWatchEnv, build: { platform: Platform; build
       "",
       "`workers/uptime-monitor/launches.ts` opened this. It opens one issue for each build, so closing it is enough.",
     ].join("\n"),
-    ...(env.ALERT_ASSIGNEE ? { assignees: [env.ALERT_ASSIGNEE] } : {}),
   });
   await env.STATE.put(launchKey(build), JSON.stringify({ ...launches, [test ? "testIssue" : "issue"]: Number(issue?.number) }));
 }
@@ -109,9 +107,9 @@ export async function recordLaunch(env: LaunchWatchEnv, report: unknown, deps: D
   return "trouble";
 }
 
-/** Twice an hour: the issues GitHub didn't take when the report came. */
+/** Twice an hour: the issues GitHub didn't take when the report came. A build with trouble is on the kept list already, so GitHub isn't asked for a newer one. */
 export async function openMissedIssues(env: LaunchWatchEnv, deps: Deps = {}) {
-  const builds = await releases(env, deps, () => true);
+  const builds = await releases(env, deps, () => false);
   for (const release of builds) {
     const launches = await readJson<Launches>(env, launchKey(release));
     if (launches?.trouble && !launches.issue) await openIssue(env, release, launches, launches.trouble, false, deps.fetchImpl ?? fetch);

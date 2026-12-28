@@ -30,7 +30,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `start_photo_upload` | Get a signed, single-use upload link (`putUrl`) for one JPG/PNG/WebP photo, so a photo file can be sent with `curl -T` instead of as base64. |
 | `upload_recipe_image` | Store a JPG/PNG/WebP photo, from an `uploadId` or base64 bytes, and receive a Spoonjoy image URL for recipe cover assignment. |
 | `upload_spoon_photo` | Store a JPG/PNG/WebP photo, from an `uploadId` or base64 bytes, and receive a Spoonjoy image URL for spoon photo assignment. |
-| `add_recipe_to_shopping_list` | Add all recipe ingredients to the owner shopping list. Each one adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
+| `add_recipe_to_shopping_list` | Add all recipe ingredients to the owner shopping list. Optional `scaleFactor` multiplies quantities (a finite number above 0; defaults to 1). Each one adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. |
 | `list_cookbooks` | List cookbooks owned by the configured owner, with active recipe counts and cover recipes. |
 | `get_cookbook` | Fetch one owner-scoped cookbook by `cookbookId`, `title`, or `cookbookTitle`. |
 | `create_cookbook` | Create or return an existing owner-scoped cookbook by exact title. |
