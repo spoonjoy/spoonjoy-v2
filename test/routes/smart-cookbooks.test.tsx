@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "~/lib/db.server";
 import { keepPageWhenLost } from "~/lib/lost-request";
+import { Toaster } from "~/components/ouro/toast/toaster";
 import { toast } from "~/lib/ouro/toast";
 import { OBJECTIONABLE_CONTENT_MESSAGE, OBJECTIONABLE_TERMS } from "~/lib/objectionable-terms";
 import NewSmartCookbook, { action as newAction, loader as newLoader, meta as newMeta } from "~/routes/cookbooks.smart.new";
@@ -399,7 +400,7 @@ describe("smart cookbooks", () => {
     let sent = 0;
     const Stub = createTestRoutesStub([{
       path: "/cookbooks/smart/new",
-      Component: NewSmartCookbook,
+      Component: () => <><NewSmartCookbook /><Toaster /></>,
       loader: () => ({ choices: [], titleMaxLength: 80 }),
       action: (args) => keepPageWhenLost({
         ...args,
@@ -421,7 +422,7 @@ describe("smart cookbooks", () => {
     await waitFor(() => expect(screen.queryByText("You already have a smart cookbook with this title.")).toBeNull());
     expect(sent).toBe(2);
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Quick dinners");
-    toast.dismiss();
+    act(() => toast.dismiss());
   });
 
   it("change the rules and rename from the page, show a refusal, and delete only after asking", async () => {
