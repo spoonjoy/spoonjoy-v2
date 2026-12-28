@@ -45,7 +45,7 @@ export interface RoadmapItem {
 }
 
 export const ROADMAP_STATUSES: ReadonlyArray<{ id: RoadmapStatus; title: string; summary: string }> = [
-  { id: "shipped", title: "Shipped", summary: "Live on spoonjoy.app and in the iPhone and iPad app today." },
+  { id: "shipped", title: "Shipped", summary: "Live on spoonjoy.app today. Some of it is still on its way to the iPhone and iPad app." },
   { id: "building", title: "Building now", summary: "On the stove: being built and tested this week." },
   { id: "next", title: "Next", summary: "Prepped and up next, in roughly this order." },
   { id: "later", title: "Later", summary: "Planned, and coming after the next batch." },
@@ -201,7 +201,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
   {
     id: "households",
     title: "Households",
-    benefit: "Share one kitchen with the people you cook for: recipes, plans and lists, by invite.",
+    benefit: "Share recipes, a meal plan and shopping lists with the people you cook for, by invite.",
     status: "shipped",
     area: "Households",
     shipped: "2026-11-26",
@@ -276,7 +276,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
   {
     id: "apple-app-everything",
     title: "Everything in the iPhone and iPad app",
-    benefit: "Plan meals, share a household and keep your pantry in the native app too.",
+    benefit: "Plan meals and share a household in the native app too.",
     status: "next",
     area: "Apps",
   },
