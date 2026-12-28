@@ -4,7 +4,7 @@
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
 import { ownerEmail, photoFilename, photoImageBase64, photoMimeType, photoUploadId, PHOTO_UPLOAD_STEPS } from "./fields.mts";
 
-const FELLOW_CHEFS = "a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time";
+const FELLOW_CHEFS = "a chef who has cooked, forked or saved one of the person's recipes cooks a recipe of their own for the first time";
 
 const setting = (label: string, when: string) => field.boolean({ label, description: `Whether to notify the person when ${when}. Leave it out to keep it as it is.`, optional: true });
 
