@@ -7,11 +7,11 @@ import { migratedSqliteD1 } from "../helpers/migrated-sqlite";
 
 const migration = (path: string) => readFileSync(resolve(__dirname, "../..", path), "utf8");
 
-describe("migration 0062 (sign-ups waiting for their code)", () => {
+describe("migration 0063 (sign-ups waiting for their code)", () => {
   it("mirrors the D1 migration in Prisma's folder, and only adds", () => {
-    const sql = migration("migrations/0062_sign_up_code.sql");
+    const sql = migration("migrations/0063_sign_up_code.sql");
     expect(migration("prisma/migrations/20261228100000_sign_up_code/migration.sql")).toBe(sql);
-    expect(() => assertAdditiveMigrationSql("0062_sign_up_code.sql", sql)).not.toThrow();
+    expect(() => assertAdditiveMigrationSql("0063_sign_up_code.sql", sql)).not.toThrow();
   });
 
   it("starts a waiting sign-up with none of its tries used", () => {

@@ -1364,7 +1364,7 @@ model Waitlist {
   @@map("waitlist")
 }
 
-// A sign-up waiting for its emailed code: not an account yet (migrations/0062_sign_up_code.sql).
+// A sign-up waiting for its emailed code: not an account yet (migrations/0063_sign_up_code.sql).
 model SignUpCode {
   // SHA-256 of the secret kept in the cookie of the browser that signed up.
   id             String   @id

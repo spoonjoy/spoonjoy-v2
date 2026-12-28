@@ -1,4 +1,4 @@
-// Where a sign-up waits for its emailed code (migrations/0062_sign_up_code.sql), and the only way a password sign-up
+// Where a sign-up waits for its emailed code (migrations/0063_sign_up_code.sql), and the only way a password sign-up
 // becomes an account on a hosted Spoonjoy.
 import { Buffer } from "node:buffer";
 import type { PrismaClient } from "@prisma/client";
