@@ -118,7 +118,12 @@ async function imagesNotShown(page: Page): Promise<string[]> {
 }
 
 async function shoot(page: Page, testInfo: TestInfo, screen: string, device: Device, scheme: Scheme) {
-  const name = parityShotName(screen, device.name, scheme);
+  await capture(page, testInfo, parityShotName(screen, device.name, scheme));
+}
+
+// The viewport as <name>.png, attached to the test. Only a parity-* name goes up in the parity-shots artifact, where
+// spoonjoy-apple's sheet fails on a screen it doesn't list, so a picture of anything but a screen takes another name.
+async function capture(page: Page, testInfo: TestInfo, name: string) {
   const path = testInfo.outputPath(`${name}.png`);
   // A lazy cover still on its way, or one that failed, would go up as an empty tile beside the app's photo, so the
   // shot waits for the images in view and fails naming any that never arrive.
@@ -253,7 +258,7 @@ test.describe("Parity capture: the tab bar's pages", () => {
 // The Cookbooks shelf loads its covers lazily, and a cover still on its way when the shot is taken shows as an empty
 // tile under its "AI generated" badge, which the sheet then pairs with the app's photo (Journeys run 50642594670,
 // desktop dark; run 50517969285, iPad on its side, dark). Here every image arrives three seconds late, and none may
-// still be missing once shoot() has its shot.
+// still be missing once capture() has its shot. The shelf is the cookbooks screen, so this picture isn't a parity shot.
 test.describe("Parity capture: images in view", () => {
   test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
 
@@ -263,7 +268,7 @@ test.describe("Parity capture: images in view", () => {
       await route.fallback();
     });
     await open(page, "/cookbooks", "Cookbooks");
-    await shoot(page, testInfo, "slow-covers", DESKTOP, "light");
+    await capture(page, testInfo, "slow-covers-desktop-light");
     expect(await imagesNotShown(page)).toEqual([]);
   });
 });
