@@ -135,9 +135,15 @@ describe("App Attest on the app's sign-ins", () => {
     expect(said()).toEqual(["unknown", "wrong"]);
   });
 
-  it("counts the proof on a failed sign-in too", async () => {
-    expect((await signIn("unsupported", { body: credentials("wrong password") })).status).toBe(401);
-    expect(said()).toEqual(["unsupported"]);
+  it("counts the proof on a failed sign-in too, and tells the app when its key is gone", async () => {
+    const body = credentials("wrong password");
+    const device = await makeAppAttestDevice();
+    const forgotten = await signIn(await device.sign(SIGN_IN_PATH, body, await challenge()), { body });
+
+    expect(forgotten.status).toBe(401);
+    expect(forgotten.headers.get("X-App-Proof")).toBe("unknown");
+    expect((await signIn("unsupported", { body })).headers.get("X-App-Proof")).toBeNull();
+    expect(said()).toEqual(["unknown", "unsupported"]);
   });
 
   it("lets people in when the check breaks or hangs", async () => {
@@ -150,6 +156,7 @@ describe("App Attest on the app's sign-ins", () => {
     await expect(checkAppProof(request(), app, () => Promise.reject(new Error("D1 is down")))).resolves.toBe("error");
     await expect(checkAppProof(request(), app, () => Promise.reject("D1 is down"))).resolves.toBe("error");
     await expect(checkAppProof(request("a".repeat(70_000)), app, async () => db)).resolves.toBe("error");
+    expect(vi.mocked(console.warn).mock.calls.at(-1)?.[0]).toContain("RequestBodyTooLargeError");
     vi.useFakeTimers();
     const hung = checkAppProof(request(), app, () => new Promise(() => undefined));
     await vi.advanceTimersByTimeAsync(1_000);
@@ -157,8 +164,11 @@ describe("App Attest on the app's sign-ins", () => {
     vi.mocked(console.warn).mockRestore();
   });
 
-  it("leaves a server with no Apple team, such as a self-hosted one, signing people in as before", async () => {
-    const env = { POSTHOG_KEY: "ph_test" };
+  it.each([
+    ["no Apple team, such as a self-hosted one", {}],
+    ["the example Apple team left in place", { APPLE_TEAM_ID: "your-apple-team-id" }],
+  ])("leaves a server with %s, signing people in as before", async (_name, team) => {
+    const env = { POSTHOG_KEY: "ph_test", ...team };
     const device = await makeAppAttestDevice();
 
     expect((await signIn(await device.sign(SIGN_IN_PATH, credentials(), "any"), { env })).status).toBe(201);
@@ -211,7 +221,7 @@ describe("App Attest on the app's sign-ins", () => {
     const verifier = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz";
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
     const codeChallenge = Buffer.from(digest).toString("base64url");
-    async function exchange(redirectUri: string, sign: (body: string) => Promise<string>) {
+    async function exchange(redirectUri: string, sign: (body: string) => Promise<string>, env: Record<string, unknown> = ENV) {
       const client = await db.oAuthClient.create({ data: { clientName: "Spoonjoy Apple", redirectUris: redirectUri } });
       const code = await createAuthorizationCode(db, {
         clientId: client.id, userId, redirectUri, codeChallenge, codeChallengeMethod: "S256", scope: "kitchen:read", resource: null,
@@ -224,16 +234,21 @@ describe("App Attest on the app's sign-ins", () => {
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-App-Proof": await sign(body) },
         body,
       });
-      const response = await tokenAction({
-        request, params: {}, context: { cloudflare: { env: ENV, ctx: { waitUntil: vi.fn() } } },
-      } as never);
-      expect(response.status).toBe(200);
-      return (vi.mocked(captureEvent).mock.calls.at(-1)?.[1].properties as Record<string, unknown>).app_proof;
+      const send = async () => {
+        const response = await tokenAction({
+          request: request.clone(), params: {}, context: { cloudflare: { env, ctx: { waitUntil: vi.fn() } } },
+        } as never);
+        return [response.status, (vi.mocked(captureEvent).mock.calls.at(-1)?.[1].properties as Record<string, unknown>).app_proof];
+      };
+      // The second try is refused, because a code works once.
+      return [await send(), await send()];
     }
     const device = await knownDevice();
 
     const once = await challenge();
-    expect(await exchange(SPOONJOY_APPLE_OAUTH_REDIRECT_URI, (body) => device.sign("/oauth/token", body, once))).toBe("ok");
-    expect(await exchange("https://client.example/callback", async () => "late")).toBeUndefined();
+    expect(await exchange(SPOONJOY_APPLE_OAUTH_REDIRECT_URI, (body) => device.sign("/oauth/token", body, once))).toEqual([[200, "ok"], [400, "replayed"]]);
+    expect(await exchange("https://client.example/callback", async () => "late")).toEqual([[200, undefined], [400, undefined]]);
+    const mistyped = { ...ENV, APPLE_TEAM_ID: "your-apple-team-id" };
+    expect(await exchange(SPOONJOY_APPLE_OAUTH_REDIRECT_URI, (body) => device.sign("/oauth/token", body, "any"), mistyped)).toEqual([[200, "off"], [400, "off"]]);
   });
 });
