@@ -140,6 +140,12 @@ describe("household invites", () => {
     expect(validateInviteInput({ uses: "2" }, now)).toEqual({ ok: false, error: "An invite works 1 to 50 times." });
     expect(validateInviteInput({ uses: 0 }, now)).toEqual({ ok: false, error: "An invite works 1 to 50 times." });
     expect(validateInviteInput({ days: 31 }, now)).toEqual({ ok: false, error: "An invite lasts 1 to 30 days." });
+    for (const email of ["", " ", null, 42]) {
+      expect(validateInviteInput({ email }, now), `an email of ${JSON.stringify(email)}`).toEqual({
+        ok: false,
+        error: "That email address doesn't look right.",
+      });
+    }
     expect(validateInviteInput({ email: "not-an-email" }, now)).toEqual({
       ok: false,
       error: "That email address doesn't look right.",

@@ -115,7 +115,7 @@ describe("invites", () => {
     const { token } = await inviteInto(id, { email: "Ben@Example.com" });
     expect(await acceptInvite(store, { token, userId: "cal", userEmail: "cal@example.com", now })).toEqual({
       ok: false,
-      error: "This invite was sent to a different email address.",
+      error: "This invite is for a different email address.",
     });
     expect((await acceptInvite(store, { token, userId: "ben", userEmail: "BEN@example.com", now })).ok).toBe(true);
   });

@@ -88,6 +88,21 @@ describe("household tools", () => {
     expect((await owner.call("list_households")).households[0]).toMatchObject({ invites: [], people: [{ me: true }, { userId: guest.user.id, me: false }] });
   });
 
+  it("makes a link only one address's account can use, and refuses an address it can't bind to", async () => {
+    const owner = await signedIn();
+    const guest = await signedIn();
+    const stranger = await signedIn();
+    const { household } = await owner.call("create_household", { name: "Home" });
+    const { invite } = await owner.call("invite_to_household", { householdId: household.id, email: ` ${guest.user.email.toUpperCase()} ` });
+    expect(invite).toMatchObject({ role: "member", email: guest.user.email.toLowerCase(), url: expect.stringContaining("/join/") });
+    await expect(stranger.call("join_household", { inviteUrl: invite.url })).rejects.toThrow("This invite is for a different email address.");
+    expect(await guest.call("join_household", { inviteUrl: invite.url })).toMatchObject({ joined: true });
+    for (const email of ["", "not-an-address"]) {
+      await expect(owner.call("invite_to_household", { householdId: household.id, email })).rejects.toMatchObject({ status: 400, message: "That email address doesn't look right." });
+    }
+    expect((await owner.call("list_households")).households[0].invites).toEqual([]);
+  });
+
   it("lets an owner rename it, change a role, turn off an invite and take someone out, and refuses a member", async () => {
     const { owner, guest, householdId } = await sharedHome();
     expect((await owner.call("rename_household", { householdId, name: "Cabin" })).household.name).toBe("Cabin");

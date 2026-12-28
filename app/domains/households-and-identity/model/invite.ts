@@ -9,7 +9,7 @@ export type HouseholdInvite = {
   /** The role a person joins with. Never owner: an owner promotes someone after they join. */
   role: Exclude<HouseholdRole, "owner">;
   usesLeft: number;
-  /** Set for an invite sent to one address; null for a link anyone holding it can use. */
+  /** Set for an invite made for one address; null for a link anyone holding it can use. */
   email: string | null;
   expiresAt: Date;
   revokedAt: Date | null;
@@ -48,10 +48,11 @@ export function validateInviteInput(input: Record<string, unknown>, now: Date): 
   if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_INVITE_DAYS) {
     return { ok: false, error: "An invite lasts 1 to 30 days." };
   }
-  const rawEmail = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
-  if (rawEmail && !EMAIL.test(rawEmail)) return { ok: false, error: "That email address doesn't look right." };
+  // An address that is there but empty, null or not text is refused: dropping it would make a link anyone can use.
+  const email = input.email === undefined ? null : typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  if (email !== null && !EMAIL.test(email)) return { ok: false, error: "That email address doesn't look right." };
   return {
     ok: true,
-    value: { role, usesLeft: uses, email: rawEmail || null, expiresAt: new Date(now.getTime() + days * DAY_MS) },
+    value: { role, usesLeft: uses, email, expiresAt: new Date(now.getTime() + days * DAY_MS) },
   };
 }

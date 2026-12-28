@@ -58,7 +58,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `set_recipe_layout` | Change the owner's Print and layout choices (mise en place, amounts in each step, next-time notes, larger text), which their recipes follow on every device. Choices left out stay as they are. |
 | `list_households` | List the owner's households, with their people, shared shopping lists and, for a household they own, the invites still open. |
 | `create_household`, `rename_household` | Start a household, or rename one the owner owns. |
-| `invite_to_household`, `turn_off_household_invite`, `join_household` | Make a link that lets one person join, turn an unused one off, or join with a link. |
+| `invite_to_household`, `turn_off_household_invite`, `join_household` | Make a link that lets one person join (only the account with `email`, when given), turn an unused one off, or join with a link. |
 | `set_household_role`, `remove_household_member` | Change someone's role or take them out. With the owner's own id, `remove_household_member` leaves. |
 | `create_household_list`, `delete_household_list` | Make or delete a shared shopping list. `get_shopping_list` and the item tools take its `listId`. |
 | `get_meal_plan`, `plan_meal`, `remove_meal_plan_entry`, `add_meal_plan_to_shopping_list` | Read, change and shop for the owner's meal plan, or a household's with `householdId`. |

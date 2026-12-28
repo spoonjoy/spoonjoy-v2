@@ -218,7 +218,7 @@ export async function acceptInvite(
   const status = inviteStatus(invite, now);
   if (status !== "usable") return fail(REFUSAL[status]);
   if (invite.email && invite.email !== userEmail?.trim().toLowerCase()) {
-    return fail("This invite was sent to a different email address.");
+    return fail("This invite is for a different email address.");
   }
   const joined = await store.join({ inviteId: invite.id, householdId: invite.householdId, userId, role: invite.role, now });
   return joined ? { ok: true, value: { householdId: invite.householdId, joined: true } } : fail(REFUSAL.used);

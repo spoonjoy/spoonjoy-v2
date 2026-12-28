@@ -1641,7 +1641,7 @@
     },
     {
       "name": "invite-to-household",
-      "summary": "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. Whoever has the link can use it, and from then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
+      "summary": "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. With email, the link works only for the account with that address, so give it when you know the address they use for Spoonjoy; without it, whoever has the link can use it. From then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
       "effect": "private",
       "flags": {
         "household-id": {
@@ -1656,6 +1656,10 @@
             "member",
             "viewer"
           ]
+        },
+        "email": {
+          "type": "string",
+          "description": "The address of the person invited: the link then works only for the account with it. Spoonjoy doesn't mail them."
         },
         "owner-email": {
           "type": "string",
