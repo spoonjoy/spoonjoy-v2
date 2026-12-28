@@ -237,7 +237,7 @@ public enum AuthStatusAction {
 
 public struct AuthStatusIntent: AppIntent {
     public static let title: LocalizedStringResource = "Authentication status"
-    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.")
+    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.")
 
     public init() {}
 

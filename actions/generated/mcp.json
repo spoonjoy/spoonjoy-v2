@@ -21,7 +21,7 @@
     {
       "name": "auth_status",
       "title": "Authentication status",
-      "description": "Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.",
+      "description": "Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.",
       "inputSchema": {
         "type": "object",
         "properties": {},
