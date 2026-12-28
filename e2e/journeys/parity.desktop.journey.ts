@@ -4,7 +4,7 @@
 // ParityJourneys exactly.
 //
 // Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, recipe-checked,
-// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty, tags, households.
+// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty, tags, households, recipe-edit, settings.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), and the app has no tags or
 // households pages yet, so the sheet shows those sides as labelled gaps. Devices, each the size in points of the
 // simulator the native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
@@ -35,6 +35,7 @@ const CHEF_PROFILE = "/users/qa_kitchen_chef";
 // The chef's tags (the seed's Weeknight) and households (none: the household journeys use scratch accounts).
 const TAGS = "/tags";
 const HOUSEHOLDS = "/households";
+const SETTINGS = "/account/settings";
 // The native capture opens spoonjoy://search?q=lemon, the same search.
 const SEARCH_LEMON = "/search?q=lemon";
 
@@ -188,6 +189,12 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
   await shoot(page, testInfo, "tags", device, scheme);
   await open(page, HOUSEHOLDS, "Cook together");
   await shoot(page, testInfo, "households", device, scheme);
+
+  // Read-only: the editor saves nothing until its Save is pressed.
+  await open(page, `${LEMON_RICE}/edit`, "Edit Recipe");
+  await shoot(page, testInfo, "recipe-edit", device, scheme);
+  await open(page, SETTINGS, "Account settings");
+  await shoot(page, testInfo, "settings", device, scheme);
 }
 
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
