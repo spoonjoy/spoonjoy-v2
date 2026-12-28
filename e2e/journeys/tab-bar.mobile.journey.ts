@@ -29,6 +29,11 @@ const TAB_PAGES: ReadonlyArray<readonly [path: string, currentTab: string]> = [
   ["/saved-recipes", "Recipes"],
   ["/recipes", "Recipes"],
   ["/recipes/qa-kitchen-recipe-lemon-rice", "Recipes"],
+  // My Recipes' "Browse my recipes by" leads to these lists, and each list to its own pages.
+  ["/tags", "Recipes"],
+  ["/tags/weeknight", "Recipes"],
+  ["/categories", "Recipes"],
+  ["/tools/saucepan", "Recipes"],
   ["/cookbooks", "Cookbooks"],
   ["/cookbooks/qa-kitchen-cookbook-weeknight", "Cookbooks"],
   ["/plan", "Plan"],
