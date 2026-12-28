@@ -730,9 +730,19 @@ describe("handleMcpHttpRequest", () => {
     );
     await expect(response.json()).resolves.toEqual({
       error: "insufficient_scope",
-      message: "create_recipe needs kitchen:write, which this connection doesn't have. Nothing was done. Fix: connect Spoonjoy again in your MCP client and have the person allow it.",
+      message: "create_recipe needs kitchen:write, which this connection doesn't have. Nothing was done. Fix: connect Spoonjoy again in your MCP client and have the person allow \"Add, edit, and remove kitchen data\".",
       required_scopes: ["kitchen:write"],
     });
+  });
+
+  it("names no consent line for a scope the consent page can't grant", async () => {
+    const limited = await mintCredential({ scopes: ["kitchen:write"] });
+    const response = await handleMcpHttpRequest({
+      request: rpcRequest(init(76, "tools/call", { name: "create_api_token", arguments: {} }), bearer(limited.token)),
+      db,
+      cloudflareEnv: { SPOONJOY_BASE_URL: "https://spoonjoy.app" },
+    });
+    expect((await response.json()).message).toMatch(/needs tokens:write, .* have the person allow it\.$/);
   });
 
   it("lets a connection that may only change the account start a photo upload", async () => {

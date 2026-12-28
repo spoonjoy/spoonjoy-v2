@@ -24,6 +24,7 @@ import {
   D1_WRITE_UNAVAILABLE_CODE,
   D1_WRITE_UNAVAILABLE_MESSAGE,
 } from "~/lib/d1-write-retry.server";
+import { OAUTH_SCOPE_LABELS } from "~/lib/oauth-scope-labels";
 import { isSpoonjoyOperationRetryableAfterD1Error, missingToolScopes } from "~/lib/spoonjoy-api.server";
 import type { PrismaClient as PrismaClientType } from "@prisma/client";
 import {
@@ -208,9 +209,10 @@ function insufficientScopeResponse(
   requiredScopes: readonly string[],
 ): Response {
   const resourceMetadataUrl = authChallengeMetadataUrl(request, cloudflareEnv);
+  const allow = requiredScopes.map((scope) => OAUTH_SCOPE_LABELS[scope]).filter(Boolean).map((label) => `"${label}"`).join(" and ");
   return new Response(JSON.stringify({
     error: "insufficient_scope",
-    message: `${toolName} needs ${requiredScopes.join(" and ")}, which this connection doesn't have. Nothing was done. Fix: connect Spoonjoy again in your MCP client and have the person allow it.`,
+    message: `${toolName} needs ${requiredScopes.join(" and ")}, which this connection doesn't have. Nothing was done. Fix: connect Spoonjoy again in your MCP client and have the person allow ${allow || "it"}.`,
     required_scopes: requiredScopes,
   }), {
     status: 403,

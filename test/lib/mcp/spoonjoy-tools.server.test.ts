@@ -8,6 +8,7 @@ import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, type SpoonjoyMcpContext } fr
 import { ACTIVE_RECIPE_TITLE_CONFLICT_ERROR } from "~/lib/recipe-title-uniqueness.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { sqliteD1 } from "../../helpers/sqlite-d1";
+import { createTestUser } from "../../utils";
 
 function parseJson(text: string) {
   return JSON.parse(text) as Record<string, any>;
@@ -1539,6 +1540,25 @@ describe("spoonjoy MCP tools", () => {
       authSource: "session",
       credentialId: null,
     });
+  });
+
+  it("says what a connection may do, and that a read-only one can't write", async () => {
+    const user = await context.db.user.create({ data: createTestUser() });
+    const status = async (tool: string, scopes: string[]) => {
+      const { token } = await createApiCredential(context.db, user.id, "Limited", { scopes });
+      const principal = await authenticateApiToken(context.db, token);
+      return parseJson(await callSpoonjoyMcpTool(tool, {}, { db: context.db, principal }));
+    };
+
+    expect(await status("auth_status", ["account:read"])).toMatchObject({
+      authenticated: true, writable: false, scopes: ["account:read"], guidance: expect.stringContaining("what to have them allow"),
+    });
+    expect(await status("health", ["account:read"])).toMatchObject({ authenticated: true, writable: false });
+
+    const kitchen = await status("auth_status", ["kitchen:write"]);
+    expect(kitchen.writable).toBe(true);
+    expect(kitchen.scopes).toContain("kitchen:write");
+    expect(kitchen.scopes).not.toContain("account:write");
   });
 
   it("starts and polls delegated agent connections over MCP", async () => {

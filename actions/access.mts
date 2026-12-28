@@ -20,7 +20,7 @@ export const authStatus = defineAction({
   consent: "read",
   label: "Authentication status",
   description: "See whether this agent is connected to your Spoonjoy account.",
-  agent: "Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.",
+  agent: "Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.",
   input: {},
   output: {},
 });
