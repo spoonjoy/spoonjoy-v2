@@ -15,30 +15,31 @@ export async function addMealsOnD1(
   db: D1ReadDatabase,
   plan: PlanSettings,
   mealsLeft: () => Promise<MealToList[]>,
-  /** The statements that put the meals on the list, for the time they are sent at, and how many of their recipes are gone. */
-  toList: (meals: readonly MealToList[]) => Promise<{ writes: (at: string) => D1Query[]; missing: number }>,
+  /** The statements that put the meals on the list, for the time they are sent at, and the meals they put there: all but those whose recipe is gone. */
+  toList: (meals: readonly MealToList[]) => Promise<{ writes: (at: string) => D1Query[]; found: MealToList[] }>,
 ): Promise<MealsListed> {
   const { entries, planId } = entryTableOf(plan);
   return retryOnD1GuardFailure(
     async () => {
       const meals = await mealsLeft();
       if (meals.length === 0) return { meals: 0, missing: 0 };
-      const { writes, missing } = await toList(meals);
+      const { writes, found } = await toList(meals);
+      if (found.length === 0) return { meals: 0, missing: meals.length };
       const batch = (at: string): D1Query[] => [
         ...meals.map(({ entryId, from, to }) => d1Guard(
           `EXISTS (SELECT 1 FROM ${entries} WHERE "id" = ? AND ${planId} = ? AND "deletedAt" IS NULL AND "listedScale" = ? AND "scaleFactor" = ?)`,
           entryId, plan.id, from, to,
         )),
         ...writes(at),
-        ...meals.map(({ entryId, to }): D1Query => [`UPDATE ${entries} SET "listedScale" = ?, "updatedAt" = ${LATER_UPDATED_AT} WHERE "id" = ?`, to, at, entryId]),
+        ...found.map(({ entryId, to }): D1Query => [`UPDATE ${entries} SET "listedScale" = ?, "updatedAt" = ${LATER_UPDATED_AT} WHERE "id" = ?`, to, at, entryId]),
       ];
       // After a lost answer, the meals say whether the batch went in: they are listed only together with the list's items.
       const applied = async () => {
-        const found = await d1ReadBatch(db, meals.map(({ entryId, to }): D1Query => [`SELECT 1 FROM ${entries} WHERE "id" = ? AND "listedScale" = ?`, entryId, to]));
-        return found.every((rows) => rows.length > 0) ? [] : null;
+        const listed = await d1ReadBatch(db, found.map(({ entryId, to }): D1Query => [`SELECT 1 FROM ${entries} WHERE "id" = ? AND "listedScale" = ?`, entryId, to]));
+        return listed.every((rows) => rows.length > 0) ? [] : null;
       };
       await retryD1Write({ scope: SCOPE, applied }, () => d1WriteBatch(db, batch(d1Timestamp(new Date()))));
-      return { meals: meals.length - missing, missing };
+      return { meals: found.length, missing: meals.length - found.length };
     },
     () => {
       throw new D1WriteUnavailableError(SCOPE, new Error("The planned meals kept changing while they went on the list."));

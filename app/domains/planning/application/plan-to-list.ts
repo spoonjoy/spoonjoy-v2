@@ -13,7 +13,10 @@ export type MealToList = { entryId: string; recipeId: string; scale: number; fro
 /** How many meals went on the list, and how many had a recipe that is gone. */
 export type MealsListed = { meals: number; missing: number };
 
-/** `planned` is how many meals with a recipe the days hold, and `gone` how many of the meals the cook was shown they no longer do. */
+/**
+ * `planned` is how many meals with a recipe the days hold, and `gone` how many of the meals the cook was shown they no
+ * longer do. `missing` also counts a meal the cook was shown that is still planned but whose recipe is gone for good.
+ */
 export type DaysListed = MealsListed & { planned: number; gone: number };
 
 export interface ShoppingListPort {
@@ -21,7 +24,7 @@ export interface ShoppingListPort {
    * Puts each of `mealsLeft`'s recipes on the list at its scale, and records on this plan the scale each meal is now
    * listed at, all in one step. If a meal is no longer as `mealsLeft` read it when that step runs, nothing is written
    * and the list reads them again, so a meal someone else just listed isn't added twice. A meal whose recipe is gone
-   * counts as missing and is recorded like the rest, so it isn't offered again.
+   * counts as missing and isn't recorded, since nothing of it went on the list.
    */
   addMeals(plan: PlanSettings, mealsLeft: () => Promise<MealToList[]>): Promise<MealsListed>;
 }
@@ -47,6 +50,13 @@ export async function addPlannedMealsToList(store: PlanStore, list: ShoppingList
       return scale > 0 ? [{ entryId: meal.id, recipeId: meal.recipeId as string, scale, from: meal.listedScale, to: meal.scaleFactor }] : [];
     });
   });
-  const ids = new Set(meals.map((meal) => meal.id));
-  return { ...listed, planned: meals.filter((meal) => meal.recipeId !== null).length, gone: shown.filter((id) => !ids.has(id)).length };
+  const now = new Map(meals.map((meal) => [meal.id, meal]));
+  const seen = [...new Set(shown)];
+  return {
+    meals: listed.meals,
+    // The page shows only meals with a recipe, so one without has lost it since: its cook deleted their account.
+    missing: listed.missing + seen.filter((id) => now.get(id)?.recipeId === null).length,
+    planned: meals.filter((meal) => meal.recipeId !== null).length,
+    gone: seen.filter((id) => !now.has(id)).length,
+  };
 }

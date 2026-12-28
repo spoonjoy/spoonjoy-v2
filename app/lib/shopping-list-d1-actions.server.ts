@@ -359,13 +359,14 @@ export function addPlannedRecipesToShoppingListOnD1(
 ): Promise<MealsListed> {
   return addMealsOnD1(db, input.plan, input.mealsLeft, async (meals) => {
     const recipes: CoalescedShoppingRecipeIngredient[][] = [];
-    let missing = 0;
-    for (const { recipeId, scale } of meals) {
-      const ingredients = await recipeToAdd(db, input.readerId, recipeId, scale);
-      if (ingredients) recipes.push(ingredients);
-      else missing += 1;
+    const found: MealToList[] = [];
+    for (const meal of meals) {
+      const ingredients = await recipeToAdd(db, input.readerId, meal.recipeId, meal.scale);
+      if (!ingredients) continue;
+      recipes.push(ingredients);
+      found.push(meal);
     }
-    return { writes: (at) => recipes.flatMap((ingredients) => putRecipeStatements(input.shoppingListId, ingredients, at, ALWAYS)), missing };
+    return { writes: (at) => recipes.flatMap((ingredients) => putRecipeStatements(input.shoppingListId, ingredients, at, ALWAYS)), found };
   });
 }
 

@@ -236,8 +236,9 @@ describe("shopping list actions on a D1 binding", () => {
       for (const binding of [null, d1.binding]) {
         const { kitchen, shop, mealsLeft } = await plannedKitchen(binding);
         expect(await shop()).toEqual({ meals: 1, missing: 1 });
-        expect(await mealsLeft()).toEqual([]);
-        expect(await shop()).toEqual({ meals: 0, missing: 0 });
+        // The meal whose recipe is gone never went on, so it isn't recorded and is missing the next time too.
+        expect(await mealsLeft()).toMatchObject([{ recipeId: kitchen.deletedRecipeId }]);
+        expect(await shop()).toEqual({ meals: 0, missing: 1 });
         // Flour starts at 2 and the doubled recipe adds 3; butter adds 6.
         const state = await snapshot(kitchen);
         expect([item(state, "flour (cups)")?.quantity, item(state, "butter (tbsp)")?.quantity]).toEqual([5, 6]);
@@ -250,7 +251,7 @@ describe("shopping list actions on a D1 binding", () => {
       flaky.failNext(/SET "listedScale"/, outcome);
       expect(await shop()).toEqual({ meals: 1, missing: 1 });
       expect(flaky.failures()).toBe(1);
-      expect(await mealsLeft()).toEqual([]);
+      expect(await mealsLeft()).toMatchObject([{ recipeId: kitchen.deletedRecipeId }]);
       expect(item(await snapshot(kitchen), "flour (cups)")?.quantity).toBe(5);
     });
 

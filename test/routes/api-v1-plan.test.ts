@@ -379,7 +379,7 @@ describe("API v1 meal plan", () => {
     expect(shopped.status).toBe(200);
     expect(shopped.data).toEqual({ plan: { id: expect.any(String), kind: "cook" }, added: 1, missing: 1, mutation: { clientMutationId: "shop", replayed: false } });
     expect((await call("POST", "plan/shopping-list", { clientMutationId: "shop", ...week })).data).toMatchObject({ added: 1, mutation: { replayed: true } });
-    expect((await call("POST", "plan/shopping-list", { clientMutationId: "another-device", ...week })).data).toMatchObject({ added: 0, missing: 0 });
+    expect((await call("POST", "plan/shopping-list", { clientMutationId: "another-device", ...week })).data).toMatchObject({ added: 0, missing: 1 });
 
     const items = await db.shoppingListItem.findMany({ where: { shoppingList: { authorId: cook.id }, deletedAt: null } });
     expect(items.map((item) => item.quantity)).toEqual([4]);
