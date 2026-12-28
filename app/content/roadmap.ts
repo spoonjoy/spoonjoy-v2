@@ -35,6 +35,8 @@ export interface RoadmapItem {
   benefit: string;
   status: RoadmapStatus;
   area: RoadmapArea;
+  /** A flag whose removal requires this item's status to be reviewed. */
+  releaseFlag?: string;
   /** The day it went live, as YYYY-MM-DD. Shipped items only. */
   shipped?: string;
   /** Where to try it: a Spoonjoy page, or the App Store. */
@@ -168,6 +170,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
     benefit: "Bring your recipes, photos, cookbooks, plans and lists over intact, and nothing doubles if you run it again.",
     status: "building",
     area: "Moving in",
+    releaseFlag: "move_in",
   },
   {
     id: "self-hosting",
@@ -205,6 +208,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
     benefit: "See calories and macros for a recipe, and find recipes that fit your goals.",
     status: "next",
     area: "Food know-how",
+    releaseFlag: "nutrition",
   },
   {
     id: "swaps",
