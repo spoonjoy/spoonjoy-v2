@@ -1612,6 +1612,15 @@ function formatPrincipal(principal: ApiPrincipal | null | undefined) {
   };
 }
 
+/**
+ * When the person has to approve this connection again: null when it never ends. Left out when no
+ * token signed the caller in, and for OAuth, whose client renews its access by itself.
+ */
+function signInEnd(principal: ApiPrincipal | null | undefined) {
+  if (!principal || principal.oauthClientId || principal.credentialExpiresAt === undefined) return {};
+  return { signInEndsAt: principal.credentialExpiresAt?.toISOString() ?? null };
+}
+
 const authStatusTool: SpoonjoyApiOperation = {
   ...declaredOperation("auth_status"),
   async handle(_args, context) {
@@ -1626,6 +1635,7 @@ const authStatusTool: SpoonjoyApiOperation = {
     return json({
       authenticated: Boolean(context.principal),
       principal: formatPrincipal(context.principal),
+      ...signInEnd(context.principal),
       defaultOwnerEmail,
       defaultOwner: defaultOwner
         ? { id: defaultOwner.id, email: defaultOwner.email, username: defaultOwner.username }

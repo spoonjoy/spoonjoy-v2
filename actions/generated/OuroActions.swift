@@ -238,7 +238,7 @@ public enum AuthStatusAction {
 
 public struct AuthStatusIntent: AppIntent {
     public static let title: LocalizedStringResource = "Authentication status"
-    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.")
+    public static let description = IntentDescription("Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials. signInEndsAt is when this connection stops working: before then, ask the person to approve a new one. It is null when the connection doesn't end, and left out when your client renews it.")
 
     public init() {}
 
