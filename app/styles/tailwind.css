@@ -411,6 +411,11 @@ body {
   body:has([data-ouro-toast-id="lost-request"]) {
     padding-bottom: calc(var(--sj-message-height, 0px) + max(1.5rem, env(safe-area-inset-bottom)) + 0.5rem);
   }
+
+  /* So does the body of a sheet or dialog the message is over. */
+  [data-message-room] {
+    padding-bottom: var(--sj-message-room);
+  }
 }
 
 ::selection {
