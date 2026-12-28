@@ -117,7 +117,7 @@ function DaySection({ day, today, lastMade, onAdd }: DayProps) {
   );
 }
 
-/** `week` is the first day of the week the sheet was opened on. `linkedOn` is the plan's today when a recipe's link opened the sheet; a day's own Add leaves it out. */
+/** `week` is the first day of the week the sheet was opened on. `linkedOn` is the cook's today when a recipe's link opened the sheet; a day's own Add leaves it out. */
 type Adding = { date: string; kind: "recipe" | "note"; week: string; linkedOn?: string };
 
 const ADD_KINDS = [
@@ -130,8 +130,6 @@ type SheetProps = {
   chosenRecipeId: string | null;
   /** Null when the last change got no answer (keepPageWhenLost). */
   answer: PlanActionAnswer | null | undefined;
-  /** True while the page finds out the cook's own today. A recipe's link plans for today, so its Add waits for it. */
-  findingToday: boolean;
 };
 
 /** The sheet a day's Add opens: a recipe or a note for that day, on one form or the other. */
@@ -160,7 +158,7 @@ function useOnAdded(tokens: readonly string[], notAdded: boolean, onAdded: () =>
 
 type AddFormsProps = SheetProps & { adding: Adding; onChange: (adding: Adding) => void; onAdded: () => void };
 
-function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer, findingToday }: AddFormsProps) {
+function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }: AddFormsProps) {
   const recipeErrors = useFormErrors(errorsFor(answer ?? undefined, "add-recipe"), undefined, answer);
   const noteErrors = useFormErrors(errorsFor(answer ?? undefined, "add-note"), undefined, answer);
   const [recipeToken] = useWriteToken();
@@ -169,8 +167,6 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer, 
   // An add that worked answers with a redirect, so an answer to an add is always a refusal. A lost add answers null.
   const notAdded = answer === null || answer?.intent === "add-recipe" || answer?.intent === "add-note";
   const saving = useOnAdded([recipeToken, noteToken], notAdded, onAdded);
-  const waiting = findingToday && adding.linkedOn !== undefined;
-  const busy = (label: string) => ({ loading: saving || waiting, loadingLabel: waiting ? "Finding today's date" : label });
   const mealType = <NativeSelect label="Meal" name="mealType" defaultValue="dinner" options={MEAL_TYPES.map((type) => ({ value: type.id, label: type.label }))} />;
 
   return (
@@ -184,7 +180,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer, 
           {mealType}
           <TextField label="Title" name="title" required readOnly={saving} placeholder="Eat out, leftovers, pizza night" />
           <TextField label="Note" name="note" readOnly={saving} placeholder="Optional" />
-          <Button type="submit" {...busy("Adding note")}>Add note</Button>
+          <Button type="submit" loading={saving} loadingLabel="Adding note">Add note</Button>
         </Form>
       ) : recipes.length > 0 ? (
         <Form key="recipe" method="post" errors={recipeErrors} render={<RouterForm />} className="gap-4">
@@ -194,7 +190,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer, 
           {mealType}
           <NativeSelect label="Recipe" name="recipeId" defaultValue={chosenRecipeId ?? undefined} options={recipes.map((recipe) => ({ value: recipe.id, label: recipe.title }))} />
           <NumberField label="Scale" name="scaleFactor" readOnly={saving} defaultValue={1} min={0.25} max={50} step={0.25} description="1 cooks the recipe as written; 2 doubles it." />
-          <Button type="submit" {...busy("Adding to plan")}>Add to plan</Button>
+          <Button type="submit" loading={saving} loadingLabel="Adding to plan">Add to plan</Button>
         </Form>
       ) : (
         <Text tone="muted">
@@ -254,33 +250,39 @@ export function WeekLinks({ basePath, start }: { basePath: string; start: string
 }
 
 export type WeekPlanProps = SheetProps & {
+  /** Its `today` is the server's, which can be another day than the cook's. */
   week: Pick<PlanWeek, "today" | "start" | "days" | "lastMade">;
+  /** The cook's own today (usePlanToday), or null until the browser says. */
+  today: string | null;
   /** False for someone who may only read the plan: no Add, no Remove and no sheet. */
   canEdit: boolean;
 };
 
 /** The week's days, and for someone who can change the plan, the sheet each day's Add opens. */
-export function WeekPlan({ week, recipes, chosenRecipeId, answer, findingToday, canEdit }: WeekPlanProps) {
-  const defaultDay = week.days.some((day) => day.date === week.today) ? week.today : week.start;
+export function WeekPlan({ week, today: ownToday, recipes, chosenRecipeId, answer, canEdit }: WeekPlanProps) {
+  const today = ownToday ?? week.today;
+  // A link that names no other week plans for the cook's own today, even when the server showed the week beside it.
+  const linkedDay = week.days.some((day) => day.date === week.today) ? today : week.start;
   const firstKind = recipes.length > 0 ? "recipe" : "note";
   // A recipe's "Plan this meal" link opens the sheet on that recipe.
-  const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: defaultDay, kind: "recipe", week: week.start, linkedOn: week.today } : null);
-  // The page loads again once the browser says what day it is for the cook: the link's sheet moves to that day, even
-  // when it falls in another week.
-  if (chosenRecipeId && adding?.linkedOn && adding.linkedOn !== week.today) setAdding({ ...adding, date: defaultDay, week: week.start, linkedOn: week.today });
-  // Going to another week ends the sheet. A change to this week leaves it open: only its own add closes it (useOnAdded).
-  else if (adding && adding.week !== week.start) setAdding(null);
+  const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: linkedDay, kind: "recipe", week: week.start, linkedOn: today } : null);
+  const linked = Boolean(chosenRecipeId && adding?.linkedOn);
+  if (adding && linked && adding.linkedOn !== today) setAdding({ ...adding, date: linkedDay, week: week.start, linkedOn: today });
+  // Going to another week ends the sheet, but the link's stays when the page loads again for the cook's own week. A
+  // change to this week leaves it open: only its own add closes it (useOnAdded).
+  else if (adding && !linked && adding.week !== week.start) setAdding(null);
   const onAdd = canEdit ? (date: string) => setAdding({ date, kind: firstKind, week: week.start }) : null;
 
   return (
     <>
       <div className="sj-week-days mt-6 grid gap-8 md:grid-cols-2 xl:grid-cols-3">
         {week.days.map((day) => (
-          <DaySection key={day.date} day={day} today={week.today} lastMade={week.lastMade} onAdd={onAdd} />
+          <DaySection key={day.date} day={day} today={today} lastMade={week.lastMade} onAdd={onAdd} />
         ))}
       </div>
       {canEdit ? (
-        <AddSheet adding={adding} onChange={setAdding} onClose={() => setAdding(null)} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} findingToday={findingToday} />
+        // Shut until the cook's own today is known, so a link's meal can't go on another day.
+        <AddSheet adding={ownToday ? adding : null} onChange={setAdding} onClose={() => setAdding(null)} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} />
       ) : null}
     </>
   );

@@ -21,7 +21,7 @@ import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { d1UnavailableWebResponse } from "~/lib/d1-write-retry.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
-import { usePlanTimeZone } from "~/hooks/use-plan-time-zone";
+import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { Link } from "~/components/ouro/link/link";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -112,7 +112,7 @@ export default function HouseholdPlanPage() {
   const { household, canEdit, week, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
-  const findingToday = usePlanTimeZone(week.timeZone);
+  const today = usePlanToday(week);
   const basePath = `/households/${household.id}/plan`;
   return (
     <CookbookPage>
@@ -141,7 +141,7 @@ export default function HouseholdPlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} findingToday={findingToday} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
+          <WeekPlan week={week} today={today} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
         </div>
       </section>
     </CookbookPage>
