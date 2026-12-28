@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Form, createMemoryRouter, redirect, RouterProvider, useNavigation } from "react-router";
+import { Form, createMemoryRouter, redirect, RouterProvider, useFetcher, useNavigation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
 import { keepPageWhenLost } from "~/lib/lost-request";
@@ -33,6 +33,11 @@ const keptClear = () => [...document.querySelectorAll(KEEP_CLEAR)].map((control)
 const lift = () => screen.getByRole("region", { name: "Notifications" }).style.bottom;
 const message = () => screen.findByRole("alertdialog", { name: NETWORK_FAILURE_MESSAGE });
 
+function Item({ name }: { name: string }) {
+  const { Form: ItemForm } = useFetcher();
+  return <ItemForm method="post"><button type="submit">{name}</button></ItemForm>;
+}
+
 function Page() {
   const [confirming, setConfirming] = useState(false);
   const [askingInline, setAskingInline] = useState(false);
@@ -46,6 +51,8 @@ function Page() {
         <input type="checkbox" aria-label="Hidden twin" aria-hidden="true" />
         <p>Some words</p>
       </Form>
+      <Item name="Tick rice" />
+      <Item name="Tick beans" />
       <button type="button" onClick={() => setConfirming(true)}>Delete list</button>
       <ul aria-label="People">
         <li>
@@ -150,6 +157,20 @@ describe("the lost-request message and the control that was pressed", () => {
     await waitFor(() => expect(keptClear()).toEqual(["Save name"]));
     // Lifted over Save photo still, the message would be on top of this button. At rest, it is far below.
     await waitFor(() => expect(lift()).toBe(""));
+  });
+
+  it("stays clear of both buttons when two saves are lost together", async () => {
+    tops = { "Tick rice": 700, "Tick beans": 760 };
+    const drops: (() => void)[] = [];
+    await openPage(() => new Promise((_, reject) => { drops.push(() => reject(new TypeError("Failed to fetch"))); }));
+    fireEvent.click(button("Tick rice"));
+    fireEvent.click(button("Tick beans"));
+    await waitFor(() => expect(drops).toHaveLength(2));
+    drops[0]();
+    await message();
+    drops[1]();
+    await waitFor(() => expect(keptClear()).toEqual(["Tick rice", "Tick beans"]));
+    await waitFor(() => expect(lift()).toBe("208px"));
   });
 
   it.each([

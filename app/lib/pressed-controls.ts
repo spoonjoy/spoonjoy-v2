@@ -50,10 +50,15 @@ export function pressedControls(): readonly Press[] {
 }
 
 /**
- * Keeps the toasts clear of these controls and nothing else; `[]` lets go of them all. A page may swap a control for
- * another while it saves, or once it is pressed, so for one that is gone it is the closest thing around it still there.
+ * Keeps the toasts clear of these controls too, until `letGoOfAll`: several saves can be lost at once, and one message
+ * speaks for them all. A page may swap a control for another while it saves, or once it is pressed, so for one that is
+ * gone it is the closest thing around it still there.
  */
 export function keepClearOf(presses: readonly Press[]) {
-  for (const kept of document.querySelectorAll(KEEP_CLEAR)) kept.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
   for (const press of presses) press.find((element) => element.isConnected)?.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
+}
+
+/** Lets go of every control the toasts were kept clear of. */
+export function letGoOfAll() {
+  for (const kept of document.querySelectorAll(KEEP_CLEAR)) kept.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
 }
