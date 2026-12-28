@@ -6,6 +6,7 @@ import {
   WEB_ROUTE_MANIFEST,
   appleTeamID,
   buildAppleAppSiteAssociation,
+  type AppleAppLinkComponent,
   type WebRouteCategory,
 } from "~/lib/web-route-manifest.server";
 import { loader } from "~/routes/well-known.apple-app-site-association";
@@ -65,6 +66,13 @@ function componentCoversRoute(componentPath: string, routePattern: string) {
     return routePattern.startsWith(base);
   }
   return componentPath === routePattern;
+}
+
+// Whether a component's path matches a concrete path: its "*" matches any characters, "/" included, as
+// componentCoversRoute treats "/recipes/*" as covering "/recipes/:id/edit".
+function componentMatches(componentPath: string, path: string) {
+  const pattern = componentPath.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${pattern}$`).test(path);
 }
 
 describe("Apple app-site-association and route classification contract", () => {
@@ -156,6 +164,23 @@ describe("Apple app-site-association and route classification contract", () => {
 
     expect(uncoveredRoutes).toEqual([]);
     expect(orphanComponents).toEqual([]);
+  });
+
+  // iOS opens the app for a link when the first component that matches it is not an exclude component. A route marked
+  // universalLink: false that a wildcard still matches opens the app, which has no page for it and shows Link Not Found.
+  it("keeps routes that aren't universal links from opening the app", () => {
+    const opensTheApp = (urlPattern: string) => {
+      const path = urlPattern.replace(/:[^/]+/g, "sample").replace(/\*/g, "sample");
+      const first: (AppleAppLinkComponent & { exclude?: boolean }) | undefined = APPLE_APP_LINK_COMPONENTS.find(
+        (component) => componentMatches(component["/"], path),
+      );
+      return first !== undefined && first.exclude !== true;
+    };
+    const opened = WEB_ROUTE_MANIFEST
+      .filter((route) => !route.universalLink && opensTheApp(route.urlPattern))
+      .map(({ urlPattern }) => urlPattern);
+
+    expect(opened).toEqual([]);
   });
 
   it("builds AASA JSON with configured team IDs and the bare search component", () => {
