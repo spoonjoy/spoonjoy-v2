@@ -61,6 +61,15 @@ export const ROADMAP: readonly RoadmapItem[] = [
     area: "Recipes",
   },
   {
+    id: "import-text-and-photos",
+    title: "Bring in a recipe from text or a photo",
+    benefit: "Paste plain text or snap a recipe card, and get a recipe you can cook.",
+    status: "shipped",
+    area: "Moving in",
+    shipped: "2026-10-10",
+    link: { href: "/recipes/new", label: "Bring in a recipe" },
+  },
+  {
     id: "step-by-step-cooking",
     title: "Cook one step at a time",
     benefit: "Each step shows just the ingredients it needs, with timers and scaling that follow along.",
@@ -178,6 +187,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
     status: "shipped",
     area: "Food know-how",
     shipped: "2026-11-23",
+    link: { href: "/recipes", label: "Switch a recipe's units" },
   },
   {
     id: "swaps",
@@ -186,6 +196,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
     status: "shipped",
     area: "Food know-how",
     shipped: "2026-11-23",
+    link: { href: "/recipes", label: "Find a recipe to cook" },
   },
   {
     id: "households",
@@ -211,7 +222,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
     benefit: "One container on your own box, with the same web app and the same iPhone and iPad app.",
     status: "shipped",
     area: "Your own server",
-    shipped: "2026-12-25",
+    shipped: "2026-12-24",
     link: { href: "/self-host", label: "Set up your server" },
   },
 
@@ -265,7 +276,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
   {
     id: "apple-app-everything",
     title: "Everything in the iPhone and iPad app",
-    benefit: "The meal planner, households and pantry in the native app, as on the web.",
+    benefit: "Plan meals, share a household and keep your pantry in the native app too.",
     status: "next",
     area: "Apps",
   },
@@ -273,8 +284,8 @@ export const ROADMAP: readonly RoadmapItem[] = [
   // Later.
   {
     id: "import-anything",
-    title: "Import from a PDF, text or a photo",
-    benefit: "Snap a recipe card, drop in a PDF or paste plain text, and get a recipe you can cook.",
+    title: "Import from a PDF",
+    benefit: "Drop in a PDF and get a recipe you can cook.",
     status: "later",
     area: "Moving in",
   },

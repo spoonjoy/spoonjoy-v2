@@ -3499,6 +3499,14 @@
     "roadmap": {
       "default": [
         {
+          "identity": "link \"Add your plan to a calendar\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Bring in a recipe\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Browse recipes\" [link/root] in region \"Shipped\"",
           "count": 1
         },
@@ -3508,6 +3516,10 @@
         },
         {
           "identity": "link \"Connect an assistant\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Find a recipe to cook\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
@@ -3539,6 +3551,10 @@
           "count": 1
         },
         {
+          "identity": "link \"Set up your server\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Shipped\" [link/root] in navigation \"Roadmap groups\"",
           "count": 1
         },
@@ -3551,7 +3567,15 @@
           "count": 1
         },
         {
+          "identity": "link \"Start a household\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Start your kitchen\" [button/root] in complementary \"Something missing?\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Switch a recipe's units\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
@@ -8283,6 +8307,14 @@
     "roadmap": {
       "default": [
         {
+          "identity": "link \"Add your plan to a calendar\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Bring in a recipe\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Browse recipes\" [link/root] in region \"Shipped\"",
           "count": 1
         },
@@ -8292,6 +8324,10 @@
         },
         {
           "identity": "link \"Connect an assistant\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Find a recipe to cook\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
@@ -8323,6 +8359,10 @@
           "count": 1
         },
         {
+          "identity": "link \"Set up your server\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Shipped\" [link/root] in navigation \"Roadmap groups\"",
           "count": 1
         },
@@ -8335,7 +8375,15 @@
           "count": 1
         },
         {
+          "identity": "link \"Start a household\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Start your kitchen\" [button/root] in complementary \"Something missing?\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Switch a recipe's units\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
