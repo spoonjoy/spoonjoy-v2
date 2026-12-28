@@ -7,6 +7,7 @@ import React from "react";
 import { createTestRoutesStub, requiredLabel } from "../utils";
 
 import ShoppingList, {
+  clientLoader,
   orderShoppingItemsForMarket,
   shoppingSections,
 } from "~/routes/shopping-list";
@@ -813,7 +814,7 @@ describe("shopping list UX updates", () => {
     expect(rowNames()).toEqual(["apples", "bananas"]);
   });
 
-  it("offers the declared add to an agent through WebMCP, adds through the API, and refreshes the list", async () => {
+  it("offers the declared add to an agent through WebMCP, adds through the API, refreshes the list, and keeps a half-typed item when that fails", async () => {
     type Tool = { name: string; execute: (input: Record<string, unknown>) => Promise<unknown> };
     const tools = new Map<string, Tool>();
     const modelContext = {
@@ -824,9 +825,10 @@ describe("shopping list UX updates", () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
     let loads = 0;
+    let answer: () => Promise<unknown> = async () => singleItemData;
     try {
       const Stub = createTestRoutesStub([{ path: "/shopping-list", Component: ShoppingList,
-        loader: () => { loads++; return singleItemData; },
+        loader: ({ request }) => clientLoader({ request, serverLoader: (() => { loads++; return answer(); }) as never } as never),
       }]);
       const { unmount } = render(<Stub initialEntries={["/shopping-list"]} />);
       await screen.findByRole("button", { name: "Add to list" });
@@ -839,6 +841,16 @@ describe("shopping list UX updates", () => {
       expect(url).toBe("/api/v1/shopping-list/items");
       expect(JSON.parse(init.body as string)).toEqual({ clientMutationId: expect.any(String), name: "oat milk" });
       await waitFor(() => expect(loads).toBeGreaterThan(loadsBefore));
+
+      const item = screen.getByRole("textbox", { name: "Item" });
+      fireEvent.change(item, { target: { value: "half a" } });
+      answer = async () => { throw new Error("Unexpected Server Error"); };
+      const loadsBeforeFailure = loads;
+      await act(() => tools.get("add_shopping_list_item")!.execute({ name: "rice" }));
+      await waitFor(() => expect(loads).toBeGreaterThan(loadsBeforeFailure));
+      await act(async () => {});
+      expect(screen.getByRole("textbox", { name: "Item" })).toBe(item);
+      expect(item).toHaveValue("half a");
 
       unmount();
       expect(modelContext.unregisterTool).toHaveBeenCalledWith("add_shopping_list_item");

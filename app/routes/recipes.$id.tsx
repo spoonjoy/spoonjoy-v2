@@ -11,7 +11,6 @@ import {
   useLoaderData,
   useLocation,
   useParams,
-  useRevalidator,
   useRouteError,
   useSubmit,
   type ShouldRevalidateFunctionArgs,
@@ -66,9 +65,15 @@ import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
 import { useWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
+import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {
   return loadRecipeDetail({ request, params, context });
+}
+
+// A failed look for the finished cover keeps the recipe, with any open dialog and its words (#1616).
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
 }
 
 export function meta({ data, error }: Route.MetaArgs) {
@@ -250,7 +255,7 @@ function RecipeDetail() {
   const isOriginCookCandidate = loaderData.isOriginCookCandidate ?? false;
   const coverPromptMode = loaderData.coverPromptMode ?? "none";
   const submit = useSubmit();
-  const revalidator = useRevalidator();
+  const reloadQuietly = useQuietReload();
   const addToListFetcher = useFetcher();
   const createCookbookFetcher = useFetcher<typeof action>();
   const posthog = usePostHog();
@@ -374,12 +379,12 @@ function RecipeDetail() {
 
     // Poll while the cover is being made, whether or not the tab is in view, so the finished
     // cover is already there when the cook comes back (HX gated-load).
-    const intervalId = globalThis.setInterval(() => revalidator.revalidate(), COVER_PROCESSING_POLL_INTERVAL_MS);
+    const intervalId = globalThis.setInterval(() => void reloadQuietly(), COVER_PROCESSING_POLL_INTERVAL_MS);
 
     return () => {
       globalThis.clearInterval(intervalId);
     };
-  }, [activeCoverProcessing?.coverId, revalidator]);
+  }, [activeCoverProcessing?.coverId, reloadQuietly]);
 
   const handleShared = useCallback((result: ShareResult) => {
     /* istanbul ignore next -- @preserve PostHog client-only analytics */

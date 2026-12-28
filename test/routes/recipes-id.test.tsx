@@ -22,6 +22,7 @@ import {
   action,
   clientAction,
   meta,
+  clientLoader,
   applyCreatedCookbookState,
   shouldRevalidate as recipeShouldRevalidate,
   ErrorBoundary as RecipeDetailErrorBoundary,
@@ -4691,6 +4692,43 @@ describe("Recipes $id Route", () => {
       await user.click(await recipeMenuItem("Manage covers"));
       expect(await screen.findByRole("heading", { name: "Photos" })).toBeInTheDocument();
       expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain("Styling cover");
+    });
+
+    it("keeps the recipe and an open Delete dialog when a look for the finished cover fails (#1616)", async () => {
+      let look = () => {};
+      const setIntervalSpy = vi.spyOn(globalThis, "setInterval").mockImplementation((callback: TimerHandler, ms) => {
+        if (ms === 3000) look = callback as () => void;
+        return 1 as unknown as ReturnType<typeof setInterval>;
+      });
+      try {
+        const serverLoader = vi.fn(async (): Promise<unknown> => ({
+          recipe: { id: "recipe-1", title: "Waiting Recipe", description: null, servings: null, coverImageUrl: "/photos/raw-spoon.jpg", chef: { id: "user-1", username: "testchef" }, steps: [] },
+          coverImageUrl: "/photos/raw-spoon.jpg",
+          coverProvenanceLabel: "Original photo",
+          activeCoverProcessing: { coverId: "cover-processing", activeVariant: "image", targetVariant: "stylized", status: "processing", generationStatus: "processing" },
+          isOwner: true,
+          coverHistory: [],
+        }));
+        const Stub = createTestRoutesStub([{
+          path: "/recipes/:id",
+          Component: RecipeDetail,
+          loader: ({ request }) => clientLoader({ request, serverLoader } as never),
+        }]);
+        render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+        await screen.findByRole("heading", { name: "Waiting Recipe" });
+        await userEvent.click(await recipeMenuItem("Delete"));
+        const dialog = await screen.findByRole("alertdialog");
+        const asked = serverLoader.mock.calls.length;
+        serverLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+        for (const n of [1, 2]) {
+          await act(async () => look());
+          await waitFor(() => expect(serverLoader).toHaveBeenCalledTimes(asked + n));
+        }
+        expect(screen.getByRole("alertdialog")).toBe(dialog);
+        expect(screen.getByAltText("Photo of Waiting Recipe")).toBeInTheDocument();
+      } finally {
+        setIntervalSpy.mockRestore();
+      }
     });
 
     it("polls while the active cover is processing and swaps to the editorial variant", async () => {
