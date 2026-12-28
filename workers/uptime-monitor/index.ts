@@ -135,8 +135,10 @@ export async function runUptimeCheck(
   );
   const healthy = results.every((r) => r.ok);
   const previous = await readState(env);
-  const next: MonitorState = healthy
-    ? { ...EMPTY_STATE }
+  let next: MonitorState = healthy
+    ? previous.issueNumber === null
+      ? { ...EMPTY_STATE }
+      : { ...EMPTY_STATE, failingSince: previous.failingSince, issueNumber: previous.issueNumber }
     : {
         consecutiveFailures: previous.consecutiveFailures + 1,
         failingSince: previous.failingSince ?? new Date(now()).toISOString(),
@@ -175,10 +177,8 @@ export async function runUptimeCheck(
         body: `Recovered at ${new Date(now()).toISOString()} after failing since ${previous.failingSince}. Every uptime check passes again.\n\n${failureTable(results)}`,
       });
       await github.request("PATCH", `/issues/${previous.issueNumber}`, { state: "closed", state_reason: "completed" });
+      next = { ...EMPTY_STATE };
     } catch (error) {
-      // Keep the issue number so the next healthy minute retries the close.
-      next.issueNumber = previous.issueNumber;
-      next.failingSince = previous.failingSince;
       log(JSON.stringify({ event: "uptime-recovery-update-failed", error: String(error) }));
     }
   }

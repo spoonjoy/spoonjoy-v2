@@ -117,6 +117,37 @@ describe("uptime monitor", () => {
     expect(JSON.parse(store.get(STATE_KEY)!)).toEqual({ consecutiveFailures: 0, failingSince: null, issueNumber: null });
   });
 
+  it("keeps an open outage issue until GitHub credentials return and recovery can close it", async () => {
+    const { kv, store } = memoryKv();
+    let outage: Outage = { "/health/ready": 503 };
+    const net = fakeFetch(() => outage);
+    const config = env(kv);
+    const run = () => runUptimeCheck(config, { fetchImpl: net.impl, log: quiet });
+
+    await run();
+    await run();
+    const issueState = JSON.parse(store.get(STATE_KEY)!) as { failingSince: string; issueNumber: number };
+    expect(issueState.issueNumber).toBe(401);
+
+    config.GITHUB_TOKEN = undefined;
+    outage = {};
+    const pending = await run();
+    expect(pending.state).toEqual({
+      consecutiveFailures: 0,
+      failingSince: issueState.failingSince,
+      issueNumber: issueState.issueNumber,
+    });
+    expect(net.github).toHaveLength(1);
+
+    config.GITHUB_TOKEN = "test-token";
+    await run();
+    expect(net.github.slice(1).map((call) => `${call.method} ${call.url}`)).toEqual([
+      "POST https://api.github.com/repos/spoonjoy/spoonjoy-v2/issues/401/comments",
+      "PATCH https://api.github.com/repos/spoonjoy/spoonjoy-v2/issues/401",
+    ]);
+    expect(JSON.parse(store.get(STATE_KEY)!)).toEqual({ consecutiveFailures: 0, failingSince: null, issueNumber: null });
+  });
+
   it("does not alert on a single blip", async () => {
     const { kv } = memoryKv();
     let outage: Outage = { "/recipes/r1": "hang" };
