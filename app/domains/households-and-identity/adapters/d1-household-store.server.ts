@@ -158,7 +158,7 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
         ],
         [`UPDATE "HouseholdInvite" SET "role" = ? WHERE "id" = ?`, value.role, value.id],
       ]);
-      return written.changes === 1;
+      return written.changes !== 0;
     },
 
     async join({ inviteId, householdId, userId, role, now }) {
