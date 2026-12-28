@@ -358,7 +358,8 @@ export function isSlowSubmission(request: { method(): string; headers(): Record<
  * browser and never sent again: a second copy would make a second recipe, photo or move-in, and WebKit leaves a file's
  * bytes out of the body it shows Playwright, so sending it from here posts an empty file (Journeys run 51734985786).
  * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well;
- * a submission is sent again only for an edge 404, not a 502 or 504 that may follow execution.
+ * a submission is sent again only for an edge 404 with Cloudflare's workers.dev placeholder, not a
+ * different 404, 502 or 504 that may follow execution.
  * Every other answer, and the second one, reaches the page unchanged, redirects included, though whole rather than
  * streamed: the app has no deferred loader data, and one that streams would need this revisited.
  * When both tries fail, or the request fails any other way, the page's fetch fails as a lost request ("Failed to
@@ -380,14 +381,27 @@ export async function answerDataRequest(
     return;
   }
   const options = { maxRedirects: 0, timeout: ROUTED_FETCH_TIMEOUT_MS };
+  const safe = SAFE_METHODS.has(request.method());
+  let checkedResponse: APIResponse | undefined;
+  let checkedPlaceholder = false;
+  const isPlaceholder = async (answer: APIResponse): Promise<boolean> => {
+    if (answer !== checkedResponse) {
+      checkedPlaceholder = await isWorkersDevPlaceholder(answer);
+      checkedResponse = answer;
+    }
+    return checkedPlaceholder;
+  };
   let response: APIResponse;
   try {
     response = await route.fetch(options);
-    if ((SAFE_METHODS.has(request.method()) || response.status() === 404) && isEdgeFault(response)) {
-      onEdgeFault(request.method(), pathname, response.status(), cfRay(response));
-      await wait(DATA_REQUEST_RETRY_DELAY_MS);
-      // A second send that gets no answer leaves the page the first one's.
-      response = await route.fetch(options).catch(() => response);
+    if (isEdgeFault(response)) {
+      const placeholder = !safe && response.status() === 404 && await isPlaceholder(response);
+      if (safe || placeholder) {
+        onEdgeFault(request.method(), pathname, response.status(), cfRay(response));
+        await wait(DATA_REQUEST_RETRY_DELAY_MS);
+        // A second send that gets no answer leaves the page the first one's.
+        response = await route.fetch(options).catch(() => response);
+      }
     }
   } catch (error) {
     if (!isFetchTimeout(error) && !isFetchTransportFailure(error)) {
@@ -402,6 +416,9 @@ export async function answerDataRequest(
       await route.abort("connectionreset").catch(() => undefined);
       return;
     }
+  }
+  if (!safe && response.status() === 404 && isEdgeFault(response) && !(await isPlaceholder(response))) {
+    console.log(`Journeys: ${request.method()} ${pathname} answered 404 without a policy header; body was not recognized as Cloudflare's workers.dev placeholder (cf-ray ${cfRay(response)})`);
   }
   try {
     await route.fulfill({ response });
