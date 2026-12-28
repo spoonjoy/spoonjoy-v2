@@ -16,6 +16,7 @@ import {
 } from './smoke-image-cover-live.mjs'
 import {
   buildCleanupD1Args,
+  buildDisposableUserInsertD1Args,
   buildQaR2DeleteArgs,
   buildQaR2GetArgs,
   buildSmokeReport,
@@ -207,16 +208,14 @@ async function main() {
   page.on('pageerror', (error) => report.pageErrors.push(error.message))
 
   try {
-    await gotoApp(page, new URL('/signup', baseUrl).toString())
-    await expect(page.getByRole('heading', { name: /sign up/i })).toBeVisible()
-    await page.locator('input[name="email"]:visible').fill(email)
-    await page.locator('input[name="username"]:visible').fill(username)
+    await runtime.executeD1(buildDisposableUserInsertD1Args({ email, username, password }, { targetEnv }))
+    await gotoApp(page, new URL('/login', baseUrl).toString())
+    await page.locator('input[name="identifier"]:visible').fill(email)
     await page.locator('input[name="password"]:visible').fill(password)
-    await page.locator('input[name="confirmPassword"]:visible').fill(password)
-    await page.getByRole('button', { name: /sign up/i }).first().click()
-    await page.waitForURL((url) => !url.pathname.startsWith('/signup'), { timeout: 15_000 })
+    await page.getByRole('main').getByRole('button', { name: 'Sign in', exact: true }).click()
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 })
     await gotoApp(page, new URL('/recipes', baseUrl).toString())
-    report.screenshots.push(await screenshot(page, outDir, '01-recipes-after-signup'))
+    report.screenshots.push(await screenshot(page, outDir, '01-recipes-after-sign-in'))
 
     await gotoApp(page, new URL('/recipes/new', baseUrl).toString())
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 10_000 })

@@ -36,6 +36,21 @@ export async function verifyPassword(password: string, hashedPassword: string): 
  * error a retry that fails on the unique email or username, because an earlier try committed,
  * finds this id and answers the account it made, rather than refusing the email as taken.
  */
+/** The account of someone who proved their email address, with a password hashed when they typed it. */
+export async function createVerifiedPasswordUser(
+  db: PrismaClient,
+  { email, username, hashedPassword, verifiedAt }: { email: string; username: string; hashedPassword: string; verifiedAt: Date },
+) {
+  const id = newReservationId(verifiedAt);
+  const select = { id: true } as const;
+  // A bcrypt hash starts with its salt.
+  const salt = hashedPassword.slice(0, 29);
+  return retryD1Write(
+    { scope: "user.create", applied: () => db.user.findFirst({ where: { id, hashedPassword }, select }) },
+    () => db.user.create({ data: { id, email, username, hashedPassword, salt, emailVerifiedAt: verifiedAt }, select }),
+  );
+}
+
 export async function createUser(
   db: PrismaClient,
   email: string,

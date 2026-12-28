@@ -23,6 +23,18 @@ import { useFormErrors } from "~/hooks/use-form-errors";
 import { useRedirectToWithHash } from "~/hooks/use-redirect-hash";
 import { gateAccountCreation, isSelfHosted, signupDoor } from "~/lib/server-access.server";
 import { claim } from "~/lib/ouro/claims";
+import {
+  cancelSignUp,
+  finishSignUp,
+  resendSignUpCode,
+  SIGN_UP_MESSAGES,
+  signUpCookie,
+  signUpProof,
+  signUpSecret,
+  startSignUp,
+  waitingSignUp,
+  type SignUpProblem,
+} from "~/domains/households-and-identity";
 
 interface ActionData {
   errors?: {
@@ -30,8 +42,11 @@ interface ActionData {
     username?: string;
     password?: string;
     confirmPassword?: string;
+    code?: string;
     general?: string;
   };
+  /** A new code is on its way. */
+  codeSent?: true;
   // What was typed, so a full-page submit (before hydration) comes back with the fields filled
   // in. Never the password.
   values?: {
@@ -49,6 +64,8 @@ interface LoaderData {
   signupsClosed?: string;
   // The invite link this page was opened with, when it lets this person sign up.
   invite?: string;
+  // The address a code was mailed to, while this browser's sign-up waits for it.
+  codeSentTo?: string;
 }
 
 export function meta({}: Route.MetaArgs) {
@@ -69,6 +86,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const oauthError = url.searchParams.get("oauthError");
   const inviteToken = url.searchParams.get("invite");
+  const secret = await signUpSecret(context.cloudflare?.env, request);
+  const waiting = secret ? await waitingSignUp(await getRequestDb(context), secret) : null;
   // On a self-hosted server that is invite-only, a stranger reads why they can't sign up, and an
   // invite link signs one person up, with a password or one of the server's sign-in providers.
   const env = context.cloudflare?.env;
@@ -79,6 +98,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const oidcLabel = providersOffered ? getOidcButtonLabel(getOAuthEnv(context)) : undefined;
   const access = door.door === "closed" ? { signupsClosed: door.message } : door.door === "invite" ? { invite: inviteToken! } : {};
 
+  if (waiting) return { oauthProviders, oidcLabel, codeSentTo: waiting.email } as LoaderData;
+
   if (oauthError) {
     return { oauthError, oauthProviders, oidcLabel, ...access } as LoaderData;
   }
@@ -87,6 +108,62 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
+const PROBLEM_STATUS: Partial<Record<SignUpProblem, number>> = { address: 429, network: 429, everyone: 429, unavailable: 503, sendFailed: 503 };
+
+function refused(problem: SignUpProblem, values?: ActionData["values"]) {
+  const message = SIGN_UP_MESSAGES[problem];
+  return data<ActionData>(
+    { errors: problem === "wrong" ? { code: message } : { general: message }, values },
+    { status: PROBLEM_STATUS[problem] ?? 400 },
+  );
+}
+
+function busy(values?: ActionData["values"]) {
+  return data<ActionData>({ errors: { general: D1_WRITE_UNAVAILABLE_MESSAGE }, values }, { status: 503, headers: d1UnavailableHeaders() });
+}
+
+/** The code step's three buttons: make the account, send another code, or go back to the form. */
+async function codeStep(step: string, formData: FormData, { request, context }: Pick<Route.ActionArgs, "request" | "context">) {
+  const env = context.cloudflare?.env;
+  const secret = await signUpSecret(env, request);
+  const database = await getRequestDb(context);
+  if (step === "change") {
+    const values = await cancelSignUp(database, secret);
+    return data<ActionData>({ values: values ?? undefined }, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize("", { maxAge: 0 }) } });
+  }
+  try {
+    if (step === "resend") {
+      const problem = await resendSignUpCode(database, env, secret, request.headers.get("CF-Connecting-IP"));
+      if (problem) return refused(problem);
+      // The cookie lasts as long as the new code.
+      return data<ActionData>({ codeSent: true }, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize(secret) } });
+    }
+    const finished = await finishSignUp(database, env, secret, formData.get("code"));
+    if (!finished.ok) return refused(finished.problem);
+    const response = await signIn(finished.userId, request, env);
+    response.headers.append("Set-Cookie", await signUpCookie(env, request).serialize("", { maxAge: 0 }));
+    return response;
+  } catch (error) {
+    // The database was briefly unavailable; the code still works.
+    if (!isD1Unavailable(error)) throw error;
+    return busy();
+  }
+}
+
+/** Signs a new account in and sends it on. */
+async function signIn(userId: string, request: Request, env: Parameters<typeof createUserSession>[2]): Promise<Response> {
+  // A new account lands where it came from (the recipe someone tapped Save on, an app asking for
+  // access), sanitised as log-in does, or else in its own Kitchen, which starts with what to do
+  // first. A new account starts at session version 0.
+  const redirectTo = sanitizeSessionRedirect(new URL(request.url).searchParams.get("redirectTo"), "/");
+  const response = await createUserSession(userId, redirectTo, env, request, { sessionVersion: 0, signInMethod: "password" });
+  // The connector consent screen must load as a document, as after log-in.
+  if (new URL(redirectTo, "https://spoonjoy.app").pathname === "/oauth/authorize") {
+    response.headers.set("X-Remix-Reload-Document", "true");
+  }
+  return response;
+}
 
 // Action - handle signup form submission
 export async function action({ request, context }: Route.ActionArgs) {
@@ -100,6 +177,8 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 
   const formData = await request.formData();
+  const step = formData.get("step");
+  if (typeof step === "string") return codeStep(step, formData, { request, context });
   const email = normalizeEmail(formData.get("email"));
   const username = normalizeUsername(formData.get("username"));
   const password = formData.get("password")?.toString() || "";
@@ -153,6 +232,21 @@ export async function action({ request, context }: Route.ActionArgs) {
     return data({ errors: { general: gate.message }, values: { email, username } }, { status: 403 });
   }
 
+  const env = context.cloudflare?.env;
+  const proof = signUpProof(env, email);
+  if (proof === "unavailable") return refused("unavailable", { email, username });
+  if (proof === "code") {
+    try {
+      const started = await startSignUp(database, env, { email, username, password, ip: request.headers.get("CF-Connecting-IP") });
+      if (!started.ok) return refused(started.problem, { email, username });
+      // The same page, which now asks for the code.
+      return redirect(`/signup${new URL(request.url).search}`, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize(started.secret) } });
+    } catch (error) {
+      if (!isD1Unavailable(error)) throw error;
+      return busy({ email, username });
+    }
+  }
+
   let user: Awaited<ReturnType<typeof createUser>>;
   try {
     user = await createUser(database, email, username, password);
@@ -160,40 +254,79 @@ export async function action({ request, context }: Route.ActionArgs) {
     await gate.abandoned();
     // The database was briefly unavailable: say so above the form, which keeps what was typed.
     if (!isD1Unavailable(error)) throw error;
-    return data(
-      { errors: { general: D1_WRITE_UNAVAILABLE_MESSAGE }, values: { email, username } },
-      { status: 503, headers: d1UnavailableHeaders() },
-    );
+    return busy({ email, username });
   }
 
   await gate.created(user.id);
 
-  // A new account lands where it came from (the recipe someone tapped Save on, an app asking for
-  // access), sanitised as log-in does, or else in its own Kitchen, which starts with what to do
-  // first. A new account starts at session version 0.
-  const redirectTo = sanitizeSessionRedirect(new URL(request.url).searchParams.get("redirectTo"), "/");
-  const response = await createUserSession(user.id, redirectTo, context.cloudflare?.env, request, { sessionVersion: 0, signInMethod: "password" });
-  // The connector consent screen must load as a document, as after log-in.
-  if (new URL(redirectTo, "https://spoonjoy.app").pathname === "/oauth/authorize") {
-    response.headers.set("X-Remix-Reload-Document", "true");
-  }
-  return response;
+  return signIn(user.id, request, env);
 }
+
+const LEAD = {
+  eyebrow: "New kitchen",
+  title: "Keep the good recipes close.",
+  description: "Create your account to cook, fork, save, and remember the recipes that actually make it to your table.",
+};
+
+/** The second half of signing up: the code mailed to the address. */
+function CodeStep({ email, answer }: { email: string; answer: ActionData | undefined }) {
+  const formErrors = useFormErrors(answer?.errors, CODE_FIELDS, answer);
+  return (
+    <AuthPage {...LEAD} formTitle="Check your email">
+      <div className="w-full max-w-sm">
+        <Text tone="muted" className="mt-4">
+          We sent a 6-digit code to {email}. It works for 15 minutes.
+        </Text>
+        {answer?.codeSent ? <Alert tone="success" title="A new code is on its way." description="The one before it no longer works." className="mt-6" /> : null}
+        <Form method="post" errors={formErrors} render={<RouterForm />} className="mt-6 gap-6">
+          <input type="hidden" name="step" value="code" />
+          <TextField
+            label="Code"
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            required
+          />
+          <Button type="submit" className="w-full">
+            Create account
+          </Button>
+        </Form>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <RouterForm method="post">
+            <input type="hidden" name="step" value="resend" />
+            <Button type="submit" variant="plain">
+              Send a new code
+            </Button>
+          </RouterForm>
+          <RouterForm method="post">
+            <input type="hidden" name="step" value="change" />
+            <Button type="submit" variant="plain">
+              Change my details
+            </Button>
+          </RouterForm>
+        </div>
+      </div>
+    </AuthPage>
+  );
+}
+
+const CODE_FIELDS = ["code"];
 
 export default function Signup() {
   const actionData = useActionData<ActionData>();
   const loaderData = useLoaderData<LoaderData | null>();
+  if (loaderData?.codeSentTo) return <CodeStep email={loaderData.codeSentTo} answer={actionData} />;
+  return <SignupForm actionData={actionData} loaderData={loaderData} />;
+}
+
+function SignupForm({ actionData, loaderData }: { actionData: ActionData | undefined; loaderData: LoaderData | null }) {
   const oauthProviders = loaderData?.oauthProviders ?? [];
   const redirectTo = useRedirectToWithHash();
   const formErrors = useFormErrors(actionData?.errors, undefined, actionData);
 
   return (
-    <AuthPage
-      formTitle="Sign up"
-      eyebrow="New kitchen"
-      title="Keep the good recipes close."
-      description="Create your account to cook, fork, save, and remember the recipes that actually make it to your table."
-    >
+    <AuthPage {...LEAD} formTitle="Sign up">
       <div className="w-full max-w-sm">
 
         {/* OAuth error messages */}

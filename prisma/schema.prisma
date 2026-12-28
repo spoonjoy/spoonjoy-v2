@@ -1363,3 +1363,32 @@ model Waitlist {
 
   @@map("waitlist")
 }
+
+// A sign-up waiting for its emailed code: not an account yet (migrations/0062_sign_up_code.sql).
+model SignUpCode {
+  // SHA-256 of the secret kept in the cookie of the browser that signed up.
+  id             String   @id
+  email          String
+  username       String
+  hashedPassword String
+  // The code as an HMAC under the deployment's SESSION_SECRET, bound to this row's id.
+  codeHash       String
+  tries          Int      @default(0)
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([email])
+}
+
+// One row per sign-up code mailed in the last day, for the sending limits. No address, only hashes.
+model SignUpCodeSend {
+  id          String   @id @default(cuid())
+  addressHash String
+  networkHash String
+  createdAt   DateTime @default(now())
+
+  @@index([addressHash, createdAt])
+  @@index([networkHash, createdAt])
+  @@index([createdAt])
+}

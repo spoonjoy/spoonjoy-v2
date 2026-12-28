@@ -15,3 +15,5 @@ export {
   type NotificationPreferenceFlags,
   type ProfilePhotoStorage,
 } from "./adapters/account-settings-writes.server";
+export * from "./model/sign-up-code";
+export * from "./adapters/sign-up-code.server";

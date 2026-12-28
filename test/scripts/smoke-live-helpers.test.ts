@@ -1506,7 +1506,7 @@ describe("smoke-live helpers", () => {
     expect(source).toContain('serviceWorkers: "block"');
     expect(source).toContain("env: buildBrowserEnvironment(process.env)");
     expect(source).toContain("env: buildD1CommandEnvironment(process.env)");
-    expect(source).toContain('new URL("/signup", baseUrl).toString(), { waitUntil: "commit" }');
+    expect(source).toContain('new URL("/login", baseUrl).toString(), { waitUntil: "commit" }');
     expect(source).toContain('await page.goto(authorizeUrl.toString(), { waitUntil: "commit" })');
     expect(source).toContain("completeConsentSubmission({");
     const screenshotSource = source.match(/async function screenshot\([\s\S]*?\n}\n/)?.[0] ?? "";

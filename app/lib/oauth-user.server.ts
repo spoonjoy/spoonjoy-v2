@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { D1Query, D1ReadDatabase } from "~/lib/d1-read.server";
 import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
-import { gateAccountCreation, type ServerAccessEnv } from "~/lib/server-access.server";
+import { gateAccountCreation, isSelfHosted, type ServerAccessEnv } from "~/lib/server-access.server";
 
 export interface OAuthUserData {
   provider: string;
@@ -265,6 +265,16 @@ export async function createOAuthUser(
   // Check if email already exists (case-insensitive)
   if (await findUserIdByEmail(db, normalizedEmail)) {
     return ACCOUNT_EXISTS;
+  }
+
+  // A hosted server makes no account from an address the provider doesn't vouch for. A self-hosted
+  // server's owner chose its provider and who gets in, so there it still does.
+  if (!oauthData.emailVerified && !isSelfHosted(env)) {
+    return {
+      success: false,
+      error: "email_unverified",
+      message: "Confirm your email address with that provider and try again, or sign up with your email.",
+    };
   }
 
   const gate = await gateAccountCreation(db, env, { inviteToken });

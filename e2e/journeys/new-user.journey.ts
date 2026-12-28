@@ -1,14 +1,15 @@
-// New user journey: what someone with a brand-new account meets first. Both tests here are
-// read-only. The empty shopping list uses the permanent qa_kitchen_newbie persona, whose list the
-// seed leaves empty and no other journey writes to. The signup test submits /signup with a
-// username that is too short, so the action rejects it and no account is created; it is the only
-// journey allowed to use /signup for that reason (see AGENTS.md's Validation section). That
-// submit still counts as one attempt against QA's auth rate limit (see personas.setup.ts).
+// New user journey: what someone with a brand-new account meets first. The
+// empty shopping list uses the permanent qa_kitchen_newbie persona, whose list the seed leaves
+// empty and no other journey writes to. The signup test submits /signup with a username that is too
+// short, so no account is created, and the one after it makes a throwaway account with a mailed code
+// (see AGENTS.md's Validation section). Each submit counts against QA's auth rate limit
+// (support/scratch-budget.ts).
 import { test, expect } from "./support/journey";
 import { createDisposableJourneyUser, fillSecret } from "./support/secret";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { personaStorageStatePath } from "./support/personas";
 import { requiredLabel } from "./support/forms";
+import { enterMailedCode, submitSignUp } from "./support/sign-up";
 
 test.describe("New user", () => {
   test.describe("with an empty shopping list", () => {
@@ -66,6 +67,36 @@ test.describe("New user", () => {
       // No account and no session: a signed-in page still sends this browser to the login page.
       await page.goto("/account/settings");
       await expect(page).toHaveURL(/\/login/);
+    });
+
+    test("no account is made until the mailed code is typed, and then it opens where they were going @mutates", async ({ page, expectAccessible, expectConsoleError, verifyAfterReload }) => {
+      // A wrong code is answered with a 400, as above.
+      expectConsoleError(/Failed to load resource: the server responded with a status of 400/, { url: /\/signup\.data/ });
+      const user = createDisposableJourneyUser();
+      await page.goto("/signup?redirectTo=%2Faccount%2Fsettings");
+      await waitForHydration(page);
+      await submitSignUp(page, user);
+      await expect(page.getByText(`We sent a 6-digit code to ${user.email}.`)).toBeVisible();
+      await expectAccessible();
+
+      // Going to the mail app and back can reload the page: the code is still asked for.
+      await page.reload();
+      await waitForHydration(page);
+      const code = page.getByLabel(requiredLabel("Code"), { exact: true });
+      // Shorter than any code, so never the right one.
+      await code.fill("12345");
+      await page.getByRole("button", { name: "Create account", exact: true }).click();
+      await expect(page.getByText("That code isn't right. Check the newest email from Spoonjoy.", { exact: true })).toBeVisible();
+      await expect(code).toHaveAttribute("aria-invalid", "true");
+      await expectAccessible();
+
+      await enterMailedCode(page, user.email);
+      const signedInAs = page.getByText(user.email, { exact: true }).first();
+      await expect(page).toHaveURL(pathUrl("/account/settings"));
+      await expect(signedInAs).toBeVisible();
+      await verifyAfterReload(async () => {
+        await expect(signedInAs).toBeVisible();
+      });
     });
   });
 });
