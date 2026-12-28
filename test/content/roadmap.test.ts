@@ -9,6 +9,9 @@ import { FLAG_NAMES } from "~/domains/platform";
 
 const text = (item: RoadmapItem) => [item.id, item.title, item.benefit, item.area, item.link?.href ?? "", item.link?.label ?? ""].join(" ");
 
+// Flags that do not represent a roadmap item, with a reason for each.
+const flagsWithoutRoadmap: Record<string, string> = {};
+
 describe("the public roadmap", () => {
   it("lists its four groups in reading order", () => {
     expect(ROADMAP_STATUSES.map((status) => status.id)).toEqual(["shipped", "building", "next", "later"]);
@@ -51,6 +54,14 @@ describe("the public roadmap", () => {
     for (const flag of FLAG_NAMES) {
       const item = ROADMAP.find((entry) => entry.id === flag.replaceAll("_", "-"));
       if (item) expect(item.releaseFlag, item.id).toBe(flag);
+      expect(
+        ROADMAP.some((entry) => entry.releaseFlag === flag) || Boolean(flagsWithoutRoadmap[flag]),
+        `${flag}: link the flag to a roadmap item or explain why it has none`,
+      ).toBe(true);
+    }
+    for (const [flag, reason] of Object.entries(flagsWithoutRoadmap)) {
+      expect(FLAG_NAMES, flag).toContain(flag);
+      expect(reason.trim(), flag).not.toBe("");
     }
   });
 
