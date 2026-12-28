@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseDocument } from "yaml";
 
 import { manageIssue } from "../../scripts/report-mcp-oauth-canary.mjs";
 
@@ -55,10 +56,14 @@ function writeValidCanary(outDir: string, overrides: Record<string, unknown> = {
   }));
 }
 
-async function runManageIssueScenario(status: string, canRecover: boolean) {
+async function runManageIssueScenario(
+  status: string,
+  canRecover: boolean,
+  options: { finishedAt?: string | null; createdAt?: string; comments?: Array<Record<string, unknown>> } = {},
+) {
   const calls: Array<Record<string, unknown>> = [];
   await manageIssue({
-    report: { checks: [], cleanup: {} },
+    report: { checks: [], cleanup: {}, finishedAt: options.finishedAt === undefined ? "2026-12-28T20:00:00Z" : options.finishedAt },
     status,
     canRecover,
     workflowRunUrl: "",
@@ -67,7 +72,8 @@ async function runManageIssueScenario(status: string, canRecover: boolean) {
     repository: "owner/repo",
     request: async (input: Record<string, unknown>) => {
       calls.push(input);
-      if (input.method === "GET") return [{ number: 12, title: "MCP OAuth canary failing" }];
+      if (input.method === "GET" && String(input.path).includes("/comments?")) return options.comments ?? [];
+      if (input.method === "GET") return [{ number: 12, title: "MCP OAuth canary failing", created_at: options.createdAt ?? "2026-12-28T19:39:15Z" }];
       return {};
     },
   });
@@ -77,6 +83,13 @@ async function runManageIssueScenario(status: string, canRecover: boolean) {
 describe("MCP OAuth canary reporter", () => {
   afterEach(() => {
     while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true });
+  });
+
+  it("serializes both workflow reporters without replacing pending jobs", () => {
+    const canary = parseDocument(readFileSync(".github/workflows/mcp-oauth-canary.yml", "utf8")).toJS();
+    const deploy = parseDocument(readFileSync(".github/workflows/production-deploy.yml", "utf8")).toJS();
+    expect(canary.jobs.canary.concurrency).toEqual({ group: "mcp-oauth-canary-issue", queue: "max" });
+    expect(deploy.jobs["report-canary"].concurrency).toEqual(canary.jobs.canary.concurrency);
   });
 
   it("reports success only for canary evidence bound to the promoted release", () => {
@@ -192,5 +205,65 @@ describe("MCP OAuth canary reporter", () => {
     const closeIndex = valid.findIndex((call) => call.method === "PATCH");
     expect(recoveryCommentIndex).toBeGreaterThanOrEqual(0);
     expect(closeIndex).toBeGreaterThan(recoveryCommentIndex);
+  });
+
+  it.each(["success", "failure"])("does not apply an older %s result to an open failure", async (status) => {
+    const calls = await runManageIssueScenario(status, true, { finishedAt: "2026-12-28T19:18:33Z" });
+
+    expect(calls).not.toContainEqual(expect.objectContaining({ method: "PATCH" }));
+    const comment = calls.find((call) => call.method === "POST" && String(call.path).endsWith("/comments"));
+    expect((comment?.body as { body: string } | undefined)?.body).toContain("Canary result not applied");
+    expect((comment?.body as { body: string } | undefined)?.body).not.toContain("## Current Status");
+  });
+
+  it.each(["2026-12-28T19:45:00Z", "invalid", "", null])("fails closed when result timing is equal to a failure or invalid: %s", async (finishedAt) => {
+    const calls = await runManageIssueScenario("success", true, {
+      finishedAt,
+      comments: [{ body: "## Current Status\nStatus: **failure**", created_at: "2026-12-28T19:45:00Z" }],
+    });
+    expect(calls).not.toContainEqual(expect.objectContaining({ method: "PATCH" }));
+  });
+
+  it("uses the last failure update but ignores unrelated comments", async () => {
+    const comments = [
+      { body: "## Current Status\nStatus: **failure**", created_at: "2026-12-28T19:41:00Z", updated_at: "2026-12-28T19:45:00Z" },
+      { body: "A human note", created_at: "2026-12-28T19:59:00Z", updated_at: "2026-12-28T19:59:00Z" },
+    ];
+    const older = await runManageIssueScenario("failure", true, { finishedAt: "2026-12-28T19:44:00Z", comments });
+    const newer = await runManageIssueScenario("success", true, { finishedAt: "2026-12-28T19:46:00Z", comments });
+    expect((older.find((call) => String(call.path).endsWith("/comments"))?.body as { body: string } | undefined)?.body).toContain("not applied");
+    expect(newer).toContainEqual(expect.objectContaining({ method: "PATCH" }));
+  });
+
+  it("fails closed when the issue or failure update has no valid timestamp", async () => {
+    const noIssueTime = await runManageIssueScenario("success", true, { createdAt: "invalid" });
+    const noCommentTime = await runManageIssueScenario("success", true, {
+      comments: [{ body: "## Current Status\nStatus: **failure**" }],
+    });
+    expect(noIssueTime).not.toContainEqual(expect.objectContaining({ method: "PATCH" }));
+    expect(noCommentTime).not.toContainEqual(expect.objectContaining({ method: "PATCH" }));
+  });
+
+  it("checks all pages of failure comments", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    await manageIssue({
+      report: { checks: [], finishedAt: "2026-12-28T19:44:00Z" },
+      status: "success",
+      canRecover: true,
+      workflowRunUrl: "",
+      artifactUrl: "",
+      token: "test-token",
+      repository: "owner/repo",
+      request: async (input: Record<string, unknown>) => {
+        calls.push(input);
+        const path = String(input.path);
+        if (path.endsWith("&page=1")) return Array.from({ length: 100 }, () => ({ body: "note" }));
+        if (path.endsWith("&page=2")) return [{ body: "## Current Status\nStatus: **failure**", created_at: "2026-12-28T19:45:00Z" }];
+        if (input.method === "GET") return [{ number: 12, title: "MCP OAuth canary failing", created_at: "2026-12-28T19:39:15Z" }];
+        return {};
+      },
+    });
+    expect(calls).toContainEqual(expect.objectContaining({ path: "/repos/owner/repo/issues/12/comments?per_page=100&page=2" }));
+    expect(calls).not.toContainEqual(expect.objectContaining({ method: "PATCH" }));
   });
 });

@@ -32,6 +32,9 @@ env:
 jobs:
   canary:
     name: canary
+    concurrency:
+      group: mcp-oauth-canary-issue
+      queue: max
     # Runs in Playwright's image, at the version package.json pins, by digest
     # (test/workflows/playwright-image.test.ts): its browsers and their system packages are in it, so
     # the job installs nothing from Ubuntu's mirror, whose downloads can stall for the whole job. The

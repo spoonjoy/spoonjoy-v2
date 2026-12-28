@@ -2290,7 +2290,11 @@ describe("runCanaryAttempts", () => {
 
   it("runs once when the attempt passes", async () => {
     const runAttempt = vi.fn(async () => attempt(null));
-    await expect(runCanaryAttempts({ runAttempt })).resolves.toMatchObject({ failure: null, report: { restarts: [] } });
+    const before = Date.now();
+    const result = await runCanaryAttempts({ runAttempt });
+    expect(result).toMatchObject({ failure: null, report: { restarts: [] } });
+    expect(Date.parse(result.report.finishedAt as string)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(result.report.finishedAt as string)).toBeLessThanOrEqual(Date.now());
     expect(runAttempt).toHaveBeenCalledTimes(1);
   });
 
