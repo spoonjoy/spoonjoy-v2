@@ -8,6 +8,7 @@ import type { PrismaClient } from "@prisma/client";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { normalizeMyRecipesPage } from "~/lib/my-recipes-search.server";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
+import { isFromSameForm, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { requireUserId } from "~/lib/session.server";
 import {
@@ -144,14 +145,29 @@ export const SMART_COOKBOOK_REFUSALS: Record<Exclude<CreateSmartCookbookResult, 
   "too-many": `Pick up to ${ORGANIZER_FILTER_MAX} on each side.`,
 };
 
-/** Makes the smart cookbook and opens it, or refuses with why and keeps what the cook typed. */
+/**
+ * Makes the smart cookbook and opens it, or refuses with why and keeps what the cook typed. Sent again after a lost
+ * answer, the same form opens the one the first send made, or says it is there when the form has changed since.
+ */
 export async function newSmartCookbookAction({ request, context }: Args) {
   const { userId, store, organizers } = await smartCookbooksRequest(request, context);
   const form = await request.formData();
   const title = form.get("title");
   const values = { title: typeof title === "string" ? title : "", with: form.getAll("with").map(String), without: form.getAll("without").map(String) };
   if (containsObjectionableContent(values.title)) return data({ error: OBJECTIONABLE_CONTENT_MESSAGE, values }, { status: 400 });
-  const result = await createSmartCookbook(store, organizers, userId, { title, rules: rulesFrom(form) });
+  const sent = await sentForm("smart-cookbook", userId, form, "token");
+  const savedBefore = async () => {
+    const earlier = (await listSmartCookbooks(store, userId)).find((cookbook) => isFromSameForm(sent, cookbook.id));
+    if (!earlier) return null;
+    const href = `/cookbooks/smart/${earlier.id}`;
+    return earlier.id === sent.id ? redirect(href) : savedEarlierAnswer(`“${earlier.title}”`, href, { values });
+  };
+  const before = await savedBefore();
+  if (before) return before;
+  const result = await createSmartCookbook(store, organizers, userId, { ...sent, title, rules: rulesFrom(form) });
+  // The same form sent twice at once takes its own title.
+  const twin = !result.ok && result.reason === "taken" ? await savedBefore() : null;
+  if (twin) return twin;
   if (!result.ok) return data({ error: SMART_COOKBOOK_REFUSALS[result.reason], values }, { status: 400 });
   return redirect(`/cookbooks/smart/${result.cookbook.id}`);
 }

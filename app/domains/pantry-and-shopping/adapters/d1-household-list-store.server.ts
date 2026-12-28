@@ -2,7 +2,7 @@
 
 import type { HouseholdRole } from "~/domains/households-and-identity";
 import { d1Boolean, d1Count, d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
-import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
+import { d1Timestamp, d1WriteBatch, noRowInRange } from "~/lib/d1-write.server";
 import type { HouseholdListStore } from "../application/household-list-store";
 import type { HouseholdListInFull, HouseholdListItem } from "../model/household-list";
 
@@ -81,12 +81,13 @@ export function d1HouseholdListStore(db: D1ReadDatabase): HouseholdListStore {
       return rows.map(item);
     },
 
-    async insertList({ id, householdId, name, createdById, now }) {
+    async insertList({ id, sameForm, householdId, name, createdById, now }) {
+      const [noneSaved, ...range] = noRowInRange("HouseholdList", sameForm);
       const at = d1Timestamp(now);
       await write(
-        `INSERT INTO "HouseholdList" ("id", "householdId", "name", "createdById", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT ("id") DO NOTHING`,
-        id, householdId, name, createdById, at, at,
+        `INSERT INTO "HouseholdList" ("id", "householdId", "name", "createdById", "createdAt", "updatedAt")
+         SELECT ?, ?, ?, ?, ?, ? WHERE ${noneSaved} ON CONFLICT ("id") DO NOTHING`,
+        id, householdId, name, createdById, at, at, ...range,
       );
     },
 

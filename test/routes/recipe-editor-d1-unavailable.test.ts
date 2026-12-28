@@ -6,7 +6,7 @@ import { D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import { getLocalDb } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
-import { flakyD1, type FlakyOutcome } from "../helpers/flaky-d1";
+import { flakyD1, writesAtOnce, type FlakyOutcome } from "../helpers/flaky-d1";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { createTestUser } from "../utils";
 
@@ -25,18 +25,19 @@ const UNAVAILABLE = { errorCode: "temporarily_unavailable", retryable: true };
 
 type RouteModule = { action: (args: never) => Promise<unknown> };
 
-async function post(
-  load: () => Promise<RouteModule>,
-  path: string,
-  params: Record<string, string>,
-  body: UndiciFormData,
-  DB: unknown = d1.binding,
-) {
+/** The route, with its reads through Prisma on the unit-test database; its writes go to the binding. */
+async function loadWithLocalReads(load: () => Promise<RouteModule>): Promise<RouteModule> {
   vi.resetModules();
   const actual = await vi.importActual<typeof import("~/lib/route-platform.server")>("~/lib/route-platform.server");
-  // Reads run through Prisma on the unit-test database; the writes go to the binding.
   vi.doMock("~/lib/route-platform.server", () => ({ ...actual, getRequestDb: vi.fn(async () => getLocalDb()) }));
-  const { action } = await load();
+  return load();
+}
+
+async function post(load: () => Promise<RouteModule>, path: string, params: Record<string, string>, body: UndiciFormData, DB: unknown = d1.binding) {
+  return send((await loadWithLocalReads(load)).action, path, params, body, DB);
+}
+
+async function send(action: RouteModule["action"], path: string, params: Record<string, string>, body: UndiciFormData, DB: unknown = d1.binding) {
   const result = await action({
     request: new UndiciRequest(`http://localhost:3000${path}`, { method: "POST", headers: { Cookie: cookie }, body }) as never,
     context: { cloudflare: { env: { DB } } },
@@ -88,12 +89,52 @@ describe("recipe editor pages when D1's connection drops", () => {
   describe("new recipe", () => {
     const load = () => import("~/routes/recipes.new") as Promise<RouteModule>;
     const RECIPE_WRITE = /INSERT INTO "Recipe" \(/;
-    const newRecipe = (token: string | null) => form({
+    const newRecipe = (token: string | null, changed: Record<string, string> = {}) => form({
       title: "Weeknight dal",
       description: "",
       servings: "",
       steps: JSON.stringify([{ description: "Simmer the lentils", ingredients: [] }]),
       ...(token ? { recipeToken: token } : {}),
+      ...changed,
+    });
+
+    it("says what the first send saved when the form changed before sending again, whatever changed, and writes no second recipe", async () => {
+      const first = await post(load, "/recipes/new", {}, newRecipe("new-recipe-token"));
+      const savedEarlier = {
+        message: "“Weeknight dal” was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.",
+        href: `${first.location}/edit`,
+      };
+      for (const changed of [{ title: "Sunday dal" }, { servings: "4" }, { steps: JSON.stringify([{ description: "Simmer the red lentils", ingredients: [] }]) }]) {
+        expect(await post(load, "/recipes/new", {}, newRecipe("new-recipe-token", changed))).toMatchObject({ status: 409, data: { savedEarlier } });
+      }
+      expect(await db.recipe.findMany({ where: { chefId }, select: { title: true, servings: true } })).toEqual([{ title: "Weeknight dal", servings: null }]);
+    });
+
+    it("writes one recipe when the form is sent twice at once with different titles, and says so to the later one", async () => {
+      const together = writesAtOnce(d1.binding, RECIPE_WRITE);
+      const { action } = await loadWithLocalReads(load);
+      const answers = (await Promise.all(["Weeknight dal", "Sunday dal"].map((title) =>
+        send(action, "/recipes/new", {}, newRecipe("new-recipe-token", { title }), together)))).sort((a, b) => a.status - b.status);
+      const recipes = await db.recipe.findMany({ where: { chefId }, select: { id: true, title: true } });
+      expect(recipes).toHaveLength(1);
+      expect(answers).toMatchObject([
+        { status: 302, location: `/recipes/${recipes[0]!.id}` },
+        { status: 409, data: { savedEarlier: { message: expect.stringContaining(`“${recipes[0]!.title}” was saved`), href: `/recipes/${recipes[0]!.id}/edit` } } },
+      ]);
+    });
+
+    it("writes a new recipe when the one the first send saved has been deleted, each time", async () => {
+      const ids = new Set<string>();
+      for (const changed of [{}, {}, { title: "Sunday dal" }]) {
+        const { status, location } = await post(load, "/recipes/new", {}, newRecipe("new-recipe-token", changed));
+        expect(status).toBe(302);
+        const id = location!.replace("/recipes/", "");
+        expect((await db.recipe.findUniqueOrThrow({ where: { id } })).deletedAt).toBeNull();
+        expect(await post(load, "/recipes/new", {}, newRecipe("new-recipe-token", changed))).toMatchObject({ status: 302, location });
+        await db.recipe.update({ where: { id }, data: { deletedAt: new Date() } });
+        ids.add(id);
+      }
+      expect(ids.size).toBe(3);
     });
 
     it.each<FlakyOutcome>(["lost", "lost-answer", "late"])("writes the recipe once and goes to it when its batch is %s", async (outcome) => {

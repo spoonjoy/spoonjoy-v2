@@ -1,6 +1,7 @@
 // Smart cookbook use cases. They take a SmartCookbookStore port and a reader of the cook's organizers, so the same
 // rules run against D1 in the Worker and SQLite in tests. A smart cookbook is its cook's: only they make it, see it and
 // fill it, and its rules only ever name their own organizers.
+import type { IdRange } from "~/lib/d1-write.server";
 import { ORGANIZER_KINDS, type Organizer } from "../model/organizer";
 import type { OrganizerFilters } from "../model/organizer-filter";
 import {
@@ -20,8 +21,8 @@ export interface SmartCookbookStore {
   /** The owner's smart cookbooks. */
   listOf(ownerId: string): Promise<SmartCookbook[]>;
   find(cookbookId: string): Promise<SmartCookbook | null>;
-  /** Stores a new cookbook with its rules in order; "taken" when the owner already has one with this title. */
-  create(ownerId: string, title: string, rules: SmartCookbookRule[]): Promise<{ ok: true; cookbook: SmartCookbook } | { ok: false; reason: "taken" }>;
+  /** Stores a new cookbook with its rules in order; "taken" when the owner already has one with this title, this id or, on D1, an id in `sameForm`. */
+  create(ownerId: string, title: string, rules: SmartCookbookRule[], row?: { id?: string; sameForm?: IdRange | null }): Promise<{ ok: true; cookbook: SmartCookbook } | { ok: false; reason: "taken" }>;
   /** Gives a cookbook a new title; "taken" when its owner already has another with that title. */
   rename(cookbookId: string, title: string): Promise<{ ok: true } | { ok: false; reason: "taken" }>;
   /** Gives a cookbook these rules, in order, in place of the ones it had; on a failure it keeps the ones it had. */
@@ -51,13 +52,13 @@ export async function createSmartCookbook(
   store: SmartCookbookStore,
   organizers: OrganizerReader,
   ownerId: string,
-  request: { title: unknown; rules: readonly { side: unknown; organizerId: unknown }[] },
+  request: { id?: string; sameForm?: IdRange | null; title: unknown; rules: readonly { side: unknown; organizerId: unknown }[] },
 ): Promise<CreateSmartCookbookResult> {
   const title = normalizeSmartCookbookTitle(request.title);
   if (!title) return { ok: false, reason: "invalid-title" };
   const plan = planSmartCookbookRules(request.rules, await organizersOf(organizers, ownerId));
   if (!plan.ok) return plan;
-  return store.create(ownerId, title, plan.rules);
+  return store.create(ownerId, title, plan.rules, request);
 }
 
 /**

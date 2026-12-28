@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient as PrismaClientType } from "@prisma/client";
 import { d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
-import { d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
+import { d1Guard, d1WriteBatch, isD1GuardFailure, noRowInRange, type IdRange } from "~/lib/d1-write.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import type { ParsedIngredient } from "~/lib/ingredient-parse.server";
 import { coverInsertStatement, createCover, setActiveRecipeCover, type CreateCoverInput } from "~/lib/recipe-cover.server";
@@ -49,6 +49,8 @@ type ValueValidationResult<T> =
 
 export interface CreateRecipeDraftInput {
   id: string;
+  /** The ids the form this comes from may have written before; on D1 nothing is written when one is there. */
+  sameForm?: IdRange | null;
   title: string;
   description: string | null;
   servings: string | null;
@@ -290,6 +292,7 @@ async function createRecipeDraftOnD1(d1: D1ReadDatabase, input: CreateRecipeDraf
   );
   const statements: D1Query[] = [
     activeRecipeTitleFreeGuard(input.chefId, input.title),
+    d1Guard(...noRowInRange("Recipe", input.sameForm)),
     recipeInsertStatement({ ...input, now }),
     ...input.steps.map((step, stepIndex) => stepInsertStatement({
       recipeId: input.id,
@@ -325,7 +328,7 @@ async function createRecipeDraftOnD1(d1: D1ReadDatabase, input: CreateRecipeDraf
       },
     );
   } catch (error) {
-    // The batch's only guard is the title check.
+    // The title is taken, or an earlier send of the same form wrote its recipe; the caller looks for that one.
     if (isD1GuardFailure(error)) throw new ActiveRecipeTitleConflictError();
     throw error;
   }

@@ -35,10 +35,9 @@ export function prismaSmartCookbookStore(db: SmartCookbookDb): SmartCookbookStor
       const row = await db.smartCookbook.findUnique({ where: { id: cookbookId }, select: COOKBOOK_SELECT });
       return row ? toCookbook(row) : null;
     },
-    async create(ownerId, title, rules: SmartCookbookRule[]) {
-      let id: string;
+    async create(ownerId, title, rules: SmartCookbookRule[], { id = crypto.randomUUID() } = {}) {
       try {
-        ({ id } = await db.smartCookbook.create({ data: { ownerId, title }, select: { id: true } }));
+        await db.smartCookbook.create({ data: { id, ownerId, title }, select: { id: true } });
       } catch (error) {
         if (isUniqueViolation(error)) return { ok: false, reason: "taken" };
         throw error;

@@ -61,6 +61,19 @@ describe("keepPageWhenLost", () => {
     await waitFor(() => expect(screen.queryByText(NETWORK_FAILURE_MESSAGE)).toBeNull());
   });
 
+  it("keeps the page and its words, and offers what the first send saved, when a changed form is sent again", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    openPage(vi.fn().mockResolvedValue({ savedEarlier: { message: "“Soups” was saved the first time you sent this.", href: "/cookbooks/soups" } }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect((await screen.findAllByText("“Soups” was saved the first time you sent this.")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Sunday soups");
+    fireEvent.click(screen.getByRole("button", { name: "Open it" }));
+    expect(assign).toHaveBeenCalledWith("/cookbooks/soups");
+    assign.mockRestore();
+  });
+
   it("leaves a server's error to the error page", async () => {
     openPage(vi.fn().mockRejectedValue(new Error("Unexpected Server Error")));
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));

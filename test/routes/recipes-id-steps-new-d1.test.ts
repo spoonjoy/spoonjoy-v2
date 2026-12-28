@@ -74,8 +74,8 @@ async function submit(body: UndiciFormData, DB: unknown = d1.binding) {
     params: { id: recipeId },
   } as never);
   if (result instanceof Response) return { status: result.status, location: result.headers.get("Location"), errors: undefined };
-  const payload = result as { data?: { errors?: Record<string, string> }; init?: { status?: number } };
-  return { status: payload.init?.status ?? 200, location: null, errors: payload.data?.errors };
+  const payload = result as { data?: { errors?: Record<string, string>; savedEarlier?: unknown }; init?: { status?: number } };
+  return { status: payload.init?.status ?? 200, location: null, errors: payload.data?.errors, ...(payload.data?.savedEarlier ? { savedEarlier: payload.data.savedEarlier } : {}) };
 }
 
 async function steps() {
@@ -216,6 +216,27 @@ describe("adding a step when D1's connection drops", () => {
     if (token) body.append("stepToken", token);
     return body;
   };
+
+  it("says the first send was saved when the form changed before sending again, and writes no second step", async () => {
+    const first = await submit(withToken(fields([]), "step-form-token"));
+    const changed = await submit(withToken(fields([{ quantity: 1, unit: "tbsp", ingredientName: "butter" }]), "step-form-token"));
+    expect(changed).toMatchObject({
+      status: 409,
+      savedEarlier: { message: "This step was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.", href: first.location!.replace("?created=1", "") },
+    });
+    expect((await steps()).map((step) => step.ingredients.length)).toEqual([1, 0]);
+  });
+
+  it("writes one step when the form is sent twice at once with different words, and says so to the later one", async () => {
+    const answers = await Promise.all(["butter", "ghee"].map((ingredientName) =>
+      submit(withToken(fields([{ quantity: 1, unit: "tbsp", ingredientName }]), "step-form-token"))));
+    const written = await steps();
+    expect(written.map((step) => step.stepNum)).toEqual([1, 2]);
+    const editor = `/recipes/${recipeId}/steps/${written[1]!.id}/edit`;
+    expect(answers.find(({ status }) => status === 302)).toMatchObject({ location: `${editor}?created=1` });
+    expect(answers.find(({ status }) => status === 409)).toMatchObject({ savedEarlier: { href: editor } });
+  });
+
   const cases = [
     { name: "no ingredients", ingredients: [], usesSteps: [1] },
     { name: "an ingredient", ingredients: [{ quantity: 1, unit: "tbsp", ingredientName: "butter" }], usesSteps: [] },

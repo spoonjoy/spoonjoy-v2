@@ -18,11 +18,11 @@ import {
   D1_WRITE_UNAVAILABLE_CODE,
   D1_WRITE_UNAVAILABLE_MESSAGE,
   d1UnavailableHeaders,
-  formWriteToken,
-  idForWriteToken,
   isD1Unavailable,
+  savedEarlierAnswer,
+  sentForm,
 } from "~/lib/d1-write-retry.server";
-import { useWriteToken } from "~/hooks/use-write-token";
+import { useCreateFormToken } from "~/hooks/use-write-token";
 import {
   deleteStoredImageWithCapture,
   hasUploadedImageFile,
@@ -199,13 +199,24 @@ export async function action({ request, context }: Route.ActionArgs) {
   const database = await getRequestDb(context);
   // The recipe's id comes from the form's token, made when the page opened, so a resubmit (after
   // a 503, or a double tap) finds the recipe the first submit wrote and goes to it, instead of
-  // answering that its own title is taken.
-  const recipeToken = formWriteToken(formData.get("recipeToken"));
-  const recipeId = recipeToken ? await idForWriteToken("recipe", userId, recipeToken) : crypto.randomUUID();
-  if (recipeToken) {
-    const written = await database.recipe.findFirst({ where: { id: recipeId, chefId: userId }, select: { id: true } });
-    if (written) return redirect(`/recipes/${recipeId}`);
+  // answering that its own title is taken. One that says something else than the first is told what
+  // was saved, and leaves the form as it is. A recipe deleted since is not coming back, so the form then writes a new one.
+  let sent = await sentForm("recipe", userId, formData, "recipeToken");
+  const deletedSince = async () => sent.sameForm && await database.recipe.findFirst({
+    where: { id: sent.sameForm, chefId: userId, deletedAt: { not: null } },
+    select: { id: true },
+  });
+  for (let deleted = await deletedSince(); deleted; deleted = await deletedSince()) {
+    sent = await sentForm(`recipe:${deleted.id}`, userId, formData, "recipeToken");
   }
+  const { id: recipeId, sameForm } = sent;
+  const savedBefore = async () => {
+    const written = sameForm && await database.recipe.findFirst({ where: { id: sameForm, chefId: userId }, select: { id: true, title: true } });
+    if (!written) return null;
+    return written.id === recipeId ? redirect(`/recipes/${recipeId}`) : savedEarlierAnswer(`“${written.title}”`, `/recipes/${written.id}/edit`);
+  };
+  const before = await savedBefore();
+  if (before) return before;
 
   const titleUniquenessResult = await validateActiveRecipeTitleUnique(database, {
     chefId: userId,
@@ -243,6 +254,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     // generation fills in) are written together: on D1 as one atomic batch.
     await createRecipeDraft(database, {
       id: recipeId,
+      sameForm,
       title: trimmedTitle,
       description: trimmedDescription,
       servings: servings.trim() || null,
@@ -290,13 +302,13 @@ export async function action({ request, context }: Route.ActionArgs) {
         extras: { surface: "recipe_create" },
       });
     };
-    // The title was taken by an earlier submit of this same form, landing late: the recipe is
-    // this form's, so the save is done, and this submit's own upload is not needed.
-    if (error instanceof ActiveRecipeTitleConflictError && recipeToken) {
-      const earlier = await database.recipe.findFirst({ where: { id: recipeId, chefId: userId }, select: { id: true } });
+    // An earlier submit of this same form landed since the check above: the recipe is this
+    // form's, so the save is done, and this submit's own upload is not needed.
+    if (error instanceof ActiveRecipeTitleConflictError) {
+      const earlier = await savedBefore();
       if (earlier) {
         await deleteUpload();
-        return redirect(`/recipes/${recipeId}`);
+        return earlier;
       }
     }
     // Another recipe took the title between the check above and the write, so nothing was
@@ -411,7 +423,7 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
   // Counting finished saves lets the effect below see that one end too.
   const [finishedSaves, setFinishedSaves] = useState(0);
   // One recipe per opening of the page: a save after a 503, or a double tap, writes it once.
-  const [recipeToken] = useWriteToken();
+  const recipeToken = useCreateFormToken(saveFetcher.data);
   const isLoading = saveFetcher.state === "submitting" || navigation.state === 'submitting' ||
     (submitStarted && saveFetcher.state === "idle");
 

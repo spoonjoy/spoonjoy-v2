@@ -4,12 +4,13 @@
 // 45528383350). A write that is several statements is one D1 batch, which is one SQLite transaction, so a cook never
 // sees a cookbook with only some of its rules.
 import { d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
-import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
+import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure, noRowInRange } from "~/lib/d1-write.server";
 import type { OrganizerReader, SmartCookbookStore } from "../application/smart-cookbooks";
 import { parseOrganizerKind, type Organizer, type OrganizerKind } from "../model/organizer";
 import type { SmartCookbook, SmartCookbookRule, SmartCookbookSide } from "../model/smart-cookbook";
 
-const UNIQUE_TITLE = /UNIQUE constraint failed: SmartCookbook\.ownerId, SmartCookbook\.title(?![A-Za-z0-9_.]|\s*,)/;
+// The title, or the id of a cookbook the same form is making at this moment.
+const UNIQUE_TITLE = /UNIQUE constraint failed: SmartCookbook\.(?:id|ownerId, SmartCookbook\.title)(?![A-Za-z0-9_.]|\s*,)/;
 
 function isTitleTaken(error: unknown): boolean {
   return error instanceof Error && UNIQUE_TITLE.test(error.message);
@@ -62,16 +63,16 @@ export function d1SmartCookbookStore(d1: D1ReadDatabase, now: () => Date = () =>
       ]);
       return toCookbooks(cookbooks!, rules!)[0] ?? null;
     },
-    async create(ownerId, title, rules) {
-      const id = crypto.randomUUID();
+    async create(ownerId, title, rules, { id = crypto.randomUUID(), sameForm } = {}) {
       const at = d1Timestamp(now());
       try {
         await d1WriteBatch(d1, [
+          d1Guard(...noRowInRange("SmartCookbook", sameForm)),
           [`INSERT INTO "SmartCookbook" ("id", "ownerId", "title", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?)`, id, ownerId, title, at, at],
           ...ruleInserts(id, rules),
         ]);
       } catch (error) {
-        if (isTitleTaken(error)) return { ok: false, reason: "taken" };
+        if (isTitleTaken(error) || isD1GuardFailure(error)) return { ok: false, reason: "taken" };
         throw error;
       }
       return { ok: true, cookbook: { id, ownerId, title, rules } };
