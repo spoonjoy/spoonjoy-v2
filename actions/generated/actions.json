@@ -3195,6 +3195,15 @@
       "idempotent": true
     },
     {
+      "id": "export_account",
+      "consent": "read",
+      "label": "Download my data",
+      "description": "Get a copy of your own recipes, plans, lists and cooks.",
+      "agent": "Get a copy of what the signed-in person put into Spoonjoy, as one JSON document: profile and email, their own recipes, cookbooks, saved recipes, their own meal plan and shopping list, and cooks with their notes. It leaves out a household's plan and lists, which get_meal_plan and get_shopping_list read. A recipe with a deletedAt date is one they deleted. It is private: save it only where the person asked. Photos are links, not files. The whole copy comes back in this answer, about 4 KB a recipe, so when they have more than a few dozen recipes, or only want the file, send them to Download my data in Account settings on their Spoonjoy site instead (/account/settings): it saves the same copy as a file. A copy over 1 MB is refused. Needs account:read and kitchen:read.",
+      "input": {},
+      "output": {}
+    },
+    {
       "id": "approve_agent_connection",
       "consent": "person-only",
       "label": "Approve access",

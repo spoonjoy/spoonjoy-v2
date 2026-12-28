@@ -91,6 +91,7 @@ export const componentAx = {
     { id: "change-username", summary: "Change the name other chefs see and your profile's address.", effect: "others", agent: true },
     { id: "set-profile-photo", summary: "Add or replace your profile photo.", effect: "private", agent: true },
     { id: "remove-profile-photo", summary: "Go back to having no profile photo.", effect: "private", agent: true },
+    { id: "export-account", summary: "Get a copy of your own recipes, plans, lists and cooks.", effect: "private", agent: true },
     { id: "approve-agent-connection", summary: "Let this agent, app or device use your Spoonjoy account.", effect: "private", personOnly: "You can't approve access to the person's Spoonjoy account; only they can." },
   ],
 } as const;
@@ -182,6 +183,7 @@ export const twins = {
     "change-username": "spoonjoy change-username",
     "set-profile-photo": "spoonjoy set-profile-photo",
     "remove-profile-photo": "spoonjoy remove-profile-photo",
+    "export-account": "spoonjoy export-account",
   },
   refuseAs: {
     "approve-agent-connection": "spoonjoy connection approve",
@@ -274,6 +276,7 @@ export const controls = {
   "change-username": { label: "Change username", description: "Change the name other chefs see and your profile's address.", consent: "consequential", props: { "data-ax-action": "change-username" } },
   "set-profile-photo": { label: "Set profile photo", description: "Add or replace your profile photo.", consent: "write", props: { "data-ax-action": "set-profile-photo" } },
   "remove-profile-photo": { label: "Remove profile photo", description: "Go back to having no profile photo.", consent: "write", props: { "data-ax-action": "remove-profile-photo" } },
+  "export-account": { label: "Download my data", description: "Get a copy of your own recipes, plans, lists and cooks.", consent: "read", props: { "data-ax-action": "export-account" } },
   "approve-agent-connection": { label: "Approve access", description: "Let this agent, app or device use your Spoonjoy account.", consent: "person-only", props: { "data-ax-action": "approve-agent-connection" } },
 } as const;
 

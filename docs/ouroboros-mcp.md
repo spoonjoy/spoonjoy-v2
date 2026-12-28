@@ -13,6 +13,7 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | Tool | Purpose |
 | --- | --- |
 | `health` | Check server readiness, auth source, and whether owner-scoped writes are available. |
+| `export_account` | Return the authenticated person's private account export, including recipes and notes. |
 | `start_agent_connection` | Create a browser approval link for delegated agent access. |
 | `poll_agent_connection` | Poll a pending delegated connection and receive the one-time API token after approval. |
 | `create_api_token` | Create an owner-scoped Spoonjoy API token; the secret is returned once and stored hashed. |
@@ -109,6 +110,10 @@ Spoonjoy supports three MCP auth modes:
 - Trusted local/Ouro bootstrap mode: set `SPOONJOY_MCP_USER_EMAIL`. This is useful for the Ouroboros harness and local development, especially when the value comes from Ouro vault. It is not a remote auth boundary by itself; it is a trusted local stdio identity assertion.
 
 When a token is present, Spoonjoy derives ownership from the authenticated principal. Agents should omit `ownerEmail` after delegated auth; the token is the owner selector. Tool calls that try to override `ownerEmail` to another user are rejected with `403`. Without a token, owner-scoped tools require either `SPOONJOY_MCP_USER_EMAIL` or an explicit `ownerEmail`. For an owner email without an account, the read tools answer an empty kitchen and the first write makes the account.
+
+`export_account` is an exception: it accepts no owner selector and requires an OAuth or API token with both `account:read` and `kitchen:read`; the trusted local email fallback cannot export. Device connections started with `start_agent_connection` cannot grant `account:read`, so use OAuth or a personal API token with both scopes instead. The result is the same JSON export as `GET /api/v1/me/export`, including private account details and notes; photos are URLs, not downloaded image files. Treat the result as private.
+
+The HTTP and stdio MCP transports return the export inline as one JSON-RPC response, not a file or a stream of pages. Spoonjoy limits this tool's pretty-printed JSON export to 1,048,576 UTF-8 bytes; larger exports return an error without partial data. This is a Spoonjoy budget, not a guarantee of any client's capacity: JSON-RPC escaping adds overhead and clients may have smaller limits. If the export is too large or the client cannot accept it, the person can use **Download my data** at `https://spoonjoy.app/account/settings`. At about 4 KB a recipe, many chat clients run out of room at a few dozen recipes, so agents should offer that link early.
 
 API token lifecycle is available through MCP itself (`create_api_token`, `list_api_tokens`, `revoke_api_token`) and through API v1 at `/api/v1/tokens`. The raw token is returned once; save it in the MCP client's secret store or in Ouro vault.
 

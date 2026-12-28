@@ -218,6 +218,7 @@ describe("spoonjoy MCP tools", () => {
       "change_username",
       "set_profile_photo",
       "remove_profile_photo",
+      "export_account",
     ]);
   });
 

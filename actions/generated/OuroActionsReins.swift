@@ -344,6 +344,10 @@ extension RemoveProfilePhotoInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
 }
 
+extension ExportAccountInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
 extension ApproveAgentConnectionInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["requestId": .string], required: ["requestId"]) }
 }
@@ -772,6 +776,11 @@ extension ReinsAction {
     /// Remove profile photo: Go back to having no profile photo.
     public static func removeProfilePhoto() -> ReinsAction {
         ReinsAction("removeProfilePhoto", "Remove profile photo", input: RemoveProfilePhotoInput.self) { input in _ = try await RemoveProfilePhotoAction.run(input) }
+    }
+
+    /// Download my data: Get a copy of your own recipes, plans, lists and cooks.
+    public static func exportAccount() -> ReinsAction {
+        ReinsAction("exportAccount", "Download my data", input: ExportAccountInput.self) { input in _ = try await ExportAccountAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.
