@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - self-host/**
+      - patches/miniflare@*.patch
       - .github/workflows/self-host-image.yml
       - scripts/self-host-smoke-seed.mjs
       - scripts/seed-qa-kitchen.mjs

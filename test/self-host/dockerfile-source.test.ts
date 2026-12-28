@@ -30,6 +30,7 @@ describe("self-host/Dockerfile.source", () => {
   it("finishes with the published image's own stage, reading the build from the first stage", () => {
     const fromApp = lastStage(published)
       .replace("COPY self-host/package.json self-host/package-lock.json ./", "COPY --from=app /src/self-host/package.json /src/self-host/package-lock.json ./")
+      .replace("COPY patches/", "COPY --from=app /src/patches/")
       .replace("COPY build ./build", "COPY --from=app /src/build ./build")
       .replace("COPY migrations ./migrations", "COPY --from=app /src/migrations ./migrations")
       .replace("COPY self-host/*.mjs ./self-host/", "COPY --from=app /src/self-host/*.mjs ./self-host/");

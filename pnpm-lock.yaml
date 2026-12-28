@@ -51,6 +51,9 @@ patchedDependencies:
   '@prisma/adapter-d1@6.19.2':
     hash: e9689cdfdb869cc4ca76e29b717fb6b6456f71d7a7e74498da910497aa434879
     path: patches/@prisma__adapter-d1@6.19.2.patch
+  miniflare@4.20260507.1:
+    hash: dc5c122413e7d293215d196c0c6250d63b8111f860ddcb6b0393550d8922dd06
+    path: patches/miniflare@4.20260507.1.patch
   react-router@7.18.5:
     hash: 6afdfff31b8e196acc0026a588f7f4687dc160786efcfaa4187f03935138babc
     path: patches/react-router@7.18.5.patch
@@ -5823,7 +5826,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  miniflare@4.20260507.1(@types/node@22.19.21):
+  miniflare@4.20260507.1(patch_hash=dc5c122413e7d293215d196c0c6250d63b8111f860ddcb6b0393550d8922dd06)(@types/node@22.19.21):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       sharp: 0.35.5(@types/node@22.19.21)
@@ -6549,7 +6552,7 @@ snapshots:
       '@cloudflare/unenv-preset': 2.16.1(unenv@2.0.0-rc.24)(workerd@1.20260507.1)
       blake3-wasm: 2.1.5
       esbuild: 0.28.1
-      miniflare: 4.20260507.1(@types/node@22.19.21)
+      miniflare: 4.20260507.1(patch_hash=dc5c122413e7d293215d196c0c6250d63b8111f860ddcb6b0393550d8922dd06)(@types/node@22.19.21)
       path-to-regexp: 6.3.0
       unenv: 2.0.0-rc.24
       workerd: 1.20260507.1
