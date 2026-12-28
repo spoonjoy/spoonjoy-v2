@@ -1,4 +1,4 @@
-/** Marks a control the toasts stay clear of; `KEEP_CLEAR` is the selector HX's Toaster takes as `avoid`. */
+/** Marks a control in a dialog or a fixed bar, which the page can't scroll, for the toasts to rise above; `KEEP_CLEAR` is the selector HX's Toaster takes as `avoid`. */
 const KEEP_CLEAR_ATTRIBUTE = "data-keep-clear";
 export const KEEP_CLEAR = `[${KEEP_CLEAR_ATTRIBUTE}]`;
 
@@ -12,7 +12,12 @@ const TOASTS = '[data-ouro="toaster"]';
 /** A pressed control, then what it was in, innermost first. A control in a dialog or menu has only what is inside that. */
 export type Press = readonly [Element, ...Element[]];
 
+/** How far above the message a control ends up, in px: as far as HX's Toaster keeps from one it rises above. */
+const GAP = 8;
+
 let pressed: readonly Press[] = [];
+let kept: readonly Press[] = [];
+let stopKeeping = () => {};
 
 function pressOf(control: Element): Press {
   const around: Element[] = [];
@@ -28,19 +33,13 @@ function onClick({ target }: Event) {
   pressed = control.closest(LAYER) ? [...pressed.filter(([earlier]) => !earlier.closest(LAYER)), pressOf(control)] : [pressOf(control)];
 }
 
-// The toaster measures when the page changes, and scrolling alone changes nothing, so the marks are written again.
-function onScroll() {
-  for (const control of document.querySelectorAll(KEEP_CLEAR)) control.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
-}
-
 /** Remembers what the person presses, by mouse, touch or keyboard: each ends in a click, Enter in a field too. Returns what stops it. */
 export function watchPressedControls(): () => void {
   document.addEventListener("click", onClick, true);
-  document.addEventListener("scroll", onScroll, { capture: true, passive: true });
   return () => {
     document.removeEventListener("click", onClick, true);
-    document.removeEventListener("scroll", onScroll, { capture: true });
     pressed = [];
+    letGoOfAll();
   };
 }
 
@@ -49,16 +48,75 @@ export function pressedControls(): readonly Press[] {
   return pressed;
 }
 
-/**
- * Keeps the toasts clear of these controls too, until `letGoOfAll`: several saves can be lost at once, and one message
- * speaks for them all. A page may swap a control for another while it saves, or once it is pressed, so for one that is
- * gone it is the closest thing around it still there.
- */
-export function keepClearOf(presses: readonly Press[]) {
-  for (const press of presses) press.find((element) => element.isConnected)?.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
+/** Whether the page's own scrolling leaves this where it is in the window. */
+function staysPut(element: Element): boolean {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    if (["fixed", "sticky"].includes(getComputedStyle(node).position)) return true;
+  }
+  return false;
 }
 
-/** Lets go of every control the toasts were kept clear of. */
+/** How far to scroll the page so that `message` covers none of `controls`: 0 when it covers none now. */
+function scrollNeeded(controls: readonly Element[], message: HTMLElement): number {
+  // The toast itself is still sliding in; its viewport is where it will rest.
+  const { left, right, bottom } = message.closest(TOASTS)!.getBoundingClientRect();
+  const top = bottom - message.offsetHeight;
+  const boxes = controls.map((control) => control.getBoundingClientRect()).sort((a, b) => a.bottom - b.bottom);
+  let by = 0;
+  // From the highest down: scrolling for one can bring the next one under the message.
+  for (const box of boxes) {
+    const covered = box.left < right && box.right > left && box.top - by < bottom && box.bottom - by > top;
+    // What is left of a swapped control can be taller than the window: its top stays on screen.
+    if (covered) by = Math.max(by, Math.min(box.bottom + GAP - top, box.top));
+  }
+  return by;
+}
+
+function unmark() {
+  for (const marked of document.querySelectorAll(KEEP_CLEAR)) marked.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
+}
+
+/**
+ * Keeps these controls in reach while the message with this toast id shows, until `letGoOfAll`. The page gets room at
+ * its end for the message (tailwind.css), and scrolls once if the message covers one of them. For a control the page
+ * can't scroll, the toasts rise instead. Several saves can be lost at once and one message speaks for them all, so
+ * these join the ones already kept. A page may swap a control for another while it saves, or once it is pressed, so
+ * for one that is gone it is the closest thing around it still there.
+ */
+export function keepInReach(presses: readonly Press[], messageId: string) {
+  stopKeeping();
+  kept = [...kept, ...presses];
+  let shown: HTMLElement | null = null;
+  const makeRoom = () => document.documentElement.style.setProperty("--sj-message-height", `${shown!.offsetHeight}px`);
+  // The message grows when the window narrows.
+  const size = new ResizeObserver(makeRoom);
+  const settle = () => {
+    const message = document.querySelector<HTMLElement>(`[data-ouro-toast-id="${messageId}"]`);
+    if (message === shown) return;
+    shown = message;
+    size.disconnect();
+    unmark();
+    if (!message) return;
+    makeRoom();
+    size.observe(message);
+    const controls = kept.flatMap((press) => press.find((element) => element.isConnected) ?? []);
+    const by = scrollNeeded(controls.filter((control) => !staysPut(control)), message);
+    if (by) window.scrollBy({ top: by, behavior: "instant" });
+    for (const control of controls.filter(staysPut)) control.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
+  };
+  // The toaster draws the message later, and draws a new one when the last was still leaving.
+  const page = new MutationObserver(settle);
+  page.observe(document.body, { childList: true, subtree: true });
+  stopKeeping = () => {
+    page.disconnect();
+    size.disconnect();
+  };
+  settle();
+}
+
+/** Lets go of every control that was kept in reach. */
 export function letGoOfAll() {
-  for (const kept of document.querySelectorAll(KEEP_CLEAR)) kept.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
+  stopKeeping();
+  kept = [];
+  unmark();
 }

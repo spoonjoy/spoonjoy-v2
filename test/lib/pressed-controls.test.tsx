@@ -9,15 +9,41 @@ import { toast } from "~/lib/ouro/toast";
 import { KEEP_CLEAR, pressedControls } from "~/lib/pressed-controls";
 
 const WINDOW_HEIGHT = 900;
-// Where each button's top edge is, by its text: the test DOM lays nothing out. All are in the toasts' column.
+// At rest the message covers 776 to 876, from 896 to 1256 across.
+const MESSAGE_HEIGHT = 100;
+// Where each control is, by its text: the test DOM lays nothing out.
 let tops: Record<string, number>;
+let lefts: Record<string, number>;
+let heights: Record<string, number>;
+let messageHeight: number;
+let resized: () => void;
+let stopped: () => void;
+const scrollBy = vi.fn(({ top }: ScrollToOptions) => {
+  for (const name of Object.keys(tops)) tops[name] -= top!;
+});
 
 beforeEach(() => {
   tops = {};
+  lefts = {};
+  heights = {};
+  messageHeight = MESSAGE_HEIGHT;
+  scrollBy.mockClear();
+  stopped = vi.fn();
+  vi.stubGlobal("scrollBy", scrollBy);
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly deliver: () => void) {}
+    observe(element: Element) { if (element.matches('[data-ouro="toast"]')) resized = this.deliver; }
+    unobserve() {}
+    disconnect() { stopped(); }
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.matches('[data-ouro="toast"]') ? messageHeight : 0;
+  });
   vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(WINDOW_HEIGHT);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const top = tops[this.textContent ?? ""];
-    return top === undefined ? new DOMRect(896, WINDOW_HEIGHT - 24, 360, 0) : new DOMRect(1000, top, 160, 44);
+    const name = this.textContent ?? "";
+    const top = tops[name];
+    return top === undefined ? new DOMRect(896, WINDOW_HEIGHT - 24, 360, 0) : new DOMRect(lefts[name] ?? 1000, top, 160, heights[name] ?? 44);
   });
 });
 
@@ -25,11 +51,13 @@ afterEach(() => {
   cleanup();
   toast.dismiss();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const lost = () => Promise.reject(new TypeError("Failed to fetch"));
 const button = (name: string) => screen.getByRole("button", { name });
 const keptClear = () => [...document.querySelectorAll(KEEP_CLEAR)].map((control) => control.textContent);
+const scrolls = () => scrollBy.mock.calls.map(([{ top }]) => top);
 const lift = () => screen.getByRole("region", { name: "Notifications" }).style.bottom;
 const message = () => screen.findByRole("alertdialog", { name: NETWORK_FAILURE_MESSAGE });
 
@@ -67,6 +95,7 @@ function Page() {
           <div><button type="button" onClick={() => setAskingInline(true)}>Sign out everywhere</button></div>
         )}
       </section>
+      <Form method="post" role="dialog" aria-label="Log cook" style={{ position: "fixed" }}><button type="submit">Log it</button></Form>
       {confirming ? (
         <Form method="post" role="alertdialog" aria-label="Delete it?" onSubmit={() => setConfirming(false)}>
           <button type="submit">Yes, delete</button>
@@ -86,30 +115,53 @@ async function openPage(serverAction: () => Promise<unknown>) {
 }
 
 describe("the lost-request message and the control that was pressed", () => {
-  it("rises above the one submit button that was pressed, and lets go of it once a press is answered", async () => {
+  it("stays in its place while the page scrolls the covered button just above it, once for each lost press", async () => {
     tops = { "Save name": 600, "Save photo": 830 };
-    await openPage(vi.fn().mockImplementationOnce(lost).mockResolvedValue({ ok: true }));
+    await openPage(lost);
     fireEvent.click(button("Save photo"));
     await message();
-    expect(keptClear()).toEqual(["Save photo"]);
-    expect(lift()).toBe("78px");
+    expect(scrollBy.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
+    expect(tops["Save photo"] + 44).toBe(768);
+    expect(lift()).toBe("");
+    expect(keptClear()).toEqual([]);
+
+    // Something else on the page changes, after the person has scrolled away.
+    tops["Save photo"] = 800;
+    act(() => { toast("Saved", { duration: Infinity }); });
+    await screen.findAllByText("Saved");
+    expect(scrolls()).toEqual([106]);
 
     fireEvent.click(button("Save photo"));
-    await waitFor(() => expect(keptClear()).toEqual([]));
+    await waitFor(() => expect(scrolls()).toEqual([106, 76]));
   });
 
-  it("follows the button when the page scrolls", async () => {
-    tops = { "Save name": 830 };
+  it.each([
+    ["above the message", { tops: 732 }],
+    ["below the message", { tops: 876 }],
+    ["left of the message", { tops: 800, lefts: 736 }],
+    ["right of the message", { tops: 800, lefts: 1256 }],
+  ])("does not scroll for a button that is %s", async (_, at: { tops: number; lefts?: number }) => {
+    tops = { "Save name": at.tops };
+    if (at.lefts !== undefined) lefts = { "Save name": at.lefts };
     await openPage(lost);
     fireEvent.click(button("Save name"));
     await message();
-    expect(lift()).toBe("78px");
-    tops["Save name"] = 700;
-    fireEvent.scroll(document);
-    await waitFor(() => expect(lift()).toBe("208px"));
+    expect(scrolls()).toEqual([]);
+  });
+
+  it("gives the page the message's height as room, and follows it when the message grows", async () => {
+    const room = () => document.documentElement.style.getPropertyValue("--sj-message-height");
+    await openPage(lost);
+    fireEvent.click(button("Save name"));
+    await message();
+    expect(room()).toBe("100px");
+    messageHeight = 160;
+    resized();
+    expect(room()).toBe("160px");
   });
 
   it("stays with the button that sent the form when something else is pressed during the wait", async () => {
+    tops = { "Save name": 830, "Delete list": 860 };
     let drop = () => {};
     const serverAction = vi.fn(() => new Promise((_, reject) => { drop = () => reject(new TypeError("Failed to fetch")); }));
     await openPage(serverAction);
@@ -118,71 +170,97 @@ describe("the lost-request message and the control that was pressed", () => {
     fireEvent.click(button("Delete list"));
     drop();
     await message();
-    expect(keptClear()).toEqual(["Save name"]);
+    expect(scrolls()).toEqual([106]);
   });
 
-  it("stays clear of the button that opened a dialog when the dialog's button is gone", async () => {
+  it("scrolls to the button that opened a dialog when the dialog's button is gone", async () => {
     tops = { "Delete list": 830 };
     await openPage(lost);
     fireEvent.click(button("Delete list"));
     fireEvent.click(button("Yes, delete"));
     await message();
     expect(screen.queryByRole("button", { name: "Yes, delete" })).toBeNull();
-    expect(keptClear()).toEqual(["Delete list"]);
-    expect(lift()).toBe("78px");
+    expect(scrolls()).toEqual([106]);
+  });
+
+  it("rises above a button in an open dialog, which the page can't scroll, until a press is answered", async () => {
+    tops = { "Log it": 830 };
+    await openPage(vi.fn().mockImplementationOnce(lost).mockResolvedValue({ ok: true }));
+    fireEvent.click(button("Log it"));
+    await message();
+    await waitFor(() => expect(lift()).toBe("78px"));
+    expect(keptClear()).toEqual(["Log it"]);
+    expect(scrolls()).toEqual([]);
+
+    fireEvent.click(button("Log it"));
+    await waitFor(() => expect(keptClear()).toEqual([]));
+  });
+
+  it("comes back down for later messages once the person closes it", async () => {
+    tops = { "Log it": 830 };
+    await openPage(lost);
+    fireEvent.click(button("Log it"));
+    await message();
+    await waitFor(() => expect(lift()).toBe("78px"));
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(keptClear()).toEqual([]));
   });
 
   it("does not count words, a control's hidden twin, a file input or a toast's own button as the press", async () => {
+    tops = { "Save name": 830 };
     await openPage(lost);
     act(() => { toast("Saved", { duration: Infinity }); });
     const dismiss = await screen.findByRole("button", { name: "Dismiss" });
     fireEvent.click(button("Save name"));
-    await message();
+    await waitFor(() => expect(scrolls()).toEqual([106]));
+    const [[pressed]] = pressedControls();
     fireEvent.click(screen.getByText("Some words"));
     fireEvent.click(screen.getByLabelText("Hidden twin"));
     fireEvent.click(screen.getByLabelText("Photo file"));
     fireEvent.click(dismiss);
-    fireEvent.submit(button("Save name").closest("form")!);
-    await message();
-    expect(keptClear()).toEqual(["Save name"]);
+    expect(pressedControls()).toHaveLength(1);
+    expect(pressedControls()[0][0]).toBe(pressed);
+    expect(pressed).toBe(button("Save name"));
   });
 
-  it("moves to the second button when two different ones are lost in turn", async () => {
-    tops = { "Save photo": 500, "Save name": 420 };
+  it("lets go of the first button when a different one is lost next", async () => {
+    tops = { "Save photo": 830, "Save name": 300 };
     await openPage(lost);
     fireEvent.click(button("Save photo"));
     await message();
-    expect(lift()).toBe("408px");
+    expect(scrolls()).toEqual([106]);
+    tops["Save photo"] = 830;
+    tops["Save name"] = 780;
     fireEvent.click(button("Save name"));
-    await waitFor(() => expect(keptClear()).toEqual(["Save name"]));
-    // Lifted over Save photo still, the message would be on top of this button. At rest, it is far below.
-    await waitFor(() => expect(lift()).toBe(""));
+    await waitFor(() => expect(scrolls()).toEqual([106, 56]));
   });
 
-  it("stays clear of both buttons when two saves are lost together", async () => {
-    tops = { "Tick rice": 700, "Tick beans": 760 };
+  it("scrolls clear of both buttons when two saves are lost together, the second brought under it by the first", async () => {
+    tops = { "Tick rice": 760, "Tick beans": 880 };
     const drops: (() => void)[] = [];
     await openPage(() => new Promise((_, reject) => { drops.push(() => reject(new TypeError("Failed to fetch"))); }));
-    fireEvent.click(button("Tick rice"));
     fireEvent.click(button("Tick beans"));
+    fireEvent.click(button("Tick rice"));
     await waitFor(() => expect(drops).toHaveLength(2));
+    // Beans is below the message, and in reach.
     drops[0]();
     await message();
+    expect(scrolls()).toEqual([]);
     drops[1]();
-    await waitFor(() => expect(keptClear()).toEqual(["Tick rice", "Tick beans"]));
-    await waitFor(() => expect(lift()).toBe("208px"));
+    await waitFor(() => expect(scrolls()).toEqual([156]));
+    expect(tops).toEqual({ "Tick rice": 604, "Tick beans": 724 });
   });
 
   it.each([
     ["another button's save works", () => Promise.resolve({ ok: true })],
     ["another button's save answers with a redirect", () => Promise.reject(redirect("/"))],
-  ])("goes back to its usual place once %s", async (_, answer) => {
-    tops = { "Save photo": 830 };
+  ])("lets go of a dialog's button once %s", async (_, answer) => {
+    tops = { "Log it": 830 };
     const serverAction = vi.fn().mockImplementationOnce(lost).mockImplementation(answer);
     await openPage(serverAction);
-    fireEvent.click(button("Save photo"));
+    fireEvent.click(button("Log it"));
     await message();
-    expect(lift()).toBe("78px");
+    await waitFor(() => expect(lift()).toBe("78px"));
     fireEvent.click(button("Save name"));
     await waitFor(() => expect(serverAction).toHaveBeenCalledTimes(2));
     expect(keptClear()).toEqual([]);
@@ -191,41 +269,40 @@ describe("the lost-request message and the control that was pressed", () => {
     await waitFor(() => expect(lift()).toBe(""));
   });
 
-  it("stays clear of a button's row when the page swaps the button while it saves", async () => {
-    tops = { benSaving: 700, "benMake view-only": 700 };
+  it("scrolls to a button's row when the page swaps the button while it saves", async () => {
+    tops = { benSaving: 800, "benMake view-only": 800 };
     await openPage(lost);
     const before = button("Make view-only");
     fireEvent.click(before);
     await message();
-    const after = await screen.findByRole("button", { name: "Make view-only" });
-    expect(after).not.toBe(before);
-    expect(document.querySelector(KEEP_CLEAR)).toBe(after.closest("li"));
-    await waitFor(() => expect(lift()).toBe("208px"));
+    expect(await screen.findByRole("button", { name: "Make view-only" })).not.toBe(before);
+    expect(scrolls()).toEqual([76]);
   });
 
-  it("stays clear of the section when its question closes as the answer is sent", async () => {
+  it("keeps the top of a tall section on screen when its question closes as the answer is sent", async () => {
+    tops = { "Sign out everywhere": 200 };
+    heights = { "Sign out everywhere": 1200 };
     await openPage(lost);
     fireEvent.click(button("Sign out everywhere"));
     fireEvent.click(button("Confirm"));
     await message();
-    expect(document.querySelector(KEEP_CLEAR)).toBe(screen.getByRole("region", { name: "Sessions" }));
-    expect(screen.getByRole("region", { name: "Sessions" })).toContainElement(button("Sign out everywhere"));
+    expect(scrolls()).toEqual([200]);
   });
 
   it("stops watching when the toaster goes", async () => {
+    tops = { "Log it": 830 };
     const view = await openPage(lost);
-    fireEvent.click(button("Delete list"));
+    fireEvent.click(button("Log it"));
+    await message();
     expect(pressedControls()).toHaveLength(1);
+    vi.mocked(stopped).mockClear();
     view.unmount();
     expect(pressedControls()).toEqual([]);
+    expect(stopped).toHaveBeenCalled();
 
     const later = document.body.appendChild(document.createElement("button"));
-    later.toggleAttribute("data-keep-clear", true);
-    const rewrite = vi.spyOn(later, "setAttribute");
     fireEvent.click(later);
-    fireEvent.scroll(document);
     expect(pressedControls()).toEqual([]);
-    expect(rewrite).not.toHaveBeenCalled();
     later.remove();
   });
 });

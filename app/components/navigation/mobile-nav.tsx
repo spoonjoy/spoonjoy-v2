@@ -85,8 +85,8 @@ export function useMobileNavEligibility(isAuthenticated: boolean) {
 
 /**
  * HX's Toaster, raised on phones above the tab bar while it shows (its 4rem bar, the gap below
- * it and a 1.25rem gap above), so a toast never covers a tab. A toast that asks for another press also stays clear of
- * the control to press (lost-request.ts).
+ * it and a 1.25rem gap above), so a toast never covers a tab. A toast that asks for another press also rises above
+ * the control to press when that is in a dialog or a fixed bar (pressed-controls.ts).
  */
 export function MobileNavToaster({ isAuthenticated }: { isAuthenticated: boolean }) {
   const clearsTabBar = useMobileNavEligibility(isAuthenticated);
