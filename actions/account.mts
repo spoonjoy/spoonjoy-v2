@@ -1,5 +1,5 @@
 // The person's own account settings, each declared once with Ouro UI's action model: which notifications they get,
-// their username and their profile photo. Passwords, sign-in methods, email, connected apps and deleting the account
+// their username, their profile photo and a copy of their data. Passwords, sign-in methods, email, connected apps and deleting the account
 // stay on Spoonjoy's settings page, where the person proves who they are.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
 import { ownerEmail, photoFilename, photoImageBase64, photoMimeType, photoUploadId, PHOTO_UPLOAD_STEPS } from "./fields.mts";
@@ -80,4 +80,14 @@ export const removeProfilePhoto = defineAction({
   idempotent: true,
 });
 
-export const account = [getNotificationSettings, updateNotificationSettings, changeUsername, setProfilePhoto, removeProfilePhoto];
+export const exportAccount = defineAction({
+  id: "export_account",
+  consent: "read",
+  label: "Download my data",
+  description: "Get a copy of your own recipes, plans, lists and cooks.",
+  agent: "Get a copy of what the signed-in person put into Spoonjoy, as one JSON document: profile and email, their own recipes, cookbooks, saved recipes, their own meal plan and shopping list, and cooks with their notes. It leaves out a household's plan and lists, which get_meal_plan and get_shopping_list read. A recipe with a deletedAt date is one they deleted. It is private: save it only where the person asked. Photos are links, not files. The whole copy comes back in this answer, about 4 KB a recipe, so when they have more than a few dozen recipes, or only want the file, send them to Download my data in Account settings on their Spoonjoy site instead (/account/settings): it saves the same copy as a file. A copy over 1 MB is refused. Needs account:read and kitchen:read.",
+  input: {},
+  output: {},
+});
+
+export const account = [getNotificationSettings, updateNotificationSettings, changeUsername, setProfilePhoto, removeProfilePhoto, exportAccount];

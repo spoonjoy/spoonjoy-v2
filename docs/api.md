@@ -452,7 +452,7 @@ Fine-grained REST scopes are attached to bearer tokens and OAuth-issued API cred
 
 | Scope | Purpose |
 | --- | --- |
-| `account:read` | Read the authenticated owner's account profile and notification preference settings. |
+| `account:read` | Read the authenticated owner's account profile and notification preference settings. With `kitchen:read`, download their account export (`GET /api/v1/me/export`, or `export_account` over MCP). |
 | `account:write` | Update the authenticated owner's profile, profile photo, notification preference settings, and APNs device registrations. |
 | `kitchen:read` | Read the authenticated owner's broad kitchen state, including public recipes, public cookbooks, and shopping-list reads. |
 | `kitchen:write` | Create, update, delete, fork, import, spoon, and cover owner recipes, and write the authenticated owner's shopping list when granted through OAuth kitchen consent. |
