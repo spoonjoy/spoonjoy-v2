@@ -1,5 +1,5 @@
-import { useCallback, useRef } from "react";
-import { isRouteErrorResponse, useLoaderData, useLocation, useRevalidator, type ClientLoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
+import { useCallback, useEffect, useRef } from "react";
+import { isRouteErrorResponse, useLoaderData, useLocation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
 
 type QuietReload = { page: string; shown: unknown };
 
@@ -9,14 +9,17 @@ const pageOf = ({ pathname, search }: { pathname: string; search: string }) => p
 
 /**
  * Loads this page's data again without the person asking. If that fails, the page stays as it is, with whatever they
- * have open or typed, where `revalidate()` would replace it with the error page. The page's route must export
- * `keepPageWhenReloadFails` as its `clientLoader`.
+ * have open or typed, where `revalidate()` would replace it with the error page. The page's route must have
+ * a `clientLoader` that returns `keepPageWhenReloadFails`.
  */
 export function useQuietReload(): () => Promise<void> {
   const { revalidate } = useRevalidator();
-  const reload = { page: pageOf(useLocation()), shown: useLoaderData<unknown>() };
-  const latest = useRef(reload);
-  latest.current = reload;
+  const page = pageOf(useLocation());
+  const shown = useLoaderData<unknown>();
+  const latest = useRef<QuietReload>({ page, shown });
+  useEffect(() => {
+    latest.current = { page, shown };
+  }, [page, shown]);
   return useCallback(async () => {
     const mine = latest.current;
     pending = mine;
@@ -38,7 +41,7 @@ export function isQuietReload({ nextUrl, formMethod }: Pick<ShouldRevalidateFunc
  * going to another week or after a save, still shows its failure. A redirect or a refusal (signed out, no longer in the
  * household) is an answer, so it goes through.
  */
-export async function keepPageWhenReloadFails({ request, serverLoader }: Pick<ClientLoaderFunctionArgs, "request" | "serverLoader">): Promise<unknown> {
+export async function keepPageWhenReloadFails<T>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }): Promise<T> {
   const quiet = pending?.page === pageOf(new URL(request.url)) ? pending : null;
   if (!quiet) return serverLoader();
   pending = null;
@@ -46,6 +49,6 @@ export async function keepPageWhenReloadFails({ request, serverLoader }: Pick<Cl
     return await serverLoader();
   } catch (error) {
     if (error instanceof Response || (isRouteErrorResponse(error) && error.status < 500)) throw error;
-    return quiet.shown;
+    return quiet.shown as T;
   }
 }
