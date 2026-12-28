@@ -4298,7 +4298,7 @@ const exportAccountTool: SpoonjoyApiOperation = {
     } catch (error) {
       if (isD1Unavailable(error)) throw error;
       // The cause can quote the person's own data, so only its kind is logged and the answer leaves it out.
-      console.error("export_account failed", error instanceof Error ? error.name : typeof error);
+      console.error("export_account failed", (error as Error).name);
       throw new ApiAuthError(`Spoonjoy's account export failed while preparing your data. Try again later. ${asFile}`, 500);
     }
     if (!exported) throw new ApiAuthError("Spoonjoy found no account for this export. Sign in again and retry.", 404);
