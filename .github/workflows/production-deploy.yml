@@ -340,6 +340,9 @@ jobs:
     name: report-canary
     if: always() && needs.deploy.result != 'skipped'
     needs: deploy
+    concurrency:
+      group: mcp-oauth-canary-issue
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -110,6 +110,23 @@ async function findOpenCanaryIssue({ repository, token, request }) {
   return issues.find((issue) => issue.title === MCP_CANARY_ISSUE_TITLE && !issue.pull_request) ?? null;
 }
 
+async function newestFailureUpdate({ issue, repository, token, request }) {
+  let newest = Date.parse(issue.created_at);
+  for (let page = 1; ; page += 1) {
+    const comments = await request({
+      method: "GET",
+      path: `/repos/${repository}/issues/${issue.number}/comments?per_page=100&page=${page}`,
+      token,
+    });
+    for (const comment of comments) {
+      if (/^## Current Status\r?\nStatus: \*\*failure\*\*/m.test(comment.body ?? "")) {
+        newest = Math.max(newest, Date.parse(comment.updated_at ?? comment.created_at));
+      }
+    }
+    if (comments.length < 100) return newest;
+  }
+}
+
 export async function manageIssue({
   report,
   status,
@@ -128,6 +145,20 @@ export async function manageIssue({
   const openIssue = await findOpenCanaryIssue({ repository, token, request });
   const decision = decideMcpCanaryIssueAction({ status, openIssueNumber: openIssue?.number ?? null });
   const body = buildMcpCanaryIssueBody({ report, status, workflowRunUrl, artifactUrl });
+
+  if (openIssue && (decision.action === "comment" || decision.action === "close")) {
+    const newestFailure = await newestFailureUpdate({ issue: openIssue, repository, token, request });
+    const finishedAt = Date.parse(report.finishedAt);
+    if (!Number.isFinite(finishedAt) || !Number.isFinite(newestFailure) || finishedAt <= newestFailure) {
+      await request({
+        method: "POST",
+        path: `/repos/${repository}/issues/${openIssue.number}/comments`,
+        token,
+        body: { body: `Canary result not applied: it is older than the latest failure or its timing is unavailable.\n\nRun: ${workflowRunUrl || "n/a"}` },
+      });
+      return;
+    }
+  }
 
   if (decision.action === "create") {
     await request({

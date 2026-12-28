@@ -511,6 +511,7 @@ export async function runCanaryAttempts({
     const { report, failure } = await runAttempt();
     report.restarts = restarts;
     if (!(failure instanceof OtherWorkerVersionError) || report.cleanup?.remaining !== 0 || restarts.length + 1 >= maxAttempts) {
+      report.finishedAt = new Date().toISOString();
       return { report, failure };
     }
     const restart = { afterChecks: report.checks.length, message: failure.message, workerVersionReadiness: report.workerVersionReadiness };
