@@ -1,6 +1,5 @@
 // Signing up with a password on a hosted Spoonjoy: no account exists until the person types the code mailed to their
 // address. The rules and the words; where a waiting sign-up is kept is in adapters/sign-up-code.server.ts.
-import type { AccountEmailContent } from "~/domains/platform";
 
 export const SIGN_UP_CODE_TTL_MS = 15 * 60 * 1000;
 /** Tries one code gets, right or wrong. */
@@ -40,7 +39,7 @@ export function typedSignUpCode(value: unknown): string {
   return typeof value === "string" ? value.replace(/\D/g, "") : "";
 }
 
-export function signUpCodeEmail(code: string): AccountEmailContent {
+export function signUpCodeEmail(code: string) {
   return {
     preview: `${code} is your code. It works for 15 minutes.`,
     heading: "Your Spoonjoy code",
