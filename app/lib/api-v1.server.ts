@@ -5162,7 +5162,8 @@ async function recoverTakenOver(
 /**
  * Runs a write once per clientMutationId. The write is given to `waitUntil` because Cloudflare
  * stops a request's work when its client disconnects: stopped between taking the key and writing,
- * it would leave the key taken and every resend told "in progress".
+ * it would leave the key taken and every resend told "in progress". Cloudflare allows 30 seconds
+ * after the disconnect, which a slow recipe import can outlast.
  */
 export function runIdempotentApiV1Mutation(...input: Parameters<typeof runApiV1MutationOnce>) {
   const run = runApiV1MutationOnce(...input);
@@ -7125,9 +7126,9 @@ const COVER_CHOICE_BEFORE = { operation: "recipes.spoons.create", resourceType: 
 export const UNFINISHED_WRITE_STOPPED_AFTER_MS = 30_000;
 
 /**
- * How long after its key was last taken an unfinished upload is taken to be abandoned. An upload runs
- * inside its request, not in waitUntil, so it gets far longer than 30 seconds before its rows are
- * undone: releasing a live upload would let its own later cleanup overwrite the retry's cover.
+ * How long after its key was last taken an unfinished upload is taken to be abandoned. An upload can
+ * run for as long as its client stays connected, and up to 30 seconds after it leaves, so it gets far
+ * longer than 30 seconds before its rows are undone: releasing a live upload would let its own later cleanup overwrite the retry's cover.
  */
 export const ABANDONED_UPLOAD_AFTER_MS = 5 * 60_000;
 
