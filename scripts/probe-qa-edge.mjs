@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 
 export function probePaths(names) {
   const assets = names.filter((name) => /^[^./][^/]*\.[A-Za-z0-9]+$/.test(name)).sort().slice(0, 3);
-  return ["/login", "/photos/samples/covers/squash-soup.jpg", ...assets.map((name) => `/assets/${name}`)];
+  return ["/login", "/photos/samples/covers/squash-soup.jpg?w=256", ...assets.map((name) => `/assets/${name}`)];
 }
 
 export async function probeEdge({

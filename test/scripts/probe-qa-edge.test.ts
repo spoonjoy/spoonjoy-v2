@@ -4,7 +4,7 @@ import { probeEdge, probePaths } from "../../scripts/probe-qa-edge.mjs";
 describe("QA edge probe", () => {
   it("chooses the login, sample cover and three built files", () => {
     expect(probePaths(["z.js", "b.css", "a.js", "c.js", ".hidden"])).toEqual([
-      "/login", "/photos/samples/covers/squash-soup.jpg", "/assets/a.js", "/assets/b.css", "/assets/c.js",
+      "/login", "/photos/samples/covers/squash-soup.jpg?w=256", "/assets/a.js", "/assets/b.css", "/assets/c.js",
     ]);
   });
 
