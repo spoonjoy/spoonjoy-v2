@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Decides whether the Storybook job runs the Ouro UI browser tests and specs (about ten minutes).
-// On a pull request or a merge-queue group they run only when a change can reach them: a test in
-// vitest.ouro.config.ts imports a changed file (Vitest's --changed, the import graph unit-changed
-// trusts), or a changed file is one they read some other way (ALWAYS_RUN_PATHS). Otherwise their
-// result is the base commit's, which passed them: main's every commit landed through the queue.
-// Pushes to main and manual runs always run them. Any doubt (no base, a failed diff or listing, no
-// changed file) runs them. The story accessibility check and the Storybook build always run.
+// Decides whether the Storybook job runs the Ouro UI browser tests and specs (about 14 minutes).
+// They run when a changed file is one they read (ALWAYS_RUN_PATHS), on the pull request and in the
+// merge queue. When a test in vitest.ouro.config.ts only imports a changed file (Vitest's --changed,
+// the import graph unit-changed trusts), the merge queue runs them before the change lands, and the
+// pull request leaves them to it: most app changes reach a test that way and few break one.
+// Otherwise their result is the base commit's. Pushes to main and manual runs always run them,
+// unless the queue already did. Any doubt (no base, a failed diff or listing, no changed file, no
+// history back to the base) runs them.
 //
 // The workflow passes the base: the merge commit's first parent on a pull request, the group's
 // base_sha in the merge queue. It writes `ouro` to GITHUB_OUTPUT and the reason to the summary.
@@ -18,13 +19,18 @@ import { fileURLToPath } from "node:url";
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 // Files the Ouro UI tests and specs read without importing them: Storybook's own config and the
-// stylesheet it loads, the specs and their config, dependencies, and this decision's own rules.
+// stylesheet it loads, the specs, the tests' setup and their configs, dependencies, and this
+// decision's own rules. An Ouro UI update changes .github/ouro-hx-installed.json, so it always runs
+// the tests on its own pull request.
 export const ALWAYS_RUN_PATHS = Object.freeze([
   /^\.storybook\//,
   /^e2e\/ouro\//,
+  /^test\/ouro\//,
   /^playwright\.ouro\.config\.ts$/,
   /^vitest\.ouro\.config\.ts$/,
   /^app\/styles\//,
+  /^app\/fonts\//,
+  /^postcss\.config\.js$/,
   /^\.github\/workflows\/storybook\.yml$/,
   /^\.github\/ouro-hx-installed\.json$/,
   /^scripts\/(?:storybook-scope|run-with-warning-policy)\.mjs$/,
@@ -56,6 +62,11 @@ export function storybookScope({
   const read = changed.find((file) => ALWAYS_RUN_PATHS.some((pattern) => pattern.test(file)));
   if (read) return { ouro: true, reason: `${read} changed, and the Ouro UI tests or specs read it.` };
 
+  // Vitest's --changed diffs from the merge base, and lists nothing, without failing, when the
+  // checkout is too shallow to hold one.
+  if (capture("git", ["merge-base", base, "HEAD"]).status !== 0) {
+    return { ouro: true, reason: "The checkout has no history back to the base, so the Ouro UI tests run." };
+  }
   const listed = run("pnpm", ["exec", "vitest", "list", "--config", "vitest.ouro.config.ts", "--changed", base, "--filesOnly", `--json=${listFile}`]);
   if (listed !== 0) return { ouro: true, reason: "Listing the affected Ouro UI tests failed, so they run." };
   let files;
@@ -65,7 +76,10 @@ export function storybookScope({
     removeFile(listFile);
   }
   if (!Array.isArray(files)) return { ouro: true, reason: "The Ouro UI test listing was not a file list, so they run." };
-  if (files.length > 0) return { ouro: true, reason: `${files.length} Ouro UI test file(s) import a changed file.` };
+  if (files.length > 0) {
+    const reason = `${files.length} Ouro UI test file(s) import a changed file`;
+    return event === "pull_request" ? { ouro: false, reason: `${reason}, so the merge queue runs them.` } : { ouro: true, reason: `${reason}.` };
+  }
   return { ouro: false, reason: `No Ouro UI test or spec input changed since ${base}.` };
 }
 
@@ -79,6 +93,8 @@ export const STORY_ALWAYS_RUN_PATHS = Object.freeze([
   /^playwright\.storybook\.config\.ts$/,
   /^vitest\.stories-scope\.config\.ts$/,
   /^app\/styles\//,
+  /^app\/fonts\//,
+  /^postcss\.config\.js$/,
   /^public\//,
   /^\.github\/workflows\/storybook\.yml$/,
   /^\.github\/ouro-hx-installed\.json$/,

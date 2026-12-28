@@ -6,9 +6,9 @@ import { ALWAYS_RUN_PATHS, STORY_ALWAYS_RUN_PATHS, storybookScope, storyScope } 
 const BASE = "a".repeat(40);
 const LIST_FILE = "/tmp/ouro-list.json";
 
-function deps({ event = "pull_request", base = BASE, diff = "app/routes/plan.tsx\n", diffStatus = 0, listStatus = 0, listed = [] as unknown } = {}) {
+function deps({ event = "pull_request", base = BASE, diff = "app/routes/plan.tsx\n", diffStatus = 0, mergeBaseStatus = 0, listStatus = 0, listed = [] as unknown } = {}) {
   const run = vi.fn(() => listStatus);
-  const capture = vi.fn(() => ({ status: diffStatus, stdout: diff }));
+  const capture = vi.fn((_command: string, args: string[]) => args[0] === "merge-base" ? { status: mergeBaseStatus, stdout: "" } : { status: diffStatus, stdout: diff });
   const readFile = vi.fn(() => JSON.stringify(listed));
   return { env: { GITHUB_EVENT_NAME: event, SPOONJOY_OURO_BASE: base }, run, capture, readFile, removeFile: vi.fn(), listFile: LIST_FILE };
 }
@@ -22,16 +22,28 @@ describe("storybookScope", () => {
     expect(d.removeFile).toHaveBeenCalledWith(LIST_FILE);
   });
 
-  it("runs them when a change reaches an Ouro UI test through imports", () => {
-    const d = deps({ listed: [{ file: "/repo/app/components/ouro/button/button.test.tsx" }] });
-    expect(storybookScope(d)).toEqual({ ouro: true, reason: "1 Ouro UI test file(s) import a changed file." });
+  it("runs them in the merge queue, and leaves them to it on a pull request, when a test only imports a changed file", () => {
+    const listed = [{ file: "/repo/app/components/ouro/button/button.test.tsx" }];
+    expect(storybookScope(deps({ event: "merge_group", listed }))).toEqual({ ouro: true, reason: "1 Ouro UI test file(s) import a changed file." });
+    expect(storybookScope(deps({ listed }))).toEqual({ ouro: false, reason: "1 Ouro UI test file(s) import a changed file, so the merge queue runs them." });
+  });
+
+  it("runs them when the checkout can't be joined to the base, where Vitest would list nothing", () => {
+    const d = deps({ event: "merge_group", mergeBaseStatus: 1 });
+    expect(storybookScope(d)).toEqual({ ouro: true, reason: "The checkout has no history back to the base, so the Ouro UI tests run." });
+    expect(d.capture).toHaveBeenCalledWith("git", ["merge-base", BASE, "HEAD"]);
+    expect(d.run).not.toHaveBeenCalled();
   });
 
   it.each([
     ".storybook/preview.tsx",
     "e2e/ouro/button.spec.ts",
+    "test/ouro/park-pointer.ts",
+    ".github/ouro-hx-installed.json",
     "playwright.ouro.config.ts",
     "app/styles/tailwind.css",
+    "app/fonts/face.woff2",
+    "postcss.config.js",
     ".github/workflows/storybook.yml",
     "scripts/storybook-scope.mjs",
     "pnpm-lock.yaml",
@@ -85,6 +97,8 @@ describe("storyScope", () => {
     "playwright.storybook.config.ts",
     "vitest.stories-scope.config.ts",
     "app/styles/tailwind.css",
+    "app/fonts/face.woff2",
+    "postcss.config.js",
     "public/favicon.ico",
     ".github/workflows/storybook.yml",
     "scripts/storybook-scope.mjs",
@@ -120,8 +134,14 @@ describe("storyScope", () => {
 });
 
 describe("Storybook workflow scope", () => {
-  const steps = parseDocument(readFileSync(".github/workflows/storybook.yml", "utf8")).toJS().jobs["build-storybook"].steps as { name?: string; if?: string }[];
+  const steps = parseDocument(readFileSync(".github/workflows/storybook.yml", "utf8")).toJS().jobs["build-storybook"].steps as { name?: string; if?: string; run?: string }[];
   const step = (name: string) => steps.find((each) => each.name?.includes(name))!;
+
+  it("fetches the merge group's history before deciding, so Vitest can compare it with the base", () => {
+    const { run } = step("Ouro UI test scope");
+    expect(run).toContain('git fetch --quiet --no-tags --deepen=200 origin "$GITHUB_SHA"');
+    expect(run!.indexOf("--deepen=200")).toBeLessThan(run!.indexOf("storybook-scope.mjs"));
+  });
 
   it("decides the scope before building, checks the build's preloads right after it, and skips the build and story check only when it says so", () => {
     expect(steps.indexOf(step("Ouro UI test scope"))).toBeLessThan(steps.indexOf(step("Build Storybook")));
