@@ -7626,7 +7626,7 @@ public enum GetNotificationSettingsAction {
 
 public struct GetNotificationSettingsIntent: AppIntent {
     public static let title: LocalizedStringResource = "Notification settings"
-    public static let description = IntentDescription("See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.")
+    public static let description = IntentDescription("See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef who has cooked, forked or saved one of the person's recipes cooks a recipe of their own for the first time). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.")
 
     public init() {}
 
@@ -7721,7 +7721,7 @@ public struct UpdateNotificationSettingsIntent: AppIntent {
     public var forks: Bool?
     @Parameter(title: "Saves to cookbooks", description: "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is.")
     public var cookbookSaves: Bool?
-    @Parameter(title: "New recipes by fellow chefs", description: "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time. Leave it out to keep it as it is.")
+    @Parameter(title: "New recipes by fellow chefs", description: "Whether to notify the person when a chef who has cooked, forked or saved one of the person's recipes cooks a recipe of their own for the first time. Leave it out to keep it as it is.")
     public var fellowChefFirstCooks: Bool?
 
     public init() {}
