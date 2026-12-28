@@ -204,9 +204,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Stop a token from working."
       }
     },
     {
@@ -741,9 +738,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Delete one of your recipes."
       }
     },
     {
@@ -979,9 +973,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Move every recipe from one tag, category or tool to another, then delete the first."
       }
     },
     {
@@ -1020,9 +1011,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Delete one of your tags, categories or tools. Its recipes are kept."
       }
     },
     {
@@ -1573,9 +1561,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Delete one of your cookbooks. Its recipes are kept."
       }
     },
     {
@@ -1856,9 +1841,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Delete a cook you logged."
       }
     },
     {
@@ -3291,7 +3273,7 @@
     {
       "name": "change_username",
       "title": "Change username",
-      "description": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "description": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3314,9 +3296,6 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
-      },
-      "_meta": {
-        "ouro.bot/confirm": "Change the name other chefs see and your profile's address."
       }
     },
     {

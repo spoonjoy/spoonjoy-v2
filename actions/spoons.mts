@@ -43,7 +43,8 @@ export const updateSpoon = defineAction({
 
 export const deleteSpoon = defineAction({
   id: "delete_spoon",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Delete a cook",
   description: "Delete a cook you logged.",
   agent: "Soft-delete a spoon owned by the authenticated principal.",
