@@ -49,9 +49,15 @@ import { configure } from "@testing-library/react";
 // as a person reading the screen does; tests that read the printed copy say so.
 configure({ defaultIgnore: "script, style, [data-testid='recipe-print-page'] *" });
 import "./warning-policy";
-import { vi, beforeAll, expect } from "vitest";
+import { vi, afterAll, beforeAll, expect } from "vitest";
 import { refuseLongLikePatterns } from "./helpers/d1-like";
 import React from "react";
+
+afterAll(async () => {
+  if (typeof document === "undefined") return;
+  const { letGoOfAll } = await vi.importActual<typeof import("~/lib/pressed-controls")>("~/lib/pressed-controls");
+  letGoOfAll();
+});
 
 // happy-dom does not compile the app's Tailwind stylesheet. Supply its installed base
 // token here; CI's Ouro browser projects load the actual stylesheet and check the theme.
