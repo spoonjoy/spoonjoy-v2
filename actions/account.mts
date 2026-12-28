@@ -49,12 +49,14 @@ export const changeUsername = defineAction({
   idempotent: true,
 });
 
+const OLD_PHOTO_LINK = "Copies of a deleted photo can still open at its direct link for up to a day, so say so if they want it gone for privacy.";
+
 export const setProfilePhoto = defineAction({
   id: "set_profile_photo",
   consent: "write",
   label: "Set profile photo",
   description: "Add or replace your profile photo.",
-  agent: `Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. ${PHOTO_UPLOAD_STEPS}`,
+  agent: `Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. ${OLD_PHOTO_LINK} It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. ${PHOTO_UPLOAD_STEPS}`,
   input: {
     uploadId: photoUploadId,
     imageBase64: photoImageBase64,
@@ -71,7 +73,7 @@ export const removeProfilePhoto = defineAction({
   consent: "write",
   label: "Remove profile photo",
   description: "Go back to having no profile photo.",
-  agent: "Remove and delete the person's profile photo. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
+  agent: `Remove and delete the person's profile photo. ${OLD_PHOTO_LINK} Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.`,
   input: { ownerEmail },
   output: {},
   destructive: true,
