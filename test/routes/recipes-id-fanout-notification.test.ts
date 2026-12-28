@@ -54,18 +54,15 @@ describe("recipes.$id action — fellow_chef_origin_cook fan-out wiring (route)"
     fellowAId = fellowA.id;
     fellowBId = fellowB.id;
 
-    // Spooner has previously engaged with fellowA + fellowB recipes (spoons on their work)
-    const fellowARecipe = await db.recipe.create({
-      data: { title: "A-Recipe", chefId: fellowAId },
-    });
-    const fellowBRecipe = await db.recipe.create({
-      data: { title: "B-Recipe", chefId: fellowBId },
+    // fellowA + fellowB have cooked an older recipe of the spooner's.
+    const olderRecipe = await db.recipe.create({
+      data: { title: "Older Dish", chefId: spoonerId },
     });
     await db.recipeSpoon.create({
-      data: { chefId: spoonerId, recipeId: fellowARecipe.id, note: "old1" },
+      data: { chefId: fellowAId, recipeId: olderRecipe.id, note: "old1" },
     });
     await db.recipeSpoon.create({
-      data: { chefId: spoonerId, recipeId: fellowBRecipe.id, note: "old2" },
+      data: { chefId: fellowBId, recipeId: olderRecipe.id, note: "old2" },
     });
 
     // Spooner's own new recipe — origin cook target.
