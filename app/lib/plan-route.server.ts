@@ -14,6 +14,11 @@ export function planFieldsOf(form: FormData): PlanFields {
   return fields;
 }
 
+/** The ids of the meals the page showed when the cook pressed its add-to-list button. */
+export function mealsShown(fields: PlanFields): string[] {
+  return (fields.meals ?? "").split(",").filter(Boolean);
+}
+
 export function planRefused(intent: string | undefined, general: string, status = 400) {
   return data({ ...(intent ? { intent } : {}), errors: { general } }, { status });
 }

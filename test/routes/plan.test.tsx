@@ -189,7 +189,7 @@ describe("meal plan route", () => {
 
       const result = answer(await act({ intent: "add-week-to-list", week: "2026-11-23" }));
 
-      expect(result.data).toEqual({ intent: "add-week-to-list", added: { meals: 3, missing: 0 } });
+      expect(result.data).toEqual({ intent: "add-week-to-list", added: { meals: 3, missing: 0, planned: 3, gone: 0 } });
       expect(await listItems()).toEqual([
         { name: "lemon", quantity: 5, unit: "whole" },
         { name: "rice", quantity: 600, unit: "g" },
@@ -210,9 +210,9 @@ describe("meal plan route", () => {
       await act({ intent: "add-recipe", entryToken: "t-1", date: "2026-11-23", mealType: "dinner", recipeId: rice.id, scaleFactor: "1" });
       await act({ intent: "add-week-to-list", week: "2026-11-23" });
 
-      expect(answer(await act({ intent: "add-week-to-list", week: "2026-11-23" })).data).toEqual({ intent: "add-week-to-list", added: { meals: 0, missing: 0 } });
+      expect(answer(await act({ intent: "add-week-to-list", week: "2026-11-23" })).data).toEqual({ intent: "add-week-to-list", added: { meals: 0, missing: 0, planned: 1, gone: 0 } });
       await act({ intent: "add-recipe", entryToken: "t-2", date: "2026-11-24", mealType: "dinner", recipeId: salmon.id, scaleFactor: "1" });
-      expect(answer(await act({ intent: "add-week-to-list", week: "2026-11-23" })).data).toEqual({ intent: "add-week-to-list", added: { meals: 1, missing: 0 } });
+      expect(answer(await act({ intent: "add-week-to-list", week: "2026-11-23" })).data).toEqual({ intent: "add-week-to-list", added: { meals: 1, missing: 0, planned: 2, gone: 0 } });
       expect(await listItems()).toEqual([
         { name: "rice", quantity: 200, unit: "g" },
         { name: "salmon", quantity: 300, unit: "g" },
@@ -220,7 +220,7 @@ describe("meal plan route", () => {
     });
 
     it("adds nothing when the week has no recipes, and refuses a week that isn't a day", async () => {
-      expect(answer(await act({ intent: "add-week-to-list", week: "2026-11-23" })).data).toEqual({ intent: "add-week-to-list", added: { meals: 0, missing: 0 } });
+      expect(answer(await act({ intent: "add-week-to-list", week: "2026-11-23" })).data).toEqual({ intent: "add-week-to-list", added: { meals: 0, missing: 0, planned: 0, gone: 0 } });
       expect(await listItems()).toEqual([]);
       const refused = answer(await act({ intent: "add-week-to-list", week: "soon" }));
       expect(refused).toMatchObject({ status: 400, data: { intent: "add-week-to-list", errors: { general: "Choose a week to shop for." } } });
@@ -522,20 +522,49 @@ describe("meal plan route", () => {
       expect(screen.getByRole("button", { name: "Add 1 meal to the list" })).not.toHaveAttribute("aria-disabled");
     });
 
+    it("says so when another device removed the meals this page still shows, instead of that they were on the list", async () => {
+      const rice = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Lemon Herb Rice" } });
+      const salmon = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Miso Salmon" } });
+      await act({ intent: "add-recipe", entryToken: "t-gone-1", date: "2026-11-23", mealType: "dinner", recipeId: rice.id, scaleFactor: "1" });
+      await act({ intent: "add-recipe", entryToken: "t-gone-2", date: "2026-11-24", mealType: "dinner", recipeId: salmon.id, scaleFactor: "1" });
+      const removeOne = async (title: string) => {
+        const { id } = await db.planEntry.findFirstOrThrow({ where: { recipeTitle: title } });
+        await act({ intent: "remove", entryId: id });
+      };
+      const press = async (name: string) => {
+        const form = screen.getByRole("button", { name }).closest("form")!;
+        const fields = Object.fromEntries([...form.querySelectorAll("input")].map((input) => [input.name, input.value]));
+        const { data: said } = answer(await act(fields));
+        const { container } = render(<WeekListAnswer answer={said as never} />);
+        return within(container).getByRole("status").textContent;
+      };
+
+      await renderPage();
+      await removeOne("Miso Salmon");
+      expect(await press("Add 2 meals to the list")).toBe("Added 1 meal to your shopping list; 1 meal is no longer in this week's plan. Open the list");
+      expect(await press("Add 2 meals to the list")).toBe("1 meal is no longer in this week's plan. The rest were already on the list, so nothing more went on it.");
+      await removeOne("Lemon Herb Rice");
+      expect(await press("Add 2 meals to the list")).toBe("This week no longer has any meals to shop for, so nothing was added to the list.");
+    });
+
     it("says what went on the list, and what couldn't", () => {
       const { container, rerender } = render(<WeekListAnswer answer={undefined} />);
       // Only what this shows: HX's announcer for busy buttons is a status too, and stays on the page.
       const shown = within(container);
       expect(shown.queryByRole("status")).toBeNull();
-      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 2, missing: 0 } }} />);
+      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 2, missing: 0, planned: 2, gone: 0 } }} />);
       expect(shown.getByRole("status").textContent).toBe("Added 2 meals to your shopping list. Open the list");
       expect(shown.getByRole("link", { name: "Open the list" }).getAttribute("href")).toBe("/shopping-list");
-      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 1, missing: 1 } }} />);
+      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 1, missing: 1, planned: 2, gone: 0 } }} />);
       expect(shown.getByRole("status").textContent).toBe("Added 1 meal to your shopping list; 1 recipe is no longer available. Open the list");
-      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 2 } }} />);
+      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 2, planned: 2, gone: 0 } }} />);
       expect(shown.getByRole("status").textContent).toBe("Added 0 meals to your shopping list; 2 recipes are no longer available. Open the list");
-      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 0 } }} />);
+      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 0, planned: 2, gone: 0 } }} />);
       expect(shown.getByRole("status").textContent).toBe("This week's meals were already on the list, so nothing more went on it.");
+      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 1, missing: 1, planned: 2, gone: 2 } }} />);
+      expect(shown.getByRole("status").textContent).toBe("Added 1 meal to your shopping list; 1 recipe is no longer available; 2 meals are no longer in this week's plan. Open the list");
+      rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", added: { meals: 0, missing: 0, planned: 1, gone: 1 } }} />);
+      expect(shown.getByRole("status").textContent).toBe("1 meal is no longer in this week's plan. The rest were already on the list, so nothing more went on it.");
       rerender(<WeekListAnswer answer={{ intent: "add-note", errors: { general: "Give the note a title." } }} />);
       expect(shown.queryByRole("status")).toBeNull();
       rerender(<WeekListAnswer answer={{ intent: "add-week-to-list", errors: { general: "Choose a week to shop for." } }} />);

@@ -4,7 +4,7 @@
 // or on another device as well. The list writes its ingredients and those records together, so neither is there without
 // the other, and two people shopping for one week at the same moment add each meal once.
 import { addDays, type LocalDate } from "../model/local-date";
-import { scaleToList } from "../model/plan-entry";
+import { scaleToList, type PlanEntry } from "../model/plan-entry";
 import type { PlanScope, PlanSettings, PlanStore } from "./plan";
 
 /** A planned meal that still needs `scale` of its recipe on the list, which takes it from being listed at `from` to `to`. */
@@ -12,6 +12,9 @@ export type MealToList = { entryId: string; recipeId: string; scale: number; fro
 
 /** How many meals went on the list, and how many had a recipe that is gone. */
 export type MealsListed = { meals: number; missing: number };
+
+/** `planned` is how many meals with a recipe the days hold, and `gone` how many of the meals the cook was shown they no longer do. */
+export type DaysListed = MealsListed & { planned: number; gone: number };
 
 export interface ShoppingListPort {
   /**
@@ -27,16 +30,23 @@ export type DaysToShop = { from: LocalDate; to: LocalDate };
 
 /**
  * Adds the meals planned from `days.from` to `days.to` (at most a week) that are not on the list yet, each at its
- * scale, or only what its scale grew by since it went on.
+ * scale, or only what its scale grew by since it went on. `shown` is the ids of the meals the cook was looking at, so
+ * the answer can count the ones another device has removed or moved to other days.
  */
-export async function addPlannedMealsToList(store: PlanStore, list: ShoppingListPort, scope: PlanScope, days: DaysToShop): Promise<MealsListed> {
+export async function addPlannedMealsToList(store: PlanStore, list: ShoppingListPort, scope: PlanScope, days: DaysToShop, shown: readonly string[] = []): Promise<DaysListed> {
   if (days.to < days.from) throw new Error("The days to shop for must run from an earlier day to a later one.");
   if (days.to > addDays(days.from, 6)) throw new Error("Shop for a week at most.");
   const plan = await store.planFor(scope);
-  return list.addMeals(plan, async () =>
-    (await store.entriesBetween(plan, days.from, days.to)).flatMap((meal) => {
+  // The list may read the meals again, and what it adds is what it read last, so the counts come from that read too.
+  let meals: PlanEntry[] = [];
+  const listed = await list.addMeals(plan, async () => {
+    meals = await store.entriesBetween(plan, days.from, days.to);
+    return meals.flatMap((meal) => {
       const scale = scaleToList(meal);
       // scaleToList is above 0 only for a recipe, so recipeId is set.
       return scale > 0 ? [{ entryId: meal.id, recipeId: meal.recipeId as string, scale, from: meal.listedScale, to: meal.scaleFactor }] : [];
-    }));
+    });
+  });
+  const ids = new Set(meals.map((meal) => meal.id));
+  return { ...listed, planned: meals.filter((meal) => meal.recipeId !== null).length, gone: shown.filter((id) => !ids.has(id)).length };
 }

@@ -22,7 +22,7 @@ import { requireUserId } from "~/lib/session.server";
 import { ownListForPlan } from "~/lib/shopping-list.server";
 import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.server";
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
-import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
+import { changePlanEntry, mealsShown, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
 import { usePlanToday } from "~/hooks/use-plan-today";
@@ -107,7 +107,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       if (!day) return planRefused(intent, "Choose a week to shop for.");
       const { start } = await getWeek(store, { cook: userId }, day);
       const list = await ownListForPlan(context, userId);
-      const added = await addPlannedMealsToList(store, list, { cook: userId }, { from: start, to: addDays(start, 6) });
+      const added = await addPlannedMealsToList(store, list, { cook: userId }, { from: start, to: addDays(start, 6) }, mealsShown(fields));
       return data({ intent, added });
     }
     return await changePlanEntry(store, { cook: userId }, userId, fields, "/plan");
@@ -134,10 +134,11 @@ export default function PlanPage() {
           <PageHeader eyebrow="Meal plan" title={weekTitle(week.start)} size="lg" divider description="Plan the week's meals: a recipe to cook, or a note like eating out.">
             <div className="mt-4 flex flex-wrap gap-2">
               <WeekLinks basePath="/plan" start={week.start} />
-              {planned > 0 ? (
+              {planned.length > 0 ? (
                 <RouterForm method="post">
                   <input type="hidden" name="intent" value="add-week-to-list" />
                   <input type="hidden" name="week" value={week.start} />
+                  <input type="hidden" name="meals" value={planned.join(",")} />
                   <AddWeekButton left={left} />
                 </RouterForm>
               ) : null}

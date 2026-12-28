@@ -260,7 +260,7 @@ describe.each([
     };
     const [ann, ben] = pair();
     const answers = await atOnce([ann, press], [ben, press], LIST_WRITE);
-    expect(answers.map(({ data }) => data.added)).toEqual([{ meals: 0, missing: 0 }, { meals: 1, missing: 0 }]);
+    expect(answers.map(({ data }) => data.added)).toEqual([{ meals: 0, missing: 0, planned: 1, gone: 0 }, { meals: 1, missing: 0, planned: 1, gone: 0 }]);
     expect(listed()).toEqual(["6 cup rice"]);
   });
 

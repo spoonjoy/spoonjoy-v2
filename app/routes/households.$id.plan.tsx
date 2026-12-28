@@ -20,7 +20,7 @@ import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { d1UnavailableWebResponse } from "~/lib/d1-write-retry.server";
-import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
+import { changePlanEntry, mealsShown, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
@@ -102,7 +102,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const onList = d1HouseholdListRecipes(requestD1(context) as D1ReadDatabase, { listId: list.id, userId });
       const week = { from: start, to: addDays(start, 6) };
       // The list writes the new meals together, so chicken stock in two of them is one line.
-      const added = await addPlannedMealsToList(plans, onList, scope, week);
+      const added = await addPlannedMealsToList(plans, onList, scope, week, mealsShown(fields));
       return data({ intent, added, list: { name: list.name, href: `/households/${household.id}/lists/${list.id}` } });
     }
     return await changePlanEntry(plans, scope, userId, fields, `/households/${household.id}/plan`);
@@ -129,10 +129,11 @@ export default function HouseholdPlanPage() {
             <div className="mt-4 flex flex-wrap gap-2">
               <WeekLinks basePath={basePath} start={week.start} />
             </div>
-            {canEdit && lists.length > 0 && planned > 0 ? (
+            {canEdit && lists.length > 0 && planned.length > 0 ? (
               <RouterForm method="post" className="mt-4 flex flex-wrap items-end gap-2">
                 <input type="hidden" name="intent" value="add-week-to-list" />
                 <input type="hidden" name="week" value={week.start} />
+                <input type="hidden" name="meals" value={planned.join(",")} />
                 <NativeSelect label="Shopping list" name="listId" options={lists.map((list) => ({ value: list.id, label: list.name }))} />
                 <AddWeekButton left={left} />
               </RouterForm>

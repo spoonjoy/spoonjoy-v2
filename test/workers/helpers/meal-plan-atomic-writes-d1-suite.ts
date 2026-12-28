@@ -58,8 +58,8 @@ describe.each([
     const shop = async (binding: D1Database) => addPlannedMealsToList(await storeOn(binding), await listOn(binding), scope, DAYS);
     let other: unknown;
     const racing = before(/SET "listedScale"/, async () => { other = await shop(database()); });
-    expect(await shop(racing.binding as never)).toEqual({ meals: 0, missing: 0 });
-    expect([racing.landed(), other]).toEqual([true, { meals: 1, missing: 0 }]);
+    expect(await shop(racing.binding as never)).toEqual({ meals: 0, missing: 0, planned: 1, gone: 0 });
+    expect([racing.landed(), other]).toEqual([true, { meals: 1, missing: 0, planned: 1, gone: 0 }]);
     const { results } = household
       ? await database().prepare(`SELECT "text" FROM "HouseholdListItem" WHERE "listId" = 'mpa-list'`).all()
       : await database().prepare(`SELECT "quantity" FROM "ShoppingListItem" WHERE "ingredientRefId" = 'mpa-ref'`).all();

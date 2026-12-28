@@ -1,10 +1,12 @@
 // The meal plan page's action answers, and which of its forms each one belongs to.
+import type { DaysListed } from "../application/plan-to-list";
+
 export type PlanActionAnswer =
   | {
       intent?: string;
       errors?: { general?: string };
       error?: string;
-      added?: { meals: number; missing: number };
+      added?: DaysListed;
       /** The list the week went on, when it isn't the cook's own shopping list. */
       list?: { name: string; href: string };
       /** A calendar link just made: shown this once, since only its hash is kept. */

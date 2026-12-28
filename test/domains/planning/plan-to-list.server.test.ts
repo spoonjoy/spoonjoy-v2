@@ -95,7 +95,7 @@ describe("adding planned meals to the shopping list", () => {
     await addEntry(store, scope, "next-week", { kind: "recipe", date: "2026-11-30", mealType: "dinner", recipeId: soup.id });
     await addEntry(store, scope, "note", { kind: "note", date: "2026-11-24", mealType: "dinner", title: "Eat out" });
 
-    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 3, missing: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, week)).toMatchObject({ meals: 3, missing: 0 });
 
     expect(added).toEqual([
       { recipeId: rice.id, scale: 2 },
@@ -113,11 +113,11 @@ describe("adding planned meals to the shopping list", () => {
 
     // A fresh store is a reload or another device: all it has is what the meals recorded.
     store = prismaPlanStore(db);
-    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 0, missing: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, week)).toMatchObject({ meals: 0, missing: 0 });
     expect(added).toEqual([]);
 
     await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: soup.id });
-    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 1, missing: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, week)).toMatchObject({ meals: 1, missing: 0 });
     expect(added).toEqual([{ recipeId: soup.id, scale: 1 }]);
   });
 
@@ -129,8 +129,26 @@ describe("adding planned meals to the shopping list", () => {
     await addEntry(store, scope, "mon-2", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: soup.id });
     added = [];
 
-    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 1, missing: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, week)).toMatchObject({ meals: 1, missing: 0 });
     expect(added).toEqual([{ recipeId: soup.id, scale: 1 }]);
+  });
+
+  it("counts the meals planned, and the ones shown that are gone, from the read the list was written from", async () => {
+    const { rice, scope } = await cookWithRecipes();
+    for (const [id, date] of [["mon", "2026-11-23"], ["tue", "2026-11-24"], ["wed", "2026-11-25"]] as const) {
+      await addEntry(store, scope, id, { kind: "recipe", date, mealType: "dinner", recipeId: rice.id });
+    }
+    await addEntry(store, scope, "note", { kind: "note", date: "2026-11-24", mealType: "dinner", title: "Eat out" });
+    await db.planEntry.update({ where: { id: "wed" }, data: { date: "2026-11-30" } });
+    // Another device removes Tuesday's meal after the list's first read, so the list reads again.
+    const readsTwice: ShoppingListPort = {
+      async addMeals(plan, mealsLeft) {
+        await mealsLeft();
+        await removeEntry(store, scope, "tue");
+        return list.addMeals(plan, mealsLeft);
+      },
+    };
+    expect(await addPlannedMealsToList(store, readsTwice, scope, week, ["mon", "tue", "wed"])).toEqual({ meals: 1, missing: 0, planned: 1, gone: 2 });
   });
 
   it("adds only what a meal's scale grew by, and nothing when it shrank", async () => {
@@ -140,13 +158,13 @@ describe("adding planned meals to the shopping list", () => {
     added = [];
 
     await db.planEntry.update({ where: { id: "mon" }, data: { scaleFactor: 2 } });
-    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 1, missing: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, week)).toMatchObject({ meals: 1, missing: 0 });
     expect(added).toEqual([{ recipeId: rice.id, scale: 1 }]);
     expect(await listedScales(scope)).toEqual({ mon: 2 });
 
     added = [];
     await db.planEntry.update({ where: { id: "mon" }, data: { scaleFactor: 1 } });
-    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 0, missing: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, week)).toMatchObject({ meals: 0, missing: 0 });
     expect(added).toEqual([]);
     expect(await listedScales(scope)).toEqual({ mon: 2 });
   });
@@ -174,7 +192,7 @@ describe("adding planned meals to the shopping list", () => {
     await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: rice.id, scaleFactor: 4 });
     gone.add(rice.id);
 
-    expect(await addPlannedMealsToList(store, list, scope, { from: "2026-11-24", to: "2026-11-24" })).toEqual({ meals: 0, missing: 1 });
+    expect(await addPlannedMealsToList(store, list, scope, { from: "2026-11-24", to: "2026-11-24" })).toMatchObject({ meals: 0, missing: 1 });
     expect(await listedScales(scope)).toEqual({ mon: 0, tue: 4 });
   });
 

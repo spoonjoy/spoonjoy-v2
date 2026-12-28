@@ -223,15 +223,15 @@ describe("a household's week on one of its shopping lists", () => {
     const answer = await call(action, "ann", { fields: shop() });
     expect(payload(answer)).toEqual({
       intent: "add-week-to-list",
-      added: { meals: 1, missing: 0 },
+      added: { meals: 1, missing: 0, planned: 1, gone: 0 },
       list: { name: "Groceries", href: "/households/h1/lists/l1" },
     });
-    expect(payload(await call(action, "ann", { fields: shop() })).added).toEqual({ meals: 0, missing: 0 });
+    expect(payload(await call(action, "ann", { fields: shop() })).added).toEqual({ meals: 0, missing: 0, planned: 1, gone: 0 });
     expect(items()).toEqual([{ text: "3 cup beans", addedById: "ann" }]);
     expect(entries(await call(loader, "ben", { query: WEEK })).map((entry) => entry.listedScale)).toEqual([2]);
 
     await call(action, "ben", { fields: { intent: "add-recipe", date: "2027-03-04", mealType: "dinner", recipeId: "r-ben", scaleFactor: "1" } });
-    expect(payload(await call(action, "ann", { fields: shop() })).added).toEqual({ meals: 1, missing: 0 });
+    expect(payload(await call(action, "ann", { fields: shop() })).added).toEqual({ meals: 1, missing: 0, planned: 2, gone: 0 });
     expect(items()).toEqual([{ text: "3 cup beans", addedById: "ann" }, { text: "1 ½ cup beans", addedById: "ann" }]);
   });
 
@@ -255,7 +255,7 @@ describe("a household's week on one of its shopping lists", () => {
         path: "/households/:id/plan",
         Component: PlanPage,
         loader: () => loaded,
-        action: () => ({ intent: "add-week-to-list", added: { meals: 1, missing: 0 }, list: { name: "Groceries", href: "/households/h1/lists/l1" } }),
+        action: () => ({ intent: "add-week-to-list", added: { meals: 1, missing: 0, planned: 1, gone: 0 }, list: { name: "Groceries", href: "/households/h1/lists/l1" } }),
       },
     ]);
     render(<Stub initialEntries={["/households/h1/plan?week=2027-03-01"]} />);
@@ -263,6 +263,31 @@ describe("a household's week on one of its shopping lists", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Add 1 meal to the list" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Added 1 meal to Groceries.");
     expect(within(screen.getByRole("status")).getByRole("link", { name: "Open the list" })).toHaveAttribute("href", "/households/h1/lists/l1");
+  });
+
+  it("says the week has no meals left when another cook removed the one this page still shows", async () => {
+    let loaded = payload(await call(loader, "ben", { query: WEEK }));
+    const Stub = createTestRoutesStub([
+      {
+        path: "/households/:id/plan",
+        Component: PlanPage,
+        loader: () => loaded,
+        action: async ({ request }) => {
+          const fields = Object.fromEntries(new URLSearchParams(await request.text()));
+          expect(fields.meals).toBe(loaded.week.days.flatMap((day: { entries: Array<{ id: string }> }) => day.entries)[0].id);
+          const said = payload(await call(action, "ben", { fields }));
+          loaded = payload(await call(loader, "ben", { query: WEEK }));
+          return said;
+        },
+      },
+    ]);
+    render(<Stub initialEntries={["/households/h1/plan?week=2027-03-01"]} />);
+    const add = await screen.findByRole("button", { name: "Add 1 meal to the list" });
+    run(`UPDATE "HouseholdPlanEntry" SET "deletedAt" = CURRENT_TIMESTAMP`);
+    await userEvent.setup().click(add);
+    expect(await screen.findByText("This week no longer has any meals to shop for, so nothing was added to the list.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /to the list|on your list/ })).toBeNull();
+    expect(items()).toEqual([]);
   });
 
   it("points a member with no lists yet at making one", async () => {
