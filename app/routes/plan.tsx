@@ -24,6 +24,7 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
+import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -77,6 +78,10 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await plannerUser(request, context);

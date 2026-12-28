@@ -97,7 +97,7 @@ describe("native sign-in outcomes", () => {
       {
         event: SIGN_IN_SUCCEEDED_EVENT,
         distinctId: "user_apple",
-        properties: { method: "apple", platform: "ios", app_version: "1.2.2", install_id: INSTALL_ID, new_account: true },
+        properties: { method: "apple", platform: "ios", app_version: "1.2.2", install_id: INSTALL_ID, new_account: true, app_proof: "missing" },
       },
     ]);
     expect(captureIdentify).toHaveBeenCalledWith(expect.anything(), { distinctId: "user_apple", anonDistinctId: `native_install:${INSTALL_ID}` });
@@ -139,7 +139,7 @@ describe("native sign-in outcomes", () => {
       {
         event: SIGN_IN_SUCCEEDED_EVENT,
         distinctId: "user_pw",
-        properties: { method: "password", platform: "native", app_version: null, install_id: null, new_account: false },
+        properties: { method: "password", platform: "native", app_version: null, install_id: null, new_account: false, app_proof: "missing" },
       },
     ]);
     expect(captureIdentify).not.toHaveBeenCalled();

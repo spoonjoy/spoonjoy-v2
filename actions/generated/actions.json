@@ -17,7 +17,7 @@
       "consent": "read",
       "label": "Authentication status",
       "description": "See whether this agent is connected to your Spoonjoy account.",
-      "agent": "Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.",
+      "agent": "Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.",
       "input": {},
       "output": {}
     },
@@ -1276,6 +1276,13 @@
           "label": "Recipe",
           "description": "The recipe whose ingredients to add, by id.",
           "kind": "string"
+        },
+        "scaleFactor": {
+          "label": "Scale",
+          "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
+          "optional": true,
+          "min": 0,
+          "kind": "number"
         },
         "idempotencyKey": {
           "label": "Idempotency key",
@@ -3050,7 +3057,7 @@
       "consent": "read",
       "label": "Notification settings",
       "description": "See which notifications you get.",
-      "agent": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
+      "agent": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). On Spoonjoy's settings page the switches are named, in that order, \"Someone cooks my recipe\", \"Someone forks my recipe\", \"Someone saves my recipe to a cookbook\" and \"A fellow chef cooks a new recipe of their own\": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -3070,25 +3077,25 @@
       "agent": "Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.",
       "input": {
         "cooks": {
-          "label": "Cooks",
+          "label": "Someone cooks my recipe",
           "description": "Whether to notify the person when someone cooks their recipe. Leave it out to keep it as it is.",
           "optional": true,
           "kind": "boolean"
         },
         "forks": {
-          "label": "Forks",
+          "label": "Someone forks my recipe",
           "description": "Whether to notify the person when someone forks their recipe. Leave it out to keep it as it is.",
           "optional": true,
           "kind": "boolean"
         },
         "cookbookSaves": {
-          "label": "Saves to cookbooks",
+          "label": "Someone saves my recipe to a cookbook",
           "description": "Whether to notify the person when someone saves their recipe to a cookbook. Leave it out to keep it as it is.",
           "optional": true,
           "kind": "boolean"
         },
         "fellowChefFirstCooks": {
-          "label": "New recipes by fellow chefs",
+          "label": "A fellow chef cooks a new recipe of their own",
           "description": "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe. Leave it out to keep it as it is.",
           "optional": true,
           "kind": "boolean"

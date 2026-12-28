@@ -20,6 +20,7 @@ import { NonceContext } from "~/lib/nonce";
 import { FOLD_BOOTSTRAP } from "~/lib/fold";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { revalidateUnlessNetworkFailure } from "~/lib/network-failure";
+import { isQuietReload } from "~/lib/quiet-reload";
 import { getConfiguredOAuthProviders, getOidcButtonLabel } from "~/lib/env.server";
 import { getOAuthEnv } from "~/lib/oauth-route.server";
 import { toAnalyticsPageUrl } from "~/lib/analytics";
@@ -86,9 +87,9 @@ export function links() {
   ];
 }
 
-// Hash-only navigations (entering or leaving cook mode) keep the loaded data.
+// Hash-only navigations (entering or leaving cook mode) and a page's quiet reload keep the loaded data.
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
-  return revalidateUnlessNetworkFailure(args, revalidateUnlessHashOnly(args));
+  return !isQuietReload(args) && revalidateUnlessNetworkFailure(args, revalidateUnlessHashOnly(args));
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {

@@ -10,7 +10,7 @@ const DEPLOYMENTS = [
   { created_at: "2026-12-26T09:10:35Z", payload: { build: 269, platform: "ios" } },
 ];
 
-const issues: Array<{ title: string; body: string; assignees: string[] }> = [];
+const issues: Array<{ title: string; body: string; assignees?: string[] }> = [];
 let store: Map<string, string>;
 let env: UptimeEnv;
 let clock: number;
@@ -45,7 +45,6 @@ beforeEach(() => {
     RECIPE_PATH: "/recipes/r1",
     GITHUB_REPOSITORY: "spoonjoy/spoonjoy-v2",
     APP_REPOSITORY: "spoonjoy/spoonjoy-apple",
-    ALERT_ASSIGNEE: "arimendelow",
     GITHUB_TOKEN: "test-token",
     STATE: { get: async (key) => store.get(key) ?? null, put: async (key, value) => void store.set(key, value) },
   };
@@ -54,12 +53,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("launch watch", () => {
-  it("opens one assigned issue for a released build that can't open, however many devices say so", async () => {
+  it("opens one issue for a released build that can't open, however many devices say so", async () => {
     expect(await recordLaunch(env, crash, deps)).toBe("trouble");
     expect(await recordLaunch(env, crash, deps)).toBe("known");
     expect(issues).toHaveLength(1);
     expect(issues[0].title).toBe("Spoonjoy 1.3.4 (270) for iPhone and iPad can't open on some devices");
-    expect(issues[0].assignees).toEqual(["arimendelow"]);
+    expect(issues[0].assignees).toBeUndefined();
     expect(issues[0].body).toContain("Not yet, as far as we've heard.");
 
     await recordLaunch(env, { ...crash, platform: "macos", build: "178" }, deps);

@@ -483,6 +483,8 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `POST` | `/api/v1/native/telemetry` | Authenticated chef | `account:read` |
 | `POST` | `/api/v1/native/diagnostics` | Optional (Spoonjoy Apple app) | none |
 | `GET` | `/api/v1/native/config` | None (public) | none |
+| `POST` | `/api/v1/native/app-challenge` | None (Spoonjoy Apple app) | none |
+| `POST` | `/api/v1/native/app-key` | None (Spoonjoy Apple app) | none |
 | `GET` | `/api/v1/search` | Optional | `shopping_list:read` only for private shopping-list results |
 | `GET` | `/api/v1/recipes` | Optional | `recipes:read` when authenticated |
 | `POST` | `/api/v1/recipes` | Authenticated chef | `kitchen:write` |
@@ -587,6 +589,16 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `GET` | `/api/v1/tokens` | Authenticated chef | `tokens:read` |
 | `POST` | `/api/v1/tokens` | Authenticated chef | `tokens:write` |
 | `DELETE` | `/api/v1/tokens/{credentialId}` | Authenticated chef | `tokens:write` |
+
+## App Attest
+
+The Spoonjoy Apple app can prove that a sign-in comes from the real app on a real device, with Apple's [App Attest](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server). Spoonjoy only counts the answer. It refuses nobody, and other clients can ignore all of this.
+
+1. `POST /api/v1/native/app-challenge` answers `201` with `{ "challenge": "...", "expiresInSeconds": 600 }`. Each challenge works once.
+2. `POST /api/v1/native/app-key` takes `{ "key", "challenge", "attestation" }` once per key and answers `201` with `{ "kept": true }`, or `false` when Apple's certificate doesn't show that the Spoonjoy app made the key. The key is kept without an account, with only the day it was last used, and is dropped after 90 days unused.
+3. `POST /api/v1/auth/apple/native`, `POST /api/v1/auth/password/native` and the `authorization_code` exchange at `POST /oauth/token` read an `X-App-Proof` header: base64 JSON of `{ "key", "challenge", "assertion" }`. The assertion signs the challenge, method, path and the body's SHA-256 in hex, joined by newlines. An app with no proof sends why instead: `unsupported`, `unavailable`, `failed` or `late`.
+
+The answer carries `X-App-Proof: unknown` when Spoonjoy no longer has the key, so the app makes another. What each proof said is the `app_proof` property described in [`analytics-privacy.md`](analytics-privacy.md). A server with no valid `APPLE_TEAM_ID`, such as a self-hosted one, answers `404` to the first two and checks nothing.
 
 ## Native kill switches
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Form, useNavigation, useSubmit } from "react-router";
+import { Form, useLocation, useNavigation, useSubmit } from "react-router";
 import { ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { Button } from "~/components/ouro/button/button";
 import { Checkbox } from "~/components/ouro/checkbox/checkbox";
@@ -39,6 +39,7 @@ export function RecipePhotoStudio({
 }: RecipePhotoStudioProps) {
   const submitInFlightRef = useRef(false);
   const navigation = useNavigation();
+  const { key: locationKey } = useLocation();
   const submit = useSubmit();
   // The same photo submitted again (after a 503 or a lost answer) makes one cover, not two.
   const coverToken = useActionWriteToken(PHOTO_STUDIO_INTENTS);
@@ -54,12 +55,14 @@ export function RecipePhotoStudio({
     }
   }, [postAsSpoon]);
 
+  // A post answered at once can end before React renders it submitting. The location's key changes when any navigation
+  // ends, so the form is freed then too.
   useEffect(() => {
     if (navigation.state === "idle") {
       submitInFlightRef.current = false;
       setSubmitStarted(false);
     }
-  }, [navigation.state]);
+  }, [navigation.state, locationKey]);
 
   const isRouterPostingPhoto =
     navigation.state !== "idle" &&
@@ -113,7 +116,7 @@ export function RecipePhotoStudio({
     }
 
     submitInFlightRef.current = true;
-    setTimeout(() => setSubmitStarted(true), 0);
+    setSubmitStarted(true);
     submit(formData, { method: "post", encType: "multipart/form-data" });
   }
 

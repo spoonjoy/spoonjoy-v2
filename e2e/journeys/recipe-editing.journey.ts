@@ -7,7 +7,7 @@
 // recipe. AI ingredient parsing is switched off in favour of manual entry (QA may have no OpenAI
 // key), except for one deliberate parse on the Add Step page, which must not take the page down.
 import { test as journeyTest, expect } from "./support/journey";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { chooseMenuItem } from "./support/menu";
@@ -69,6 +69,28 @@ async function expectCookProgressSynced(page: Page) {
 // The owner's recipe actions are in the header's ⋯ menu, as the Apple app's.
 function chooseRecipeAction(page: Page, name: string) {
   return chooseMenuItem(page, page.getByTestId("recipe-header-more-action"), name);
+}
+
+// The message has stopped moving, all of it shows, and none of it is over this part of the page.
+async function expectClear(message: Locator, part: Locator) {
+  await expect(message).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => {
+      const moving = await message.evaluateAll((elements) => elements.some((element) => element.getAnimations().some((animation) => animation.playState === "running")));
+      if (moving) return "still moving";
+      const [over, under] = [await message.boundingBox(), await part.boundingBox()];
+      if (!over || !under) return "not on the page";
+      const apart = over.y + over.height <= under.y || under.y + under.height <= over.y || over.x + over.width <= under.x || under.x + under.width <= over.x;
+      return apart ? "clear" : "covered";
+    })
+    .toBe("clear");
+}
+
+// Presses the middle of the button where it is. A locator's click would first scroll the button clear of what covers it.
+async function pressInPlace(page: Page, button: Locator, isMobile: boolean) {
+  const box = (await button.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 }
 
 test.describe("Recipe create and edit", () => {
@@ -298,6 +320,99 @@ test.describe("Recipe create and edit", () => {
     const deleteRecipeDialog = page.getByRole("alertdialog", { name: /^Delete ".+"\?$/ });
     await deleteRecipeDialog.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page).toHaveURL(pathUrl("/recipes"));
+  });
+
+  test("a new recipe whose save gets no answer can be sent again with the message still up @mutates", async ({
+    page,
+    isMobile,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const title = `Journey Lost Save ${testInfo.project.name} ${Date.now().toString(36)}`;
+    const createButton = page.getByRole("button", { name: "Create recipe", exact: true });
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const saveRequest = (url: URL) => url.pathname === "/recipes/new.data";
+
+    // In a window this size the page ends with Create recipe in the corner where messages show.
+    if (!isMobile) await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/recipes/new");
+    await waitForHydration(page);
+    await page.getByLabel(requiredLabel("Title"), { exact: true }).fill(title);
+
+    // No save reaches the server while the connection is down. Two are lost, and each may log an error.
+    const lostSave = /^Failed to load resource: (?!the server responded)/;
+    expectConsoleError(lostSave, { url: /\/recipes\/new\.data/, optional: true });
+    expectConsoleError(lostSave, { url: /\/recipes\/new\.data/, optional: true });
+    let lost = 0;
+    await page.route(saveRequest, async (route) => {
+      lost += 1;
+      await route.abort("connectionreset");
+    });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(createButton).toBeInViewport({ ratio: 1 });
+    await pressInPlace(page, createButton, isMobile);
+    await expect(lostMessage).toBeVisible();
+    await expectClear(lostMessage, createButton);
+    await testInfo.attach("lost-save-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    // The page's last line can be scrolled out from under it too.
+    const lastLine = page.getByRole("contentinfo");
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(lastLine).toBeInViewport({ ratio: 1 });
+    await expectClear(lostMessage, lastLine);
+
+    // Again from the keyboard, and it is lost again.
+    await expect(createButton).toBeEnabled();
+    await createButton.press("Enter");
+    await expect.poll(() => lost).toBe(2);
+    await expect(createButton).toBeEnabled();
+    await expect(lostMessage).toBeVisible();
+    await expectClear(lostMessage, createButton);
+
+    // The connection is back: the same button, where it is, saves the recipe.
+    await page.unroute(saveRequest);
+    await pressInPlace(page, createButton, isMobile);
+    await expect(page).toHaveURL(RECIPE_URL);
+    await expect(lostMessage).toHaveCount(0);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
+    });
+  });
+
+  test("a planned note that gets no answer leaves its sheet's fields and button clear of the message", async ({ page, isMobile, expectConsoleError }, testInfo) => {
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    await page.goto("/plan?week=2027-03-01");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Plan a meal for Thursday", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Add to Thursday, Mar 4", exact: true });
+    await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+    await sheet.getByRole("textbox", { name: "Title", exact: true }).fill("Eat out");
+    const note = sheet.getByRole("textbox", { name: "Note", exact: true });
+    await note.fill("Tacos on Main Street");
+
+    // Neither press reaches the server, so the plan stays as it was.
+    const lostSave = /^Failed to load resource: (?!the server responded)/;
+    expectConsoleError(lostSave, { url: /\/plan\.data/, optional: true });
+    expectConsoleError(lostSave, { url: /\/plan\.data/, optional: true });
+    let lost = 0;
+    await page.route((url) => url.pathname === "/plan.data", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      lost += 1;
+      await route.abort("connectionreset");
+    });
+    const addNote = sheet.getByRole("button", { name: "Add note", exact: true });
+    await addNote.click();
+    await expect(lostMessage).toBeVisible();
+    await expectClear(lostMessage, addNote);
+    await expectClear(lostMessage, note);
+    await testInfo.attach("lost-note-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    // The button takes a second press where it is, with the message still up.
+    await expect(addNote).toBeEnabled();
+    await pressInPlace(page, addNote, isMobile);
+    await expect.poll(() => lost).toBe(2);
+    await expect(lostMessage).toBeVisible();
+    await expect(note).toHaveValue("Tacos on Main Street");
   });
 
   // Every cook chooses who can see each recipe. A recipe the cook

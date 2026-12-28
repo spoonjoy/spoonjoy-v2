@@ -1,3 +1,4 @@
+import { agentConnectionScopeFix } from "~/lib/oauth-scope-labels";
 import { settleStuckCoverGenerations, stuckCoverStore } from "~/lib/recipe-cover-stuck.server";
 import { gateAccountCreation, type ServerAccessEnv } from "~/lib/server-access.server";
 import { D1WriteUnavailableError, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
@@ -1580,6 +1581,10 @@ function withRaceRetry<T>(attempt: () => Promise<T>): Promise<T> {
 
 const RECIPE_CHANGED_DURING_REQUEST_MESSAGE = "This recipe changed while this request ran; reload it and try again.";
 
+/** Whether this caller may change anything: a connection only when the person allowed it a scope that writes. */
+const canWrite = ({ principal, defaultOwnerEmail }: SpoonjoyApiContext) =>
+  principal ? principal.scopes.some((scope) => scope.endsWith(":write")) : Boolean(defaultOwnerEmail);
+
 const healthTool: SpoonjoyApiOperation = {
   ...declaredOperation("health"),
   async handle(_args, context) {
@@ -1589,7 +1594,7 @@ const healthTool: SpoonjoyApiOperation = {
       authenticated: Boolean(context.principal),
       authSource: context.principal?.source ?? null,
       defaultOwnerEmail: context.defaultOwnerEmail ?? null,
-      writable: Boolean(context.principal ?? context.defaultOwnerEmail),
+      writable: canWrite(context),
     });
   },
 };
@@ -1616,7 +1621,6 @@ const authStatusTool: SpoonjoyApiOperation = {
           select: { id: true, email: true, username: true },
         })
       : null;
-    const writable = Boolean(context.principal ?? defaultOwnerEmail);
 
     return json({
       authenticated: Boolean(context.principal),
@@ -1625,10 +1629,11 @@ const authStatusTool: SpoonjoyApiOperation = {
       defaultOwner: defaultOwner
         ? { id: defaultOwner.id, email: defaultOwner.email, username: defaultOwner.username }
         : null,
-      writable,
+      writable: canWrite(context),
+      scopes: context.principal?.scopes ?? null,
       standards: ["Custom Spoonjoy delegated approval link", "MCP OAuth authorization"],
-      guidance: writable
-        ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials."
+      guidance: context.principal ?? defaultOwnerEmail
+        ? "Use the authenticated principal or configured owner. Never ask for raw Spoonjoy credentials. Scopes are what the person allowed this connection to do: a tool that needs another is refused, and the refusal says what to do about it."
         : "Without an account you can search_recipes, get_recipe and print_recipe for public recipes. When none fits, write the person a recipe in your reply from what they tell you and the cooks and notes on the closest public recipes, and say it isn't saved. To save anything, connect Spoonjoy: call the tool that saves it, and the refusal asks your MCP client to connect, where the person signs in and allows it. Only the local Spoonjoy bridge has no connect step; there, call start_agent_connection for an approval link. Never ask for their password.",
     });
   },
@@ -3228,6 +3233,10 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
     const email = requireOwnerEmail(args, context);
     const recipeId = requiredString(args, "recipeId");
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
+    const scaleFactor = args.scaleFactor ?? 1;
+    if (typeof scaleFactor !== "number" || !Number.isFinite(scaleFactor) || scaleFactor <= 0) {
+      throw new Error("scaleFactor must be a number greater than 0. Fix: send a positive number or leave it out.");
+    }
 
     const owner = await getOrCreateOwner(context, email);
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
@@ -3251,14 +3260,14 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         categoryKey: null,
         iconKey: null,
       })),
-      1,
+      scaleFactor,
     );
     const nativeD1 = asCompatibleD1Database(context.env?.DB);
     // Quantities add up, so on D1 the batch writes once under a key: the caller's idempotencyKey,
     // so a repeat of the call adds nothing more, or else this request's own, so a retry after a
     // transient D1 error within it adds nothing more.
     const writeKey = nativeD1
-      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: { recipeId } })
+      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: scaleFactor === 1 ? { recipeId } : { recipeId, scaleFactor } })
       : null;
     // The winning try noted the items it created; the tool answers counts, not items.
     const replay = async (createdIds: string[]) => ({
@@ -5150,9 +5159,10 @@ export function missingToolScopes(name: string, granted: readonly string[]): str
 
 function assertToolScopes(tool: SpoonjoyApiOperation, context: SpoonjoyApiContext) {
   if (!context.principal) return;
-  const [missing] = missingScopes(tool, context.principal.scopes);
-  if (missing) {
-    throw new ApiAuthError(`Missing required scope: ${missing}`, 403);
+  const { scopes } = context.principal;
+  const missing = missingScopes(tool, scopes);
+  if (missing.length > 0) {
+    throw new ApiAuthError(`Missing required scope: ${missing.join(" and ")}. Nothing was done. ${agentConnectionScopeFix(missing, scopes)}`, 403);
   }
 }
 

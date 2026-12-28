@@ -16,7 +16,8 @@ describe("/roadmap", () => {
     expect(tags).toContainEqual({ title: "Roadmap | Spoonjoy" });
     expect(tags).toContainEqual({ tagName: "link", rel: "canonical", href: "https://spoonjoy.app/roadmap" });
     const description = tags.find((tag) => "name" in tag && tag.name === "description") as { content: string };
-    expect(description.content).toMatch(/shipped/i);
+    expect(description.content).toBe("What's shipped in Spoonjoy, what's being built now and what's coming next.");
+    expect(tags).toContainEqual({ property: "og:description", content: description.content });
     expect(JSON.stringify(tags)).not.toMatch(/mealie/i);
   });
 

@@ -37,7 +37,7 @@ import {
 const ROADMAP_URL = "https://spoonjoy.app/roadmap";
 const TITLE = "Roadmap | Spoonjoy";
 const DESCRIPTION =
-  "What's shipped in Spoonjoy, what's being built now and what's coming next: meal planning, households, moving in from other recipe apps, your own server and more.";
+  "What's shipped in Spoonjoy, what's being built now and what's coming next.";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
 export function meta(_args: Route.MetaArgs) {

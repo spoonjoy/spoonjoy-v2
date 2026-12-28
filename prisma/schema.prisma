@@ -287,6 +287,24 @@ model PendingAppleLink {
   @@index([expiresAt])
 }
 
+// App Attest (app/lib/app-attest.server.ts): public keys the app made on a device, which Apple says belong to the
+// real app. Not tied to an account; usedOn is only a day, so it can't be matched to a sign-in.
+model AppAttestKey {
+  keyId     String @id
+  publicKey String
+  usedOn    String
+
+  @@index([usedOn])
+}
+
+// Random text a device signs for App Attest, each good once and for ten minutes.
+model AppAttestChallenge {
+  challenge String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 // A photo upload link (app/lib/photo-upload-link.server.ts): one photo, sent with a signed PUT and
 // used once by an upload action, for the account that started it. No foreign key: rows last fifteen
 // minutes and are cleared as new ones start.

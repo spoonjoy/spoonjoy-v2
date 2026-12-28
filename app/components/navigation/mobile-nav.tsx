@@ -1,8 +1,10 @@
+import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { BookOpen, CalendarDays, Globe, Home, Library, LogIn, Search, ShoppingCart } from "lucide-react";
 import { useDockContext } from "./dock-context";
 import { TabBar, type TabBarItem } from "~/components/ouro/tab-bar/tab-bar";
 import { Toaster } from "~/components/ouro/toast/toaster";
+import { KEEP_CLEAR, watchPressedControls } from "~/lib/pressed-controls";
 
 /**
  * The phone tab bar. It is navigation only, and it is the same on every page: a row of equal
@@ -84,11 +86,13 @@ export function useMobileNavEligibility(isAuthenticated: boolean) {
 
 /**
  * HX's Toaster, raised on phones above the tab bar while it shows (its 4rem bar, the gap below
- * it and a 1.25rem gap above), so a toast never covers a tab.
+ * it and a 1.25rem gap above), so a toast never covers a tab. A toast that asks for another press also rises above
+ * the control to press when that is in a dialog's footer or a fixed bar (pressed-controls.ts).
  */
 export function MobileNavToaster({ isAuthenticated }: { isAuthenticated: boolean }) {
   const clearsTabBar = useMobileNavEligibility(isAuthenticated);
-  return <Toaster className={clearsTabBar ? "max-lg:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+5.25rem)]" : undefined} />;
+  useEffect(watchPressedControls, []);
+  return <Toaster avoid={KEEP_CLEAR} className={clearsTabBar ? "max-lg:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+5.25rem)]" : undefined} />;
 }
 
 /** HX's tab bar on phones, below the lg breakpoint where the desktop Navbar takes over. */

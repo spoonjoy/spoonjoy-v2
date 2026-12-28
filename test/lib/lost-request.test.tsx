@@ -1,11 +1,14 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Form, createMemoryRouter, RouterProvider, useActionData, useLoaderData } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
+import EditRecipe from "~/routes/recipes.$id.edit";
+import NewRecipe from "~/routes/recipes.new";
+import { createTestRoutesStub } from "../utils";
 
 afterEach(() => {
   cleanup();
@@ -63,6 +66,43 @@ describe("keepPageWhenLost", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     expect(await screen.findByText("Error page")).toBeInTheDocument();
     expect(screen.queryByText(NETWORK_FAILURE_MESSAGE)).toBeNull();
+  });
+});
+
+describe("a recipe whose save fails before the page can show it saving", () => {
+  it.each([
+    { page: "New recipe", path: "/recipes/new", Component: NewRecipe, save: "Create recipe" },
+    { page: "Edit recipe", path: "/recipes/recipe-1/edit", Component: EditRecipe, save: "Save recipe" },
+  ])("can be sent again each time it is lost, from $page", async ({ path, Component, save }) => {
+    const serverAction = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const Stub = createTestRoutesStub([{
+      path: path.replace("recipe-1", ":id"),
+      Component,
+      loader: () => ({
+        recipe: { id: "recipe-1", title: "Lemon rice", description: null, servings: null, steps: [] },
+        coverImageUrl: "",
+        formattedSteps: [],
+      }),
+      action: (args) => keepPageWhenLost({ ...args, serverAction: serverAction as never }),
+    }]);
+    render(<><Stub initialEntries={[path]} /><Toaster /></>);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }, { timeout: 20_000 }), { target: { value: "Lemon rice" } });
+
+    // act() holds back rendering, so the page never shows the state in between.
+    const pressTwiceAndLose = (times: number) => act(async () => {
+      const button = screen.getByRole("button", { name: save });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(serverAction).toHaveBeenCalledTimes(times), { timeout: 20_000 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await pressTwiceAndLose(1);
+    expect(serverAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: save }), "after the first loss").toBeEnabled();
+
+    await pressTwiceAndLose(2);
+    expect(serverAction).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: save }), "after the second loss").toBeEnabled();
   });
 });
 

@@ -21,7 +21,7 @@
     {
       "name": "auth_status",
       "title": "Authentication status",
-      "description": "Report the current Spoonjoy MCP authentication state and how an agent should obtain delegated access without asking for raw user credentials.",
+      "description": "Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -1277,6 +1277,11 @@
           "recipeId": {
             "type": "string",
             "description": "The recipe whose ingredients to add, by id."
+          },
+          "scaleFactor": {
+            "type": "number",
+            "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
+            "minimum": 0
           },
           "idempotencyKey": {
             "type": "string",
@@ -3129,7 +3134,7 @@
     {
       "name": "get_notification_settings",
       "title": "Notification settings",
-      "description": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
+      "description": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). On Spoonjoy's settings page the switches are named, in that order, \"Someone cooks my recipe\", \"Someone forks my recipe\", \"Someone saves my recipe to a cookbook\" and \"A fellow chef cooks a new recipe of their own\": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
       "inputSchema": {
         "type": "object",
         "properties": {

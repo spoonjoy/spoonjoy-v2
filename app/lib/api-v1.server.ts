@@ -234,9 +234,19 @@ import {
   handleNativePasswordSignIn,
   NativePasswordAuthError,
 } from "~/lib/native-password-auth.server";
-import { notifyForkOfMyRecipe } from "~/lib/notification-triggers.server";
+import type { NotificationDispatchDeps } from "~/lib/notification-dispatch.server";
+import { fanoutFellowChefOriginCook } from "~/lib/notification-fanout.server";
+import { notifyCookbookSaveOfMine, notifyForkOfMyRecipe, notifySpoonOnMyRecipe } from "~/lib/notification-triggers.server";
 import { buildSourceSha, deploymentMetadataFromEnv } from "~/lib/build-info.server";
 import { nativeConfigData } from "~/lib/native-kill-switches.server";
+import {
+  APP_ATTEST_CHALLENGE_MS,
+  checkAppProof,
+  createAppAttestChallenge,
+  keepAppAttestKey,
+  type AppProof,
+} from "~/lib/app-attest.server";
+import { spoonjoyAppAttestId, withAppProofAnswer } from "~/lib/app-proof.server";
 import { DEFAULT_RETRY_AFTER_SECONDS, enforceAuthRateLimit, enforceRateLimit } from "~/lib/rate-limit.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import {
@@ -419,6 +429,8 @@ export class ApiV1Error extends Error {
   status: number;
   details?: unknown;
   principal?: ApiPrincipal | null;
+  /** What a refused sign-in's App Attest proof said, for the answer to carry. */
+  appProof?: AppProof;
 
   constructor(code: ApiV1ErrorCode, message: string, details?: unknown) {
     super(message);
@@ -709,6 +721,10 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "auth.password.native.sign-in";
     case "GET native-config":
       return "native.config.read";
+    case "POST native-app-challenge":
+      return "native.app-challenge.create";
+    case "POST native-app-key":
+      return "native.app-key.create";
     case "POST native-telemetry":
       return "native.telemetry.capture";
     case "GET search":
@@ -2427,7 +2443,7 @@ async function maybeCreateSpoonCover(
   };
 }
 
-async function isRecoveredOriginCook(db: ApiV1Db, recipe: RecipeForApiV1SpoonCoverRow, spoon: RecipeSpoon, principal: ApiPrincipal) {
+async function isRecoveredOriginCook(db: ApiV1Db, recipe: { id: string; chefId: string }, spoon: RecipeSpoon, principal: ApiPrincipal) {
   if (recipe.chefId !== principal.id || spoon.chefId !== principal.id || spoon.recipeId !== recipe.id) return false;
   const earlierSpoon = await db.recipeSpoon.findFirst({
     where: {
@@ -2461,6 +2477,41 @@ async function existingSpoonCoverPayload(db: ApiV1Db, recipe: RecipeForApiV1Spoo
   };
 }
 
+/** Sends a notification after a write, in the background when the host allows it. */
+async function sendApiV1Notification(args: ApiV1RouteArgs, send: (deps: NotificationDispatchDeps) => Promise<unknown>) {
+  try {
+    const env = args.context.cloudflare?.env ?? {};
+    const waitUntil = apiV1WaitUntilFor(args);
+    const task = send({
+      vapid: getVapidConfig(env as VapidEnv),
+      nativePush: getNativePushConfig(env as NativePushEnv),
+      waitUntil,
+      postHogConfig: resolvePostHogServerConfig(env),
+    });
+    if (waitUntil) waitUntil(task);
+    else await task;
+  } catch {
+    // VAPID is optional in local/dev environments; missing push config must not break the write.
+  }
+}
+
+/** Tells the recipe's chef about a cook, and fellow chefs about a chef's first cook of their own recipe. */
+async function notifyApiV1Cook(
+  args: ApiV1RouteArgs,
+  input: { db: ApiV1Db; principal: ApiPrincipal; recipe: { id: string; title: string }; spoonId: string; isOriginCook: boolean },
+) {
+  const { db, principal, recipe, spoonId } = input;
+  await sendApiV1Notification(args, (deps) =>
+    notifySpoonOnMyRecipe(db, { recipeId: recipe.id, spoonerId: principal.id, spoonId }, deps));
+  if (!input.isOriginCook) return;
+  await sendApiV1Notification(args, (deps) => fanoutFellowChefOriginCook(db, {
+    spoonerId: principal.id,
+    recipeId: recipe.id,
+    recipeTitle: recipe.title,
+    spoonerUsername: principal.username,
+  }, deps));
+}
+
 async function recipeSpoonCreateData(
   args: ApiV1RouteArgs,
   input: {
@@ -2489,6 +2540,8 @@ async function recipeSpoonCreateData(
     isOriginCook: input.isOriginCook,
     useAsRecipeCover: input.useAsRecipeCover,
   });
+  // Also reached when a cook is recovered, because the first try may have stopped before notifying.
+  await notifyApiV1Cook(args, { ...input, recipe });
   return {
     spoon: spoonPayload(spoon, origin),
     isOriginCook: input.isOriginCook,
@@ -2806,7 +2859,7 @@ async function recoverRecipeImageUpload(
     attempt: ApiV1RecoveryAttempt;
   },
 ): Promise<ApiV1IdempotentMutationResult | null> {
-  await loadOwnedCoverRecipe(input.db, input.principal, input.recipeId);
+  const recipe = await loadOwnedCoverRecipe(input.db, input.principal, input.recipeId);
   // Without the marker the upload may have stopped (or may still be running) before its spoon,
   // activation or job: the cover row alone is not an upload.
   if (!await writeFinished(input.db, input.record, WRITE_FINISHED_RESOURCE.recipeImageUpload, input.record.id)) {
@@ -2827,22 +2880,30 @@ async function recoverRecipeImageUpload(
       recipeId: input.recipeId,
       createdById: input.principal.id,
     },
-    select: { id: true, sourceSpoonId: true },
+    select: { id: true, sourceSpoonId: true, sourceSpoon: true },
   });
   if (!cover) return null;
 
-  return {
-    status: 201,
-    data: await recipeImageUploadData(args, {
+  const data = await recipeImageUploadData(args, {
+    db: input.db,
+    principal: input.principal,
+    recipeId: input.recipeId,
+    coverId: cover.id,
+    spoonId: cover.sourceSpoonId,
+    clientMutationId: input.clientMutationId,
+    previousActiveCover: null,
+  });
+  // The first try may have stopped before notifying.
+  if (cover.sourceSpoon) {
+    await notifyApiV1Cook(args, {
       db: input.db,
       principal: input.principal,
-      recipeId: input.recipeId,
-      coverId: cover.id,
-      spoonId: cover.sourceSpoonId,
-      clientMutationId: input.clientMutationId,
-      previousActiveCover: null,
-    }),
-  };
+      recipe,
+      spoonId: cover.sourceSpoon.id,
+      isOriginCook: await isRecoveredOriginCook(input.db, recipe, cover.sourceSpoon, input.principal),
+    });
+  }
+  return { status: 201, data };
 }
 
 /**
@@ -2934,6 +2995,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
     let uploadedImageUrl: string | null = null;
     let createdCoverId: string | null = null;
     let createdSpoonId: string | null = null;
+    let isOriginCook = false;
     let finishedMarked = false;
 
     try {
@@ -2975,6 +3037,7 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
           throw mapSpoonDomainErrorForApiV1(error);
         }
         createdSpoonId = created.spoon.id;
+        isOriginCook = created.isOriginCook;
         const coverId = createdCover.id;
         // Sets a fixed value by id, so it runs again after a transient D1 error.
         createdCover = await retryD1Write({ scope: "cover.link_spoon" }, () => db.recipeCover.update({
@@ -3014,18 +3077,18 @@ async function handleRecipeImageUpload(args: ApiV1RouteArgs, requestId: string, 
         });
       }
 
-      return {
-        status: 201,
-        data: await recipeImageUploadData(args, {
-          db,
-          principal,
-          recipeId,
-          coverId: createdCover.id,
-          spoonId: createdSpoonId,
-          clientMutationId,
-          previousActiveCover,
-        }),
-      };
+      const data = await recipeImageUploadData(args, {
+        db,
+        principal,
+        recipeId,
+        coverId: createdCover.id,
+        spoonId: createdSpoonId,
+        clientMutationId,
+        previousActiveCover,
+      });
+      // Last, because a failure above undoes the cook.
+      if (createdSpoonId) await notifyApiV1Cook(args, { db, principal, recipe, spoonId: createdSpoonId, isOriginCook });
+      return { status: 201, data };
     } catch (error) {
       // A step after the marker failed. Undo the marker before undoing the upload; if the marker
       // cannot be removed, keep the upload whole, so recovery's answer that it is done stays true.
@@ -3856,6 +3919,10 @@ async function handleCookbookRecipeAdd(
       const activationError = productActivationPendingApiV1Error(error);
       if (activationError) throw activationError;
       throw error;
+    }
+
+    if (added) {
+      await sendApiV1Notification(args, (deps) => notifyCookbookSaveOfMine(db, { recipeId, actorId: principal.id }, deps));
     }
 
     const cookbook = await loadExistingCookbookById(db, cookbookId, await apiReader(principal, { db }));
@@ -7423,43 +7490,6 @@ async function handleRecipeDelete(args: ApiV1RouteArgs, requestId: string, princ
   }));
 }
 
-async function notifyNativeRecipeFork(
-  args: ApiV1RouteArgs,
-  db: ApiV1WriteDb,
-  input: {
-    appliedTitle: string;
-    forkerId: string;
-    forkedRecipeId: string;
-    sourceChefId: string;
-    sourceRecipeId: string;
-  },
-) {
-  try {
-    const env = args.context.cloudflare?.env ?? {};
-    const vapid = getVapidConfig(env as VapidEnv);
-    const nativePush = getNativePushConfig(env as NativePushEnv);
-    const waitUntil = apiV1WaitUntilFor(args);
-    const notifyTask = notifyForkOfMyRecipe(
-      db,
-      {
-        forkedRecipeId: input.forkedRecipeId,
-        sourceRecipeId: input.sourceRecipeId,
-        forkerId: input.forkerId,
-        sourceChefId: input.sourceChefId,
-        appliedTitle: input.appliedTitle,
-      },
-      { vapid, nativePush, waitUntil },
-    );
-    if (waitUntil) {
-      waitUntil(notifyTask);
-    } else {
-      await notifyTask;
-    }
-  } catch {
-    // VAPID is optional in local/dev environments; missing push config must not break a fork.
-  }
-}
-
 async function handleRecipeFork(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal, sourceRecipeId: string) {
   const body = await parseApiV1JsonBody(args.request);
   const parsed = parseNativeRecipeForkBody(body);
@@ -7473,13 +7503,13 @@ async function handleRecipeFork(args: ApiV1RouteArgs, requestId: string, princip
       recipeId: reservation.id,
       d1: requestD1(args.context),
     }));
-    await notifyNativeRecipeFork(args, db, {
+    await sendApiV1Notification(args, (deps) => notifyForkOfMyRecipe(db, {
       appliedTitle: forked.data.fork.appliedTitle,
       forkerId: principal.id,
       forkedRecipeId: forked.data.recipeId,
       sourceChefId: forked.data.fork.sourceChef.id,
       sourceRecipeId: forked.data.fork.sourceRecipeId,
-    });
+    }, deps));
     const recipe = await serializedRecipeOrThrow(db, forked.data.recipeId, origin);
     return {
       status: forked.status,
@@ -8077,7 +8107,8 @@ interface NativeSignInOutcome {
   failed(reason: string): void;
 }
 
-function nativeSignInSinks(args: ApiV1RouteArgs): { capture: SignInEventCapture; identify: SignInIdentifyCapture } {
+/** Sends each sign-in event once the app's proof is read, with what it said. */
+function nativeSignInSinks(args: ApiV1RouteArgs, proof: Promise<AppProof>): { capture: SignInEventCapture; identify: SignInIdentifyCapture } {
   const env = apiV1CloudflareFor(args)?.env as PostHogServerEnv | undefined;
   const ignore = () => undefined;
   if (!env) return { capture: ignore, identify: ignore };
@@ -8085,7 +8116,9 @@ function nativeSignInSinks(args: ApiV1RouteArgs): { capture: SignInEventCapture;
   const waitUntil = apiV1WaitUntilFor(args);
   const schedule = (task: Promise<void>) => waitUntil?.(task);
   return {
-    capture: (event, distinctId, properties) => schedule(captureEvent(config, { event, distinctId, properties })),
+    capture: (event, distinctId, properties) => schedule(proof.then((app_proof) => (
+      captureEvent(config, { event, distinctId, properties: { ...properties, app_proof } })
+    ))),
     identify: (distinctId, anonDistinctId) => schedule(captureIdentify(config, { distinctId, anonDistinctId })),
   };
 }
@@ -8103,7 +8136,9 @@ async function withNativeSignInOutcome(
   method: SignInOutcomeMethod,
   handle: (outcome: NativeSignInOutcome) => Promise<Response>,
 ): Promise<Response> {
-  const { capture, identify } = nativeSignInSinks(args);
+  // Runs beside the sign-in, and starts before the handler reads the body they share.
+  const proof = checkAppProof(args.request, spoonjoyAppAttestId(args.context.cloudflare?.env), () => getRequestDb(args.context));
+  const { capture, identify } = nativeSignInSinks(args, proof);
   const accountSignIns: Promise<void>[] = [];
   let reported = false;
   const outcome: NativeSignInOutcome = {
@@ -8120,13 +8155,42 @@ async function withNativeSignInOutcome(
     },
   };
   try {
-    return await handle(outcome);
+    return withAppProofAnswer(await handle(outcome), await proof);
   } catch (error) {
     if (!reported) outcome.failed(nativeSignInFailureReason(error));
+    if (error instanceof ApiV1Error) error.appProof = await proof;
     throw error;
   } finally {
     await Promise.all(accountSignIns);
   }
+}
+
+function requireAppAttestId(args: ApiV1RouteArgs) {
+  const app = spoonjoyAppAttestId(args.context.cloudflare?.env);
+  if (!app) throw new ApiV1Error("not_found", "This server doesn't check the Spoonjoy app");
+  return app;
+}
+
+async function handleNativeAppChallengeRequest(args: ApiV1RouteArgs, requestId: string) {
+  requireAppAttestId(args);
+  const challenge = await createAppAttestChallenge(await getRequestDb(args.context));
+  return withApiV1Telemetry(
+    apiV1SamePartyPrivateSuccess(requestId, { challenge, expiresInSeconds: APP_ATTEST_CHALLENGE_MS / 1000 }, 201, {}),
+    { idempotencyOutcome: "none" },
+  );
+}
+
+async function handleNativeAppKeyRequest(args: ApiV1RouteArgs, requestId: string) {
+  const app = requireAppAttestId(args);
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, ["key", "challenge", "attestation"]);
+  const offered = {
+    key: nonblankString(body.key, "key", 128),
+    challenge: nonblankString(body.challenge, "challenge", 128),
+    attestation: nonblankString(body.attestation, "attestation", 20_000),
+  };
+  const kept = await keepAppAttestKey(await getRequestDb(args.context), app, offered);
+  return withApiV1Telemetry(apiV1SamePartyPrivateSuccess(requestId, { kept }, 201, {}), { idempotencyOutcome: "none" });
 }
 
 async function handleNativeAppleSignInRequest(args: ApiV1RouteArgs, requestId: string, outcome: NativeSignInOutcome) {
@@ -8752,6 +8816,20 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, { requestId, path, response, startedAt });
     }
 
+    if ((path === "native/app-challenge" || path === "native/app-key") && args.request.method !== "POST") {
+      throw new ApiV1Error("method_not_allowed", "Method not allowed", { allow: "POST" });
+    }
+
+    if (args.request.method === "POST" && path === "native/app-challenge") {
+      const response = await handleNativeAppChallengeRequest(args, requestId);
+      return observeApiV1Response(args, { requestId, path, response, startedAt });
+    }
+
+    if (args.request.method === "POST" && path === "native/app-key") {
+      const response = await handleNativeAppKeyRequest(args, requestId);
+      return observeApiV1Response(args, { requestId, path, response, startedAt });
+    }
+
     if (path === "native/telemetry" && args.request.method !== "POST") {
       throw new ApiV1Error("method_not_allowed", "Method not allowed", { allow: "POST" });
     }
@@ -9292,7 +9370,7 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, {
         requestId,
         path,
-        response,
+        response: withAppProofAnswer(response, error.appProof),
         startedAt,
         principal: error.principal ?? telemetryPrincipal,
         telemetry: { errorCode: error.code },

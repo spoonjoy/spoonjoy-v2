@@ -121,19 +121,19 @@
           "count": 1
         },
         {
-          "identity": "switch \"Forks of my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"A fellow chef cooks a new recipe of their own\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Origin cooks by fellow chefs\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone cooks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Saves to cookbooks\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone forks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Spoons on my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone saves my recipe to a cookbook\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
@@ -235,19 +235,19 @@
           "count": 1
         },
         {
-          "identity": "switch \"Forks of my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"A fellow chef cooks a new recipe of their own\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Origin cooks by fellow chefs\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone cooks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Saves to cookbooks\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone forks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Spoons on my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone saves my recipe to a cookbook\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
@@ -1257,6 +1257,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Get random text for the Spoonjoy Apple app to sign with App Attest\" [choice-card/input] in group \"Native\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Import a recipe from URL, video, text, or JSON-LD\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
@@ -1266,6 +1270,10 @@
         },
         {
           "identity": "radio \"Keep a recipe in Saved\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Keep an App Attest key the Spoonjoy Apple app made on a device\" [choice-card/input] in group \"Native\"",
           "count": 1
         },
         {
@@ -3491,6 +3499,14 @@
     "roadmap": {
       "default": [
         {
+          "identity": "link \"Add your plan to a calendar\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Bring in a recipe\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Browse recipes\" [link/root] in region \"Shipped\"",
           "count": 1
         },
@@ -3500,6 +3516,10 @@
         },
         {
           "identity": "link \"Connect an assistant\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Find a recipe to cook\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
@@ -3531,6 +3551,10 @@
           "count": 1
         },
         {
+          "identity": "link \"Set up your server\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Shipped\" [link/root] in navigation \"Roadmap groups\"",
           "count": 1
         },
@@ -3543,7 +3567,15 @@
           "count": 1
         },
         {
+          "identity": "link \"Start a household\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Start your kitchen\" [button/root] in complementary \"Something missing?\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Switch a recipe's units\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
@@ -6037,6 +6069,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Get random text for the Spoonjoy Apple app to sign with App Attest\" [choice-card/input] in group \"Native\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Import a recipe from URL, video, text, or JSON-LD\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
@@ -6046,6 +6082,10 @@
         },
         {
           "identity": "radio \"Keep a recipe in Saved\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Keep an App Attest key the Spoonjoy Apple app made on a device\" [choice-card/input] in group \"Native\"",
           "count": 1
         },
         {
@@ -8267,6 +8307,14 @@
     "roadmap": {
       "default": [
         {
+          "identity": "link \"Add your plan to a calendar\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Bring in a recipe\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Browse recipes\" [link/root] in region \"Shipped\"",
           "count": 1
         },
@@ -8276,6 +8324,10 @@
         },
         {
           "identity": "link \"Connect an assistant\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Find a recipe to cook\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {
@@ -8307,6 +8359,10 @@
           "count": 1
         },
         {
+          "identity": "link \"Set up your server\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Shipped\" [link/root] in navigation \"Roadmap groups\"",
           "count": 1
         },
@@ -8319,7 +8375,15 @@
           "count": 1
         },
         {
+          "identity": "link \"Start a household\" [link/root] in region \"Shipped\"",
+          "count": 1
+        },
+        {
           "identity": "link \"Start your kitchen\" [button/root] in complementary \"Something missing?\"",
+          "count": 1
+        },
+        {
+          "identity": "link \"Switch a recipe's units\" [link/root] in region \"Shipped\"",
           "count": 1
         },
         {

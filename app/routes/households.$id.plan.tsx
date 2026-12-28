@@ -21,6 +21,7 @@ import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { d1UnavailableWebResponse } from "~/lib/d1-write-retry.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
+import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { Link } from "~/components/ouro/link/link";
@@ -81,6 +82,10 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, household, scope, plans } = await householdPlan(request, context, params.id);

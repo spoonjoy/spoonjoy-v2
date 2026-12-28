@@ -67,6 +67,8 @@ const LEFT_OUT: Record<string, string> = {
   ServerSetting: SETTING,
   ContentReport: "a report to Spoonjoy about someone else's content",
   CookingNow: "how far a cook in progress has got; a finished one is in cooks",
+  AppAttestKey: "a key the Apple app made to show it's the real app, tied to no account",
+  AppAttestChallenge: "random text the Apple app signs once, tied to no account",
   EmailOutbox: PLUMBING,
   ApiIdempotencyKey: PLUMBING,
   ApiMutationTombstone: PLUMBING,
