@@ -7915,7 +7915,7 @@ public enum SetProfilePhotoAction {
 
 public struct SetProfilePhotoIntent: AppIntent {
     public static let title: LocalizedStringResource = "Set profile photo"
-    public static let description = IntentDescription("Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.")
+    public static let description = IntentDescription("Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. Copies of a deleted photo can still open at its direct link for up to a day, so say so if they want it gone for privacy. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.")
 
     @Parameter(title: "Image", description: "The photo's bytes, base64-encoded. Use this or uploadId, not both; prefer uploadId, which keeps the bytes out of the conversation.")
     public var imageBase64: String?
@@ -8004,7 +8004,7 @@ public enum RemoveProfilePhotoAction {
 
 public struct RemoveProfilePhotoIntent: AppIntent {
     public static let title: LocalizedStringResource = "Remove profile photo"
-    public static let description = IntentDescription("Remove and delete the person's profile photo. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.")
+    public static let description = IntentDescription("Remove and delete the person's profile photo. Copies of a deleted photo can still open at its direct link for up to a day, so say so if they want it gone for privacy. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.")
 
     public init() {}
 
