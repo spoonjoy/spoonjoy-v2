@@ -1120,7 +1120,7 @@ describe("Kitchen Index Route", () => {
       it("puts the cook's own recipe on the counter, ahead of their newest", async () => {
         openKitchen({ id: "old", title: "Old Stew" }, {});
         expect(await within(await screen.findByRole("region", { name: "On the counter" })).findByRole("heading", { name: "Old Stew" })).toBeInTheDocument();
-        expect(within(screen.getByRole("region", { name: "On the counter" })).getByTestId("cooking-now-timer")).toHaveTextContent(/Timer 1[45]:/);
+        expect(await within(screen.getByRole("region", { name: "On the counter" })).findByTestId("cooking-now-timer")).toHaveTextContent(/Timer 1[45]:/);
         expect(screen.queryByRole("region", { name: "Cooking now" })).toBeNull();
       });
 
@@ -1135,7 +1135,7 @@ describe("Kitchen Index Route", () => {
         const strip = within(await screen.findByRole("region", { name: "Cooking now" }));
         expect(strip.getByRole("link", { name: "Back to Friend's Rice" })).toHaveAttribute("href", "/recipes/friend");
         expect(strip.getByTestId("cooking-now-step")).toHaveTextContent("Step 1 of 3");
-        expect(strip.getByTestId("cooking-now-timer")).toBeInTheDocument();
+        expect(await strip.findByTestId("cooking-now-timer")).toBeInTheDocument();
         expect(within(screen.getByRole("region", { name: "On the counter" })).getByRole("heading", { name: "Newest Pie" })).toBeInTheDocument();
       });
 
