@@ -591,6 +591,18 @@ describe("a cook's photo that becomes the recipe's cover, sent again", () => {
     expect(drawing).toHaveBeenCalledTimes(1);
   });
 
+  it("makes no cover until the recipe's cover choice is saved, and one when the cook is sent again", async () => {
+    const drawing = spyOnDrawing();
+    failNext(db, "apiMutationTombstone", "create", (args) => args.data.resourceType === "recipe_cover_choice", ...GIVE_UP, ...GIVE_UP);
+    const cook = cookWithPhoto(photoBucket().bucket);
+
+    expect((await cook("req_cook_cover_choice_unsaved")).status).toBe(503);
+    await expect(rows()).resolves.toMatchObject({ covers: [], markers: 0 });
+
+    expect((await cook("req_cook_cover_choice_saved")).status).toBe(201);
+    await expectOneFinishedCover(drawing);
+  });
+
   it("leaves the recipe's cover alone when the first try saved no choice to compare with", async () => {
     const drawing = spyOnDrawing();
     const chosen = await choose((await readyCover("before")).id);

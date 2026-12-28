@@ -3,7 +3,7 @@
 // write never ran, it committed but its answer was lost, or it committed late) the recipe points
 // at the new cover and the answer says so, and a write the database never takes fails as
 // retryable instead of reporting a cover that is not there.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getDb, getLocalDb } from "~/lib/db.server";
 import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
@@ -128,6 +128,8 @@ describe("activateSpoonCoverForDecision after a transient D1 error", () => {
   it.each(["Z", "+00:00"])("finds an unchanged recipe on D1 whose time is stored ending in %s", async (ending) => {
     const cover = await spoonCover();
     const d1 = sqliteD1();
+    // Prisma's D1 adapter says once per client that D1 has no transactions; this write needs none.
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     try {
       const stored = (ms: string) => db.$executeRaw`UPDATE "Recipe" SET "updatedAt" = ${`2026-12-27T10:00:00.${ms}${ending}`} WHERE "id" = ${recipeId}`;
       const d1Db = await getDb({ DB: d1.binding as unknown as D1Database });
@@ -137,7 +139,9 @@ describe("activateSpoonCoverForDecision after a transient D1 error", () => {
       await expect(activateSpoonCoverForDecision(d1Db, { ...input, onlyFrom })).resolves.toBe(false);
       await stored("123");
       await expect(activateSpoonCoverForDecision(d1Db, { ...input, onlyFrom })).resolves.toBe(true);
+      expect(info).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Cloudflare D1 does not support transactions yet"));
     } finally {
+      info.mockRestore();
       d1.close();
     }
   });
