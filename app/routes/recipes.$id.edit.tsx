@@ -47,7 +47,7 @@ import {
 } from "~/lib/native-sync-invalidation.server";
 import { Button } from "~/components/ouro/button/button";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { parseRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 
 interface ActionData {
@@ -579,6 +579,9 @@ export default function EditRecipe() {
   const submitInFlightRef = useRef(false);
   const [stepToDelete, setStepToDelete] = useState<{ id: string; stepNum: number } | null>(null);
   const [submitStarted, setSubmitStarted] = useState(false);
+  // A save lost at once can end before React renders it submitting, with the same `null` data as the loss before it.
+  // Counting finished saves lets the effect below see that one end too.
+  const [finishedSaves, setFinishedSaves] = useState(0);
   const isLoading = saveFetcher.state === "submitting" || navigation.state === 'submitting' ||
     (submitStarted && saveFetcher.state === "idle");
 
@@ -588,7 +591,7 @@ export default function EditRecipe() {
       setSubmitStarted(false);
     }
     if (saveFetcher.state === "idle") setSaveAnswer(saveFetcher.data);
-  }, [navigation.state, saveFetcher.state, saveFetcher.data]);
+  }, [navigation.state, saveFetcher.state, saveFetcher.data, finishedSaves]);
 
   const handleCancel = () => {
     navigate(`/recipes/${recipe.id}`);
@@ -613,7 +616,9 @@ export default function EditRecipe() {
     formData.set("clearImage", recipeData.clearImage ? "true" : "");
     if (recipeData.visibility) formData.set("visibility", recipeData.visibility);
     if (recipeData.imageFile) formData.set("image", recipeData.imageFile);
-    saveFetcher.submit(formData, { method: "post", encType: "multipart/form-data" });
+    // A transition, as React Router's own updates are, so the page doesn't take the save as finished before its result shows.
+    void saveFetcher.submit(formData, { method: "post", encType: "multipart/form-data" })
+      .finally(() => startTransition(() => setFinishedSaves((count) => count + 1)));
   };
 
   const handleDeleteStep = () => {

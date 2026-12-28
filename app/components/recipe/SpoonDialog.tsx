@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Form as RouterForm, useNavigation } from "react-router";
+import { Form as RouterForm, useLocation, useNavigation } from "react-router";
 import { Loader2 } from "lucide-react";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Button } from "~/components/ouro/button/button";
@@ -43,6 +43,7 @@ export function SpoonDialog({
   const formRef = useRef<HTMLFormElement>(null);
   const submitInFlightRef = useRef(false);
   const navigation = useNavigation();
+  const { key: locationKey } = useLocation();
   const [note, setNote] = useState("");
   const [nextTime, setNextTime] = useState("");
   const [cookedAt, setCookedAt] = useState("");
@@ -76,12 +77,14 @@ export function SpoonDialog({
     }
   }, [photoFile]);
 
+  // A post answered at once can end before React renders it submitting. The location's key changes when any navigation
+  // ends, so the form is freed then too.
   useEffect(() => {
     if (navigation.state === "idle") {
       setSubmitStarted(false);
       submitInFlightRef.current = false;
     }
-  }, [navigation.state]);
+  }, [navigation.state, locationKey]);
 
   const isRouterPostingSpoon =
     navigation.state !== "idle" &&

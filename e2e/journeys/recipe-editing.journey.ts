@@ -339,8 +339,10 @@ test.describe("Recipe create and edit", () => {
     await waitForHydration(page);
     await page.getByLabel(requiredLabel("Title"), { exact: true }).fill(title);
 
-    // No save reaches the server while the connection is down.
-    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/new\.data/, optional: true });
+    // No save reaches the server while the connection is down. Two are lost, and each may log an error.
+    const lostSave = /^Failed to load resource: (?!the server responded)/;
+    expectConsoleError(lostSave, { url: /\/recipes\/new\.data/, optional: true });
+    expectConsoleError(lostSave, { url: /\/recipes\/new\.data/, optional: true });
     let lost = 0;
     await page.route(saveRequest, async (route) => {
       lost += 1;
