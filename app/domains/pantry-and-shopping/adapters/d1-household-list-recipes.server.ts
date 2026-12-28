@@ -44,21 +44,22 @@ export function d1HouseholdListRecipes(db: D1ReadDatabase, { listId, userId }: {
   const readable = readableRecipeSqlForViewerId(undefined, userId);
   const toList = async (meals: readonly MealToList[]) => {
     const lines = new Map<string, Line>();
-    let missing = 0;
-    for (const { recipeId, scale } of meals) {
+    const found: MealToList[] = [];
+    for (const meal of meals) {
       const [recipes, rows] = await d1ReadBatch(db, [
-        [`SELECT "id" FROM "Recipe" WHERE "id" = ? AND "deletedAt" IS NULL AND ${readable.sql}`, recipeId, ...readable.params],
-        [INGREDIENTS_SQL, recipeId],
+        [`SELECT "id" FROM "Recipe" WHERE "id" = ? AND "deletedAt" IS NULL AND ${readable.sql}`, meal.recipeId, ...readable.params],
+        [INGREDIENTS_SQL, meal.recipeId],
       ]);
-      if (recipes.length === 0) missing += 1;
-      else combine(lines, rows, scale);
+      if (recipes.length === 0) continue;
+      combine(lines, rows, meal.scale);
+      found.push(meal);
     }
     const writes = (at: string) => [...lines.values()].map((line): D1Query => [
       `INSERT INTO "HouseholdListItem" ("id", "listId", "text", "addedById", "sortIndex", "createdAt", "updatedAt")
        VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX("sortIndex") + 1, 0) FROM "HouseholdListItem" WHERE "listId" = ?), ?, ?)`,
       crypto.randomUUID(), listId, text(line), userId, listId, at, at,
     ]);
-    return { writes, missing };
+    return { writes, found };
   };
   return { addMeals: (plan, mealsLeft) => addMealsOnD1(db, plan, mealsLeft, toList) };
 }

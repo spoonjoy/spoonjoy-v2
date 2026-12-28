@@ -522,6 +522,15 @@ describe("meal plan route", () => {
       expect(screen.getByRole("button", { name: "Add 1 meal to the list" })).not.toHaveAttribute("aria-disabled");
     });
 
+    /** Sends the form of the page's button `name`, as last rendered, and reads what the page then says. */
+    async function press(name: string) {
+      const form = screen.getByRole("button", { name }).closest("form")!;
+      const fields = Object.fromEntries([...form.querySelectorAll("input")].map((input) => [input.name, input.value]));
+      const { data: said } = answer(await act(fields));
+      const { container } = render(<WeekListAnswer answer={said as never} />);
+      return within(container).getByRole("status").textContent;
+    }
+
     it("says so when another device removed the meals this page still shows, instead of that they were on the list", async () => {
       const rice = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Lemon Herb Rice" } });
       const salmon = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Miso Salmon" } });
@@ -531,20 +540,26 @@ describe("meal plan route", () => {
         const { id } = await db.planEntry.findFirstOrThrow({ where: { recipeTitle: title } });
         await act({ intent: "remove", entryId: id });
       };
-      const press = async (name: string) => {
-        const form = screen.getByRole("button", { name }).closest("form")!;
-        const fields = Object.fromEntries([...form.querySelectorAll("input")].map((input) => [input.name, input.value]));
-        const { data: said } = answer(await act(fields));
-        const { container } = render(<WeekListAnswer answer={said as never} />);
-        return within(container).getByRole("status").textContent;
-      };
-
       await renderPage();
       await removeOne("Miso Salmon");
       expect(await press("Add 2 meals to the list")).toBe("Added 1 meal to your shopping list; 1 meal is no longer in this week's plan. Open the list");
       expect(await press("Add 2 meals to the list")).toBe("1 meal is no longer in this week's plan. The rest were already on the list, so nothing more went on it.");
       await removeOne("Lemon Herb Rice");
       expect(await press("Add 2 meals to the list")).toBe("This week no longer has any meals to shop for, so nothing was added to the list.");
+    });
+
+    it.each(["deleted", "gone with its cook's account"])("says each time that a planned recipe is no longer available once it is %s, never that it was on the list", async (how) => {
+      const rice = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Lemon Herb Rice" } });
+      const salmon = await db.recipe.create({ data: { ...createTestRecipe(chefId), title: "Miso Salmon" } });
+      await act({ intent: "add-recipe", entryToken: "t-lost-1", date: "2026-11-23", mealType: "dinner", recipeId: rice.id, scaleFactor: "1" });
+      await act({ intent: "add-recipe", entryToken: "t-lost-2", date: "2026-11-24", mealType: "dinner", recipeId: salmon.id, scaleFactor: "1" });
+      await renderPage();
+      if (how === "deleted") await db.recipe.update({ where: { id: salmon.id }, data: { deletedAt: new Date() } });
+      else await db.recipe.delete({ where: { id: salmon.id } });
+
+      expect(await press("Add 2 meals to the list")).toBe("Added 1 meal to your shopping list; 1 recipe is no longer available. Open the list");
+      expect(await press("Add 2 meals to the list")).toBe("Added 0 meals to your shopping list; 1 recipe is no longer available. Open the list");
+      expect(await db.planEntry.findFirstOrThrow({ where: { recipeTitle: "Miso Salmon" } })).toMatchObject({ listedScale: 0 });
     });
 
     it("says what went on the list, and what couldn't", () => {

@@ -265,28 +265,60 @@ describe("a household's week on one of its shopping lists", () => {
     expect(within(screen.getByRole("status")).getByRole("link", { name: "Open the list" })).toHaveAttribute("href", "/households/h1/lists/l1");
   });
 
-  it("says the week has no meals left when another cook removed the one this page still shows", async () => {
-    let loaded = payload(await call(loader, "ben", { query: WEEK }));
+  /** Ben's page as it loaded, whose button really shops, still showing what it did then. */
+  async function openPage() {
+    const loaded = payload(await call(loader, "ben", { query: WEEK }));
+    const answers: unknown[] = [];
     const Stub = createTestRoutesStub([
       {
         path: "/households/:id/plan",
         Component: PlanPage,
         loader: () => loaded,
         action: async ({ request }) => {
-          const fields = Object.fromEntries(new URLSearchParams(await request.text()));
-          expect(fields.meals).toBe(loaded.week.days.flatMap((day: { entries: Array<{ id: string }> }) => day.entries)[0].id);
-          const said = payload(await call(action, "ben", { fields }));
-          loaded = payload(await call(loader, "ben", { query: WEEK }));
+          const said = payload(await call(action, "ben", { fields: Object.fromEntries(new URLSearchParams(await request.text())) }));
+          answers.push(said.added);
           return said;
         },
       },
     ]);
     render(<Stub initialEntries={["/households/h1/plan?week=2027-03-01"]} />);
-    const add = await screen.findByRole("button", { name: "Add 1 meal to the list" });
+    await screen.findByRole("combobox", { name: "Shopping list" });
+    return { answers };
+  }
+
+  it("says the week has no meals left when another cook removed the one this page still shows", async () => {
+    await openPage();
     run(`UPDATE "HouseholdPlanEntry" SET "deletedAt" = CURRENT_TIMESTAMP`);
-    await userEvent.setup().click(add);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 1 meal to the list" }));
     expect(await screen.findByText("This week no longer has any meals to shop for, so nothing was added to the list.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /to the list|on your list/ })).toBeNull();
+    expect(items()).toEqual([]);
+  });
+
+  it("says which meals are gone when another cook removed one and put the rest on the list", async () => {
+    await call(action, "ben", { fields: { intent: "add-recipe", date: "2027-03-04", mealType: "dinner", recipeId: "r-ben", scaleFactor: "1" } });
+    await openPage();
+    run(`UPDATE "HouseholdPlanEntry" SET "deletedAt" = CURRENT_TIMESTAMP WHERE "date" = '2027-03-04'`);
+    await call(action, "ann", { fields: shop() });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Add 2 meals to the list" }));
+    expect(await screen.findByText("1 meal is no longer in this week's plan. The rest were already on the list, so nothing more went on it.")).toBeInTheDocument();
+    expect(items()).toEqual([{ text: "3 cup beans", addedById: "ann" }]);
+  });
+
+  it.each([
+    ["deleted", `UPDATE "Recipe" SET "deletedAt" = CURRENT_TIMESTAMP WHERE "id" = 'r-ben'`, 1],
+    ["gone with its cook's account", `DELETE FROM "Recipe" WHERE "id" = 'r-ben'`, 0],
+  ])("says each time that a planned recipe is no longer available once it is %s, never that it was on the list", async (_how, sql, planned) => {
+    const { answers } = await openPage();
+    run(sql);
+    const user = userEvent.setup();
+    for (const press of [1, 2]) {
+      await user.click(screen.getByRole("button", { name: "Add 1 meal to the list" }));
+      await waitFor(() => expect(answers).toHaveLength(press));
+      expect(await screen.findByText(/^Added 0 meals to Groceries; 1 recipe is no longer available\./)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Add 1 meal to the list" })).not.toHaveAttribute("aria-busy", "true"));
+    }
+    expect(answers).toEqual(Array(2).fill({ meals: 0, missing: 1, planned, gone: 0 }));
+    expect(entries(await call(loader, "ben", { query: WEEK })).map((entry) => entry.listedScale)).toEqual([0]);
     expect(items()).toEqual([]);
   });
 

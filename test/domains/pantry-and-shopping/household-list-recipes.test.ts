@@ -98,10 +98,10 @@ describe("a planned recipe on a household shopping list", () => {
     expect(items().map((item) => (item as { text: string }).text)).toContain("pepper, to taste");
   });
 
-  it("adds nothing for a recipe the cook can't read, or one that's gone, and says so without offering it again", async () => {
+  it("adds nothing for a recipe the cook can't read, or one that's gone, and doesn't record it as listed", async () => {
     run(`UPDATE "Recipe" SET "deletedAt" = CURRENT_TIMESTAMP WHERE "id" = 'r-stew'`);
     expect(await shop(["r-pie", 1], ["r-missing", 1], ["r-stew", 1])).toEqual({ meals: 0, missing: 3 });
-    expect(listedScales()).toEqual([1, 1, 1]);
+    expect(listedScales()).toEqual([0, 0, 0]);
     expect(items()).toHaveLength(1);
   });
 

@@ -64,9 +64,9 @@ describe("adding planned meals to the shopping list", () => {
       async addMeals(plan, mealsLeft) {
         const meals = await mealsLeft();
         for (const { recipeId, scale } of meals) added.push({ recipeId, scale });
-        await prismaMarkListed(db, plan, meals);
-        const missing = meals.filter(({ recipeId }) => gone.has(recipeId)).length;
-        return { meals: meals.length - missing, missing };
+        const found = meals.filter(({ recipeId }) => !gone.has(recipeId));
+        await prismaMarkListed(db, plan, found);
+        return { meals: found.length, missing: meals.length - found.length };
       },
     };
   });
@@ -148,7 +148,7 @@ describe("adding planned meals to the shopping list", () => {
         return list.addMeals(plan, mealsLeft);
       },
     };
-    expect(await addPlannedMealsToList(store, readsTwice, scope, week, ["mon", "tue", "wed"])).toEqual({ meals: 1, missing: 0, planned: 1, gone: 2 });
+    expect(await addPlannedMealsToList(store, readsTwice, scope, week, ["mon", "tue", "wed", "tue"])).toEqual({ meals: 1, missing: 0, planned: 1, gone: 2 });
   });
 
   it("adds only what a meal's scale grew by, and nothing when it shrank", async () => {
@@ -186,14 +186,15 @@ describe("adding planned meals to the shopping list", () => {
     expect(reads).toEqual([[{ entryId: "mon", recipeId: rice.id, scale: 2, from: 1, to: 3 }], []]);
   });
 
-  it("adds just one day when asked, and counts a meal whose recipe the list could not find, which it doesn't offer again", async () => {
+  it("adds just one day when asked, and counts a meal whose recipe the list could not find each time, since it never went on", async () => {
     const { rice, scope } = await cookWithRecipes();
     await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id });
     await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: rice.id, scaleFactor: 4 });
     gone.add(rice.id);
 
     expect(await addPlannedMealsToList(store, list, scope, { from: "2026-11-24", to: "2026-11-24" })).toMatchObject({ meals: 0, missing: 1 });
-    expect(await listedScales(scope)).toEqual({ mon: 0, tue: 4 });
+    expect(await listedScales(scope)).toEqual({ mon: 0, tue: 0 });
+    expect(await addPlannedMealsToList(store, list, scope, { from: "2026-11-24", to: "2026-11-24" })).toMatchObject({ meals: 0, missing: 1 });
   });
 
   it("refuses a range backwards or longer than a week", async () => {

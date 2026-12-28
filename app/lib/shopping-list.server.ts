@@ -331,12 +331,12 @@ export async function ownListForPlanOn(d1: D1ReadDatabase | null, database: () =
   return {
     async addMeals(plan, mealsLeft) {
       const meals = await mealsLeft();
-      let missing = 0;
-      for (const { recipeId, scale } of meals) {
-        if (!(await writes.addRecipe(recipeId, scale, { token: null, request: null }))) missing += 1;
+      const found: typeof meals = [];
+      for (const meal of meals) {
+        if (await writes.addRecipe(meal.recipeId, meal.scale, { token: null, request: null })) found.push(meal);
       }
-      await prismaMarkListed(db, plan, meals);
-      return { meals: meals.length - missing, missing };
+      await prismaMarkListed(db, plan, found);
+      return { meals: found.length, missing: meals.length - found.length };
     },
   };
 }
