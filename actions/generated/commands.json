@@ -1966,7 +1966,7 @@
     },
     {
       "name": "change-username",
-      "summary": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "summary": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "effect": "others",
       "flags": {
         "username": {
@@ -2033,7 +2033,8 @@
   "personOnly": {
     "connection approve": {
       "reason": "You can't approve access to the person's Spoonjoy account; only they can.",
-      "how": "with Approve access on the connection page, after typing the code you showed them"
+      "how": "with Approve access on the connection page, after typing the code you showed them",
+      "source": "https://www.rfc-editor.org/rfc/rfc8628#section-3.3"
     }
   }
 }

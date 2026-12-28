@@ -170,7 +170,8 @@
     },
     {
       "id": "revoke_api_token",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Revoke API token",
       "description": "Stop a token from working.",
       "agent": "Revoke one API token owned by the configured owner.",
@@ -728,7 +729,8 @@
     },
     {
       "id": "delete_recipe",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete recipe",
       "description": "Delete one of your recipes.",
       "agent": "Soft-delete a recipe owned by the configured owner.",
@@ -944,7 +946,8 @@
     },
     {
       "id": "merge_recipe_organizers",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Merge tags, categories or tools",
       "description": "Move every recipe from one tag, category or tool to another, then delete the first.",
       "agent": "Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.",
@@ -982,7 +985,8 @@
     },
     {
       "id": "delete_recipe_organizer",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete tag, category or tool",
       "description": "Delete one of your tags, categories or tools. Its recipes are kept.",
       "agent": "Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one marked nowEmpty needed it, and fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.",
@@ -1539,7 +1543,8 @@
     },
     {
       "id": "delete_cookbook",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete cookbook",
       "description": "Delete one of your cookbooks. Its recipes are kept.",
       "agent": "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes. When an ordinary and a smart cookbook share the title, it asks for the id.",
@@ -1825,7 +1830,8 @@
     },
     {
       "id": "delete_spoon",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete a cook",
       "description": "Delete a cook you logged.",
       "agent": "Soft-delete a spoon owned by the authenticated principal.",
@@ -3190,10 +3196,11 @@
     },
     {
       "id": "change_username",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Change username",
       "description": "Change the name other chefs see and your profile's address.",
-      "agent": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "agent": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "input": {
         "username": {
           "label": "Username",
@@ -3290,6 +3297,7 @@
     {
       "id": "approve_agent_connection",
       "consent": "person-only",
+      "source": "https://www.rfc-editor.org/rfc/rfc8628#section-3.3",
       "label": "Approve access",
       "description": "Let this agent, app or device use your Spoonjoy account.",
       "agent": "Approve a pending agent connection request, which gives that client access to the person's Spoonjoy account.",

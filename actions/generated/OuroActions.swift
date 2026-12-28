@@ -95,21 +95,21 @@ public enum OuroActions {
         "poll_agent_connection": .write,
         "create_api_token": .write,
         "list_api_tokens": .read,
-        "revoke_api_token": .consequential,
+        "revoke_api_token": .write,
         "search_spoonjoy": .read,
         "search_recipes": .read,
         "get_recipe": .read,
         "print_recipe": .read,
         "create_recipe": .write,
         "update_recipe": .write,
-        "delete_recipe": .consequential,
+        "delete_recipe": .write,
         "upload_recipe_image": .write,
         "fork_recipe": .write,
         "list_recipe_organizers": .read,
         "organize_recipe": .write,
         "rename_recipe_organizer": .write,
-        "merge_recipe_organizers": .consequential,
-        "delete_recipe_organizer": .consequential,
+        "merge_recipe_organizers": .write,
+        "delete_recipe_organizer": .write,
         "list_saved_recipes": .read,
         "save_recipe": .write,
         "add_shopping_list_item": .write,
@@ -125,12 +125,12 @@ public enum OuroActions {
         "add_recipe_to_cookbook": .write,
         "remove_recipe_from_cookbook": .write,
         "rename_cookbook": .write,
-        "delete_cookbook": .consequential,
+        "delete_cookbook": .write,
         "create_smart_cookbook": .write,
         "set_smart_cookbook_rules": .write,
         "create_spoon": .write,
         "update_spoon": .write,
-        "delete_spoon": .consequential,
+        "delete_spoon": .write,
         "list_spoons_for_recipe": .read,
         "list_spoons_by_chef": .read,
         "start_photo_upload": .write,
@@ -173,7 +173,7 @@ public enum OuroActions {
         "update_notification_settings": .write,
         "get_new_recipe_visibility": .read,
         "set_new_recipe_visibility": .write,
-        "change_username": .consequential,
+        "change_username": .write,
         "set_profile_photo": .write,
         "remove_profile_photo": .write,
         "export_account": .read,
@@ -895,7 +895,7 @@ extension ListApiTokensButton where Label == Text {
     }
 }
 
-// MARK: revoke_api_token (consequential)
+// MARK: revoke_api_token (write)
 
 public struct RevokeApiTokenInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
@@ -917,11 +917,6 @@ public enum RevokeApiTokenAction {
     public static let id = "revoke_api_token"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (RevokeApiTokenInput) async throws -> RevokeApiTokenOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Stop a token from working."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (RevokeApiTokenInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -974,16 +969,6 @@ public struct RevokeApiTokenIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = RevokeApiTokenAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(RevokeApiTokenAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(RevokeApiTokenAction.confirmation)))
-        }
         let input = self.input
         let result: Result<RevokeApiTokenOutput, any Error>
         do { result = .success(try await RevokeApiTokenAction.run(input, door: .agent)) } catch { result = .failure(error) }
@@ -1885,7 +1870,7 @@ extension UpdateRecipeButton where Label == Text {
     }
 }
 
-// MARK: delete_recipe (consequential)
+// MARK: delete_recipe (write)
 
 public struct DeleteRecipeInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
@@ -1907,11 +1892,6 @@ public enum DeleteRecipeAction {
     public static let id = "delete_recipe"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (DeleteRecipeInput) async throws -> DeleteRecipeOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Delete one of your recipes."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (DeleteRecipeInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -1964,16 +1944,6 @@ public struct DeleteRecipeIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = DeleteRecipeAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(DeleteRecipeAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(DeleteRecipeAction.confirmation)))
-        }
         let input = self.input
         let result: Result<DeleteRecipeOutput, any Error>
         do { result = .success(try await DeleteRecipeAction.run(input, door: .agent)) } catch { result = .failure(error) }
@@ -2659,7 +2629,7 @@ extension RenameRecipeOrganizerButton where Label == Text {
     }
 }
 
-// MARK: merge_recipe_organizers (consequential)
+// MARK: merge_recipe_organizers (write)
 
 public enum MergeRecipeOrganizersKindValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
     case tag = "tag"
@@ -2697,11 +2667,6 @@ public enum MergeRecipeOrganizersAction {
     public static let id = "merge_recipe_organizers"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (MergeRecipeOrganizersInput) async throws -> MergeRecipeOrganizersOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Move every recipe from one tag, category or tool to another, then delete the first."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (MergeRecipeOrganizersInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -2760,16 +2725,6 @@ public struct MergeRecipeOrganizersIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = MergeRecipeOrganizersAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(MergeRecipeOrganizersAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(MergeRecipeOrganizersAction.confirmation)))
-        }
         let input = self.input
         let result: Result<MergeRecipeOrganizersOutput, any Error>
         do { result = .success(try await MergeRecipeOrganizersAction.run(input, door: .agent)) } catch { result = .failure(error) }
@@ -2815,7 +2770,7 @@ extension MergeRecipeOrganizersButton where Label == Text {
     }
 }
 
-// MARK: delete_recipe_organizer (consequential)
+// MARK: delete_recipe_organizer (write)
 
 public enum DeleteRecipeOrganizerKindValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
     case tag = "tag"
@@ -2851,11 +2806,6 @@ public enum DeleteRecipeOrganizerAction {
     public static let id = "delete_recipe_organizer"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (DeleteRecipeOrganizerInput) async throws -> DeleteRecipeOrganizerOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Delete one of your tags, categories or tools. Its recipes are kept."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (DeleteRecipeOrganizerInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -2911,16 +2861,6 @@ public struct DeleteRecipeOrganizerIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = DeleteRecipeOrganizerAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(DeleteRecipeOrganizerAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(DeleteRecipeOrganizerAction.confirmation)))
-        }
         let input = self.input
         let result: Result<DeleteRecipeOrganizerOutput, any Error>
         do { result = .success(try await DeleteRecipeOrganizerAction.run(input, door: .agent)) } catch { result = .failure(error) }
@@ -4883,7 +4823,7 @@ extension RenameCookbookButton where Label == Text {
     }
 }
 
-// MARK: delete_cookbook (consequential)
+// MARK: delete_cookbook (write)
 
 public struct DeleteCookbookInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
@@ -4907,11 +4847,6 @@ public enum DeleteCookbookAction {
     public static let id = "delete_cookbook"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (DeleteCookbookInput) async throws -> DeleteCookbookOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Delete one of your cookbooks. Its recipes are kept."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (DeleteCookbookInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -4967,16 +4902,6 @@ public struct DeleteCookbookIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = DeleteCookbookAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(DeleteCookbookAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(DeleteCookbookAction.confirmation)))
-        }
         let input = self.input
         let result: Result<DeleteCookbookOutput, any Error>
         do { result = .success(try await DeleteCookbookAction.run(input, door: .agent)) } catch { result = .failure(error) }
@@ -5541,7 +5466,7 @@ extension UpdateSpoonButton where Label == Text {
     }
 }
 
-// MARK: delete_spoon (consequential)
+// MARK: delete_spoon (write)
 
 public struct DeleteSpoonInput: Codable, Sendable, Hashable {
     public var spoonId: String
@@ -5561,11 +5486,6 @@ public enum DeleteSpoonAction {
     public static let id = "delete_spoon"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (DeleteSpoonInput) async throws -> DeleteSpoonOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Delete a cook you logged."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (DeleteSpoonInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -5618,16 +5538,6 @@ public struct DeleteSpoonIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = DeleteSpoonAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(DeleteSpoonAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(DeleteSpoonAction.confirmation)))
-        }
         let input = self.input
         let result: Result<DeleteSpoonOutput, any Error>
         do { result = .success(try await DeleteSpoonAction.run(input, door: .agent)) } catch { result = .failure(error) }
@@ -10999,7 +10909,7 @@ extension SetNewRecipeVisibilityButton where Label == Text {
     }
 }
 
-// MARK: change_username (consequential)
+// MARK: change_username (write)
 
 public struct ChangeUsernameInput: Codable, Sendable, Hashable {
     public var username: String
@@ -11021,11 +10931,6 @@ public enum ChangeUsernameAction {
     public static let id = "change_username"
     /// The app's handler; every door calls it, with the input alone.
     public static var perform: (@MainActor @Sendable (ChangeUsernameInput) async throws -> ChangeUsernameOutput)?
-    /// The question the person is asked, the declaration's confirm: the same words as the confirm sheet and the card.
-    public static let confirmation: LocalizedStringResource = "Change the name other chefs see and your profile's address."
-    /// How the intent asks the person before it acts. Unset, it asks `confirmation`. A test sets it: return to
-    /// confirm, or throw to cancel, and the handler never runs. The app can also set it to ask in its own way.
-    public static var confirm: (@MainActor @Sendable (ChangeUsernameInput) async throws -> Void)?
     /// Called with the error when the person's press fails, since a button has nowhere to show it.
     public static var failed: (@MainActor @Sendable (any Error) -> Void)?
     /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
@@ -11078,16 +10983,6 @@ public struct ChangeUsernameIntent: AppIntent {
 
     @MainActor
     public func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Consequential: the person says yes before it acts.
-        if let confirm = ChangeUsernameAction.confirm {
-            try await confirm(self.input)
-        } else if #available(iOS 18.0, macOS 15.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
-            try await requestConfirmation(dialog: IntentDialog(ChangeUsernameAction.confirmation))
-        } else {
-            // Before iOS 18 and macOS 15, every form that asks in the app's words is deprecated (Xcode 27.2), so an
-            // app that supports those systems gets this one warning.
-            try await requestConfirmation(result: .result(dialog: IntentDialog(ChangeUsernameAction.confirmation)))
-        }
         let input = self.input
         let result: Result<ChangeUsernameOutput, any Error>
         do { result = .success(try await ChangeUsernameAction.run(input, door: .agent)) } catch { result = .failure(error) }

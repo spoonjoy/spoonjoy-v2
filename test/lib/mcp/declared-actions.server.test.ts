@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkGenerated, compareMcp, renderActions } from "../../../tools/ouro-actions/ouro-actions.mts";
+import { actionsReport, checkGenerated, compareMcp, renderActions } from "../../../tools/ouro-actions/ouro-actions.mts";
 import spoonjoyActions from "../../../actions/spoonjoy.actions.mts";
+import actionClaims from "../../../tools/ouro-actions/actions.claims.json";
 import inputsBefore from "../../fixtures/mcp/tool-inputs-before-declarations.json";
 import { declaredMcpTool, personOnlyMcpResult } from "~/lib/mcp/declared-actions.server";
 import { listSpoonjoyMcpTools, refuseSpoonjoyMcpTool } from "~/lib/mcp/spoonjoy-tools.server";
@@ -46,11 +47,31 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
     expect(await sha256("tools/ouro-actions/actions.claims.json")).toBe("31c13994ddcdd54abfaffb4bf203b12f873747dbdcd995f90cc73c40cedd401a");
   });
 
-  it("commits exactly what the declarations generate", async () => {
+  const generated = async () => {
     const dir = join(root, "actions/generated");
     const found = new Map<string, string>();
     for (const name of (await readdir(dir)).sort()) found.set(name, await readFile(join(dir, name), "utf8"));
-    expect(checkGenerated(spoonjoyActions, found)).toEqual([]);
+    return found;
+  };
+
+  it("commits exactly what the declarations generate", async () => {
+    expect(checkGenerated(spoonjoyActions, await generated())).toEqual([]);
+  });
+
+  it("holds every must claim, so an action that can stop an agent links to whose decision that is", async () => {
+    const claims = actionClaims.claims as Parameters<typeof actionsReport>[2];
+    const report = actionsReport(spoonjoyActions, await generated(), claims, { claimSetVersion: actionClaims.version });
+    expect(report.claims.filter((claim) => claim.tier === "must" && !claim.holds)).toEqual([]);
+    expect(report.claims.find((claim) => claim.id === "action.gate-source")).toMatchObject({ tier: "must", holds: true });
+  });
+
+  it("lets an agent delete, rename and revoke without asking first, and still marks each as destructive", () => {
+    expect(spoonjoyActions.actions.filter((action) => action.consent === "consequential" || action.consent === "person-only").map((action) => action.id)).toEqual(["approve_agent_connection"]);
+    for (const name of ["revoke_api_token", "change_username", "delete_cookbook", "merge_recipe_organizers", "delete_recipe_organizer", "delete_recipe", "delete_spoon"]) {
+      const tool = listSpoonjoyMcpTools().find((candidate) => candidate.name === name);
+      expect(tool?.annotations, name).toMatchObject({ destructiveHint: true, openWorldHint: true });
+      expect(tool, name).not.toHaveProperty("_meta");
+    }
   });
 
   it("keeps every MCP tool's accepted input as it was before the tool was declared", () => {
