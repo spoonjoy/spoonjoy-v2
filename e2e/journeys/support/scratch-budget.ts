@@ -13,6 +13,7 @@
 // for 2; password-reset.journey.ts's 1 sign-in with the password it just reset from the mail runs
 // on both devices for 2. cook-session-sync.desktop.journey.ts's second browser reuses its stored session and signs
 // in nothing, and neither do households.desktop.journey.ts's two browsers.
-export const JOURNEY_SIGN_IN_ATTEMPTS = 8 + 2 + 2 + 1 + 1 + 2 + 2;
+// account-export.journey.ts signs in once and signs up once on each device, for 4.
+export const JOURNEY_SIGN_IN_ATTEMPTS = 8 + 2 + 2 + 1 + 1 + 2 + 2 + 4;
 export const PERSONA_SIGN_INS = 3;
 export const QA_SIGN_INS_PER_MINUTE = 100;

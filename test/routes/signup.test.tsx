@@ -642,11 +642,14 @@ describe("Signup Route", () => {
       expect(response.headers.get("X-Remix-Reload-Document")).toBeNull();
     });
 
-    it("reloads the document when returning to the connector consent screen", async () => {
-      const response = await signUpAt("http://localhost:3000/signup?redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dx");
-      expect(response.headers.get("Location")).toBe("/oauth/authorize?client_id=x");
-      expect(response.headers.get("X-Remix-Reload-Document")).toBe("true");
-    });
+    it.each(["/oauth/authorize?client_id=x", "/account/export?source=account"])(
+      "reloads the document when returning to %s",
+      async (redirectTo) => {
+        const response = await signUpAt(`http://localhost:3000/signup?redirectTo=${encodeURIComponent(redirectTo)}`);
+        expect(response.headers.get("Location")).toBe(redirectTo);
+        expect(response.headers.get("X-Remix-Reload-Document")).toBe("true");
+      },
+    );
 
     it.each(["https://evil.example/", "//evil.example/", "/\\evil.example", "recipes"])(
       "ignores an unsafe return path %s and lands in the Kitchen",

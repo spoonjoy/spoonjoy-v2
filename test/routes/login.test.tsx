@@ -275,7 +275,10 @@ describe("Login Route", () => {
       expect(response.headers.get("X-Remix-Reload-Document")).toBeNull();
     });
 
-    it("forces a full document load when password login continues OAuth consent", async () => {
+    it.each([
+      "/oauth/authorize?client_id=client&redirect_uri=https%3A%2F%2Fclient.example%2Fcallback",
+      "/account/export?source=account",
+    ])("forces a full document load after password login to %s", async (redirectTo) => {
       const email = faker.internet.email();
       const username = faker.internet.username() + "_" + faker.string.alphanumeric(8);
       const password = "testPassword123";
@@ -284,7 +287,6 @@ describe("Login Route", () => {
       const formData = new FormData();
       formData.set("email", email);
       formData.set("password", password);
-      const redirectTo = "/oauth/authorize?client_id=client&redirect_uri=https%3A%2F%2Fclient.example%2Fcallback";
       const request = new Request(
         `http://localhost:3000/login?redirectTo=${encodeURIComponent(redirectTo)}`,
         { method: "POST", body: formData },
