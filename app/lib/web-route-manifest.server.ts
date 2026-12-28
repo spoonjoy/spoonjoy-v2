@@ -23,6 +23,8 @@ export const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/;
 export type AppleAppLinkComponent = {
   "/": string;
   "?"?: { "*": "*" };
+  /** Keeps matching links in the browser; iOS takes the first component that matches, so it goes before a wildcard. */
+  exclude?: true;
 };
 
 export const WEB_ROUTE_MANIFEST = [
@@ -140,8 +142,11 @@ export const WEB_ROUTE_MANIFEST = [
 export const APPLE_APP_LINK_COMPONENTS = [
   { "/": "/" },
   { "/": "/recipes" },
+  // Pages marked universalLink: false under a wildcard, which the app can't open.
+  { "/": "/recipes/*/organize", exclude: true },
   { "/": "/recipes/*" },
   { "/": "/cookbooks" },
+  { "/": "/cookbooks/smart/*", exclude: true },
   { "/": "/cookbooks/*" },
   { "/": "/users/*" },
   { "/": "/my-recipes" },

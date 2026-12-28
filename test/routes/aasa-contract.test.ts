@@ -129,8 +129,10 @@ describe("Apple app-site-association and route classification contract", () => {
     expect(componentPaths).toEqual([
       "/",
       "/recipes",
+      "/recipes/*/organize",
       "/recipes/*",
       "/cookbooks",
+      "/cookbooks/smart/*",
       "/cookbooks/*",
       "/users/*",
       "/my-recipes",
@@ -159,6 +161,7 @@ describe("Apple app-site-association and route classification contract", () => {
       .filter((route) => !APPLE_APP_LINK_COMPONENTS.some((component) => componentCoversRoute(component["/"], route.urlPattern)))
       .map(({ routeFile, urlPattern }) => ({ routeFile, urlPattern }));
     const orphanComponents = APPLE_APP_LINK_COMPONENTS
+      .filter((component) => !("exclude" in component))
       .filter((component) => !WEB_ROUTE_MANIFEST.some((route) => route.universalLink && componentCoversRoute(component["/"], route.urlPattern)))
       .map((component) => component["/"]);
 
