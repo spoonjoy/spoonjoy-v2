@@ -1551,7 +1551,7 @@ describe("spoonjoy MCP tools", () => {
     };
 
     expect(await status("auth_status", ["account:read"])).toMatchObject({
-      authenticated: true, writable: false, scopes: ["account:read"], guidance: expect.stringContaining("what to have them allow"),
+      authenticated: true, writable: false, scopes: ["account:read"], guidance: expect.stringContaining("the refusal says what to do about it"),
     });
     expect(await status("health", ["account:read"])).toMatchObject({ authenticated: true, writable: false });
 
