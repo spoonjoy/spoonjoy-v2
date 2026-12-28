@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -15,8 +16,8 @@ const text = (item: RoadmapItem) => [item.id, item.title, item.benefit, item.are
 const flagsWithoutRoadmap: Record<string, string> = {};
 
 // What cooks reach each roadmap item through: its journeys, and its routes in app/route-config/. A new file fails here
-// until it is listed under its item or, when no item covers it, in notOnTheRoadmap. A feature added without a flag to
-// an existing page, journey or API brings no new file, so nothing here catches it.
+// until it is listed under its item or, when no item covers it, in notOnTheRoadmap. A feature added to an existing
+// page, journey or API brings no new file, so whatIsNew below asks about those.
 const builtFrom: Record<string, string[]> = {
   "import-text-and-photos": ["recipe-editing.journey.ts"],
   "step-by-step-cooking": ["cooking.journey.ts", "cooking.mobile.journey.ts", "test-kitchen.journey.ts"],
@@ -103,6 +104,59 @@ const contextRouteFiles = Object.values(
   import.meta.glob<{ default: readonly WebRouteClassification[] }>("../../app/route-config/*/web-routes.ts", { eager: true }),
 ).flatMap((context) => context.default.map((route) => route.routeFile.replace(/^routes\//, "")));
 
+// Lines that add something people, agents or apps can newly do to a file that already exists.
+const newThings = [
+  // The parity journeys only take pictures of what is there.
+  { file: /^e2e\/journeys\/(?!parity).+\.journey\.ts$/, line: /^\s*test\(\s*(["'`])(?<name>.+?)\1\s*,/, what: "journey" },
+  { file: /^actions\/[^/]+\.mts$/, line: /^export const (?<name>\w+) = defineAction\(/, what: "agent action" },
+  { file: /^actions\/[^/]+\.mts$/, line: /^ {4}(?<name>\w+): field\./, what: "agent action's field" },
+  { file: /^app\/lib\/api-v1-openapi\.server\.ts$/, line: /operationId: "(?<name>\w+)"/, what: "API operation" },
+];
+
+/**
+ * What a `git diff --unified=0` adds that may be new to cooks, and the `// ROADMAP:` answers it gives. A renamed or
+ * moved line isn't new, and a new journey file is asked about by builtFrom. It can't see a step added to an existing
+ * journey, a parameter added to an existing API operation, or one journey swapped for another in the same file.
+ */
+function whatIsNew(diff: string): { added: string[]; answers: string[] } {
+  const removedNames = new Set<string>();
+  const found: { key: string; what: string; name: string; file: string }[] = [];
+  const removedCount = new Map<string, number>();
+  const answers: string[] = [];
+  for (const part of diff.split(/^diff --git /m).slice(1)) {
+    const file = /^a\/(\S+) /.exec(part)![1]!;
+    const newJourneyFile = file.startsWith("e2e/") && /^new file mode/m.test(part);
+    for (const line of part.split("\n").filter((each) => /^[+-](?![+-]{2} )/.test(each))) {
+      const answer = /^\+\s*\/\/ ROADMAP: (.+)$/.exec(line);
+      if (answer) answers.push(answer[1]!.trim());
+      for (const { file: files, line: pattern, what } of newThings) {
+        const name = files.test(file) ? pattern.exec(line.slice(1))?.groups?.name : undefined;
+        if (name === undefined) continue;
+        const key = `${file} ${what}`;
+        if (line.startsWith("-")) {
+          removedNames.add(name);
+          removedCount.set(key, (removedCount.get(key) ?? 0) + 1);
+        } else if (!newJourneyFile) found.push({ key, what, name, file });
+      }
+    }
+  }
+  const addedCount = (key: string) => found.filter((each) => each.key === key).length;
+  const added = found
+    .filter(({ key, name }) => !removedNames.has(name) && addedCount(key) > (removedCount.get(key) ?? 0))
+    .map(({ what, name, file }) => `${what} "${name}" in ${file}`);
+  return { added, answers };
+}
+
+const NOT_NEW = /^not something new: \S/;
+
+/** What a pull request still has to answer: one line covers all it adds. */
+function unanswered(diff: string): string[] {
+  const { added, answers } = whatIsNew(diff);
+  const wrong = answers.filter((answer) => !NOT_NEW.test(answer) && !ROADMAP.some((item) => item.id === answer));
+  if (wrong.length > 0) return wrong.map((answer) => `"${answer}" is neither a roadmap item's id nor "not something new: <why>"`);
+  return answers.length > 0 ? [] : added;
+}
+
 describe("the public roadmap", () => {
   it("lists its four groups in reading order", () => {
     expect(ROADMAP_STATUSES.map((status) => status.id)).toEqual(["shipped", "building", "next", "later"]);
@@ -163,6 +217,47 @@ describe("the public roadmap", () => {
       listed.toSorted(),
       "list a new journey or route in test/content/roadmap.test.ts, under the roadmap item it builds or in notOnTheRoadmap",
     ).toEqual([...journeyFiles, ...contextRouteFiles].toSorted());
+  });
+
+  // CI sets SPOONJOY_CHANGED_SINCE to a pull request's base commit.
+  it.skipIf(!process.env.SPOONJOY_CHANGED_SINCE)("is asked about what a pull request adds to an existing page, journey, API or agent tool", () => {
+    const diff = execFileSync("git", ["diff", "--unified=0", "--no-renames", process.env.SPOONJOY_CHANGED_SINCE!, "--", "actions/*.mts", "e2e/journeys", "app/lib/api-v1-openapi.server.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    expect(
+      unanswered(diff),
+      "if cooks can newly do this, update its item in app/content/roadmap.ts; then add one line beside it: \"// ROADMAP: <item id>\", or \"// ROADMAP: not something new: <why>\"",
+    ).toEqual([]);
+  });
+
+  it("asks about an added journey, action, field or operation, and takes one line for them all", () => {
+    const change = (file: string, ...lines: string[]) => [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, "@@ -1 +1 @@", ...lines, ""].join("\n");
+    // The feature that went live with nothing asking (#384).
+    const imported = change("e2e/journeys/recipe-editing.journey.ts", '+  test("a chef is offered import first on New Recipe, by link, text or photo", async ({ page }) => {');
+    const importAsked = 'journey "a chef is offered import first on New Recipe, by link, text or photo" in e2e/journeys/recipe-editing.journey.ts';
+    expect(unanswered(imported)).toEqual([importAsked]);
+    const action = change("actions/recipes.mts", "+export const addNote = defineAction({", '+    note: field.string({ label: "Note" }),');
+    const operation = change("app/lib/api-v1-openapi.server.ts", '+    POST: { operationId: "postApiV1Note" },');
+    const all = imported + action + operation;
+    expect(unanswered(all)).toEqual([
+      importAsked,
+      'agent action "addNote" in actions/recipes.mts',
+      'agent action\'s field "note" in actions/recipes.mts',
+      'API operation "postApiV1Note" in app/lib/api-v1-openapi.server.ts',
+    ]);
+    expect(unanswered(all + change("actions/recipes.mts", `+// ROADMAP: ${ROADMAP[0]!.id}`))).toEqual([]);
+    expect(unanswered(all + change("actions/recipes.mts", "+// ROADMAP: not something new: checks a fix"))).toEqual([]);
+    for (const answer of ["not something new:", "no-such-item"]) {
+      expect(unanswered(all + change("actions/recipes.mts", `+// ROADMAP: ${answer}`)), answer).toEqual([`"${answer}" is neither a roadmap item's id nor "not something new: <why>"`]);
+    }
+  });
+
+  it("doesn't ask about a renamed or moved journey, a new journey file, or other lines", () => {
+    const file = "e2e/journeys/cookbooks.journey.ts";
+    const change = (at: string, ...lines: string[]) => [`diff --git a/${at} b/${at}`, "@@ -1 +1 @@", ...lines, ""].join("\n");
+    expect(unanswered(change(file, '-test("old words", async () => {', '+test("new words", async () => {'))).toEqual([]);
+    expect(unanswered(change(file, '-test("moved", async () => {') + change("e2e/journeys/search.journey.ts", '+test("moved", async () => {'))).toEqual([]);
+    expect(unanswered(`diff --git a/${file} b/${file}\nnew file mode 100644\n+test("first", async () => {\n`)).toEqual([]);
+    expect(unanswered(change(file, "+  await page.reload();"))).toEqual([]);
+    expect(unanswered("")).toEqual([]);
   });
 
   it("says a feature cooks can reach has shipped, unless a flag still hides it", () => {

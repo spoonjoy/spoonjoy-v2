@@ -414,6 +414,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/warning-gate.ts -- pnpm run claims:pr
 
+      # A new journey, agent action or API operation is asked for its roadmap item. On its own step, because most
+      # changes that add one don't touch a file the roadmap test imports, so the affected tests below leave it out.
+      - name: 🗺️ Roadmap item for anything new
+        run: SPOONJOY_CHANGED_SINCE="$(git rev-parse HEAD^1)" node scripts/warning-gate.ts -- pnpm exec vitest run test/content/roadmap.test.ts
+
       # The base is the merge commit's first parent, which is exactly what this pull request is
       # merged onto, so the affected tests are always computed from history the checkout has.
       - name: 🧪 Tests affected by this change

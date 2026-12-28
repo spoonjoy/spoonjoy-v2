@@ -488,6 +488,10 @@ function commandStepSignature(...commands: string[]): string {
 const CI_CHANGED_TESTS_COMMAND =
   'SPOONJOY_CHANGED_SINCE="$(git rev-parse HEAD^1)" pnpm run verify:clean:test:changed';
 
+// Asks a pull request which roadmap item anything new it adds belongs to (test/content/roadmap.test.ts).
+const CI_ROADMAP_COMMAND =
+  `SPOONJOY_CHANGED_SINCE="$(git rev-parse HEAD^1)" ${WARNING_GATE_COMMAND_PREFIX}pnpm exec vitest run test/content/roadmap.test.ts`;
+
 // The HX source rule (HX's ouro-source-rules kit, scripts/ouro-source-rules.mjs) runs in both unit
 // lanes. On pull requests it also ratchets against the base commit (the merge commit's first parent, as for unit-changed's tests).
 const CI_HX_SOURCE_RULES_COMMAND = `${WARNING_GATE_COMMAND_PREFIX}pnpm run hx:source-rules`;
@@ -609,6 +613,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
     commandStepSignature(CI_LINT_RATCHET_COMMAND),
     commandStepSignature(CI_OURO_BASE_CHECK_COMMAND),
     commandStepSignature(CI_CLAIMS_PR_COMMAND),
+    commandStepSignature(CI_ROADMAP_COMMAND),
     commandStepSignature(CI_CHANGED_TESTS_COMMAND),
     commandStepSignature(CI_DISPOSABLE_CLEANUP_COMMAND),
   ]],
