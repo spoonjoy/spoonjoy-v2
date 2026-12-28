@@ -1,3 +1,5 @@
+const TOASTER_MOVED = "data-ouro-toaster-moved";
+
 /** Marks a control that no scrolling moves, in a fixed bar or a dialog's footer, for the toasts to rise above; `KEEP_CLEAR` is the selector HX's Toaster takes as `avoid`. */
 const KEEP_CLEAR_ATTRIBUTE = "data-keep-clear";
 export const KEEP_CLEAR = `[${KEEP_CLEAR_ATTRIBUTE}]`;
@@ -163,8 +165,11 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     if (!message) return;
     // The last press with anything still on the page: the one in the dialog, then the one that opened it.
     const current = kept.flatMap((group) => group.filter((press) => press.some(isOnPage)).slice(-1));
-    const scrollers = [...document.querySelectorAll<HTMLElement>(LAYER_SCROLLER)];
+    // The phone's menu keeps its sheet on the page, hidden, while it is closed.
+    const scrollers = [...document.querySelectorAll<HTMLElement>(LAYER_SCROLLER)].filter((scroller) => !scroller.closest("[hidden]"));
     if (moved) for (const press of current) unmeasured.add(press);
+    // Keyboard focus under the message sends it to the window's top: this measures once it is back.
+    if (message.closest(TOASTS)!.hasAttribute(TOASTER_MOVED)) return;
     // The page behind an open sheet or dialog stays still. Its control's turn comes once that has gone.
     const due = current.filter((press) => (unmeasured.has(press) || !left.has(press)) && !(scrollers.length && scrollerOf(controlOf(press)) === window));
     if (!due.length && !scrollers.length && toastsBehind(message) === behind) return;
@@ -202,9 +207,9 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
   // The toaster draws the message later, and draws a new one when the last was still leaving.
   const page = new MutationObserver((changes) => {
     const moved = changes.some(({ type, target }) => type === "attributes" && (target as Element).matches(SHEET_VIEWPORT));
-    if (moved || changes.some(({ type }) => type === "childList")) settle(moved);
+    if (moved || changes.some(({ attributeName }) => attributeName !== "style")) settle(moved);
   });
-  page.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+  page.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden", TOASTER_MOVED] });
   window.addEventListener("resize", onMove);
   stopKeeping = () => {
     page.disconnect();
