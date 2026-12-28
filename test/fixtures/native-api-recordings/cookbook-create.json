@@ -8,7 +8,7 @@
     "data": {
       "created": true,
       "cookbook": {
-        "id": "id_017",
+        "id": "id_016",
         "title": "Weeknights",
         "chef": {
           "id": "id_001",
@@ -16,11 +16,11 @@
         },
         "recipeCount": 0,
         "coverImageUrls": [],
-        "href": "/cookbooks/id_017",
-        "canonicalUrl": "http://localhost/cookbooks/id_017",
+        "href": "/cookbooks/id_016",
+        "canonicalUrl": "http://localhost/cookbooks/id_016",
         "attribution": {
           "creditText": "Weeknights by contract_chef on Spoonjoy",
-          "canonicalUrl": "http://localhost/cookbooks/id_017"
+          "canonicalUrl": "http://localhost/cookbooks/id_016"
         },
         "createdAt": "2026-01-01T00:00:00.000Z",
         "updatedAt": "2026-01-01T00:00:00.000Z",

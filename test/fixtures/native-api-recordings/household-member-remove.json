@@ -7,7 +7,7 @@
     "requestId": "opaque_213",
     "data": {
       "removed": true,
-      "id": "id_030",
+      "id": "id_029",
       "household": {
         "id": "uuid_028",
         "version": "440719765648a802",
@@ -15,14 +15,14 @@
         "myRole": "owner",
         "members": [
           {
-            "userId": "id_028",
+            "userId": "id_027",
             "version": "b5fc3efab88190f9",
             "username": "contract_owner",
             "photoUrl": null,
             "role": "owner"
           },
           {
-            "userId": "id_029",
+            "userId": "id_028",
             "version": "66da55b831bbebc1",
             "username": "contract_member",
             "photoUrl": null,
