@@ -1477,6 +1477,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"See what an invite link joins, without using it\" [choice-card/input] in group \"Households\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Session\" [segmented-control/segment] in main",
           "count": 1
         },
@@ -6250,6 +6254,10 @@
         },
         {
           "identity": "radio \"Search recipes, cookbooks, chefs, and authorized private shopping-list items\" [choice-card/input] in group \"Search\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"See what an invite link joins, without using it\" [choice-card/input] in group \"Households\"",
           "count": 1
         },
         {
