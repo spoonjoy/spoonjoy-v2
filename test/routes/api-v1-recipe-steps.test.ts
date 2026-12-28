@@ -198,6 +198,7 @@ function expectRecipeGraphShape(recipe: Record<string, any>) {
     "steps",
     "title",
     "updatedAt",
+    "visibility",
   ]);
   expect(Array.isArray(recipe.steps)).toBe(true);
   for (const step of recipe.steps) {

@@ -54,7 +54,7 @@ import {
   turnOffInvite,
   type HouseholdCaller,
 } from "~/lib/household-tools.server";
-import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
+import { canRead, DEFAULT_RECIPE_VISIBILITY, parseRecipeVisibility, readableRecipeWhere, RECIPE_VISIBILITY_INVALID, type RecipeViewer, type RecipeVisibility } from "~/domains/kitchen";
 import {
   deleteNamedOrganizer,
   findOrganizedRecipes,
@@ -67,6 +67,7 @@ import {
   removeSmartCookbook,
   renameNamedOrganizer,
   retitleSmartCookbook,
+  saveNewRecipeVisibility,
   saveRecipe,
   setSmartCookbookRules,
   smartCookbookListWithPrisma,
@@ -145,6 +146,7 @@ import { uploadFoodImage, type FoodImageUploadNamespace, type FoodImageUploadRes
 import { photoUploadIsUsable, photoUploadSigningSecret, PHOTO_UPLOAD_REFUSAL, startPhotoUpload, spendPhotoUpload } from "~/lib/photo-upload-link.server";
 import { FOOD_IMAGE_TYPES } from "~/lib/recipe-image";
 import { validateSpoonPhotoAssignment } from "~/lib/recipe-image-assignment.server";
+import { touchNativeSyncCookbooksForRecipe } from "~/lib/native-sync-invalidation.server";
 import { normalizeSearchScope, searchSpoonjoy } from "~/lib/search.server";
 import {
   createSpoon as createRecipeSpoon,
@@ -389,6 +391,18 @@ function optionalString(value: unknown): string | undefined {
 
 function hasArgument(args: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(args, key);
+}
+
+/** The level given, or undefined when left out. Null counts as left out: agents send it for that. */
+function optionalVisibility(args: Record<string, unknown>): RecipeVisibility | undefined {
+  if (args.visibility === undefined || args.visibility === null) return undefined;
+  return requiredVisibility(args);
+}
+
+function requiredVisibility(args: Record<string, unknown>): RecipeVisibility {
+  const visibility = parseRecipeVisibility(args.visibility);
+  if (!visibility) throw new ApiAuthError(RECIPE_VISIBILITY_INVALID, 400);
+  return visibility;
 }
 
 function requiredString(args: Record<string, unknown>, key: string): string {
@@ -1076,6 +1090,8 @@ function formatRecipe(recipe: RecipeWithDetails) {
     servings: recipe.servings,
     sourceUrl: recipe.sourceUrl,
     sourceRecipeId: recipe.sourceRecipeId,
+    // A stored value that isn't a level is read as private everywhere (canRead), so it is shown as private too.
+    visibility: parseRecipeVisibility(recipe.visibility) ?? "private",
     ...coverFields,
     chef: recipe.chef,
     steps,
@@ -2854,6 +2870,7 @@ const createRecipeTool: SpoonjoyApiOperation = {
       assertAcceptableText(optionalString(args.description));
       const imageUrl = optionalString(args.imageUrl);
       const steps = parseNewSteps(args.steps);
+      const chosenVisibility = optionalVisibility(args);
 
       const owner = await getOrCreateOwner(context, email);
       const titleUniqueness = await validateActiveRecipeTitleUnique(context.db, {
@@ -2861,7 +2878,7 @@ const createRecipeTool: SpoonjoyApiOperation = {
         title,
       });
       if (!titleUniqueness.valid) throw new Error(titleUniqueness.error);
-      const visibility = await cookRecipeVisibilityDefault(context.db, owner.id);
+      const visibility = chosenVisibility ?? await cookRecipeVisibilityDefault(context.db, owner.id);
       if (imageUrl) {
         await validateRecipeCoverImageSource({
           imageUrl,
@@ -2991,6 +3008,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
       const description = optionalNullableStringArgument(args, "description");
       const servings = optionalNullableStringArgument(args, "servings");
       const sourceUrl = optionalNullableStringArgument(args, "sourceUrl");
+      const visibility = optionalVisibility(args);
       const requestedImageUrl = optionalNullableStringArgument(args, "imageUrl");
       if (hasArgument(args, "steps") && hasArgument(args, "stepPatches")) throw new Error("Pass steps or stepPatches, not both");
       const steps = hasArgument(args, "steps") ? parseStepUpdates(args.steps) : undefined;
@@ -3014,7 +3032,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
           ? planRecipeStepPatches(existing.id, await loadCurrentRecipeSteps(context.db, existing.id), stepPatches, new Date())
           : undefined;
 
-      const data: Pick<RecipeFields, "title" | "description" | "servings" | "sourceUrl"> = {};
+      const data: Pick<RecipeFields, "title" | "description" | "servings" | "sourceUrl" | "visibility"> = {};
       if (title !== undefined) {
         const titleUniqueness = await validateActiveRecipeTitleUnique(context.db, {
           chefId: owner.id,
@@ -3030,6 +3048,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
       }
       if (servings !== undefined) data.servings = servings;
       if (sourceUrl !== undefined) data.sourceUrl = sourceUrl;
+      if (visibility !== undefined) data.visibility = visibility;
 
       if (imageUrl) {
         await validateRecipeCoverImageSource({
@@ -3065,7 +3084,8 @@ const updateRecipeTool: SpoonjoyApiOperation = {
               ? [coverInsertStatement({ id: coverId, recipeId: existing.id, imageUrl: imageUrl!, sourceType: "chef-upload" }, now)]
               : []),
             recipeUpdateStatement(existing.id, { ...data, ...(coverId ? activeImageCover(coverId) : {}) }, now),
-            ...(coverId ? [cookbooksForRecipeTouchStatement(existing.id, now)] : []),
+            // A cookbook that holds the recipe shows its cover, and counts it only for those who can read it.
+            ...(coverId || data.visibility ? [cookbooksForRecipeTouchStatement(existing.id, now)] : []),
           ]);
           return true;
         });
@@ -3073,6 +3093,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
         if (Object.keys(data).length > 0) {
           await context.db.recipe.update({ where: { id: existing.id }, data });
         }
+        if (data.visibility) await touchNativeSyncCookbooksForRecipe(context.db, existing.id);
 
         if (stepsPlan) {
           await applyRecipeStepsUpdateWithPrisma(context.db, stepsPlan);
@@ -4119,6 +4140,26 @@ const setRecipeLayoutTool: SpoonjoyApiOperation = {
   },
 };
 
+const getNewRecipeVisibilityTool: SpoonjoyApiOperation = {
+  ...declaredOperation("get_new_recipe_visibility"),
+  requiredScopes: ["kitchen:read"],
+  async handle(args, context) {
+    const owner = await readOwner(context, requireOwnerEmail(args, context));
+    return json({ visibility: owner ? await cookRecipeVisibilityDefault(context.db, owner.id) : DEFAULT_RECIPE_VISIBILITY });
+  },
+};
+
+const setNewRecipeVisibilityTool: SpoonjoyApiOperation = {
+  ...declaredOperation("set_new_recipe_visibility"),
+  requiredScopes: ["kitchen:write"],
+  async handle(args, context) {
+    const visibility = requiredVisibility(args);
+    const owner = await getOrCreateOwner(context, requireOwnerEmail(args, context));
+    await saveNewRecipeVisibility(context.db, owner.id, visibility);
+    return json({ visibility });
+  },
+};
+
 /** A chef as another chef's lists name them. */
 function chefLink(chef: ChefRef) {
   return { id: chef.id, username: chef.username, href: `/users/${chef.username}` };
@@ -5059,6 +5100,8 @@ const tools: SpoonjoyApiOperation[] = [
   unblockChefTool,
   getNotificationSettingsTool,
   updateNotificationSettingsTool,
+  getNewRecipeVisibilityTool,
+  setNewRecipeVisibilityTool,
   changeUsernameTool,
   setProfilePhotoTool,
   removeProfilePhotoTool,
@@ -5156,6 +5199,8 @@ const TOOL_ANNOTATIONS = {
   unblock_chef: declaredAnnotations("unblock_chef"),
   get_notification_settings: declaredAnnotations("get_notification_settings"),
   update_notification_settings: declaredAnnotations("update_notification_settings"),
+  get_new_recipe_visibility: declaredAnnotations("get_new_recipe_visibility"),
+  set_new_recipe_visibility: declaredAnnotations("set_new_recipe_visibility"),
   change_username: declaredAnnotations("change_username"),
   set_profile_photo: declaredAnnotations("set_profile_photo"),
   remove_profile_photo: declaredAnnotations("remove_profile_photo"),

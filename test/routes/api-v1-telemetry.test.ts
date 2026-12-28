@@ -559,6 +559,7 @@ describe("API v1 mutation and validation telemetry", () => {
     { method: "DELETE", splat: "plan/entries/private-entry-id", template: "/api/v1/plan/entries/{entryId}", operation: "plan.entries.delete" },
     { method: "POST", splat: "plan/shopping-list", template: "/api/v1/plan/shopping-list", operation: "plan.shopping-list" },
     { method: "PATCH", splat: "me/recipe-layout", template: "/api/v1/me/recipe-layout", operation: "recipe-layout.change" },
+    { method: "PATCH", splat: "me/new-recipe-visibility", template: "/api/v1/me/new-recipe-visibility", operation: "new-recipe-visibility.change" },
     { method: "PUT", splat: "saved-recipes/private-entry-id", template: "/api/v1/saved-recipes/{id}", operation: "saved-recipes.save" },
     { method: "DELETE", splat: "saved-recipes/private-entry-id", template: "/api/v1/saved-recipes/{id}", operation: "saved-recipes.remove" },
     { method: "POST", splat: "households", template: "/api/v1/households", operation: "households.create" },
@@ -1539,7 +1540,7 @@ describe("API v1 mutation and validation telemetry", () => {
     expect((await action(routeArgs(unblock.request, `blocks/${otherChef.id}`).args)).status).toBe(200);
     expectAccountOperation({ routeTemplate: "/api/v1/blocks/{chefId}", requestId: "req_account_operation_unblock", operation: "moderation.block.delete", status: 200, forbidden: [cookie, otherChef.id] });
 
-    for (const [path, operation] of [["plan", "plan.read"], ["plan/sync", "plan.sync"], ["organizers", "organizers.read"], ["me/recipe-layout", "recipe-layout.read"], ["saved-recipes", "saved-recipes.read"], ["households", "households.read"]] as const) {
+    for (const [path, operation] of [["plan", "plan.read"], ["plan/sync", "plan.sync"], ["organizers", "organizers.read"], ["me/recipe-layout", "recipe-layout.read"], ["me/new-recipe-visibility", "new-recipe-visibility.read"], ["saved-recipes", "saved-recipes.read"], ["households", "households.read"]] as const) {
       // Households are read with D1's own statements, and this request has no D1.
       const status = path === "households" ? 503 : 200;
       const requestId = `req_account_operation_${operation}`;

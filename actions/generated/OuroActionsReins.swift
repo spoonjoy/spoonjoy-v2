@@ -49,11 +49,11 @@ extension PrintRecipeInput: ReinsInput {
 }
 
 extension CreateRecipeInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["title": .string, "description": .string, "servings": .string, "sourceUrl": .string, "imageUrl": .string], required: ["title"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["title": .string, "description": .string, "servings": .string, "sourceUrl": .string, "imageUrl": .string, "visibility": .oneOf(["public", "household", "private"])], required: ["title"]) }
 }
 
 extension UpdateRecipeInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["id": .string, "title": .string, "description": .string, "servings": .string, "sourceUrl": .string, "imageUrl": .string], required: ["id"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["id": .string, "title": .string, "description": .string, "servings": .string, "sourceUrl": .string, "imageUrl": .string, "visibility": .oneOf(["public", "household", "private"])], required: ["id"]) }
 }
 
 extension DeleteRecipeInput: ReinsInput {
@@ -330,6 +330,14 @@ extension GetNotificationSettingsInput: ReinsInput {
 
 extension UpdateNotificationSettingsInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["cooks": .boolean, "forks": .boolean, "cookbookSaves": .boolean, "fellowChefFirstCooks": .boolean], required: []) }
+}
+
+extension GetNewRecipeVisibilityInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension SetNewRecipeVisibilityInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["visibility": .oneOf(["public", "household", "private"])], required: ["visibility"]) }
 }
 
 extension ChangeUsernameInput: ReinsInput {
@@ -761,6 +769,16 @@ extension ReinsAction {
     /// Change notifications: Turn kinds of notification on or off.
     public static func updateNotificationSettings() -> ReinsAction {
         ReinsAction("updateNotificationSettings", "Change notifications", input: UpdateNotificationSettingsInput.self) { input in _ = try await UpdateNotificationSettingsAction.run(input) }
+    }
+
+    /// Who can see your new recipes: See who can see the recipes you add from now on.
+    public static func getNewRecipeVisibility() -> ReinsAction {
+        ReinsAction("getNewRecipeVisibility", "Who can see your new recipes", input: GetNewRecipeVisibilityInput.self) { input in _ = try await GetNewRecipeVisibilityAction.run(input) }
+    }
+
+    /// Change who can see your new recipes: Choose who can see the recipes you add from now on.
+    public static func setNewRecipeVisibility() -> ReinsAction {
+        ReinsAction("setNewRecipeVisibility", "Change who can see your new recipes", input: SetNewRecipeVisibilityInput.self) { input in _ = try await SetNewRecipeVisibilityAction.run(input) }
     }
 
     /// Change username: Change the name other chefs see and your profile's address.

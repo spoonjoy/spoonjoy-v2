@@ -1,8 +1,8 @@
 // The person's own account settings, each declared once with Ouro UI's action model: which notifications they get,
-// their username, their profile photo and a copy of their data. Passwords, sign-in methods, email, connected apps and deleting the account
+// who can see their new recipes, their username, their profile photo and a copy of their data. Passwords, sign-in methods, email, connected apps and deleting the account
 // stay on Spoonjoy's settings page, where the person proves who they are.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { ownerEmail, photoFilename, photoImageBase64, photoMimeType, photoUploadId, PHOTO_UPLOAD_STEPS } from "./fields.mts";
+import { ownerEmail, photoFilename, photoImageBase64, photoMimeType, photoUploadId, PHOTO_UPLOAD_STEPS, RECIPE_VISIBILITIES, RECIPE_VISIBILITY_MEANING } from "./fields.mts";
 
 const FELLOW_CHEFS = "a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe";
 
@@ -29,6 +29,30 @@ export const updateNotificationSettings = defineAction({
     forks: setting("Someone forks my recipe", "someone forks their recipe"),
     cookbookSaves: setting("Someone saves my recipe to a cookbook", "someone saves their recipe to a cookbook"),
     fellowChefFirstCooks: setting("A fellow chef cooks a new recipe of their own", FELLOW_CHEFS),
+    ownerEmail,
+  },
+  output: {},
+  idempotent: true,
+});
+
+export const getNewRecipeVisibility = defineAction({
+  id: "get_new_recipe_visibility",
+  consent: "read",
+  label: "Who can see your new recipes",
+  description: "See who can see the recipes you add from now on.",
+  agent: `See who can see the person's new recipes unless they choose otherwise for one: ${RECIPE_VISIBILITY_MEANING}. Who can see a recipe they already have is get_recipe's visibility.`,
+  input: { ownerEmail },
+  output: {},
+});
+
+export const setNewRecipeVisibility = defineAction({
+  id: "set_new_recipe_visibility",
+  consent: "write",
+  label: "Change who can see your new recipes",
+  description: "Choose who can see the recipes you add from now on.",
+  agent: "Change who can see the recipes the person adds from now on; let more people see them only when the person asked for that. Recipes they already have stay as they are: update_recipe's visibility changes one of those.",
+  input: {
+    visibility: field.enum({ label: "Who can see them", description: `Who can see new recipes: ${RECIPE_VISIBILITY_MEANING}.`, values: RECIPE_VISIBILITIES }),
     ownerEmail,
   },
   output: {},
@@ -90,4 +114,4 @@ export const exportAccount = defineAction({
   output: {},
 });
 
-export const account = [getNotificationSettings, updateNotificationSettings, changeUsername, setProfilePhoto, removeProfilePhoto, exportAccount];
+export const account = [getNotificationSettings, updateNotificationSettings, getNewRecipeVisibility, setNewRecipeVisibility, changeUsername, setProfilePhoto, removeProfilePhoto, exportAccount];

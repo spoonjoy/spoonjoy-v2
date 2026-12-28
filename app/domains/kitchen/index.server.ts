@@ -8,3 +8,4 @@ export * from "./adapters/organizer-merge.server";
 export * from "./adapters/organizer-tools.server";
 export * from "./adapters/smart-cookbook-tools.server";
 export * from "./adapters/saved-recipe-store.server";
+export * from "./adapters/new-recipe-visibility.server";

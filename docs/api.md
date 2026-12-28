@@ -156,6 +156,7 @@ Supported entry points:
 - Households: `GET` and `POST /api/v1/households`, and the writes to their people, invites and shared shopping lists (see Households below)
 - Tags, categories, tools and smart cookbooks: `GET /api/v1/organizers`, `PATCH` and `DELETE /api/v1/organizers/{organizerId}`, `POST /api/v1/organizers/{organizerId}/merge`, `PUT /api/v1/recipes/{id}/organizers`, `POST /api/v1/smart-cookbooks`, and `PATCH` and `DELETE /api/v1/smart-cookbooks/{smartCookbookId}` (see their section below)
 - Recipe layout, what the cook's recipes show when they print or cook from them: `GET` and `PATCH /api/v1/me/recipe-layout` (see Recipe layout below)
+- Who can see a cook's new recipes: `GET` and `PATCH /api/v1/me/new-recipe-visibility` (see Who can see a recipe below)
 - Saved recipes: `GET /api/v1/saved-recipes`, and `PUT` and `DELETE /api/v1/saved-recipes/{id}` (see Saved recipes below)
 - The meal plan: `GET /api/v1/plan`, `GET /api/v1/plan/sync`, `POST /api/v1/plan/entries`, `PATCH` and `DELETE /api/v1/plan/entries/{entryId}`, `POST /api/v1/plan/shopping-list`, and `GET`, `POST` and `DELETE /api/v1/plan/calendar-feed` (see Meal plan below)
 - Reporting and blocking: `POST /api/v1/reports`, `GET /api/v1/blocks`, `POST /api/v1/blocks`, and `DELETE /api/v1/blocks/{chefId}` (see Reports and blocks below)
@@ -569,6 +570,8 @@ API v1 is rate limited by IP and credential before authentication work. Anonymou
 | `DELETE` | `/api/v1/smart-cookbooks/{smartCookbookId}` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/me/recipe-layout` | Authenticated chef | `kitchen:read` |
 | `PATCH` | `/api/v1/me/recipe-layout` | Authenticated chef | `kitchen:write` |
+| `GET` | `/api/v1/me/new-recipe-visibility` | Authenticated chef | `kitchen:read` |
+| `PATCH` | `/api/v1/me/new-recipe-visibility` | Authenticated chef | `kitchen:write` |
 | `GET` | `/api/v1/saved-recipes` | Authenticated chef | `kitchen:read` |
 | `PUT` | `/api/v1/saved-recipes/{id}` | Authenticated chef | `kitchen:write` |
 | `DELETE` | `/api/v1/saved-recipes/{id}` | Authenticated chef | `kitchen:write` |
@@ -763,6 +766,20 @@ The four choices a cook makes under Print and layout. Each recipe they print or 
 
 **Sending again.** This write takes no `clientMutationId`. If the answer is lost, or is `temporarily_unavailable`, send the change again with `changedSecondsAgo` worked out for the new moment: a change that is already saved changes nothing, and one made more than five seconds later stays.
 
+## Who can see a recipe
+
+`visibility` on a recipe is one of three levels:
+
+| Level | Who can see it |
+| --- | --- |
+| `public` | Anyone, signed in or not |
+| `household` | Its cook and the people in their household |
+| `private` | Only its cook |
+
+Every full recipe carries it, as `GET /api/v1/recipes/{id}` and the recipe writes answer it. The summaries in lists don't. `PATCH /api/v1/recipes/{id}` with `visibility` changes it, and `POST /api/v1/recipes` with `visibility` sets it for a new recipe. Any other value, null included, is a `validation_error` on `visibility`. To anyone who can't see a recipe it answers `404 not_found`. Someone signed out may still get their cached copy of a recipe for about six minutes after it stops being public.
+
+**New recipes.** Left out of `POST /api/v1/recipes`, `visibility` is the cook's default, which `GET /api/v1/me/new-recipe-visibility` answers as `{ visibility }`: `public` until they choose another. `PATCH` on the same address takes `{ visibility }` and answers it as saved. It takes no `clientMutationId`, since sending it again changes nothing, and the recipes the cook already has stay as they are.
+
 ## Saved recipes
 
 What a cook saved, as their Saved page lists it: each recipe they keep in Saved or in one of their cookbooks, last saved first. It is private to the cook, and nobody is told when they keep a recipe in Saved.
@@ -889,7 +906,7 @@ Cookbook write endpoints are owner-scoped native and automation surfaces. `POST 
 
 Public catalog cursors page by `createdAt` plus `id` for deterministic catalog walks. They are not repeatable snapshot guarantees, not `updatedAt` incremental feeds, and do not include deletion tombstones. New public records can appear during a long crawl. Restart a full crawl when you need to catch public recipe/cookbook edits or removals. Anonymous public recipe/cookbook responses expose `Cache-Control: public, max-age=60, stale-while-revalidate=300`; authenticated public reads are validated and returned with private/no-store cache headers. API v1 does not provide `ETag`, `Last-Modified`, or conditional request support yet.
 
-Recipe write endpoints are owner-scoped native and automation surfaces. `POST /api/v1/recipes` creates an owned draft recipe from title, optional description, servings, and steps. Each step may carry `outputStepNums`, the step numbers of earlier steps in the same request whose output it uses (step numbers are 1-based positions in `steps`); they follow the step endpoints' rules, so each must be a positive integer lower than the step's own number, and an invalid reference fails the whole request with a `validation_error` on `steps.{index}.outputStepNums`. The recipe, its steps, ingredients and output uses are written together. `PATCH /api/v1/recipes/{id}` updates owned recipe metadata fields. To avoid overwriting someone else's edit, send `expectedUpdatedAt`, the recipe's `updatedAt` as you last read it: if the recipe has changed since, nothing is updated and the answer is `409 edit_conflict` with `error.details.currentUpdatedAt` and the current recipe in `error.details.recipe`; merge, then retry with a new `clientMutationId` and the new `updatedAt`. Without `expectedUpdatedAt` the update applies whatever changed in between, as before. `DELETE /api/v1/recipes/{id}` soft-deletes an owned recipe and accepts `clientMutationId` in the JSON body, query string, or `X-Client-Mutation-Id` header. `POST /api/v1/recipes/{id}/fork` forks an active public source recipe into the authenticated chef's kitchen, copies the source graph, and returns fork metadata plus the new recipe detail.
+Recipe write endpoints are owner-scoped native and automation surfaces. `POST /api/v1/recipes` creates an owned recipe from title, optional description, servings, `visibility` (see Who can see a recipe above), and steps. Each step may carry `outputStepNums`, the step numbers of earlier steps in the same request whose output it uses (step numbers are 1-based positions in `steps`); they follow the step endpoints' rules, so each must be a positive integer lower than the step's own number, and an invalid reference fails the whole request with a `validation_error` on `steps.{index}.outputStepNums`. The recipe, its steps, ingredients and output uses are written together. `PATCH /api/v1/recipes/{id}` updates an owned recipe's title, description, servings and `visibility`. To avoid overwriting someone else's edit, send `expectedUpdatedAt`, the recipe's `updatedAt` as you last read it: if the recipe has changed since, nothing is updated and the answer is `409 edit_conflict` with `error.details.currentUpdatedAt` and the current recipe in `error.details.recipe`; merge, then retry with a new `clientMutationId` and the new `updatedAt`. Without `expectedUpdatedAt` the update applies whatever changed in between, as before. `DELETE /api/v1/recipes/{id}` soft-deletes an owned recipe and accepts `clientMutationId` in the JSON body, query string, or `X-Client-Mutation-Id` header. `POST /api/v1/recipes/{id}/fork` forks an active public source recipe into the authenticated chef's kitchen, copies the source graph, and returns fork metadata plus the new recipe detail.
 
 Recipe step endpoints expose the granular editor operations the native app needs without inventing a separate recipe model. `POST /api/v1/recipes/{id}/steps` appends or inserts a step with ingredients and output dependencies. `PATCH /api/v1/recipes/{id}/steps/{stepId}` updates step title, description, duration, and output dependencies. `DELETE /api/v1/recipes/{id}/steps/{stepId}` removes a step only when doing so preserves valid dependency graph rules. `POST /api/v1/recipes/{id}/steps/reorder` moves one step to a new step number. `POST /api/v1/recipes/{id}/steps/{stepId}/ingredients` and `DELETE /api/v1/recipes/{id}/steps/{stepId}/ingredients/{ingredientId}` edit step ingredients. `PUT /api/v1/recipes/{id}/step-output-uses` replaces one step's output-use links. All require `kitchen:write` and `clientMutationId`.
 

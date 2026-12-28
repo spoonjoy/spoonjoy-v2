@@ -136,6 +136,7 @@ function expectRecipeDetailShape(recipe: Record<string, any>) {
     "steps",
     "title",
     "updatedAt",
+    "visibility",
   ]);
   expect(typeof recipe.id).toBe("string");
   expect(typeof recipe.title).toBe("string");
@@ -1534,6 +1535,25 @@ describe("API v1 recipe write mutations", () => {
       mutationRequest("PATCH", `recipes/${titleMismatchRecipe.id}`, fixture.writer.token, "req_recover_update_title_mismatch", titleMismatchBody),
       `recipes/${titleMismatchRecipe.id}`,
     )), "req_recover_update_title_mismatch");
+
+    const visibilityMismatchRecipe = await createRecipeGraph(db, fixture.chef.id, { title: "Visibility Mismatch Source" });
+    const visibilityMismatchBody = { clientMutationId: "recover-update-visibility-mismatch", visibility: "private" };
+    await reserveMutation(db, {
+      body: visibilityMismatchBody,
+      credentialId: fixture.writer.credential.id,
+      method: "PATCH",
+      operation: "recipes.update",
+      path: `recipes/${visibilityMismatchRecipe.id}`,
+      userId: fixture.chef.id,
+    });
+    await db.recipe.update({
+      where: { id: visibilityMismatchRecipe.id },
+      data: { visibility: "household" },
+    });
+    await expectInProgress(await action(routeArgs(
+      mutationRequest("PATCH", `recipes/${visibilityMismatchRecipe.id}`, fixture.writer.token, "req_recover_update_visibility_mismatch", visibilityMismatchBody),
+      `recipes/${visibilityMismatchRecipe.id}`,
+    )), "req_recover_update_visibility_mismatch");
 
     const notDeletedRecipe = await createRecipeGraph(db, fixture.chef.id, { title: "Not Deleted Recovery Source" });
     const notDeletedBody = { clientMutationId: "recover-delete-not-deleted" };

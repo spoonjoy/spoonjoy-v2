@@ -1,4 +1,4 @@
-import type { RecipeVisibility } from "~/domains/kitchen";
+import { parseRecipeVisibility, RECIPE_VISIBILITY_INVALID, type RecipeVisibility } from "~/domains/kitchen";
 import type { PrismaClient as PrismaClientType } from "@prisma/client";
 import type { ApiV1ErrorCode } from "~/lib/api-v1-contract.server";
 import {
@@ -47,6 +47,7 @@ type MutableRecipeFields = {
   title?: string;
   description?: string | null;
   servings?: string | null;
+  visibility?: RecipeVisibility;
 };
 
 export type ApiV1RecipeWriteResult<T> =
@@ -58,6 +59,8 @@ export interface NativeRecipeCreateInput {
   title: string;
   description: string | null;
   servings: string | null;
+  /** Who can see it. Left out, the cook's default for new recipes decides. */
+  visibility?: RecipeVisibility;
   steps: RecipeStepDraft[];
 }
 
@@ -273,7 +276,7 @@ function clientMutationIdFrom(value: unknown): ApiV1RecipeWriteResult<string> {
 }
 
 export function parseNativeRecipeCreateBody(body: Record<string, unknown>): ApiV1RecipeWriteResult<NativeRecipeCreateInput> {
-  const unknown = assertKnownFields<NativeRecipeCreateInput>(body, ["clientMutationId", "title", "description", "servings", "steps"]);
+  const unknown = assertKnownFields<NativeRecipeCreateInput>(body, ["clientMutationId", "title", "description", "servings", "visibility", "steps"]);
   if (unknown) return unknown;
 
   const clientMutationId = clientMutationIdFrom(body.clientMutationId);
@@ -288,6 +291,9 @@ export function parseNativeRecipeCreateBody(body: Record<string, unknown>): ApiV
   const servings = optionalText(body.servings, "servings", validateServings);
   if (!servings.ok) return servings;
 
+  const visibility = parseVisibility(body);
+  if (!visibility.ok) return visibility;
+
   const steps = parseSteps(body.steps);
   if (!steps.ok) return steps;
 
@@ -296,6 +302,7 @@ export function parseNativeRecipeCreateBody(body: Record<string, unknown>): ApiV
     title: title.data,
     description: description.data,
     servings: servings.data,
+    ...(visibility.data ? { visibility: visibility.data } : {}),
     steps: steps.data,
   });
 }
@@ -303,7 +310,7 @@ export function parseNativeRecipeCreateBody(body: Record<string, unknown>): ApiV
 export function parseNativeRecipePatchBody(body: Record<string, unknown>): ApiV1RecipeWriteResult<NativeRecipePatchInput> {
   const unknown = assertKnownFields<NativeRecipePatchInput>(
     body,
-    ["clientMutationId", "title", "description", "servings", "expectedUpdatedAt"],
+    ["clientMutationId", "title", "description", "servings", "visibility", "expectedUpdatedAt"],
   );
   if (unknown) return unknown;
 
@@ -328,11 +335,21 @@ export function parseNativeRecipePatchBody(body: Record<string, unknown>): ApiV1
   if (!servings.ok) return servings;
   if (servings.data !== undefined) fields.servings = servings.data;
 
+  const visibility = parseVisibility(body);
+  if (!visibility.ok) return visibility;
+  if (visibility.data) fields.visibility = visibility.data;
+
   return success({
     clientMutationId: clientMutationId.data,
     fields,
     ...(expectedUpdatedAt.data ? { expectedUpdatedAt: expectedUpdatedAt.data } : {}),
   });
+}
+
+function parseVisibility(body: Record<string, unknown>): ApiV1RecipeWriteResult<RecipeVisibility | undefined> {
+  if (!hasOwn(body, "visibility")) return success(undefined);
+  const visibility = parseRecipeVisibility(body.visibility);
+  return visibility ? success(visibility) : fieldFailure("visibility", RECIPE_VISIBILITY_INVALID);
 }
 
 function parseExpectedUpdatedAt(body: Record<string, unknown>): ApiV1RecipeWriteResult<Date | undefined> {

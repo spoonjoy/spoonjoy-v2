@@ -1137,6 +1137,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change who can see your new recipes\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Check API health\" [choice-card/input] in group \"Discovery\"",
           "count": 1
         },
@@ -1394,6 +1398,10 @@
         },
         {
           "identity": "radio \"Read which Spoonjoy Apple app features the server has switched off\" [choice-card/input] in group \"Native\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Read who can see your new recipes\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {
@@ -5949,6 +5957,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Change who can see your new recipes\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Check API health\" [choice-card/input] in group \"Discovery\"",
           "count": 1
         },
@@ -6206,6 +6218,10 @@
         },
         {
           "identity": "radio \"Read which Spoonjoy Apple app features the server has switched off\" [choice-card/input] in group \"Native\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Read who can see your new recipes\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
         {

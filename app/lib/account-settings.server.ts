@@ -44,6 +44,7 @@ import {
   validateConnectorGrantConnectionKeys,
 } from "~/lib/oauth-server.server";
 import { parseRecipeVisibility } from "~/domains/kitchen";
+import { saveNewRecipeVisibility } from "~/domains/kitchen/index.server";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   setProfilePhoto,
@@ -595,10 +596,7 @@ async function handleAccountSettingsIntent({
     if (!visibility) {
       return { success: false, intent: "setRecipeVisibilityDefault", error: "invalid_visibility", message: "Choose public, household or only me." };
     }
-    await retryD1Write({ scope: "account.recipe_visibility_default" }, () => database.user.update({
-      where: { id: userId },
-      data: { defaultRecipeVisibility: visibility },
-    }));
+    await saveNewRecipeVisibility(database, userId, visibility);
     return { success: true, intent: "setRecipeVisibilityDefault" };
   }
 
