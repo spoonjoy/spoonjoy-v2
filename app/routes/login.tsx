@@ -14,9 +14,11 @@ import { OAuthButtonGroup, OAuthError } from "~/components/oauth";
 import { Separator } from "~/components/ouro/separator/separator";
 import { getConfiguredOAuthProviders, getOidcButtonLabel, type OAuthProvider } from "~/lib/env.server";
 import { getOAuthEnv } from "~/lib/oauth-route.server";
+import { takePasswordChanged } from "~/lib/password-changed-notice.server";
 import { passwordResetAvailable } from "~/lib/password-reset.server";
 import { AuthPage } from "~/components/auth/auth-page";
 import { PasskeySignInButton } from "~/components/auth/PasskeySignInButton";
+import { Alert } from "~/components/ouro/alert/alert";
 import { Form } from "~/components/ouro/form/form";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { Button } from "~/components/ouro/button/button";
@@ -38,6 +40,8 @@ interface LoaderData {
   oauthProviders: OAuthProvider[];
   /** The server owner's label for its OpenID Connect button, when one is set up. */
   oidcLabel?: string;
+  /** A password change sent this browser here: it landed, and its answer was lost. */
+  passwordChanged?: true;
   /** True where reset links can be mailed, so "Forgot password?" leads somewhere. */
   passwordReset: boolean;
 }
@@ -69,6 +73,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
   if (oauthError) {
     return { oauthError, oauthProviders, oidcLabel, passwordReset } as LoaderData;
+  }
+
+  const noticeTaken = await takePasswordChanged(context.cloudflare?.env, request);
+  if (noticeTaken) {
+    const loaded: LoaderData = { oauthProviders, oidcLabel, passwordReset, passwordChanged: true };
+    return data(loaded, { headers: { "Set-Cookie": noticeTaken } });
   }
 
   return { oauthProviders, oidcLabel, passwordReset } as LoaderData;
@@ -170,6 +180,10 @@ export default function Login() {
 
         {/* OAuth error messages */}
         <OAuthError error={loaderData?.oauthError} className="mt-4" />
+
+        {loaderData?.passwordChanged ? (
+          <Alert tone="success" title="Your password was changed." description="Log in with the new one." className="mt-8" />
+        ) : null}
 
         {oauthProviders.length > 0 && (
           <>

@@ -24,6 +24,7 @@ import { Checkbox } from "~/components/ouro/checkbox/checkbox";
 import { Form } from "~/components/ouro/form/form";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { useKeptAnswer } from "~/hooks/use-kept-answer";
+import { useAnswerWriteToken } from "~/hooks/use-write-token";
 import { useFormErrors, useIntentAnswer } from "~/hooks/use-form-errors";
 import { OAuthError } from "~/components/oauth";
 import { NotificationsSection } from "~/components/notifications-section";
@@ -32,7 +33,7 @@ import { ProfilePhotoField } from "~/components/account/ProfilePhotoField";
 import { AccountDataSection } from "~/components/account/AccountDataSection";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
-import { clearCookProgressCache } from "~/lib/cook-session-sync";
+import { LogOutButton } from "~/components/navigation/log-out-button";
 import { BlockedChefsSection, type BlockedChefRow } from "~/components/moderation/BlockedChefsSection";
 import { useSectionFocus } from "~/hooks/use-section-focus";
 import { listBlockedChefs } from "~/lib/moderation.server";
@@ -158,6 +159,7 @@ export default function AccountSettings() {
   // Without JavaScript the form posts as a page, so its answer arrives as the page's action data.
   // A new token's secret stays while a later request is lost.
   const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (actionData?.intent === "createApiToken" ? actionData : undefined);
+  const tokenFormToken = useAnswerWriteToken(tokenFetcher.data, tokenFetcher.data?.success === true);
   const [passwordBaseline, setPasswordBaseline] = useState(initialActionData);
   const passwordAnswer = passwordFetcher.data;
   const passwordData = passwordAnswer ?? passwordBaseline;
@@ -255,12 +257,10 @@ export default function AccountSettings() {
               <House data-slot="icon" className="size-4" />
               Households
             </Button>
-            <RouterForm method="post" action="/logout" className="m-0" onSubmit={clearCookProgressCache}>
-              <Button type="submit" variant="outline" tone="secondary">
-                <LogOut data-slot="icon" className="size-4" />
-                Log out
-              </Button>
-            </RouterForm>
+            <LogOutButton variant="outline" tone="secondary">
+              <LogOut data-slot="icon" className="size-4" />
+              Log out
+            </LogOutButton>
           </div>
         )}
         size="lg"
@@ -471,6 +471,7 @@ export default function AccountSettings() {
         {/* Keyed on the token it made, so the form starts empty again after each one. */}
         <tokenFetcher.Form key={newToken?.id ?? "new"} method="post" className="mt-5 grid gap-4" data-testid="make-api-token">
           <input type="hidden" name="intent" value="createApiToken" />
+          <input type="hidden" name="token" value={tokenFormToken} />
           <RadioGroup legend="What it's for" name="purpose" options={TOKEN_PURPOSES} defaultValue="move" />
           <TextField label="Name" name="name" description="So you can tell your tokens apart. Optional." autoComplete="off" />
           {/* Its own row, so the grid doesn't stretch the button across the form. */}
