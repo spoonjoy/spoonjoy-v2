@@ -2537,6 +2537,16 @@ describe("deployment preflight", () => {
     expect(result.errors.map((item) => item.name)).toContain("production deploy workflow");
   });
 
+  it.each([
+    ["missing", "    concurrency:\n      group: mcp-oauth-canary-issue\n      queue: max\n", ""],
+    ["different group", "group: mcp-oauth-canary-issue", "group: other"],
+    ["single queue", "queue: max", "queue: single"],
+  ])("rejects a report job with %s concurrency", (_name, expected, replacement) => {
+    const inputs = validInputs();
+    inputs.productionDeployWorkflow = replaceRequired(secureProductionDeployWorkflow(), expected, replacement);
+    expect(validateDeploymentConfig(inputs).errors.map((item) => item.name)).toContain("production deploy workflow");
+  });
+
   it("accepts the guarded normal and rollback deploy commands", () => {
     const inputs = validInputs();
     inputs.productionDeployWorkflow = secureProductionDeployWorkflow();

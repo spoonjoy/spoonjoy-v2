@@ -1269,10 +1269,11 @@ export function parsedProductionWorkflowIsCanonical(workflow: string): boolean {
     deploy["runs-on"] !== "ubuntu-latest" ||
     deploy["timeout-minutes"] !== 40 ||
     deploy.environment !== "production" ||
-    !exactObjectKeys(report, ["name", "if", "needs", "runs-on", "timeout-minutes", "permissions", "steps"]) ||
+    !exactObjectKeys(report, ["name", "if", "needs", "concurrency", "runs-on", "timeout-minutes", "permissions", "steps"]) ||
     report.name !== "report-canary" ||
     report.if !== "always() && needs.deploy.result != 'skipped'" ||
     report.needs !== "deploy" ||
+    !exactWorkflowRecord(report.concurrency, { group: "mcp-oauth-canary-issue", queue: "max" }) ||
     report["runs-on"] !== "ubuntu-latest" ||
     report["timeout-minutes"] !== 10
   ) return false;
