@@ -13,10 +13,10 @@
  */
 
 import { WORKFLOW_CRONS, checksPage, startCheck, startMissedChecks } from "./checks";
-import { GitHub } from "./github";
+import { canSignIn, GitHub, type GitHubSignIn } from "./github";
 import { launchesPage, openMissedIssues, recordLaunch, type LaunchWatchEnv } from "./launches";
 
-export interface UptimeEnv extends LaunchWatchEnv {
+export interface UptimeEnv extends LaunchWatchEnv, GitHubSignIn {
   /** Origin to probe, e.g. https://spoonjoy.app */
   TARGET_BASE_URL: string;
   /** A public recipe page path that must render, e.g. /recipes/<id> */
@@ -25,8 +25,6 @@ export interface UptimeEnv extends LaunchWatchEnv {
   GITHUB_REPOSITORY: string;
   /** GitHub login assigned to alert issues so they notify someone. */
   ALERT_ASSIGNEE?: string;
-  /** Fine-grained token: Issues read/write and Actions read/write on GITHUB_REPOSITORY only. It reads any public repo. */
-  GITHUB_TOKEN?: string;
 }
 
 /** Minimal Cron Trigger types; this Worker does not share the app's d.ts. */
@@ -147,8 +145,8 @@ export async function runUptimeCheck(
 
   log(JSON.stringify({ event: "uptime-check", healthy, results }));
 
-  const github = env.GITHUB_TOKEN ? new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl) : null;
-  if (!github) log(JSON.stringify({ event: "uptime-alert-disabled", reason: "GITHUB_TOKEN is not set" }));
+  const github = canSignIn(env) ? new GitHub(env.GITHUB_REPOSITORY, env, fetchImpl) : null;
+  if (!github) log(JSON.stringify({ event: "uptime-alert-disabled", reason: "GitHub App credentials and GITHUB_TOKEN are not set" }));
 
   if (!healthy && next.consecutiveFailures >= FAILURES_BEFORE_ALERT && next.issueNumber === null && github) {
     try {
@@ -164,6 +162,7 @@ export async function runUptimeCheck(
         ...(env.ALERT_ASSIGNEE ? { assignees: [env.ALERT_ASSIGNEE] } : {}),
       });
       next.issueNumber = Number(issue?.number);
+      log(JSON.stringify({ event: "uptime-alert-opened", issueNumber: next.issueNumber, signedInAs: github.signedInAs }));
     } catch (error) {
       // Left unset, so the next failing minute tries again.
       log(JSON.stringify({ event: "uptime-alert-failed", error: String(error) }));

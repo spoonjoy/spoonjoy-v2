@@ -42,7 +42,7 @@ describe("hourly checks", () => {
     monitor.names();
     for (const time of ["05:25:00", "05:50:00"]) await monitor.minute(time);
     expect(monitor.names()).toEqual([]);
-    expect(await monitor.page()).toContain(`${CANARY}, due hourly at :23\n  last started: 2026-12-28T05:23:05.000Z\n  last failure: none kept`);
+    expect(await monitor.page()).toContain(`${CANARY}, due hourly at :23\n  last started: 2026-12-28T05:23:05.000Z\n  signed in to GitHub as: the shared token, because GitHub App credentials are not configured\n  last failure: none kept`);
   });
 
   it("tries a refused start again every five minutes until GitHub takes it, and says why it was refused", async () => {
@@ -81,7 +81,7 @@ describe("hourly checks", () => {
     expect(await monitor.page()).toContain("returned 403, asking to wait 60 s");
     monitor.refuse({ "x-ratelimit-remaining": "12" });
     await monitor.cron(CANARY, "05:23:05");
-    expect(await monitor.page()).toMatch(/returned 403$/m);
+    expect(await monitor.page()).toMatch(/returned 403, signed in as the shared token/);
 
     const unset = setup({ token: "" });
     await unset.cron(CANARY, "05:23:05");

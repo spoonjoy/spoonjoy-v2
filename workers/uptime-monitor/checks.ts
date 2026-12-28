@@ -3,7 +3,7 @@
  * the every-minute run when its own cron didn't. `/checks` shows the answers, because few people can read this Worker's
  * log. hourly-checks-alarm.yml, on GitHub's side, opens an issue when a check still isn't being started.
  */
-import { GitHub } from "./github";
+import { GitHub, type GitHubSignIn } from "./github";
 
 /** Half an hour apart, because the audit waits for a running canary to finish. */
 export const WORKFLOW_CRONS: Record<string, string> = {
@@ -11,17 +11,16 @@ export const WORKFLOW_CRONS: Record<string, string> = {
   "53 * * * *": "mcp-oauth-d1-audit.yml",
 };
 
-export interface ChecksEnv {
+export interface ChecksEnv extends GitHubSignIn {
   /** owner/repo whose workflows are started. */
   GITHUB_REPOSITORY: string;
-  GITHUB_TOKEN?: string;
   STATE: {
     get(key: string): Promise<string | null>;
     put(key: string, value: string): Promise<void>;
   };
 }
 
-type Starts = { started?: string; by?: "cron" | "retry"; refused?: { at: string; why: string } };
+type Starts = { started?: string; by?: "cron" | "retry"; as?: string; refused?: { at: string; why: string } };
 type Deps = { fetchImpl?: typeof fetch; now?: () => number; log?: (...args: unknown[]) => void };
 
 const HOUR_MS = 60 * 60_000;
@@ -38,9 +37,9 @@ export async function startCheck(env: ChecksEnv, workflow: string, { fetchImpl =
   const starts = await readStarts(env, workflow);
   const at = new Date(now()).toISOString();
   try {
-    if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set");
-    await new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl).request("POST", `/actions/workflows/${workflow}/dispatches`, { ref: "main", inputs: { started_by: "uptime-monitor" } });
-    Object.assign(starts, { started: at, by });
+    const github = new GitHub(env.GITHUB_REPOSITORY, env, fetchImpl);
+    await github.request("POST", `/actions/workflows/${workflow}/dispatches`, { ref: "main", inputs: { started_by: "uptime-monitor" } });
+    Object.assign(starts, { started: at, by, as: github.signedInAs });
     log(JSON.stringify({ event: "workflow-dispatched", workflow, by }));
   } catch (error) {
     starts.refused = { at, why: error instanceof Error ? error.message : String(error) };
@@ -63,10 +62,11 @@ export async function startMissedChecks(env: ChecksEnv, minute: number, deps: De
 export async function checksPage(env: ChecksEnv) {
   const lines: string[] = [];
   for (const [cron, workflow] of Object.entries(WORKFLOW_CRONS)) {
-    const { started, by, refused } = await readStarts(env, workflow);
+    const { started, by, as, refused } = await readStarts(env, workflow);
     lines.push(
       `${workflow}, due hourly at :${cron.split(" ")[0]}`,
       `  last started: ${started ? `${started}${by === "retry" ? ", on a retry" : ""}` : "not yet"}`,
+      ...(as ? [`  signed in to GitHub as: ${as}`] : []),
       `  last failure: ${refused ? `${refused.at}, ${refused.why}` : "none kept"}`,
       "",
     );

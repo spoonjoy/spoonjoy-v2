@@ -22,6 +22,8 @@
     "RECIPE_PATH": "/recipes/cmuj0xz010001u70n41b6lwrr",
     "GITHUB_REPOSITORY": "spoonjoy/spoonjoy-v2",
     "APP_REPOSITORY": "spoonjoy/spoonjoy-apple",
+    "GITHUB_APP_CLIENT_ID": "Iv23lim6l4JKjmmYdN0C",
+    "GITHUB_APP_INSTALLATION_ID": "198416460",
     "ALERT_ASSIGNEE": "arimendelow"
   }
 }
