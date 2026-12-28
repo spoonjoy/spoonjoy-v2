@@ -239,6 +239,14 @@ import { fanoutFellowChefOriginCook } from "~/lib/notification-fanout.server";
 import { notifyCookbookSaveOfMine, notifyForkOfMyRecipe, notifySpoonOnMyRecipe } from "~/lib/notification-triggers.server";
 import { buildSourceSha, deploymentMetadataFromEnv } from "~/lib/build-info.server";
 import { nativeConfigData } from "~/lib/native-kill-switches.server";
+import {
+  APP_ATTEST_CHALLENGE_MS,
+  checkAppProof,
+  createAppAttestChallenge,
+  keepAppAttestKey,
+  type AppProof,
+} from "~/lib/app-attest.server";
+import { spoonjoyAppAttestId, withAppProofAnswer } from "~/lib/app-proof.server";
 import { DEFAULT_RETRY_AFTER_SECONDS, enforceAuthRateLimit, enforceRateLimit } from "~/lib/rate-limit.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import {
@@ -711,6 +719,10 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "auth.password.native.sign-in";
     case "GET native-config":
       return "native.config.read";
+    case "POST native-app-challenge":
+      return "native.app-challenge.create";
+    case "POST native-app-key":
+      return "native.app-key.create";
     case "POST native-telemetry":
       return "native.telemetry.capture";
     case "GET search":
@@ -8093,7 +8105,8 @@ interface NativeSignInOutcome {
   failed(reason: string): void;
 }
 
-function nativeSignInSinks(args: ApiV1RouteArgs): { capture: SignInEventCapture; identify: SignInIdentifyCapture } {
+/** Sends each sign-in event once the app's proof is read, with what it said. */
+function nativeSignInSinks(args: ApiV1RouteArgs, proof: Promise<AppProof>): { capture: SignInEventCapture; identify: SignInIdentifyCapture } {
   const env = apiV1CloudflareFor(args)?.env as PostHogServerEnv | undefined;
   const ignore = () => undefined;
   if (!env) return { capture: ignore, identify: ignore };
@@ -8101,7 +8114,9 @@ function nativeSignInSinks(args: ApiV1RouteArgs): { capture: SignInEventCapture;
   const waitUntil = apiV1WaitUntilFor(args);
   const schedule = (task: Promise<void>) => waitUntil?.(task);
   return {
-    capture: (event, distinctId, properties) => schedule(captureEvent(config, { event, distinctId, properties })),
+    capture: (event, distinctId, properties) => schedule(proof.then((app_proof) => (
+      captureEvent(config, { event, distinctId, properties: { ...properties, app_proof } })
+    ))),
     identify: (distinctId, anonDistinctId) => schedule(captureIdentify(config, { distinctId, anonDistinctId })),
   };
 }
@@ -8119,7 +8134,9 @@ async function withNativeSignInOutcome(
   method: SignInOutcomeMethod,
   handle: (outcome: NativeSignInOutcome) => Promise<Response>,
 ): Promise<Response> {
-  const { capture, identify } = nativeSignInSinks(args);
+  // Runs beside the sign-in, and starts before the handler reads the body they share.
+  const proof = checkAppProof(args.request, spoonjoyAppAttestId(args.context.cloudflare?.env), () => getRequestDb(args.context));
+  const { capture, identify } = nativeSignInSinks(args, proof);
   const accountSignIns: Promise<void>[] = [];
   let reported = false;
   const outcome: NativeSignInOutcome = {
@@ -8136,13 +8153,41 @@ async function withNativeSignInOutcome(
     },
   };
   try {
-    return await handle(outcome);
+    return withAppProofAnswer(await handle(outcome), await proof);
   } catch (error) {
     if (!reported) outcome.failed(nativeSignInFailureReason(error));
     throw error;
   } finally {
     await Promise.all(accountSignIns);
   }
+}
+
+function requireAppAttestId(args: ApiV1RouteArgs) {
+  const app = spoonjoyAppAttestId(args.context.cloudflare?.env);
+  if (!app) throw new ApiV1Error("not_found", "This server doesn't check the Spoonjoy app");
+  return app;
+}
+
+async function handleNativeAppChallengeRequest(args: ApiV1RouteArgs, requestId: string) {
+  requireAppAttestId(args);
+  const challenge = await createAppAttestChallenge(await getRequestDb(args.context));
+  return withApiV1Telemetry(
+    apiV1SamePartyPrivateSuccess(requestId, { challenge, expiresInSeconds: APP_ATTEST_CHALLENGE_MS / 1000 }, 201, {}),
+    { idempotencyOutcome: "none" },
+  );
+}
+
+async function handleNativeAppKeyRequest(args: ApiV1RouteArgs, requestId: string) {
+  const app = requireAppAttestId(args);
+  const body = await parseApiV1JsonBody(args.request);
+  assertKnownFields(body, ["key", "challenge", "attestation"]);
+  const offered = {
+    key: nonblankString(body.key, "key", 128),
+    challenge: nonblankString(body.challenge, "challenge", 128),
+    attestation: nonblankString(body.attestation, "attestation", 20_000),
+  };
+  const kept = await keepAppAttestKey(await getRequestDb(args.context), app, offered);
+  return withApiV1Telemetry(apiV1SamePartyPrivateSuccess(requestId, { kept }, 201, {}), { idempotencyOutcome: "none" });
 }
 
 async function handleNativeAppleSignInRequest(args: ApiV1RouteArgs, requestId: string, outcome: NativeSignInOutcome) {
@@ -8765,6 +8810,20 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       const response = apiV1Success(requestId, nativeConfigData(args.context.cloudflare?.env, apiV1WaitUntilFor(args)), 200, {
         "Cache-Control": NATIVE_CONFIG_CACHE_CONTROL,
       });
+      return observeApiV1Response(args, { requestId, path, response, startedAt });
+    }
+
+    if ((path === "native/app-challenge" || path === "native/app-key") && args.request.method !== "POST") {
+      throw new ApiV1Error("method_not_allowed", "Method not allowed", { allow: "POST" });
+    }
+
+    if (args.request.method === "POST" && path === "native/app-challenge") {
+      const response = await handleNativeAppChallengeRequest(args, requestId);
+      return observeApiV1Response(args, { requestId, path, response, startedAt });
+    }
+
+    if (args.request.method === "POST" && path === "native/app-key") {
+      const response = await handleNativeAppKeyRequest(args, requestId);
       return observeApiV1Response(args, { requestId, path, response, startedAt });
     }
 

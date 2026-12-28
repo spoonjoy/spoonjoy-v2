@@ -440,6 +440,18 @@ const schemas = {
     off: { const: true, description: "Always true: a feature that is on is left out of killSwitches." },
     reason: { type: ["string", "null"], maxLength: NATIVE_KILL_SWITCH_REASON_MAX_LENGTH, description: "Why the operator switched the feature off, for diagnostics. Never shown as an error." },
   }),
+  NativeAppChallengeData: objectSchema(["challenge", "expiresInSeconds"], {
+    challenge: { type: "string", description: "Random text for the app to sign once with App Attest." },
+    expiresInSeconds: { type: "integer", minimum: 1 },
+  }),
+  NativeAppKeyRequest: objectSchema(["key", "challenge", "attestation"], {
+    key: { type: "string", minLength: 1, maxLength: 128, description: "The App Attest key id the device made." },
+    challenge: { type: "string", minLength: 1, maxLength: 128, description: "A challenge from POST /api/v1/native/app-challenge, used once." },
+    attestation: { type: "string", minLength: 1, maxLength: 20000, description: "Apple's attestation for the key, in base64." },
+  }),
+  NativeAppKeyData: objectSchema(["kept"], {
+    kept: { type: "boolean", description: "False when Apple's certificate does not show that the Spoonjoy app made the key. The app can still sign in." },
+  }),
   NativeConfigData: objectSchema(["killSwitches", "features"], {
     killSwitches: {
       type: "object",
@@ -1919,6 +1931,8 @@ const schemas = {
   RevokeTokenEnvelope: successEnvelope(ref("RevokeTokenData")),
   NativeTelemetryEnvelope: successEnvelope(ref("NativeTelemetryData")),
   NativeConfigEnvelope: successEnvelope(ref("NativeConfigData")),
+  NativeAppChallengeEnvelope: successEnvelope(ref("NativeAppChallengeData")),
+  NativeAppKeyEnvelope: successEnvelope(ref("NativeAppKeyData")),
   NativeAccountSyncEnvelope: successEnvelope(ref("NativeAccountSyncData")),
   ShoppingListEnvelope: successEnvelope(ref("ShoppingListData")),
   ShoppingListSyncEnvelope: successEnvelope(ref("ShoppingListSyncData")),
@@ -2261,6 +2275,12 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
   },
   "/api/v1/native/config": {
     GET: { operationId: "getApiV1NativeConfig", tags: ["Native"], summary: "Read which Spoonjoy Apple app features the server has switched off", auth: "optional", scopes: [], success: { 200: "NativeConfigEnvelope" }, errors: ["method_not_allowed", "rate_limited", "internal_error"] },
+  },
+  "/api/v1/native/app-challenge": {
+    POST: { operationId: "postApiV1NativeAppChallenge", tags: ["Native"], summary: "Get random text for the Spoonjoy Apple app to sign with App Attest", auth: "optional", scopes: [], success: { 201: "NativeAppChallengeEnvelope" }, errors: ["not_found", "method_not_allowed", "rate_limited", "internal_error"] },
+  },
+  "/api/v1/native/app-key": {
+    POST: { operationId: "postApiV1NativeAppKey", tags: ["Native"], summary: "Keep an App Attest key the Spoonjoy Apple app made on a device", auth: "optional", scopes: [], success: { 201: "NativeAppKeyEnvelope" }, errors: ["invalid_json", "validation_error", "not_found", "method_not_allowed", "rate_limited", "internal_error"], requestBody: "NativeAppKeyRequest" },
   },
   "/api/v1/search": {
     GET: { operationId: "getApiV1Search", tags: ["Search"], summary: "Search recipes, cookbooks, chefs, and authorized private shopping-list items", auth: "optional", scopes: [], success: { 200: "SearchEnvelope" }, errors: ["validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.searchQuery, queryParameters.searchQ, queryParameters.scope, queryParameters.limit] },
@@ -3506,6 +3526,8 @@ const responseExamples: Record<string, unknown> = {
     requestId: "req_example",
     data: { killSwitches: { "cook-session-sync": { off: true, reason: "Cook sessions are being repaired" } }, features: [...NATIVE_FEATURES] },
   },
+  NativeAppChallengeEnvelope: { ok: true, requestId: "req_example", data: { challenge: "q0Zb8mJ1c2VxYV9leGFtcGxlX2NoYWxsZW5nZQ", expiresInSeconds: 600 } },
+  NativeAppKeyEnvelope: { ok: true, requestId: "req_example", data: { kept: true } },
   TokenListEnvelope: { ok: true, requestId: "req_example", data: { tokens: [exampleCredential] } },
   CreateTokenEnvelope: { ok: true, requestId: "req_example", data: { token: "sj_secret", credential: exampleCredential } },
   RevokeTokenEnvelope: { ok: true, requestId: "req_example", data: { revoked: true, credential: { ...exampleCredential, revokedAt: exampleTimestamp } } },
@@ -3739,6 +3761,11 @@ const requestExamples: Record<string, unknown> = {
   NativePasswordSignInRequest: {
     emailOrUsername: "ari@spoonjoy.app",
     password: "correct horse battery staple",
+  },
+  NativeAppKeyRequest: {
+    key: "SC86LZmoFbL/KxWfezr7ihgEdLHK8ZrDbTwMtAkBCbM=",
+    challenge: "q0Zb8mJ1c2VxYV9leGFtcGxlX2NoYWxsZW5nZQ",
+    attestation: "o2NmbXRvYXBwbGUtYXBwYXR0ZXN0",
   },
   NativeDiagnosticsRequest: {
     kind: "crash",

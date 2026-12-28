@@ -105,6 +105,8 @@ export async function cleanupDatabase() {
   await db.oAuthClient.deleteMany({});
   await db.userCredential.deleteMany({});
   await db.pendingAppleLink.deleteMany({});
+  await db.appAttestKey.deleteMany({});
+  await db.appAttestChallenge.deleteMany({});
   await db.photoUpload.deleteMany({});
   await db.calendarFeed.deleteMany({});
   await db.planRule.deleteMany({});

@@ -1257,6 +1257,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Get random text for the Spoonjoy Apple app to sign with App Attest\" [choice-card/input] in group \"Native\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Import a recipe from URL, video, text, or JSON-LD\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
@@ -1266,6 +1270,10 @@
         },
         {
           "identity": "radio \"Keep a recipe in Saved\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Keep an App Attest key the Spoonjoy Apple app made on a device\" [choice-card/input] in group \"Native\"",
           "count": 1
         },
         {
@@ -6037,6 +6045,10 @@
           "count": 1
         },
         {
+          "identity": "radio \"Get random text for the Spoonjoy Apple app to sign with App Attest\" [choice-card/input] in group \"Native\"",
+          "count": 1
+        },
+        {
           "identity": "radio \"Import a recipe from URL, video, text, or JSON-LD\" [choice-card/input] in group \"Recipes\"",
           "count": 1
         },
@@ -6046,6 +6058,10 @@
         },
         {
           "identity": "radio \"Keep a recipe in Saved\" [choice-card/input] in group \"Recipes\"",
+          "count": 1
+        },
+        {
+          "identity": "radio \"Keep an App Attest key the Spoonjoy Apple app made on a device\" [choice-card/input] in group \"Native\"",
           "count": 1
         },
         {
