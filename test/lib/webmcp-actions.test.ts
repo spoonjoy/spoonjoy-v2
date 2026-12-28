@@ -83,6 +83,51 @@ describe("WebMCP tools from Spoonjoy's declared actions", () => {
     expect(d.onAdded).not.toHaveBeenCalled();
   });
 
+  describe("with a shared list's id", () => {
+    const households = JSON.stringify({ ok: true, data: { households: [{ id: "h1", lists: [] }, { id: "h2", lists: [{ id: "l1" }, { id: "l2" }] }] } });
+
+    async function add(input: Record<string, unknown>, ...responses: Response[]) {
+      const { context, tools } = fakeContext();
+      const d = deps(new Response("{}"));
+      for (const response of responses) d.fetch.mockResolvedValueOnce(response);
+      registerShoppingListWebMcpTools(context, d);
+      const result = await tools[0].execute(input);
+      const calls = d.fetch.mock.calls as unknown as Array<[string, RequestInit]>;
+      return { result, d, calls: calls.map(([path, init]) => [init.method, path, init.body && JSON.parse(init.body as string)]) };
+    }
+
+    it.each([
+      [{ name: "tomatoes", quantity: 2, unit: "cans" }, "2 cans tomatoes"],
+      [{ name: "oat milk" }, "oat milk"],
+    ])("adds %j to that list, as the line MCP writes, and not to the person's own", async (item, text) => {
+      const { result, d, calls } = await add({ ...item, listId: "l2", idempotencyKey: "retry-7" }, new Response(households), new Response('{"ok":true}', { status: 201 }));
+
+      expect(calls).toEqual([
+        ["GET", "/api/v1/households", undefined],
+        ["POST", "/api/v1/households/h2/lists/l2/items", { clientMutationId: "retry-7", text }],
+      ]);
+      expect(result).toEqual({ content: [{ type: "text", text: '{"ok":true}' }] });
+      expect(d.onAdded).toHaveBeenCalledOnce();
+    });
+
+    it.each(["gone", ""])("adds nothing when no household of theirs has the list %j", async (listId) => {
+      const { result, d, calls } = await add({ name: "oat milk", listId }, new Response(households));
+
+      expect(calls).toHaveLength(1);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Nothing was added");
+      expect(d.onAdded).not.toHaveBeenCalled();
+    });
+
+    it("adds nothing when their households can't be read", async () => {
+      const { result, d, calls } = await add({ name: "oat milk", listId: "l1" }, new Response("signed out", { status: 401 }));
+
+      expect(calls).toHaveLength(1);
+      expect(result).toEqual({ content: [{ type: "text", text: "signed out" }], isError: true });
+      expect(d.onAdded).not.toHaveBeenCalled();
+    });
+  });
+
   it("removes its tool with the registration's unregister, or by name where there is none", () => {
     const registration = { unregister: vi.fn() };
     const withHandle = fakeContext(registration);

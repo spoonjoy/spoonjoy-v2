@@ -1755,7 +1755,7 @@
     },
     {
       "name": "remove-household-member",
-      "summary": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "summary": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so tell the person when that will happen.",
       "effect": "private",
       "flags": {
         "household-id": {
@@ -1797,7 +1797,7 @@
     },
     {
       "name": "delete-household-list",
-      "summary": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "summary": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so tell the person what was on it.",
       "effect": "private",
       "flags": {
         "list-id": {
