@@ -54,6 +54,9 @@ patchedDependencies:
   miniflare@4.20260507.1:
     hash: dc5c122413e7d293215d196c0c6250d63b8111f860ddcb6b0393550d8922dd06
     path: patches/miniflare@4.20260507.1.patch
+  miniflare@5.20260820.0-alpha:
+    hash: fe84ef2f412f5c0a4b3dcce1bc95fc5a93c3745c4a959a044956d05f294c273d
+    path: patches/miniflare@5.20260820.0-alpha.patch
   react-router@7.18.5:
     hash: 6afdfff31b8e196acc0026a588f7f4687dc160786efcfaa4187f03935138babc
     path: patches/react-router@7.18.5.patch
@@ -3826,7 +3829,7 @@ snapshots:
       '@vitest/snapshot': 4.1.12
       cjs-module-lexer: 1.2.3
       esbuild: 0.28.1
-      miniflare: 5.20260820.0-alpha(@types/node@22.19.21)
+      miniflare: 5.20260820.0-alpha(patch_hash=fe84ef2f412f5c0a4b3dcce1bc95fc5a93c3745c4a959a044956d05f294c273d)(@types/node@22.19.21)
       vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.21)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-istanbul@4.1.12)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@21.0.4)(vite@7.3.8(@types/node@22.19.21)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.21.0)(yaml@2.9.1))
       wrangler: 4.90.0(@cloudflare/workers-types@4.20260507.1)(@types/node@22.19.21)
       zod: 4.6.6(patch_hash=459038c37d8067a7b17389cc9abc8cf983c4cb225570f233b1be58c0cad0efa3)
@@ -5839,7 +5842,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  miniflare@5.20260820.0-alpha(@types/node@22.19.21):
+  miniflare@5.20260820.0-alpha(patch_hash=fe84ef2f412f5c0a4b3dcce1bc95fc5a93c3745c4a959a044956d05f294c273d)(@types/node@22.19.21):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       sharp: 0.35.5(@types/node@22.19.21)

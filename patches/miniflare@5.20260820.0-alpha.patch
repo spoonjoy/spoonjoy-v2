@@ -1,0 +1,46 @@
+diff --git a/dist/src/index.js b/dist/src/index.js
+index bf4512d0c025b4039df019af627c5de9f348462e..6f796e4e738768e3903e343be4e898d38cdcadf2 100644
+--- a/dist/src/index.js
++++ b/dist/src/index.js
+@@ -100163,7 +100163,8 @@ port.addEventListener("message", async (event) => {
+       port.postMessage({ id, error: new Error(String(error)) });
+     }
+   } finally {
+-    Atomics.store(notifyHandle, /* index */ 0, /* value */ 1);
++    // Publish this request's own number (never 0), so a late wake-up can't pass for the next reply
++    Atomics.store(notifyHandle, /* index */ 0, /* value */ (id + 1) | 0);
+     Atomics.notify(notifyHandle, /* index */ 0);
+   }
+ });
+@@ -100194,13 +100195,6 @@ var SynchronousFetcher = class {
+   }
+   fetch(url46, init3) {
+     this.#ensureWorker();
+-    Atomics.store(
+-      this.#notifyHandle,
+-      /* index */
+-      0,
+-      /* value */
+-      0
+-    );
+     const id = this.#nextId++;
+     this.#channel.port1.postMessage({
+       id,
+@@ -100209,13 +100203,10 @@ var SynchronousFetcher = class {
+       headers: init3.headers,
+       body: init3.body
+     });
+-    Atomics.wait(
+-      this.#notifyHandle,
+-      /* index */
+-      0,
+-      /* value */
+-      0
+-    );
++    const generation = id + 1 | 0;
++    for (let seen = Atomics.load(this.#notifyHandle, 0); seen !== generation; seen = Atomics.load(this.#notifyHandle, 0)) {
++      Atomics.wait(this.#notifyHandle, 0, seen);
++    }
+     const message = (0, import_node_worker_threads.receiveMessageOnPort)(
+       this.#channel.port1
+     )?.message;
