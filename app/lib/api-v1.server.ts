@@ -324,7 +324,7 @@ import {
   updateSpoon,
   type UpdateSpoonPatch,
 } from "~/lib/recipe-spoon.server";
-import { activateSpoonCoverForDecision } from "~/lib/spoon-cover-activation.server";
+import { activateSpoonCoverForDecision, type SpoonCoverChoice } from "~/lib/spoon-cover-activation.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { decideSpoonCoverCreation } from "~/lib/spoon-cover-decision.server";
 import { validateSpoonPhotoAssignment } from "~/lib/recipe-image-assignment.server";
@@ -1707,6 +1707,7 @@ type RecipeCoverOwnerRow = {
 };
 
 type RecipeForApiV1SpoonCoverRow = RecipeCoverOwnerRow & {
+  updatedAt: Date;
   activeCover: {
     id: string;
     recipeId: string;
@@ -1794,6 +1795,7 @@ async function loadActiveRecipeForSpoons(db: ApiV1Db, recipeId: string, reader?:
       activeCoverId: true,
       activeCoverVariant: true,
       coverMode: true,
+      updatedAt: true,
       activeCover: {
         select: {
           id: true,
@@ -2418,10 +2420,10 @@ async function maybeCreateSpoonCover(
     };
   }
 
-  const alreadyActive = input.recipe.activeCoverId === input.spoon.id;
-  const previousActiveCover = alreadyActive
-    ? null
-    : await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
+  const previousActiveCover = await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
+  const earlierChoice = input.unfinished
+    ? await savedCoverChoice(input.db, input.reservation, input.spoon.id)
+    : await saveCoverChoice(input.db, input.reservation, input.recipe, input.spoon.id);
   // The cover takes the cook's id, so when two tries of one request both get here only one makes it. The other finds it,
   // and finishes it if it still needs finishing.
   const cover = input.unfinished ?? await createCover(input.db, {
@@ -2439,13 +2441,17 @@ async function maybeCreateSpoonCover(
     throw error;
   });
   if (!cover) return await spoonCoverData(args, input);
-  // An unfinished cover stays inactive if the recipe has since been given a cover this cook's photo may not replace.
-  if (decision.shouldCreateCover && !alreadyActive) {
-    await activateSpoonCoverForDecision(input.db, {
+  // The first try makes its cover active. A later one does so only if the recipe's cover choice is still the one the first
+  // try found, or nobody has made one (auto-seed), and the write itself checks that. Otherwise the cook's newer choice
+  // stays, and the photo is still drawn.
+  let activated = false;
+  if (decision.shouldCreateCover && input.recipe.activeCoverId !== cover.id) {
+    activated = await activateSpoonCoverForDecision(input.db, {
       recipeId: input.recipe.id,
       coverId: cover.id,
       decision,
       previousActiveCoverId: input.recipe.activeCoverId,
+      onlyFrom: earlierChoice,
     });
   }
   if (await claimCoverDrawing(input.db, input.reservation, cover.id)) {
@@ -2475,7 +2481,7 @@ async function maybeCreateSpoonCover(
   const createdCover = await input.db.recipeCover.findFirstOrThrow({ where: { id: cover.id, recipeId: input.recipe.id } });
   return {
     activeCover: await activeFullCoverPayload(input.db, nextRecipe, input.origin, requestD1(args.context)),
-    previousActiveCover,
+    previousActiveCover: activated ? previousActiveCover : null,
     createdCover: fullCoverPayload(createdCover, nextRecipe, input.origin),
     generationStatus: createdCover.generationStatus,
   };
@@ -7091,6 +7097,9 @@ const WRITE_FINISHED_RESOURCE = {
   recipeCreate: { operation: "recipes.create", resourceType: "recipe" },
 } as const;
 
+/** The recipe's cover choice as the first try of a cook with a photo found it, saved before it makes the cover. */
+const COVER_CHOICE_BEFORE = { operation: "recipes.spoons.create", resourceType: "recipe_cover_choice" } as const;
+
 /** How long after its key was last taken an unfinished write is taken to have stopped. */
 export const UNFINISHED_WRITE_STOPPED_AFTER_MS = 30_000;
 
@@ -7115,8 +7124,9 @@ async function createMarker(
   db: ApiV1WriteDb,
   scope: string,
   reservation: ApiIdempotencyKey,
-  marker: (typeof WRITE_FINISHED_RESOURCE)[keyof typeof WRITE_FINISHED_RESOURCE],
+  marker: (typeof WRITE_FINISHED_RESOURCE)[keyof typeof WRITE_FINISHED_RESOURCE] | typeof COVER_CHOICE_BEFORE,
   resourceId: string,
+  payload: string | null = null,
 ): Promise<void> {
   const id = crypto.randomUUID();
   await retryD1Write(
@@ -7133,6 +7143,7 @@ async function createMarker(
           operation: marker.operation,
           resourceType: marker.resourceType,
           resourceId,
+          payload,
         },
       });
       return true;
@@ -7146,6 +7157,32 @@ async function createMarker(
  */
 async function markCoverBeforeQueueing(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, coverId: string): Promise<void> {
   await createMarker(db, "api_marker.cover", reservation, WRITE_FINISHED_RESOURCE.recipeCover, coverId);
+}
+
+/** The recipe's cover choice the first try found, or null when it saved none (covers made before it was saved). */
+async function savedCoverChoice(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, spoonId: string): Promise<SpoonCoverChoice | null> {
+  const saved = await findMutationTombstone(db, reservation, { ...COVER_CHOICE_BEFORE, resourceId: spoonId });
+  if (!saved) return null;
+  const choice = JSON.parse(saved.payload!) as Omit<SpoonCoverChoice, "updatedAt"> & { updatedAt: string };
+  return { ...choice, updatedAt: new Date(choice.updatedAt) };
+}
+
+/** Saves the recipe's cover choice for a later try. Undefined when this try is the first, else what the first try saved. */
+async function saveCoverChoice(
+  db: ApiV1WriteDb,
+  reservation: ApiIdempotencyKey,
+  recipe: SpoonCoverChoice,
+  spoonId: string,
+): Promise<SpoonCoverChoice | null | undefined> {
+  const { activeCoverId, activeCoverVariant, coverMode, updatedAt } = recipe;
+  try {
+    await createMarker(db, "api_marker.cover_choice", reservation, COVER_CHOICE_BEFORE, spoonId,
+      JSON.stringify({ activeCoverId, activeCoverVariant, coverMode, updatedAt }));
+    return undefined;
+  } catch (error) {
+    if (isPrismaErrorCode(error, "P2002")) return await savedCoverChoice(db, reservation, spoonId);
+    throw error;
+  }
 }
 
 /** Records it as markCoverBeforeQueueing does. False when another try of the same request already has. */
