@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Sheet } from "~/components/ouro/sheet/sheet";
+import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
@@ -96,6 +97,11 @@ function Item({ name }: { name: string }) {
   return <ItemForm method="post"><button type="submit">{name}</button></ItemForm>;
 }
 
+function LogOut() {
+  const { onSubmit } = useFormElsewhere(useFetcher(), "routes/logout");
+  return <form method="post" action="/logout" onSubmit={onSubmit}><button type="submit">Log out</button></form>;
+}
+
 function Page() {
   const [adding, setAdding] = useState<"sheet" | "dialog" | null>(null);
   const layer = {
@@ -118,6 +124,7 @@ function Page() {
       </Form>
       <Item name="Tick rice" />
       <Item name="Tick beans" />
+      <LogOut />
       <button type="button" onClick={() => setConfirming(true)}>Delete list</button>
       <button type="button" onClick={() => setAdding("sheet")}>Open sheet</button>
       <button type="button" onClick={() => setAdding("dialog")}>Open dialog</button>
@@ -202,6 +209,28 @@ describe("the lost-request message and the control that was pressed", () => {
     messageHeight = 160;
     resized();
     expect(room()).toBe("160px");
+  });
+
+  it("scrolls a create form's button clear of the message about what its first send saved", async () => {
+    tops = { "Save name": 830 };
+    await openPage(vi.fn().mockResolvedValue({ savedEarlier: { message: "“Soups” was saved.", href: "/cookbooks/soups" } }));
+    fireEvent.click(button("Save name"));
+    await screen.findAllByText("“Soups” was saved.");
+    expect(scrolls()).toEqual([106]);
+  });
+
+  it("stays with the button that posts to another page when something else is pressed while that page's code loads", async () => {
+    tops = { "Log out": 830, "Delete list": 860 };
+    let drop = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((_, reject) => { drop = () => reject(new TypeError("Load failed")); })));
+    vi.stubGlobal("__reactRouterManifest", { routes: { "routes/logout": { module: "/assets/logout.js" } } });
+    vi.stubGlobal("__reactRouterRouteModules", {});
+    await openPage(lost);
+    fireEvent.click(button("Log out"));
+    fireEvent.click(button("Delete list"));
+    drop();
+    await message();
+    expect(scrolls()).toEqual([106]);
   });
 
   it("stays with the button that sent the form when something else is pressed during the wait", async () => {
