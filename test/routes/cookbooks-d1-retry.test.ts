@@ -7,7 +7,7 @@ import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
-import { D1_WRITE_UNAVAILABLE_CODE, D1_WRITE_UNAVAILABLE_MESSAGE, sentForm } from "~/lib/d1-write-retry.server";
+import { D1_WRITE_UNAVAILABLE_CODE, D1_WRITE_UNAVAILABLE_MESSAGE, idForWriteToken, sentForm } from "~/lib/d1-write-retry.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { flakyD1, writesAtOnce, type FlakyOutcome } from "../helpers/flaky-d1";
@@ -100,13 +100,28 @@ async function idFor(title: string) {
 describe("creating a cookbook", () => {
   it("says what the first send saved when the title changed before sending again, and makes no second cookbook", async () => {
     const first = answer(await create({ title: "Sunday", cookbookToken: TOKEN }));
-    expect(answer(await create({ title: "Sundays at home", cookbookToken: TOKEN }))).toEqual({
+    expect(answer(await create({ title: "Sundays at home", cookbookToken: TOKEN }))).toMatchObject({
       status: 409,
       retryAfter: null,
       data: { savedEarlier: { message: "“Sunday” was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.", href: first.location } },
     });
     expect(await db.cookbook.findMany({ where: { authorId: userId }, select: { title: true }, orderBy: { title: "asc" } }))
       .toEqual([{ title: "Sunday" }, { title: "Weeknights" }]);
+  });
+
+  it("says only that it was saved when the first send's id doesn't tell what its words were", async () => {
+    // Rows saved before the words were part of the id.
+    const id = await idForWriteToken("cookbook", userId, TOKEN);
+    await db.cookbook.create({ data: { id, title: "Sunday", authorId: userId } });
+    const saved = "“Sunday” was saved the first time you sent this.";
+    expect(answer(await create({ title: "Sunday", cookbookToken: TOKEN }))).toMatchObject({
+      status: 409,
+      data: {
+        error: `${saved} To make a new one, copy anything you want to keep, then open this page again.`,
+        savedEarlier: { message: `${saved} Sending this again makes a new one.`, href: `/cookbooks/${id}` },
+      },
+    });
+    expect(await db.cookbook.count({ where: { authorId: userId } })).toBe(2);
   });
 
   it.each(OUTCOMES)("makes one cookbook, at the form token's id, when the create is %s", async (outcome) => {

@@ -48,6 +48,8 @@ export async function keepPageWhenLost({ serverAction }: ClientActionFunctionArg
         action: { label: "Open it", onClick: () => window.location.assign(saved.href) },
       });
       keepInReach(pressed, LOST_REQUEST_TOAST);
+      // The page would show these a second time (savedEarlierAnswer).
+      return { ...(answer as object), error: undefined, errors: undefined };
     }
     return answer;
   } catch (error) {

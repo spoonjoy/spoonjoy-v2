@@ -56,7 +56,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const made = await createHousehold(store, { ...sent, userId, name, now: new Date() });
   if (!made.ok) return data({ error: made.error }, { status: 400 });
   const earlier = (await listHouseholds(store, userId)).find((household) => isFromSameForm(sent, household.id));
-  if (earlier && earlier.id !== sent.id) return savedEarlierAnswer(`“${earlier.name}”`, `/households/${earlier.id}`);
+  if (earlier && earlier.id !== sent.id) return savedEarlierAnswer(sent, { id: earlier.id, name: `“${earlier.name}”`, href: `/households/${earlier.id}` });
   return redirect(`/households/${made.value.id}`);
 }
 
