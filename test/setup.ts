@@ -10,10 +10,12 @@ const baseUrl = path.resolve(__dirname, "..");
 // Use tsconfig-paths' matchPath to resolve aliases
 import { createMatchPath } from "tsconfig-paths";
 
+// Without `false`, tsconfig-paths also looks up a package's bare name in the repository root, where
+// "wrangler" is wrangler.json rather than the package.
 const matchPath = createMatchPath(baseUrl, {
   "~/*": ["app/*"],
   "@/*": ["app/components/*"],
-});
+}, undefined, false);
 
 import fs from "fs";
 
