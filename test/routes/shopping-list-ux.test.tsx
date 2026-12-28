@@ -834,6 +834,9 @@ describe("shopping list UX updates", () => {
       await screen.findByRole("button", { name: "Add to list" });
       expect([...tools.keys()]).toEqual(["add_shopping_list_item"]);
       const loadsBefore = loads;
+      const withMilk = structuredClone(singleItemData);
+      withMilk.shoppingList.items.push({ ...withMilk.shoppingList.items[0], id: "item-oat-milk", ingredientRef: { ...withMilk.shoppingList.items[0].ingredientRef, name: "oat milk" } });
+      answer = async () => withMilk;
 
       await act(() => tools.get("add_shopping_list_item")!.execute({ name: "oat milk" }));
 
@@ -841,6 +844,7 @@ describe("shopping list UX updates", () => {
       expect(url).toBe("/api/v1/shopping-list/items");
       expect(JSON.parse(init.body as string)).toEqual({ clientMutationId: expect.any(String), name: "oat milk" });
       await waitFor(() => expect(loads).toBeGreaterThan(loadsBefore));
+      expect(await screen.findByText("oat milk")).toBeInTheDocument();
 
       const item = screen.getByRole("textbox", { name: "Item" });
       fireEvent.change(item, { target: { value: "half a" } });
