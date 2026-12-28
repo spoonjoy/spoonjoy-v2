@@ -23,6 +23,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  audit-freshness:
+    name: report stale D1 audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Open or close the stale audit issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          title="Production MCP OAuth D1 audit has no recent results"
+          label="mcp-oauth-d1-audit-stale"
+          oldest="$(jq -nr 'now - 3 * 3600 | todate')"
+          runs="$(gh api --paginate --slurp -X GET "repos/$GH_REPO/actions/workflows/mcp-oauth-d1-audit.yml/runs" -f branch=main -f "created=>=$oldest" -f per_page=100)"
+          jq -e 'type == "array" and length > 0 and all(.[]; (.workflow_runs | type == "array") and all(.workflow_runs[]; (.id | type == "number") and (.status | type == "string")))' <<< "$runs" >/dev/null
+          ids="$(jq -r '.[] | .workflow_runs[] | select(.status == "completed") | .id' <<< "$runs")"
+          fresh=false
+          for id in $ids; do
+            artifacts="$(gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100")"
+            if jq -e 'type == "array" and length > 0 and all(.[]; .artifacts | type == "array")' <<< "$artifacts" >/dev/null; then
+              if jq -e 'any(.[] | .artifacts[]; .name == "mcp-oauth-d1-audit-artifacts" and .expired == false)' <<< "$artifacts" >/dev/null; then
+                fresh=true
+                break
+              fi
+            else
+              echo "::error::Invalid audit artifacts response"
+              exit 1
+            fi
+          done
+          gh label create "$label" --force --color B60205 --description "No recent production MCP OAuth D1 audit results"
+          issue="$(gh issue list --state open --label "$label" --json number --jq 'first | .number // empty')"
+          if [ "$fresh" = true ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --reason completed --comment "A production audit has produced results again."
+            fi
+            exit 0
+          fi
+          body="No production MCP OAuth D1 audit started in the last three hours has produced results. Runs can start but skip while a deploy or canary is busy, or fail before reading production. Check the audit runs and start one when production is clear: \`gh workflow run mcp-oauth-d1-audit.yml\`. This issue closes when a recent run produces results."
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --label "$label" --body "$body"
+          fi
+
   report:
     name: report
     runs-on: ubuntu-24.04
