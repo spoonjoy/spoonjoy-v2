@@ -97,8 +97,9 @@ describe("a quiet reload", () => {
     let answer = () => {};
     other.mockReturnValue(new Promise((resolve) => { answer = () => resolve(null); }));
     act(() => void router.navigate("/other"));
-    press("Reload quietly");
     await waitFor(() => expect(root).toHaveBeenCalledTimes(2));
+    press("Reload quietly");
+    await waitFor(() => expect(root).toHaveBeenCalledTimes(3));
     await act(async () => answer());
     expect(await screen.findByRole("heading", { name: "Other" })).toBeInTheDocument();
 
