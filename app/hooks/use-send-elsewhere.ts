@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import type { FetcherWithComponents } from "react-router";
 import { sayRequestLost } from "~/lib/lost-request";
+import { pressedControls } from "~/lib/pressed-controls";
 
 interface PageCode {
   /** React Router's list of each route's files, on every page (routeDiscovery "initial"). */
@@ -40,6 +41,7 @@ export function useSendElsewhere(): SendElsewhere {
     if (waiting.current) return;
     const press = Symbol(routeId);
     waiting.current = press;
+    const pressed = pressedControls();
     setLoading(true);
     const unlessCancelled = (next: () => void) => () => {
       if (waiting.current !== press) return;
@@ -47,7 +49,7 @@ export function useSendElsewhere(): SendElsewhere {
       next();
     };
     Promise.all([route.module, ...(route.imports ?? [])].map((file) => fetch(file)))
-      .then(unlessCancelled(request), unlessCancelled(sayRequestLost));
+      .then(unlessCancelled(request), unlessCancelled(() => sayRequestLost(pressed)));
   }, [cancel]);
   return { send, loading, cancel };
 }
