@@ -10,6 +10,9 @@ type CreatingSpoonCoverDecision = Extract<
 /** A recipe's cover choice at one moment. `updatedAt` tells apart a choice that was changed and then changed back. */
 export type SpoonCoverChoice = Pick<Recipe, "activeCoverId" | "activeCoverVariant" | "coverMode" | "updatedAt">;
 
+/** The ApiMutationTombstone resource type that holds a saved SpoonCoverChoice as JSON, under the recipe's id. */
+export const SAVED_COVER_CHOICE_RESOURCE = "recipe_cover_choice";
+
 /**
  * Makes a cook's cover the recipe's cover, and answers whether it is. An automatic choice only fills a gap. A choice the
  * cook asked for replaces any cover, unless `onlyFrom` is given: then the recipe must still be as it was at that moment,

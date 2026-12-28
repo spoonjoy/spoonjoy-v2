@@ -324,7 +324,7 @@ import {
   updateSpoon,
   type UpdateSpoonPatch,
 } from "~/lib/recipe-spoon.server";
-import { activateSpoonCoverForDecision, type SpoonCoverChoice } from "~/lib/spoon-cover-activation.server";
+import { activateSpoonCoverForDecision, SAVED_COVER_CHOICE_RESOURCE, type SpoonCoverChoice } from "~/lib/spoon-cover-activation.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { decideSpoonCoverCreation } from "~/lib/spoon-cover-decision.server";
 import { validateSpoonPhotoAssignment } from "~/lib/recipe-image-assignment.server";
@@ -2380,6 +2380,7 @@ type SpoonCoverData = {
 /**
  * Makes a cook's photo the recipe's cover: makes the cover, makes it active, then asks for its drawing. `unfinished` is
  * the cover an earlier try of the same request made without getting that far; it is finished instead of made again.
+ * `firstTry` says no earlier try can have seen the recipe before this one did.
  */
 async function maybeCreateSpoonCover(
   args: ApiV1RouteArgs,
@@ -2392,6 +2393,7 @@ async function maybeCreateSpoonCover(
     isOriginCook: boolean;
     useAsRecipeCover: boolean;
     reservation: ApiIdempotencyKey;
+    firstTry: boolean;
     unfinished: RecipeCover | null;
   },
 ): Promise<SpoonCoverData> {
@@ -2421,9 +2423,6 @@ async function maybeCreateSpoonCover(
   }
 
   const previousActiveCover = await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
-  const earlierChoice = input.unfinished
-    ? await savedCoverChoice(input.db, input.reservation, input.spoon.id)
-    : await saveCoverChoice(input.db, input.reservation, input.recipe, input.spoon.id);
   // The cover takes the cook's id, so when two tries of one request both get here only one makes it. The other finds it,
   // and finishes it if it still needs finishing.
   const cover = input.unfinished ?? await createCover(input.db, {
@@ -2440,10 +2439,11 @@ async function maybeCreateSpoonCover(
     if (isPrismaErrorCode(error, "P2002")) return null;
     throw error;
   });
-  if (!cover) return await spoonCoverData(args, input);
+  if (!cover) return await spoonCoverData(args, { ...input, firstTry: false });
   // The first try makes its cover active. A later one does so only if the recipe's cover choice is still the one the first
   // try found, or nobody has made one (auto-seed), and the write itself checks that. Otherwise the cook's newer choice
-  // stays, and the photo is still drawn.
+  // stays, and the photo is still drawn. This reads the first try's choice only now, because loading the active cover
+  // above can settle it, which moves the saved choice along.
   let activated = false;
   if (decision.shouldCreateCover && input.recipe.activeCoverId !== cover.id) {
     activated = await activateSpoonCoverForDecision(input.db, {
@@ -2451,7 +2451,7 @@ async function maybeCreateSpoonCover(
       coverId: cover.id,
       decision,
       previousActiveCoverId: input.recipe.activeCoverId,
-      onlyFrom: earlierChoice,
+      onlyFrom: input.firstTry && !input.unfinished ? undefined : await savedCoverChoice(input.db, input.reservation, input.recipe.id),
     });
   }
   if (await claimCoverDrawing(input.db, input.reservation, cover.id)) {
@@ -2577,6 +2577,7 @@ async function recipeSpoonCreateData(
     isOriginCook: boolean;
     useAsRecipeCover: boolean;
     reservation: ApiIdempotencyKey;
+    firstTry: boolean;
   },
 ) {
   const origin = publicContentOrigin(args);
@@ -2594,6 +2595,7 @@ async function recipeSpoonCreateData(
     isOriginCook: input.isOriginCook,
     useAsRecipeCover: input.useAsRecipeCover,
     reservation: input.reservation,
+    firstTry: input.firstTry,
   });
   // Also reached when a cook is recovered, because the first try may have stopped before notifying.
   await notifyApiV1Cook(args, { ...input, recipe });
@@ -2637,6 +2639,7 @@ async function recoverRecipeSpoonCreate(
       isOriginCook: await isRecoveredOriginCook(input.db, recipe, spoon, input.principal),
       useAsRecipeCover: input.useAsRecipeCover,
       reservation: input.record,
+      firstTry: false,
     }),
   };
 }
@@ -2679,7 +2682,8 @@ async function handleRecipeSpoonCreate(args: ApiV1RouteArgs, requestId: string, 
   const photoUrl = optionalNullableString(body.photoUrl, "photoUrl", 2048);
   const useAsRecipeCover = optionalBoolean(body.useAsRecipeCover, "useAsRecipeCover");
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "recipes.spoons.create", async (db, reservation) => {
-    await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
+    const recipe = await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
+    const firstTry = useAsRecipeCover && await saveCoverChoice(db, reservation, recipe);
     let created: Awaited<ReturnType<typeof createSpoon>>;
     try {
       created = await createSpoon(db, {
@@ -2705,6 +2709,7 @@ async function handleRecipeSpoonCreate(args: ApiV1RouteArgs, requestId: string, 
         isOriginCook: created.isOriginCook,
         useAsRecipeCover,
         reservation,
+        firstTry,
       }),
     };
   }, {
@@ -2751,7 +2756,7 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
   };
 
   return await runIdempotentApiV1Mutation(args, requestId, principal, idempotencyBody, clientMutationId, "recipes.spoons.create", async (db, reservation) => {
-    await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
+    const recipe = await loadActiveRecipeForSpoons(db, recipeId, { viewer: await apiReader(principal, { db }) });
 
     if (!hasUploadedImageFile(photo)) {
       throw new ApiV1Error("validation_error", "Please select a photo to upload", { field: "photo", reason: "missing" });
@@ -2767,6 +2772,7 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
       throw new ApiV1Error("validation_error", photoError, { field: "photo" });
     }
 
+    const firstTry = useAsRecipeCover && await saveCoverChoice(db, reservation, recipe);
     const photoUrl = await storeImage({
       bucket: apiV1CloudflareFor(args)?.env?.PHOTOS,
       file: photo,
@@ -2802,6 +2808,7 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
         isOriginCook: created.isOriginCook,
         useAsRecipeCover,
         reservation,
+        firstTry,
       }),
     };
   }, recipeSpoonCreateRecoveryOptions(args, { principal, recipeId, clientMutationId, useAsRecipeCover }));
@@ -7097,8 +7104,11 @@ const WRITE_FINISHED_RESOURCE = {
   recipeCreate: { operation: "recipes.create", resourceType: "recipe" },
 } as const;
 
-/** The recipe's cover choice as the first try of a cook with a photo found it, saved before it makes the cover. */
-const COVER_CHOICE_BEFORE = { operation: "recipes.spoons.create", resourceType: "recipe_cover_choice" } as const;
+/**
+ * The recipe's cover choice as the first try of a cook sent as the cover found it, saved before that try logs the cook.
+ * It is kept under the recipe's id, where settling a stuck cover finds it (see recipe-cover-stuck.server).
+ */
+const COVER_CHOICE_BEFORE = { operation: "recipes.spoons.create", resourceType: SAVED_COVER_CHOICE_RESOURCE } as const;
 
 /** How long after its key was last taken an unfinished write is taken to have stopped. */
 export const UNFINISHED_WRITE_STOPPED_AFTER_MS = 30_000;
@@ -7159,28 +7169,33 @@ async function markCoverBeforeQueueing(db: ApiV1WriteDb, reservation: ApiIdempot
   await createMarker(db, "api_marker.cover", reservation, WRITE_FINISHED_RESOURCE.recipeCover, coverId);
 }
 
-/** The recipe's cover choice the first try found, or null when it saved none (covers made before it was saved). */
-async function savedCoverChoice(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, spoonId: string): Promise<SpoonCoverChoice | null> {
-  const saved = await findMutationTombstone(db, reservation, { ...COVER_CHOICE_BEFORE, resourceId: spoonId });
+/** The recipe's cover choice the first try found, or null when none was saved. */
+async function savedCoverChoice(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, recipeId: string): Promise<SpoonCoverChoice | null> {
+  const saved = await findMutationTombstone(db, reservation, { ...COVER_CHOICE_BEFORE, resourceId: recipeId });
   if (!saved) return null;
   const choice = JSON.parse(saved.payload!) as Omit<SpoonCoverChoice, "updatedAt"> & { updatedAt: string };
   return { ...choice, updatedAt: new Date(choice.updatedAt) };
 }
 
-/** Saves the recipe's cover choice for a later try. Undefined when this try is the first, else what the first try saved. */
+/**
+ * Saves the recipe's cover choice for a later try, and answers whether this try is the first. A try that took over the
+ * key is not. If the try before it saved nothing and the recipe has changed since the request first arrived, the change
+ * may be the cook's newer choice, so this try saves nothing either, and none makes the photo the cover.
+ */
 async function saveCoverChoice(
   db: ApiV1WriteDb,
   reservation: ApiIdempotencyKey,
-  recipe: SpoonCoverChoice,
-  spoonId: string,
-): Promise<SpoonCoverChoice | null | undefined> {
+  recipe: SpoonCoverChoice & { id: string },
+): Promise<boolean> {
   const { activeCoverId, activeCoverVariant, coverMode, updatedAt } = recipe;
+  const tookOver = reservation.updatedAt > reservation.createdAt;
+  if (tookOver && updatedAt >= reservation.createdAt) return false;
   try {
-    await createMarker(db, "api_marker.cover_choice", reservation, COVER_CHOICE_BEFORE, spoonId,
+    await createMarker(db, "api_marker.cover_choice", reservation, COVER_CHOICE_BEFORE, recipe.id,
       JSON.stringify({ activeCoverId, activeCoverVariant, coverMode, updatedAt }));
-    return undefined;
+    return !tookOver;
   } catch (error) {
-    if (isPrismaErrorCode(error, "P2002")) return await savedCoverChoice(db, reservation, spoonId);
+    if (isPrismaErrorCode(error, "P2002")) return false;
     throw error;
   }
 }

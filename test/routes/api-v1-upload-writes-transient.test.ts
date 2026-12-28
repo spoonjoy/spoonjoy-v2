@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { faker } from "@faker-js/faker";
 import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
 import type { PrismaClient } from "@prisma/client";
-import { action } from "~/routes/api.v1.$";
+import { action, loader } from "~/routes/api.v1.$";
 import { createApiCredential } from "~/lib/api-auth.server";
 import { hashIdempotencyRequest, reserveIdempotencyKey } from "~/lib/api-idempotency.server";
 import * as placeholderCoverModule from "~/lib/ai-placeholder-cover.server";
@@ -591,16 +591,106 @@ describe("a cook's photo that becomes the recipe's cover, sent again", () => {
     expect(drawing).toHaveBeenCalledTimes(1);
   });
 
-  it("makes no cover until the recipe's cover choice is saved, and one when the cook is sent again", async () => {
+  it("logs no cook and makes no cover until the recipe's cover choice is saved, and one when the cook is sent again", async () => {
     const drawing = spyOnDrawing();
-    failNext(db, "apiMutationTombstone", "create", (args) => args.data.resourceType === "recipe_cover_choice", ...GIVE_UP, ...GIVE_UP);
+    failNext(db, "apiMutationTombstone", "create", (args) => args.data.resourceType === "recipe_cover_choice", ...GIVE_UP);
     const cook = cookWithPhoto(photoBucket().bucket);
 
     expect((await cook("req_cook_cover_choice_unsaved")).status).toBe(503);
-    await expect(rows()).resolves.toMatchObject({ covers: [], markers: 0 });
+    await expect(rows()).resolves.toMatchObject({ covers: [], spoons: [], markers: 0 });
 
     expect((await cook("req_cook_cover_choice_saved")).status).toBe(201);
     await expectOneFinishedCover(drawing);
+  });
+
+  it("keeps the cook's newer choice when the first try could not save the one before it", async () => {
+    const drawing = spyOnDrawing();
+    await choose((await readyCover("before")).id);
+    failNext(db, "apiMutationTombstone", "create", (args) => args.data.resourceType === "recipe_cover_choice", ...GIVE_UP, ...GIVE_UP);
+    const cook = cookWithPhoto(photoBucket().bucket);
+    expect((await cook("req_cook_cover_choice_refused")).status).toBe(503);
+    const chosen = await choose((await readyCover("newer")).id);
+
+    expect((await cook("req_cook_cover_choice_since")).status).toBe(201);
+
+    await expect(currentChoice()).resolves.toEqual(chosen);
+    await expect(rows()).resolves.toMatchObject({ spoons: [expect.anything()] });
+    expect(drawing).toHaveBeenCalledTimes(1);
+  });
+
+  /** A cook logged as JSON, whose photo was uploaded before it. */
+  async function cookWithPhotoUrl() {
+    const { chefId } = await db.recipe.findUniqueOrThrow({ where: { id: recipeId }, select: { chefId: true } });
+    const photos = photoBucket();
+    photos.keys.add(`spoons/${chefId}/dish.png`);
+    const path = `recipes/${recipeId}/spoons`;
+    return async (requestId: string) => {
+      const request = new Request(`http://localhost/api/v1/${path}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Request-Id": requestId },
+        body: JSON.stringify({ clientMutationId: "cook-cover", photoUrl: `/photos/spoons/${chefId}/dish.png`, useAsRecipeCover: true }),
+      });
+      const response = await action({ request, params: { "*": path }, context: { cloudflare: { env: { PHOTOS: photos.bucket } } } } as never);
+      return { status: response.status, body: await response.json() as { data: { createdCover: { id: string } } } };
+    };
+  }
+
+  it.each([
+    { since: "another cover", sent: "file" },
+    { since: "no cover", sent: "file" },
+    { since: "nothing", sent: "file" },
+    { since: "another cover", sent: "url" },
+    { since: "nothing", sent: "url" },
+  ])("compares with the choice before the cook was logged when the first try stopped there (photo $sent, cook chose since: $since)", async ({ since, sent }) => {
+    const drawing = spyOnDrawing();
+    await choose((await readyCover("before")).id);
+    const stopped = signal();
+    const createSpoon = recipeSpoonModule.createSpoon;
+    vi.spyOn(recipeSpoonModule, "createSpoon").mockImplementationOnce(async (...args) => {
+      await createSpoon(...args);
+      stopped.give();
+      return new Promise<never>(() => undefined);
+    });
+    const cook = sent === "file" ? cookWithPhoto(photoBucket().bucket) : await cookWithPhotoUrl();
+    void cook("req_cook_cover_logged");
+    await stopped.given;
+    await expect(rows()).resolves.toMatchObject({ spoons: [expect.anything()] });
+    const chosen = since === "nothing" ? null : await choose(since === "no cover" ? null : (await readyCover("newer")).id);
+
+    const resent = await cook("req_cook_cover_logged_again");
+
+    expect(resent.status).toBe(201);
+    await expect(currentChoice()).resolves.toEqual(
+      chosen ?? { activeCoverId: resent.body.data.createdCover.id, activeCoverVariant: "image", coverMode: "manual" },
+    );
+    expect(drawing).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("does not take a look at the covers, which marks the stopped one failed, for a cover choice (cook chose since: %s)", async (choseSince) => {
+    const drawing = spyOnDrawing();
+    await choose((await readyCover("before")).id);
+    const cook = cookWithPhoto(photoBucket().bucket);
+    await stoppedBeforeActivation(cook);
+    const own = { recipeId, sourceSpoonId: { not: null } };
+    await db.recipeCover.updateMany({ where: own, data: { createdAt: new Date(Date.now() - 60 * 60_000) } });
+    const chosen = choseSince ? await choose(null) : null;
+    const path = `recipes/${recipeId}/covers`;
+    const listed = await loader({
+      request: new Request(`http://localhost/api/v1/${path}`, { headers: { Authorization: `Bearer ${token}` } }),
+      params: { "*": path },
+      context: { cloudflare: { env: null } },
+    } as never);
+    expect(listed.status).toBe(200);
+    await expect(db.recipeCover.findFirstOrThrow({ where: own })).resolves.toMatchObject({ generationStatus: "failed" });
+
+    const resent = await cook("req_cook_cover_looked_at");
+
+    expect(resent.status).toBe(201);
+    await expect(currentChoice()).resolves.toEqual(
+      chosen ?? { activeCoverId: resent.body.data.createdCover.id, activeCoverVariant: "image", coverMode: "manual" },
+    );
+    await expect(db.recipeCover.findFirstOrThrow({ where: own })).resolves.toMatchObject({ generationStatus: "processing" });
+    expect(drawing).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the recipe's cover alone when the first try saved no choice to compare with", async () => {
