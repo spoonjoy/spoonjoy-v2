@@ -17,6 +17,7 @@ import * as recipeCoverModule from "~/lib/recipe-cover.server";
 import * as recipeCoverServiceModule from "~/lib/recipe-cover-service.server";
 import * as recipeSpoonModule from "~/lib/recipe-spoon.server";
 import * as recipeWritesModule from "~/lib/api-v1-recipe-writes.server";
+import * as activationModule from "~/lib/spoon-cover-activation.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { NETWORK_LOST_MESSAGE, type FlakyOutcome } from "../helpers/flaky-d1";
 import { createTestRecipe, createTestUser } from "../utils";
@@ -374,11 +375,11 @@ describe("an upload sent again after its own clean-up failed", () => {
 });
 
 describe("a cook's photo that becomes the recipe's cover, sent again", () => {
-  const cookWithPhoto = (bucket: R2Bucket) => async (requestId: string) => {
+  const cookWithPhoto = (bucket: R2Bucket, useAsRecipeCover = "true") => async (requestId: string) => {
     const formData = new UndiciFormData();
     formData.append("clientMutationId", "cook-cover");
     formData.append("photo", new File([PNG_BYTES], "dish.png", { type: "image/png" }));
-    formData.append("useAsRecipeCover", "true");
+    formData.append("useAsRecipeCover", useAsRecipeCover);
     const path = `recipes/${recipeId}/spoons`;
     const request = new UndiciRequest(`http://localhost/api/v1/${path}`, {
       method: "POST",
@@ -387,7 +388,7 @@ describe("a cook's photo that becomes the recipe's cover, sent again", () => {
       duplex: "half",
     }) as unknown as Request;
     const response = await action({ request, params: { "*": path }, context: { cloudflare: { env: { PHOTOS: bucket } } } } as never);
-    return { status: response.status, body: await response.json() as { data: { createdCover: { id: string } } } };
+    return { status: response.status, body: await response.json() as { data: { createdCover: { id: string }; activeCover: { id: string } | null } } };
   };
 
   it("makes one cover, and asks for one drawing, while the first try is still making it", async () => {
@@ -415,18 +416,137 @@ describe("a cook's photo that becomes the recipe's cover, sent again", () => {
     expect(answers.map(({ status, body }) => [status, body.data.createdCover.id])).toEqual([[201, covers[0]!.id], [201, covers[0]!.id]]);
   });
 
-  it("makes the cover in the same request when the database comes back, and not again when it is resent", async () => {
-    const drawing = vi.spyOn(recipeCoverServiceModule, "scheduleRecipeCoverStylization").mockResolvedValue(undefined as never);
-    failNext(db, "recipeCover", "create", any, ...GIVE_UP);
+  /** One cover, the recipe's cover and still being drawn, and one drawing asked for: what a single clean run leaves. */
+  async function expectOneFinishedCover(drawing: { mock: { calls: unknown[][] } }) {
+    const spoons = await db.recipeSpoon.findMany({ where: { recipeId } });
+    expect(spoons).toHaveLength(1);
+    const covers = await db.recipeCover.findMany({ where: { recipeId } });
+    expect(covers).toEqual([expect.objectContaining({ id: spoons[0]!.id, sourceSpoonId: spoons[0]!.id, generationStatus: "processing" })]);
+    await expect(db.recipe.findUniqueOrThrow({ where: { id: recipeId } })).resolves.toMatchObject({ activeCoverId: covers[0]!.id });
+    expect(drawing.mock.calls).toHaveLength(1);
+  }
+
+  function spyOnDrawing() {
+    return vi.spyOn(recipeCoverServiceModule, "scheduleRecipeCoverStylization").mockResolvedValue(undefined as never);
+  }
+
+  /** A first try whose Worker stops as it makes its new cover active. `carryOn` lets it run on after all. */
+  async function stoppedBeforeActivation(cook: ReturnType<typeof cookWithPhoto>) {
+    const stopped = signal();
+    const resumed = signal();
+    const activate = activationModule.activateSpoonCoverForDecision;
+    vi.spyOn(activationModule, "activateSpoonCoverForDecision").mockImplementationOnce(async (...args) => {
+      stopped.give();
+      await resumed.given;
+      return activate(...args);
+    });
+    const first = cook("req_cook_cover_stopped");
+    await stopped.given;
+    return { carryOn: () => { resumed.give(); return first; } };
+  }
+
+  it("finishes a cover whose lost insert lands as the same request makes it again", async () => {
+    const drawing = spyOnDrawing();
+    const flaky = failNext(db, "recipeCover", "create", any, "lost", "lost", "lost", "late");
     const cook = cookWithPhoto(photoBucket().bucket);
 
-    expect((await cook("req_cook_cover_lost")).status).toBe(201);
-    expect((await cook("req_cook_cover_again")).status).toBe(201);
+    const answer = await cook("req_cook_cover_late");
 
-    const { covers, spoons } = await rows();
-    expect(covers).toEqual([{ id: expect.any(String), sourceSpoonId: spoons[0]!.id }]);
-    expect(spoons).toHaveLength(1);
+    expect(flaky.failures()).toBe(4);
+    expect(answer.status).toBe(201);
+    expect(answer.body.data.activeCover?.id).toBe(answer.body.data.createdCover.id);
+    await expectOneFinishedCover(drawing);
+    expect((await cook("req_cook_cover_late_again")).status).toBe(201);
+    await expectOneFinishedCover(drawing);
+  });
+
+  it.each([
+    { mode: "auto", method: "updateMany" },
+    { mode: "manual", method: "update" },
+  ])("finishes a cover that could not be made active ($mode)", async ({ mode, method }) => {
+    const drawing = spyOnDrawing();
+    await db.recipe.update({ where: { id: recipeId }, data: { coverMode: mode } });
+    const flaky = failNext(db, "recipe", method, (args) => Boolean(args.data?.activeCoverId), ...GIVE_UP);
+    const cook = cookWithPhoto(photoBucket().bucket);
+
+    const answer = await cook("req_cook_cover_inactive");
+
+    expect(flaky.failures()).toBe(4);
+    expect(answer.status).toBe(201);
+    expect(answer.body.data.activeCover?.id).toBe(answer.body.data.createdCover.id);
+    await expectOneFinishedCover(drawing);
+    expect((await cook("req_cook_cover_inactive_again")).status).toBe(201);
+    await expectOneFinishedCover(drawing);
+  });
+
+  it("finishes a cover whose Worker stopped, and asks for no second drawing if that Worker runs on", async () => {
+    const drawing = spyOnDrawing();
+    const cook = cookWithPhoto(photoBucket().bucket);
+    const { carryOn } = await stoppedBeforeActivation(cook);
+
+    const resent = await cook("req_cook_cover_resent");
+
+    expect(resent.status).toBe(201);
+    await expectOneFinishedCover(drawing);
+    expect((await carryOn()).status).toBe(201);
+    await expectOneFinishedCover(drawing);
+  });
+
+  it("gives the drawing its full time when the cover is finished long after it was made", async () => {
+    const drawing = spyOnDrawing();
+    const cook = cookWithPhoto(photoBucket().bucket);
+    const { carryOn } = await stoppedBeforeActivation(cook);
+    await db.recipeCover.updateMany({ where: { recipeId }, data: { createdAt: new Date(Date.now() - 60 * 60_000) } });
+    await ageKey("cook-cover", 60 * 60_000);
+
+    expect((await cook("req_cook_cover_hour")).status).toBe(201);
+
+    const cover = await db.recipeCover.findFirstOrThrow({ where: { recipeId } });
+    expect(cover.generationStartedAt!.getTime()).toBeGreaterThan(Date.now() - 5 * 60_000);
+    await expectOneFinishedCover(drawing);
+    await carryOn();
+    await expectOneFinishedCover(drawing);
+  });
+
+  it("asks for no drawing it could not record, and asks once when the cook is sent again", async () => {
+    const drawing = spyOnDrawing();
+    failNext(db, "apiMutationTombstone", "create", any, ...GIVE_UP, ...GIVE_UP);
+    const cook = cookWithPhoto(photoBucket().bucket);
+
+    expect((await cook("req_cook_cover_unmarked")).status).toBe(503);
+    expect(drawing).not.toHaveBeenCalled();
+
+    expect((await cook("req_cook_cover_marked")).status).toBe(201);
+    await expectOneFinishedCover(drawing);
+  });
+
+  it("still draws the photo, but keeps the cover chosen since, when the cook is sent again", async () => {
+    const drawing = spyOnDrawing();
+    await db.recipe.update({ where: { id: recipeId }, data: { coverMode: "auto" } });
+    const cook = cookWithPhoto(photoBucket().bucket, "false");
+    const { carryOn } = await stoppedBeforeActivation(cook);
+    const chosen = await db.recipeCover.create({ data: { recipeId, imageUrl: "/photos/chosen.png", sourceType: "chef-upload", status: "ready" } });
+    await db.recipe.update({ where: { id: recipeId }, data: { activeCoverId: chosen.id, activeCoverVariant: "image", coverMode: "manual" } });
+
+    const resent = await cook("req_cook_cover_chosen");
+
+    expect(resent.body.data.activeCover?.id).toBe(chosen.id);
     expect(drawing).toHaveBeenCalledTimes(1);
+    await carryOn();
+    expect(drawing).toHaveBeenCalledTimes(1);
+    await expect(db.recipe.findUniqueOrThrow({ where: { id: recipeId } })).resolves.toMatchObject({ activeCoverId: chosen.id });
+  });
+
+  it("leaves an unfinished cover alone once the cook has archived it", async () => {
+    const drawing = spyOnDrawing();
+    const cook = cookWithPhoto(photoBucket().bucket);
+    await stoppedBeforeActivation(cook);
+    await db.recipeCover.updateMany({ where: { recipeId }, data: { archivedAt: new Date() } });
+
+    expect((await cook("req_cook_cover_archived")).status).toBe(201);
+
+    expect(drawing).not.toHaveBeenCalled();
+    await expect(db.recipe.findUniqueOrThrow({ where: { id: recipeId } })).resolves.toMatchObject({ activeCoverId: null });
   });
 });
 
