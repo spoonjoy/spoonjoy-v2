@@ -2105,6 +2105,18 @@ describe("Journeys workflow", () => {
     expect(step("Migrate this run's QA database").run).toBe("node scripts/retry-cloudflare.mjs -- pnpm run qa:migrate");
   });
 
+  it("starts a non-blocking edge probe after verification and reports it even when the suite fails", () => {
+    const names = steps.map((candidate) => candidate.name);
+    expect(names.indexOf("Probe the QA edge")).toBe(names.indexOf("Check this run's QA Worker is live") + 1);
+    expect(names.indexOf("Report the QA edge probe")).toBeGreaterThan(names.indexOf("Run test suite"));
+    expect(step("Probe the QA edge").run).toContain("nohup node scripts/probe-qa-edge.mjs");
+    expect(step("Probe the QA edge")["continue-on-error"]).toBe(true);
+    expect(step("Report the QA edge probe").if).toBe("always()");
+    expect(step("Report the QA edge probe").run).toContain("qa-edge-probe.log");
+    expect(step("Mark QA suite start").run).toBe('date -u +"QA suite started %Y-%m-%dT%H:%M:%SZ"');
+    expect(names.indexOf("Mark QA suite start") + 1).toBe(names.indexOf("Run test suite"));
+  });
+
   it("gives the Cloudflare token only to steps that use Cloudflare, never to dependency install", () => {
     expect(journeys.env?.CLOUDFLARE_API_TOKEN).toBeUndefined();
     const withToken = steps.filter((candidate) => candidate.env?.CLOUDFLARE_API_TOKEN).map((candidate) => candidate.name);
