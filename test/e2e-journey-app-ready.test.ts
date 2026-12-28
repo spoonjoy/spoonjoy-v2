@@ -24,6 +24,7 @@ import {
   isFetchTimeout,
   isFetchTransportFailure,
   isBuiltAsset,
+  isSampleCover,
   isTransportFailure,
   resetBuiltAssets,
   loadAgainAfterTransportFailure,
@@ -144,7 +145,7 @@ describe("loadAgainAfterTransportFailure", () => {
 });
 
 describe("waitForHydrationOnLoad", () => {
-  it("routes only the app's own built files and data requests, before the first load", async () => {
+  it("routes the app's built files, sample covers and data requests before the first load", async () => {
     const base = process.env.SPOONJOY_JOURNEYS_BASE_URL;
     process.env.SPOONJOY_JOURNEYS_BASE_URL = "https://spoonjoy-v2-qa-run-39850143035-1.mendelow-studio.workers.dev/";
     try {
@@ -161,9 +162,10 @@ describe("waitForHydrationOnLoad", () => {
 
       expect(page.route.mock.calls).toEqual([
         ["https://spoonjoy-v2-qa-run-39850143035-1.mendelow-studio.workers.dev/assets/**", expect.any(Function)],
+        ["https://spoonjoy-v2-qa-run-39850143035-1.mendelow-studio.workers.dev/photos/samples/covers/**", expect.any(Function)],
         [dataRequestPattern("https://spoonjoy-v2-qa-run-39850143035-1.mendelow-studio.workers.dev"), expect.any(Function)],
       ]);
-      expect(order).toEqual(["route", "route", "goto"]);
+      expect(order).toEqual(["route", "route", "route", "goto"]);
     } finally {
       if (base === undefined) delete process.env.SPOONJOY_JOURNEYS_BASE_URL;
       else process.env.SPOONJOY_JOURNEYS_BASE_URL = base;
@@ -297,6 +299,25 @@ describe("answerStaticAsset", () => {
       request: () => ({ url: () => url }),
     };
   }
+
+  it("retries a known sample cover's 404 on the built-file schedule, but not another photo", async () => {
+    const cover = route(404, 200);
+    cover.request = () => ({ url: () => "https://example.test/photos/samples/covers/squash-soup.jpg?w=256" });
+    const wait = vi.fn(async () => undefined);
+    const onRetry = vi.fn();
+    await answerStaticAsset(cover as never, wait, onRetry, () => false, () => undefined);
+    expect(cover.fetch).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledExactlyOnceWith(BUILT_FILE_404_RETRY_DELAYS_MS[0]);
+    expect(onRetry).toHaveBeenCalledExactlyOnceWith("/photos/samples/covers/squash-soup.jpg", 404, 2, "ray1-IAD", 6);
+
+    const other = route(404, 200);
+    other.request = () => ({ url: () => "https://example.test/photos/samples/covers/not-uploaded.jpg" });
+    await answerStaticAsset(other as never, wait, onRetry, () => false, () => undefined);
+    expect(other.fetch).toHaveBeenCalledTimes(1);
+    expect(isSampleCover("/photos/samples/covers/squash-soup.jpg")).toBe(true);
+    expect(isSampleCover("/photos/samples/covers/not-uploaded.jpg")).toBe(false);
+    expect(isSampleCover("/photos/other.jpg")).toBe(false);
+  });
 
   it("hands the page the first answer that is not 502, 503 or 504, waiting before each new try", async () => {
     const assets = route(502, 503, 200);
@@ -555,7 +576,7 @@ describe("answerDataRequest", () => {
       fetch: vi.fn(async (_options?: { maxRedirects?: number; timeout?: number }) => {
         const next = answers[tries++];
         if (next instanceof Error) throw next;
-        return { status: () => next };
+        return { status: () => next, headers: () => ({ "content-security-policy": "default-src 'self'" }) };
       }),
       fulfill: vi.fn(async (_options: { response: { status(): number } }) => undefined),
       continue: vi.fn(async () => undefined),
@@ -623,6 +644,15 @@ describe("answerDataRequest", () => {
       expect(request.fulfill.mock.calls.map(([{ response }]) => response.status())).toEqual([200]);
     });
 
+    it("sends a submission answered by the edge with 404 once more", async () => {
+      const request = data("POST", answer(404, { "cf-ray": "ray-IAD" }), answer(202, app));
+      const onEdgeFault = vi.fn();
+      await answerDataRequest(request as never, async () => undefined, () => undefined, onEdgeFault);
+      expect(request.fetch).toHaveBeenCalledTimes(2);
+      expect(onEdgeFault).toHaveBeenCalledExactlyOnceWith("POST", "/users/qa_kitchen_pager.data", 404, "ray-IAD");
+      expect(request.fulfill.mock.calls[0][0].response.status()).toBe(202);
+    });
+
     it.each([
       ["a second fault", answer(502)],
       ["a dropped connection", new Error("read ECONNRESET")],
@@ -641,6 +671,8 @@ describe("answerDataRequest", () => {
       ["a 500", "GET", answer(500)],
       ["a 503, which can be a Worker out of CPU or memory", "GET", answer(503)],
       ["a submission's 502, which the app may have applied", "POST", answer(502)],
+      ["a submission's 504, which the app may have applied", "POST", answer(504)],
+      ["a submission's own 404", "POST", answer(404, app)],
     ])("hands the page %s at once", async (_label, method, first) => {
       const request = data(method, first, answer(200, app));
       await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
