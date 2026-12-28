@@ -5,6 +5,7 @@ import {
   roadmapByStatus,
   type RoadmapItem,
 } from "~/content/roadmap";
+import { FLAG_NAMES } from "~/domains/platform";
 
 const text = (item: RoadmapItem) => [item.id, item.title, item.benefit, item.area, item.link?.href ?? "", item.link?.label ?? ""].join(" ");
 
@@ -38,6 +39,18 @@ describe("the public roadmap", () => {
       expect(item.status, item.id).toBe("shipped");
       expect(item.shipped, item.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(new Date(`${item.shipped}T00:00:00Z`).toISOString().slice(0, 10), item.id).toBe(item.shipped);
+    }
+  });
+
+  it("keeps roadmap items tied to their release flags until the roadmap is updated", () => {
+    for (const item of ROADMAP) {
+      if (!item.releaseFlag) continue;
+      expect(FLAG_NAMES, `${item.id}: review the roadmap when its flag is removed`).toContain(item.releaseFlag);
+      expect(item.status, item.id).not.toBe("shipped");
+    }
+    for (const flag of FLAG_NAMES) {
+      const item = ROADMAP.find((entry) => entry.id === flag.replaceAll("_", "-"));
+      if (item) expect(item.releaseFlag, item.id).toBe(flag);
     }
   });
 
