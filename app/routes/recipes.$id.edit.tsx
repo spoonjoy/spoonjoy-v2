@@ -6,6 +6,7 @@ import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import {
   deleteRecipeStepOnD1,
+  RECIPE_CHANGED_MESSAGE,
   recipeEditorUnavailable,
   saveRecipeEditOnD1,
   stepDeletionRaceAnswer,
@@ -13,6 +14,8 @@ import {
   swapRecipeStepsOnD1,
 } from "~/lib/recipe-d1-edits.server";
 import { isD1GuardFailure } from "~/lib/d1-write.server";
+import { sentForm } from "~/lib/d1-write-retry.server";
+import { useWriteToken } from "~/hooks/use-write-token";
 import { requireUserId } from "~/lib/session.server";
 import { Alert } from "~/components/ouro/alert/alert";
 import { Link } from "~/components/ouro/link/link";
@@ -67,7 +70,7 @@ interface ActionData {
 
 /** Shown when the recipe changed after the page loaded it, so the save was not applied. */
 const RECIPE_EDIT_CONFLICT_MESSAGE =
-  "This recipe changed after you opened it, maybe in another tab or the app. Nothing was saved. Save again to keep your version, or reload the page to see the other changes.";
+  "This recipe changed after you opened it, maybe by an earlier try to save it, in another tab or in the app. This save changed nothing. Save again to keep your version, or reload the page to see what is saved.";
 
 /** The form's expectedUpdatedAt: the recipe's updatedAt as the page loaded it. */
 function parseExpectedUpdatedAt(value: FormDataEntryValue | null): Date | undefined {
@@ -204,7 +207,12 @@ export async function action({ request, params, context }: Route.ActionArgs) {
       });
 
       if (step && step.recipeId === id) {
-        const targetStepNum = direction === "up" ? step.stepNum - 1 : step.stepNum + 1;
+        // Where the step was when the button was drawn (an older page doesn't say). The same press sent
+        // again after its answer was lost finds the step where it would put it, and moves nothing.
+        const drawnAt = Number(formData.get("stepNum")) || step.stepNum;
+        const targetStepNum = direction === "up" ? drawnAt - 1 : drawnAt + 1;
+        if (step.stepNum === targetStepNum) return data({ success: true });
+        if (step.stepNum !== drawnAt) return data({ errors: { reorder: RECIPE_CHANGED_MESSAGE } }, { status: 409 });
 
         const validationResult = await validateStepReorderComplete(database, id, step.stepNum, targetStepNum);
         if (!validationResult.valid) {
@@ -236,6 +244,8 @@ export async function action({ request, params, context }: Route.ActionArgs) {
             const unavailable = recipeEditorUnavailable(error, "reorder");
             if (unavailable) return unavailable;
             if (!isD1GuardFailure(error)) throw error;
+            const now = await database.recipeStep.findUnique({ where: { id: stepId }, select: { stepNum: true } });
+            if (now?.stepNum === targetStepNum) return data({ success: true });
             const answer = await stepSwapRaceAnswer(database, id, stepId, direction);
             return data({ errors: { reorder: answer.error } }, { status: answer.status });
           }
@@ -371,12 +381,6 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     return data({ errors: { title: titleUniquenessResult.error } }, { status: 400 });
   }
 
-  if (expectedUpdatedAt && recipe.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
-    return editConflict(recipe.updatedAt);
-  }
-
-  const cloudflareEnv = getCloudflareEnv(context);
-  const photosBucket = cloudflareEnv?.PHOTOS;
   // A save without a visibility level keeps the stored one.
   const chosenVisibility = parseRecipeVisibility(formData.get("visibility"));
   const updateData: { title: string; description: string | null; servings: string | null; visibility?: RecipeVisibility } = {
@@ -385,6 +389,25 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     servings: servings.trim() || null,
     ...(chosenVisibility ? { visibility: chosenVisibility } : {}),
   };
+  // An uploaded cover's id comes from the form, so the same save sent again after its answer was
+  // lost finds the cover the first one saved.
+  const coverId = expectedUpdatedAt
+    ? (await sentForm(`recipe-cover:${id}`, userId, formData, "saveToken")).id
+    : crypto.randomUUID();
+  const alreadySaved = async () => {
+    const saved = await database.recipe.findFirst({
+      where: { id, ...updateData, ...(imageFile ? { covers: { some: { id: coverId } } } : clearImage ? { coverMode: "none" } : {}) },
+      select: { id: true },
+    });
+    return saved ? redirect(`/recipes/${id}`) : null;
+  };
+
+  if (expectedUpdatedAt && recipe.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+    return (await alreadySaved()) ?? editConflict(recipe.updatedAt);
+  }
+
+  const cloudflareEnv = getCloudflareEnv(context);
+  const photosBucket = cloudflareEnv?.PHOTOS;
   let uploadedImageUrl: string | null = null;
 
   if (imageFile) {
@@ -408,7 +431,6 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     const d1 = requestD1(context);
     if (d1) {
       // One atomic batch: the fields, the uploaded or cleared cover and the cookbook touch.
-      const coverId = crypto.randomUUID();
       await saveRecipeEditOnD1(d1, {
         recipeId: id,
         chefId: userId,
@@ -433,6 +455,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 
       if (uploadedImageUrl) {
         const uploadedCover = await createCover(database, {
+          id: coverId,
           recipeId: id,
           imageUrl: uploadedImageUrl,
           sourceType: "chef-upload",
@@ -493,7 +516,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
         throw new Response("Recipe not found", { status: 404 });
       }
       if (expectedUpdatedAt && current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
-        return editConflict(current.updatedAt);
+        return (await alreadySaved()) ?? editConflict(current.updatedAt);
       }
       return data({ errors: { title: ACTIVE_RECIPE_TITLE_CONFLICT_ERROR } }, { status: 400 });
     }
@@ -582,6 +605,11 @@ export default function EditRecipe() {
   // A save lost at once can end before React renders it submitting, with the same `null` data as the loss before it.
   // Counting finished saves lets the effect below see that one end too.
   const [finishedSaves, setFinishedSaves] = useState(0);
+  const [saveToken] = useWriteToken();
+  // One move at a time: a second press would start from the order the page still shows, and move the step nowhere new.
+  const moving = navigation.formData?.get("intent") === "reorderStep" ? navigation.formData : undefined;
+  const movingStep = moving !== undefined;
+  const isMoving = (stepId: string, direction: "up" | "down") => moving?.get("stepId") === stepId && moving.get("direction") === direction;
   const isLoading = saveFetcher.state === "submitting" || navigation.state === 'submitting' ||
     (submitStarted && saveFetcher.state === "idle");
 
@@ -609,6 +637,7 @@ export default function EditRecipe() {
     const formData = new FormData();
     formData.set("id", recipe.id);
     formData.set("expectedUpdatedAt", saveData?.currentUpdatedAt ?? loadedUpdatedAt(recipe.updatedAt));
+    formData.set("saveToken", saveToken);
     formData.set("title", recipeData.title);
     formData.set("description", recipeData.description || "");
     formData.set("servings", recipeData.servings || "");
@@ -705,15 +734,17 @@ export default function EditRecipe() {
                       <Form method="post" className="m-0">
                         <input type="hidden" name="intent" value="reorderStep" />
                         <input type="hidden" name="stepId" value={step.id} />
+                        <input type="hidden" name="stepNum" value={step.stepNum} />
                         <input type="hidden" name="direction" value="up" />
-                        <Button type="submit" variant="outline" tone="secondary" disabled={index === 0}>Move up</Button>
+                        <Button type="submit" variant="outline" tone="secondary" loading={isMoving(step.id, "up")} loadingLabel="Moving the step" disabled={movingStep || index === 0}>Move up</Button>
                       </Form>
 
                       <Form method="post" className="m-0">
                         <input type="hidden" name="intent" value="reorderStep" />
                         <input type="hidden" name="stepId" value={step.id} />
+                        <input type="hidden" name="stepNum" value={step.stepNum} />
                         <input type="hidden" name="direction" value="down" />
-                        <Button type="submit" variant="outline" tone="secondary" disabled={index === recipe.steps.length - 1}>Move down</Button>
+                        <Button type="submit" variant="outline" tone="secondary" loading={isMoving(step.id, "down")} loadingLabel="Moving the step" disabled={movingStep || index === recipe.steps.length - 1}>Move down</Button>
                       </Form>
 
                       <Button href={`/recipes/${recipe.id}/steps/${step.id}/edit`}>Edit</Button>
