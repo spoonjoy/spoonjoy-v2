@@ -1,7 +1,7 @@
 import { data, type ClientActionFunctionArgs } from "react-router";
 import { NETWORK_FAILURE_MESSAGE, isNetworkFailure } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
-import { keepClearOf, pressedControls } from "~/lib/pressed-controls";
+import { keepClearOf, letGoOfAll, pressedControls } from "~/lib/pressed-controls";
 
 const LOST_REQUEST_TOAST = "lost-request";
 
@@ -19,7 +19,7 @@ export async function keepPageWhenLost({ serverAction }: ClientActionFunctionArg
   // Read now: they may press something else while they wait.
   const pressed = pressedControls();
   toast.dismiss(LOST_REQUEST_TOAST);
-  keepClearOf([]);
+  letGoOfAll();
   try {
     return await serverAction();
   } catch (error) {
