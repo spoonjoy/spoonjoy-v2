@@ -15,6 +15,7 @@ import { handleMcpHttpRequest } from "~/lib/mcp/http-mcp.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools } from "~/lib/mcp/spoonjoy-tools.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { createTestRecipe, createTestUser } from "../../utils";
+import { expectConsoleError } from "../../warning-policy";
 
 describe("export_account MCP tool", () => {
   beforeEach(async () => {
@@ -114,15 +115,14 @@ describe("export_account MCP tool", () => {
     const response = await http(context.db, context.token);
     expect(JSON.stringify(await response.json())).toContain(secret);
     vi.spyOn(accountExport, "buildAccountExport").mockRejectedValue(new Error(secret));
-    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // The whole of what is logged: the error's name, and not its message.
+    expectConsoleError("export_account failed", "Error");
     const failed = await http(context.db, context.token);
     const failure = await failed.json();
     expect(failure).toMatchObject({
       error: { message: "Spoonjoy's account export failed while preparing your data. Try again later. The person can get the same copy as a file with Download my data at https://spoonjoy.app/account/settings." },
     });
     expect(JSON.stringify(failure)).not.toContain(secret);
-    expect(logged).toHaveBeenCalledWith("export_account failed", "Error");
-    expect(JSON.stringify(logged.mock.calls)).not.toContain(secret);
     const exceptionMessages = vi.mocked(captureException).mock.calls.map(([, input]) => String(input.error));
     expect(JSON.stringify([vi.mocked(captureEvent).mock.calls, exceptionMessages])).not.toContain(secret);
   });
