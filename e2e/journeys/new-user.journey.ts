@@ -91,7 +91,7 @@ test.describe("New user", () => {
       await expectAccessible();
 
       await enterMailedCode(page, user.email);
-      const signedInAs = page.getByText(user.email, { exact: true }).first();
+      const signedInAs = page.getByRole("main").getByText(user.email).first();
       await expect(page).toHaveURL(pathUrl("/account/settings"));
       await expect(signedInAs).toBeVisible();
       await verifyAfterReload(async () => {
