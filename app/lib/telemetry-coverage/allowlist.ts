@@ -151,12 +151,6 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
       "Catch runs a write again only after a transient D1 error, when the operation says that is safe, and re-throws every other error unchanged; one that runs out of tries becomes D1WriteUnavailableError, which the routes answer as a retryable 503 and the route layer's handleError captures otherwise. A second catch only keeps a throwing reporter from changing the write's outcome.",
   },
   {
-    file: "app/domains/households-and-identity/adapters/sign-up-code.server.ts",
-    category: "rethrow",
-    reason:
-      "One catch turns a failed sign-up mail, which sendTransactionalEmail has already recorded, into a \"didn't go out\" answer. The other answers only an email or username taken while the account was being written, and re-throws every other error to app/routes/signup.tsx.",
-  },
-  {
     file: "app/routes/signup.tsx",
     category: "rethrow",
     reason:

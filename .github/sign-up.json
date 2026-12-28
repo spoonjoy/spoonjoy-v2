@@ -1,5 +1,5 @@
 {
-  "proof": { "test": "test/routes/signup.test.tsx", "named": "makes no account without the code mailed to the address" },
+  "proof": { "test": "test/routes/signup-code.test.ts", "named": "makes no account without the code mailed to the address" },
   "limits": { "test": "test/domains/households-and-identity/sign-up-code.server.test.ts", "named": "limits the codes sent to one address and to one network" },
   "daily-limit": { "test": "test/domains/households-and-identity/sign-up-code.server.test.ts", "named": "stops mailing codes to anyone past the day's limit" },
   "old-builds": { "not-needed": "The Apple app makes password accounts on the web sign-up page it opens, so older builds ask for the code too, and its own Sign in with Apple already needs an address Apple verified." },
