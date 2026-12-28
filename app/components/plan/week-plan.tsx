@@ -254,15 +254,17 @@ export type WeekPlanProps = SheetProps & {
   week: Pick<PlanWeek, "today" | "start" | "days" | "lastMade">;
   /** The cook's own today (usePlanToday), or null until the browser says. */
   today: string | null;
+  /** True when the page's address named the week shown, rather than leaving it to be the cook's own. */
+  weekNamed: boolean;
   /** False for someone who may only read the plan: no Add, no Remove and no sheet. */
   canEdit: boolean;
 };
 
 /** The week's days, and for someone who can change the plan, the sheet each day's Add opens. */
-export function WeekPlan({ week, today: ownToday, recipes, chosenRecipeId, answer, canEdit }: WeekPlanProps) {
+export function WeekPlan({ week, today: ownToday, weekNamed, recipes, chosenRecipeId, answer, canEdit }: WeekPlanProps) {
   const today = ownToday ?? week.today;
-  // A link that names no other week plans for the cook's own today, even when the server showed the week beside it.
-  const linkedDay = week.days.some((day) => day.date === week.today) ? today : week.start;
+  // A link that names no week plans for the cook's own today, even when the server showed the week beside it.
+  const linkedDay = !weekNamed || week.days.some((day) => day.date === today) ? today : week.start;
   const firstKind = recipes.length > 0 ? "recipe" : "note";
   // A recipe's "Plan this meal" link opens the sheet on that recipe.
   const [adding, setAdding] = useState<Adding | null>(canEdit && chosenRecipeId ? { date: linkedDay, kind: "recipe", week: week.start, linkedOn: today } : null);

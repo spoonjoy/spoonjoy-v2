@@ -51,15 +51,16 @@ function householdLists(context: Route.LoaderArgs["context"]) {
 export async function loader({ request, context, params }: Route.LoaderArgs) {
   const { household, scope, plans } = await householdPlan(request, context, params.id);
   const search = new URL(request.url).searchParams;
+  const asked = parseLocalDate(search.get("week"));
   const canEdit = can(household.me, "edit-shared");
   const [week, { recipes, chosenRecipeId }, shared] = await Promise.all([
-    getWeek(plans, scope, parseLocalDate(search.get("week")), new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
+    getWeek(plans, scope, asked, new Date(), cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone)),
     plannableRecipes(plans, scope, search.get("recipe")),
     // Only someone who can change the lists is offered one to shop the week onto.
     canEdit ? listHouseholdLists(householdLists(context), { householdId: household.id, userId: household.me.userId }) : null,
   ]);
   const lists = shared?.lists.map(({ id, name }) => ({ id, name })) ?? [];
-  return { household: { id: household.id, name: household.name }, canEdit, week, recipes, chosenRecipeId, lists };
+  return { household: { id: household.id, name: household.name }, canEdit, week, weekNamed: asked !== null, recipes, chosenRecipeId, lists };
 }
 
 /** Reports a failure the plan can't answer to PostHog, without holding up the response. */
@@ -109,7 +110,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
 }
 
 export default function HouseholdPlanPage() {
-  const { household, canEdit, week, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
+  const { household, canEdit, week, weekNamed, recipes, chosenRecipeId, lists } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
   const today = usePlanToday(week);
@@ -141,7 +142,7 @@ export default function HouseholdPlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} today={today} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
+          <WeekPlan week={week} today={today} weekNamed={weekNamed} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit={canEdit} />
         </div>
       </section>
     </CookbookPage>

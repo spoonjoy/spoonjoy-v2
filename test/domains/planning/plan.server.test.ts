@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
 import { actingCookOf, addEntry, getWeek, moveEntry, plannableRecipes, prismaPlanStore, removeEntry, todayIn, type PlanScope, type PlanStore } from "~/domains/planning";
@@ -19,6 +19,13 @@ describe("planning today", () => {
     expect(todayIn("UTC", now)).toBe("2026-11-24");
     expect(todayIn("America/Los_Angeles", now)).toBe("2026-11-23");
     expect(todayIn("Not/AZone", now)).toBe("2026-11-24");
+  });
+
+  it("is the same day in a browser that writes its locale's dates month first (#1501)", () => {
+    const format = vi.spyOn(Intl.DateTimeFormat.prototype, "format", "get").mockReturnValue(() => "11/23/2026");
+    const today = todayIn("America/Los_Angeles", new Date("2026-11-24T03:30:00Z"));
+    format.mockRestore();
+    expect(today).toBe("2026-11-23");
   });
 });
 
