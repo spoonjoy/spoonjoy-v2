@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { faker } from "@faker-js/faker";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
-import { createUser, verifyStoredPassword } from "~/lib/auth.server";
+import { createUser, hashPassword, verifyStoredPassword } from "~/lib/auth.server";
 import { createApiCredential } from "~/lib/api-auth.server";
 import {
   PASSWORD_RESET_MAX_PER_WINDOW,
@@ -198,6 +198,31 @@ describe("password reset", () => {
     const token = await issue();
     await invalidatePasswordResetTokens(db, user.id);
     expect(await findUsablePasswordResetToken(db, token)).toBeNull();
+  });
+
+  it("keeps a newer password when a reset had checked its link before the password changed", async () => {
+    const token = await issue();
+    // The reset's own clock, from before the change.
+    const started = new Date(Date.now() - 5_000);
+    const changedPassword = "changed-meanwhile-1";
+    const racing = new Proxy(db, {
+      get: (target, prop) => prop === "accountEmailToken"
+        ? new Proxy(target.accountEmailToken, {
+          get: (tokens, method) => method === "findUnique"
+            ? async (query: Parameters<typeof tokens.findUnique>[0]) => {
+              const checked = await tokens.findUnique(query);
+              await target.user.update({ where: { id: user.id }, data: await hashPassword(changedPassword) });
+              await endPasswordResetLinksAfterPasswordChange(target, user.id, QA_ENV);
+              return checked;
+            }
+            : Reflect.get(tokens, method),
+        })
+        : Reflect.get(target, prop),
+    }) as PrismaClient;
+
+    expect(await resetPasswordWithToken(racing, { token, password: NEW_PASSWORD, confirmPassword: NEW_PASSWORD, now: started }))
+      .toEqual({ ok: false, reason: "invalid_token" });
+    expect(await verifyStoredPassword(changedPassword, await db.user.findUniqueOrThrow({ where: { id: user.id } }))).toBe(true);
   });
 
   it("keeps a password change standing when ending its reset links fails, and records the failure", async () => {
