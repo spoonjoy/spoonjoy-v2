@@ -176,9 +176,12 @@ describe("the meal plan's calendar link", () => {
       expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
       await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
       await waitFor(async () => expect(within(await sheet()).getByRole("status")).toHaveTextContent("Made a new calendar link; the old one no longer works."));
+      // Each answer shows before the page's reload; waiting for the reload keeps its update inside the test's act() (#1091).
+      await waitFor(() => expect(loads).toBe(3));
 
       await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
       await waitFor(async () => expect(within(await sheet()).getByRole("status")).toHaveTextContent("Turned off your calendar link. Calendars subscribed to it stop getting your plan."));
+      await waitFor(() => expect(loads).toBe(4));
       // The turn-off button is gone, so the focus lands on the button that makes a new link.
       expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toHaveFocus();
       expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
