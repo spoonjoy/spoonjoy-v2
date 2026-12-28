@@ -121,6 +121,8 @@ function Page() {
       <button type="button" onClick={() => setConfirming(true)}>Delete list</button>
       <button type="button" onClick={() => setAdding("sheet")}>Open sheet</button>
       <button type="button" onClick={() => setAdding("dialog")}>Open dialog</button>
+      {/* As in the app, whose phone menu is on every page, hidden. */}
+      <Sheet keepMounted open={false} onOpenChange={() => {}} title="Menu"><p>Menu links</p></Sheet>
       <Sheet open={adding === "sheet"} onOpenChange={() => setAdding(null)} {...layer} />
       <Dialog open={adding === "dialog"} onOpenChange={() => setAdding(null)} {...layer} />
       <ul aria-label="People">
@@ -343,6 +345,25 @@ describe("the lost-request message and the control that was pressed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(body.isConnected).toBe(false));
     await waitFor(() => expect(scrolls()).toEqual([106]));
+  });
+
+  it("measures nothing while keyboard focus has sent the message to the window's top, and catches up once it is back", async () => {
+    tops = { "Save name": 300, "ScaleAdd note": 300, "Add note": 830 };
+    heights = { "ScaleAdd note": 600 };
+    await openPage(lost);
+    fireEvent.click(button("Save name"));
+    await message();
+    const toaster = screen.getByRole("region", { name: "Notifications" });
+    const before = roomInside();
+    await act(async () => { toaster.setAttribute("data-ouro-toaster-moved", "top"); });
+    fireEvent.click(button("Open sheet"));
+    const body = bodyOf(await screen.findByRole("button", { name: "Add note" }));
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(hasRoom(body)).toBe(false);
+    expect(roomInside()).toBe(before);
+    toaster.removeAttribute("data-ouro-toaster-moved");
+    await waitFor(() => expect(hasRoom(body)).toBe(true));
+    expect(roomInside()).toBe("132px");
   });
 
   it("leaves a sheet beside the message as it is", async () => {
