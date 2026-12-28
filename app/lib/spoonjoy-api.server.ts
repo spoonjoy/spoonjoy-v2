@@ -1,5 +1,6 @@
 import { agentConnectionScopeFix } from "~/lib/oauth-scope-labels";
 import { settleStuckCoverGenerations, stuckCoverStore } from "~/lib/recipe-cover-stuck.server";
+import { buildAccountExport } from "~/lib/account-export.server";
 import { gateAccountCreation, type ServerAccessEnv } from "~/lib/server-access.server";
 import { D1WriteUnavailableError, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
 import type {
@@ -4285,6 +4286,38 @@ const removeProfilePhotoTool: SpoonjoyApiOperation = {
   },
 };
 
+// The answer carries the whole export into the agent's conversation, so it stops at a size and points at the same
+// export as a file.
+const ACCOUNT_EXPORT_MAX_BYTES = 1024 * 1024;
+
+const exportAccountTool: SpoonjoyApiOperation = {
+  ...declaredOperation("export_account"),
+  requiredScopes: ["account:read", "kitchen:read"],
+  async handle(_args, context) {
+    if (context.principal?.source !== "bearer") {
+      throw new ApiAuthError("Sign in with an OAuth or API credential with account:read and kitchen:read to export your data.", 401);
+    }
+    const origin = siteOrigin(context);
+    const asFile = `The person can get the same copy as a file with Download my data at ${origin}/account/settings.`;
+    let exported;
+    let bytes: number;
+    try {
+      exported = await buildAccountExport(context.db, context.principal.id, origin, new Date());
+      bytes = new TextEncoder().encode(JSON.stringify(exported, null, 2)).byteLength;
+    } catch (error) {
+      if (isD1Unavailable(error)) throw error;
+      // The cause can quote the person's own data, so only its kind is logged and the answer leaves it out.
+      console.error("export_account failed", (error as Error).name);
+      throw new ApiAuthError(`Spoonjoy's account export failed while preparing your data. Try again later. ${asFile}`, 500);
+    }
+    if (!exported) throw new ApiAuthError("Spoonjoy found no account for this export. Sign in again and retry.", 404);
+    if (bytes > ACCOUNT_EXPORT_MAX_BYTES) {
+      throw new ApiAuthError(`This account's export is over 1 MB, too large for this tool, so nothing was returned. ${asFile}`, 413);
+    }
+    return exported;
+  },
+};
+
 /** A chef's page as the person sees it (users.$identifier.tsx): the page's own reads, less what they blocked or reported. */
 const getChefTool: SpoonjoyApiOperation = {
   ...declaredOperation("get_chef"),
@@ -5029,6 +5062,7 @@ const tools: SpoonjoyApiOperation[] = [
   changeUsernameTool,
   setProfilePhotoTool,
   removeProfilePhotoTool,
+  exportAccountTool,
 ];
 
 /**
@@ -5125,6 +5159,7 @@ const TOOL_ANNOTATIONS = {
   change_username: declaredAnnotations("change_username"),
   set_profile_photo: declaredAnnotations("set_profile_photo"),
   remove_profile_photo: declaredAnnotations("remove_profile_photo"),
+  export_account: declaredAnnotations("export_account"),
 } satisfies Record<string, McpToolAnnotations>;
 
 /**

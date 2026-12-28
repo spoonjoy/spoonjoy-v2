@@ -116,6 +116,7 @@ public enum OuroActions {
         "change_username": .consequential,
         "set_profile_photo": .write,
         "remove_profile_photo": .write,
+        "export_account": .read,
         "approve_agent_connection": .personOnly,
     ]
 
@@ -8053,6 +8054,83 @@ public struct RemoveProfilePhotoButton<Label: View>: View {
 extension RemoveProfilePhotoButton where Label == Text {
     public init(_ input: RemoveProfilePhotoInput) {
         self.init(input) { Text(verbatim: "Remove profile photo") }
+    }
+}
+
+// MARK: export_account (read)
+
+public struct ExportAccountInput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+public struct ExportAccountOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Download my data: Get a copy of your own recipes, plans, lists and cooks.
+@MainActor
+public enum ExportAccountAction {
+    public static let id = "export_account"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (ExportAccountInput) async throws -> ExportAccountOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (ExportAccountInput, Result<ExportAccountOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: ExportAccountInput) async throws -> ExportAccountOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct ExportAccountIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Download my data"
+    public static let description = IntentDescription("Get a copy of what the signed-in person put into Spoonjoy, as one JSON document: profile and email, their own recipes, cookbooks, saved recipes, their own meal plan and shopping list, and cooks with their notes. It leaves out a household's plan and lists, which get_meal_plan and get_shopping_list read. A recipe with a deletedAt date is one they deleted. It is private: save it only where the person asked. Photos are links, not files. The whole copy comes back in this answer, about 4 KB a recipe, so when they have more than a few dozen recipes, or only want the file, send them to Download my data in Account settings on their Spoonjoy site instead (/account/settings): it saves the same copy as a file. A copy over 1 MB is refused. Needs account:read and kitchen:read.")
+
+    public init() {}
+
+    public init(_ input: ExportAccountInput) {
+        self.init()
+    }
+
+    public var input: ExportAccountInput {
+        ExportAccountInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<ExportAccountOutput, any Error>
+        do { result = .success(try await ExportAccountAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = ExportAccountAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for export_account: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct ExportAccountButton<Label: View>: View {
+    public let input: ExportAccountInput
+    let label: Label
+
+    public init(_ input: ExportAccountInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: ExportAccountIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Get a copy of your own recipes, plans, lists and cooks."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension ExportAccountButton where Label == Text {
+    public init(_ input: ExportAccountInput) {
+        self.init(input) { Text(verbatim: "Download my data") }
     }
 }
 

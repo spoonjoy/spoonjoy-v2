@@ -549,6 +549,7 @@ describe("oauth.authorize route", () => {
     ["kitchen:read", /can read your whole kitchen.*cannot change anything/i, /broad kitchen changes/i],
     ["kitchen:read kitchen:write", /can make broad kitchen changes/i, /cannot change anything/i],
     ["kitchen:write", /can make broad kitchen changes/i, /cannot change anything/i],
+    ["account:read kitchen:read", /with kitchen access, get a copy of your email, recipes, meal plan, and cooks/i, /broad kitchen changes/i],
   ])("words the kitchen warning for %s", async (scope, shown, absent) => {
     renderView({
       kind: "consent",
