@@ -213,6 +213,11 @@ describe("spoonjoy MCP tools", () => {
       "list_blocked_chefs",
       "block_chef",
       "unblock_chef",
+      "get_notification_settings",
+      "update_notification_settings",
+      "change_username",
+      "set_profile_photo",
+      "remove_profile_photo",
     ]);
   });
 

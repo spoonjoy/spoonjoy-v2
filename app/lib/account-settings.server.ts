@@ -12,7 +12,6 @@ import { unlinkOAuthAccount } from "~/lib/oauth-user.server";
 import { hashPassword, verifyStoredPassword } from "~/lib/auth.server";
 import { removeUserPasskey, renameUserPasskey } from "~/lib/webauthn-route.server";
 import {
-  deleteStoredImageWithCapture,
   hasUploadedImageFile,
   imageUploadFormDataWithinLimit,
   storeImage,
@@ -45,25 +44,17 @@ import {
   validateConnectorGrantConnectionKeys,
 } from "~/lib/oauth-server.server";
 import { parseRecipeVisibility } from "~/domains/kitchen";
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  setProfilePhoto,
+  type NotificationPreferenceFlags,
+  type ProfilePhotoStorage,
+} from "~/domains/households-and-identity";
 
 
 // Signing out everywhere keeps the ways the chef signs in. Say so, so a chef recovering from a
 // compromise knows to check them for anything they did not add.
 const KEPT_SIGN_INS_NOTE = "Your passkeys and linked Google, GitHub or Apple sign-ins still work; remove any you don't recognise below.";
-
-export interface NotificationPreferenceFlags {
-  notifySpoonOnMyRecipe: boolean;
-  notifyForkOfMyRecipe: boolean;
-  notifyCookbookSaveOfMine: boolean;
-  notifyFellowChefOriginCook: boolean;
-}
-
-export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferenceFlags = {
-  notifySpoonOnMyRecipe: true,
-  notifyForkOfMyRecipe: true,
-  notifyCookbookSaveOfMine: true,
-  notifyFellowChefOriginCook: true,
-};
 
 export interface AccountSettingsLoaderData {
   user: {
@@ -363,29 +354,14 @@ export async function loadAccountSettings({
 
 const PROFILE_PHOTO_TOO_LARGE_MESSAGE = "Photo must be less than 5MB";
 
-// R2 delete is best-effort: a throw here was previously uninstrumented and would escape the
-// action. Capture it (and the orphaned-avatar event) and swallow it, so removing or replacing the
-// avatar still succeeds in the database.
-export async function deleteAvatarBestEffort(
-  context: AppLoadContext,
-  userId: string,
-  photoUrl: string | null | undefined,
-): Promise<void> {
+export function profilePhotoStorage(context: AppLoadContext): ProfilePhotoStorage {
   const env = getCloudflareEnv(context);
-  const postHogConfig = env
-    ? resolvePostHogServerConfig(env)
-    : ({ enabled: false, reason: "missing-key" } as const);
-  const waitUntil = context.cloudflare?.ctx?.waitUntil
-    ? context.cloudflare.ctx.waitUntil.bind(context.cloudflare.ctx)
-    : undefined;
-  await deleteStoredImageWithCapture({
+  const ctx = context.cloudflare?.ctx;
+  return {
     bucket: env?.PHOTOS,
-    imageUrl: photoUrl,
-    event: "spoonjoy.storage.avatar_delete_failed",
-    postHogConfig,
-    waitUntil,
-    distinctId: userId,
-  });
+    postHogConfig: env ? resolvePostHogServerConfig(env) : { enabled: false, reason: "missing-key" },
+    waitUntil: ctx?.waitUntil ? ctx.waitUntil.bind(ctx) : undefined,
+  };
 }
 
 export async function handleAccountSettingsAction(args: AccountSettingsRouteArgs): Promise<AccountSettingsActionResponse> {
@@ -602,25 +578,13 @@ async function handleAccountSettingsIntent({
       };
     }
 
-    const previous = await database.user.findUnique({
-      where: { id: userId },
-      select: { photoUrl: true },
-    });
-
+    const storage = profilePhotoStorage(context);
     const photoUrl = await storeImage({
-      bucket: getCloudflareEnv(context)?.PHOTOS,
+      bucket: storage.bucket,
       file: photo,
       namespace: `profiles/${userId}`,
     });
-
-    await retryD1Write({ scope: "account.set_photo" }, () => database.user.update({
-      where: { id: userId },
-      data: { photoUrl },
-    }));
-
-    // The replaced photo's stored file is no longer referenced; without this it stays in R2
-    // forever, where not even the disposable-data cleanup (which follows User.photoUrl) finds it.
-    await deleteAvatarBestEffort(context, userId, previous?.photoUrl);
+    await setProfilePhoto(database, storage, userId, photoUrl);
 
     return { success: true, intent: "uploadPhoto", photoUrl };
   }
@@ -639,18 +603,7 @@ async function handleAccountSettingsIntent({
   }
 
   if (intent === "removePhoto") {
-    // Get current photo URL to delete from R2
-    const user = await database.user.findUnique({
-      where: { id: userId },
-      select: { photoUrl: true },
-    });
-
-    await deleteAvatarBestEffort(context, userId, user?.photoUrl);
-
-    await retryD1Write({ scope: "account.remove_photo" }, () => database.user.update({
-      where: { id: userId },
-      data: { photoUrl: null },
-    }));
+    await setProfilePhoto(database, profilePhotoStorage(context), userId, null);
 
     return { success: true };
   }

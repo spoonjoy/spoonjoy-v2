@@ -74,7 +74,7 @@ The connector exposes the same authenticated tools as the [Ouroboros stdio MCP i
 
 When a search finds nothing that fits, `search_recipes` and `create_recipe` tell the agent to write a new recipe from the person's own past cooks and notes (`list_spoons_by_chef`, `get_recipe`), say why nothing fitted and what it drew on, and save it with `create_recipe`. Signed out it can't read their cooks or save: it writes the recipe from what they say and the cooks and notes on the closest public recipes, gives it to them in the reply, and says it isn't saved; `create_recipe` then asks them to connect.
 
-To add a photo attached in a chat, the chat calls `start_photo_upload`, runs `curl -fsS -T /mnt/user-data/uploads/<name> "<putUrl>"` in its code sandbox, and passes the returned `uploadId` to `upload_spoon_photo`, `upload_recipe_image` or `create_recipe_cover_from_upload`, so the photo never passes through the conversation as base64 ([Upload links](./ouroboros-mcp.md#upload-links)). The sandbox reaches `spoonjoy.app` only once the domain is added under claude.ai Settings → Capabilities → Code execution and file creation → Additional allowed domains.
+To add a photo attached in a chat, the chat calls `start_photo_upload`, runs `curl -fsS -T /mnt/user-data/uploads/<name> "<putUrl>"` in its code sandbox, and passes the returned `uploadId` to `upload_spoon_photo`, `upload_recipe_image`, `create_recipe_cover_from_upload` or `set_profile_photo`, so the photo never passes through the conversation as base64 ([Upload links](./ouroboros-mcp.md#upload-links)). The sandbox reaches `spoonjoy.app` only once the domain is added under claude.ai Settings → Capabilities → Code execution and file creation → Additional allowed domains.
 
 ## Security posture
 

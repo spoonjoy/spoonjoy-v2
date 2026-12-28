@@ -324,6 +324,26 @@ extension UnblockChefInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["chefId": .string], required: ["chefId"]) }
 }
 
+extension GetNotificationSettingsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
+extension UpdateNotificationSettingsInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["cooks": .boolean, "forks": .boolean, "cookbookSaves": .boolean, "fellowChefFirstCooks": .boolean], required: []) }
+}
+
+extension ChangeUsernameInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["username": .string], required: ["username"]) }
+}
+
+extension SetProfilePhotoInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: ["imageBase64": .string, "mimeType": .oneOf(["image/jpeg", "image/png", "image/webp"]), "filename": .string], required: []) }
+}
+
+extension RemoveProfilePhotoInput: ReinsInput {
+    public static var reinsSchema: ReinsSchema { .object(properties: [:], required: []) }
+}
+
 extension ApproveAgentConnectionInput: ReinsInput {
     public static var reinsSchema: ReinsSchema { .object(properties: ["requestId": .string], required: ["requestId"]) }
 }
@@ -727,6 +747,31 @@ extension ReinsAction {
     /// Unblock chef: See a chef you blocked again.
     public static func unblockChef() -> ReinsAction {
         ReinsAction("unblockChef", "Unblock chef", input: UnblockChefInput.self) { input in _ = try await UnblockChefAction.run(input) }
+    }
+
+    /// Notification settings: See which notifications you get.
+    public static func getNotificationSettings() -> ReinsAction {
+        ReinsAction("getNotificationSettings", "Notification settings", input: GetNotificationSettingsInput.self) { input in _ = try await GetNotificationSettingsAction.run(input) }
+    }
+
+    /// Change notifications: Turn kinds of notification on or off.
+    public static func updateNotificationSettings() -> ReinsAction {
+        ReinsAction("updateNotificationSettings", "Change notifications", input: UpdateNotificationSettingsInput.self) { input in _ = try await UpdateNotificationSettingsAction.run(input) }
+    }
+
+    /// Change username: Change the name other chefs see and your profile's address.
+    public static func changeUsername() -> ReinsAction {
+        ReinsAction("changeUsername", "Change username", input: ChangeUsernameInput.self) { input in _ = try await ChangeUsernameAction.run(input) }
+    }
+
+    /// Set profile photo: Add or replace your profile photo.
+    public static func setProfilePhoto() -> ReinsAction {
+        ReinsAction("setProfilePhoto", "Set profile photo", input: SetProfilePhotoInput.self) { input in _ = try await SetProfilePhotoAction.run(input) }
+    }
+
+    /// Remove profile photo: Go back to having no profile photo.
+    public static func removeProfilePhoto() -> ReinsAction {
+        ReinsAction("removeProfilePhoto", "Remove profile photo", input: RemoveProfilePhotoInput.self) { input in _ = try await RemoveProfilePhotoAction.run(input) }
     }
 
     /// Approve access: Let this agent, app or device use your Spoonjoy account.

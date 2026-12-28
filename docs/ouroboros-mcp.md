@@ -48,6 +48,9 @@ When registered under the server name `spoonjoy`, the harness exposes these firs
 | `set_smart_cookbook_rules` | Replace a smart cookbook's `with` or `without` rules. A side left out keeps its rules. |
 | `get_chef_activity` | Read who cooked, forked or saved the owner's recipes, and whose they did, as the Chefs page shows it. |
 | `list_blocked_chefs`, `block_chef`, `unblock_chef` | See, block or unblock a chef for the owner, who asks for that exact chef. They need `account:read` or `account:write`. A report is sent by the person, on Spoonjoy. |
+| `get_notification_settings`, `update_notification_settings` | Read which of the four kinds of notification the owner gets and how many of their browsers and Apple devices are set up for them, and turn kinds on or off. They need `account:read` and `account:write`. |
+| `change_username` | Change the owner's username to the exact name they asked for. It needs `account:write`. |
+| `set_profile_photo`, `remove_profile_photo` | Set the owner's profile photo from an `uploadId` or `imageBase64`, or remove it. The photo it replaces is deleted. They need `account:write`. |
 | `get_cooking_now` | List the recipes the owner is in the middle of cooking, with the step and how much is checked. |
 | `get_cook_progress` | Read one recipe's cook: the current step, the scale, and each step's checklist. |
 | `update_cook_progress` | Turn a cook to a step by its id, check or uncheck items, or scale it. It changes the same session as the recipe page and the app, and keeps checks made there meanwhile. |
@@ -87,9 +90,9 @@ An agent that holds a photo as a file, such as a claude.ai chat whose attachment
 
 1. Call `start_photo_upload`. It returns `{ uploadId, putUrl, expiresAt, maxBytes, mimeTypes }`.
 2. Send the file's raw bytes to `putUrl` with no `Authorization` header, for example `curl -fsS -T /mnt/user-data/uploads/<name> "$putUrl"`. The link is signed (HMAC-SHA256 over the upload id and expiry), lasts 15 minutes and takes one photo of at most `maxBytes` (5 MB), whose bytes must be a JPEG, PNG or WebP whatever its `Content-Type` says. A rejected photo leaves the link usable for the right file.
-3. Pass `uploadId` to `upload_spoon_photo`, `upload_recipe_image` or `create_recipe_cover_from_upload`, once, before `expiresAt`.
+3. Pass `uploadId` to `upload_spoon_photo`, `upload_recipe_image`, `create_recipe_cover_from_upload` or `set_profile_photo`, once, before `expiresAt`.
 
-An upload belongs to the account that started it. Another account's upload, an expired or used one, one not sent yet and one that never existed all get the same `404` answer. The sandbox must be allowed to reach `spoonjoy.app`; in claude.ai that is Settings → Capabilities → Code execution and file creation → Additional allowed domains.
+`start_photo_upload` needs `kitchen:write` or `account:write`; the tool that takes the `uploadId` checks its own scope. An upload belongs to the account that started it. Another account's upload, an expired or used one, one not sent yet and one that never existed all get the same `404` answer. The sandbox must be allowed to reach `spoonjoy.app`; in claude.ai that is Settings → Capabilities → Code execution and file creation → Additional allowed domains.
 
 Accepted image MIME types are exactly `image/jpeg`, `image/png`, and `image/webp`; GIF bytes are rejected even if mislabeled. Upload tools store production images under owner-scoped `/photos/recipes/<ownerId>/uploads/...` or `/photos/spoons/<ownerId>/uploads/...` keys. Local/test data URL fallbacks are available only when the server is explicitly configured for local image fallback; production-like missing R2 buckets reject image uploads.
 

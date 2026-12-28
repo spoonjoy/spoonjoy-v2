@@ -24,7 +24,7 @@ import {
   D1_WRITE_UNAVAILABLE_CODE,
   D1_WRITE_UNAVAILABLE_MESSAGE,
 } from "~/lib/d1-write-retry.server";
-import { isSpoonjoyOperationRetryableAfterD1Error } from "~/lib/spoonjoy-api.server";
+import { isSpoonjoyOperationRetryableAfterD1Error, missingToolScopes } from "~/lib/spoonjoy-api.server";
 import type { PrismaClient as PrismaClientType } from "@prisma/client";
 import {
   handleJsonRpcMessage,
@@ -115,7 +115,6 @@ export function signedOutRefusal(toolName: string): string {
 }
 const MCP_TOOLS = listSpoonjoyMcpTools();
 const MCP_TOOL_NAMES = new Set(MCP_TOOLS.map((tool) => tool.name));
-const MCP_TOOL_SCOPES = new Map(MCP_TOOLS.map((tool) => [tool.name, tool.requiredScopes ?? []]));
 const PRODUCT_ACTIVATION_PENDING_JSON_RPC_CODE = -32001;
 const PRODUCT_ACTIVATION_RETRY_AFTER_SECONDS = 1;
 /** The JSON-RPC code for a tool call D1 could not answer after its retries; data.code is temporarily_unavailable. */
@@ -205,12 +204,13 @@ function authChallengeMetadataUrl(
 function insufficientScopeResponse(
   request: Request,
   cloudflareEnv: CloudflareEnvLike | null | undefined,
+  toolName: string,
   requiredScopes: readonly string[],
 ): Response {
   const resourceMetadataUrl = authChallengeMetadataUrl(request, cloudflareEnv);
   return new Response(JSON.stringify({
     error: "insufficient_scope",
-    message: "Additional authorization is required for this tool.",
+    message: `${toolName} needs ${requiredScopes.join(" and ")}, which this connection doesn't have. Nothing was done. Fix: connect Spoonjoy again in your MCP client and have the person allow it.`,
     required_scopes: requiredScopes,
   }), {
     status: 403,
@@ -550,12 +550,10 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
     });
   }
   if (jsonRpcTelemetry.toolName && principal) {
-    const grantedScopes = new Set(principal.scopes);
-    const missingScopes = MCP_TOOL_SCOPES.get(jsonRpcTelemetry.toolName)!
-      .filter((scope) => !grantedScopes.has(scope));
+    const missingScopes = missingToolScopes(jsonRpcTelemetry.toolName, principal.scopes);
     if (missingScopes.length) {
       return observeMcpResponse(params, {
-        response: insufficientScopeResponse(request, cloudflareEnv, missingScopes),
+        response: insufficientScopeResponse(request, cloudflareEnv, jsonRpcTelemetry.toolName, missingScopes),
         startedAt,
         principal,
         legacyOAuthResourceAllowed,
