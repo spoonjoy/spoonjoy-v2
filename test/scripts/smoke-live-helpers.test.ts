@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
@@ -309,11 +310,15 @@ describe("smoke-live helpers", () => {
     const sent = { name: "Network.requestWillBeSent", type: "Document", frameId: "root-frame", requestId: "1", request: { url: address } };
 
     it.each([
-      ["was never sent", []],
-      ["was sent and got no answer", [sent, { name: "Network.responseReceived", requestId: "another", response: { status: 200 } }]],
-      ["was answered with 302", [sent, { ...sent, request: { url: "https://appleid.apple.com/" }, redirectResponse: { status: 302 } }]],
-      ["was answered with 503", [sent, { name: "Network.responseReceived", requestId: "1", response: { status: 503 } }]],
-    ])("says the request %s, without its address", async (what, events) => {
+      ["The page didn't leave for apple", "was never sent", []],
+      ["The page didn't leave for apple", "was sent and got no answer", [sent, { name: "Network.responseReceived", requestId: "another", response: { status: 200 } }]],
+      ["The page left for apple but didn't finish loading", "was answered with 302", [
+        sent,
+        { ...sent, request: { url: "https://appleid.apple.com/" }, redirectResponse: { status: 302 } },
+        { name: "Network.responseReceived", requestId: "1", response: { status: 200 } },
+      ]],
+      ["The page didn't leave for apple", "was answered with 503", [sent, { name: "Network.responseReceived", requestId: "1", response: { status: 503 } }]],
+    ])("says: %s, the request %s, without an address", async (where, what, events) => {
       const harness = createOAuthPageHarness();
       const handlers = new Map<string, (event: object) => void>();
       const cdp = {
@@ -325,12 +330,13 @@ describe("smoke-live helpers", () => {
       harness.page.context.mockReturnValue({ newCDPSession: vi.fn(async () => cdp) } as never);
       harness.page.waitForURL.mockImplementation(async () => {
         for (const { name, ...event } of events) handlers.get(name)?.(event);
-        throw new Error("Timeout 15000ms exceeded.");
+        harness.page.url.mockReturnValue(where.includes("left") ? "https://appleid.apple.com/auth?state=secret" : "https://spoonjoy.app/login");
+        throw Object.assign(new Error(`Timeout 15000ms exceeded.\n  navigated to "${address}"`), { name: "TimeoutError" });
       });
       try {
         const error = await runOAuthNavigationCanary({ ...appleCanary, page: harness.page }).catch((caught: Error) => caught);
-        expect(error.message).toBe(`The page didn't leave for apple: the request for /auth/apple ${what}.`);
-        expect(error.cause.message).toContain("Timeout");
+        expect(error.message).toBe(`${where} (TimeoutError): the request for /auth/apple ${what}.`);
+        expect(inspect(error, { showHidden: true })).not.toContain("ecret");
         expect(handlers.size).toBe(0);
       } finally {
         harness.restore();
