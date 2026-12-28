@@ -706,10 +706,11 @@ async function observeOAuthNavigationWithPage(input) {
       page.waitForURL((url) => url.origin !== appOrigin, { timeout: 15_000 }),
       link.click(),
     ]);
-  } catch (cause) {
-    // This test keeps no trace, because a trace would hold sign-in addresses, so the error names the step that stalled (#1231).
+  } catch (error) {
+    // A trace or Playwright's own message would hold sign-in addresses, so this names the step that stalled and nothing else (#1231).
     const answer = documentStatus === null ? "was sent and got no answer" : `was answered with ${documentStatus}`;
-    throw new Error(`The page didn't leave for ${provider}: the request for /auth/${provider} ${documentUrl ? answer : "was never sent"}.`, { cause });
+    const left = new URL(page.url()).origin !== appOrigin;
+    throw new Error(`${left ? `The page left for ${provider} but didn't finish loading` : `The page didn't leave for ${provider}`} (${error.name}): the request for /auth/${provider} ${documentUrl ? answer : "was never sent"}.`);
   } finally {
     cdp.off("Network.requestWillBeSent", onDocumentRequest);
     cdp.off("Network.responseReceived", onDocumentAnswer);
