@@ -714,7 +714,8 @@ describe("handleMcpHttpRequest", () => {
   });
 
   it("returns an RFC 6750 step-up challenge with every missing tool scope", async () => {
-    const limited = await mintCredential({ scopes: ["recipes:read"] });
+    const limited = await mintOAuthCredential({ oauthResource: "https://spoonjoy.app/mcp" });
+    await db.apiCredential.update({ where: { id: limited.credential.id }, data: { scopes: "recipes:read" } });
     const response = await handleMcpHttpRequest({
       request: rpcRequest(init(75, "tools/call", {
         name: "create_recipe",
@@ -735,6 +736,18 @@ describe("handleMcpHttpRequest", () => {
     });
   });
 
+  it("tells a connection that sends a fixed token to take the token out first", async () => {
+    const limited = await mintCredential({ scopes: ["recipes:read"] });
+    const response = await handleMcpHttpRequest({
+      request: rpcRequest(init(78, "tools/call", { name: "create_recipe", arguments: {} }), bearer(limited.token)),
+      db,
+      cloudflareEnv: { SPOONJOY_BASE_URL: "https://spoonjoy.app" },
+    });
+    expect((await response.json()).message).toBe(
+      "create_recipe needs kitchen:write, which this connection doesn't have. Nothing was done. Fix: this connection uses a fixed token. Have the person remove it from your MCP client's settings, connect Spoonjoy there and allow \"Add, edit, and remove kitchen data\".",
+    );
+  });
+
   it("says who can manage tokens instead of advising a connection that can't be allowed to", async () => {
     const limited = await mintCredential({ scopes: ["kitchen:write"] });
     const response = await handleMcpHttpRequest({
@@ -743,7 +756,7 @@ describe("handleMcpHttpRequest", () => {
       cloudflareEnv: { SPOONJOY_BASE_URL: "https://spoonjoy.app" },
     });
     expect((await response.json()).message).toBe(
-      "create_api_token needs tokens:write, which this connection doesn't have. Nothing was done. No connection can be allowed this. The person makes and revokes tokens on Spoonjoy's settings page, under API and app access.",
+      "create_api_token needs tokens:write, which this connection doesn't have. Nothing was done. Connecting again can't allow this. The person makes and revokes tokens on Spoonjoy's settings page, under API and app access.",
     );
   });
 
