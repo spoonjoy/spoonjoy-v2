@@ -4046,7 +4046,7 @@ function householdWrite(name: string, scope: string, run: (caller: HouseholdCall
 const householdWriteTools = [
   householdWrite("create_household", "kitchen:write", async (caller, args) => ({ household: await startHousehold(caller, args.name) })),
   householdWrite("rename_household", "kitchen:write", async (caller, args) => ({ household: await nameHousehold(caller, requiredString(args, "householdId"), args.name) })),
-  householdWrite("invite_to_household", "kitchen:write", async (caller, args) => ({ invite: await inviteLink(caller, requiredString(args, "householdId"), optionalString(args.role)) })),
+  householdWrite("invite_to_household", "kitchen:write", async (caller, args) => ({ invite: await inviteLink(caller, requiredString(args, "householdId"), optionalString(args.role), args.email) })),
   householdWrite("turn_off_household_invite", "kitchen:write", async (caller, args) => ({ household: await turnOffInvite(caller, requiredString(args, "householdId"), requiredString(args, "inviteId")) })),
   householdWrite("join_household", "kitchen:write", (caller, args) => joinByLink(caller, requiredString(args, "inviteUrl"))),
   householdWrite("set_household_role", "kitchen:write", async (caller, args) => ({ household: await setRole(caller, requiredString(args, "householdId"), requiredString(args, "userId"), args.role) })),

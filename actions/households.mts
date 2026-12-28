@@ -43,10 +43,11 @@ export const inviteToHousehold = defineAction({
   consent: "write",
   label: "Invite to household",
   description: "Make a link that lets one person join your household.",
-  agent: "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. Whoever has the link can use it, and from then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
+  agent: "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. With email, the link works only for the account with that address, so give it when you know the address they use for Spoonjoy; without it, whoever has the link can use it. From then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
   input: {
     householdId,
     role: field.enum({ label: "Role", description: "What the person who joins may do: a member changes the shared lists and plan (the default), a viewer reads them.", values: ["member", "viewer"], optional: true }),
+    email: field.string({ label: "Email", description: "The address of the person invited: the link then works only for the account with it. Spoonjoy doesn't mail them.", optional: true }),
     ownerEmail,
   },
   output: {},

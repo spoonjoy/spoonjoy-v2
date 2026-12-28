@@ -202,16 +202,16 @@ export async function removeHouseholdMember(caller: HouseholdApiCaller, househol
   return out.ok ? answer(caller, householdId, removed) : refusal(out);
 }
 
-export const HOUSEHOLD_INVITE_FIELDS = ["clientMutationId", "role"] as const;
+export const HOUSEHOLD_INVITE_FIELDS = ["clientMutationId", "role", "email"] as const;
 
 /** An invite link, which only this answer holds: the token's hash is all that is stored. */
 export function inviteToHousehold(caller: HouseholdApiCaller, householdId: string, body: Body) {
   return inHousehold(caller, householdId, async () => {
-    const made = await createInvite(stores(caller).households, { householdId, userId: caller.userId, input: { role: body.role }, now: new Date() });
+    const made = await createInvite(stores(caller).households, { householdId, userId: caller.userId, input: { role: body.role, email: body.email }, now: new Date() });
     if (!made.ok) return refusal(made);
-    const { invite: { id, role, expiresAt }, token } = made.value;
+    const { invite: { id, role, email, expiresAt }, token } = made.value;
     const url: string | null = `${caller.origin}/join/${token}`;
-    return answer(caller, householdId, { created: true as const, invite: { id, url, role, expiresAt: expiresAt.toISOString() } });
+    return answer(caller, householdId, { created: true as const, invite: { id, url, role, email, expiresAt: expiresAt.toISOString() } });
   });
 }
 

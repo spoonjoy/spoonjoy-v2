@@ -91,9 +91,9 @@ export async function nameHousehold(caller: HouseholdCaller, householdId: string
   return household(caller, householdId);
 }
 
-export async function inviteLink(caller: HouseholdCaller, householdId: string, role: unknown) {
-  const { invite, token } = allowed(await createInvite(d1HouseholdStore(caller.d1), { householdId, userId: caller.userId, input: { role }, now: new Date() }));
-  return { id: invite.id, url: `${caller.origin}/join/${token}`, role: invite.role, expiresAt: invite.expiresAt.toISOString() };
+export async function inviteLink(caller: HouseholdCaller, householdId: string, role: unknown, email: unknown) {
+  const { invite, token } = allowed(await createInvite(d1HouseholdStore(caller.d1), { householdId, userId: caller.userId, input: { role, email }, now: new Date() }));
+  return { id: invite.id, url: `${caller.origin}/join/${token}`, role: invite.role, email: invite.email, expiresAt: invite.expiresAt.toISOString() };
 }
 
 export async function turnOffInvite(caller: HouseholdCaller, householdId: string, inviteId: string) {

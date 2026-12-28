@@ -1976,7 +1976,7 @@ const schemas = {
   HouseholdInvite: objectSchema(["id", "role", "email", "expiresAt"], {
     id: idSchema,
     role: householdInviteRoleSchema,
-    email: { type: ["string", "null"], description: "Set for an invite mailed to one address, which only that account can use." },
+    email: { type: ["string", "null"], description: "Set for an invite made for one address, which only that account can use." },
     expiresAt: { type: "string", format: "date-time" },
   }),
   HouseholdListItem: objectSchema(["id", "text", "checked", "addedBy"], {
@@ -2016,10 +2016,11 @@ const schemas = {
   }),
   HouseholdInviteData: objectSchema(["created", "invite", "household", "mutation"], {
     created: { const: true },
-    invite: objectSchema(["id", "url", "role", "expiresAt"], {
+    invite: objectSchema(["id", "url", "role", "email", "expiresAt"], {
       id: idSchema,
       url: { type: ["string", "null"], description: "The link to share. Only the first answer holds it: a resend answers null, so make another invite." },
       role: householdInviteRoleSchema,
+      email: { type: ["string", "null"], description: "The one address whose account the link works for. Null for a link anyone holding it can use." },
       expiresAt: { type: "string", format: "date-time" },
     }),
     household: ref("Household"),
@@ -2047,7 +2048,7 @@ const schemas = {
     role: { type: "string", enum: [...HOUSEHOLD_ROLES] },
     baseVersion: organizerBaseVersionSchema,
   }),
-  InviteToHouseholdRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, role: { ...householdInviteRoleSchema, default: "member" } }),
+  InviteToHouseholdRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema, role: { ...householdInviteRoleSchema, default: "member" }, email: { type: "string", minLength: 1, description: "Makes the link work only for the account with this address. Spoonjoy doesn't mail it: the caller sends the link." } }),
   PreviewHouseholdInviteRequest: objectSchema(["inviteUrl"], { inviteUrl: inviteUrlSchema }),
   JoinHouseholdRequest: objectSchema(["clientMutationId", "inviteUrl"], { clientMutationId: shortTextSchema, inviteUrl: inviteUrlSchema }),
   CreateHouseholdListRequest: objectSchema(["clientMutationId", "name"], { clientMutationId: shortTextSchema, name: { type: "string", minLength: 1, maxLength: MAX_HOUSEHOLD_LIST_NAME_LENGTH } }),
@@ -3013,7 +3014,7 @@ const responseExamples: Record<string, unknown> = {
   HouseholdEnvelope: { ok: true, requestId: "req_example", data: { household: exampleHousehold, mutation: exampleMutation } },
   CreateHouseholdEnvelope: { ok: true, requestId: "req_example", data: { created: true, household: exampleHousehold, mutation: exampleMutation } },
   HouseholdRemovedEnvelope: { ok: true, requestId: "req_example", data: { removed: true, id: "item_2", household: exampleHousehold, mutation: exampleMutation } },
-  HouseholdInviteEnvelope: { ok: true, requestId: "req_example", data: { created: true, invite: { id: "invite_1", url: "https://spoonjoy.app/join/EXAMPLE", role: "member", expiresAt: "2027-01-09T12:00:00.000Z" }, household: exampleHousehold, mutation: exampleMutation } },
+  HouseholdInviteEnvelope: { ok: true, requestId: "req_example", data: { created: true, invite: { id: "invite_1", url: "https://spoonjoy.app/join/EXAMPLE", role: "member", email: null, expiresAt: "2027-01-09T12:00:00.000Z" }, household: exampleHousehold, mutation: exampleMutation } },
   HouseholdInvitePreviewEnvelope: { ok: true, requestId: "req_example", data: { invite: { status: "usable", householdName: "Home", role: "member", householdId: null } } },
   JoinHouseholdEnvelope: { ok: true, requestId: "req_example", data: { joined: true, household: exampleHousehold, mutation: exampleMutation } },
   CreateHouseholdListEnvelope: { ok: true, requestId: "req_example", data: { created: true, listId: "list_1", household: exampleHousehold, mutation: exampleMutation } },

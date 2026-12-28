@@ -816,7 +816,7 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `PATCH /api/v1/households/{householdId}` | `name`, `baseVersion?` | Renames it |
 | `PATCH .../members/{userId}` | `role`, `baseVersion?` | Changes someone's role |
 | `DELETE .../members/{userId}` | | Takes someone out. With the caller's own id, leaves, and `household` is `null`. The last owner can't leave while others are in it |
-| `POST .../invites` | `role?` (`member` or `viewer`) | Makes a link that lets one person in, for 14 days |
+| `POST .../invites` | `role?` (`member` or `viewer`), `email?` | Makes a link that lets one person in, for 14 days. With `email`, only the account with that address |
 | `DELETE .../invites/{inviteId}` | | Turns the link off |
 | `POST /api/v1/household-invites/preview` | `inviteUrl`, and no `clientMutationId` | Says what a link joins and changes nothing ("Looking at an invite", below) |
 | `POST /api/v1/household-invites/accept` | `inviteUrl` | Joins with a link; `joined` is `false` when the caller was in it already |
@@ -825,6 +825,8 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 | `POST .../lists/{listId}/items` | `text` | Adds an item; its id is `itemId` |
 | `PATCH .../lists/{listId}/items/{itemId}` | `checked` | Checks it on or off |
 | `DELETE .../lists/{listId}/items/{itemId}` | | Takes it off the list |
+
+**An invite for one person.** Send `email` and the link works only for the account with that address; `invite.email` in the answer is the address it was made for, or `null` for a link anyone holding it can use. Spoonjoy doesn't mail the link: the person who asked for it sends it. An `email` that is empty, `null` or isn't an address is refused; leave it out for a link without one.
 
 **An invite's link is shown once.** `invite.url` is only in the first answer, and Spoonjoy doesn't store it. If that answer was lost, a resend has `url: null`: turn that invite off and make another with a new `clientMutationId`.
 
@@ -839,7 +841,7 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 - `householdId` is set only when the caller is in the household already, whatever the `status`: open that household instead of offering to join.
 - `householdName` and `role` are `null` when the invite can't be used, unless the caller is in the household.
 - A link that matches no invite answers `400 validation_error`.
-- An invite mailed to one address reads as `usable` to everyone. Joining with another address's account is refused, with the reason to show.
+- An invite made for one address reads as `usable` to everyone. Joining with another address's account is refused, with the reason to show.
 
 **The meal plan.** The routes under Meal plan work on the household's plan when their address has `household={householdId}`.
 

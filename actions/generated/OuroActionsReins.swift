@@ -277,7 +277,7 @@ extension RenameHouseholdInput: ReinsInput {
 }
 
 extension InviteToHouseholdInput: ReinsInput {
-    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "role": .oneOf(["member", "viewer"])], required: ["householdId"]) }
+    public static var reinsSchema: ReinsSchema { .object(properties: ["householdId": .string, "role": .oneOf(["member", "viewer"]), "email": .string], required: ["householdId"]) }
 }
 
 extension TurnOffHouseholdInviteInput: ReinsInput {

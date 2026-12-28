@@ -11,6 +11,7 @@
         "id": "uuid_029",
         "url": "http://localhost/join/invite_token_001",
         "role": "member",
+        "email": null,
         "expiresAt": "2026-01-01T00:00:00.000Z"
       },
       "household": {

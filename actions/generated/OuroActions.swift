@@ -6546,10 +6546,12 @@ public enum InviteToHouseholdRoleValue: String, Codable, Sendable, Hashable, Cas
 public struct InviteToHouseholdInput: Codable, Sendable, Hashable {
     public var householdId: String
     public var role: InviteToHouseholdRoleValue?
+    public var email: String?
     public var ownerEmail: String?
-    public init(householdId: String, role: InviteToHouseholdRoleValue? = nil, ownerEmail: String? = nil) {
+    public init(householdId: String, role: InviteToHouseholdRoleValue? = nil, email: String? = nil, ownerEmail: String? = nil) {
         self.householdId = householdId
         self.role = role
+        self.email = email
         self.ownerEmail = ownerEmail
     }
 }
@@ -6577,12 +6579,14 @@ public enum InviteToHouseholdAction {
 
 public struct InviteToHouseholdIntent: AppIntent {
     public static let title: LocalizedStringResource = "Invite to household"
-    public static let description = IntentDescription("Make an invite link to a household the person owns. It lets one person join, once, within 14 days. Whoever has the link can use it, and from then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.")
+    public static let description = IntentDescription("Make an invite link to a household the person owns. It lets one person join, once, within 14 days. With email, the link works only for the account with that address, so give it when you know the address they use for Spoonjoy; without it, whoever has the link can use it. From then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.")
 
     @Parameter(title: "Household", description: "The household's id, from list_households.")
     public var householdId: String
     @Parameter(title: "Role", description: "What the person who joins may do: a member changes the shared lists and plan (the default), a viewer reads them.")
     public var role: InviteToHouseholdRoleValue?
+    @Parameter(title: "Email", description: "The address of the person invited: the link then works only for the account with it. Spoonjoy doesn't mail them.")
+    public var email: String?
 
     public init() {}
 
@@ -6590,10 +6594,11 @@ public struct InviteToHouseholdIntent: AppIntent {
         self.init()
         self.householdId = input.householdId
         self.role = input.role
+        self.email = input.email
     }
 
     public var input: InviteToHouseholdInput {
-        InviteToHouseholdInput(householdId: householdId, role: role)
+        InviteToHouseholdInput(householdId: householdId, role: role, email: email)
     }
 
     @MainActor

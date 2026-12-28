@@ -95,6 +95,24 @@ describe("API v1 households", () => {
     return { owner, guest, id, home, listId, list, itemId };
   }
 
+  it("makes a link only one address's account can use, and refuses an address it can't bind to", async () => {
+    const owner = await signedIn();
+    const guest = await signedIn();
+    const stranger = await signedIn();
+    const { data: { household } } = await owner.write("POST", "households", { name: "Home" });
+    const path = `households/${household.id}/invites`;
+    const body = { clientMutationId: "bound-invite", email: ` ${guest.cook.email.toUpperCase()} `, role: "viewer" };
+    const first = await owner.raw("POST", path, body);
+    expect(first).toMatchObject({ status: 201, data: { invite: { role: "viewer", email: guest.cook.email.toLowerCase(), url: expect.stringContaining("/join/") } } });
+    expect((await owner.raw("POST", path, body)).data.invite).toEqual({ ...first.data.invite, url: null });
+    expect(await stranger.write("POST", "household-invites/accept", { inviteUrl: first.data.invite.url })).toMatchObject({ status: 400 });
+    expect(await guest.write("POST", "household-invites/accept", { inviteUrl: first.data.invite.url })).toMatchObject({ status: 200, data: { joined: true } });
+    for (const email of ["", "not-an-address", null, 42]) {
+      expect(await owner.raw("POST", path, { clientMutationId: `refused-${email}`, email }), `an email of ${JSON.stringify(email)}`).toMatchObject({ status: 400, error: { code: "validation_error" } });
+    }
+    expect((await owner.raw("GET", "households")).data.households[0].invites).toEqual([]);
+  });
+
   it("answers the whole household at once, to each person as they may see it, and says when nothing changed", async () => {
     const { owner, guest, id, home, listId, itemId } = await sharedHome();
     await owner.write("POST", `${home}/invites`, { role: "viewer" });
@@ -216,7 +234,7 @@ describe("API v1 households", () => {
       const { data: { invite } } = await owner.write("POST", `${home}/invites`);
       await db.householdInvite.update({ where: { id: invite.id }, data: { email: "invited@example.test" } });
       expect((await stranger.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { status: "usable", householdName: "Home", role: "member", householdId: null } });
-      expect(await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).toMatchObject({ status: 400, error: { message: "This invite was sent to a different email address." } });
+      expect(await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).toMatchObject({ status: 400, error: { message: "This invite is for a different email address." } });
     });
 
     it("refuses what isn't an invite link, and never repeats what was sent", async () => {
