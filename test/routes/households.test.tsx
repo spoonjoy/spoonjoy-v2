@@ -318,6 +318,24 @@ describe("/households/:id", () => {
     expect(payload(await call(joinLoader, `/join/${token}`, "cal")).invite.status).toBe("usable");
   });
 
+  it("mails no second invite when Send invite is sent again after the person joined, but mails a new one", async () => {
+    const sent: Array<{ to: string; text: string }> = [];
+    const mail = { ...baseEnv, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app", EMAIL: { send: async (message: { to: string; text: string }) => { sent.push(message); } } };
+    const id = await makeHousehold();
+    const send = async (token: string) =>
+      payload(await call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "cal@example.com", role: "member", token }, mail));
+    await send("opened-once");
+    const [link] = /\/join\/[A-Za-z0-9_-]+/.exec(sent[0]!.text)!;
+    expect(((await call(joinAction, link, "cal", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
+
+    expect(await send("opened-once")).toEqual({ invitedEmail: "cal@example.com", sentBefore: true });
+    expect(sent).toHaveLength(1);
+    expect(database.sqlite.prepare(`SELECT "usesLeft" FROM "HouseholdInvite"`).all()).toEqual([{ usesLeft: 0 }]);
+
+    expect(await send("opened-again")).toEqual({ invitedEmail: "cal@example.com" });
+    expect(sent).toHaveLength(2);
+  });
+
   it("finishes mailing an invite when the browser hangs up first, and says to a second send only that it has it", async () => {
     let deliver!: () => void;
     const mail = { ...baseEnv, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app", EMAIL: { send: () => new Promise<void>((resolve) => { deliver = resolve; }) } };

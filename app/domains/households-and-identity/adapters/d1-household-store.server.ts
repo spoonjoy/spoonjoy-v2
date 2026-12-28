@@ -144,7 +144,8 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
            ON CONFLICT ("id") DO UPDATE SET
              "tokenHash" = excluded."tokenHash", "usesLeft" = excluded."usesLeft", "expiresAt" = excluded."expiresAt",
              "createdAt" = excluded."createdAt", "revokedAt" = NULL
-           WHERE excluded."email" IS NULL OR "revokedAt" IS NOT NULL OR "usesLeft" <= 0 OR "HouseholdInvite"."expiresAt" <= excluded."createdAt"`,
+           WHERE excluded."email" IS NULL OR "revokedAt" IS NOT NULL
+             OR ("HouseholdInvite"."usesLeft" > 0 AND "HouseholdInvite"."expiresAt" <= excluded."createdAt")`,
           value.id,
           value.householdId,
           createdById,
