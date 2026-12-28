@@ -2352,6 +2352,17 @@ async function handleRecipeSpoonList(args: ApiV1RouteArgs, requestId: string, pr
   }, 200, principal ? authenticatedPublicCacheHeaders() : publicCacheHeaders());
 }
 
+type SpoonCoverData = {
+  activeCover: Awaited<ReturnType<typeof activeFullCoverPayload>>;
+  previousActiveCover: Awaited<ReturnType<typeof activeFullCoverPayload>>;
+  createdCover: ReturnType<typeof fullCoverPayload> | null;
+  generationStatus: string | null;
+};
+
+/**
+ * Makes a cook's photo the recipe's cover: makes the cover, makes it active, then asks for its drawing. `unfinished` is
+ * the cover an earlier try of the same request made without getting that far; it is finished instead of made again.
+ */
 async function maybeCreateSpoonCover(
   args: ApiV1RouteArgs,
   input: {
@@ -2362,9 +2373,12 @@ async function maybeCreateSpoonCover(
     spoon: RecipeSpoon;
     isOriginCook: boolean;
     useAsRecipeCover: boolean;
+    reservation: ApiIdempotencyKey;
+    unfinished: RecipeCover | null;
   },
-) {
-  if (!input.spoon.photoUrl) {
+): Promise<SpoonCoverData> {
+  const photoUrl = input.unfinished?.imageUrl ?? input.spoon.photoUrl;
+  if (!photoUrl) {
     return {
       activeCover: await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context)),
       previousActiveCover: null,
@@ -2379,7 +2393,7 @@ async function maybeCreateSpoonCover(
     hasPhoto: true,
     useAsRecipeCover: input.useAsRecipeCover,
   });
-  if (!decision.shouldCreateCover) {
+  if (!decision.shouldCreateCover && !input.unfinished) {
     return {
       activeCover: await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context)),
       previousActiveCover: null,
@@ -2388,43 +2402,58 @@ async function maybeCreateSpoonCover(
     };
   }
 
-  const previousActiveCover = await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
-  // The cover takes the cook's id, so when two tries of one request both get here only one makes it and asks for its
-  // drawing. The other answers with that cover.
-  const cover = await createCover(input.db, {
+  const alreadyActive = input.recipe.activeCoverId === input.spoon.id;
+  const previousActiveCover = alreadyActive
+    ? null
+    : await activeFullCoverPayload(input.db, input.recipe, input.origin, requestD1(args.context));
+  // The cover takes the cook's id, so when two tries of one request both get here only one makes it. The other finds it,
+  // and finishes it if it still needs finishing.
+  const cover = input.unfinished ?? await createCover(input.db, {
     id: input.spoon.id,
     recipeId: input.recipe.id,
-    imageUrl: input.spoon.photoUrl,
+    imageUrl: photoUrl,
     sourceType: "spoon",
     sourceSpoonId: input.spoon.id,
     status: "processing",
     createdById: input.principal.id,
-    sourceImageUrl: input.spoon.photoUrl,
+    sourceImageUrl: photoUrl,
     generationStatus: "processing",
   }).catch((error: unknown) => {
     if (isPrismaErrorCode(error, "P2002")) return null;
     throw error;
   });
-  if (!cover) {
-    return (await existingSpoonCoverPayload(input.db, input.recipe, input.spoon, input.origin, requestD1(args.context)))!;
+  if (!cover) return await spoonCoverData(args, input);
+  // An unfinished cover stays inactive if the recipe has since been given a cover this cook's photo may not replace.
+  if (decision.shouldCreateCover && !alreadyActive) {
+    await activateSpoonCoverForDecision(input.db, {
+      recipeId: input.recipe.id,
+      coverId: cover.id,
+      decision,
+      previousActiveCoverId: input.recipe.activeCoverId,
+    });
   }
-  await activateSpoonCoverForDecision(input.db, {
-    recipeId: input.recipe.id,
-    coverId: cover.id,
-    decision,
-    previousActiveCoverId: input.recipe.activeCoverId,
-  });
-  await queueApiRecipeCoverStylization(args, {
-    db: input.db,
-    userId: input.principal.id,
-    recipeId: input.recipe.id,
-    coverId: cover.id,
-    rawPhotoUrl: input.spoon.photoUrl,
-    recipeTitle: input.recipe.title,
-    sourceType: "spoon",
-    activateWhenReady: false,
-    suppressAutoActivation: false,
-  });
+  if (await claimCoverDrawing(input.db, input.reservation, cover.id)) {
+    if (input.unfinished) {
+      // The stuck-drawing check times a drawing from here, instead of from when the cover was made. The drawing is asked
+      // for even if this fails.
+      await Promise.allSettled([startRecipeCoverRegeneration(input.db, cover, {
+        createdById: input.principal.id,
+        rawPhotoUrl: photoUrl,
+        promptAddition: null,
+      })]);
+    }
+    await queueApiRecipeCoverStylization(args, {
+      db: input.db,
+      userId: input.principal.id,
+      recipeId: input.recipe.id,
+      coverId: cover.id,
+      rawPhotoUrl: photoUrl,
+      recipeTitle: input.recipe.title,
+      sourceType: "spoon",
+      activateWhenReady: false,
+      suppressAutoActivation: false,
+    });
+  }
 
   const nextRecipe = await loadActiveRecipeForSpoons(input.db, input.recipe.id);
   const createdCover = await input.db.recipeCover.findFirstOrThrow({ where: { id: cover.id, recipeId: input.recipe.id } });
@@ -2452,18 +2481,28 @@ async function isRecoveredOriginCook(db: ApiV1Db, recipe: RecipeForApiV1SpoonCov
   return !earlierSpoon;
 }
 
-async function existingSpoonCoverPayload(db: ApiV1Db, recipe: RecipeForApiV1SpoonCoverRow, spoon: RecipeSpoon, origin: string, d1: D1ReadDatabase | null) {
-  const existingCover = await db.recipeCover.findFirst({
-    where: {
-      recipeId: recipe.id,
-      sourceSpoonId: spoon.id,
-    },
+/** The answer about a cook's cover: the one it already has, finished first if an earlier try left it half made, or a new one. */
+async function spoonCoverData(
+  args: ApiV1RouteArgs,
+  input: Omit<Parameters<typeof maybeCreateSpoonCover>[1], "unfinished">,
+): Promise<SpoonCoverData> {
+  const { db, origin, spoon } = input;
+  const covers = await db.recipeCover.findMany({
+    where: { recipeId: input.recipe.id, sourceSpoonId: spoon.id },
     orderBy: { createdAt: "desc" },
   });
-  if (!existingCover) return null;
-  const nextRecipe = await loadActiveRecipeForSpoons(db, recipe.id);
+  // The cover this request makes has the cook's id. Any other was made from the cook later, or before covers took that id.
+  const own = covers.find((cover) => cover.id === spoon.id);
+  // A cover the cook archived or had drawn again since is theirs now, so it is left as it is.
+  if (own && !own.archivedAt && !own.generationStartedAt &&
+    !(await writeFinished(db, input.reservation, WRITE_FINISHED_RESOURCE.recipeCover, own.id))) {
+    return await maybeCreateSpoonCover(args, { ...input, unfinished: own });
+  }
+  const existingCover = own ?? covers[0];
+  if (!existingCover) return await maybeCreateSpoonCover(args, { ...input, unfinished: null });
+  const nextRecipe = await loadActiveRecipeForSpoons(db, input.recipe.id);
   return {
-    activeCover: await activeFullCoverPayload(db, nextRecipe, origin, d1),
+    activeCover: await activeFullCoverPayload(db, nextRecipe, origin, requestD1(args.context)),
     previousActiveCover: null,
     createdCover: fullCoverPayload(existingCover, nextRecipe, origin),
     generationStatus: existingCover.generationStatus,
@@ -2480,6 +2519,7 @@ async function recipeSpoonCreateData(
     clientMutationId: string;
     isOriginCook: boolean;
     useAsRecipeCover: boolean;
+    reservation: ApiIdempotencyKey;
   },
 ) {
   const origin = publicContentOrigin(args);
@@ -2488,8 +2528,7 @@ async function recipeSpoonCreateData(
     where: { id: input.spoonId, recipeId: input.recipeId },
     include: { chef: { select: API_V1_SPOON_CHEF_SELECT } },
   });
-  const existingCoverData = await existingSpoonCoverPayload(input.db, recipe, spoon, origin, requestD1(args.context));
-  const coverData = existingCoverData ?? await maybeCreateSpoonCover(args, {
+  const coverData = await spoonCoverData(args, {
     db: input.db,
     origin,
     principal: input.principal,
@@ -2497,6 +2536,7 @@ async function recipeSpoonCreateData(
     spoon,
     isOriginCook: input.isOriginCook,
     useAsRecipeCover: input.useAsRecipeCover,
+    reservation: input.reservation,
   });
   return {
     spoon: spoonPayload(spoon, origin),
@@ -2537,6 +2577,7 @@ async function recoverRecipeSpoonCreate(
       clientMutationId: input.clientMutationId,
       isOriginCook: await isRecoveredOriginCook(input.db, recipe, spoon, input.principal),
       useAsRecipeCover: input.useAsRecipeCover,
+      reservation: input.record,
     }),
   };
 }
@@ -2604,6 +2645,7 @@ async function handleRecipeSpoonCreate(args: ApiV1RouteArgs, requestId: string, 
         clientMutationId,
         isOriginCook: created.isOriginCook,
         useAsRecipeCover,
+        reservation,
       }),
     };
   }, {
@@ -2700,6 +2742,7 @@ async function handleRecipeSpoonCreateWithPhoto(args: ApiV1RouteArgs, requestId:
         clientMutationId,
         isOriginCook: created.isOriginCook,
         useAsRecipeCover,
+        reservation,
       }),
     };
   }, recipeSpoonCreateRecoveryOptions(args, { principal, recipeId, clientMutationId, useAsRecipeCover }));
@@ -7036,6 +7079,17 @@ async function createMarker(
  */
 async function markCoverBeforeQueueing(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, coverId: string): Promise<void> {
   await createMarker(db, "api_marker.cover", reservation, WRITE_FINISHED_RESOURCE.recipeCover, coverId);
+}
+
+/** Records it as markCoverBeforeQueueing does. False when another try of the same request already has. */
+async function claimCoverDrawing(db: ApiV1WriteDb, reservation: ApiIdempotencyKey, coverId: string): Promise<boolean> {
+  try {
+    await markCoverBeforeQueueing(db, reservation, coverId);
+    return true;
+  } catch (error) {
+    if (isPrismaErrorCode(error, "P2002")) return false;
+    throw error;
+  }
 }
 
 /**
