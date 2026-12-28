@@ -7,6 +7,8 @@ import {
   D1WriteUnavailableError,
   formWriteToken,
   idForWriteToken,
+  isFromSameForm,
+  sentForm,
   isD1Unavailable,
   retryD1Write,
   runWithD1WriteRetryReporter,
@@ -257,6 +259,39 @@ describe("formWriteToken", () => {
     expect(formWriteToken(null)).toBeNull();
     expect(formWriteToken(undefined)).toBeNull();
     expect(formWriteToken(new File(["x"], "token.txt"))).toBeNull();
+  });
+});
+
+describe("sentForm", () => {
+  const form = (fields: Record<string, string | File>) => {
+    const sent = new FormData();
+    for (const [name, value] of Object.entries(fields)) sent.append(name, value);
+    return sent;
+  };
+
+  it("gives one form one id while its words stay the same, and knows its rows when they change", async () => {
+    const photo = (size: number) => new File(["x".repeat(size)], "soup.jpg", { type: "image/jpeg" });
+    const send = (fields: Record<string, string | File>, token = "form-opened-once", user = "chef-1") =>
+      sentForm("recipe", user, form({ recipeToken: token, ...fields }), "recipeToken");
+    const first = await send({ title: "Soup", image: photo(3) });
+    expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect((await send({ title: " Soup ", image: photo(3) })).id).toBe(first.id);
+
+    for (const changed of [await send({ title: "Stew", image: photo(3) }), await send({ title: "Soup", image: photo(4) })]) {
+      expect(changed.id).not.toBe(first.id);
+      expect(isFromSameForm(changed, first.id)).toBe(true);
+    }
+    for (const other of [await send({ title: "Soup" }, "form-opened-again"), await send({ title: "Soup" }, "form-opened-once", "chef-2")]) {
+      expect(isFromSameForm(other, first.id)).toBe(false);
+      expect(isFromSameForm(first, other.id)).toBe(false);
+    }
+  });
+
+  it("gives a form without a token an id of its own each time", async () => {
+    const first = await sentForm("recipe", "chef-1", form({ title: "Soup" }), "recipeToken");
+    const second = await sentForm("recipe", "chef-1", form({ title: "Soup" }), "recipeToken");
+    expect(second.id).not.toBe(first.id);
+    expect(isFromSameForm(second, first.id)).toBe(false);
   });
 });
 

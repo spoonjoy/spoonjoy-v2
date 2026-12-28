@@ -62,3 +62,27 @@ export function flakyD1<B extends BatchingBinding>(inner: B): FlakyD1<B> {
     failures: () => failed,
   };
 }
+
+/**
+ * A binding that holds each batch matching `pattern` until `count` of them are waiting, then runs them one after the
+ * other: requests that each checked the database before any of them wrote.
+ */
+export function writesAtOnce<B extends BatchingBinding>(inner: B, pattern: RegExp, count = 2): B {
+  let waiting = 0;
+  let release = () => {};
+  const all = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    ...inner,
+    prepare: (sql: string) => inner.prepare(sql),
+    batch: async (statements: never[]) => {
+      if (pattern.test(statements.map(sqlOf).join("\n"))) {
+        waiting += 1;
+        if (waiting === count) release();
+        await all;
+      }
+      return inner.batch(statements);
+    },
+  } as unknown as B;
+}

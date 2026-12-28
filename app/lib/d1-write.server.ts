@@ -76,6 +76,20 @@ export function d1Guard(condition: string, ...values: unknown[]): D1Query {
   ];
 }
 
+/** A range of ids: from `gte` up to, and not including, `lt`. */
+export interface IdRange {
+  gte: string;
+  lt: string;
+}
+
+/**
+ * An SQL condition, with its values: no row of `table` has an id in `range`. Always true without a range. A create
+ * form's write carries it, so of two sends at once only one writes, whatever their words are (`sentForm`).
+ */
+export function noRowInRange(table: string, range: IdRange | null | undefined): [condition: string, gte: string | null, lt: string | null] {
+  return [`NOT EXISTS (SELECT 1 FROM "${table}" WHERE "id" >= ? AND "id" < ?)`, range?.gte ?? null, range?.lt ?? null];
+}
+
 /** Whether a batch was stopped by a `d1Guard` statement. */
 export function isD1GuardFailure(error: unknown): error is D1GuardFailure {
   return error instanceof D1GuardFailure;

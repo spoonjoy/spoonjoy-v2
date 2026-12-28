@@ -35,12 +35,12 @@ import {
   D1_WRITE_UNAVAILABLE_CODE,
   D1_WRITE_UNAVAILABLE_MESSAGE,
   d1UnavailableHeaders,
-  formWriteToken,
-  idForWriteToken,
   isD1Unavailable,
   retryD1Write,
+  savedEarlierAnswer,
+  sentForm,
 } from "~/lib/d1-write-retry.server";
-import { useWriteToken } from "~/hooks/use-write-token";
+import { useCreateFormToken } from "~/hooks/use-write-token";
 import {
   createRecipeStepOnD1,
   ingredientAlreadyInRecipe,
@@ -195,14 +195,20 @@ export async function action({ request, params, context }: Route.ActionArgs) {
   }
 
   // The step's id comes from the form's token, made when the page opened, so a resubmit (after a
-  // 503, or a double tap) finds the step the first submit wrote and goes to it.
-  const stepToken = formWriteToken(formData.get("stepToken"));
-  const stepId = stepToken ? await idForWriteToken(`step:${id}`, userId, stepToken) : crypto.randomUUID();
+  // 503, or a double tap) finds the step the first submit wrote and goes to it. One that says
+  // something else than the first is told that one was saved, and leaves the form as it is.
+  const sent = await sentForm(`step:${id}`, userId, formData, "stepToken");
+  const stepId = sent.id;
   const stepWritten = async () =>
     (await database.recipeStep.findFirst({ where: { id: stepId, recipeId: id }, select: { id: true } })) !== null;
-  if (stepToken && (await stepWritten())) {
-    return redirect(`/recipes/${id}/steps/${stepId}/edit?created=1`);
-  }
+  const savedBefore = async () => {
+    const written = sent.sameForm && await database.recipeStep.findFirst({ where: { id: sent.sameForm, recipeId: id }, select: { id: true } });
+    if (!written) return null;
+    const editor = `/recipes/${id}/steps/${written.id}/edit`;
+    return written.id === stepId ? redirect(`${editor}?created=1`) : savedEarlierAnswer("This step", editor);
+  };
+  const before = await savedBefore();
+  if (before) return before;
 
   const stepTitle = formData.get("stepTitle")?.toString() || "";
   const description = formData.get("description")?.toString() || "";
@@ -334,7 +340,8 @@ export async function action({ request, params, context }: Route.ActionArgs) {
         // written. That request may be an earlier submit of this same form, landing late: then
         // the step is the one this form writes.
         if (!isD1GuardFailure(error)) throw error;
-        if (await stepWritten()) return redirect(`/recipes/${id}/steps/${stepId}/edit?created=1`);
+        const earlier = await savedBefore();
+        if (earlier) return earlier;
         const raced = await ingredientAlreadyInRecipe(database, id, ingredientNames);
         return raced
           ? data({ errors: { ingredientName: `${raced} is already in the recipe` } }, { status: 400 })
@@ -425,7 +432,7 @@ export default function NewStep() {
   const [ingredients, setIngredients] = useState<ParsedIngredient[]>([]);
   const [parsedIngredients, setParsedIngredients] = useState<ParsedIngredient[]>([]);
   // One step per opening of the page: a save after a 503, or a double tap, writes it once.
-  const [stepToken] = useWriteToken();
+  const stepToken = useCreateFormToken(createFetcher.data);
   const navigate = useNavigate();
   const formErrors = useFormErrors(createData?.errors, STEP_FIELDS, createFetcher.data);
 

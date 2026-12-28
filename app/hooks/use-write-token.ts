@@ -16,6 +16,27 @@ export function useWriteToken(): [token: string, renew: () => void] {
 }
 
 /**
+ * A write token for a form whose answers the page reads itself, such as a fetcher's. `landed` says whether `answer`
+ * means the write is in: the next submission is then a new write. A lost answer (`null`) or a refusal keeps the token,
+ * so the same submission sent again is recognised.
+ */
+export function useAnswerWriteToken(answer: unknown, landed: boolean): string {
+  const [token, renew] = useWriteToken();
+  useEffect(() => {
+    if (landed) renew();
+  }, [answer, landed, renew]);
+  return token;
+}
+
+/**
+ * A create form's write token. It is kept while the form is refused or its answer is lost, and renewed once an answer
+ * said what an earlier send saved (`savedEarlierAnswer`): the person knows about that one, so the next send is a new one.
+ */
+export function useCreateFormToken(answer: unknown): string {
+  return useAnswerWriteToken(answer, Boolean((answer as { savedEarlier?: unknown } | null | undefined)?.savedEarlier));
+}
+
+/**
  * A write token for forms that post to the route's action, renewed when the action answers
  * success for one of `intents`. A resubmit of the same submission (after a 503 or a lost answer)
  * keeps the token; the next real submission gets a new one.

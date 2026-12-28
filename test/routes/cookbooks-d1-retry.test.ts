@@ -7,10 +7,10 @@ import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
-import { D1_WRITE_UNAVAILABLE_CODE, D1_WRITE_UNAVAILABLE_MESSAGE, idForWriteToken } from "~/lib/d1-write-retry.server";
+import { D1_WRITE_UNAVAILABLE_CODE, D1_WRITE_UNAVAILABLE_MESSAGE, sentForm } from "~/lib/d1-write-retry.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
-import { flakyD1, type FlakyOutcome } from "../helpers/flaky-d1";
+import { flakyD1, writesAtOnce, type FlakyOutcome } from "../helpers/flaky-d1";
 import { flakyPrisma, type FlakyPrisma } from "../helpers/flaky-prisma";
 import { createTestRecipe, createTestUser } from "../utils";
 
@@ -65,8 +65,8 @@ function request(path: string, fields: Record<string, string>) {
   return new UndiciRequest(`http://localhost:3000${path}`, { method: "POST", headers: { Cookie: cookie }, body: form });
 }
 
-async function create(fields: Record<string, string>) {
-  return createAction({ request: request("/cookbooks/new", fields), context: { cloudflare: { env: null } }, params: {} } as never);
+async function create(fields: Record<string, string>, env: Record<string, unknown> | null = null) {
+  return createAction({ request: request("/cookbooks/new", fields), context: { cloudflare: { env } }, params: {} } as never);
 }
 
 async function act(fields: Record<string, string>, env: Record<string, unknown> | null = null) {
@@ -90,11 +90,29 @@ const unavailable = (intent: string) => ({
   data: { intent, error: D1_WRITE_UNAVAILABLE_MESSAGE, errorCode: D1_WRITE_UNAVAILABLE_CODE, retryable: true },
 });
 
+async function idFor(title: string) {
+  const form = new FormData();
+  form.append("title", title);
+  form.append("cookbookToken", TOKEN);
+  return (await sentForm("cookbook", userId, form, "cookbookToken")).id;
+}
+
 describe("creating a cookbook", () => {
+  it("says what the first send saved when the title changed before sending again, and makes no second cookbook", async () => {
+    const first = answer(await create({ title: "Sunday", cookbookToken: TOKEN }));
+    expect(answer(await create({ title: "Sundays at home", cookbookToken: TOKEN }))).toEqual({
+      status: 409,
+      retryAfter: null,
+      data: { savedEarlier: { message: "“Sunday” was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.", href: first.location } },
+    });
+    expect(await db.cookbook.findMany({ where: { authorId: userId }, select: { title: true }, orderBy: { title: "asc" } }))
+      .toEqual([{ title: "Sunday" }, { title: "Weeknights" }]);
+  });
+
   it.each(OUTCOMES)("makes one cookbook, at the form token's id, when the create is %s", async (outcome) => {
     const flaky = useFlakyPrisma();
     flaky.failNext("cookbook", "create", outcome);
-    const expectedId = await idForWriteToken("cookbook", userId, TOKEN);
+    const expectedId = await idFor(" Sunday ");
 
     const result = answer(await create({ title: " Sunday ", cookbookToken: TOKEN }));
 
@@ -106,7 +124,7 @@ describe("creating a cookbook", () => {
   it("answers a retryable 503 when every try is lost, and the resubmit makes the cookbook once", async () => {
     const flaky = useFlakyPrisma();
     flaky.failNext("cookbook", "create", "lost", "lost", "lost", "lost");
-    const expectedId = await idForWriteToken("cookbook", userId, TOKEN);
+    const expectedId = await idFor("Sunday");
 
     expect(answer(await create({ title: "Sunday", cookbookToken: TOKEN }))).toEqual({
       status: 503,
@@ -131,6 +149,50 @@ describe("creating a cookbook", () => {
     const made = answer(await create({ title: "Brunch", cookbookToken: "bad token!" }));
     const brunch = await db.cookbook.findFirstOrThrow({ where: { title: "Brunch" } });
     expect(made).toEqual({ status: 302, location: `/cookbooks/${brunch.id}` });
+  });
+});
+
+describe("creating a cookbook on D1", () => {
+  const titles = async () => (await db.cookbook.findMany({ where: { authorId: userId, NOT: { id: cookbookId } }, select: { title: true } })).map(({ title }) => title);
+  beforeEach(() => {
+    spies.requestDb = async () => db;
+  });
+
+  it("makes one cookbook when the form is sent twice at once with different titles, and says so to the later one", async () => {
+    const env = { DB: writesAtOnce(d1.binding, /INSERT INTO "Cookbook"/) };
+    const answers = (await Promise.all(["Sunday", "Sundays"].map((title) => create({ title, cookbookToken: TOKEN }, env)))).map(answer);
+    const [kept] = await titles();
+    expect(await titles()).toEqual([kept]);
+    const place = answers.find(({ status }) => status === 302)!.location;
+    expect(answers.find(({ status }) => status === 409)).toMatchObject({
+      data: { savedEarlier: { message: expect.stringContaining(`“${kept}” was saved`), href: place } },
+    });
+  });
+
+  it("opens the one cookbook from both when the same form is sent twice at once", async () => {
+    const env = { DB: writesAtOnce(d1.binding, /INSERT INTO "Cookbook"/) };
+    const [one, two] = (await Promise.all([1, 2].map(() => create({ title: "Sunday", cookbookToken: TOKEN }, env)))).map(answer);
+    expect(one).toEqual({ status: 302, location: `/cookbooks/${await idFor("Sunday")}` });
+    expect(two).toEqual(one);
+    expect(await titles()).toEqual(["Sunday"]);
+  });
+
+  it.each(OUTCOMES)("makes one cookbook when its write is %s", async (outcome) => {
+    const flaky = flakyD1(d1.binding);
+    flaky.failNext(/INSERT INTO "Cookbook"/, outcome);
+    expect(answer(await create({ title: " Sunday ", cookbookToken: TOKEN }, { DB: flaky.binding })))
+      .toEqual({ status: 302, location: `/cookbooks/${await idFor("Sunday")}` });
+    expect(flaky.failures()).toBe(1);
+    expect(await titles()).toEqual(["Sunday"]);
+  });
+
+  it("answers a title the chef already uses as a 400, and creates without a token", async () => {
+    expect(answer(await create({ title: "Weeknights", cookbookToken: TOKEN }, { DB: d1.binding }))).toMatchObject({
+      status: 400,
+      data: { errors: { title: "You already have a cookbook with this title" } },
+    });
+    expect(answer(await create({ title: "Brunch" }, { DB: d1.binding }))).toMatchObject({ status: 302 });
+    expect(await titles()).toEqual(["Brunch"]);
   });
 });
 

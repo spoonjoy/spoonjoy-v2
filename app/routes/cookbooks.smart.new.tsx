@@ -10,6 +10,7 @@ import { TextField } from "~/components/ouro/text-field/text-field";
 import { CookbookPage } from "~/components/cookbook/page";
 import { newSmartCookbookAction, newSmartCookbookLoader } from "~/domains/kitchen/index.server";
 import { useKeptAnswer } from "~/hooks/use-kept-answer";
+import { useCreateFormToken } from "~/hooks/use-write-token";
 import { claim } from "~/lib/ouro/claims";
 
 export function meta() {
@@ -31,6 +32,7 @@ export default function NewSmartCookbook() {
   const refused = useActionData<typeof action>();
   // What the last refused form held, kept while a later answer is lost: a new key would empty the fields.
   const values = useKeptAnswer(refused)?.values;
+  const token = useCreateFormToken(refused);
   return (
     <CookbookPage>
       <div className="mx-auto max-w-3xl">
@@ -43,6 +45,7 @@ export default function NewSmartCookbook() {
         />
         {/* Keyed by what was sent, so a refused form starts its fields from what the cook picked. */}
         <Form key={JSON.stringify(values ?? null)} method="post" render={<RouterForm />} className="mt-6 gap-4">
+          <input type="hidden" name="token" value={token} />
           {refused?.error ? <Alert tone="destructive" title={refused.error} /> : null}
           <TextField label="Title" name="title" required maxLength={titleMaxLength} defaultValue={values?.title} placeholder="Weeknight soups" />
           <Combobox

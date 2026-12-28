@@ -17,8 +17,8 @@ import { CookbookPage } from "~/components/cookbook/page";
 import { householdsRequest } from "~/domains/households-and-identity";
 import { createHouseholdList, d1HouseholdListStore, listHouseholdLists } from "~/domains/pantry-and-shopping";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
-import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
-import { useWriteToken } from "~/hooks/use-write-token";
+import { isFromSameForm, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
+import { useCreateFormToken } from "~/hooks/use-write-token";
 import { claim } from "~/lib/ouro/claims";
 
 export function meta({ data: loaded }: Route.MetaArgs) {
@@ -40,11 +40,13 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const lists = d1HouseholdListStore(requestD1(context) as D1ReadDatabase);
   const form = await request.formData();
   if (form.get("intent") !== "create") return data({ error: "Unknown action." }, { status: 400 });
-  // Sent again after a lost answer, the same form opens the list the first one made.
-  const token = formWriteToken(form.get("token"));
-  const id = token ? await idForWriteToken(`household-list:${params.id}`, userId, token) : undefined;
-  const made = await createHouseholdList(lists, { id, householdId: params.id, userId, name: form.get("name"), now: new Date() });
+  // Sent again after a lost answer, the same form opens the list the first one made, or says it is there under the
+  // first name when the name has changed since.
+  const sent = await sentForm(`household-list:${params.id}`, userId, form, "token");
+  const made = await createHouseholdList(lists, { ...sent, householdId: params.id, userId, name: form.get("name"), now: new Date() });
   if (!made.ok) return data({ error: made.error }, { status: made.forbidden ? 403 : 400 });
+  const earlier = (await lists.lists(params.id)).find((list) => isFromSameForm(sent, list.id));
+  if (earlier && earlier.id !== sent.id) return savedEarlierAnswer(`“${earlier.name}”`, `/households/${params.id}/lists/${earlier.id}`);
   return redirect(`/households/${params.id}/lists/${made.value.id}`);
 }
 
@@ -56,7 +58,7 @@ function counts(list: { itemCount: number; openCount: number }): string {
 export default function HouseholdListsPage() {
   const { household, canEdit, lists } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
-  const [token] = useWriteToken();
+  const token = useCreateFormToken(actionData);
 
   return (
     <CookbookPage>

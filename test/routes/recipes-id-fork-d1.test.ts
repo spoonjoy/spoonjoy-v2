@@ -71,7 +71,7 @@ describe("recipes.$id.fork action on a D1 binding", () => {
       params: { id },
       context: {
         cloudflare: {
-          env: { ...VAPID_ENV, DB: options.binding ?? d1.binding },
+          env: { ...VAPID_ENV, DB: options.binding === undefined ? d1.binding : options.binding },
           ...(options.scheduled ? { ctx: { waitUntil: (p: Promise<unknown>) => options.scheduled!.push(p) } } : {}),
         },
       } as never,
@@ -102,6 +102,19 @@ describe("recipes.$id.fork action on a D1 binding", () => {
     await Promise.all(scheduled);
     expect(await db.notificationEvent.count({ where: { recipientId: ownerId, kind: "fork_of_my_recipe" } })).toBe(2);
     expect(platform.getRequestDb).not.toHaveBeenCalled();
+  });
+
+  it.each([["on the D1 binding", undefined], ["through Prisma", null]])("forks anew when the form's fork was deleted since, %s", async (_name, binding) => {
+    const send = async () => (await fork(forkerId, { token: "fork-token-4", binding })).headers.get("Location")!.split("/").pop()!;
+    const made: string[] = [];
+    for (let round = 0; round < 3; round += 1) {
+      const id = await send();
+      expect(made).not.toContain(id);
+      expect(await send()).toBe(id);
+      made.push(id);
+      await db.recipe.update({ where: { id }, data: { deletedAt: new Date() } });
+    }
+    expect(await db.recipe.count({ where: { chefId: forkerId } })).toBe(3);
   });
 
   it("notifies the source chef from the background task", async () => {
