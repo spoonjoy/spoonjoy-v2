@@ -71,17 +71,17 @@ function chooseRecipeAction(page: Page, name: string) {
   return chooseMenuItem(page, page.getByTestId("recipe-header-more-action"), name);
 }
 
-// The message has stopped moving, all of it shows, and none of it is over the button.
-async function expectClearOfButton(message: Locator, button: Locator) {
+// The message has stopped moving, all of it shows, and none of it is over this part of the page.
+async function expectClear(message: Locator, part: Locator) {
   await expect(message).toBeInViewport({ ratio: 1 });
   await expect
     .poll(async () => {
       const moving = await message.evaluateAll((elements) => elements.some((element) => element.getAnimations().some((animation) => animation.playState === "running")));
       if (moving) return "still moving";
-      const [over, under] = [await message.boundingBox(), await button.boundingBox()];
+      const [over, under] = [await message.boundingBox(), await part.boundingBox()];
       if (!over || !under) return "not on the page";
       const apart = over.y + over.height <= under.y || under.y + under.height <= over.y || over.x + over.width <= under.x || under.x + under.width <= over.x;
-      return apart ? "clear" : "over the button";
+      return apart ? "clear" : "covered";
     })
     .toBe("clear");
 }
@@ -352,8 +352,14 @@ test.describe("Recipe create and edit", () => {
     await expect(createButton).toBeInViewport({ ratio: 1 });
     await pressInPlace(page, createButton, isMobile);
     await expect(lostMessage).toBeVisible();
-    await expectClearOfButton(lostMessage, createButton);
+    await expectClear(lostMessage, createButton);
     await testInfo.attach("lost-save-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    // The page's last line can be scrolled out from under it too.
+    const lastLine = page.getByRole("contentinfo");
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(lastLine).toBeInViewport({ ratio: 1 });
+    await expectClear(lostMessage, lastLine);
 
     // Again from the keyboard, and it is lost again.
     await expect(createButton).toBeEnabled();
@@ -361,7 +367,7 @@ test.describe("Recipe create and edit", () => {
     await expect.poll(() => lost).toBe(2);
     await expect(createButton).toBeEnabled();
     await expect(lostMessage).toBeVisible();
-    await expectClearOfButton(lostMessage, createButton);
+    await expectClear(lostMessage, createButton);
 
     // The connection is back: the same button, where it is, saves the recipe.
     await page.unroute(saveRequest);
@@ -371,6 +377,42 @@ test.describe("Recipe create and edit", () => {
     await verifyAfterReload(async () => {
       await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
     });
+  });
+
+  test("a planned note that gets no answer leaves its sheet's fields and button clear of the message", async ({ page, isMobile, expectConsoleError }, testInfo) => {
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    await page.goto("/plan?week=2027-03-01");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Plan a meal for Thursday", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Add to Thursday, Mar 4", exact: true });
+    await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+    await sheet.getByRole("textbox", { name: "Title", exact: true }).fill("Eat out");
+    const note = sheet.getByRole("textbox", { name: "Note", exact: true });
+    await note.fill("Tacos on Main Street");
+
+    // Neither press reaches the server, so the plan stays as it was.
+    const lostSave = /^Failed to load resource: (?!the server responded)/;
+    expectConsoleError(lostSave, { url: /\/plan\.data/, optional: true });
+    expectConsoleError(lostSave, { url: /\/plan\.data/, optional: true });
+    let lost = 0;
+    await page.route((url) => url.pathname === "/plan.data", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      lost += 1;
+      await route.abort("connectionreset");
+    });
+    const addNote = sheet.getByRole("button", { name: "Add note", exact: true });
+    await addNote.click();
+    await expect(lostMessage).toBeVisible();
+    await expectClear(lostMessage, addNote);
+    await expectClear(lostMessage, note);
+    await testInfo.attach("lost-note-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    // The button takes a second press where it is, with the message still up.
+    await expect(addNote).toBeEnabled();
+    await pressInPlace(page, addNote, isMobile);
+    await expect.poll(() => lost).toBe(2);
+    await expect(lostMessage).toBeVisible();
+    await expect(note).toHaveValue("Tacos on Main Street");
   });
 
   // Every cook chooses who can see each recipe. A recipe the cook
