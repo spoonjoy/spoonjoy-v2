@@ -24,7 +24,7 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
-import { usePlanTimeZone } from "~/hooks/use-plan-time-zone";
+import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { AddWeekButton, WeekLinks, WeekListAnswer, WeekPlan } from "~/components/plan/week-plan";
@@ -118,7 +118,7 @@ export default function PlanPage() {
   const { week, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
-  const findingToday = usePlanTimeZone(week.timeZone);
+  const today = usePlanToday(week);
 
   return (
     <CookbookPage>
@@ -142,7 +142,7 @@ export default function PlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} findingToday={findingToday} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
+          <WeekPlan week={week} today={today} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
         </div>
       </section>
     </CookbookPage>

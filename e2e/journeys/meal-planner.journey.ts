@@ -228,8 +228,8 @@ test.describe("Meal planner", () => {
       const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: elsewhere }).format(new Date());
       const marked = page.getByRole("region").filter({ has: page.getByText("Today", { exact: true }) });
       const expectToday = () => expect(marked).toHaveAccessibleName(today);
-      await expect(page.getByRole("dialog", { name: /^Add to / })).toBeVisible();
-      await page.getByRole("dialog", { name: /^Add to / }).getByRole("button", { name: "Close", exact: true }).click();
+      await expect(addSheet(page, today)).toBeVisible();
+      await addSheet(page, today).getByRole("button", { name: "Close", exact: true }).click();
       await expectToday();
       // The browser has said where it is, so the page is made for the right day, and a recipe's link opens on it.
       await verifyAfterReload(async () => {
