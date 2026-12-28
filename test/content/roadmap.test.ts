@@ -14,10 +14,11 @@ const text = (item: RoadmapItem) => [item.id, item.title, item.benefit, item.are
 // Flags that do not represent a roadmap item, with a reason for each.
 const flagsWithoutRoadmap: Record<string, string> = {};
 
-// What cooks reach each roadmap item through: its journeys, and its routes in app/route-config/. A feature that ships
-// without a flag still brings one of these, so a new one fails here until it is listed under its item or, when no
-// item covers it, in notOnTheRoadmap.
+// What cooks reach each roadmap item through: its journeys, and its routes in app/route-config/. A new file fails here
+// until it is listed under its item or, when no item covers it, in notOnTheRoadmap. A feature added without a flag to
+// an existing page, journey or API brings no new file, so nothing here catches it.
 const builtFrom: Record<string, string[]> = {
+  "import-text-and-photos": ["recipe-editing.journey.ts"],
   "step-by-step-cooking": ["cooking.journey.ts", "cooking.mobile.journey.ts", "test-kitchen.journey.ts"],
   "cook-on-any-device": ["cook-session-sync.desktop.journey.ts", "cooking-now-postures.desktop.journey.ts"],
   "cook-notes": ["social.journey.ts"],
@@ -73,7 +74,6 @@ const notOnTheRoadmap: Record<string, string[]> = {
     "auth.oidc.callback.tsx",
   ],
   "Writing, reading and printing a recipe, which Spoonjoy did before it had a roadmap": [
-    "recipe-editing.journey.ts",
     "recipe-first-screen.desktop.journey.ts",
     "recipe-print.journey.ts",
     "recipe-print-layout.journey.ts",
@@ -171,7 +171,7 @@ describe("the public roadmap", () => {
       expect(item, `${id} is not a roadmap item`).toBeDefined();
       expect(
         item?.status === "shipped" || item?.releaseFlag !== undefined,
-        `${id}: ${files.join(", ")} is live with no flag, so move the item to shipped in app/content/roadmap.ts, with its date and a link`,
+        `${id}: ${files.join(", ")} is live with no flag. In app/content/roadmap.ts, move the item to shipped with its date and a link or, if it is unfinished, put it behind a flag and set releaseFlag`,
       ).toBe(true);
     }
   });
