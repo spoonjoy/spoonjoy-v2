@@ -23,11 +23,11 @@ type MutationPayload = {
   };
 };
 
-function routeArgs(request: Request, splat: string) {
+function routeArgs(request: Request, splat: string, ctx?: { waitUntil: (work: Promise<unknown>) => void }) {
   return {
     request,
     params: { "*": splat },
-    context: { cloudflare: { env: null } },
+    context: { cloudflare: { env: null, ctx } },
   } as never;
 }
 
@@ -259,5 +259,54 @@ describe("API v1 idempotent mutation recovery", () => {
         throw new Error("original write failure");
       },
     )).rejects.toThrow("original write failure");
+  });
+
+  it("hands the write to waitUntil, so one whose client disconnects still finishes and its resend gets the answer", async () => {
+    const principal = await createPrincipal(db);
+    const body = { clientMutationId: "client-gone", title: "Client Gone Recipe" };
+    const kept: Promise<unknown>[] = [];
+    const send = (requestId: string, write: Parameters<typeof runIdempotentApiV1Mutation>[6]) => runIdempotentApiV1Mutation(
+      routeArgs(mutationRequest(requestId, body), "recipes", { waitUntil: (work) => void kept.push(work) }),
+      requestId,
+      principal,
+      body,
+      body.clientMutationId,
+      "recipes.create",
+      write,
+    );
+
+    // Nothing reads the first answer: only the work Cloudflare was asked to keep is waited for.
+    void send("req_client_gone", async (database, reservation) => {
+      await database.recipe.create({ data: { id: reservation.id, chefId: principal.id, title: body.title } });
+      return { status: 201, data: { mutation: { clientMutationId: body.clientMutationId, replayed: false } } };
+    });
+    expect(kept).toHaveLength(1);
+    await kept[0];
+
+    const resend = await send("req_client_gone_resend", async () => {
+      throw new Error("the resend must not write again");
+    });
+    expect(resend.status).toBe(201);
+    expect(mutationPayload(await readJson(resend)).data.mutation.replayed).toBe(true);
+    await expect(db.recipe.count({ where: { chefId: principal.id } })).resolves.toBe(1);
+  });
+
+  it("keeps a failed write's error for its caller, not for waitUntil", async () => {
+    const principal = await createPrincipal(db);
+    const body = { clientMutationId: "client-gone-failure", title: "Failed Recipe" };
+    const kept: Promise<unknown>[] = [];
+
+    await expect(runIdempotentApiV1Mutation(
+      routeArgs(mutationRequest("req_client_gone_failure", body), "recipes", { waitUntil: (work) => void kept.push(work) }),
+      "req_client_gone_failure",
+      principal,
+      body,
+      body.clientMutationId,
+      "recipes.create",
+      async () => {
+        throw new Error("write failed");
+      },
+    )).rejects.toThrow("write failed");
+    await expect(Promise.all(kept)).resolves.toEqual([undefined]);
   });
 });

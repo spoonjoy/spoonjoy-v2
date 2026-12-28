@@ -5159,7 +5159,18 @@ async function recoverTakenOver(
   };
 }
 
-export async function runIdempotentApiV1Mutation(
+/**
+ * Runs a write once per clientMutationId. The write is given to `waitUntil` because Cloudflare
+ * stops a request's work when its client disconnects: stopped between taking the key and writing,
+ * it would leave the key taken and every resend told "in progress".
+ */
+export function runIdempotentApiV1Mutation(...input: Parameters<typeof runApiV1MutationOnce>) {
+  const run = runApiV1MutationOnce(...input);
+  apiV1WaitUntilFor(input[0])?.(run.catch(() => undefined));
+  return run;
+}
+
+async function runApiV1MutationOnce(
   args: ApiV1RouteArgs,
   requestId: string,
   principal: ApiPrincipal,
