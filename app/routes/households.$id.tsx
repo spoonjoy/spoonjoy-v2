@@ -365,7 +365,7 @@ export default function HouseholdPage() {
             {invitedEmail ? (
               <Text role="status" className="mt-4">
                 {sentBefore
-                  ? `Your invite to ${invitedEmail} was already made. If its email can't be sent, it leaves Waiting to join below.`
+                  ? `Your invite to ${invitedEmail} was already made, so this didn't send another.`
                   : `Invite sent to ${invitedEmail}.`}
               </Text>
             ) : null}
