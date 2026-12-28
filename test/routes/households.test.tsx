@@ -791,7 +791,7 @@ describe("/households/:id", () => {
 
     // An invite an earlier send made may still be on its way to the mail service, so the page doesn't say it was sent.
     await userEvent.click(send);
-    expect(await screen.findByText("Your invite to dee@example.com was already made. If its email can't be sent, it leaves Waiting to join below.")).toBeTruthy();
+    expect(await screen.findByText("Your invite to dee@example.com was already made, so this didn't send another.")).toBeTruthy();
     expect(screen.queryByText(/Invite sent to/)).toBeNull();
   });
 
