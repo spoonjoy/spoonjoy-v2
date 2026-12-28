@@ -68,6 +68,8 @@ const LEFT_OUT: Record<string, string> = {
   ContentReport: "a report to Spoonjoy about someone else's content",
   CookingNow: "how far a cook in progress has got; a finished one is in cooks",
   EmailOutbox: PLUMBING,
+  SignUpCode: PLUMBING,
+  SignUpCodeSend: PLUMBING,
   ApiIdempotencyKey: PLUMBING,
   ApiMutationTombstone: PLUMBING,
   NativeSyncTombstone: PLUMBING,

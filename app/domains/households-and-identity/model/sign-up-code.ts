@@ -40,20 +40,6 @@ export function typedSignUpCode(value: unknown): string {
   return typeof value === "string" ? value.replace(/\D/g, "") : "";
 }
 
-/** The network an address belongs to: an IPv4 address, or an IPv6 one's first 64 bits, which one home or phone holds. */
-export function signUpNetwork(ip: string | null): string {
-  if (!ip) return "unknown";
-  if (!ip.includes(":")) return ip;
-  const [head, tail] = ip.toLowerCase().split("::");
-  const groups = head.split(":").filter(Boolean);
-  if (tail !== undefined) {
-    const rest = tail.split(":").filter(Boolean);
-    while (groups.length + rest.length < 8) groups.push("0");
-    groups.push(...rest);
-  }
-  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":");
-}
-
 export function signUpCodeEmail(code: string): AccountEmailContent {
   return {
     preview: `${code} is your code. It works for 15 minutes.`,

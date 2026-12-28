@@ -31,11 +31,6 @@ export async function verifyPassword(password: string, hashedPassword: string): 
   return bcrypt.compareSync(password, hashedPassword);
 }
 
-/**
- * Create a user with a password. The id is chosen before the first try, so after a transient D1
- * error a retry that fails on the unique email or username, because an earlier try committed,
- * finds this id and answers the account it made, rather than refusing the email as taken.
- */
 /** The account of someone who proved their email address, with a password hashed when they typed it. */
 export async function createVerifiedPasswordUser(
   db: PrismaClient,
@@ -51,6 +46,11 @@ export async function createVerifiedPasswordUser(
   );
 }
 
+/**
+ * Create a user with a password. The id is chosen before the first try, so after a transient D1
+ * error a retry that fails on the unique email or username, because an earlier try committed,
+ * finds this id and answers the account it made, rather than refusing the email as taken.
+ */
 export async function createUser(
   db: PrismaClient,
   email: string,

@@ -128,11 +128,11 @@ async function codeStep(step: string, formData: FormData, { request, context }: 
   const env = context.cloudflare?.env;
   const secret = await signUpSecret(env, request);
   const database = await getRequestDb(context);
-  if (step === "change") {
-    const values = await cancelSignUp(database, secret);
-    return data<ActionData>({ values: values ?? undefined }, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize("", { maxAge: 0 }) } });
-  }
   try {
+    if (step === "change") {
+      const values = await cancelSignUp(database, secret);
+      return data<ActionData>({ values: values ?? undefined }, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize("", { maxAge: 0 }) } });
+    }
     if (step === "resend") {
       const problem = await resendSignUpCode(database, env, secret, request.headers.get("CF-Connecting-IP"));
       if (problem) return refused(problem);
@@ -268,6 +268,8 @@ const LEAD = {
   description: "Create your account to cook, fork, save, and remember the recipes that actually make it to your table.",
 };
 
+const CODE_FIELDS = ["code"];
+
 /** The second half of signing up: the code mailed to the address. */
 function CodeStep({ email, answer }: { email: string; answer: ActionData | undefined }) {
   const formErrors = useFormErrors(answer?.errors, CODE_FIELDS, answer);
@@ -310,8 +312,6 @@ function CodeStep({ email, answer }: { email: string; answer: ActionData | undef
     </AuthPage>
   );
 }
-
-const CODE_FIELDS = ["code"];
 
 export default function Signup() {
   const actionData = useActionData<ActionData>();

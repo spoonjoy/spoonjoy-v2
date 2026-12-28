@@ -7,7 +7,7 @@ import { INVITE_ONLY_MESSAGE, serverAdminId, setSignupMode } from "~/lib/server-
 
 // These imports will fail until implementation exists (TDD)
 import {
-  createOAuthUser,
+  createOAuthUser as createOAuthAccount,
   generateUsername,
   findExistingOAuthAccount,
   linkOAuthAccount,
@@ -15,6 +15,10 @@ import {
   markEmailVerifiedByProvider,
   unlinkOAuthAccount,
 } from "~/lib/oauth-user.server";
+
+/** A provider that vouches for the address, as Google, Apple and GitHub do for the accounts they let in. */
+const createOAuthUser: typeof createOAuthAccount = (client, oauthData, ...rest) =>
+  createOAuthAccount(client, { emailVerified: true, ...oauthData }, ...rest);
 
 describe("oauth-user.server", () => {
   beforeEach(async () => {
@@ -151,6 +155,19 @@ describe("oauth-user.server", () => {
         await setSignupMode(db, env, "open");
         expect((await createOAuthUser(db, newcomer(), null, env)).success).toBe(true);
       });
+    });
+
+    it("makes no account from an address the provider doesn't vouch for, except on a self-hosted server", async () => {
+      const unproved = {
+        provider: "github",
+        providerUserId: faker.string.uuid(),
+        providerUsername: "Unproved",
+        email: "unproved@example.com",
+        emailVerified: false,
+      };
+      await expect(createOAuthAccount(db, unproved)).resolves.toMatchObject({ success: false, error: "email_unverified" });
+      expect(await db.user.count()).toBe(0);
+      await expect(createOAuthAccount(db, unproved, null, { SPOONJOY_SELF_HOSTED: "true" })).resolves.toMatchObject({ success: true });
     });
 
     it("should create a new user from OAuth data with name", async () => {

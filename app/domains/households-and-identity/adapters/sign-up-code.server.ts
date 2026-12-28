@@ -8,6 +8,7 @@ import { findUsernameConflict } from "~/lib/account-identity.server";
 import { captureEvent, resolvePostHogServerConfig } from "~/lib/analytics-server";
 import { createVerifiedPasswordUser, emailExists, hashPassword } from "~/lib/auth.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { ipv6NetworkForRateLimit } from "~/lib/rate-limit.server";
 import { isSelfHosted } from "~/lib/server-access.server";
 import { signedCookieSettings, type SessionEnv } from "~/lib/session.server";
 import { resolveEmailDeliveryMode, sendTransactionalEmail, type TransactionalEmailEnv } from "~/lib/transactional-email.server";
@@ -21,7 +22,6 @@ import {
   SIGN_UP_SENDS_PER_DAY,
   SIGN_UP_SENDS_PER_NETWORK,
   signUpCodeEmail,
-  signUpNetwork,
   typedSignUpCode,
   type SignUpProblem,
 } from "../model/sign-up-code";
@@ -77,7 +77,7 @@ async function keyedHash(env: Env, ...parts: string[]): Promise<string> {
 async function limitReached(db: PrismaClient, env: Env, email: string, ip: string | null, now: Date): Promise<SignUpProblem | null> {
   const since = (ms: number) => ({ gt: new Date(now.getTime() - ms) });
   const addressHash = await keyedHash(env, "address", email);
-  const networkHash = await keyedHash(env, "network", signUpNetwork(ip));
+  const networkHash = await keyedHash(env, "network", ip ? ipv6NetworkForRateLimit(ip) : "unknown");
   await db.signUpCodeSend.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - SIGN_UP_SEND_WINDOW_MS) } } });
   const { id } = await db.signUpCodeSend.create({ data: { addressHash, networkHash, createdAt: now } });
   const day = since(SIGN_UP_SEND_WINDOW_MS);

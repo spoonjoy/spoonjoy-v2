@@ -1,0 +1,12 @@
+name: sign-up
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  sign-up:
+    uses: ourostack/.github/.github/workflows/sign-up-reusable.yml@main

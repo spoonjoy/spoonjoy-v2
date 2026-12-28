@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
@@ -18,6 +19,7 @@ import {
   buildMcpCanaryIssueBody,
   buildMcpCanaryLegacyRefreshInsertD1Args,
   buildMcpCanaryStepSummary,
+  buildDisposableUserInsertD1Args,
   buildMcpCanaryUserLookupD1Args,
   buildMcpOAuthAuditSummary,
   buildMcpOAuthInvariantAuditD1Args,
@@ -658,6 +660,18 @@ describe("smoke-live helpers", () => {
       "--command",
       "SELECT 1;",
     ]);
+  });
+
+  it("writes a smoke run's account straight to D1, and only a disposable one", () => {
+    const account = { email: "codex-smoke-1@example.com", username: "codex_smoke_1", password: "a password for smoke" };
+    const args = buildDisposableUserInsertD1Args(account, { targetEnv: "production" });
+    const values = /VALUES \('([^']+)', '([^']+)', '([^']+)', '([^']+)', '([^']+)', /.exec(args.at(-1) ?? "");
+
+    expect(args.slice(0, -1)).toEqual(["exec", "wrangler", "d1", "execute", "spoonjoy", "--remote", "--command"]);
+    expect(values?.slice(2, 4)).toEqual([account.email, account.username]);
+    expect(bcrypt.compareSync(account.password, values?.[4] ?? "")).toBe(true);
+    expect(values?.[4].startsWith(values[5])).toBe(true);
+    expect(() => buildDisposableUserInsertD1Args({ ...account, email: "ari@example.com" }, { targetEnv: "production" })).toThrow(/codex-/);
   });
 
   it("builds MCP canary D1 lookup, legacy insert, resource query, and cleanup args", () => {
