@@ -8,6 +8,7 @@ import { recordSignInFailed, recordSignInSucceeded } from "~/lib/sign-in-outcome
 import { recordAccountSignIn } from "~/lib/account-activity.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import { createUserSession, getUserId, sanitizeSessionRedirect } from "~/lib/session.server";
+import { requiresPostAuthDocumentReload } from "~/lib/auth-redirect.server";
 import { claimPendingAppleLinkFromCookie } from "~/lib/pending-apple-link.server";
 import { enforceAuthRateLimit } from "~/lib/rate-limit.server";
 import { OAuthButtonGroup, OAuthError } from "~/components/oauth";
@@ -40,10 +41,6 @@ interface LoaderData {
   oidcLabel?: string;
   /** True where reset links can be mailed, so "Forgot password?" leads somewhere. */
   passwordReset: boolean;
-}
-
-function requiresPostLoginDocumentReload(redirectTo: string): boolean {
-  return new URL(redirectTo, "https://spoonjoy.app").pathname === "/oauth/authorize";
 }
 
 export function meta({}: Route.MetaArgs) {
@@ -143,7 +140,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   // An Apple sign-in in this browser that found no account left a pending link: connect it now.
   const clearedPendingAppleLink = await claimPendingAppleLinkFromCookie(() => getRequestDb(context), request, context.cloudflare?.env, user.id);
   if (clearedPendingAppleLink) response.headers.append("Set-Cookie", clearedPendingAppleLink);
-  if (requiresPostLoginDocumentReload(redirectTo)) {
+  if (requiresPostAuthDocumentReload(redirectTo)) {
     response.headers.set("X-Remix-Reload-Document", "true");
   }
   return response;

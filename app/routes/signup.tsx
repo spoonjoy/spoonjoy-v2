@@ -6,6 +6,7 @@ import { D1_WRITE_UNAVAILABLE_MESSAGE, d1UnavailableHeaders, isD1Unavailable } f
 import { findUsernameConflict } from "~/lib/account-identity.server";
 import { isValidEmail, normalizeEmail } from "~/lib/email";
 import { createUserSession, getUserId, sanitizeSessionRedirect } from "~/lib/session.server";
+import { requiresPostAuthDocumentReload } from "~/lib/auth-redirect.server";
 import { enforceAuthRateLimit } from "~/lib/rate-limit.server";
 import { normalizeUsername, USERNAME_HINT, usernameFormatError } from "~/lib/username";
 import { OAuthButtonGroup, OAuthError } from "~/components/oauth";
@@ -173,8 +174,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   // first. A new account starts at session version 0.
   const redirectTo = sanitizeSessionRedirect(new URL(request.url).searchParams.get("redirectTo"), "/");
   const response = await createUserSession(user.id, redirectTo, context.cloudflare?.env, request, { sessionVersion: 0, signInMethod: "password" });
-  // The connector consent screen must load as a document, as after log-in.
-  if (new URL(redirectTo, "https://spoonjoy.app").pathname === "/oauth/authorize") {
+  if (requiresPostAuthDocumentReload(redirectTo)) {
     response.headers.set("X-Remix-Reload-Document", "true");
   }
   return response;
