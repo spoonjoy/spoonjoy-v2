@@ -430,6 +430,8 @@ Authorization: Bearer sj_...
 
 With no `Authorization` header, `/mcp` lists every tool and answers `search_recipes`, `get_recipe`, `print_recipe`, `health` and `auth_status` for public recipes; a signed-out call to any other listed tool, or any call with a bad bearer token, challenges with OAuth protected-resource metadata at `/.well-known/oauth-protected-resource/mcp`. MCP delegated scopes use raw `kitchen:read` and `kitchen:write` for the full MCP kitchen tool surface: `kitchen:read` covers read tools, and `kitchen:write` unlocks write tools such as recipe/cookbook/spoon mutations plus shopping-list writes. Least-privilege shopping-list-only delegated tokens can use `shopping_list:read shopping_list:write`, but those tokens will not unlock recipe/cookbook/spoon MCP writes. Token-management MCP tools require personal `tokens:read` or `tokens:write` scopes; OAuth kitchen scopes do not grant token management.
 
+`auth_status` answers `signInEndsAt`, the time a connection made through an approval link or a personal token stops working, so an agent can ask its person to approve a new one first. It is `null` when the token has no end, and left out for OAuth connections, whose client refreshes them.
+
 ## OAuth Scope Mapping
 
 OAuth/MCP consent can use broad `kitchen:read` and `kitchen:write` scopes or least-privilege REST scopes. Account identity settings are intentionally separate: `kitchen:*` does not unlock `account:*`. The API maps delegated credentials onto owner-scoped operations while preventing cross-owner access. OAuth credentials do not receive token-management scopes.

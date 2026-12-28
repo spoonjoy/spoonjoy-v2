@@ -60,6 +60,8 @@ export interface ApiPrincipal {
   oauthClientId?: string | null;
   oauthIssuer?: string | null;
   oauthResource?: string | null;
+  /** When the bearer credential stops working, or null when it never does. Unset without one. */
+  credentialExpiresAt?: Date | null;
   scopes: string[];
   /**
    * The account's session version when this request authenticated (a browser session, or a bearer
@@ -165,6 +167,7 @@ function toPrincipal(
   oauthClientId?: string | null,
   oauthIssuer?: string | null,
   oauthResource?: string | null,
+  credentialExpiresAt?: Date | null,
 ): ApiPrincipal {
   return {
     id: user.id,
@@ -175,6 +178,7 @@ function toPrincipal(
     oauthClientId,
     oauthIssuer,
     oauthResource,
+    ...(credentialExpiresAt === undefined ? {} : { credentialExpiresAt }),
     scopes: [...scopes],
     ...(user.sessionVersion === undefined ? {} : { sessionVersion: user.sessionVersion }),
   };
@@ -520,6 +524,7 @@ export async function authenticateApiToken(
     credential.oauthClientId,
     oauthIssuer,
     credential.oauthResource,
+    effectiveCredentialExpiry(credential),
   );
 }
 
@@ -618,6 +623,7 @@ async function authenticateApiTokenOnD1(
     oauthClientId,
     oauthIssuer,
     nullableText(row.oauthResource, "oauthResource"),
+    effectiveCredentialExpiry({ expiresAt, oauthClientId }),
   );
 }
 

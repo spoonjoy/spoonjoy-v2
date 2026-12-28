@@ -1562,6 +1562,38 @@ describe("spoonjoy MCP tools", () => {
     expect(kitchen.scopes).not.toContain("account:write");
   });
 
+  it("says when a connection ends, so an agent can ask its person first", async () => {
+    const user = await context.db.user.create({ data: createTestUser() });
+    const status = async (token: string) => {
+      const principal = await authenticateApiToken(context.db, token, "https://spoonjoy.app");
+      return parseJson(await callSpoonjoyMcpTool("auth_status", {}, { db: context.db, principal }));
+    };
+
+    const started = parseJson(await callSpoonjoyMcpTool("start_agent_connection", { agentName: "slugger" }, context));
+    await context.db.agentConnectionRequest.update({
+      where: { id: new URL(started.authorizationUrl).pathname.split("/").pop()! },
+      data: { status: "approved", approvedById: user.id, approvedAt: new Date() },
+    });
+    const approved = parseJson(await callSpoonjoyMcpTool("poll_agent_connection", { deviceCode: started.deviceCode }, context));
+    const { expiresAt } = await context.db.apiCredential.findUniqueOrThrow({ where: { id: approved.credential.id } });
+    expect((await status(approved.token)).signInEndsAt).toBe(expiresAt!.toISOString());
+
+    const endless = await createApiCredential(context.db, user.id, "Endless", { scopes: ["kitchen:read"], expiresAt: null });
+    expect((await status(endless.token)).signInEndsAt).toBeNull();
+
+    const client = await context.db.oAuthClient.create({
+      data: { clientName: "Refreshing", redirectUris: "[]", issuer: "https://spoonjoy.app" },
+    });
+    const refreshing = await createApiCredential(context.db, user.id, "Refreshing", {
+      scopes: ["kitchen:read"], oauthClientId: client.id, oauthIssuer: "https://spoonjoy.app", expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect(await status(refreshing.token)).not.toHaveProperty("signInEndsAt");
+
+    expect(parseJson(await callSpoonjoyMcpTool("auth_status", {}, { db: context.db }))).not.toHaveProperty("signInEndsAt");
+    const session = { id: user.id, email: user.email, username: user.username, source: "session" as const, scopes: [] };
+    expect(parseJson(await callSpoonjoyMcpTool("auth_status", {}, { db: context.db, principal: session }))).not.toHaveProperty("signInEndsAt");
+  });
+
   it("starts and polls delegated agent connections over MCP", async () => {
     const user = await context.db.user.create({
       data: { email: uniqueEmail("delegated"), username: faker.internet.username() },

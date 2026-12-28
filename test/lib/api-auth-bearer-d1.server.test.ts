@@ -68,7 +68,7 @@ describe("bearer tokens on a D1 binding", () => {
   }
 
   it("answers as the Prisma path does, in one read and one usage write, without Prisma", async () => {
-    const created = await createApiCredential(db, userId, "Script", { scopes: ["kitchen:read"] });
+    const created = await createApiCredential(db, userId, "Script", { scopes: ["kitchen:read"], expiresAt: new Date(Date.now() + 60 * 60_000) });
     const before = d1.roundTrips();
     const principal = await bearer(created.token);
     expect(d1.roundTrips() - before).toBe(2);
