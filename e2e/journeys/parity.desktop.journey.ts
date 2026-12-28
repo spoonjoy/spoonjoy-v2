@@ -3,8 +3,9 @@
 // same screen (desk task spoonjoy/web-native-visual-parity, plan Task 4). The names match the native
 // ParityJourneys exactly.
 //
-// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, recipe-checked,
-// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty, tags, households, recipe-edit, settings.
+// Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), everyone-recipes, saved-recipes,
+// chefs (the desktop bar's other pages), recipe, recipe-checked, cook-step, cook-finish, cookbook, chef, sign-in,
+// kitchen-empty, tags, households, recipe-edit, settings.
 // The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), and the app has no tags or
 // households pages yet, so the sheet shows those sides as labelled gaps. Devices, each the size in points of the
 // simulator the native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
@@ -62,6 +63,14 @@ const TAB_SCREENS: TabScreen[] = [
     heading: "Find the thing you meant to cook.",
     ready: (page) => expect(seededRecipeLink(page.getByRole("region", { name: "Search results" }), "Lemon Herb Rice", LEMON_RICE)).toBeVisible(),
   },
+];
+
+// The pages the desktop bar links to beyond the tab bar's, each with its own screen in the app (everyoneRecipes,
+// savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here.
+const BAR_SCREENS: TabScreen[] = [
+  { screen: "everyone-recipes", path: "/recipes", heading: "Recipes worth opening." },
+  { screen: "saved-recipes", path: "/saved-recipes", heading: "Saved Recipes" },
+  { screen: "chefs", path: "/chefs", heading: "Chefs" },
 ];
 
 type Scheme = "light" | "dark";
@@ -164,7 +173,7 @@ async function withContext(
 }
 
 async function chefScreens(page: Page, testInfo: TestInfo, device: Device, scheme: Scheme) {
-  for (const { screen, path, heading, ready } of TAB_SCREENS) {
+  for (const { screen, path, heading, ready } of [...TAB_SCREENS, ...BAR_SCREENS]) {
     await open(page, path, heading);
     await ready?.(page);
     await shoot(page, testInfo, screen, device, scheme);
@@ -267,7 +276,7 @@ test.describe("Parity capture: the desktop bar's pages", () => {
     const links = page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link");
     await expect(links.first()).toBeVisible();
     const bar = await links.evaluateAll((anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname));
-    const shot = new Set([...TAB_SCREENS.map(({ path }) => path), HOUSEHOLDS, SETTINGS].map((path) => new URL(path, "https://spoonjoy.test").pathname));
+    const shot = new Set([...TAB_SCREENS, ...BAR_SCREENS].map(({ path }) => path).concat(HOUSEHOLDS, SETTINGS).map((path) => new URL(path, "https://spoonjoy.test").pathname));
     expect([...new Set(bar)].filter((path) => !shot.has(path)), "bar links whose page the capture never shoots").toEqual([]);
   });
 });
