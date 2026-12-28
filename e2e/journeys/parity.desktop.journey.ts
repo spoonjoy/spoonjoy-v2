@@ -257,6 +257,21 @@ test.describe("Parity capture: the tab bar's pages", () => {
   });
 });
 
+// The desktop bar links to more pages than the phone's tab bar, and a link with no screen here is a page the sheet never
+// pairs. Households and Settings are shot in chefScreens.
+test.describe("Parity capture: the desktop bar's pages", () => {
+  test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
+
+  test("shoots the page behind each link in the bar", async ({ page }) => {
+    await open(page, "/", "My Kitchen");
+    const links = page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link");
+    await expect(links.first()).toBeVisible();
+    const bar = await links.evaluateAll((anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname));
+    const shot = new Set([...TAB_SCREENS.map(({ path }) => path), HOUSEHOLDS, SETTINGS].map((path) => new URL(path, "https://spoonjoy.test").pathname));
+    expect([...new Set(bar)].filter((path) => !shot.has(path)), "bar links whose page the capture never shoots").toEqual([]);
+  });
+});
+
 // The Cookbooks shelf loads its covers lazily, and a cover still on its way when the shot is taken shows as an empty
 // tile under its "AI generated" badge, which the sheet then pairs with the app's photo (Journeys run 50642594670,
 // desktop dark; run 50517969285, iPad on its side, dark). Here every image arrives three seconds late, and none may
