@@ -272,7 +272,6 @@ export default function Index() {
 
         <section aria-label="What's next" className="mx-auto max-w-6xl px-5 pb-12 sm:px-8 lg:px-12">
           <p className="text-sm/6 text-[var(--sj-ink-soft)]">
-            Meal planning, households, moving in from other recipe apps and running Spoonjoy on your own server are on the way.{" "}
             <Link href="/roadmap">See the roadmap</Link>
           </p>
         </section>
