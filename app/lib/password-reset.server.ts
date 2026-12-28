@@ -87,7 +87,7 @@ export async function requestPasswordReset(
   if (recent >= PASSWORD_RESET_MAX_PER_WINDOW) return "throttled";
 
   // Only the newest link works.
-  await invalidatePasswordResetTokens(db, user.id, now);
+  await invalidatePasswordResetTokens(db, user.id);
 
   const token = generatePasswordResetToken();
   const tokenHash = await hashPasswordResetToken(token);
@@ -185,12 +185,13 @@ export async function recordPasswordResetEvent(
 
 /**
  * Ends every reset link the account has not used yet, by its time: `usedAt` stays for a link that reset the password
- * (`spentLinkAnswer`). Called on any password change.
+ * (`spentLinkAnswer`). The time is one that is past for every request, so a reset that checked the link before this, and
+ * claims it by its own earlier clock, finds it ended. Called on any password change.
  */
-export async function invalidatePasswordResetTokens(db: Database, userId: string, now: Date = new Date()): Promise<void> {
+export async function invalidatePasswordResetTokens(db: Database, userId: string): Promise<void> {
   await retryD1Write({ scope: "password_reset.invalidate" }, () => db.accountEmailToken.updateMany({
-    where: { userId, purpose: PASSWORD_RESET_PURPOSE, usedAt: null, expiresAt: { gt: now } },
-    data: { expiresAt: now },
+    where: { userId, purpose: PASSWORD_RESET_PURPOSE, usedAt: null },
+    data: { expiresAt: new Date(0) },
   }));
 }
 
@@ -282,7 +283,7 @@ export async function resetPasswordWithToken(
 
   const password = await hashPassword(input.password);
   await revokeAllAccountAccess(db, usable.userId, { d1: input.d1, password, now });
-  await invalidatePasswordResetTokens(db, usable.userId, now);
+  await invalidatePasswordResetTokens(db, usable.userId);
   await retryD1Write({ scope: "password_reset.verify_email" }, () => db.user.updateMany({
     where: { id: usable.userId, email: usable.email, emailVerifiedAt: null },
     data: { emailVerifiedAt: now },
