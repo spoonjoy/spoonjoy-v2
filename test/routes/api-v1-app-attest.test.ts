@@ -248,7 +248,7 @@ describe("App Attest on the app's sign-ins", () => {
         const response = await tokenAction({
           request: request.clone(), params: {}, context: { cloudflare: { env, ctx: { waitUntil: vi.fn() } } },
         } as never);
-        return [response.status, (vi.mocked(captureEvent).mock.calls.at(-1)?.[1].properties as Record<string, unknown>).app_proof];
+        return [response.status, (vi.mocked(captureEvent).mock.calls.at(-1)![1].properties as Record<string, unknown>).app_proof];
       };
       // The second try is refused, because a code works once.
       return [await send(), await send()];
