@@ -675,10 +675,16 @@ async function observeOAuthNavigationWithPage(input) {
     name: `Continue with ${provider[0].toUpperCase()}${provider.slice(1)}`,
   });
   let documentUrl = null;
+  let documentRequestId = null;
+  let documentStatus = null;
   const cdp = await page.context().newCDPSession(page);
   const frameTree = await cdp.send("Page.getFrameTree");
   const rootFrameId = frameTree.frameTree.frame.id;
+  const onDocumentAnswer = (event) => {
+    if (documentUrl && event.requestId === documentRequestId) documentStatus ??= (event.redirectResponse ?? event.response)?.status ?? null;
+  };
   const onDocumentRequest = (event) => {
+    onDocumentAnswer(event);
     if (
       event.type === "Document"
       && event.frameId === rootFrameId
@@ -686,10 +692,12 @@ async function observeOAuthNavigationWithPage(input) {
       && safePath(event.request?.url) === `/auth/${provider}`
     ) {
       documentUrl = event.request.url;
+      documentRequestId = event.requestId;
     }
   };
   await cdp.send("Network.enable");
   cdp.on("Network.requestWillBeSent", onDocumentRequest);
+  cdp.on("Network.responseReceived", onDocumentAnswer);
   await page.evaluate(() => {
     globalThis.__spoonjoyOAuthCanary.phase = "provider-click";
   });
@@ -698,8 +706,13 @@ async function observeOAuthNavigationWithPage(input) {
       page.waitForURL((url) => url.origin !== appOrigin, { timeout: 15_000 }),
       link.click(),
     ]);
+  } catch (cause) {
+    // This test keeps no trace, because a trace would hold sign-in addresses, so the error names the step that stalled (#1231).
+    const answer = documentStatus === null ? "was sent and got no answer" : `was answered with ${documentStatus}`;
+    throw new Error(`The page didn't leave for ${provider}: the request for /auth/${provider} ${documentUrl ? answer : "was never sent"}.`, { cause });
   } finally {
     cdp.off("Network.requestWillBeSent", onDocumentRequest);
+    cdp.off("Network.responseReceived", onDocumentAnswer);
     await cdp.detach();
   }
 
