@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Form, createMemoryRouter, RouterProvider } from "react-router";
+import { Form, createMemoryRouter, redirect, RouterProvider, useNavigation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
-import { KEEP_CLEAR } from "~/lib/pressed-controls";
+import { KEEP_CLEAR, pressedControls } from "~/lib/pressed-controls";
 
 const WINDOW_HEIGHT = 900;
 // Where each button's top edge is, by its text: the test DOM lays nothing out. All are in the toasts' column.
@@ -35,6 +35,8 @@ const message = () => screen.findByRole("alertdialog", { name: NETWORK_FAILURE_M
 
 function Page() {
   const [confirming, setConfirming] = useState(false);
+  const [askingInline, setAskingInline] = useState(false);
+  const saving = useNavigation().state !== "idle";
   return (
     <>
       <Form method="post">
@@ -45,6 +47,19 @@ function Page() {
         <p>Some words</p>
       </Form>
       <button type="button" onClick={() => setConfirming(true)}>Delete list</button>
+      <ul aria-label="People">
+        <li>
+          ben
+          {saving ? <span>Saving</span> : <Form method="post"><button type="submit">Make view-only</button></Form>}
+        </li>
+      </ul>
+      <section aria-label="Sessions">
+        {askingInline ? (
+          <Form method="post" onSubmit={() => setAskingInline(false)}><button type="submit">Confirm</button></Form>
+        ) : (
+          <div><button type="button" onClick={() => setAskingInline(true)}>Sign out everywhere</button></div>
+        )}
+      </section>
       {confirming ? (
         <Form method="post" role="alertdialog" aria-label="Delete it?" onSubmit={() => setConfirming(false)}>
           <button type="submit">Yes, delete</button>
@@ -125,13 +140,71 @@ describe("the lost-request message and the control that was pressed", () => {
     expect(keptClear()).toEqual(["Save name"]);
   });
 
-  it("forgets the press when the toaster goes", async () => {
+  it("moves to the second button when two different ones are lost in turn", async () => {
+    tops = { "Save photo": 500, "Save name": 420 };
+    await openPage(lost);
+    fireEvent.click(button("Save photo"));
+    await message();
+    expect(lift()).toBe("408px");
+    fireEvent.click(button("Save name"));
+    await waitFor(() => expect(keptClear()).toEqual(["Save name"]));
+    // Lifted over Save photo still, the message would be on top of this button. At rest, it is far below.
+    await waitFor(() => expect(lift()).toBe(""));
+  });
+
+  it.each([
+    ["another button's save works", () => Promise.resolve({ ok: true })],
+    ["another button's save answers with a redirect", () => Promise.reject(redirect("/"))],
+  ])("goes back to its usual place once %s", async (_, answer) => {
+    tops = { "Save photo": 830 };
+    const serverAction = vi.fn().mockImplementationOnce(lost).mockImplementation(answer);
+    await openPage(serverAction);
+    fireEvent.click(button("Save photo"));
+    await message();
+    expect(lift()).toBe("78px");
+    fireEvent.click(button("Save name"));
+    await waitFor(() => expect(serverAction).toHaveBeenCalledTimes(2));
+    expect(keptClear()).toEqual([]);
+    act(() => { toast("Saved", { duration: Infinity }); });
+    await screen.findAllByText("Saved");
+    await waitFor(() => expect(lift()).toBe(""));
+  });
+
+  it("stays clear of a button's row when the page swaps the button while it saves", async () => {
+    tops = { benSaving: 700, "benMake view-only": 700 };
+    await openPage(lost);
+    const before = button("Make view-only");
+    fireEvent.click(before);
+    await message();
+    const after = await screen.findByRole("button", { name: "Make view-only" });
+    expect(after).not.toBe(before);
+    expect(document.querySelector(KEEP_CLEAR)).toBe(after.closest("li"));
+    await waitFor(() => expect(lift()).toBe("208px"));
+  });
+
+  it("stays clear of the section when its question closes as the answer is sent", async () => {
+    await openPage(lost);
+    fireEvent.click(button("Sign out everywhere"));
+    fireEvent.click(button("Confirm"));
+    await message();
+    expect(document.querySelector(KEEP_CLEAR)).toBe(screen.getByRole("region", { name: "Sessions" }));
+    expect(screen.getByRole("region", { name: "Sessions" })).toContainElement(button("Sign out everywhere"));
+  });
+
+  it("stops watching when the toaster goes", async () => {
     const view = await openPage(lost);
     fireEvent.click(button("Delete list"));
+    expect(pressedControls()).toHaveLength(1);
     view.unmount();
-    await openPage(lost);
-    fireEvent.submit(button("Save name").closest("form")!);
-    await message();
-    expect(keptClear()).toEqual([]);
+    expect(pressedControls()).toEqual([]);
+
+    const later = document.body.appendChild(document.createElement("button"));
+    later.toggleAttribute("data-keep-clear", true);
+    const rewrite = vi.spyOn(later, "setAttribute");
+    fireEvent.click(later);
+    fireEvent.scroll(document);
+    expect(pressedControls()).toEqual([]);
+    expect(rewrite).not.toHaveBeenCalled();
+    later.remove();
   });
 });
