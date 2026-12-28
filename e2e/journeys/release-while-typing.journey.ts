@@ -1,8 +1,8 @@
 // A release replaces the site's files, so a page that was already open can't load code it hasn't
 // used yet. React Router answers by reloading the page, which would drop what somebody typed. The
 // report dialog posts to /moderation, whose code a recipe page doesn't hold, so refusing that file
-// is what a release looks like from here. The page sends the report at the same time as it asks for
-// that code, so the request is held here and no report is ever filed: a filed one hides the recipe.
+// is what a release looks like from here. React Router sends the report only
+// once it has that code. The request is held here too, so no report is ever filed: a filed one hides the recipe.
 import type { Page } from "@playwright/test";
 import { test, expect, type ExpectConsoleError } from "./support/journey";
 import { personaStorageStatePath } from "./support/personas";
@@ -20,6 +20,8 @@ async function reportAfterARelease(page: Page, expectConsoleError: ExpectConsole
   await page.route("**/moderation.data", () => {});
   expectConsoleError(/Error loading route module/);
   expectConsoleError(/dynamically imported module|Importing a module script failed/);
+  // The file is asked for twice: the page checks the connection with it (useSendElsewhere), then React Router loads it.
+  expectConsoleError(/404/, { url: CODE, optional: true });
   expectConsoleError(/404/, { url: CODE, optional: true });
 
   await page.goto("/recipes/qa-kitchen-recipe-lemon-rice");
