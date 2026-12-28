@@ -1,3 +1,5 @@
+import { toolRefusal } from "~/lib/tool-refusal.server";
+
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
   id?: number | string | null;
@@ -38,6 +40,7 @@ const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+export const INTERNAL_ERROR_MESSAGE = "Spoonjoy hit a problem it didn't expect and may not have finished. Check whether the change happened before trying again.";
 export const MCP_MODERN_PROTOCOL_VERSION = "2026-07-28";
 export const MCP_LEGACY_PROTOCOL_VERSION = "2025-06-18";
 // Square icons for clients that show one beside the connector's tool calls.
@@ -91,13 +94,13 @@ function requestId(value: unknown): number | string | null {
 }
 
 function parseCallParams(params: unknown): { name: string; args: Record<string, unknown> } {
-  if (!isObject(params)) throw new Error("tools/call params must be an object");
+  if (!isObject(params)) throw new JsonRpcError(INVALID_PARAMS, "tools/call params must be an object");
   if (typeof params.name !== "string" || !params.name.trim()) {
-    throw new Error("tools/call params.name is required");
+    throw new JsonRpcError(INVALID_PARAMS, "tools/call params.name is required");
   }
   const rawArgs = params.arguments;
   if (rawArgs === undefined) return { name: params.name, args: {} };
-  if (!isObject(rawArgs)) throw new Error("tools/call params.arguments must be an object");
+  if (!isObject(rawArgs)) throw new JsonRpcError(INVALID_PARAMS, "tools/call params.arguments must be an object");
   return { name: params.name, args: rawArgs };
 }
 
@@ -109,7 +112,7 @@ export interface HandleJsonRpcOptions {
   /** Exact version already selected by the HTTP transport. */
   protocolVersion?: string;
   /**
-   * Called with the raw Error before it's collapsed into a JSON-RPC failure.
+   * Called with the original thrown value before it's collapsed into a JSON-RPC failure.
    * Lets the transport (e.g. /mcp) report unexpected exceptions to its
    * observability sink without losing the original stack to the wire format.
    */
@@ -221,10 +224,10 @@ export async function handleJsonRpcMessage(
     if (error instanceof JsonRpcError) {
       return failure(id, error.code, error.message, error.data);
     }
+    const refusal = parsed.method === "tools/call" ? toolRefusal(error) : null;
+    if (refusal) return failure(id, INVALID_PARAMS, refusal.message);
     options.onError?.(error);
-    const message = error instanceof Error ? error.message : String(error);
-    const code = parsed.method === "tools/call" ? INVALID_PARAMS : INTERNAL_ERROR;
-    return failure(id, code, message);
+    return failure(id, INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE);
   }
 }
 

@@ -1,3 +1,4 @@
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import { ApiAuthError } from "~/lib/api-auth.server";
 import {
   storeImage,
@@ -124,7 +125,7 @@ export async function storeFoodImageBytes({
     throw new ApiAuthError(validationError, 400);
   }
   if (!bucket && !allowLocalImageFallback) {
-    throw new ApiAuthError("Image uploads require the PHOTOS bucket.", 503);
+    throw new SpoonjoyRefusal("Image uploads require the PHOTOS bucket.", 503);
   }
 
   const imageUrl = await storeImage({

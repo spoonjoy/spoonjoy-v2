@@ -1,6 +1,7 @@
 // One recipe's cook, for the tools an agent calls: where the person is, what they've checked, and moving it along. It goes
 // through the cook-session protocol (workers/cook-session-api.ts), so the web page, the Apple app and an agent all change
 // the same session by the same rules, and a write from one never overwrites another's.
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import type { PrismaClient } from "@prisma/client";
 import { ApiAuthError } from "~/lib/api-auth.server";
 import { handleCookSessionProtocolRequest, type CookProtocolOperation } from "../../../../workers/cook-session-api";
@@ -46,7 +47,7 @@ async function callCookSession(
   patch?: CookPatchBody,
 ): Promise<SessionAnswer> {
   if (!env?.COOK_SESSIONS || !env.DB || env.COOK_SESSION_PROTOCOL !== "v1") {
-    throw new ApiAuthError("This server doesn't keep cook progress.", 503);
+    throw new SpoonjoyRefusal("This server doesn't keep cook progress.", 503);
   }
   const method = { detail: "GET", start: "POST", patch: "PATCH" }[operation];
   const response = await handleCookSessionProtocolRequest(
@@ -61,7 +62,10 @@ async function callCookSession(
     { requireExpectedUser: false },
   );
   const { state = null, error } = await response.json() as { state?: CookState | null; error?: { message: string; state?: CookState } };
-  if (!response.ok && response.status !== 409) throw new ApiAuthError(error!.message, response.status);
+  if (!response.ok && response.status !== 409) {
+    if (response.status >= 500) throw new Error(`Cook session failed (${response.status}): ${JSON.stringify(error)}`);
+    throw new ApiAuthError(error!.message, response.status);
+  }
   return { status: response.status, message: error?.message ?? "", state: error?.state ?? state };
 }
 

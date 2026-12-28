@@ -999,12 +999,18 @@ describe("saved recipe cutover through the deployed Worker and Wrangler D1", () 
       }),
     });
 
+    // The agent isn't shown the database's words; the log has them.
+    const reason = "shopping_bulk_atomic_failure: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)";
+    expectConsoleError(
+      "An MCP request threw something Spoonjoy didn't expect",
+      new Error(`D1_ERROR: ${reason}`, { cause: new Error(reason) }),
+    );
     const blocked = await SELF.fetch(request(101));
     expect(blocked.status).toBe(200);
     await expect(blocked.json()).resolves.toMatchObject({
       jsonrpc: "2.0",
       id: 101,
-      error: { code: -32602 },
+      error: { code: -32603, message: "Spoonjoy hit a problem it didn't expect and may not have finished. Check whether the change happened before trying again." },
     });
     const blockedRow = await database().prepare(`
       SELECT COUNT(*) AS "count"

@@ -1,3 +1,5 @@
+import { toolRefusal } from "~/lib/tool-refusal.server";
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import type { Route } from "./+types/api.$";
 import { ApiAuthError, type ApiPrincipal } from "~/lib/api-auth.server";
 import { enforceRateLimit, rateLimitedResponse, type RateLimitScope } from "~/lib/rate-limit.server";
@@ -382,8 +384,7 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
     );
     return observeLegacyApiResponse({ request, context, response, startedAt, operation, principal });
   } catch (error) {
-    // ApiAuthError and "Recipe/Cookbook not found"-style errors are intentional
-    // client-visible failures — surface them at their proper status. Anything
+    // Typed refusals are intentional client-visible failures. Anything
     // else is an unexpected bug or infra failure: log it via PostHog (so prod
     // incidents aren't invisible) and respond 500 with a generic message rather
     // than leaking the raw error.
@@ -404,6 +405,7 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
         {
           "Retry-After": "1",
           "Cache-Control": "private, no-store",
+          "X-Spoonjoy-Error-Code": PRODUCT_ACTIVATION_PENDING_CODE,
         },
       );
       return observeLegacyApiResponse({
@@ -437,8 +439,9 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
         errorCode: D1_WRITE_UNAVAILABLE_CODE,
       });
     }
-    if (error instanceof ApiAuthError) {
-      const response = apiJson({ ok: false, error: { message: error.message, status: error.status } }, error.status);
+    const refusal = toolRefusal(error);
+    if (refusal) {
+      const response = apiJson({ ok: false, error: { message: refusal.message, status: refusal.status, code: "spoonjoy_refusal" } }, refusal.status);
       return observeLegacyApiResponse({
         request,
         context,
@@ -446,12 +449,15 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
         startedAt,
         operation,
         principal,
-        routeTemplate: error.status === 404 && !operation ? "/api/{unknown}" : undefined,
-        errorCode: "api_auth_error",
+        routeTemplate: refusal.status === 404 && !operation ? "/api/{unknown}" : undefined,
+        errorCode: error instanceof ApiAuthError && !(error instanceof SpoonjoyRefusal) &&
+          (!operation || refusal.status === 401 || refusal.status === 403)
+          ? "api_auth_error"
+          : refusal.status === 404 ? "not_found" : refusal.status >= 500 ? "service_unavailable" : "validation_error",
       });
     }
     if (error instanceof RequestBodyTooLargeError) {
-      const response = apiJson({ ok: false, error: { message: error.message, status: error.status } }, error.status);
+      const response = apiJson({ ok: false, error: { message: error.message, status: error.status, code: "spoonjoy_refusal" } }, error.status);
       return observeLegacyApiResponse({
         request,
         context,
@@ -482,7 +488,10 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
         }
       }
       const response = apiJson(
-        { ok: false, error: { message: error.message, status: error.status } },
+        {
+          ok: false,
+          error: { message: error.message, status: error.status, ...(EXPECTED_IMPORT_ERROR_CODES.has(error.code) ? { code: "spoonjoy_refusal" } : {}) },
+        },
         error.status,
       );
       return observeLegacyApiResponse({
@@ -495,18 +504,7 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
         errorCode: error.code,
       });
     }
-    if (error instanceof Error && /not found/i.test(error.message)) {
-      const response = apiJson({ ok: false, error: { message: error.message, status: 404 } }, 404);
-      return observeLegacyApiResponse({
-        request,
-        context,
-        response,
-        startedAt,
-        operation,
-        principal,
-        errorCode: "not_found",
-      });
-    }
+    console.error("An API request threw something Spoonjoy didn't expect", error);
     if (waitUntil && cfEnv) {
       const phConfig = resolvePostHogServerConfig(cfEnv);
       if (phConfig.enabled) {

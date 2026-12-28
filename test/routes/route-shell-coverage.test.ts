@@ -4,6 +4,7 @@ import {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
 } from "~/lib/oauth-metadata.server";
+import { expectConsoleError } from "../warning-policy";
 
 function routeArgs(request: Request, extras: Record<string, unknown> = {}) {
   return {
@@ -362,13 +363,17 @@ describe("route shell coverage", () => {
     );
   });
 
-  it("maps legacy REST operation not-found errors to 404", async () => {
+  it.each([
+    [404, "Recipe not found", "not_found"],
+    [503, "This server has no households.", "service_unavailable"],
+  ])("answers a legacy REST operation's %i refusal with its status and words", async (status, message, errorCode) => {
+    const { SpoonjoyRefusal } = await import("~/lib/spoonjoy-refusal.server");
     const captureEvent = vi.fn(async () => undefined);
     vi.doMock("~/lib/spoonjoy-api.server", () => ({
       listSpoonjoyApiOperations: () => [],
       isSpoonjoyOperationRetryableAfterD1Error: () => false,
       callSpoonjoyApiOperation: vi.fn(async () => {
-        throw new Error("Recipe not found");
+        throw new SpoonjoyRefusal(message, status);
       }),
     }));
     vi.doMock("~/lib/analytics-server", async (importOriginal) => ({
@@ -386,10 +391,10 @@ describe("route shell coverage", () => {
       },
     ));
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(status);
     await expect(response.json()).resolves.toMatchObject({
       ok: false,
-      error: { status: 404, message: "Recipe not found" },
+      error: { status, message, code: "spoonjoy_refusal" },
     });
     expect(captureEvent).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: true, key: "ph_test" }),
@@ -398,13 +403,13 @@ describe("route shell coverage", () => {
         properties: expect.objectContaining({
           route_template: "/api/{operation}",
           operation: "health",
-          status: 404,
-          error_code: "not_found",
+          status,
+          error_code: errorCode,
           request_id: "unknown",
         }),
       }),
     );
-    expect(JSON.stringify(captureEvent.mock.calls)).not.toContain("Recipe not found");
+    expect(JSON.stringify(captureEvent.mock.calls)).not.toContain(message);
     expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
   });
 
@@ -425,6 +430,7 @@ describe("route shell coverage", () => {
     }));
 
     const { loader } = await import("~/routes/api.$");
+    expectConsoleError("An API request threw something Spoonjoy didn't expect", new Error("unexpected route bug"));
     const waitUntil = vi.fn();
     const response = await loader(routeArgs(
       new Request("https://spoonjoy.app/api/health"),
@@ -470,6 +476,8 @@ describe("route shell coverage", () => {
     }));
 
     const { loader } = await import("~/routes/api.$");
+    expectConsoleError("An API request threw something Spoonjoy didn't expect", new Error("unexpected route bug"));
+    expectConsoleError("An API request threw something Spoonjoy didn't expect", new Error("unexpected route bug"));
     const disabledAnalyticsWaitUntil = vi.fn();
     const disabledAnalyticsResponse = await loader(routeArgs(
       new Request("https://spoonjoy.app/api/health"),

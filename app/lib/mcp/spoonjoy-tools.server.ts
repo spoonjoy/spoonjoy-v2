@@ -5,6 +5,7 @@ import {
   type SpoonjoyMcpToolDescriptor,
 } from "~/lib/spoonjoy-api.server";
 import { personOnlyMcpResult } from "~/lib/mcp/declared-actions.server";
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 
 /**
  * The answer to a call to a person-only action (actions/spoonjoy.actions.mts): no agent door offers it, so a call is
@@ -47,7 +48,7 @@ export async function callSpoonjoyMcpTool(
   // uses for an unknown op, so an MCP client cannot reach a REST-only tool by
   // name even though the operation still exists in the API registry.
   if (MCP_EXCLUDED_TOOLS.has(name)) {
-    throw new Error(`Unknown Spoonjoy operation: ${name}. Fix: call tools/list for the tool names.`);
+    throw new SpoonjoyRefusal(`Unknown Spoonjoy operation: ${name}. Fix: call tools/list for the tool names.`, 404);
   }
   const result = await callSpoonjoyApiOperation(name, args, context);
   return JSON.stringify(result, null, 2);

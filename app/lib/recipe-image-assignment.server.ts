@@ -1,3 +1,4 @@
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import { ApiAuthError } from "~/lib/api-auth.server";
 import { validateFoodImageDataUrl } from "~/lib/image-upload-tools.server";
 
@@ -69,7 +70,7 @@ export async function validateRecipeImageAssignment({
     throw new ApiAuthError("Recipe imageUrl must belong to the recipe owner.", 400);
   }
   if (!bucket) {
-    throw new ApiAuthError("Stored recipe image assignment requires the PHOTOS bucket.", 503);
+    throw new SpoonjoyRefusal("Stored recipe image assignment requires the PHOTOS bucket.", 503);
   }
   const object = await bucket.get(key);
   if (!object) {
@@ -103,7 +104,7 @@ export async function validateSpoonPhotoAssignment({
     throw new ApiAuthError("Spoon photoUrl must belong to the spoon owner.", 400);
   }
   if (!bucket) {
-    throw new ApiAuthError("Stored spoon photo assignment requires the PHOTOS bucket.", 503);
+    throw new SpoonjoyRefusal("Stored spoon photo assignment requires the PHOTOS bucket.", 503);
   }
   const object = await bucket.get(key);
   if (!object) {

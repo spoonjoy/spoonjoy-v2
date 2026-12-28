@@ -97,6 +97,13 @@ export type PlannedMeal =
   | { status: "recipe-unavailable" }
   | { status: "invalid"; error: string };
 
+export class PlanEntryConflictError extends Error {
+  constructor() {
+    super("Another plan has an entry with this id.");
+    this.name = "PlanEntryConflictError";
+  }
+}
+
 /** The meal's other entries that day, in the order the plan shows them. */
 async function slotOthers(store: PlanStore, plan: PlanSettings, slot: Pick<PlanEntry, "date" | "mealType">, entryId: string): Promise<PlanEntry[]> {
   const day = planWeek(await store.entriesBetween(plan, slot.date, slot.date), slot.date)[0];
@@ -121,7 +128,7 @@ export async function planMeal(store: PlanStore, scope: PlanScope, entryId: stri
   if (position !== null) return { status: "planned", added: true, entry: { ...entry, position, listedScale: 0 } };
   // The same add, sent twice at once: the other one made the entry.
   const made = await store.findEntry(plan, entryId);
-  if (!made) throw new Error("Another plan has an entry with this id.");
+  if (!made) throw new PlanEntryConflictError();
   return made.removed ? { status: "removed" } : { status: "planned", added: false, entry: made.entry };
 }
 

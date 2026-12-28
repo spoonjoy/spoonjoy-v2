@@ -1,9 +1,10 @@
 // @vitest-environment node
 // An agent moves a cook along: the same session the web page and the Apple app keep, through the same protocol.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticateApiToken, createApiCredential } from "~/lib/api-auth.server";
 import { db } from "~/lib/db.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, type SpoonjoyMcpContext } from "~/lib/mcp/spoonjoy-tools.server";
+import { handleJsonRpcMessage, INTERNAL_ERROR_MESSAGE } from "~/lib/mcp/json-rpc.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { fakeCookSessions, type FakeCookSessions } from "../../helpers/cook-sessions";
 import { sqliteD1, type SqliteD1 } from "../../helpers/sqlite-d1";
@@ -60,6 +61,41 @@ describe("cook progress by tool", () => {
   }
 
   const checkedItems = ({ cook }: Answer) => cook.steps.flatMap((step) => step.checklist).filter((item) => item.checked).map((item) => item.itemId);
+
+  it("does not expose a cook-session 5xx body as an actionable refusal", async () => {
+    const { user, context } = await signedIn();
+    const { recipeId } = await riceBy(user.id);
+    sessions.binding.get = () => ({
+      fetch: async () => Response.json({ error: { message: "storage library secret" } }, { status: 503 }),
+    });
+    const onError = vi.fn();
+    const response = await handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_cook_progress", arguments: { recipeId } } },
+      {
+        listTools: () => ({ tools: [] }),
+        callTool: async (name, args) => ({ content: [{ type: "text", text: await callSpoonjoyMcpTool(name, args, context) }] }),
+      },
+      { onError },
+    );
+    expect(response).toMatchObject({ error: { code: -32603, message: INTERNAL_ERROR_MESSAGE } });
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("storage library secret") }));
+  });
+
+  it("keeps the explicit missing cook-service refusal actionable", async () => {
+    const { user, context } = await signedIn();
+    const { recipeId } = await riceBy(user.id);
+    const onError = vi.fn();
+    const response = await handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_cook_progress", arguments: { recipeId } } },
+      {
+        listTools: () => ({ tools: [] }),
+        callTool: async (name, args) => ({ content: [{ type: "text", text: await callSpoonjoyMcpTool(name, args, { ...context, env: {} }) }] }),
+      },
+      { onError },
+    );
+    expect(response).toMatchObject({ error: { code: -32602, message: "This server doesn't keep cook progress." } });
+    expect(onError).not.toHaveBeenCalled();
+  });
 
   it("lists a read that needs kitchen:read, and a write that is safe to repeat", async () => {
     const tools = listSpoonjoyMcpTools();

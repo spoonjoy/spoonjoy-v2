@@ -142,6 +142,8 @@ Add this to an agent bundle's `agent.json`:
 
 `vault?:` is Ouro's optional vault reference: the MCP server still starts before the first token exists, so it can generate the browser approval link. After approval, store the returned token in `spoonjoy.app` as the password field with username `api-token`.
 
+The remote stdio bridge shows a refusal's details only when `/api` marks it `spoonjoy_refusal`; known retry codes use fixed bridge messages. Older servers without those markers still work, but their refusals appear as generic internal errors until the server is updated. Unexpected errors are logged on the server (and bridge) rather than exposed to the agent.
+
 For local development without vault injection, use a literal `SPOONJOY_MCP_API_TOKEN` or a local test `SPOONJOY_MCP_USER_EMAIL`. If both are missing, public read tools still work and owner-scoped tools return an authentication/configuration error unless `ownerEmail` is provided in the tool call.
 
 ## Local Smoke

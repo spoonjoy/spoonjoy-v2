@@ -5,6 +5,7 @@ import type {
 } from "@prisma/client";
 import { d1Binding, type D1Query, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import { d1WriteOnceClaim, type D1WriteOnceClaim, type D1WriteOnceKey } from "~/lib/d1-write-once.server";
 import {
   d1Guard,
@@ -469,7 +470,7 @@ export async function addShoppingListItem(
     });
     if (!list) return null;
   }
-  throw new Error("Shopping list item add kept losing to concurrent writes; try again");
+  throw new SpoonjoyRefusal("The list kept changing while this was added, so it was not added. Try again.", 409);
 }
 
 export async function mutateCompatibleShoppingListItem<T>(
@@ -495,6 +496,8 @@ export async function mutateCompatibleShoppingListItem<T>(
   }
 }
 
+const TOO_MUCH = "At that scale an amount is too large for a shopping list. Send a smaller scaleFactor.";
+
 export function coalesceShoppingRecipeIngredients(
   candidates: ShoppingRecipeIngredientCandidate[],
   scaleFactor: number,
@@ -512,7 +515,7 @@ export function coalesceShoppingRecipeIngredients(
   for (const candidate of sorted) {
     const scaledQuantity = candidate.quantity * scaleFactor;
     if (!Number.isFinite(scaledQuantity)) {
-      throw new RangeError("Shopping-list recipe quantity must be finite");
+      throw new SpoonjoyRefusal(TOO_MUCH);
     }
 
     const key = identityKey(candidate.ingredientRefId, candidate.unitId);
@@ -530,7 +533,7 @@ export function coalesceShoppingRecipeIngredients(
 
     const quantity = existing.quantity + scaledQuantity;
     if (!Number.isFinite(quantity)) {
-      throw new RangeError("Shopping-list recipe quantity must be finite");
+      throw new SpoonjoyRefusal(TOO_MUCH);
     }
     existing.quantity = quantity;
     existing.categoryKey ??= candidate.categoryKey;

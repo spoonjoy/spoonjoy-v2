@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createJsonRpcLineSession } from "~/lib/mcp/json-rpc-stdio.server";
-import type { JsonRpcToolRouter } from "~/lib/mcp/json-rpc.server";
+import { INTERNAL_ERROR_MESSAGE, type JsonRpcToolRouter } from "~/lib/mcp/json-rpc.server";
+import { expectConsoleError } from "../../warning-policy";
 
 function createIo() {
   const events: string[] = [];
@@ -18,6 +19,20 @@ function createIo() {
 }
 
 describe("createJsonRpcLineSession", () => {
+  it("logs the original tool exception without sending it over stdio", async () => {
+    const failure = new Error("database detail");
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", failure);
+    const { events, io } = createIo();
+    const session = createJsonRpcLineSession({
+      listTools: () => ({ tools: [] }),
+      callTool: async () => { throw failure; },
+    }, io);
+    session.onLine(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "x" } }));
+    await session.close();
+    expect(events[0]).toContain('"code":-32603');
+    expect(events[0]).not.toContain("database detail");
+  });
+
   it("waits for in-flight JSON-RPC calls before disconnecting", async () => {
     let resolveCall!: () => void;
     const router: JsonRpcToolRouter = {
@@ -85,6 +100,7 @@ describe("createJsonRpcLineSession", () => {
   });
 
   it("writes an internal error response when response serialization fails", async () => {
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", new TypeError("Do not know how to serialize a BigInt"));
     const router: JsonRpcToolRouter = {
       listTools: () => ({ invalidForJson: BigInt(1) }),
       callTool: async () => ({ ok: true }),
@@ -98,11 +114,12 @@ describe("createJsonRpcLineSession", () => {
     expect(events).toHaveLength(2);
     expect(events[0]).toContain('"id":null');
     expect(events[0]).toContain('"code":-32603');
-    expect(events[0]).toContain("Do not know how to serialize a BigInt");
+    expect(events[0]).toContain(INTERNAL_ERROR_MESSAGE);
     expect(events[1]).toBe("disconnect");
   });
 
   it("handles non-Error write failures", async () => {
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", "write failed");
     const events: string[] = [];
     let shouldThrow = true;
     const router: JsonRpcToolRouter = {
@@ -127,11 +144,13 @@ describe("createJsonRpcLineSession", () => {
 
     expect(events).toHaveLength(2);
     expect(events[0]).toContain('"id":null');
-    expect(events[0]).toContain("write failed");
+    expect(events[0]).toContain(INTERNAL_ERROR_MESSAGE);
     expect(events[1]).toBe("disconnect");
   });
 
   it("keeps the queue settled when internal error writes fail", async () => {
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", new TypeError("Do not know how to serialize a BigInt"));
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", new TypeError("Do not know how to serialize a BigInt"));
     const events: string[] = [];
     const router: JsonRpcToolRouter = {
       listTools: () => ({ invalidForJson: BigInt(1) }),

@@ -2004,10 +2004,23 @@ describe("spoonjoy-api spoon operations", () => {
           idempotencyKey: "set-cover-raw-error",
         },
         { db: rawErrorDb, principal: chef },
-      )).rejects.toMatchObject({
-        status: 400,
-        message: "The cover change threw a value that is not an Error",
-      });
+      )).rejects.toBe("raw lifecycle failure");
+
+      const failure = new Error("database detail in cover lifecycle");
+      const brokenDb = {
+        ...db,
+        $transaction: async () => { throw failure; },
+      } as unknown as Database;
+      await expect(callSpoonjoyApiOperation(
+        "set_active_recipe_cover",
+        {
+          recipeId: recipe.id,
+          coverId: active.id,
+          variant: "image",
+          idempotencyKey: "set-cover-broken-db",
+        },
+        { db: brokenDb, principal: chef },
+      )).rejects.toBe(failure);
     });
   });
 

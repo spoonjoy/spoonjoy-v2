@@ -450,11 +450,11 @@ describe("shopping-list compatibility mutations", () => {
       iconKey: null,
     };
     expect(() => coalesceShoppingRecipeIngredients([candidate], 2))
-      .toThrow("Shopping-list recipe quantity must be finite");
+      .toThrow("At that scale an amount is too large for a shopping list. Send a smaller scaleFactor.");
     expect(() => coalesceShoppingRecipeIngredients([
       candidate,
       { ...candidate, ingredientId: "ingredient-b" },
-    ], 1)).toThrow("Shopping-list recipe quantity must be finite");
+    ], 1)).toThrow("At that scale an amount is too large for a shopping list. Send a smaller scaleFactor.");
   });
 
   it("executes or skips local Prisma batches and propagates ordinary native failures", async () => {
