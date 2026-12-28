@@ -15,12 +15,18 @@ export const OAUTH_SCOPE_LABELS: Record<string, string> = {
 
 const quotedLabels = (scopes: readonly string[]) => scopes.map((scope) => `"${OAUTH_SCOPE_LABELS[scope]}"`).join(" and ");
 
-// No app connection is ever given these; the person manages tokens signed in to Spoonjoy.
-const TOKENS_ARE_THE_PERSONS = "No connection can be allowed this. The person makes and revokes tokens on Spoonjoy's settings page, under API and app access.";
+// No app connection is ever given these scopes; the person manages tokens signed in to Spoonjoy.
+const TOKENS_ARE_THE_PERSONS = "Connecting again can't allow this. The person makes and revokes tokens on Spoonjoy's settings page, under API and app access.";
 
-/** How an app connected through the consent page gets the scopes it lacks. */
-export function connectedAppScopeFix(missing: readonly string[]): string {
+/**
+ * How a caller of /mcp gets the scopes it lacks. One that sends a fixed token keeps sending it, so
+ * its person must take the token out before connecting can help.
+ */
+export function mcpScopeFix(missing: readonly string[], signedInWithOAuth: boolean): string {
   if (!missing.every((scope) => scope in OAUTH_SCOPE_LABELS)) return TOKENS_ARE_THE_PERSONS;
+  if (!signedInWithOAuth) {
+    return `Fix: this connection uses a fixed token. Have the person remove it from your MCP client's settings, connect Spoonjoy there and allow ${quotedLabels(missing)}.`;
+  }
   return `Fix: connect Spoonjoy again in your MCP client and have the person allow ${quotedLabels(missing)}.`;
 }
 
@@ -28,7 +34,7 @@ export function connectedAppScopeFix(missing: readonly string[]): string {
 export function agentConnectionScopeFix(missing: readonly string[], granted: readonly string[]): string {
   if (!missing.every((scope) => scope in OAUTH_SCOPE_LABELS)) return TOKENS_ARE_THE_PERSONS;
   if (!missing.every(isGrantableAgentConnectionScope)) {
-    return `An approval link can't allow this. The person changes it on Spoonjoy's settings page, or connects Spoonjoy in an MCP client and allows ${quotedLabels(missing)}.`;
+    return `An approval link can't allow this. The person sees and changes it on Spoonjoy's settings page, or connects Spoonjoy in an MCP client and allows ${quotedLabels(missing)}.`;
   }
   const scopes = [...granted.filter(isGrantableAgentConnectionScope), ...missing].join(" ");
   return `Fix: call start_agent_connection with scopes "${scopes}" and have the person approve it.`;
