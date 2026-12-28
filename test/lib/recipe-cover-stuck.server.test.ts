@@ -240,4 +240,49 @@ describe("settleStuckCoverGenerations", () => {
 
     expect(settled).toMatchObject({ status: "processing", generationStatus: "processing", failureReason: null });
   });
+
+  // A cook's photo sent again becomes the cover only if the recipe is as its first try saved it.
+  it.each([
+    ["Prisma", () => prismaStuckCoverStore(db)],
+    ["D1", () => d1StuckCoverStore(d1.binding)],
+  ].flatMap(([name, store]) => [
+    { name, store, stored: null },
+    { name, store, stored: "2026-10-09T11:00:00.123Z" },
+    { name, store, stored: "2026-10-09T11:00:00.123+00:00" },
+  ]) as Array<{ name: string; store: () => StuckCoverStore; stored: string | null }>)(
+    "is no cover choice: a saved choice that was current stays current, and an older one stays older, through $name ($stored)",
+    async ({ store, stored }) => {
+      const seeded = await seed();
+      const changedAt = new Date("2026-10-09T11:00:00.123Z");
+      if (stored) await d1.binding.prepare(`UPDATE "Recipe" SET "updatedAt" = ? WHERE "id" = ?`).bind(stored, seeded.recipe.id).run();
+      else await db.recipe.update({ where: { id: seeded.recipe.id }, data: { updatedAt: changedAt } });
+      const save = async (key: string, recipeId: string, updatedAt: Date) => {
+        const reservation = await db.apiIdempotencyKey.create({
+          data: {
+            userId: seeded.recipe.chefId, clientKey: "chef", key, operation: "recipes.spoons.create", requestHash: key,
+            expiresAt: new Date(NOW.getTime() + 60_000),
+          },
+        });
+        const { id } = await db.apiMutationTombstone.create({
+          data: {
+            idempotencyKeyId: reservation.id, operation: "recipes.spoons.create", resourceType: "recipe_cover_choice", resourceId: recipeId,
+            payload: JSON.stringify({ activeCoverId: null, activeCoverVariant: null, coverMode: "none", updatedAt }),
+          },
+        });
+        return async () => JSON.parse((await db.apiMutationTombstone.findUniqueOrThrow({ where: { id } })).payload!);
+      };
+      const older = new Date(changedAt.getTime() - 1);
+      const current = await save("current", seeded.recipe.id, changedAt);
+      const outdated = await save("outdated", seeded.recipe.id, older);
+      const elsewhere = await save("elsewhere", "another-recipe", changedAt);
+
+      await settleStuckCoverGenerations(store(), seeded.recipe.id, [seeded.deadPlaceholder], NOW);
+
+      const choice = { activeCoverId: null, activeCoverVariant: null, coverMode: "none" };
+      await expect(db.recipe.findUniqueOrThrow({ where: { id: seeded.recipe.id } })).resolves.toMatchObject({ updatedAt: NOW });
+      expect(await current()).toEqual({ ...choice, updatedAt: NOW.toISOString() });
+      expect(await outdated()).toEqual({ ...choice, updatedAt: older.toISOString() });
+      expect(await elsewhere()).toEqual({ ...choice, updatedAt: changedAt.toISOString() });
+    },
+  );
 });

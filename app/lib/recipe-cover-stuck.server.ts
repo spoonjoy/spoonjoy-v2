@@ -1,5 +1,5 @@
 import type { PrismaClient, RecipeCover } from "@prisma/client";
-import { d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { d1EpochMsSql, d1ReadBatch, type D1Query, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
 import { isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
 import { mapModel, RECIPE_COVER_COLUMNS, selectColumns } from "~/lib/d1-models.server";
@@ -7,6 +7,7 @@ import {
   touchNativeSyncCookbooksForRecipeOperation,
   touchNativeSyncRecipeOperation,
 } from "~/lib/native-sync-invalidation.server";
+import { SAVED_COVER_CHOICE_RESOURCE } from "~/lib/spoon-cover-activation.server";
 
 /**
  * A cover generation runs in the background after its request answers, and the Worker can
@@ -44,6 +45,23 @@ export interface StuckCoverStore {
   read(recipeId: string, coverIds: string[]): Promise<RecipeCover[]>;
 }
 
+/**
+ * A cook sent again with its photo makes it the cover only if the recipe's `updatedAt` is still the saved one. Settling
+ * moves that time but is no cover choice, so saved choices that were still current move with it. Runs before the recipe is
+ * touched.
+ */
+function keepSavedCoverChoicesCurrent(recipeId: string, now: Date): D1Query {
+  return [
+    `UPDATE "ApiMutationTombstone" SET "payload" = json_set("payload", '$.updatedAt', ?)
+     WHERE "resourceType" = ? AND "resourceId" = ?
+       AND ${d1EpochMsSql(`json_extract("payload", '$.updatedAt')`)} = (SELECT ${d1EpochMsSql(`"updatedAt"`)} FROM "Recipe" WHERE "id" = ?)`,
+    d1Timestamp(now),
+    SAVED_COVER_CHOICE_RESOURCE,
+    recipeId,
+    recipeId,
+  ];
+}
+
 /** A failed generation leaves a cover that has an image usable, as markStylizationFailed does. */
 const FAILED_GENERATION = { generationStatus: "failed", failureReason: STUCK_COVER_FAILURE_REASON } as const;
 
@@ -64,6 +82,7 @@ export function prismaStuckCoverStore(db: PrismaClient): StuckCoverStore {
       await db.$transaction([
         db.recipeCover.updateMany({ where: stillStuck({ imageUrl: "" }), data: { status: "failed", ...FAILED_GENERATION } }),
         db.recipeCover.updateMany({ where: stillStuck({ NOT: { imageUrl: "" } }), data: { status: "ready", ...FAILED_GENERATION } }),
+        db.$executeRawUnsafe(...keepSavedCoverChoicesCurrent(recipeId, now)),
         touchNativeSyncRecipeOperation(db, recipeId, now),
         touchNativeSyncCookbooksForRecipeOperation(db, recipeId, now),
       ]);
@@ -100,6 +119,7 @@ export function d1StuckCoverStore(d1: D1ReadDatabase): StuckCoverStore {
           recipeId,
           cutoff.getTime(),
         ],
+        keepSavedCoverChoicesCurrent(recipeId, now),
         [`UPDATE "Recipe" SET "updatedAt" = ? WHERE "id" = ?`, touchedAt, recipeId],
         [
           `UPDATE "Cookbook" SET "updatedAt" = ?
