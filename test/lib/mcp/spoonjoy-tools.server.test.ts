@@ -2289,8 +2289,9 @@ describe("spoonjoy MCP tools", () => {
     await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id }, context);
     await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 0.5 }, context);
     await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 2 }, context);
+    await callSpoonjoyMcpTool("add_recipe_to_shopping_list", { recipeId: recipe.recipe.id, scaleFactor: 100 }, context);
     const list = parseJson(await callSpoonjoyMcpTool("get_shopping_list", {}, context));
-    expect(list.shoppingList.items[0]).toMatchObject({ name: "sugar", quantity: 7 });
+    expect(list.shoppingList.items[0]).toMatchObject({ name: "sugar", quantity: 207 });
   });
 
   it.each([0, -1, Infinity, NaN, "2"])("rejects invalid recipe scale %s before writing", async (scaleFactor) => {

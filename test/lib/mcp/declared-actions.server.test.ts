@@ -53,7 +53,12 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
 
   it("keeps every MCP tool's accepted input as it was before the tool was declared", () => {
     // The fixture is the tools that predate the declarations; a tool first made as a declaration has no before.
-    const served = Object.fromEntries(listSpoonjoyMcpTools().filter((tool) => tool.name in inputsBefore.tools).map((tool) => [tool.name, canonical(accepted(tool.inputSchema))]));
+    const served = Object.fromEntries(listSpoonjoyMcpTools().filter((tool) => tool.name in inputsBefore.tools).map((tool) => {
+      if (tool.name !== "add_recipe_to_shopping_list") return [tool.name, canonical(accepted(tool.inputSchema))];
+      const { scaleFactor, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
+      expect(scaleFactor).toMatchObject({ type: "number", minimum: 0 });
+      return [tool.name, canonical(accepted({ ...tool.inputSchema, properties }))];
+    }));
     const before = Object.fromEntries(Object.entries(inputsBefore.tools).map(([name, schema]) => [name, canonical(accepted(schema))]));
     expect(served).toEqual(before);
   });

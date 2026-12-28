@@ -3228,6 +3228,10 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
     const email = requireOwnerEmail(args, context);
     const recipeId = requiredString(args, "recipeId");
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
+    const scaleFactor = args.scaleFactor ?? 1;
+    if (typeof scaleFactor !== "number" || !Number.isFinite(scaleFactor) || scaleFactor <= 0) {
+      throw new Error("scaleFactor must be a number greater than 0. Fix: send a positive number or leave it out.");
+    }
 
     const owner = await getOrCreateOwner(context, email);
     const shoppingList = await getOrCreateShoppingList(context.db, owner.id);
@@ -3251,14 +3255,14 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         categoryKey: null,
         iconKey: null,
       })),
-      1,
+      scaleFactor,
     );
     const nativeD1 = asCompatibleD1Database(context.env?.DB);
     // Quantities add up, so on D1 the batch writes once under a key: the caller's idempotencyKey,
     // so a repeat of the call adds nothing more, or else this request's own, so a retry after a
     // transient D1 error within it adds nothing more.
     const writeKey = nativeD1
-      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: { recipeId } })
+      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: scaleFactor === 1 ? { recipeId } : { recipeId, scaleFactor } })
       : null;
     // The winning try noted the items it created; the tool answers counts, not items.
     const replay = async (createdIds: string[]) => ({

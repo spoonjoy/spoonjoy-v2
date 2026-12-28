@@ -306,7 +306,7 @@ export const cliInput: Readonly<Record<string, Readonly<Record<string, string>>>
   "set-shopping-list-item-checked": { "owner-email": "ownerEmail", "list-id": "listId", "item-id": "itemId" },
   "remove-shopping-list-item": { "owner-email": "ownerEmail", "list-id": "listId", "item-id": "itemId" },
   "clear-shopping-list": { "owner-email": "ownerEmail" },
-  "add-recipe-to-shopping-list": { "owner-email": "ownerEmail", "recipe-id": "recipeId", "idempotency-key": "idempotencyKey" },
+  "add-recipe-to-shopping-list": { "owner-email": "ownerEmail", "recipe-id": "recipeId", "scale-factor": "scaleFactor", "idempotency-key": "idempotencyKey" },
   "list-cookbooks": { "owner-email": "ownerEmail" },
   "get-cookbook": { "owner-email": "ownerEmail", "cookbook-id": "cookbookId", "cookbook-title": "cookbookTitle" },
   "create-cookbook": { "owner-email": "ownerEmail", "idempotency-key": "idempotencyKey" },

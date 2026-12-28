@@ -2858,10 +2858,12 @@ extension ClearShoppingListButton where Label == Text {
 public struct AddRecipeToShoppingListInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
     public var recipeId: String
+    public var scaleFactor: Double?
     public var idempotencyKey: String?
-    public init(ownerEmail: String? = nil, recipeId: String, idempotencyKey: String? = nil) {
+    public init(ownerEmail: String? = nil, recipeId: String, scaleFactor: Double? = nil, idempotencyKey: String? = nil) {
         self.ownerEmail = ownerEmail
         self.recipeId = recipeId
+        self.scaleFactor = scaleFactor
         self.idempotencyKey = idempotencyKey
     }
 }
@@ -2893,16 +2895,19 @@ public struct AddRecipeToShoppingListIntent: AppIntent {
 
     @Parameter(title: "Recipe", description: "The recipe whose ingredients to add, by id.")
     public var recipeId: String
+    @Parameter(title: "Scale", description: "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.")
+    public var scaleFactor: Double?
 
     public init() {}
 
     public init(_ input: AddRecipeToShoppingListInput) {
         self.init()
         self.recipeId = input.recipeId
+        self.scaleFactor = input.scaleFactor
     }
 
     public var input: AddRecipeToShoppingListInput {
-        AddRecipeToShoppingListInput(recipeId: recipeId)
+        AddRecipeToShoppingListInput(recipeId: recipeId, scaleFactor: scaleFactor)
     }
 
     @MainActor

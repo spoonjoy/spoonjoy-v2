@@ -1278,6 +1278,11 @@
             "type": "string",
             "description": "The recipe whose ingredients to add, by id."
           },
+          "scaleFactor": {
+            "type": "number",
+            "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
+            "minimum": 0
+          },
           "idempotencyKey": {
             "type": "string",
             "description": "Optional. Send the same key again when retrying this exact call, such as after a timeout, and the items are added once."
