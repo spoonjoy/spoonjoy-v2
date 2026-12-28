@@ -6,12 +6,12 @@ vi.mock("~/lib/analytics-server", async (importOriginal) => ({
 }));
 
 import { Request as UndiciRequest } from "undici";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlite";
-import PlanPage, { action, loader, meta } from "~/routes/households.$id.plan";
+import PlanPage, { action, clientLoader, loader, meta } from "~/routes/households.$id.plan";
 import { captureException } from "~/lib/analytics-server";
 
 // A household's meal plan at /households/:id/plan: its cooks read the week, owners and members plan and remove meals,
@@ -183,6 +183,18 @@ describe("a recipe's link to a household's plan, when the server takes the cook 
     const Stub = createTestRoutesStub([{ path: "/households/:id/plan", Component: PlanPage, loader: () => loaded }]);
     render(<Stub initialEntries={[`/households/h1/plan${query}`]} />);
     expect(await screen.findByRole("dialog")).toHaveAccessibleName(`Add to ${day}`);
+  });
+
+  it("keeps the open sheet when the page's own second load fails (#1603)", async () => {
+    const query = "?recipe=r-ben";
+    const loaded = payload(await call(loader, "ben", { query }));
+    const loads = vi.fn().mockResolvedValueOnce(loaded).mockRejectedValue(new Error("Unexpected Server Error"));
+    const Stub = createTestRoutesStub([{ path: "/households/:id/plan", Component: PlanPage, loader: ({ request }) => clientLoader({ request, serverLoader: loads }) }]);
+    render(<Stub initialEntries={[`/households/h1/plan${query}`]} />);
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() => expect(loads).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByRole("dialog")).toBe(sheet);
   });
 });
 
