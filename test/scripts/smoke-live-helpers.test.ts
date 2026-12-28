@@ -304,6 +304,40 @@ describe("smoke-live helpers", () => {
     }
   });
 
+  describe("when the page doesn't leave after the press", () => {
+    const address = "https://spoonjoy.app/auth/apple?redirectTo=%2Fsecret";
+    const sent = { name: "Network.requestWillBeSent", type: "Document", frameId: "root-frame", requestId: "1", request: { url: address } };
+
+    it.each([
+      ["was never sent", []],
+      ["was sent and got no answer", [sent, { name: "Network.responseReceived", requestId: "another", response: { status: 200 } }]],
+      ["was answered with 302", [sent, { ...sent, request: { url: "https://appleid.apple.com/" }, redirectResponse: { status: 302 } }]],
+      ["was answered with 503", [sent, { name: "Network.responseReceived", requestId: "1", response: { status: 503 } }]],
+    ])("says the request %s, without its address", async (what, events) => {
+      const harness = createOAuthPageHarness();
+      const handlers = new Map<string, (event: object) => void>();
+      const cdp = {
+        send: async (method: string) => (method === "Page.getFrameTree" ? { frameTree: { frame: { id: "root-frame" } } } : undefined),
+        on: (name: string, handler: (event: object) => void) => handlers.set(name, handler),
+        off: (name: string) => handlers.delete(name),
+        detach: async () => undefined,
+      };
+      harness.page.context.mockReturnValue({ newCDPSession: vi.fn(async () => cdp) } as never);
+      harness.page.waitForURL.mockImplementation(async () => {
+        for (const { name, ...event } of events) handlers.get(name)?.(event);
+        throw new Error("Timeout 15000ms exceeded.");
+      });
+      try {
+        const error = await runOAuthNavigationCanary({ ...appleCanary, page: harness.page }).catch((caught: Error) => caught);
+        expect(error.message).toBe(`The page didn't leave for apple: the request for /auth/apple ${what}.`);
+        expect(error.cause.message).toContain("Timeout");
+        expect(handlers.size).toBe(0);
+      } finally {
+        harness.restore();
+      }
+    });
+  });
+
   it("rejects a matching child-frame document request without a matching root-frame request", async () => {
     const harness = createOAuthPageHarness({ documentRequestFrameId: "child-frame" });
     try {
