@@ -52,8 +52,8 @@ import { coverRegenerationStatement, readOwnedRecipeForCoverJobOnD1 } from "~/li
 import { scheduleAiPlaceholderCover, type SchedulePlaceholderInput } from "~/lib/ai-placeholder-cover.server";
 import { getUserId, requireUserId } from "~/lib/session.server";
 import { hidesContent, withoutHidden } from "~/lib/moderation.server";
-import { notifySpoonOnMyRecipe } from "~/lib/notification-triggers.server";
-import { notificationDbOnD1 } from "~/lib/notification-db-d1.server";
+import { notifyCookbookSaveOfMine, notifySpoonOnMyRecipe } from "~/lib/notification-triggers.server";
+import { notificationDbOnD1, type NotificationDb } from "~/lib/notification-db-d1.server";
 import { fanoutFellowChefOriginCook } from "~/lib/notification-fanout.server";
 import { getVapidConfig, type VapidEnv } from "~/lib/env.server";
 import { getNativePushConfig, type NativePushEnv } from "~/lib/native-push.server";
@@ -1453,6 +1453,25 @@ async function handleCoverChoiceOnD1(
   return { kind: "coverChanged", intent };
 }
 
+/** Tells the recipe's chef that someone saved it to a cookbook, after the answer when the host allows it. */
+async function notifyCookbookSave(context: AppLoadContext, db: NotificationDb, userId: string, recipeId: string) {
+  const { env, vapidEnv, nativePushEnv, waitUntil } = getCloudflareCtx(context);
+  const postHogConfig = resolvePostHogServerConfig(env ?? {});
+  try {
+    const deps = {
+      vapid: getVapidConfig(vapidEnv),
+      nativePush: getNativePushConfig(nativePushEnv),
+      waitUntil,
+      postHogConfig,
+    };
+    const notify = () => notifyCookbookSaveOfMine(db, { recipeId, actorId: userId }, deps);
+    if (waitUntil) waitUntil(deferBackgroundTask(notify));
+    else await notify();
+  } catch {
+    // VAPID not configured locally: skip silently.
+  }
+}
+
 const COVER_INTENTS: ReadonlySet<unknown> = new Set<CoverIntent>(["setRecipeCover", "setRecipeNoCover", "archiveRecipeCover"]);
 
 // The intents that run on D1 alone. Anything else (or a cookbook intent without a cookbook id,
@@ -1463,6 +1482,7 @@ async function handleRecipeDetailActionOnD1(
   userId: string,
   recipeId: string,
   formData: FormData,
+  context: AppLoadContext,
 ): Promise<RecipeDetailD1Answer | null> {
   if (COVER_INTENTS.has(intent)) {
     return handleCoverChoiceOnD1(d1, intent as CoverIntent, userId, recipeId, formData);
@@ -1514,6 +1534,7 @@ async function handleRecipeDetailActionOnD1(
       }
       try {
         const newCookbook = await createCookbookWithRecipeOnD1(d1, { userId, recipeId, title });
+        await notifyCookbookSave(context, notificationDbOnD1(d1), userId, recipeId);
         return { kind: "newCookbook", newCookbook };
       } catch (error) {
         if (isCookbookTitleUniqueConflict(error)) {
@@ -1529,7 +1550,8 @@ async function handleRecipeDetailActionOnD1(
     const cookbookId = formData.get("cookbookId")?.toString();
     if ((intent === "addToCookbook" || intent === "removeFromCookbook") && cookbookId) {
       const input = { userId, cookbookId, recipeId };
-      await (intent === "addToCookbook" ? addRecipeToCookbookOnD1(d1, input) : removeRecipeFromCookbookOnD1(d1, input));
+      if (intent === "removeFromCookbook") await removeRecipeFromCookbookOnD1(d1, input);
+      else if (await addRecipeToCookbookOnD1(d1, input)) await notifyCookbookSave(context, notificationDbOnD1(d1), userId, recipeId);
       return { kind: "success" };
     }
   } catch (error) {
@@ -1588,7 +1610,7 @@ async function handleRecipeDetailIntent(
     return handleCoverJobOnD1(d1, intent as CoverJobIntent, userId, id, formData, context);
   }
   if (d1) {
-    const answered = await handleRecipeDetailActionOnD1(d1, intent, userId, id, formData);
+    const answered = await handleRecipeDetailActionOnD1(d1, intent, userId, id, formData, context);
     if (answered?.kind === "success") return { success: true };
     if (answered?.kind === "coverChanged") return { success: true, intent: answered.intent };
     if (answered?.kind === "newCookbook") {
@@ -1642,6 +1664,7 @@ async function handleRecipeDetailIntent(
       }
       throw error;
     }
+    await notifyCookbookSave(context, database, userId, id);
     return { success: true, newCookbook: { id: newCookbook.id, title: newCookbook.title } };
   }
 
@@ -1677,13 +1700,14 @@ async function handleRecipeDetailIntent(
       await assertActiveRecipe(database, id, userId);
 
       try {
-        await addRecipeToCookbook({
+        const added = await addRecipeToCookbook({
           database,
           nativeDatabase: asCompatibleCookbookD1Database(context.cloudflare?.env?.DB),
           cookbookId,
           recipeId: id,
           userId,
         });
+        if (added) await notifyCookbookSave(context, database, userId, id);
         return { success: true };
       } catch (error) {
         const cutoverResponse = productActivationPendingWebResponse(error);

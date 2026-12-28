@@ -61,6 +61,7 @@ describe("recipes.$id action on a D1 binding", () => {
     fields: Record<string, string>,
     binding: unknown = d1.binding,
     id: string = recipeId,
+    cloudflare: { env?: Record<string, string>; ctx?: { waitUntil: (task: Promise<unknown>) => void } } = {},
   ): Promise<ActionResult> {
     const body = new UndiciFormData();
     for (const [key, value] of Object.entries(fields)) body.append(key, value);
@@ -71,7 +72,7 @@ describe("recipes.$id action on a D1 binding", () => {
         body,
       }) as unknown as Request,
       params: { id },
-      context: { cloudflare: { env: { DB: binding } } } as never,
+      context: { cloudflare: { env: { DB: binding, ...cloudflare.env }, ctx: cloudflare.ctx } } as never,
     } as never) as Promise<ActionResult>;
   }
 
@@ -82,6 +83,39 @@ describe("recipes.$id action on a D1 binding", () => {
     expect(await post({ intent: "removeFromCookbook", cookbookId })).toEqual({ success: true });
     expect(await db.recipeInCookbook.count({ where: { cookbookId, recipeId } })).toBe(0);
     expect(platform.getRequestDb).not.toHaveBeenCalled();
+  });
+
+  describe("tells the recipe's chef about a save to a cookbook", () => {
+    const env = { VAPID_PUBLIC_KEY: "public", VAPID_PRIVATE_KEY: "private", VAPID_SUBJECT: "mailto:kitchen@example.com" };
+    const told = async () => (await db.notificationEvent.findMany({
+      select: { kind: true, payload: true, recipient: { select: { recipes: { select: { id: true } } } } },
+    })).map(({ payload, ...event }) => ({ ...event, savedRecipe: JSON.parse(payload).recipeId }));
+    const once = () => [{ kind: "cookbook_save_of_mine", savedRecipe: recipeId, recipient: { recipes: [{ id: recipeId }] } }];
+
+    it("once, however often the recipe is saved to the same cookbook, and after the answer", async () => {
+      const tasks: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (task: Promise<unknown>) => void tasks.push(task) };
+      await post({ intent: "addToCookbook", cookbookId }, d1.binding, recipeId, { env, ctx });
+      await post({ intent: "addToCookbook", cookbookId }, d1.binding, recipeId, { env, ctx });
+      expect(tasks).toHaveLength(1);
+      await Promise.all(tasks);
+      expect(await told()).toEqual(once());
+      expect(platform.getRequestDb).not.toHaveBeenCalled();
+    });
+
+    it("when the cookbook is made in the Save dialog", async () => {
+      await post({ intent: "createCookbookAndSave", title: "Breads" }, d1.binding, recipeId, { env });
+      expect(await told()).toEqual(once());
+    });
+
+    it("on Prisma too, for both kinds of save", async () => {
+      platform.getRequestDb.mockResolvedValue(db);
+      await post({ intent: "addToCookbook", cookbookId }, null, recipeId, { env });
+      await post({ intent: "addToCookbook", cookbookId }, null, recipeId, { env });
+      expect(await told()).toEqual(once());
+      await post({ intent: "createCookbookAndSave", title: "Breads" }, null, recipeId, { env });
+      expect(await told()).toEqual([...once(), ...once()]);
+    });
   });
 
   it("keeps a recipe in Saved and takes it out without a Prisma client, and answers 404 for one that is gone", async () => {

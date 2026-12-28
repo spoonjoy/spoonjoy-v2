@@ -38,16 +38,19 @@ function assertCookbookChecks(
   if (recipeRows && recipeRows.length === 0) throw recipeNotFound();
 }
 
-/** Saves the recipe to one of the chef's cookbooks; saving it again only touches the cookbook. */
+/**
+ * Saves the recipe to one of the chef's cookbooks, and answers whether this request put it there;
+ * saving it again only touches the cookbook.
+ */
 export async function addRecipeToCookbookOnD1(
   d1: D1ReadDatabase,
   input: { userId: string; cookbookId: string; recipeId: string },
-): Promise<void> {
+): Promise<boolean> {
   const now = d1Timestamp(new Date());
   const { userId, cookbookId, recipeId } = input;
   const membershipId = crypto.randomUUID();
   const active = activeRecipeFor(userId);
-  const [cookbook, recipe] = await retryD1Write({ scope: "cookbook.add_recipe" }, () => d1WriteBatch(d1, [
+  const [cookbook, recipe, , , added] = await retryD1Write({ scope: "cookbook.add_recipe" }, () => d1WriteBatch(d1, [
     [`SELECT "authorId" FROM "Cookbook" WHERE "id" = ?`, cookbookId],
     [`SELECT "id" FROM "Recipe" WHERE ${active.sql}`, recipeId, ...active.params],
     [
@@ -61,8 +64,11 @@ export async function addRecipeToCookbookOnD1(
       `UPDATE "Cookbook" SET "updatedAt" = ? WHERE "id" = ? AND "authorId" = ? AND EXISTS (SELECT 1 FROM "Recipe" WHERE ${active.sql})`,
       now, cookbookId, userId, recipeId, ...active.params,
     ],
+    // The id is this request's own, so a try that runs again still finds what the earlier one added.
+    [`SELECT "id" FROM "RecipeInCookbook" WHERE "id" = ?`, membershipId],
   ]));
   assertCookbookChecks(cookbook.rows, userId, recipe.rows);
+  return added.rows.length > 0;
 }
 
 /** Takes the recipe out of one of the chef's cookbooks. A deleted recipe can still be taken out. */
