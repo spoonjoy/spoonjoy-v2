@@ -75,6 +75,22 @@ function componentMatches(componentPath: string, path: string) {
   return new RegExp(`^${pattern}$`).test(path);
 }
 
+type PublishedComponent = AppleAppLinkComponent & { exclude?: boolean };
+
+// iOS opens the app for a link when the first component that matches it is not an exclude component.
+function opensTheApp(urlPattern: string, components: readonly PublishedComponent[] = APPLE_APP_LINK_COMPONENTS) {
+  const path = urlPattern.replace(/:[^/]+/g, "sample").replace(/\*/g, "sample");
+  const first = components.find((component) => componentMatches(component["/"], path));
+  return first !== undefined && first.exclude !== true;
+}
+
+// Universal-link routes the components keep in the browser, by the same first-match rule.
+function universalLinksKeptInTheBrowser(components: readonly PublishedComponent[] = APPLE_APP_LINK_COMPONENTS) {
+  return [...new Set(WEB_ROUTE_MANIFEST
+    .filter((route) => route.universalLink && !opensTheApp(route.urlPattern, components))
+    .map(({ urlPattern }) => urlPattern))].sort();
+}
+
 describe("Apple app-site-association and route classification contract", () => {
   it("classifies every React Router module and URL pattern exactly once", () => {
     const configuredRoutes = routeEntriesFromRoutesConfig()
@@ -156,10 +172,7 @@ describe("Apple app-site-association and route classification contract", () => {
   });
 
   it("keeps every universal-link route covered by a published component", () => {
-    const uncoveredRoutes = WEB_ROUTE_MANIFEST
-      .filter((route) => route.universalLink)
-      .filter((route) => !APPLE_APP_LINK_COMPONENTS.some((component) => componentCoversRoute(component["/"], route.urlPattern)))
-      .map(({ routeFile, urlPattern }) => ({ routeFile, urlPattern }));
+    const uncoveredRoutes = universalLinksKeptInTheBrowser();
     const orphanComponents = APPLE_APP_LINK_COMPONENTS
       .filter((component) => !("exclude" in component))
       .filter((component) => !WEB_ROUTE_MANIFEST.some((route) => route.universalLink && componentCoversRoute(component["/"], route.urlPattern)))
@@ -169,21 +182,21 @@ describe("Apple app-site-association and route classification contract", () => {
     expect(orphanComponents).toEqual([]);
   });
 
-  // iOS opens the app for a link when the first component that matches it is not an exclude component. A route marked
-  // universalLink: false that a wildcard still matches opens the app, which has no page for it and shows Link Not Found.
+  // A route marked universalLink: false that a wildcard still matches opens the app, which has no page for it.
   it("keeps routes that aren't universal links from opening the app", () => {
-    const opensTheApp = (urlPattern: string) => {
-      const path = urlPattern.replace(/:[^/]+/g, "sample").replace(/\*/g, "sample");
-      const first: (AppleAppLinkComponent & { exclude?: boolean }) | undefined = APPLE_APP_LINK_COMPONENTS.find(
-        (component) => componentMatches(component["/"], path),
-      );
-      return first !== undefined && first.exclude !== true;
-    };
     const opened = WEB_ROUTE_MANIFEST
       .filter((route) => !route.universalLink && opensTheApp(route.urlPattern))
       .map(({ urlPattern }) => urlPattern);
 
     expect(opened).toEqual([]);
+  });
+
+  // The coverage check above goes by first match too, so an exclusion ahead of a wildcard can't quietly keep a
+  // universal link out of the app.
+  it("catches an exclusion that keeps a universal link out of the app", () => {
+    const shadowed: PublishedComponent[] = [{ "/": "/recipes/*/edit", exclude: true }, ...APPLE_APP_LINK_COMPONENTS];
+
+    expect(universalLinksKeptInTheBrowser(shadowed)).toEqual(["/recipes/:id/edit", "/recipes/:id/steps/:stepId/edit"]);
   });
 
   it("builds AASA JSON with configured team IDs and the bare search component", () => {
