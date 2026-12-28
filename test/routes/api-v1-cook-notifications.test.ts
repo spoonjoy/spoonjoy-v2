@@ -48,6 +48,11 @@ describe("API v1 notifies chefs about cooks and saves, as the website does", () 
     return response;
   }
 
+  /** As when a write finished but its answer was never saved: the phone's retry recovers it. */
+  const loseAnswer = (userId: string) => db.apiIdempotencyKey.updateMany({
+    where: { userId }, data: { responseStatus: null, responseBody: null },
+  });
+
   const eventsFor = (recipientId: string) =>
     db.notificationEvent.findMany({ where: { recipientId }, select: { kind: true, payload: true } });
 
@@ -67,17 +72,13 @@ describe("API v1 notifies chefs about cooks and saves, as the website does", () 
       recipeId: recipe.id, recipeTitle: recipe.title, spoonerUsername: cook.username,
     });
 
-    // The cook was written but its answer never saved, so the phone's retry recovers it.
-    const losesAnswer = () => db.apiIdempotencyKey.updateMany({
-      where: { userId: cook.id }, data: { responseStatus: null, responseBody: null },
-    });
-    await losesAnswer();
+    await loseAnswer(cook.id);
     expect((await post(path, token, body)).status).toBe(201);
     expect(await eventsFor(owner.id)).toHaveLength(1);
 
     // The first try stopped before notifying: the recovery sends it.
     await db.notificationEvent.deleteMany({ where: { recipientId: owner.id } });
-    await losesAnswer();
+    await loseAnswer(cook.id);
     expect((await post(path, token, body)).status).toBe(201);
     expect(await eventsFor(owner.id)).toHaveLength(1);
     expect(await db.recipeSpoon.count({ where: { recipeId: recipe.id } })).toBe(1);
@@ -95,18 +96,29 @@ describe("API v1 notifies chefs about cooks and saves, as the website does", () 
 
     expect((await post(`recipes/${logged.id}/spoons`, token, { clientMutationId: "first-cook" })).status).toBe(201);
 
-    const form = new UndiciFormData();
-    form.append("clientMutationId", "first-cook-photo");
-    form.append("photo", new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "dish.png", { type: "image/png" }));
-    form.append("postAsSpoon", "true");
-    form.append("generateEditorial", "false");
     const PHOTOS = { put: vi.fn(async () => undefined), get: vi.fn(async () => null), delete: vi.fn(async () => undefined) };
-    expect((await post(`recipes/${photographed.id}/image`, token, form, { PHOTOS })).status).toBe(201);
+    const upload = (postAsSpoon: boolean) => {
+      const form = new UndiciFormData();
+      form.append("clientMutationId", `photo-${postAsSpoon}`);
+      form.append("photo", new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "dish.png", { type: "image/png" }));
+      form.append("postAsSpoon", String(postAsSpoon));
+      form.append("generateEditorial", "false");
+      return post(`recipes/${photographed.id}/image`, token, form, { PHOTOS });
+    };
+    expect((await upload(true)).status).toBe(201);
 
     const events = await eventsFor(fan.id);
     expect(events.map(({ kind }) => kind)).toEqual(["fellow_chef_origin_cook", "fellow_chef_origin_cook"]);
     expect(events.map(({ payload }) => JSON.parse(payload).recipeId).sort()).toEqual([logged.id, photographed.id].sort());
     expect(await eventsFor(chef.id)).toEqual([]);
+
+    // The first try stopped before notifying: the recovery sends it. A photo that is no cook tells nobody.
+    expect((await upload(false)).status).toBe(201);
+    await db.notificationEvent.deleteMany({ where: { recipientId: fan.id } });
+    await loseAnswer(chef.id);
+    expect((await upload(true)).status).toBe(201);
+    expect((await upload(false)).status).toBe(201);
+    expect((await eventsFor(fan.id)).map(({ payload }) => JSON.parse(payload).recipeId)).toEqual([photographed.id]);
   });
 
   it("tells the recipe's chef about a cookbook save, and not when it is already there", async () => {

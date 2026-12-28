@@ -2429,7 +2429,7 @@ async function maybeCreateSpoonCover(
   };
 }
 
-async function isRecoveredOriginCook(db: ApiV1Db, recipe: RecipeForApiV1SpoonCoverRow, spoon: RecipeSpoon, principal: ApiPrincipal) {
+async function isRecoveredOriginCook(db: ApiV1Db, recipe: { id: string; chefId: string }, spoon: RecipeSpoon, principal: ApiPrincipal) {
   if (recipe.chefId !== principal.id || spoon.chefId !== principal.id || spoon.recipeId !== recipe.id) return false;
   const earlierSpoon = await db.recipeSpoon.findFirst({
     where: {
@@ -2845,7 +2845,7 @@ async function recoverRecipeImageUpload(
     attempt: ApiV1RecoveryAttempt;
   },
 ): Promise<ApiV1IdempotentMutationResult | null> {
-  await loadOwnedCoverRecipe(input.db, input.principal, input.recipeId);
+  const recipe = await loadOwnedCoverRecipe(input.db, input.principal, input.recipeId);
   // Without the marker the upload may have stopped (or may still be running) before its spoon,
   // activation or job: the cover row alone is not an upload.
   if (!await writeFinished(input.db, input.record, WRITE_FINISHED_RESOURCE.recipeImageUpload, input.record.id)) {
@@ -2866,22 +2866,30 @@ async function recoverRecipeImageUpload(
       recipeId: input.recipeId,
       createdById: input.principal.id,
     },
-    select: { id: true, sourceSpoonId: true },
+    select: { id: true, sourceSpoonId: true, sourceSpoon: true },
   });
   if (!cover) return null;
 
-  return {
-    status: 201,
-    data: await recipeImageUploadData(args, {
+  const data = await recipeImageUploadData(args, {
+    db: input.db,
+    principal: input.principal,
+    recipeId: input.recipeId,
+    coverId: cover.id,
+    spoonId: cover.sourceSpoonId,
+    clientMutationId: input.clientMutationId,
+    previousActiveCover: null,
+  });
+  // The first try may have stopped before notifying.
+  if (cover.sourceSpoon) {
+    await notifyApiV1Cook(args, {
       db: input.db,
       principal: input.principal,
-      recipeId: input.recipeId,
-      coverId: cover.id,
-      spoonId: cover.sourceSpoonId,
-      clientMutationId: input.clientMutationId,
-      previousActiveCover: null,
-    }),
-  };
+      recipe,
+      spoonId: cover.sourceSpoon.id,
+      isOriginCook: await isRecoveredOriginCook(input.db, recipe, cover.sourceSpoon, input.principal),
+    });
+  }
+  return { status: 201, data };
 }
 
 /**
