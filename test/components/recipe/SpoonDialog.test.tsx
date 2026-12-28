@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { createTestRoutesStub } from "../../utils";
@@ -301,6 +301,29 @@ describe("SpoonDialog", () => {
     await waitFor(() => {
       expect(screen.getByTestId("spoon-submit-complete")).toBeInTheDocument();
     });
+  });
+
+  it("can be sent again when the answer comes before the dialog can show it saving", async () => {
+    const action = vi.fn(() => ({ error: "Try again" }));
+    const Stub = createTestRoutesStub([{
+      path: "/",
+      Component: () => <OpenedSpoonDialog onClose={vi.fn()} actionUrl="/" isOriginCookCandidate={false} />,
+      action,
+    }]);
+    render(<Stub />);
+    await userEvent.type(await screen.findByLabelText(/note/i), "tasted ok");
+
+    // act() holds back rendering, so the dialog never sees the router busy.
+    await act(async () => {
+      const button = screen.getByRole("button", { name: "Log cook", exact: true });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(action).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Log cook", exact: true })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
   it("calls onClose when Cancel is clicked", async () => {

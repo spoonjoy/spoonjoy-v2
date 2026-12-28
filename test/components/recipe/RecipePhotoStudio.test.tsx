@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestRoutesStub } from "../../utils";
@@ -153,6 +153,23 @@ describe("RecipePhotoStudio", () => {
     // The failed save keeps its token, so the resubmit is the same write; the saved one renews it.
     expect(tokens[1]).toBe(tokens[0]);
     expect(tokens[2]).not.toBe(tokens[1]);
+  });
+
+  it("can be sent again when the answer comes before the form can show it saving", async () => {
+    const onSubmit = vi.fn();
+    renderStudio({}, onSubmit);
+    chooseFile(await screen.findByLabelText("Recipe photo"), makeFile("pasta.png", "image/png"));
+
+    // act() holds back rendering, so the form never sees the router busy.
+    await act(async () => {
+      const button = screen.getByRole("button", { name: "Save Spoon + cover" });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Save Spoon + cover" })).toBeEnabled();
   });
 
   it("hides Spoon fields when the photo should only become a cover", async () => {
