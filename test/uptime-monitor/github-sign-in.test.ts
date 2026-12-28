@@ -35,7 +35,7 @@ function outage(over: Partial<UptimeEnv> = {}, appAnswer = () => Response.json({
   }) as unknown as typeof fetch;
   return {
     sent,
-    renew: () => void (refused = ""),
+    refuse: (token: string) => void (refused = token),
     minute: () => runUptimeCheck(env, { fetchImpl, log: vi.fn() }),
     start: () => startCheck(env, "mcp-oauth-canary.yml", { fetchImpl, log: vi.fn() }),
     page: async () => (await monitor.fetch(new Request("https://monitor.test/checks"), env)).text(),
@@ -75,11 +75,21 @@ describe("the uptime monitor's sign-in to GitHub", () => {
     ["the app has no key yet", { GITHUB_APP_PRIVATE_KEY: undefined }, undefined, "the app's key is not set"],
   ])("falls back to the shared token, and says why, when %s", async (_name, over, answer, why) => {
     const down = outage(over, answer);
-    down.renew();
+    down.refuse("");
     await down.minute();
     expect((await down.minute()).state.issueNumber).toBe(7);
     expect(down.sent.at(-1)).toMatchObject({ url: ISSUES, auth: "shared-token" });
     await down.start();
     expect(await down.page()).toContain(`signed in to GitHub as: the shared token, because ${why}`);
+  });
+
+  it("sends a request again with the shared token when GitHub lets the app in but refuses what it asks", async () => {
+    const down = outage();
+    down.refuse("app-token");
+    await down.minute();
+    expect((await down.minute()).state.issueNumber).toBe(7);
+    expect(down.sent.filter(({ url }) => url === ISSUES).map(({ auth, status }) => [auth, status])).toEqual([["app-token", 403], ["shared-token", 201]]);
+    await down.start();
+    expect(await down.page()).toContain("signed in to GitHub as: the shared token, because GitHub answered the app's POST /actions/workflows/mcp-oauth-canary.yml/dispatches with 403");
   });
 });
