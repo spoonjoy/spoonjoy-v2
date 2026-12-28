@@ -53,6 +53,8 @@ export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
   const freshUrl = madeNow !== dismissed ? madeNow : null;
   const error = errorsFor(answer, MAKE)?.general ?? errorsFor(answer, REVOKE)?.general;
   const turnedOff = answer?.intent === REVOKE && answer.revoked !== undefined;
+  // The answer says whether there is a link before the page's reload brings `madeAt`, so the sheet changes once.
+  const hasLink = madeNow !== null || (madeAt !== null && !turnedOff);
 
   // Only the button opens the sheet, so the sheet's own change is always a close.
   function close() {
@@ -87,7 +89,7 @@ export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
               </div>
               <Text size="sm" tone="muted">Using Google Calendar? Copy the link, then add it under Other calendars, From URL.</Text>
             </>
-          ) : madeAt ? (
+          ) : hasLink && madeAt ? (
             <Text tone="muted">
               You made your link on <LocalDate value={madeAt} />. Spoonjoy can't show it again; to add your plan to
               another calendar, make a new link, and the old one stops working.
@@ -98,11 +100,11 @@ export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
               <FeedForm intent={MAKE}>
                 {/* After a turn-off, whose button is gone, the focus lands here. */}
                 <Button type="submit" size="sm" loading={busy === MAKE} loadingLabel="Making a calendar link" autoFocus={turnedOff}>
-                  {madeAt ? "Make a new link" : "Make a calendar link"}
+                  {hasLink ? "Make a new link" : "Make a calendar link"}
                 </Button>
               </FeedForm>
             )}
-            {madeAt ? (
+            {hasLink ? (
               <FeedForm intent={REVOKE}>
                 <Button type="submit" variant="outline" tone="destructive" size="sm" loading={busy === REVOKE} loadingLabel="Turning off the calendar link">
                   Turn off link
