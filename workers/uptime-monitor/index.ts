@@ -3,7 +3,7 @@
  *
  * Every minute it probes production (home page, a recipe page, the API health
  * route and the D1/R2 readiness route). After two consecutive failing runs it
- * opens one GitHub issue assigned to the operator; when every probe passes
+ * opens one GitHub issue; when every probe passes
  * again it comments and closes that issue. Once an hour it also dispatches each
  * workflow in WORKFLOW_CRONS, because GitHub's own `schedule:` trigger dropped
  * about 80% of their hourly runs; checks.ts makes up a start that was missed. It also hears when a released Apple app can't open (launches.ts).
@@ -13,7 +13,7 @@
  */
 
 import { WORKFLOW_CRONS, checksPage, startCheck, startMissedChecks } from "./checks";
-import { GitHub } from "./github";
+import { GitHub, canSignIn } from "./github";
 import { launchesPage, openMissedIssues, recordLaunch, type LaunchWatchEnv } from "./launches";
 
 export interface UptimeEnv extends LaunchWatchEnv {
@@ -23,10 +23,6 @@ export interface UptimeEnv extends LaunchWatchEnv {
   RECIPE_PATH: string;
   /** owner/repo that receives alert issues and workflow dispatches. */
   GITHUB_REPOSITORY: string;
-  /** GitHub login assigned to alert issues so they notify someone. */
-  ALERT_ASSIGNEE?: string;
-  /** Fine-grained token: Issues read/write and Actions read/write on GITHUB_REPOSITORY only. It reads any public repo. */
-  GITHUB_TOKEN?: string;
 }
 
 /** Minimal Cron Trigger types; this Worker does not share the app's d.ts. */
@@ -147,8 +143,8 @@ export async function runUptimeCheck(
 
   log(JSON.stringify({ event: "uptime-check", healthy, results }));
 
-  const github = env.GITHUB_TOKEN ? new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl) : null;
-  if (!github) log(JSON.stringify({ event: "uptime-alert-disabled", reason: "GITHUB_TOKEN is not set" }));
+  const github = canSignIn(env) ? new GitHub(env.GITHUB_REPOSITORY, env, fetchImpl) : null;
+  if (!github) log(JSON.stringify({ event: "uptime-alert-disabled", reason: "neither GITHUB_APP_PRIVATE_KEY nor GITHUB_TOKEN is set" }));
 
   if (!healthy && next.consecutiveFailures >= FAILURES_BEFORE_ALERT && next.issueNumber === null && github) {
     try {
@@ -161,7 +157,6 @@ export async function runUptimeCheck(
           "",
           "The uptime monitor Worker (`workers/uptime-monitor`) will comment and close this issue when every check passes again. Workers Logs for `spoonjoy-v2` hold the request-level detail.",
         ].join("\n"),
-        ...(env.ALERT_ASSIGNEE ? { assignees: [env.ALERT_ASSIGNEE] } : {}),
       });
       next.issueNumber = Number(issue?.number);
     } catch (error) {
