@@ -10,7 +10,7 @@ import { OAUTH_ACCESS_TOKEN_TTL_SECONDS, OAUTH_MCP_ACCESS_TOKEN_TTL_SECONDS } fr
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, USERNAME_PATTERN_SOURCE } from "~/lib/username";
 import { SEARCH_SCOPES } from "~/lib/search.server";
 import { MAX_NOTE_LENGTH, MAX_SCALE_FACTOR, MAX_TITLE_LENGTH, MEAL_TYPES } from "~/domains/planning";
-import { ORGANIZER_FILTER_MAX, ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, SMART_COOKBOOK_SIDES, SMART_COOKBOOK_TITLE_MAX_LENGTH } from "~/domains/kitchen";
+import { ORGANIZER_FILTER_MAX, ORGANIZER_KINDS, ORGANIZER_NAME_MAX_LENGTH, RECIPE_VISIBILITY_CHOICES, SMART_COOKBOOK_SIDES, SMART_COOKBOOK_TITLE_MAX_LENGTH } from "~/domains/kitchen";
 import { HOUSEHOLD_ROLES, MAX_HOUSEHOLD_NAME_LENGTH } from "~/domains/households-and-identity";
 import { MAX_HOUSEHOLD_LIST_ITEM_LENGTH, MAX_HOUSEHOLD_LIST_NAME_LENGTH } from "~/domains/pantry-and-shopping";
 import { MAX_ORGANIZERS_PER_REQUEST, NO_ORGANIZERS_VERSION } from "~/lib/api-v1-organizers.server";
@@ -114,6 +114,11 @@ const coverSourceTypeSchema = {
   type: ["string", "null"],
   enum: ["ai-placeholder", "chef-upload", "import", "spoon", null],
   description: "Active cover provenance source. Null when the recipe has no active public cover.",
+};
+const recipeVisibilitySchema = {
+  type: "string",
+  enum: [...RECIPE_VISIBILITY_CHOICES],
+  description: "Who can see the recipe: public is anyone, signed in or not; household is its chef and the people in their household; private is only its chef.",
 };
 const coverVariantSchema = {
   type: ["string", "null"],
@@ -647,7 +652,7 @@ const schemas = {
     canonicalUrl: uriSchema,
   }),
   RecipeSummary: objectSchema(recipeSummaryRequired, recipeSummaryProperties),
-  RecipeDetail: objectSchema(["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt", "steps", "cookbooks"], {
+  RecipeDetail: objectSchema(["id", "title", "description", "servings", "chef", "coverImageUrl", "coverProvenanceLabel", "coverSourceType", "coverVariant", "href", "canonicalUrl", "attribution", "createdAt", "updatedAt", "visibility", "steps", "cookbooks"], {
     id: idSchema,
     title: { type: "string" },
     description: nullableStringSchema,
@@ -662,6 +667,7 @@ const schemas = {
     attribution: ref("RecipeAttribution"),
     createdAt: dateTimeSchema,
     updatedAt: dateTimeSchema,
+    visibility: recipeVisibilitySchema,
     steps: { ...arrayOf(ref("RecipeStep")), description: "Recipe steps returned in ascending stepNum order." },
     cookbooks: arrayOf(ref("CookbookLink")),
   }),
@@ -1460,6 +1466,7 @@ const schemas = {
     title: { type: "string", minLength: 1, maxLength: 200 },
     description: { type: ["string", "null"], maxLength: 2000 },
     servings: { type: ["string", "null"], maxLength: 100 },
+    visibility: { ...recipeVisibilitySchema, description: `${recipeVisibilitySchema.description} Left out, the chef's default for new recipes decides.` },
     steps: arrayOf(ref("RecipeStepInput")),
   }),
   UpdateRecipeRequest: objectSchema(["clientMutationId"], {
@@ -1467,6 +1474,7 @@ const schemas = {
     title: { type: "string", minLength: 1, maxLength: 200 },
     description: { type: ["string", "null"], maxLength: 2000 },
     servings: { type: ["string", "null"], maxLength: 100 },
+    visibility: { ...recipeVisibilitySchema, description: `${recipeVisibilitySchema.description} Left out, it stays as it is.` },
     expectedUpdatedAt: {
       ...dateTimeSchema,
       description: "Optional precondition: the recipe's updatedAt as the client last read it. When given and the recipe has changed since, nothing is updated and the answer is 409 edit_conflict with the current recipe in error.details.recipe. Omit it to update whatever changed in between.",
@@ -2140,6 +2148,9 @@ const schemas = {
     ...recipeLayoutProperties,
   }), description: "Send the choices to change, at least one. The others stay as they are. To send a change again, add the time that has passed to changedSecondsAgo." },
   RecipeLayoutEnvelope: successEnvelope(ref("RecipeLayoutData")),
+  NewRecipeVisibilityData: objectSchema(["visibility"], { visibility: recipeVisibilitySchema }),
+  ChangeNewRecipeVisibilityRequest: objectSchema(["visibility"], { visibility: recipeVisibilitySchema }),
+  NewRecipeVisibilityEnvelope: successEnvelope(ref("NewRecipeVisibilityData")),
   SaveRecipeRequest: objectSchema(["clientMutationId"], { clientMutationId: shortTextSchema }),
   SaveRecipeData: objectSchema(["recipeId", "inSaved", "mutation"], {
     recipeId: idSchema,
@@ -2485,6 +2496,10 @@ const operationMeta: Record<ResourcePath, Partial<Record<HttpMethod, OperationCo
     GET: { operationId: "getApiV1RecipeLayout", tags: ["Recipes"], summary: "Read how your recipes are laid out", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
     PATCH: { operationId: "patchApiV1RecipeLayout", tags: ["Recipes"], summary: "Change how your recipes are laid out", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "RecipeLayoutEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "ChangeRecipeLayoutRequest" },
   },
+  "/api/v1/me/new-recipe-visibility": {
+    GET: { operationId: "getApiV1NewRecipeVisibility", tags: ["Recipes"], summary: "Read who can see your new recipes", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "NewRecipeVisibilityEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"] },
+    PATCH: { operationId: "patchApiV1NewRecipeVisibility", tags: ["Recipes"], summary: "Change who can see your new recipes", auth: "bearer", scopes: ["kitchen:write"], success: { 200: "NewRecipeVisibilityEnvelope" }, errors: ["invalid_json", "validation_error", "authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "temporarily_unavailable", "internal_error"], requestBody: "ChangeNewRecipeVisibilityRequest" },
+  },
   "/api/v1/saved-recipes": {
     GET: { operationId: "getApiV1SavedRecipes", tags: ["Recipes"], summary: "List the recipes you saved", auth: "bearer", scopes: ["kitchen:read"], success: { 200: "SavedRecipesEnvelope" }, errors: ["authentication_required", "invalid_token", "insufficient_scope", "method_not_allowed", "rate_limited", "internal_error"], parameters: [queryParameters.savedRecipesVersion] },
   },
@@ -2601,6 +2616,7 @@ const exampleRecipeSummary = {
 };
 const exampleRecipeDetail = {
   ...exampleRecipeSummary,
+  visibility: "public",
   steps: [exampleRecipeStep, exampleDependentRecipeStep],
   cookbooks: [exampleCookbookLink],
 };
@@ -3004,6 +3020,7 @@ const exampleSmartCookbook = { id: "smart_cookbook_1", version: "5e189f2c41d07ab
 
 const responseExamples: Record<string, unknown> = {
   RecipeLayoutEnvelope: { ok: true, requestId: "req_example", data: { layout: { ...DEFAULT_RECIPE_VIEW, largeText: true } } },
+  NewRecipeVisibilityEnvelope: { ok: true, requestId: "req_example", data: { visibility: "household" } },
   SavedRecipesEnvelope: {
     ok: true,
     requestId: "req_example",
@@ -3648,6 +3665,7 @@ const responseExamples: Record<string, unknown> = {
 
 const requestExamples: Record<string, unknown> = {
   ChangeRecipeLayoutRequest: { changedSecondsAgo: 5400, largeText: true },
+  ChangeNewRecipeVisibilityRequest: { visibility: "household" },
   SaveRecipeRequest: { clientMutationId: "device-uuid-save" },
   CreateHouseholdRequest: { clientMutationId: "device-uuid-household", name: "Home" },
   RenameHouseholdRequest: { clientMutationId: "device-uuid-household-rename", name: "Our place", baseVersion: "d07ab35e189f2c41" },

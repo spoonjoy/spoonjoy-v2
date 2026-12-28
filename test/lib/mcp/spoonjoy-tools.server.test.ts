@@ -216,6 +216,8 @@ describe("spoonjoy MCP tools", () => {
       "unblock_chef",
       "get_notification_settings",
       "update_notification_settings",
+      "get_new_recipe_visibility",
+      "set_new_recipe_visibility",
       "change_username",
       "set_profile_photo",
       "remove_profile_photo",

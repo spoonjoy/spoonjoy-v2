@@ -1,10 +1,17 @@
 // The recipes' actions and Spoonjoy's search, each declared once with Ouro UI's action model. The MCP tools keep the
 // names and inputs agents already call.
 import { defineAction, field } from "../tools/ouro-actions/ouro-actions.mts";
-import { idempotencyKey, organizerList, ownerEmail, PHOTO_UPLOAD_STEPS, photoFilename, photoImageBase64, photoMimeType, photoUploadId, searchLimit } from "./fields.mts";
+import { idempotencyKey, organizerList, ownerEmail, PHOTO_UPLOAD_STEPS, photoFilename, photoImageBase64, photoMimeType, photoUploadId, RECIPE_VISIBILITIES, RECIPE_VISIBILITY_MEANING, searchLimit } from "./fields.mts";
 
 const query = field.string({ label: "Search", description: "The words to search for. Every word must match; commas separate alternatives, any of which may match.", optional: true });
 const recipeId = field.string({ label: "Recipe", description: "The recipe's id." });
+
+const visibility = (leftOut: string) => field.enum({
+  label: "Who can see it",
+  description: `Who can see the recipe: ${RECIPE_VISIBILITY_MEANING}. ${leftOut}`,
+  values: RECIPE_VISIBILITIES,
+  optional: true,
+});
 
 const ingredient = field.group({
   label: "Ingredient",
@@ -213,7 +220,7 @@ export const getRecipe = defineAction({
   consent: "read",
   label: "Get recipe",
   description: "Open a recipe.",
-  agent: "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
+  agent: "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from), visibility (who can see it: public, household or private) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
   input: {
     id: field.string({ label: "Recipe", description: "The recipe's id. Give this or its title.", optional: true }),
     title: field.string({ label: "Title", description: "The recipe's exact title, when you don't have its id.", optional: true }),
@@ -245,7 +252,7 @@ export const createRecipe = defineAction({
   consent: "write",
   label: "Create recipe",
   description: "Add a new recipe to your kitchen.",
-  agent: "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
+  agent: "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. The answer's visibility is who can see it: the person's default for new recipes unless you give another they asked for. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
   input: {
     ownerEmail,
     title: field.string({ label: "Title", description: "The recipe's title." }),
@@ -253,6 +260,7 @@ export const createRecipe = defineAction({
     servings: field.string({ label: "Servings", description: "How many it serves, such as 4 or 4-6.", optional: true }),
     sourceUrl: field.string({ label: "Source", description: "Where the recipe came from, as a URL.", optional: true }),
     imageUrl: field.string({ label: "Photo", description: "A Spoonjoy image URL from upload_recipe_image.", optional: true }),
+    visibility: visibility("Left out, the person's default for new recipes decides (get_new_recipe_visibility)."),
     steps: newSteps,
   },
   output: {},
@@ -263,7 +271,7 @@ export const updateRecipe = defineAction({
   consent: "write",
   label: "Update recipe",
   description: "Change one of your recipes.",
-  agent: "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.",
+  agent: "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both. visibility changes who can see the recipe; let more people see it only when the person asked for that.",
   input: {
     ownerEmail,
     id: recipeId,
@@ -272,6 +280,7 @@ export const updateRecipe = defineAction({
     servings: clearable("Servings", "How many it serves"),
     sourceUrl: clearable("Source", "Where the recipe came from, as a URL"),
     imageUrl: clearable("Photo", "A Spoonjoy image URL from upload_recipe_image"),
+    visibility: visibility("Left out, it stays as it is."),
     steps: updatedSteps,
     stepPatches,
   },

@@ -113,6 +113,8 @@ public enum OuroActions {
         "unblock_chef": .write,
         "get_notification_settings": .read,
         "update_notification_settings": .write,
+        "get_new_recipe_visibility": .read,
+        "set_new_recipe_visibility": .write,
         "change_username": .consequential,
         "set_profile_photo": .write,
         "remove_profile_photo": .write,
@@ -958,7 +960,7 @@ public enum GetRecipeAction {
 
 public struct GetRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Get recipe"
-    public static let description = IntentDescription("Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.")
+    public static let description = IntentDescription("Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from), visibility (who can see it: public, household or private) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.")
 
     @Parameter(title: "Recipe", description: "The recipe's id. Give this or its title.")
     public var id: String?
@@ -1121,6 +1123,18 @@ extension PrintRecipeButton where Label == Text {
 
 // MARK: create_recipe (write)
 
+public enum CreateRecipeVisibilityValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case `public` = "public"
+    case household = "household"
+    case `private` = "private"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Who can see it"
+    public static let caseDisplayRepresentations: [CreateRecipeVisibilityValue: DisplayRepresentation] = [
+        .`public`: "public",
+        .household: "household",
+        .`private`: "private",
+    ]
+}
+
 public struct CreateRecipeInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
     public var title: String
@@ -1128,13 +1142,15 @@ public struct CreateRecipeInput: Codable, Sendable, Hashable {
     public var servings: String?
     public var sourceUrl: String?
     public var imageUrl: String?
-    public init(ownerEmail: String? = nil, title: String, description: String? = nil, servings: String? = nil, sourceUrl: String? = nil, imageUrl: String? = nil) {
+    public var visibility: CreateRecipeVisibilityValue?
+    public init(ownerEmail: String? = nil, title: String, description: String? = nil, servings: String? = nil, sourceUrl: String? = nil, imageUrl: String? = nil, visibility: CreateRecipeVisibilityValue? = nil) {
         self.ownerEmail = ownerEmail
         self.title = title
         self.description = description
         self.servings = servings
         self.sourceUrl = sourceUrl
         self.imageUrl = imageUrl
+        self.visibility = visibility
     }
 }
 
@@ -1161,7 +1177,7 @@ public enum CreateRecipeAction {
 
 public struct CreateRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Create recipe"
-    public static let description = IntentDescription("Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.")
+    public static let description = IntentDescription("Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. The answer's visibility is who can see it: the person's default for new recipes unless you give another they asked for. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.")
 
     @Parameter(title: "Title", description: "The recipe's title.")
     public var title: String
@@ -1173,6 +1189,8 @@ public struct CreateRecipeIntent: AppIntent {
     public var sourceUrl: String?
     @Parameter(title: "Photo", description: "A Spoonjoy image URL from upload_recipe_image.")
     public var imageUrl: String?
+    @Parameter(title: "Who can see it", description: "Who can see the recipe: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Left out, the person's default for new recipes decides (get_new_recipe_visibility).")
+    public var visibility: CreateRecipeVisibilityValue?
 
     public init() {}
 
@@ -1183,10 +1201,11 @@ public struct CreateRecipeIntent: AppIntent {
         self.servings = input.servings
         self.sourceUrl = input.sourceUrl
         self.imageUrl = input.imageUrl
+        self.visibility = input.visibility
     }
 
     public var input: CreateRecipeInput {
-        CreateRecipeInput(title: title, description: description, servings: servings, sourceUrl: sourceUrl, imageUrl: imageUrl)
+        CreateRecipeInput(title: title, description: description, servings: servings, sourceUrl: sourceUrl, imageUrl: imageUrl, visibility: visibility)
     }
 
     @MainActor
@@ -1226,6 +1245,18 @@ extension CreateRecipeButton where Label == Text {
 
 // MARK: update_recipe (write)
 
+public enum UpdateRecipeVisibilityValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case `public` = "public"
+    case household = "household"
+    case `private` = "private"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Who can see it"
+    public static let caseDisplayRepresentations: [UpdateRecipeVisibilityValue: DisplayRepresentation] = [
+        .`public`: "public",
+        .household: "household",
+        .`private`: "private",
+    ]
+}
+
 public struct UpdateRecipeInput: Codable, Sendable, Hashable {
     public var ownerEmail: String?
     public var id: String
@@ -1234,7 +1265,8 @@ public struct UpdateRecipeInput: Codable, Sendable, Hashable {
     public var servings: String?
     public var sourceUrl: String?
     public var imageUrl: String?
-    public init(ownerEmail: String? = nil, id: String, title: String? = nil, description: String? = nil, servings: String? = nil, sourceUrl: String? = nil, imageUrl: String? = nil) {
+    public var visibility: UpdateRecipeVisibilityValue?
+    public init(ownerEmail: String? = nil, id: String, title: String? = nil, description: String? = nil, servings: String? = nil, sourceUrl: String? = nil, imageUrl: String? = nil, visibility: UpdateRecipeVisibilityValue? = nil) {
         self.ownerEmail = ownerEmail
         self.id = id
         self.title = title
@@ -1242,6 +1274,7 @@ public struct UpdateRecipeInput: Codable, Sendable, Hashable {
         self.servings = servings
         self.sourceUrl = sourceUrl
         self.imageUrl = imageUrl
+        self.visibility = visibility
     }
 }
 
@@ -1268,7 +1301,7 @@ public enum UpdateRecipeAction {
 
 public struct UpdateRecipeIntent: AppIntent {
     public static let title: LocalizedStringResource = "Update recipe"
-    public static let description = IntentDescription("Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.")
+    public static let description = IntentDescription("Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both. visibility changes who can see the recipe; let more people see it only when the person asked for that.")
 
     @Parameter(title: "Recipe", description: "The recipe's id.")
     public var id: String
@@ -1282,6 +1315,8 @@ public struct UpdateRecipeIntent: AppIntent {
     public var sourceUrl: String?
     @Parameter(title: "Photo", description: "A Spoonjoy image URL from upload_recipe_image, or null to clear it.")
     public var imageUrl: String?
+    @Parameter(title: "Who can see it", description: "Who can see the recipe: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Left out, it stays as it is.")
+    public var visibility: UpdateRecipeVisibilityValue?
 
     public init() {}
 
@@ -1293,10 +1328,11 @@ public struct UpdateRecipeIntent: AppIntent {
         self.servings = input.servings
         self.sourceUrl = input.sourceUrl
         self.imageUrl = input.imageUrl
+        self.visibility = input.visibility
     }
 
     public var input: UpdateRecipeInput {
-        UpdateRecipeInput(id: id, title: title, description: description, servings: servings, sourceUrl: sourceUrl, imageUrl: imageUrl)
+        UpdateRecipeInput(id: id, title: title, description: description, servings: servings, sourceUrl: sourceUrl, imageUrl: imageUrl, visibility: visibility)
     }
 
     @MainActor
@@ -7781,6 +7817,182 @@ public struct UpdateNotificationSettingsButton<Label: View>: View {
 extension UpdateNotificationSettingsButton where Label == Text {
     public init(_ input: UpdateNotificationSettingsInput) {
         self.init(input) { Text(verbatim: "Change notifications") }
+    }
+}
+
+// MARK: get_new_recipe_visibility (read)
+
+public struct GetNewRecipeVisibilityInput: Codable, Sendable, Hashable {
+    public var ownerEmail: String?
+    public init(ownerEmail: String? = nil) {
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct GetNewRecipeVisibilityOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Who can see your new recipes: See who can see the recipes you add from now on.
+@MainActor
+public enum GetNewRecipeVisibilityAction {
+    public static let id = "get_new_recipe_visibility"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (GetNewRecipeVisibilityInput) async throws -> GetNewRecipeVisibilityOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (GetNewRecipeVisibilityInput, Result<GetNewRecipeVisibilityOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: GetNewRecipeVisibilityInput) async throws -> GetNewRecipeVisibilityOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct GetNewRecipeVisibilityIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Who can see your new recipes"
+    public static let description = IntentDescription("See who can see the person's new recipes unless they choose otherwise for one: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Who can see a recipe they already have is get_recipe's visibility.")
+
+    public init() {}
+
+    public init(_ input: GetNewRecipeVisibilityInput) {
+        self.init()
+    }
+
+    public var input: GetNewRecipeVisibilityInput {
+        GetNewRecipeVisibilityInput()
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<GetNewRecipeVisibilityOutput, any Error>
+        do { result = .success(try await GetNewRecipeVisibilityAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = GetNewRecipeVisibilityAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for get_new_recipe_visibility: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct GetNewRecipeVisibilityButton<Label: View>: View {
+    public let input: GetNewRecipeVisibilityInput
+    let label: Label
+
+    public init(_ input: GetNewRecipeVisibilityInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: GetNewRecipeVisibilityIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "See who can see the recipes you add from now on."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension GetNewRecipeVisibilityButton where Label == Text {
+    public init(_ input: GetNewRecipeVisibilityInput) {
+        self.init(input) { Text(verbatim: "Who can see your new recipes") }
+    }
+}
+
+// MARK: set_new_recipe_visibility (write)
+
+public enum SetNewRecipeVisibilityVisibilityValue: String, Codable, Sendable, Hashable, CaseIterable, AppEnum {
+    case `public` = "public"
+    case household = "household"
+    case `private` = "private"
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation = "Who can see them"
+    public static let caseDisplayRepresentations: [SetNewRecipeVisibilityVisibilityValue: DisplayRepresentation] = [
+        .`public`: "public",
+        .household: "household",
+        .`private`: "private",
+    ]
+}
+
+public struct SetNewRecipeVisibilityInput: Codable, Sendable, Hashable {
+    public var visibility: SetNewRecipeVisibilityVisibilityValue
+    public var ownerEmail: String?
+    public init(visibility: SetNewRecipeVisibilityVisibilityValue, ownerEmail: String? = nil) {
+        self.visibility = visibility
+        self.ownerEmail = ownerEmail
+    }
+}
+
+public struct SetNewRecipeVisibilityOutput: Codable, Sendable, Hashable {
+    public init() {
+    }
+}
+
+/// Change who can see your new recipes: Choose who can see the recipes you add from now on.
+@MainActor
+public enum SetNewRecipeVisibilityAction {
+    public static let id = "set_new_recipe_visibility"
+    /// The app's handler; every door calls it.
+    public static var perform: (@MainActor @Sendable (SetNewRecipeVisibilityInput) async throws -> SetNewRecipeVisibilityOutput)?
+    /// What Siri and Shortcuts say when the App Intent finishes or fails: the result in words, or an error turned into
+    /// words (rethrow to let the system show it). Unset, the intent says "Done." and a failure throws.
+    public static var dialog: (@MainActor @Sendable (SetNewRecipeVisibilityInput, Result<SetNewRecipeVisibilityOutput, any Error>) async throws -> IntentDialog)?
+
+    public static func run(_ input: SetNewRecipeVisibilityInput) async throws -> SetNewRecipeVisibilityOutput {
+        guard let perform else { throw OuroActionNotBound(action: id) }
+        return try await perform(input)
+    }
+}
+
+public struct SetNewRecipeVisibilityIntent: AppIntent {
+    public static let title: LocalizedStringResource = "Change who can see your new recipes"
+    public static let description = IntentDescription("Change who can see the recipes the person adds from now on; let more people see them only when the person asked for that. Recipes they already have stay as they are: update_recipe's visibility changes one of those.")
+
+    @Parameter(title: "Who can see them", description: "Who can see new recipes: public is anyone, signed in or not; household is the person and the people in their household; private is only the person.")
+    public var visibility: SetNewRecipeVisibilityVisibilityValue
+
+    public init() {}
+
+    public init(_ input: SetNewRecipeVisibilityInput) {
+        self.init()
+        self.visibility = input.visibility
+    }
+
+    public var input: SetNewRecipeVisibilityInput {
+        SetNewRecipeVisibilityInput(visibility: visibility)
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
+        let input = self.input
+        let result: Result<SetNewRecipeVisibilityOutput, any Error>
+        do { result = .success(try await SetNewRecipeVisibilityAction.run(input)) } catch { result = .failure(error) }
+        if let dialog = SetNewRecipeVisibilityAction.dialog { return .result(dialog: try await dialog(input, result)) }
+        _ = try result.get()
+        return .result(dialog: "Done.")
+    }
+}
+
+/// The control for set_new_recipe_visibility: Button(_:intent:), the same intent Siri and Shortcuts run.
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+public struct SetNewRecipeVisibilityButton<Label: View>: View {
+    public let input: SetNewRecipeVisibilityInput
+    let label: Label
+
+    public init(_ input: SetNewRecipeVisibilityInput, @ViewBuilder label: () -> Label) {
+        self.input = input
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(intent: SetNewRecipeVisibilityIntent(input)) { label }
+            .accessibilityHint(Text(verbatim: "Choose who can see the recipes you add from now on."))
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, watchOS 10.0, tvOS 17.0, *)
+extension SetNewRecipeVisibilityButton where Label == Text {
+    public init(_ input: SetNewRecipeVisibilityInput) {
+        self.init(input) { Text(verbatim: "Change who can see your new recipes") }
     }
 }
 

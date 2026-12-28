@@ -23,6 +23,11 @@ export const searchQuery = field.string({
 /** How many results a search returns, 1 to 25. */
 export const searchLimit = field.number({ label: "Limit", description: "The most results to return, 1 to 25.", optional: true, min: 1, max: 25 });
 
+export const RECIPE_VISIBILITIES = ["public", "household", "private"] as const;
+
+/** What each level means, for the actions that show or change who can see a recipe. */
+export const RECIPE_VISIBILITY_MEANING = "public is anyone, signed in or not; household is the person and the people in their household; private is only the person";
+
 /** A shared list in place of the person's own. */
 export const sharedListId = field.string({
   label: "Shared list",

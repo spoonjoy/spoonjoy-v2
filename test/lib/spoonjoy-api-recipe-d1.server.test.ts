@@ -149,6 +149,26 @@ describe("MCP recipe tools on a D1 binding", () => {
     expect(await graph(viaD1)).toEqual(await graph(viaPrisma));
   });
 
+  // Sync finds changed cookbooks by updatedAt, and a cookbook shows a recipe's cover and counts it
+  // only for those who can read it, so another cook's copy goes stale unless the change touches it.
+  it.each([
+    ["without a D1 binding", false],
+    ["on a D1 binding", true],
+  ])("touches the cookbooks holding a recipe when who can see it changes, and not for a new title, %s", async (_label, onD1) => {
+    const old = new Date("2026-01-01T00:00:00.000Z");
+    const id = await createdId(await callSpoonjoyApiOperation("create_recipe", { title: "Shared soup", steps }, context()));
+    const other = await db.user.create({ data: createTestUser() });
+    const cookbook = await db.cookbook.create({ data: { title: "Their book", authorId: other.id, updatedAt: old } });
+    await db.recipeInCookbook.create({ data: { cookbookId: cookbook.id, recipeId: id, addedById: other.id } });
+    const touchedBy = async (update: object) => {
+      await callSpoonjoyApiOperation("update_recipe", { id, ...update }, context(onD1 ? d1.binding : undefined));
+      return (await db.cookbook.findUniqueOrThrow({ where: { id: cookbook.id } })).updatedAt.getTime() > old.getTime();
+    };
+
+    expect(await touchedBy({ title: "Renamed soup" })).toBe(false);
+    expect(await touchedBy({ visibility: "private" })).toBe(true);
+  });
+
   it("leaves a recipe alone when there is nothing to update", async () => {
     const id = await createdId(await callSpoonjoyApiOperation("create_recipe", { title: "Untouched", steps }, context()));
     const before = d1.roundTrips();

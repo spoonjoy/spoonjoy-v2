@@ -43,6 +43,9 @@ export function canRead(viewer: RecipeViewer, recipe: RecipeAccess): boolean {
 /** The levels every cook chooses from, on a recipe or as their default for new ones, most open first. */
 export const RECIPE_VISIBILITY_CHOICES = ["public", "household", "private"] as const satisfies readonly RecipeVisibility[];
 
+/** What an API or a tool answers when it is given a level that isn't one. */
+export const RECIPE_VISIBILITY_INVALID = "visibility must be public, household or private";
+
 /** A new recipe's visibility: the cook's choice, else their default for new recipes, else public. */
 export function newRecipeVisibility(requested: unknown, cookDefault: unknown): RecipeVisibility {
   return parseRecipeVisibility(requested) ?? parseRecipeVisibility(cookDefault) ?? DEFAULT_RECIPE_VISIBILITY;

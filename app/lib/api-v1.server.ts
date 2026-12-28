@@ -39,7 +39,8 @@ import { readChefProfileFromD1, readChefProfileWithPrisma } from "~/lib/chef-pro
 import type { ApiCredential, ApiIdempotencyKey, NativePushDevice, Prisma, RecipeCover, RecipeSpoon } from "@prisma/client";
 import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import { loadApiRecipeFromD1, loadApiRecipeWithPrisma } from "~/lib/api-recipe-reads.server";
-import { canRead, readableRecipeWhere, type RecipeViewer } from "~/domains/kitchen";
+import { canRead, parseRecipeVisibility, readableRecipeWhere, RECIPE_VISIBILITY_INVALID, type RecipeViewer, type RecipeVisibility } from "~/domains/kitchen";
+import { saveNewRecipeVisibility } from "~/domains/kitchen/index.server";
 import {
   addPlanEntry,
   answerCalendarLinkOff,
@@ -917,6 +918,10 @@ function apiV1OperationFor(method: string, path: string): string | undefined {
       return "recipe-layout.read";
     case "PATCH recipe-layout":
       return "recipe-layout.change";
+    case "GET new-recipe-visibility":
+      return "new-recipe-visibility.read";
+    case "PATCH new-recipe-visibility":
+      return "new-recipe-visibility.change";
     case "GET saved-recipes":
       return "saved-recipes.read";
     case "PUT saved-recipe":
@@ -1660,6 +1665,8 @@ function recipeSummary(recipe: RecipeSummaryRow, origin: string) {
 function recipeDetail(recipe: RecipeRow, origin: string) {
   return {
     ...recipeSummary({ ...recipe, ...recipeCoverApiFields(recipe, origin) }, origin),
+    // A stored value that isn't a level is read as private everywhere (canRead), so it is shown as private too.
+    visibility: parseRecipeVisibility(recipe.visibility) ?? "private",
     steps: [...recipe.steps]
       .sort((a, b) => a.stepNum - b.stepNum)
       .map((step) => ({
@@ -4496,6 +4503,18 @@ async function handleRecipeLayout(args: ApiV1RouteArgs, requestId: string, princ
   const body = await parseApiV1JsonBody(args.request);
   assertKnownFields(body, RECIPE_LAYOUT_FIELDS);
   return apiV1PrivateSuccess(requestId, planDataOrThrow(await changeRecipeLayoutFrom(db, principal.id, body)));
+}
+
+async function handleNewRecipeVisibility(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
+  const db = await getRequestDb(args.context);
+  if (args.request.method === "PATCH") {
+    const body = await parseApiV1JsonBody(args.request);
+    assertKnownFields(body, ["visibility"]);
+    const visibility = parseRecipeVisibility(body.visibility);
+    if (!visibility) throw new ApiV1Error("validation_error", RECIPE_VISIBILITY_INVALID);
+    await saveNewRecipeVisibility(db, principal.id, visibility);
+  }
+  return apiV1PrivateSuccess(requestId, { visibility: await cookRecipeVisibilityDefault(db, principal.id) });
 }
 
 /** What a write to the caller's organizers, smart cookbooks or Saved does, or null when the request is not one. */
@@ -7394,6 +7413,7 @@ async function recoverNativeRecipeUpdate(
       title?: string;
       description?: string | null;
       servings?: string | null;
+      visibility?: RecipeVisibility;
     };
     origin: string;
     principalId: string;
@@ -7406,6 +7426,7 @@ async function recoverNativeRecipeUpdate(
   if (input.fields.title !== undefined && recipe.title !== input.fields.title) return null;
   if (input.fields.description !== undefined && recipe.description !== input.fields.description) return null;
   if (input.fields.servings !== undefined && recipe.servings !== input.fields.servings) return null;
+  if (input.fields.visibility !== undefined && recipe.visibility !== input.fields.visibility) return null;
   return {
     status: 200,
     data: {
@@ -7537,7 +7558,7 @@ async function handleRecipeCreate(args: ApiV1RouteArgs, requestId: string, princ
       recipeId: reservation.id,
       d1: requestD1(args.context),
       placeholderCoverId,
-      visibility: await cookRecipeVisibilityDefault(db, principal.id),
+      visibility: parsed.data.visibility ?? await cookRecipeVisibilityDefault(db, principal.id),
     }));
     await scheduleApiRecipeCreatePlaceholder(args, db, {
       userId: principal.id,
@@ -9442,6 +9463,12 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
     if ((args.request.method === "GET" || args.request.method === "PATCH") && path === "me/recipe-layout") {
       const principal = await authorize(path) as ApiPrincipal;
       const response = await handleRecipeLayout(args, requestId, principal);
+      return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
+    }
+
+    if ((args.request.method === "GET" || args.request.method === "PATCH") && path === "me/new-recipe-visibility") {
+      const principal = await authorize(path) as ApiPrincipal;
+      const response = await handleNewRecipeVisibility(args, requestId, principal);
       return observeApiV1Response(args, { requestId, path, response, startedAt, principal });
     }
 

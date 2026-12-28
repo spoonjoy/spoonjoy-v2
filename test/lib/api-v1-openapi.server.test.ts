@@ -81,6 +81,8 @@ const OPERATION_SCOPES = {
   "GET /api/v1/cooking-now": ["kitchen:read"],
   "GET /api/v1/me/recipe-layout": ["kitchen:read"],
   "PATCH /api/v1/me/recipe-layout": ["kitchen:write"],
+  "GET /api/v1/me/new-recipe-visibility": ["kitchen:read"],
+  "PATCH /api/v1/me/new-recipe-visibility": ["kitchen:write"],
   "GET /api/v1/saved-recipes": ["kitchen:read"],
   "PUT /api/v1/saved-recipes/{id}": ["kitchen:write"],
   "DELETE /api/v1/saved-recipes/{id}": ["kitchen:write"],
@@ -1231,6 +1233,7 @@ describe("API v1 OpenAPI document", () => {
       "attribution",
       "createdAt",
       "updatedAt",
+      "visibility",
       "steps",
       "cookbooks",
     ]);

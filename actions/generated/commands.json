@@ -175,7 +175,7 @@
     },
     {
       "name": "get-recipe",
-      "summary": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
+      "summary": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from), visibility (who can see it: public, household or private) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
       "effect": "private",
       "readOnly": true,
       "flags": {
@@ -220,7 +220,7 @@
     },
     {
       "name": "create-recipe",
-      "summary": "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
+      "summary": "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. The answer's visibility is who can see it: the person's default for new recipes unless you give another they asked for. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
       "effect": "private",
       "flags": {
         "owner-email": {
@@ -248,6 +248,15 @@
           "type": "string",
           "description": "A Spoonjoy image URL from upload_recipe_image."
         },
+        "visibility": {
+          "type": "enum",
+          "description": "Who can see the recipe: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Left out, the person's default for new recipes decides (get_new_recipe_visibility).",
+          "values": [
+            "public",
+            "household",
+            "private"
+          ]
+        },
         "steps": {
           "type": "string",
           "description": "The recipe's steps, in order, each with its ingredients, as JSON."
@@ -256,7 +265,7 @@
     },
     {
       "name": "update-recipe",
-      "summary": "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both.",
+      "summary": "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both. visibility changes who can see the recipe; let more people see it only when the person asked for that.",
       "effect": "private",
       "flags": {
         "owner-email": {
@@ -287,6 +296,15 @@
         "image-url": {
           "type": "string",
           "description": "A Spoonjoy image URL from upload_recipe_image, or null to clear it."
+        },
+        "visibility": {
+          "type": "enum",
+          "description": "Who can see the recipe: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Left out, it stays as it is.",
+          "values": [
+            "public",
+            "household",
+            "private"
+          ]
         },
         "steps": {
           "type": "string",
@@ -1906,6 +1924,39 @@
         "fellow-chef-first-cooks": {
           "type": "boolean",
           "description": "Whether to notify the person when a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe. Leave it out to keep it as it is."
+        },
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "get-new-recipe-visibility",
+      "summary": "See who can see the person's new recipes unless they choose otherwise for one: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Who can see a recipe they already have is get_recipe's visibility.",
+      "effect": "private",
+      "readOnly": true,
+      "flags": {
+        "owner-email": {
+          "type": "string",
+          "description": "Optional. Whose kitchen, for a local server with no signed-in person; a signed-in caller always acts as themselves."
+        }
+      }
+    },
+    {
+      "name": "set-new-recipe-visibility",
+      "summary": "Change who can see the recipes the person adds from now on; let more people see them only when the person asked for that. Recipes they already have stay as they are: update_recipe's visibility changes one of those.",
+      "effect": "private",
+      "flags": {
+        "visibility": {
+          "type": "enum",
+          "description": "Who can see new recipes: public is anyone, signed in or not; household is the person and the people in their household; private is only the person.",
+          "values": [
+            "public",
+            "household",
+            "private"
+          ],
+          "required": true
         },
         "owner-email": {
           "type": "string",
