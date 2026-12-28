@@ -66,19 +66,36 @@ export class GitHub {
         return token;
       } catch (error) {
         why = `the app couldn't sign in: ${error instanceof Error ? error.message : String(error)}`;
-        console.log(JSON.stringify({ event: "github-app-sign-in-failed", error: why }));
       }
     }
     if (!this.env.GITHUB_TOKEN) throw new Error(`Can't sign in to GitHub: ${why}, and GITHUB_TOKEN is not set`);
+    return this.fallBack(why);
+  }
+
+  private fallBack(why: string) {
+    console.log(JSON.stringify({ event: "github-app-not-used", why }));
     this.signedInAs = `the shared token, because ${why}`;
-    return this.env.GITHUB_TOKEN;
+    return this.env.GITHUB_TOKEN!;
   }
 
   async request<T = Record<string, unknown>>(method: string, path: string, body?: unknown) {
+    this.token ??= await this.signIn();
+    let response = await this.send(method, path, body);
+    // GitHub did nothing with a request it refused, so sending it again can't open a second issue.
+    if (this.signedInAs === "the app" && this.env.GITHUB_TOKEN && [401, 403, 404, 429].includes(response.status)) {
+      this.token = this.fallBack(`GitHub answered the app's ${method} ${path} with ${response.status}${limits(response.headers)}`);
+      response = await this.send(method, path, body);
+    }
+    if (!response.ok) {
+      throw new Error(`GitHub ${method} ${path} returned ${response.status}${limits(response.headers)}`);
+    }
+    return response.status === 204 ? null : ((await response.json()) as T);
+  }
+
+  private send(method: string, path: string, body: unknown) {
     // Called on its own, not as this.fetchImpl(...): Workers' fetch throws "Illegal invocation" as a method.
     const { fetchImpl } = this;
-    this.token ??= await this.signIn();
-    const response = await fetchImpl(`https://api.github.com/repos/${this.repository}${path}`, {
+    return fetchImpl(`https://api.github.com/repos/${this.repository}${path}`, {
       method,
       headers: {
         Accept: "application/vnd.github+json",
@@ -89,9 +106,5 @@ export class GitHub {
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!response.ok) {
-      throw new Error(`GitHub ${method} ${path} returned ${response.status}${limits(response.headers)}`);
-    }
-    return response.status === 204 ? null : ((await response.json()) as T);
   }
 }
