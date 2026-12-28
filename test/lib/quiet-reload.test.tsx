@@ -54,6 +54,8 @@ describe("a quiet reload", () => {
   it.each([
     ["the server fails", new Error("Unexpected Server Error")],
     ["the server answers with an error status", new ErrorResponse(503, "Service Unavailable", null)],
+    ["the server is asked too often", new ErrorResponse(429, "Too Many Requests", null)],
+    ["the request times out", new ErrorResponse(408, "Request Timeout", null)],
     ["the connection drops", new TypeError("Load failed")],
   ])("keeps the page and what was typed when %s, that once", async (_case, failure) => {
     const { root, page, router } = openPage();

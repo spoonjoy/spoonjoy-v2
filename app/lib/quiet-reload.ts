@@ -36,6 +36,9 @@ export function isQuietReload({ nextUrl, formMethod }: Pick<ShouldRevalidateFunc
   return !formMethod && pending?.page === pageOf(nextUrl);
 }
 
+// Timed out (408) and too many requests (429) pass with time, like a server failure.
+const isRefusal = (status: number) => status < 500 && status !== 408 && status !== 429;
+
 /**
  * The clientLoader of a page that uses `useQuietReload`. Only that reload keeps the old data: every other load, such as
  * going to another week or after a save, still shows its failure. A redirect or a refusal (signed out, no longer in the
@@ -48,7 +51,7 @@ export async function keepPageWhenReloadFails<T>({ request, serverLoader }: { re
   try {
     return await serverLoader();
   } catch (error) {
-    if (error instanceof Response || (isRouteErrorResponse(error) && error.status < 500)) throw error;
+    if (error instanceof Response || (isRouteErrorResponse(error) && isRefusal(error.status))) throw error;
     return quiet.shown as T;
   }
 }
