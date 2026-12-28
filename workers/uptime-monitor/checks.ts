@@ -39,7 +39,7 @@ export async function startCheck(env: ChecksEnv, workflow: string, { fetchImpl =
   const at = new Date(now()).toISOString();
   try {
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set");
-    await new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl).request("POST", `/actions/workflows/${workflow}/dispatches`, { ref: "main" });
+    await new GitHub(env.GITHUB_REPOSITORY, env.GITHUB_TOKEN, fetchImpl).request("POST", `/actions/workflows/${workflow}/dispatches`, { ref: "main", inputs: { started_by: "uptime-monitor" } });
     Object.assign(starts, { started: at, by });
     log(JSON.stringify({ event: "workflow-dispatched", workflow, by }));
   } catch (error) {

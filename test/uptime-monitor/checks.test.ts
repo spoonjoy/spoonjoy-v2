@@ -38,7 +38,7 @@ describe("hourly checks", () => {
     const monitor = setup();
     await monitor.cron(AUDIT, "04:53:05");
     await monitor.cron(CANARY, "05:23:05");
-    expect(monitor.calls()[1]).toBe(`POST https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/${CANARY}/dispatches {"ref":"main"}`);
+    expect(monitor.calls()[1]).toBe(`POST https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/${CANARY}/dispatches {"ref":"main","inputs":{"started_by":"uptime-monitor"}}`);
     monitor.names();
     for (const time of ["05:25:00", "05:50:00"]) await monitor.minute(time);
     expect(monitor.names()).toEqual([]);
