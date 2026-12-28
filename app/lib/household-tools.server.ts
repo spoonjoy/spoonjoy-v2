@@ -1,5 +1,6 @@
 // What the MCP tools do in the households a person is in: the people, the shopping lists they share, and the shared meal
 // plan's scope. The rules are the pages' own (~/domains/households-and-identity and ~/domains/pantry-and-shopping).
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import { formatQuantity } from "~/domains/food-knowledge";
 import {
   acceptInvite,
@@ -42,7 +43,7 @@ export interface HouseholdCaller {
 /** Households are stored through D1, which a local stdio server may not have. */
 export function householdCaller(DB: unknown, userId: string, origin: string): HouseholdCaller {
   const d1 = d1Binding(DB);
-  if (!d1) throw new ApiAuthError("This server has no households.", 503);
+  if (!d1) throw new SpoonjoyRefusal("This server has no households.", 503);
   return { d1, userId, origin };
 }
 
@@ -50,7 +51,7 @@ type Refusal = { ok: false; error: string; forbidden?: true; unavailable?: true 
 
 /** The value, or the rule's own words as the tool's refusal. */
 function allowed<T>(result: { ok: true; value: T } | Refusal): T {
-  if (!result.ok) throw new ApiAuthError(result.error, result.forbidden ? 403 : result.unavailable ? 503 : 400);
+  if (!result.ok) throw new SpoonjoyRefusal(result.error, result.forbidden ? 403 : result.unavailable ? 503 : 400);
   return result.value;
 }
 

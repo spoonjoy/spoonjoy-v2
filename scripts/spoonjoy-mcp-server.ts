@@ -7,6 +7,9 @@ import { spoonjoyRemoteAuthorizationHeader } from "../app/lib/mcp/spoonjoy-remot
 import { getSpoonjoyMcpEnv } from "../app/lib/mcp/spoonjoy-mcp-env.server";
 import { readSpoonjoyMcpCachedToken, writeSpoonjoyMcpCachedToken } from "../app/lib/mcp/spoonjoy-token-cache.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, refuseSpoonjoyMcpTool } from "../app/lib/mcp/spoonjoy-tools.server";
+import { SpoonjoyRefusal } from "../app/lib/spoonjoy-refusal.server";
+import { D1_WRITE_UNAVAILABLE_CODE, D1_WRITE_UNAVAILABLE_MESSAGE } from "../app/lib/d1-write-retry.server";
+import { PRODUCT_ACTIVATION_PENDING_CODE, PRODUCT_ACTIVATION_PENDING_MESSAGE } from "../app/lib/saved-recipe-cutover.server";
 
 type RemoteOperation = {
   name: string;
@@ -44,10 +47,21 @@ async function remoteJson(baseUrl: string, path: string, init?: RequestInit & { 
   const payload = await response.json() as {
     ok?: boolean;
     data?: unknown;
-    error?: { message?: string };
+    error?: { message?: string; code?: string };
   };
   if (!response.ok || payload.ok === false) {
-    throw new Error(payload.error?.message ?? `Spoonjoy API request failed: ${response.status}`);
+    if (response.status === 503 && payload.error?.code === D1_WRITE_UNAVAILABLE_CODE) {
+      throw new SpoonjoyRefusal(D1_WRITE_UNAVAILABLE_MESSAGE, 503);
+    }
+    if (response.status === 503 && response.headers.get("X-Spoonjoy-Error-Code") === PRODUCT_ACTIVATION_PENDING_CODE) {
+      throw new SpoonjoyRefusal(PRODUCT_ACTIVATION_PENDING_MESSAGE, 503);
+    }
+    // The rate limiter answers in a shape of its own, with the message beside the error (rate-limit.server.ts).
+    if (response.status === 429) throw new SpoonjoyRefusal("Too many requests. Try again later.", 429);
+    if (payload.error?.code === "spoonjoy_refusal" && typeof payload.error.message === "string") {
+      throw new SpoonjoyRefusal(payload.error.message, response.status);
+    }
+    throw new Error(`Spoonjoy API request failed (${response.status}): ${payload.error?.message ?? "no detail"}`);
   }
   return payload.data;
 }

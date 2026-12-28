@@ -1,3 +1,4 @@
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import type { PrismaClient, RecipeCover } from "@prisma/client";
 import { d1DateTime, d1NullableDateTime, d1ReadBatch, type D1Query, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
 import { d1Guard, d1Timestamp, d1WriteBatch, retryOnD1GuardFailure } from "~/lib/d1-write.server";
@@ -368,7 +369,7 @@ function d1CoverLookup(d1: D1ReadDatabase): CoverLookup {
 async function loadActivatableCover(findCover: CoverLookup, input: ActiveCoverInput): Promise<RecipeCover> {
   assertCoverVariant(input.variant);
   const cover = await findCover(input.recipeId, input.coverId);
-  if (!cover) throw new Error("Selected cover was not found");
+  if (!cover) throw new SpoonjoyRefusal("Selected cover was not found");
   assertActivatableCover(cover);
   assertVariantAvailable(cover, input.variant);
   return cover;
@@ -398,7 +399,7 @@ function coverUnchangedGuard(cover: RecipeCover): D1Query {
  */
 function withCoverRaceRetry<T>(attempt: () => Promise<T>): Promise<T> {
   return retryOnD1GuardFailure(attempt, () => {
-    throw new Error("The recipe's covers changed while this request ran. Please try again.");
+    throw new SpoonjoyRefusal("The recipe's covers changed while this request ran. Please try again.");
   });
 }
 
@@ -497,17 +498,17 @@ async function loadArchive(db: PrismaClient, input: ArchiveCoverInput) {
 
 /** Checks an archive request against the recipe's active cover and decides what it changes. */
 function archiveDecision(input: ArchiveCoverInput, activeCoverId: string | null, cover: RecipeCover | null) {
-  if (!cover) throw new Error("Cover was not found");
+  if (!cover) throw new SpoonjoyRefusal("Cover was not found");
 
   const isActiveCover = activeCoverId === cover.id;
   if (isActiveCover && !input.confirmNoCover && !input.replacementCoverId) {
-    throw new Error("Archiving the active cover requires a replacement or confirmNoCover");
+    throw new SpoonjoyRefusal("Archiving the active cover requires a replacement or confirmNoCover");
   }
   if (isActiveCover && input.replacementCoverId === cover.id) {
-    throw new Error("Replacement cover must be different from the archived cover");
+    throw new SpoonjoyRefusal("Replacement cover must be different from the archived cover");
   }
   if (isActiveCover && !input.confirmNoCover && !input.replacementVariant) {
-    throw new Error("Replacement variant is required");
+    throw new SpoonjoyRefusal("Replacement variant is required");
   }
   return { cover, isActiveCover };
 }
@@ -570,7 +571,7 @@ async function archiveRecipeCoverOnD1Attempt(d1: D1ReadDatabase, input: ArchiveC
     ...(input.replacementCoverId ? [recipeCoverQuery(input.recipeId, input.replacementCoverId)] : []),
   ]);
   const recipe = recipeRows[0];
-  if (!recipe) throw new Error("Recipe was not found");
+  if (!recipe) throw new SpoonjoyRefusal("Recipe was not found");
   const activeCoverId = recipe.activeCoverId as string | null;
   const { cover, isActiveCover } = archiveDecision(
     input,
@@ -721,16 +722,16 @@ function assertActivatableCover(cover: RecipeCover): void {
     throw new Error("Cannot activate a cover with invalid status");
   }
   if (cover.status === "archived" || cover.archivedAt) {
-    throw new Error("Cannot activate an archived cover");
+    throw new SpoonjoyRefusal("Cannot activate an archived cover");
   }
   if (cover.status === "failed") {
-    throw new Error("Cannot activate a failed cover");
+    throw new SpoonjoyRefusal("Cannot activate a failed cover");
   }
 }
 
 function assertVariantAvailable(cover: RecipeCover, variant: RecipeCoverVariant): void {
   if (!displayForVariant(cover, variant)) {
-    throw new Error("Selected cover variant is unavailable");
+    throw new SpoonjoyRefusal("Selected cover variant is unavailable");
   }
 }
 

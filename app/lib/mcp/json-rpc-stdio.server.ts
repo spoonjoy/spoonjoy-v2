@@ -1,4 +1,4 @@
-import { handleJsonRpcLine, type JsonRpcToolRouter } from "~/lib/mcp/json-rpc.server";
+import { handleJsonRpcLine, INTERNAL_ERROR_MESSAGE, type JsonRpcToolRouter } from "~/lib/mcp/json-rpc.server";
 
 interface JsonRpcLineSessionIo {
   write(line: string): void;
@@ -18,13 +18,13 @@ export function createJsonRpcLineSession(router: JsonRpcToolRouter, io: JsonRpcL
     if (closed) return;
 
     let task: Promise<void>;
-    task = tail.then(() => handleJsonRpcLine(line, router))
+    task = tail.then(() => handleJsonRpcLine(line, router, { onError: (error) => console.error("An MCP request threw something Spoonjoy didn't expect", error) }))
       .then((response) => {
         if (response) io.write(`${JSON.stringify(response)}\n`);
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        io.write(internalErrorResponse(message));
+        console.error("An MCP request threw something Spoonjoy didn't expect", error);
+        io.write(internalErrorResponse(INTERNAL_ERROR_MESSAGE));
       })
       .finally(() => pending.delete(task));
 

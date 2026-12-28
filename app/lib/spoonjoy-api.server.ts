@@ -1,3 +1,4 @@
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import { agentConnectionScopeFix } from "~/lib/oauth-scope-labels";
 import { settleStuckCoverGenerations, stuckCoverStore } from "~/lib/recipe-cover-stuck.server";
 import { buildAccountExport } from "~/lib/account-export.server";
@@ -416,7 +417,7 @@ function optionalNullableStringArgument(args: Record<string, unknown>, key: stri
 
   const value = args[key];
   if (value === null) return null;
-  if (typeof value !== "string") throw new Error(`${key} must be a string or null`);
+  if (typeof value !== "string") throw new SpoonjoyRefusal(`${key} must be a string or null`);
 
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
@@ -471,20 +472,20 @@ function optionalPositiveNumber(value: unknown): number | undefined {
 
 function positiveNumber(value: unknown, key: string): number {
   const parsed = optionalPositiveNumber(value);
-  if (parsed === undefined) throw new Error(`${key} must be a positive number`);
+  if (parsed === undefined) throw new SpoonjoyRefusal(`${key} must be a positive number`);
   return parsed;
 }
 
 function optionalQuantity(value: unknown, key: string): number | null {
   if (value === undefined || value === null) return null;
   const parsed = optionalPositiveNumber(value);
-  if (parsed === undefined) throw new Error(`${key} must be a positive number`);
+  if (parsed === undefined) throw new SpoonjoyRefusal(`${key} must be a positive number`);
   return parsed;
 }
 
 function requiredBoolean(args: Record<string, unknown>, key: string): boolean {
   const value = args[key];
-  if (typeof value !== "boolean") throw new Error(`${key} must be a boolean`);
+  if (typeof value !== "boolean") throw new SpoonjoyRefusal(`${key} must be a boolean`);
   return value;
 }
 
@@ -844,13 +845,6 @@ function activeCoverMutationResponse(input: {
   };
 }
 
-function coverLifecycleApiError(error: unknown): never {
-  // The database being briefly unavailable is not the client's mistake; it passes through.
-  if (error instanceof ApiAuthError || isD1Unavailable(error)) throw error;
-  if (error instanceof Error) throw new ApiAuthError(error.message, 400);
-  throw new ApiAuthError("The cover change threw a value that is not an Error", 400);
-}
-
 function normalizedMcpIdempotencyBody(args: Record<string, unknown>) {
   return Object.fromEntries(
     Object.entries(args).filter(([key]) => key !== "dryRun" && key !== "idempotencyKey"),
@@ -1038,7 +1032,7 @@ function optionalWriteKey(value: unknown): string | null {
   const raw = optionalString(value);
   if (raw === undefined) return null;
   const key = formWriteToken(raw);
-  if (key === null) throw new Error("idempotencyKey must be 8-100 letters, digits, '_' or '-'");
+  if (key === null) throw new SpoonjoyRefusal("idempotencyKey must be 8-100 letters, digits, '_' or '-'");
   return key;
 }
 
@@ -1269,7 +1263,7 @@ async function formatOwnCookbook(context: SpoonjoyApiContext, cookbook: Cookbook
 
 function parseIngredient(value: unknown, index: number) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`steps.ingredients[${index}] must be an object`);
+    throw new SpoonjoyRefusal(`steps.ingredients[${index}] must be an object`);
   }
 
   const raw = value as Record<string, unknown>;
@@ -1282,12 +1276,12 @@ function parseIngredient(value: unknown, index: number) {
 
 function parseStep(value: unknown, index: number) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`steps[${index}] must be an object`);
+    throw new SpoonjoyRefusal(`steps[${index}] must be an object`);
   }
 
   const raw = value as Record<string, unknown>;
   const rawIngredients = raw.ingredients ?? [];
-  if (!Array.isArray(rawIngredients)) throw new Error(`steps[${index}].ingredients must be a list`);
+  if (!Array.isArray(rawIngredients)) throw new SpoonjoyRefusal(`steps[${index}].ingredients must be a list`);
 
   const title = optionalString(raw.title);
   const description = requiredString(raw, "description");
@@ -1305,7 +1299,7 @@ function parseStep(value: unknown, index: number) {
 function parseOutputStepNums(value: unknown, at: string): number[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || !value.every((num) => Number.isInteger(num))) {
-    throw new Error(`${at}.outputStepNums must be an array of step numbers`);
+    throw new SpoonjoyRefusal(`${at}.outputStepNums must be an array of step numbers`);
   }
   return value as number[];
 }
@@ -1320,7 +1314,7 @@ function parseNewSteps(value: unknown) {
 
 function parseSteps(value: unknown) {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("steps must be an array");
+  if (!Array.isArray(value)) throw new SpoonjoyRefusal("steps must be an array");
   return value.map((step, index) => parseStep(step, index));
 }
 
@@ -1328,7 +1322,7 @@ async function findRecipeByIdOrTitle(db: PrismaClientType, args: Record<string, 
   const id = optionalString(args.id);
   const title = optionalString(args.title);
 
-  if (!id && !title) throw new Error("id or title is required");
+  if (!id && !title) throw new SpoonjoyRefusal("id or title is required");
 
   const readable = readableRecipeWhere(viewer);
   return db.recipe.findFirst({
@@ -1345,7 +1339,7 @@ async function findOwnerCookbook(db: Database, ownerId: string, args: Record<str
   const cookbookId = optionalString(args.cookbookId);
   const title = optionalString(args.title) ?? optionalString(args.cookbookTitle);
 
-  if (!cookbookId && !title) throw new Error("cookbookId or title is required");
+  if (!cookbookId && !title) throw new SpoonjoyRefusal("cookbookId or title is required");
 
   return db.cookbook.findFirst({
     where: {
@@ -1537,7 +1531,7 @@ function parseStepUpdates(value: unknown): StepUpdate[] {
 function clearableMinutes(value: unknown, at: string): number | null {
   if (value === null) return null;
   const minutes = optionalPositiveNumber(value);
-  if (minutes === undefined) throw new Error(`${at}.duration must be a number of minutes above 0, or null to clear it`);
+  if (minutes === undefined) throw new SpoonjoyRefusal(`${at}.duration must be a number of minutes above 0, or null to clear it`);
   return minutes;
 }
 
@@ -1546,23 +1540,23 @@ function clearableMinutes(value: unknown, at: string): number | null {
  * that step to change. A title or duration of null clears it; a description can't be cleared.
  */
 function parseStepPatches(value: unknown): StepPatch[] {
-  if (!Array.isArray(value) || value.length === 0) throw new Error("stepPatches must be a list of at least one step patch");
+  if (!Array.isArray(value) || value.length === 0) throw new SpoonjoyRefusal("stepPatches must be a list of at least one step patch");
   return value.map((raw, index) => {
     const at = `stepPatches[${index}]`;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${at} must be an object`);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new SpoonjoyRefusal(`${at} must be an object`);
     const entry = raw as Record<string, unknown>;
     const hasId = entry.stepId !== undefined;
-    if (hasId === (entry.stepNum !== undefined)) throw new Error(`${at} needs exactly one of stepId or stepNum`);
+    if (hasId === (entry.stepNum !== undefined)) throw new SpoonjoyRefusal(`${at} needs exactly one of stepId or stepNum`);
     const patch: StepPatch = {};
     if (hasId) patch.id = requiredString(entry, "stepId");
     else if (Number.isInteger(entry.stepNum) && (entry.stepNum as number) >= 1) patch.stepNum = entry.stepNum as number;
-    else throw new Error(`${at}.stepNum must be a step number, from 1`);
+    else throw new SpoonjoyRefusal(`${at}.stepNum must be a step number, from 1`);
     if (hasArgument(entry, "title")) patch.title = optionalNullableStringArgument(entry, "title") ?? null;
     if (hasArgument(entry, "description")) patch.description = requiredString(entry, "description");
     if (hasArgument(entry, "duration")) patch.duration = clearableMinutes(entry.duration, at);
     if (hasArgument(entry, "outputStepNums")) patch.outputStepNums = parseOutputStepNums(entry.outputStepNums, at);
     if (patch.title === undefined && patch.description === undefined && patch.duration === undefined && patch.outputStepNums === undefined) {
-      throw new Error(`${at} changes nothing: give title, description, duration or outputStepNums`);
+      throw new SpoonjoyRefusal(`${at} changes nothing: give title, description, duration or outputStepNums`);
     }
     assertAcceptableText(patch.title ?? undefined, patch.description);
     return patch;
@@ -1592,7 +1586,7 @@ function activeImageCover(coverId: string): RecipeFields {
  */
 function withRaceRetry<T>(attempt: () => Promise<T>): Promise<T> {
   return retryOnD1GuardFailure(attempt, () => {
-    throw new Error(RECIPE_CHANGED_DURING_REQUEST_MESSAGE);
+    throw new SpoonjoyRefusal(RECIPE_CHANGED_DURING_REQUEST_MESSAGE);
   });
 }
 
@@ -1749,7 +1743,7 @@ const revokeApiTokenTool: SpoonjoyApiOperation = {
       where: { id: credentialId, userId: owner.id },
     });
 
-    if (!credential) throw new Error("API token not found");
+    if (!credential) throw new SpoonjoyRefusal("API token not found", 404);
 
     // Sets a time chosen once, so running it again after a lost answer leaves the same row.
     const revokedAt = new Date();
@@ -1884,7 +1878,7 @@ const organizeRecipeTool: SpoonjoyApiOperation = {
     // Sets fixed lists, so running it again ends the same.
     const organized = await retryD1Write({ scope: "recipe.organize.mcp" }, () =>
       organizeRecipeWithPrisma(context.db, owner.id, recipeId, { tags, categories, tools }));
-    if (!organized) throw new Error("Recipe not found");
+    if (!organized) throw new SpoonjoyRefusal("Recipe not found", 404);
     if (!organized.ok) throw new ApiAuthError(organized.message, organized.status);
     return json({ recipeId, url: recipePageUrl(context, recipeId), organizers: organized.organizers });
   },
@@ -1949,7 +1943,7 @@ const saveRecipeTool: SpoonjoyApiOperation = {
     const recipeId = requiredString(args, "recipeId");
     const saved = args.saved !== false;
     if (!saved) await unsaveRecipe(context.db, { userId: owner.id, recipeId });
-    else if (!await saveRecipe(context.db, { userId: owner.id, recipeId })) throw new Error("Recipe not found");
+    else if (!await saveRecipe(context.db, { userId: owner.id, recipeId })) throw new SpoonjoyRefusal("Recipe not found", 404);
     return json({ recipeId, saved, url: recipePageUrl(context, recipeId) });
   },
 };
@@ -2762,11 +2756,7 @@ const setActiveRecipeCoverTool: SpoonjoyApiOperation = {
       idempotencyKey,
       dryRun: false,
       write: async (mutationKey) => {
-        try {
-          await setActiveRecipeCover(context.db, { recipeId, coverId, variant }, d1Binding(context.env?.DB));
-        } catch (error) {
-          coverLifecycleApiError(error);
-        }
+        await setActiveRecipeCover(context.db, { recipeId, coverId, variant }, d1Binding(context.env?.DB));
         const nextRecipe = await reloadCoverMutationRecipe(context, recipeId);
         return activeCoverMutationResponse({
           activeCover: await activeFullCoverPayload(context, nextRecipe),
@@ -2838,19 +2828,14 @@ const archiveRecipeCoverTool: SpoonjoyApiOperation = {
       idempotencyKey,
       dryRun: false,
       write: async (mutationKey) => {
-        let archivedCoverId: string;
-        try {
-          const result = await archiveRecipeCover(context.db, {
-            recipeId,
-            coverId,
-            replacementCoverId,
-            replacementVariant,
-            confirmNoCover,
-          }, d1Binding(context.env?.DB));
-          archivedCoverId = result.archivedCover.id;
-        } catch (error) {
-          coverLifecycleApiError(error);
-        }
+        const result = await archiveRecipeCover(context.db, {
+          recipeId,
+          coverId,
+          replacementCoverId,
+          replacementVariant,
+          confirmNoCover,
+        }, d1Binding(context.env?.DB));
+        const archivedCoverId = result.archivedCover.id;
 
         const nextRecipe = await reloadCoverMutationRecipe(context, recipeId);
         const warnings = deleteSafeObjects
@@ -2887,7 +2872,7 @@ const createRecipeTool: SpoonjoyApiOperation = {
         chefId: owner.id,
         title,
       });
-      if (!titleUniqueness.valid) throw new Error(titleUniqueness.error);
+      if (!titleUniqueness.valid) throw new SpoonjoyRefusal(titleUniqueness.error);
       const visibility = chosenVisibility ?? await cookRecipeVisibilityDefault(context.db, owner.id);
       if (imageUrl) {
         await validateRecipeCoverImageSource({
@@ -3020,7 +3005,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
       const sourceUrl = optionalNullableStringArgument(args, "sourceUrl");
       const visibility = optionalVisibility(args);
       const requestedImageUrl = optionalNullableStringArgument(args, "imageUrl");
-      if (hasArgument(args, "steps") && hasArgument(args, "stepPatches")) throw new Error("Pass steps or stepPatches, not both");
+      if (hasArgument(args, "steps") && hasArgument(args, "stepPatches")) throw new SpoonjoyRefusal("Pass steps or stepPatches, not both");
       const steps = hasArgument(args, "steps") ? parseStepUpdates(args.steps) : undefined;
       const stepPatches = hasArgument(args, "stepPatches") ? parseStepPatches(args.stepPatches) : undefined;
 
@@ -3029,7 +3014,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
         where: { id, chefId: owner.id, deletedAt: null },
         select: { id: true, title: true, activeCoverId: true },
       });
-      if (!existing) throw new Error("Recipe not found");
+      if (!existing) throw new SpoonjoyRefusal("Recipe not found", 404);
       // The same image as the active cover is that cover, not a new one, so an agent repeating
       // the call (after a lost answer or a retryable error) never adds a second cover.
       const repeatsActiveCover = Boolean(requestedImageUrl && existing.activeCoverId) && (await context.db.recipeCover.count({
@@ -3049,7 +3034,7 @@ const updateRecipeTool: SpoonjoyApiOperation = {
           title,
           excludeRecipeId: existing.id,
         });
-        if (!titleUniqueness.valid) throw new Error(titleUniqueness.error);
+        if (!titleUniqueness.valid) throw new SpoonjoyRefusal(titleUniqueness.error);
         data.title = title;
       }
       if (description !== undefined) {
@@ -3160,7 +3145,7 @@ const deleteRecipeTool: SpoonjoyApiOperation = {
     });
     const existing = await findOwned();
 
-    if (!existing) throw new Error("Recipe not found");
+    if (!existing) throw new SpoonjoyRefusal("Recipe not found", 404);
     if (!existing.deletedAt) {
       // The same delete as REST and the web: the soft delete, its updatedAt bump, the
       // native sync tombstone and the cookbook touches go together (one D1 batch), so
@@ -3173,9 +3158,9 @@ const deleteRecipeTool: SpoonjoyApiOperation = {
 
     // Already deleted, or another request deleted it first: answer as a repeated delete.
     const deleted = existing.deletedAt ? existing : await findOwned();
-    if (!deleted) throw new Error("Recipe not found");
+    if (!deleted) throw new SpoonjoyRefusal("Recipe not found", 404);
     // Still active: every attempt lost a race to another change, so nothing was deleted.
-    if (!deleted.deletedAt) throw new Error(RECIPE_CHANGED_DURING_REQUEST_MESSAGE);
+    if (!deleted.deletedAt) throw new SpoonjoyRefusal(RECIPE_CHANGED_DURING_REQUEST_MESSAGE);
     return json({
       deleted: false,
       recipe: formatDeletedRecipe({ ...deleted, deletedAt: deleted.deletedAt }),
@@ -3267,7 +3252,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
     const scaleFactor = args.scaleFactor ?? 1;
     if (typeof scaleFactor !== "number" || !Number.isFinite(scaleFactor) || scaleFactor <= 0) {
-      throw new Error("scaleFactor must be a number greater than 0. Fix: send a positive number or leave it out.");
+      throw new SpoonjoyRefusal("scaleFactor must be a number greater than 0. Fix: send a positive number or leave it out.");
     }
 
     const owner = await getOrCreateOwner(context, email);
@@ -3276,7 +3261,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
       where: { id: recipeId, deletedAt: null, ...readableRecipeWhere(await readerFor(context, owner.id)) },
       select: { id: true },
     });
-    if (!recipe) throw new Error("Recipe not found");
+    if (!recipe) throw new SpoonjoyRefusal("Recipe not found", 404);
 
     const ingredients = await context.db.ingredient.findMany({
       where: { recipeId },
@@ -3568,13 +3553,13 @@ const addRecipeToCookbookTool: SpoonjoyApiOperation = {
 
     const owner = await getOrCreateOwner(context, email);
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
-    if (!cookbook) throw new Error("Cookbook not found");
+    if (!cookbook) throw new SpoonjoyRefusal("Cookbook not found", 404);
 
     const recipe = await context.db.recipe.findFirst({
       where: { id: recipeId, deletedAt: null, ...readableRecipeWhere(await readerFor(context, owner.id)) },
       select: { id: true },
     });
-    if (!recipe) throw new Error("Recipe not found");
+    if (!recipe) throw new SpoonjoyRefusal("Recipe not found", 404);
 
     // The same membership write as the web and REST paths: one D1 batch with the cookbook
     // touch, and a concurrent add of the same recipe answers "already in the cookbook"
@@ -3629,7 +3614,7 @@ const removeRecipeFromCookbookTool: SpoonjoyApiOperation = {
 
     const owner = await getOrCreateOwner(context, email);
     const cookbook = await findOwnerCookbook(context.db, owner.id, args);
-    if (!cookbook) throw new Error("Cookbook not found");
+    if (!cookbook) throw new SpoonjoyRefusal("Cookbook not found", 404);
 
     // The same membership write as the web and REST paths: the removal and the cookbook
     // touch (native sync's change marker) land together, as one D1 batch on the Worker.
@@ -3657,9 +3642,9 @@ function smartCookbookDatabases(context: SpoonjoyApiContext) {
 /** The owner's smart cookbook the call names, by id or else by exact title. */
 async function requireSmartCookbook(context: SpoonjoyApiContext, ownerId: string, args: Record<string, unknown>) {
   const [id, title] = [optionalString(args.cookbookId), optionalString(args.title)];
-  if (!id && !title) throw new Error("cookbookId or title is required");
+  if (!id && !title) throw new SpoonjoyRefusal("cookbookId or title is required");
   const cookbook = await findSmartCookbook(smartCookbookDatabases(context), ownerId, { id, title });
-  if (!cookbook) throw new Error("Cookbook not found");
+  if (!cookbook) throw new SpoonjoyRefusal("Cookbook not found", 404);
   return cookbook;
 }
 
@@ -3806,7 +3791,7 @@ const addShoppingListItemTool: SpoonjoyApiOperation = {
         iconKey,
         nextSortIndex: () => nextSortIndex(context.db, shoppingList.id),
       });
-    if (!mutation) throw new Error("Shopping list not found");
+    if (!mutation) throw new SpoonjoyRefusal("Shopping list not found", 404);
     const result = {
       created: mutation.created ? 1 : 0,
       updated: mutation.created ? 0 : 1,
@@ -3836,7 +3821,7 @@ const setShoppingListItemCheckedTool: SpoonjoyApiOperation = {
     const item = await context.db.shoppingListItem.findFirst({
       where: { id: itemId, shoppingListId: shoppingList.id, deletedAt: null },
     });
-    if (!item) throw new Error("Shopping list item not found");
+    if (!item) throw new SpoonjoyRefusal("Shopping list item not found", 404);
 
     // Unchecking leaves the position alone rather than writing back the one read above, which a
     // concurrent renumbering may already have changed. The values are fixed before the first try,
@@ -3887,7 +3872,7 @@ const removeShoppingListItemTool: SpoonjoyApiOperation = {
     const item = await context.db.shoppingListItem.findFirst({
       where: { id: itemId, shoppingListId: shoppingList.id },
     });
-    if (!item) throw new Error("Shopping list item not found");
+    if (!item) throw new SpoonjoyRefusal("Shopping list item not found", 404);
 
     if (!item.deletedAt) {
       // One removal time for every try, so running it again after a transient D1 error sets the same value.
@@ -4359,7 +4344,7 @@ const exportAccountTool: SpoonjoyApiOperation = {
       if (isD1Unavailable(error)) throw error;
       // The cause can quote the person's own data, so only its kind is logged and the answer leaves it out.
       console.error("export_account failed", (error as Error).name);
-      throw new ApiAuthError(`Spoonjoy's account export failed while preparing your data. Try again later. ${asFile}`, 500);
+      throw new SpoonjoyRefusal(`Spoonjoy's account export failed while preparing your data. Try again later. ${asFile}`, 500);
     }
     if (!exported) throw new ApiAuthError("Spoonjoy found no account for this export. Sign in again and retry.", 404);
     if (bytes > ACCOUNT_EXPORT_MAX_BYTES) {
@@ -4536,7 +4521,7 @@ const createSpoonTool: SpoonjoyApiOperation = {
     const idempotencyKeyArg = optionalString(args.idempotencyKey);
     const idempotencyKey = idempotencyKeyArg === undefined ? null : formWriteToken(idempotencyKeyArg);
     if (idempotencyKeyArg !== undefined && idempotencyKey === null) {
-      throw new Error("idempotencyKey must be 8-100 letters, digits, '_' or '-'");
+      throw new SpoonjoyRefusal("idempotencyKey must be 8-100 letters, digits, '_' or '-'");
     }
     // A key derives the spoon's id, so a repeat after a lost answer finds the spoon the first call
     // wrote instead of logging the cook twice. The chef's id is part of the derivation.
@@ -4558,7 +4543,7 @@ const createSpoonTool: SpoonjoyApiOperation = {
       : { stylizable: false };
     const cookedAtRaw = optionalString(args.cookedAt);
     const cookedAt = cookedAtRaw ? parseDateTime(cookedAtRaw) : undefined;
-    if (cookedAt === null) throw new Error(dateTimeMessage("cookedAt"));
+    if (cookedAt === null) throw new SpoonjoyRefusal(dateTimeMessage("cookedAt"));
 
     const result = replayedSpoon
       ? { spoon: replayedSpoon, isOriginCook: await wasOriginCook(context.db, replayedSpoon) }
@@ -4695,7 +4680,7 @@ const updateSpoonTool: SpoonjoyApiOperation = {
     }
     if (Object.prototype.hasOwnProperty.call(args, "cookedAt")) {
       const cookedAt = parseDateTime(optionalString(args.cookedAt) ?? "");
-      if (!cookedAt) throw new Error(dateTimeMessage("cookedAt"));
+      if (!cookedAt) throw new SpoonjoyRefusal(dateTimeMessage("cookedAt"));
       patch.cookedAt = cookedAt;
     }
 
@@ -5318,7 +5303,7 @@ export async function callSpoonjoyApiOperation(
   context: SpoonjoyApiContext
 ): Promise<unknown> {
   const tool = tools.find((candidate) => candidate.name === name);
-  if (!tool) throw new Error(`Unknown Spoonjoy operation: ${name}. Fix: call tools/list for the tool names.`);
+  if (!tool) throw new SpoonjoyRefusal(`Unknown Spoonjoy operation: ${name}. Fix: call tools/list for the tool names.`, 404);
   assertToolScopes(tool, context);
   assertNoUnknownArguments(tool.inputSchema, args, name);
   return tool.handle(args, context);
