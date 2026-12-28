@@ -5,13 +5,14 @@
 // retryable instead of reporting a cover that is not there.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { getLocalDb } from "~/lib/db.server";
+import { getDb, getLocalDb } from "~/lib/db.server";
 import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
 import { activateSpoonCoverForDecision } from "~/lib/spoon-cover-activation.server";
 import type { SpoonCoverCreationDecision } from "~/lib/spoon-cover-decision.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import type { FlakyOutcome } from "../helpers/flaky-d1";
 import { flakyPrisma } from "../helpers/flaky-prisma";
+import { sqliteD1 } from "../helpers/sqlite-d1";
 import { createTestRecipe, createTestUser } from "../utils";
 
 const OUTCOMES: FlakyOutcome[] = ["lost", "lost-answer", "late"];
@@ -88,6 +89,57 @@ describe("activateSpoonCoverForDecision after a transient D1 error", () => {
 
     expect(flaky.failures()).toBe(1);
     await expect(recipeCoverChoice()).resolves.toEqual({ activeCoverId: cover.id, activeCoverVariant: "image", coverMode: "auto" });
+  });
+
+  async function choiceNow() {
+    return db.recipe.findUniqueOrThrow({
+      where: { id: recipeId },
+      select: { activeCoverId: true, activeCoverVariant: true, coverMode: true, updatedAt: true },
+    });
+  }
+
+  it.each(OUTCOMES)("makes a chosen cook photo the cover once while the recipe is unchanged (%s)", async (outcome) => {
+    const cover = await spoonCover();
+    const flaky = flakyPrisma(db);
+    flaky.failNext("recipe", "updateMany", outcome);
+
+    await expect(activateSpoonCoverForDecision(flaky.db, {
+      recipeId, coverId: cover.id, decision: manual, previousActiveCoverId: null, onlyFrom: await choiceNow(),
+    })).resolves.toBe(true);
+
+    expect(flaky.failures()).toBe(1);
+    await expect(recipeCoverChoice()).resolves.toEqual({ activeCoverId: cover.id, activeCoverVariant: "image", coverMode: "manual" });
+  });
+
+  it("keeps a newer choice when the write is tried again", async () => {
+    const cover = await spoonCover();
+    const onlyFrom = await choiceNow();
+    const flaky = flakyPrisma(db);
+    flaky.failNext("recipe", "updateMany", "lost");
+    await db.recipe.update({ where: { id: recipeId }, data: { coverMode: "none" } });
+
+    await expect(activateSpoonCoverForDecision(flaky.db, {
+      recipeId, coverId: cover.id, decision: manual, previousActiveCoverId: null, onlyFrom,
+    })).resolves.toBe(false);
+
+    await expect(recipeCoverChoice()).resolves.toEqual({ activeCoverId: null, activeCoverVariant: null, coverMode: "none" });
+  });
+
+  it.each(["Z", "+00:00"])("finds an unchanged recipe on D1 whose time is stored ending in %s", async (ending) => {
+    const cover = await spoonCover();
+    const d1 = sqliteD1();
+    try {
+      const stored = (ms: string) => db.$executeRaw`UPDATE "Recipe" SET "updatedAt" = ${`2026-12-27T10:00:00.${ms}${ending}`} WHERE "id" = ${recipeId}`;
+      const d1Db = await getDb({ DB: d1.binding as unknown as D1Database });
+      const input = { recipeId, coverId: cover.id, decision: manual, previousActiveCoverId: null };
+      const onlyFrom = { activeCoverId: null, activeCoverVariant: null, coverMode: "auto", updatedAt: new Date("2026-12-27T10:00:00.123Z") };
+      await stored("124");
+      await expect(activateSpoonCoverForDecision(d1Db, { ...input, onlyFrom })).resolves.toBe(false);
+      await stored("123");
+      await expect(activateSpoonCoverForDecision(d1Db, { ...input, onlyFrom })).resolves.toBe(true);
+    } finally {
+      d1.close();
+    }
   });
 
   it("answers false when a retry finds the gap closed by a real cover it did not set", async () => {
