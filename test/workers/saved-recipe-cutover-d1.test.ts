@@ -31,6 +31,7 @@ import "./helpers/pending-apple-link-d1-suite";
 import "./helpers/move-in-spoonjoy-source-d1-suite";
 import "./helpers/account-deletion-counts-d1-suite";
 import "./helpers/meal-plan-atomic-writes-d1-suite";
+import "./helpers/send-again-d1-suite";
 import { applyRepositoryMigrations } from "./helpers/repository-migrations";
 
 interface TestD1Statement {
