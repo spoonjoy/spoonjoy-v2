@@ -1,5 +1,6 @@
 // The port the households use cases store through. adapters/d1-household-store.server.ts is the D1 adapter.
 
+import type { IdRange } from "~/lib/d1-write.server";
 import type { HouseholdMember, HouseholdRole } from "../model/household";
 import type { HouseholdInvite } from "../model/invite";
 
@@ -11,7 +12,7 @@ export type StoredInvite = HouseholdInvite & { createdAt: Date };
 
 export interface HouseholdStore {
   /** Adds the household with its owner; an id that is there already changes nothing. */
-  insertHousehold(row: { id: string; name: string; ownerId: string; now: Date }): Promise<void>;
+  insertHousehold(row: { id: string; sameForm?: IdRange | null; name: string; ownerId: string; now: Date }): Promise<void>;
   householdsFor(userId: string): Promise<HouseholdSummary[]>;
   household(id: string): Promise<{ id: string; name: string } | null>;
   /** Sets the name; given a `from`, only if that is still its name. */
@@ -21,7 +22,12 @@ export interface HouseholdStore {
   /** Newest first. */
   invites(householdId: string): Promise<StoredInvite[]>;
   inviteByTokenHash(tokenHash: string): Promise<(HouseholdInvite & { householdName: string }) | null>;
-  insertInvite(invite: HouseholdInvite, row: { createdById: string; tokenHash: string; now: Date }): Promise<void>;
+  /**
+   * Adds an invite. When one with this id is already there (the same form sent again), a link's invite takes the new
+   * token and role, so the link shown last is the one that works. An invite sent to an address that still works keeps
+   * the token that was mailed and takes the role; the answer is then false, as there is nothing to mail.
+   */
+  insertInvite(invite: HouseholdInvite, row: { createdById: string; tokenHash: string; now: Date }): Promise<boolean>;
   /** Spends one use of the invite and adds the member, atomically; false when the invite stopped working meanwhile. */
   join(row: { inviteId: string; householdId: string; userId: string; role: HouseholdRole; now: Date }): Promise<boolean>;
   /** Sets the role; given a `from`, only if that is still their role. False, changing nothing, when `actorId` is no longer an owner. */

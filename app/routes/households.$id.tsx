@@ -40,6 +40,8 @@ import {
   renameHousehold,
   revokeInvite,
 } from "~/domains/households-and-identity";
+import { useAnswerWriteToken } from "~/hooks/use-write-token";
+import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
 import { cloudflarePlatform, type CloudflarePlatformEnv } from "~/domains/platform/index.server";
 import { canSendAccountEmail } from "~/lib/transactional-email.server";
@@ -93,9 +95,14 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, store } = await householdsRequest(request, context);
   const form = await request.formData();
   const intent = form.get("intent");
+  // One form sent twice makes one invite: a link's, or one for each address.
+  const inviteId = async (to: string) => {
+    const token = formWriteToken(form.get("token"));
+    return token ? idForWriteToken(`household-invite:${params.id}:${to}`, userId, token) : undefined;
+  };
   if (intent === "invite") {
     const role = form.get("role");
-    const made = await createInvite(store, { householdId: params.id, userId, input: { role }, now: new Date() });
+    const made = await createInvite(store, { id: await inviteId("link"), householdId: params.id, userId, input: { role }, now: new Date() });
     if (!made.ok) return data({ error: made.error }, { status: made.forbidden ? 403 : 400 });
     return {
       inviteUrl: new URL(`/join/${made.value.token}`, request.url).href,
@@ -108,7 +115,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (!env || !canSendAccountEmail(env)) {
       return data({ error: "Email isn't set up on this Spoonjoy server. Make an invite link and send it to them yourself." }, { status: 503 });
     }
-    const sent = await emailInvite(store, cloudflarePlatform(env).email, {
+    const sending = emailInvite(store, cloudflarePlatform(env).email, {
+      id: await inviteId(String(form.get("email")).trim().toLowerCase()),
       householdId: params.id,
       userId,
       input: { email: form.get("email"), role: form.get("role") },
@@ -118,8 +126,12 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       // A self-hosted server keeps no Android list, so its mail leaves this out.
       androidUrl: env.SPOONJOY_SELF_HOSTED === "true" ? undefined : (email) => new URL(`/android#${contactFragment(email)}`, request.url).href,
     });
+    // A browser that hangs up must not stop the mail between the invite and its delivery: sent again, the form mails
+    // nothing, because the invite is there.
+    context.cloudflare?.ctx?.waitUntil(sending);
+    const sent = await sending;
     if (!sent.ok) return data({ error: sent.error }, { status: sent.forbidden ? 403 : sent.unavailable ? 503 : 400 });
-    return { invitedEmail: sent.value.to };
+    return { invitedEmail: sent.value.to, sentBefore: sent.value.sentBefore };
   }
   if (intent === "rename") {
     const name = String(form.get("name") ?? "");
@@ -170,6 +182,8 @@ export default function HouseholdPage() {
     ? { inviteUrl: actionData.inviteUrl, invitedAs: actionData.invitedAs, inviteDays: actionData.inviteDays }
     : null;
   const invitedEmail = actionData && "invitedEmail" in actionData ? actionData.invitedEmail : null;
+  const sentBefore = Boolean(actionData && "sentBefore" in actionData && actionData.sentBefore);
+  const inviteToken = useAnswerWriteToken(actionData, Boolean(invite || invitedEmail));
   // The address typed for an email invite: Send invite needs one, and a sent invite clears it.
   const [inviteEmail, setInviteEmail] = useState("");
   const [clearedFor, setClearedFor] = useState(invitedEmail);
@@ -300,6 +314,7 @@ export default function HouseholdPage() {
           <section className="mt-10" aria-labelledby="household-invite">
             <SectionHeader id="household-invite" title="Invite someone" />
             <Form method="post" render={<RouterForm />} className="mt-4 gap-4" aria-labelledby="household-invite">
+              <input type="hidden" name="token" value={inviteToken} />
               <NativeSelect label="They join as" name="role" defaultValue="member" options={INVITE_ROLE_OPTIONS} />
               {household.canEmailInvites ? (
                 <TextField
@@ -348,7 +363,11 @@ export default function HouseholdPage() {
               </div>
             ) : null}
             {invitedEmail ? (
-              <Text role="status" className="mt-4">{`Invite sent to ${invitedEmail}.`}</Text>
+              <Text role="status" className="mt-4">
+                {sentBefore
+                  ? `Your invite to ${invitedEmail} was already made. If its email can't be sent, it leaves Waiting to join below.`
+                  : `Invite sent to ${invitedEmail}.`}
+              </Text>
             ) : null}
             {household.emailInvites.length > 0 ? (
               <div className="mt-8">
