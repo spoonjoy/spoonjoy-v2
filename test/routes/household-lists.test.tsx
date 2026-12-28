@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
@@ -223,6 +223,32 @@ describe("household list pages", () => {
     await act(async () => release());
     await vi.waitFor(() => expect(box().getAttribute("aria-checked")).toBe("false"));
     expect(await screen.findByText("View-only members can't change shared lists.")).toBeTruthy();
+  });
+
+  it("gives the next item a token of its own once an item is in", async () => {
+    const tokens: string[] = [];
+    const Stub = createTestRoutesStub([
+      {
+        path: "/households/:id/lists/:listId",
+        Component: ListPage,
+        loader: () => ({ household: { id: "h1", name: "Home" }, list: { id: "l1", name: "Groceries", canEdit: true, canDelete: true, items: [] } }),
+        action: async ({ request }: { request: Request }) => {
+          tokens.push(String((await request.formData()).get("token")));
+          return { done: "added" };
+        },
+      },
+    ]);
+    const user = userEvent.setup();
+    const { container } = render(<Stub initialEntries={["/households/h1/lists/l1"]} />);
+    const token = () => container.querySelector<HTMLInputElement>('input[name="token"]')!.value;
+    await user.type(await screen.findByRole("textbox", { name: "Add an item" }), "butter");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(tokens).toHaveLength(1));
+    await waitFor(() => expect(token()).not.toBe(tokens[0]));
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(tokens).toHaveLength(2));
+    expect(tokens[1]).toMatch(/\S/);
+    expect(tokens[1]).not.toBe(tokens[0]);
   });
 
   it("lets a member check items off, remove them and delete the list, and shows view-only members the items alone", async () => {
