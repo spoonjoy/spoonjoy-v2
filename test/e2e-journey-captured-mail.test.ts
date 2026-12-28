@@ -3,8 +3,10 @@ import {
   capturedMailQuery,
   resetLinkPath,
   mailFromD1Output,
+  signUpCode,
   waitForCapturedMail,
 } from "../e2e/journeys/support/captured-mail";
+import { signUpCodeEmail } from "~/domains/households-and-identity/model/sign-up-code";
 
 const ADDRESS = "codex-e2e-s-ab12cd-14d@example.com";
 const RESET_MAIL = [
@@ -37,6 +39,11 @@ describe("captured mail", () => {
   it("takes the reset link's path and query from the mail", () => {
     expect(resetLinkPath(RESET_MAIL)).toBe("/reset-password?token=AbC_d-123");
     expect(() => resetLinkPath("no link")).toThrow(/no reset link/);
+  });
+
+  it("takes the code from a sign-up mail", () => {
+    expect(signUpCode(signUpCodeEmail("012345").body.join("\n"))).toBe("012345");
+    expect(() => signUpCode("no code")).toThrow(/no code/);
   });
 
   it("reads again until the mail is captured, and gives up after the last read", async () => {

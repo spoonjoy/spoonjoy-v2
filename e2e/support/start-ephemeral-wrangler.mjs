@@ -144,6 +144,9 @@ export function createWranglerLauncher({
         "SESSION_SECRET:spoonjoy-playwright-local-session-secret",
         "--var",
         "SPOONJOY_BASE_URL:http://localhost:5197",
+        // Sign-up makes the account at once in development without mail; a code couldn't reach these tests.
+        "--var",
+        "NODE_ENV:development",
         "--var",
         "GOOGLE_CLIENT_ID:spoonjoy-playwright-google-client",
         "--var",

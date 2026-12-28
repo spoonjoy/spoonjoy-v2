@@ -31,6 +31,21 @@ export async function verifyPassword(password: string, hashedPassword: string): 
   return bcrypt.compareSync(password, hashedPassword);
 }
 
+/** The account of someone who proved their email address, with a password hashed when they typed it. */
+export async function createVerifiedPasswordUser(
+  db: PrismaClient,
+  { email, username, hashedPassword, verifiedAt }: { email: string; username: string; hashedPassword: string; verifiedAt: Date },
+) {
+  const id = newReservationId(verifiedAt);
+  const select = { id: true } as const;
+  // A bcrypt hash starts with its salt.
+  const salt = hashedPassword.slice(0, 29);
+  return retryD1Write(
+    { scope: "user.create", applied: () => db.user.findFirst({ where: { id, hashedPassword }, select }) },
+    () => db.user.create({ data: { id, email, username, hashedPassword, salt, emailVerifiedAt: verifiedAt }, select }),
+  );
+}
+
 /**
  * Create a user with a password. The id is chosen before the first try, so after a transient D1
  * error a retry that fails on the unique email or username, because an earlier try committed,

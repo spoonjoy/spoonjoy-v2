@@ -851,6 +851,7 @@ describe("atomic recipe writes on Wrangler D1", () => {
         providerUsername: "Atomic Cook",
         email: "atomic-oauth-case@example.com",
         name: "Atomic Cook",
+        emailVerified: true,
       }, interleaved(() => run(
         `INSERT INTO "User" ("id", "email", "username", "createdAt", "updatedAt") VALUES ('atomic-case-user', ?, 'atomic-case-user', ?, ?)`,
         "Atomic-OAuth-Case@example.com",
