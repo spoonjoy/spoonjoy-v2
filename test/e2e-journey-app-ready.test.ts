@@ -632,7 +632,15 @@ describe("answerDataRequest", () => {
 
   describe("when Cloudflare's edge answers a 404, 502 or 504 of its own", () => {
     const pager = "https://spoonjoy-v2-qa-run-51043173238-1.mendelow-studio.workers.dev/users/qa_kitchen_pager.data?after=qa-kitchen-pager-recipe-37";
-    const answer = (status: number, headers: Record<string, string> = {}) => ({ status: () => status, headers: () => headers });
+    const answer = (status: number, headers: Record<string, string> = {}, body: string | Error = "") => ({
+      status: () => status,
+      headers: () => headers,
+      text: vi.fn(async () => {
+        if (body instanceof Error) throw body;
+        return body;
+      }),
+      url: () => pager,
+    });
     const app = { "content-security-policy": "default-src 'self'" };
 
     function data(method: string, ...answers: Array<ReturnType<typeof answer> | Error>) {
@@ -660,13 +668,62 @@ describe("answerDataRequest", () => {
       expect(request.fulfill.mock.calls.map(([{ response }]) => response.status())).toEqual([200]);
     });
 
-    it("sends a submission answered by the edge with 404 once more", async () => {
-      const request = data("POST", answer(404, { "cf-ray": "ray-IAD" }), answer(202, app));
+    it("sends a submission answered with Cloudflare's placeholder once more", async () => {
+      const request = data("POST", answer(404, { "cf-ray": "ray-IAD" }, "<h1>There is nothing here yet</h1>"), answer(202, app));
       const onEdgeFault = vi.fn();
       await answerDataRequest(request as never, async () => undefined, () => undefined, onEdgeFault);
       expect(request.fetch).toHaveBeenCalledTimes(2);
       expect(onEdgeFault).toHaveBeenCalledExactlyOnceWith("POST", "/users/qa_kitchen_pager.data", 404, "ray-IAD");
       expect(request.fulfill.mock.calls[0][0].response.status()).toBe(202);
+    });
+
+    it.each([
+      ["another 404 body", "error code: 1042"],
+      ["an app page mentioning the placeholder", "There is nothing here yet __reactRouterContext"],
+      ["an unreadable body", new Error("body unavailable")],
+    ])("does not resend a submission with %s and logs the unrecognized body", async (_label, body) => {
+      const first = answer(404, { "cf-ray": "ray-IAD" }, body);
+      const request = data("POST", first, answer(202, app));
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
+        expect(request.fetch).toHaveBeenCalledTimes(1);
+        expect(request.fulfill.mock.calls[0][0].response).toBe(first);
+        expect(log).toHaveBeenCalledWith("Journeys: POST /users/qa_kitchen_pager.data answered 404 without a policy header; body was not recognized as Cloudflare's workers.dev placeholder (cf-ray ray-IAD)");
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("does not send a placeholder submission a third time", async () => {
+      const placeholder = answer(404, {}, "There is nothing here yet");
+      const request = data("POST", placeholder, placeholder, answer(202, app));
+      await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
+      expect(request.fetch).toHaveBeenCalledTimes(2);
+      expect(request.fulfill.mock.calls[0][0].response).toBe(placeholder);
+    });
+
+    it("logs an unrecognized 404 on the second send and passes it through", async () => {
+      const first = answer(404, {}, "There is nothing here yet");
+      const second = answer(404, { "cf-ray": "ray-second" }, "error code: 1042");
+      const request = data("POST", first, second, answer(202, app));
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
+        expect(request.fetch).toHaveBeenCalledTimes(2);
+        expect(request.fulfill.mock.calls[0][0].response).toBe(second);
+        expect(log).toHaveBeenCalledWith("Journeys: POST /users/qa_kitchen_pager.data answered 404 without a policy header; body was not recognized as Cloudflare's workers.dev placeholder (cf-ray ray-second)");
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("does not inspect a HEAD fault's body", async () => {
+      const first = answer(404);
+      const request = data("HEAD", first, answer(200, app));
+      await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
+      expect(first.text).not.toHaveBeenCalled();
+      expect(request.fetch).toHaveBeenCalledTimes(2);
     });
 
     it.each([
@@ -688,7 +745,8 @@ describe("answerDataRequest", () => {
       ["a 503, which can be a Worker out of CPU or memory", "GET", answer(503)],
       ["a submission's 502, which the app may have applied", "POST", answer(502)],
       ["a submission's 504, which the app may have applied", "POST", answer(504)],
-      ["a submission's own 404", "POST", answer(404, app)],
+      ["a submission's own 404", "POST", answer(404, app, "There is nothing here yet")],
+      ["a submission's report-only 404", "POST", answer(404, { "content-security-policy-report-only": "default-src 'self'" }, "There is nothing here yet")],
     ])("hands the page %s at once", async (_label, method, first) => {
       const request = data(method, first, answer(200, app));
       await answerDataRequest(request as never, async () => undefined, () => undefined, () => undefined);
