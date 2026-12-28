@@ -294,6 +294,14 @@ describe("API v1 recipe cover management", () => {
   it("uploads a first recipe photo, preserves the original on a Spoon, and starts editorial cover generation by default", async () => {
     const fixture = await createFirstPhotoFixture(db);
     const photoBucket = mockPhotoBucket();
+    let job: Promise<unknown>;
+    const context = backgroundContext({ PHOTOS: photoBucket.bucket });
+    context.cloudflare.ctx.waitUntil = (promise) => { job = promise; };
+    const schedule = recipeCoverServiceModule.scheduleRecipeCoverStylization;
+    vi.spyOn(recipeCoverServiceModule, "scheduleRecipeCoverStylization").mockImplementation(async (...args) => {
+      await schedule(...args);
+      await job;
+    });
     const formData = recipeImageForm({
       clientMutationId: "first-photo-spoon-editorial",
       photo: photoFile("first-photo.png"),
@@ -308,7 +316,7 @@ describe("API v1 recipe cover management", () => {
     const response = await action(routeArgs(
       recipeImageUploadRequest(fixture.recipe.id, fixture.ownerKitchenWrite.token, "req_recipe_image_first_photo", formData),
       `recipes/${fixture.recipe.id}/image`,
-      backgroundContext({ PHOTOS: photoBucket.bucket }),
+      context,
     ));
     const payload = await readJson(response);
 
