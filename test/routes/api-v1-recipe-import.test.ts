@@ -503,6 +503,88 @@ describe("API v1 recipe import", () => {
     });
   });
 
+  it("runs an import again once its first try must have stopped, and makes one recipe", async () => {
+    const fixture = await createImportFixture(db);
+    const startedAt = new Date();
+    vi.useFakeTimers({ toFake: ["Date"], now: startedAt });
+    try {
+      const body = { clientMutationId: "cm_native_import_stopped", source: { type: "text", text: "Stopped soup" } };
+      const id = "idem_native_import_stopped";
+      await db.apiIdempotencyKey.create({
+        data: {
+          id,
+          userId: fixture.user.id,
+          credentialId: fixture.writer.credential.id,
+          clientKey: idempotencyClientKey({ id: fixture.user.id, source: "bearer", credentialId: fixture.writer.credential.id }),
+          key: body.clientMutationId,
+          operation: "recipes.import",
+          requestHash: await hashIdempotencyRequest({ method: "POST", path: "/api/v1/recipes/import", body }),
+          createdAt: startedAt,
+          updatedAt: startedAt,
+          expiresAt: new Date(startedAt.getTime() + IDEMPOTENCY_TTL_MS),
+        },
+      });
+      let finish = () => {};
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromSource").mockImplementation(async ({ chefId, recipeId }) => {
+        await new Promise<void>((resolve) => { finish = resolve; });
+        await db.recipe.create({ data: { ...createTestRecipe(chefId), id: recipeId } });
+        return { recipeId: recipeId!, recipe: null, confidence: "high", source: "llm", existingRecipeId: null, coverPending: false } as never;
+      });
+      const send = () => action(mutationRequest(fixture.writer.token, "req_native_import_stopped", body));
+
+      vi.setSystemTime(startedAt.getTime() + 9 * 60_000);
+      expect((await send()).status).toBe(409);
+      expect(importSpy).not.toHaveBeenCalled();
+
+      vi.setSystemTime(startedAt.getTime() + 10 * 60_000);
+      const resent = send();
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      // The new try is running now, so another resend waits for it.
+      expect((await send()).status).toBe(409);
+      finish();
+      const made = await resent;
+      expect(made.status).toBe(201);
+      expect((await readJson(made)).data.recipe.id).toBe(id);
+
+      expect((await readJson(await send())).data).toMatchObject({ recipe: { id }, mutation: { replayed: true } });
+      expect(importSpy).toHaveBeenCalledTimes(1);
+      expect(await db.recipe.count({ where: { id } })).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the key with the resend that took it over when the first try fails late", async () => {
+    const fixture = await createImportFixture(db);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
+    try {
+      const body = { clientMutationId: "cm_native_import_overtaken", source: { type: "text", text: "Overtaken soup" } };
+      const failTry: Array<(error: Error) => void> = [];
+      vi.spyOn(recipeImport, "importRecipeFromSource").mockImplementation(() => new Promise((_resolve, reject) => {
+        failTry.push(reject);
+      }));
+      const send = () => action(mutationRequest(fixture.writer.token, "req_native_import_overtaken", body));
+      const timeout = () => new ImportRecipeError("fetch-timeout", 504, "Reading the recipe took too long");
+
+      const first = send();
+      await vi.waitFor(() => expect(failTry).toHaveLength(1));
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      const second = send();
+      await vi.waitFor(() => expect(failTry).toHaveLength(2));
+
+      failTry[0]!(timeout());
+      expect((await first).status).toBe(504);
+      expect((await send()).status).toBe(409);
+      expect(failTry).toHaveLength(2);
+
+      failTry[1]!(timeout());
+      expect((await second).status).toBe(504);
+      expect(await db.apiIdempotencyKey.count({ where: { key: body.clientMutationId } })).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("maps retryable import failures to upstream API errors without collapsing them to validation_error", async () => {
     const fixture = await createImportFixture(db);
     vi.spyOn(recipeImport, "importRecipeFromSource")

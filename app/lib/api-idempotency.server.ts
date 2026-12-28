@@ -3,14 +3,17 @@ import type { ApiPrincipal } from "~/lib/api-auth.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
-/** A request that hasn't finished a day on has stopped: a key kept longer than that is taken over by the next resend. */
+/**
+ * A request that hasn't finished a day on has stopped: a key kept longer than that is taken over by the next resend.
+ * An operation that knows how long it can run passes its own, shorter `stoppedAfterMs`.
+ */
 const STOPPED_AFTER_MS = IDEMPOTENCY_TTL_MS;
 export const IDEMPOTENCY_RETRY_AFTER_SECONDS = 2;
 
 export type IdempotencyReservation =
   /**
    * The request holds the key. `resumed` when it took over a key whose earlier write failed
-   * because D1 was briefly unavailable, or stopped a day or more ago without an answer: that write
+   * because D1 was briefly unavailable, or stopped without an answer (see STOPPED_AFTER_MS): that write
    * may have committed after all, so the caller checks for it before writing again, under the same
    * key id.
    */
@@ -85,6 +88,8 @@ type ReservationInput = {
   now?: Date;
   /** How long the key is kept: IDEMPOTENCY_TTL_MS unless the caller needs longer (see late-resend.server.ts). */
   ttlMs?: number;
+  /** How long after it started a request with no answer has stopped: STOPPED_AFTER_MS unless the operation can't run that long. */
+  stoppedAfterMs?: number;
 };
 
 /**
@@ -181,6 +186,7 @@ async function existingReservation(
     credentialId?: string | null;
     operation: string;
     requestHash: string;
+    stoppedAfterMs?: number;
   },
   now: Date,
 ): Promise<IdempotencyReservation> {
@@ -188,7 +194,7 @@ async function existingReservation(
     if (existing.responseBody === null && existing.responseStatus === RELEASED_FOR_RETRY_STATUS) {
       return await resumeReservation(db, existing, now, { responseStatus: RELEASED_FOR_RETRY_STATUS });
     }
-    const stoppedBefore = new Date(now.getTime() - STOPPED_AFTER_MS);
+    const stoppedBefore = new Date(now.getTime() - (input.stoppedAfterMs ?? STOPPED_AFTER_MS));
     if (existing.responseStatus === null && existing.updatedAt <= stoppedBefore) {
       return await resumeReservation(db, existing, now, { responseStatus: null, updatedAt: { lte: stoppedBefore } });
     }
@@ -292,7 +298,7 @@ export function idempotencyCompletionFailureSummary(error: unknown): string {
  * Saves a committed write's response on its key, trying twice. The write has already
  * committed, so a failure here must not turn it into an error answer: the caller answers the
  * write as committed and reports the failure. The key then stays in flight, and a retry with
- * it gets "in progress" until it expires or, a day on, is taken over, unless the operation can recover the write.
+ * it gets "in progress" until it expires or is taken over as stopped, unless the operation can recover the write.
  * Answers null once saved, or the last failure.
  */
 export async function completeCommittedIdempotencyKey(
