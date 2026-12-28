@@ -93,7 +93,7 @@ export async function renameHousehold(
 /**
  * Makes an invite and answers its token, which is shown or mailed once and never stored. A caller that may send the same
  * form twice gives the invite's `id`, and there is one invite. `fresh` is false when that invite was already there and
- * its mailed link still works, so the token answered now opens nothing.
+ * its mailed link still works or let its person in, so the token answered now opens nothing.
  */
 export async function createInvite(
   store: HouseholdStore,
