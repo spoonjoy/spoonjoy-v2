@@ -19,6 +19,7 @@ import { RecipeNotFound } from "~/components/recipe/RecipeNotFound";
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { MouseEvent } from "react";
+import { useSendElsewhere } from "~/hooks/use-send-elsewhere";
 import { usePostHog } from "~/lib/use-posthog";
 import { ArrowLeft, Bookmark, Ellipsis, Play, Printer, ShoppingCart } from "lucide-react";
 import {
@@ -257,6 +258,7 @@ function RecipeDetail() {
   const submit = useSubmit();
   const reloadQuietly = useQuietReload();
   const addToListFetcher = useFetcher();
+  const { send: sendElsewhere, loading: addToListLoading } = useSendElsewhere();
   const createCookbookFetcher = useFetcher<typeof action>();
   const posthog = usePostHog();
   // Cook progress, cook mode and timers: the view below draws them, the controller owns them.
@@ -461,16 +463,18 @@ function RecipeDetail() {
       return;
     }
 
-    addToListSubmissionCount.current += 1;
-    addToListFetcher.submit(
-      {
-        intent: "addFromRecipe",
-        recipeId: recipe.id,
-        scaleFactor: String(scaleFactor),
-        writeToken: addToListToken,
-      },
-      { method: "post", action: "/shopping-list" }
-    );
+    sendElsewhere("routes/shopping-list", () => {
+      addToListSubmissionCount.current += 1;
+      void addToListFetcher.submit(
+        {
+          intent: "addFromRecipe",
+          recipeId: recipe.id,
+          scaleFactor: String(scaleFactor),
+          writeToken: addToListToken,
+        },
+        { method: "post", action: "/shopping-list" }
+      );
+    });
 
     /* istanbul ignore next -- @preserve PostHog client-only analytics */
     if (posthog) {
@@ -480,7 +484,7 @@ function RecipeDetail() {
         scale_factor: scaleFactor,
       });
     }
-  }, [addToListFetcher, recipe.id, scaleFactor, addToListToken, posthog, isAuthenticated, loginRedirect]);
+  }, [addToListFetcher, sendElsewhere, recipe.id, scaleFactor, addToListToken, posthog, isAuthenticated, loginRedirect]);
 
   const handleEnterCookMode = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -491,7 +495,7 @@ function RecipeDetail() {
   // one, and only goes to /recipes when the recipe was opened directly.
   const handleBackToRecipes = useBackNavigation();
 
-  const addToListLabel = addToListFetcher.state !== "idle"
+  const addToListLabel = addToListLoading || addToListFetcher.state !== "idle"
     ? "Adding"
     : isAlreadyInList
       ? "In list"
@@ -592,7 +596,7 @@ function RecipeDetail() {
       <Button variant="outline" tone="secondary" aria-label={isKept ? "Saved" : "Save"} onClick={handleOpenSaveModal} data-testid="recipe-header-save-action">
         <Bookmark fill={isKept ? "currentColor" : "none"} />
       </Button>
-      <Button variant="outline" tone="secondary" aria-label={addToListLabel} onClick={handleAddToList} aria-pressed={isAlreadyInList} data-testid="recipe-header-list-action">
+      <Button variant="outline" tone="secondary" aria-label={addToListLabel} loading={addToListLoading} loadingLabel="Adding to the list" onClick={handleAddToList} aria-pressed={isAlreadyInList} data-testid="recipe-header-list-action">
         <ShoppingCart />
       </Button>
     </div>
