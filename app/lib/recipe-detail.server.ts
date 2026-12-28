@@ -668,8 +668,8 @@ async function handleCreateSpoon(
     }
   }
 
-  // Fan-out fellow_chef_origin_cook to every chef the spooner has previously
-  // engaged with — runs only when the spoon was an origin cook for the chef.
+  // Fan-out fellow_chef_origin_cook to every chef who has cooked, forked
+  // or saved one of the spooner's recipes — runs only when the spoon was an origin cook for the chef.
   if (result.isOriginCook) {
     try {
       const recipeMeta = await database.recipe.findUniqueOrThrow({

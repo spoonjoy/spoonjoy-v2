@@ -504,9 +504,10 @@ describe("notifications", () => {
   it("notifies each fellow chef of an origin cook once however often the fan-out runs", async () => {
     const deps = {
       vapid: VAPID,
-      listFellowChefs: async () => ({ rows: [{ chefId: userId }] }) as never,
+      listKitchenVisitors: async () => ({ rows: [{ chefId: userId }] }) as never,
     };
-    const cook = { spoonerId: actorId, recipeId: "origin-recipe", recipeTitle: "Soup", spoonerUsername: "actor" };
+    const recipe = await db.recipe.create({ data: { title: "Soup", chefId: actorId } });
+    const cook = { spoonerId: actorId, recipeId: recipe.id, recipeTitle: "Soup", spoonerUsername: "actor" };
     await fanoutFellowChefOriginCook(db, cook, deps);
     await fanoutFellowChefOriginCook(db, cook, deps);
     expect(await events()).toHaveLength(1);
