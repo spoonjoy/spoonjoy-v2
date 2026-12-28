@@ -457,6 +457,7 @@ export async function handleOAuthToken(
   const safeGrantType = oauthTokenGrantType(grantType);
   const clientId = field("client_id") || undefined;
   const issuer = resolveIssuerOrigin(request.url, env?.SPOONJOY_BASE_URL);
+  const fromApp = grantType === "authorization_code" && field("redirect_uri") === SPOONJOY_APPLE_OAUTH_REDIRECT_URI;
 
   try {
     if (grantType === "authorization_code") {
@@ -494,7 +495,7 @@ export async function handleOAuthToken(
           scope: grant.scope,
           resource: grant.resource ?? undefined,
           tokenLifetime: tokenLifetime(tokens),
-          fromApp: field("redirect_uri") === SPOONJOY_APPLE_OAUTH_REDIRECT_URI,
+          fromApp,
         },
       );
     }
@@ -537,6 +538,7 @@ export async function handleOAuthToken(
           grantType: safeGrantType,
           clientId,
           errorCode: error.code,
+          fromApp,
           ...(error.refusal ? { refusal: error.refusal } : {}),
         },
       );

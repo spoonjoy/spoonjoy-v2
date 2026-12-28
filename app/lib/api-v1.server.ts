@@ -427,6 +427,8 @@ export class ApiV1Error extends Error {
   status: number;
   details?: unknown;
   principal?: ApiPrincipal | null;
+  /** What a refused sign-in's App Attest proof said, for the answer to carry. */
+  appProof?: AppProof;
 
   constructor(code: ApiV1ErrorCode, message: string, details?: unknown) {
     super(message);
@@ -8140,6 +8142,7 @@ async function withNativeSignInOutcome(
     return withAppProofAnswer(await handle(outcome), await proof);
   } catch (error) {
     if (!reported) outcome.failed(nativeSignInFailureReason(error));
+    if (error instanceof ApiV1Error) error.appProof = await proof;
     throw error;
   } finally {
     await Promise.all(accountSignIns);
@@ -9351,7 +9354,7 @@ export async function handleApiV1Request(args: ApiV1RouteArgs): Promise<Response
       return observeApiV1Response(args, {
         requestId,
         path,
-        response,
+        response: withAppProofAnswer(response, error.appProof),
         startedAt,
         principal: error.principal ?? telemetryPrincipal,
         telemetry: { errorCode: error.code },

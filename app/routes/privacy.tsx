@@ -6,7 +6,7 @@ import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { claim } from "~/lib/ouro/claims";
 
-const LAST_UPDATED = "December 27, 2026";
+const LAST_UPDATED = "December 28, 2026";
 const CONTACT_EMAIL = "ari@spoonjoy.app";
 
 export function meta({}: Route.MetaArgs) {
@@ -44,6 +44,7 @@ export default function Privacy() {
           <li>If you ask to hear when the Android app is out: the email address you give. We email it once when the app is out, then delete it.</li>
           <li>API tokens and connector authorizations you create for programmatic or AI-assistant access. {claim("Token secrets are stored hashed and shown only once.", { source: { test: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }, verify: [{ testExists: "test/routes/privacy-statements.test.ts::what the privacy page says > stores a token's secret only as a hash, and never shows it again after making it" }] })}</li>
           <li>Optional push-notification subscriptions, if you turn them on.</li>
+          <li>On iPhone and iPad, a key the app makes to show Spoonjoy it is the real app when you sign in, checked with Apple. {claim("We keep it without your account, with only the day it was last used, and delete it once it has gone unused for 90 days.", { source: { test: "test/routes/api-v1-app-attest.test.ts::App Attest on the app's sign-ins > keeping a device's key > keeps one Apple signed for the app, and clears keys unused for 90 days" }, verify: [{ testExists: "test/routes/api-v1-app-attest.test.ts::App Attest on the app's sign-ins > keeping a device's key > keeps one Apple signed for the app, and clears keys unused for 90 days" }] })}</li>
           <li>Limited technical and product-usage data (for example, error reports and feature interactions) to keep the service reliable.</li>
         </ul>
       </ReadingSection>

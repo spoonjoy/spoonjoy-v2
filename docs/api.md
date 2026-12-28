@@ -598,7 +598,7 @@ The Spoonjoy Apple app can prove that a sign-in comes from the real app on a rea
 2. `POST /api/v1/native/app-key` takes `{ "key", "challenge", "attestation" }` once per key and answers `201` with `{ "kept": true }`, or `false` when Apple's certificate doesn't show that the Spoonjoy app made the key. The key is kept without an account, with only the day it was last used, and is dropped after 90 days unused.
 3. `POST /api/v1/auth/apple/native`, `POST /api/v1/auth/password/native` and the `authorization_code` exchange at `POST /oauth/token` read an `X-App-Proof` header: base64 JSON of `{ "key", "challenge", "assertion" }`. The assertion signs the challenge, method, path and the body's SHA-256 in hex, joined by newlines. An app with no proof sends why instead: `unsupported`, `unavailable`, `failed` or `late`.
 
-The answer carries `X-App-Proof: unknown` when Spoonjoy no longer has the key, so the app makes another. What each proof said is the `app_proof` property described in [`analytics-privacy.md`](analytics-privacy.md). A server with no `APPLE_TEAM_ID`, such as a self-hosted one, answers `404` to the first two and checks nothing.
+The answer carries `X-App-Proof: unknown` when Spoonjoy no longer has the key, so the app makes another. What each proof said is the `app_proof` property described in [`analytics-privacy.md`](analytics-privacy.md). A server with no valid `APPLE_TEAM_ID`, such as a self-hosted one, answers `404` to the first two and checks nothing.
 
 ## Native kill switches
 
