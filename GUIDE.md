@@ -77,7 +77,7 @@ This creates:
 - **3 sample recipes** — Including step dependencies (StepOutputUse)
 - **Units & ingredients** — Common cooking measurements
 
-For manual sign-in, create a fresh account through `/signup`, which asks for no mailed code in local development, or use the Playwright disposable-auth setup. Do not add reusable demo credentials to source, docs, or CI.
+For manual sign-in, put `NODE_ENV=development` in `.dev.vars` and create a fresh account through `/signup`, or use the Playwright disposable-auth setup. Without that line `/signup` acts as spoonjoy.app does: it wants to mail a code, and your machine can't send mail. Do not add reusable demo credentials to source, docs, or CI.
 
 > **Note:** No `.env` file needed for basic local development. Session secrets and other config have sensible defaults.
 > Optional PostHog analytics is disabled unless `VITE_POSTHOG_KEY` is configured. See `docs/analytics-privacy.md` for the full privacy posture and the `VITE_POSTHOG_DISABLED` hard-disable switch.
