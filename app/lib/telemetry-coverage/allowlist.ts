@@ -291,6 +291,18 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
       "Sole catch maps known fork domain errors (missing source recipe or exhausted title choices) to typed API v1 4xx results; unexpected fork failures rethrow to the instrumented api-v1.server route boundary.",
   },
   {
+    file: "app/lib/app-attest.server.ts",
+    category: "delegated",
+    reason:
+      "A check that breaks or a proof that can't be read becomes the result \"error\" or \"wrong\", which the sign-in events and spoonjoy.oauth.token count as app_proof; a key Apple's certificate doesn't cover is refused with kept: false and logged as app_attest.key_refused, and the app then sends \"failed\", which is counted the same way.",
+  },
+  {
+    file: "app/lib/app-proof.server.ts",
+    category: "swallow",
+    reason:
+      "A server with a missing or mistyped Apple team ID checks no proofs instead of failing its sign-ins; a proof sent to it is counted as app_proof \"off\".",
+  },
+  {
     file: "app/lib/native-push.server.ts",
     category: "delegated",
     reason:
