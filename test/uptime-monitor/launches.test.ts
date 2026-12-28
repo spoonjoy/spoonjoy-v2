@@ -112,9 +112,11 @@ describe("launch watch", () => {
     down = true;
     await expect(recordLaunch(env, crash, deps)).rejects.toThrow("returned 502");
     down = false;
+    clock += RELEASES_FRESH_MS;
     await openMissedIssues(env, deps);
     await openMissedIssues(env, deps);
     expect(issues).toHaveLength(1);
+    expect(reads).toBe(1);
   });
 
   it("says which builds nobody has opened, and gives no counts", async () => {

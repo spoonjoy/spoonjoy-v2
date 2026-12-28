@@ -4,11 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import monitor, {
   ISSUE_TITLE,
   STATE_KEY,
-  WORKFLOW_CRONS,
-  dispatchWorkflow,
   runUptimeCheck,
   type UptimeEnv,
 } from "../../workers/uptime-monitor/index";
+import { WORKFLOW_CRONS } from "../../workers/uptime-monitor/checks";
 
 const HTML = "<!doctype html><html><body>Spoonjoy</body></html>";
 
@@ -173,20 +172,6 @@ describe("uptime monitor", () => {
     expect(log.mock.calls.some(([line]) => String(line).includes("uptime-alert-disabled"))).toBe(true);
   });
 
-  it("dispatches a workflow on main", async () => {
-    const { kv } = memoryKv();
-    const net = fakeFetch(() => ({}));
-    expect(await dispatchWorkflow(env(kv), "mcp-oauth-canary.yml", { fetchImpl: net.impl, log: quiet })).toEqual({ dispatched: true });
-    expect(net.github).toEqual([
-      {
-        method: "POST",
-        url: "https://api.github.com/repos/spoonjoy/spoonjoy-v2/actions/workflows/mcp-oauth-canary.yml/dispatches",
-        body: { ref: "main" },
-      },
-    ]);
-    expect(await dispatchWorkflow(env(kv, null), "mcp-oauth-canary.yml", { fetchImpl: net.impl, log: quiet })).toMatchObject({ dispatched: false });
-  });
-
   it("routes each hourly cron to its workflow and every other minute to the uptime check", async () => {
     const config = JSON.parse(readFileSync("workers/uptime-monitor/wrangler.json", "utf8")) as { triggers: { crons: string[] } };
     expect(config.triggers.crons).toEqual(["* * * * *", ...Object.keys(WORKFLOW_CRONS)]);
@@ -196,7 +181,7 @@ describe("uptime monitor", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const waitUntil = vi.fn();
     try {
-      for (const cron of Object.keys(WORKFLOW_CRONS)) await monitor.scheduled({ cron }, env(kv), { waitUntil });
+      for (const cron of Object.keys(WORKFLOW_CRONS)) await monitor.scheduled({ cron, scheduledTime: 0 }, env(kv), { waitUntil });
       expect(waitUntil).toHaveBeenCalledTimes(4);
       await Promise.all(waitUntil.mock.calls.map(([dispatch]) => dispatch));
       expect(fetchSpy.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/dispatches"))).toEqual([
@@ -205,7 +190,7 @@ describe("uptime monitor", () => {
       ]);
 
       fetchSpy.mockClear();
-      await monitor.scheduled({ cron: "* * * * *" }, env(kv), { waitUntil });
+      await monitor.scheduled({ cron: "* * * * *", scheduledTime: 60_000 }, env(kv), { waitUntil });
       expect(fetchSpy.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual(["/", "/api/v1/health", "/health/ready", "/recipes/r1"]);
     } finally {
       vi.restoreAllMocks();

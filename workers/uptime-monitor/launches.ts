@@ -109,9 +109,9 @@ export async function recordLaunch(env: LaunchWatchEnv, report: unknown, deps: D
   return "trouble";
 }
 
-/** Twice an hour: the issues GitHub didn't take when the report came. */
+/** Twice an hour: the issues GitHub didn't take when the report came. A build with trouble is on the kept list already, so GitHub isn't asked for a newer one. */
 export async function openMissedIssues(env: LaunchWatchEnv, deps: Deps = {}) {
-  const builds = await releases(env, deps, () => true);
+  const builds = await releases(env, deps, () => false);
   for (const release of builds) {
     const launches = await readJson<Launches>(env, launchKey(release));
     if (launches?.trouble && !launches.issue) await openIssue(env, release, launches, launches.trouble, false, deps.fetchImpl ?? fetch);
