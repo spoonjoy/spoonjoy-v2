@@ -28,7 +28,7 @@ export const PNPM_SLOW_TARBALL_PATTERN =
 // where they are (e2e/journeys/support/app-ready.ts). Repeating those rules here failed a run whose
 // tests all passed, over an error worded "aborted (ECONNRESET)" (#1035).
 export const JOURNEYS_RETRY_NOTE_PATTERN =
-  /^Journeys: (?:(?:loading the page|sending [A-Z]+ \/\S*) again after |static file \/assets\/\S+ answered \d{3}(?:; asking again| on try) ).+\)$/;
+  /^Journeys: (?:(?:loading the page|sending [A-Z]+ \/\S*) again after |static file \/(?:assets|photos\/samples\/covers)\/\S+ answered \d{3}(?:; asking again| on try) ).+\)$/;
 
 // Ouro HX's touch test kit (app/lib/ouro/testing/commands.ts) reports a touch command that
 // succeeded but took longer than a second on stderr, with what it waited for, so a slow CI frame
