@@ -239,10 +239,18 @@ test.describe("Meal planner", () => {
         await expectToday();
       });
     });
+  });
+
+  // The page loads itself again only when the plan isn't in the browser's time zone yet. The plan keeps the last zone a
+  // browser gave it, so this one is used by no other test on this account.
+  const newZone = "Asia/Kathmandu";
+
+  test.describe("from a time zone the plan doesn't have yet", () => {
+    test.use({ timezoneId: newZone });
 
     test("the open sheet and its words stay when the page's own second load fails @mutates", async ({ page, verifyAfterReload, expectConsoleError }, testInfo) => {
       const title = `Leftovers ${testInfo.project.name}`;
-      const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: elsewhere }).format(new Date());
+      const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: newZone }).format(new Date());
       const planData = (url: URL) => url.pathname === "/plan.data";
       let answer = () => {};
       const typed = new Promise<void>((resolve) => { answer = resolve; });

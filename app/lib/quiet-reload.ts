@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { isRouteErrorResponse, useLoaderData, useLocation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
+import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
 
 type QuietReload = { page: string; shown: unknown };
 
@@ -10,18 +10,23 @@ const pageOf = ({ pathname, search }: { pathname: string; search: string }) => p
 /**
  * Loads this page's data again without the person asking. If that fails, the page stays as it is, with whatever they
  * have open or typed, where `revalidate()` would replace it with the error page. The page's route must have
- * a `clientLoader` that returns `keepPageWhenReloadFails`.
+ * a `clientLoader` that returns `keepPageWhenReloadFails`. While something the person started is under way, such as a
+ * save, this reload becomes part of the load that follows it, so a failure shows.
  */
 export function useQuietReload(): () => Promise<void> {
   const { revalidate } = useRevalidator();
   const page = pageOf(useLocation());
   const shown = useLoaderData<unknown>();
-  const latest = useRef<QuietReload>({ page, shown });
+  const navigating = useNavigation().state !== "idle";
+  const saving = useFetchers().some(({ state }) => state !== "idle");
+  const busy = navigating || saving;
+  const latest = useRef({ page, shown, busy });
   useEffect(() => {
-    latest.current = { page, shown };
-  }, [page, shown]);
+    latest.current = { page, shown, busy };
+  }, [page, shown, busy]);
   return useCallback(async () => {
     const mine = latest.current;
+    if (mine.busy) return revalidate();
     pending = mine;
     try {
       await revalidate();
