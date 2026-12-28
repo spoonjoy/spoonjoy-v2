@@ -160,6 +160,32 @@ describe("a household's meal plan", () => {
   });
 });
 
+describe("a recipe's link to a household's plan, when the server takes the cook to be on another day", () => {
+  // Dec 21 for the server, which goes by UTC here, and Dec 20 for the cook.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T02:00:00Z"));
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Los_Angeles" } as Intl.ResolvedDateTimeFormatOptions);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
+  });
+
+  it.each([
+    { link: "names no week", query: "?recipe=r-ben", day: "Sunday, Dec 20" },
+    { link: "names the cook's week", query: "?week=2026-12-14&recipe=r-ben", day: "Sunday, Dec 20" },
+    { link: "names another week", query: "?week=2026-12-21&recipe=r-ben", day: "Monday, Dec 21" },
+  ])("opens its sheet on $day when it $link (#1501)", async ({ query, day }) => {
+    const loaded = payload(await call(loader, "ben", { query }));
+    const Stub = createTestRoutesStub([{ path: "/households/:id/plan", Component: PlanPage, loader: () => loaded }]);
+    render(<Stub initialEntries={[`/households/h1/plan${query}`]} />);
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName(`Add to ${day}`);
+  });
+});
+
 describe("a household's week on one of its shopping lists", () => {
   const items = () => database.sqlite.prepare(`SELECT "text", "addedById" FROM "HouseholdListItem" WHERE "listId" = 'l1' ORDER BY "sortIndex"`).all();
   const shop = (fields: Record<string, string> = {}) => ({ intent: "add-week-to-list", week: "2027-03-01", listId: "l1", ...fields });

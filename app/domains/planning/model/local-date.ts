@@ -43,5 +43,8 @@ export function weekDates(start: LocalDate): LocalDate[] {
 /** Today's date where the plan lives; an unknown time zone falls back to UTC. */
 export function todayIn(timeZone: string, now: Date): LocalDate {
   const zone = isTimeZone(timeZone) ? timeZone : "UTC";
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  // From its parts: browsers disagree on the order a locale such as en-CA writes them in.
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const { year, month, day } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${year}-${month}-${day}`;
 }

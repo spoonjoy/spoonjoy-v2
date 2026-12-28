@@ -56,7 +56,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   ]);
   // After the week, which makes a new cook's plan, so two lookups never both try to make it.
   const feedMadeAt = await feedLinkMadeAt(store, prismaFeedLinkStore(db), userId);
-  return { week, recipes, chosenRecipeId, feedMadeAt: feedMadeAt?.toISOString() ?? null };
+  return { week, weekNamed: asked !== null, recipes, chosenRecipeId, feedMadeAt: feedMadeAt?.toISOString() ?? null };
 }
 
 /** Reports a failure the plan can't answer to PostHog, without holding up the response. */
@@ -115,7 +115,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function PlanPage() {
-  const { week, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
+  const { week, weekNamed, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
   const today = usePlanToday(week);
@@ -142,7 +142,7 @@ export default function PlanPage() {
           </PageHeader>
         </div>
         <div data-fold-page="right">
-          <WeekPlan week={week} today={today} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
+          <WeekPlan week={week} today={today} weekNamed={weekNamed} recipes={recipes} chosenRecipeId={chosenRecipeId} answer={answer} canEdit />
         </div>
       </section>
     </CookbookPage>

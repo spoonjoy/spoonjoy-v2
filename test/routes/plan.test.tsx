@@ -7,8 +7,8 @@ vi.mock("~/lib/analytics-server", async (importOriginal) => ({
 
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { renderToString } from "react-dom/server";
-import { redirect, useNavigate } from "react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { redirect, useLoaderData, useNavigate } from "react-router";
+import { act as reactAct, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub, createTestRecipe, createTestUser } from "../utils";
 import { db } from "~/lib/db.server";
@@ -20,6 +20,7 @@ import { WeekListAnswer } from "~/components/plan/week-plan";
 import { errorsFor } from "~/domains/planning";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { toast } from "~/lib/ouro/toast";
+import { Toaster } from "~/components/ouro/toast/toaster";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { captureException } from "~/lib/analytics-server";
 
@@ -594,11 +595,11 @@ describe("meal plan route", () => {
           ({ request: new UndiciRequest(url, { ...init, headers: { Cookie: cookies ? `${cookie}; ${document.cookie}` : cookie } }) as unknown as Request, context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} }) as never;
         const loads = vi.fn(async ({ request }: { request: Request }) => {
           if (loads.mock.calls.length === 2) await second.opened;
-          return loader(asked(request.url));
+          return { ...(await loader(asked(request.url))), load: loads.mock.calls.length };
         });
         const Stub = createTestRoutesStub([{
           path: "/plan",
-          Component: PlanPage,
+          Component: () => <><p>Load {useLoaderData<{ load: number }>().load}</p><PlanPage /></>,
           loader: loads,
           action: async ({ request }: { request: Request }) =>
             action(asked(request.url, { method: "POST", body: new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])) })),
@@ -613,8 +614,8 @@ describe("meal plan route", () => {
         watcher.disconnect();
         const answerSecond = async () => {
           second.open();
-          await waitFor(() => expect(loads.mock.results).toHaveLength(2));
-          await waitFor(() => expect(screen.getByRole("region", { name: cookies ? own : guessed, hidden: true })).toBeInTheDocument());
+          await screen.findByText("Load 2");
+          expect(screen.getByRole("region", { name: cookies ? own : guessed, hidden: true })).toBeInTheDocument();
         };
         return { sheet, titles: [...titles], answerSecond };
       }
@@ -677,6 +678,24 @@ describe("meal plan route", () => {
         render(page, { container, hydrate: true });
         expect(await screen.findByRole("dialog")).toHaveAccessibleName(`Add to ${own}`);
       });
+    });
+
+    it.each([
+      { case: "the cook's own day when that week has it", server: "Asia/Tokyo", browser: "America/Los_Angeles", day: "Sunday, Dec 20" },
+      { case: "the week's first day when the cook's own is in another", server: "America/Los_Angeles", browser: "Asia/Tokyo", day: "Monday, Dec 14" },
+    ])("opens a link that names a week on $case, whatever the server guesses (#1501)", async ({ server, browser, day }) => {
+      vi.setSystemTime(new Date("2026-12-21T02:00:00Z"));
+      vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: browser } as Intl.ResolvedDateTimeFormatOptions);
+      const pie = await db.recipe.create({ data: createTestRecipe(chefId) });
+      const Stub = createTestRoutesStub([{
+        path: "/plan",
+        Component: PlanPage,
+        loader: async ({ request }: { request: Request }) =>
+          loader({ request: new UndiciRequest(request.url, { headers: { Cookie: cookie } }), context: { cloudflare: { env: ENV, timeZone: server } }, params: {} } as never),
+      }]);
+      render(<Stub initialEntries={[`/plan?week=2026-12-16&recipe=${pie.id}`]} />);
+      expect(await screen.findByRole("dialog")).toHaveAccessibleName(`Add to ${day}`);
+      document.cookie = "sj_time_zone=; Path=/; Max-Age=0";
     });
 
     it("plans on the server's day when the browser names no real time zone", async () => {
@@ -798,7 +817,7 @@ describe("meal plan route", () => {
       };
       const Stub = createTestRoutesStub([{
         path: "/plan",
-        Component: PlanPage,
+        Component: () => <><PlanPage /><Toaster /></>,
         loader: async ({ request }: { request: Request }) => loader(signedIn(request)),
         action: async (args) => {
           const form = await args.request.formData();
@@ -825,7 +844,7 @@ describe("meal plan route", () => {
       expect(await screen.findAllByRole("button", { name: /^Remove Pizza night from / })).toHaveLength(1);
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await db.planEntry.count()).toBe(1);
-      toast.dismiss();
+      reactAct(() => toast.dismiss());
     });
 
     it("closes the sheet when the browser's Back goes to another week", async () => {
