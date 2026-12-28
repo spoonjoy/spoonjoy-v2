@@ -4,10 +4,10 @@
 // ParityJourneys exactly.
 //
 // Screens: kitchen, recipes, cookbooks, plan, shopping, search (the tab bar's pages), recipe, recipe-checked,
-// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty.
-// The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), so the
-// sheet shows that side as a labelled gap. Devices, each the size in points of the simulator the
-// native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
+// cook-step, cook-finish, cookbook, chef, sign-in, kitchen-empty, tags, households.
+// The native app's sheet-add-to-list has no web counterpart (Add to list is one tap here), and the app has no tags or
+// households pages yet, so the sheet shows those sides as labelled gaps. Devices, each the size in points of the
+// simulator the native capture shoots, so a pair can be compared shape for shape (spoonjoy-apple's parity sheet
 // fails a pair whose two sides differ in points): iphone (420 x 912), duo-open (the iPhone Duo open
 // and held like a book, 951 x 669; app/lib/fold.ts), ipad (iPad Pro 13-inch, 1032 x 1376),
 // ipad-landscape (the same iPad on its side, 1376 x 1032) and desktop (1440 x 900). Schemes: light
@@ -32,6 +32,9 @@ const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
 const COOK_SCRATCH = 17;
 const WEEKNIGHT = "/cookbooks/qa-kitchen-cookbook-weeknight";
 const CHEF_PROFILE = "/users/qa_kitchen_chef";
+// The chef's tags (the seed's Weeknight) and households (none: the household journeys use scratch accounts).
+const TAGS = "/tags";
+const HOUSEHOLDS = "/households";
 // The native capture opens spoonjoy://search?q=lemon, the same search.
 const SEARCH_LEMON = "/search?q=lemon";
 
@@ -179,6 +182,12 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
 
   await open(page, CHEF_PROFILE, "qa_kitchen_chef");
   await shoot(page, testInfo, "chef", device, scheme);
+
+  // The app has neither page yet, so the sheet shows each beside its product gap.
+  await open(page, TAGS, "Your tags");
+  await shoot(page, testInfo, "tags", device, scheme);
+  await open(page, HOUSEHOLDS, "Cook together");
+  await shoot(page, testInfo, "households", device, scheme);
 }
 
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
