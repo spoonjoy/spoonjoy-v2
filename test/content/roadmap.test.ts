@@ -64,6 +64,7 @@ const builtFrom: Record<string, string[]> = {
 
 const notOnTheRoadmap: Record<string, string[]> = {
   "Signing in and accounts": [
+    "account-export.journey.ts",
     "account-settings.journey.ts",
     "auth-large-text.mobile.journey.ts",
     "new-user.journey.ts",
