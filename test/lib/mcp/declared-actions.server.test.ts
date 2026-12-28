@@ -117,6 +117,18 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
     expect(compareMcp(spoonjoyActions, { tools: drifted })[0]).toMatch(/^add_shopping_list_item: description drifted/);
   });
 
+  it("lets a person pick a shared list by name in Siri and Shortcuts, while an agent passes its id", async () => {
+    const swift = (await generated()).get("OuroActions.swift") ?? "";
+    expect(swift.match(/public var listId: SharedShoppingListEntity\?/g)).toHaveLength(4);
+    for (const name of ["add_shopping_list_item", "get_shopping_list", "set_shopping_list_item_checked", "remove_shopping_list_item"]) {
+      const tool = listSpoonjoyMcpTools().find((candidate) => candidate.name === name);
+      const schema = tool?.inputSchema as { properties: Record<string, { type: string }>; required?: string[] };
+      expect(schema.properties.listId?.type, name).toBe("string");
+      expect(schema.required ?? [], name).not.toContain("listId");
+      expect(tool?.description, name).toContain("its id from list_households as listId");
+    }
+  });
+
   it("lists no person-only action, and refuses a call to one with the declared refusal", () => {
     expect(listSpoonjoyMcpTools().some((tool) => tool.name === "approve_agent_connection")).toBe(false);
     const refused = refuseSpoonjoyMcpTool("approve_agent_connection");
