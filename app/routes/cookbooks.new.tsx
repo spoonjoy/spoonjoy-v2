@@ -92,7 +92,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const savedBefore = async () => {
     const earlier = sent.sameForm && await database.cookbook.findFirst({ where: { id: sent.sameForm, authorId: userId }, select: { id: true, title: true } });
     if (!earlier) return null;
-    return earlier.id === cookbookId ? redirect(`/cookbooks/${cookbookId}`) : savedEarlierAnswer(`“${earlier.title}”`, `/cookbooks/${earlier.id}`);
+    return earlier.id === cookbookId ? redirect(`/cookbooks/${cookbookId}`) : savedEarlierAnswer(sent, { id: earlier.id, name: `“${earlier.title}”`, href: `/cookbooks/${earlier.id}` });
   };
   const before = await savedBefore();
   if (before) return before;

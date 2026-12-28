@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { Form, createMemoryRouter, RouterProvider, useActionData, useLoaderData } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "~/components/ouro/toast/toaster";
+import { savedEarlierAnswer } from "~/lib/d1-write-retry.server";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
@@ -72,6 +73,19 @@ describe("keepPageWhenLost", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open it" }));
     expect(assign).toHaveBeenCalledWith("/cookbooks/soups");
     assign.mockRestore();
+  });
+
+  it("says once what the first send saved, and tells a page that only knows error messages too", async () => {
+    const sent = { id: "new", sameForm: null, wordlessId: "old" };
+    const answer = savedEarlierAnswer(sent, { id: "first", name: "“Soups”", href: "/cookbooks/soups" }).data;
+    const forOldPages = "“Soups” was saved the first time you sent this. What you changed since then isn't in it. To make a new one, copy anything you want to keep, then open this page again.";
+    expect(answer).toMatchObject({ error: forOldPages, errors: { general: forOldPages } });
+
+    openPage(vi.fn().mockResolvedValue(answer));
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    expect((await screen.findAllByText(answer.savedEarlier.message)).length).toBeGreaterThan(0);
+    expect(screen.getByText("no answer")).toBeInTheDocument();
+    expect(screen.queryByText(forOldPages)).toBeNull();
   });
 
   it("leaves a server's error to the error page", async () => {

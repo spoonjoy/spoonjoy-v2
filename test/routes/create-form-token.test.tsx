@@ -41,7 +41,7 @@ describe("a create form's write token", () => {
       // Lost, then refused, then told of the first send, whose answer never came, and then sent as a new one.
       { answer: () => { throw new TypeError("Load failed"); }, shows: NETWORK_FAILURE_MESSAGE },
       { answer: () => ({ error: "Not now.", errors: { general: "Not now." } }), shows: "Not now." },
-      { answer: () => savedEarlierAnswer("“One”", "/one").data, shows: /“One” was saved the first time you sent this/ },
+      { answer: () => savedEarlierAnswer({ id: "two", sameForm: null }, { id: "one", name: "“One”", href: "/one" }).data, shows: /“One” was saved the first time you sent this/ },
       { answer: () => redirect("/made"), shows: "Made" },
     ];
     const tokens: string[] = [];

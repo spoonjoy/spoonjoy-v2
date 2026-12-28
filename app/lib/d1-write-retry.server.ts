@@ -179,6 +179,8 @@ export interface SentForm {
   id: string;
   /** Matches the ids of every row this form's token wrote, whatever its words were; null when the form sent no token. */
   sameForm: IdRange | null;
+  /** The id the form's token alone made before the words were part of it: such a row can't tell what its words were. */
+  wordlessId?: string;
 }
 
 /**
@@ -194,10 +196,11 @@ export async function sentForm(kind: string, userId: string, form: FormData, tok
   const words = [...form.entries()]
     .filter(([name]) => name !== tokenField)
     .map(([name, value]) => [name, typeof value === "string" ? value.trim() : [value.name, value.type, value.size]]);
-  const start = (await idForWriteToken(kind, userId, token)).slice(0, 19);
+  const wordlessId = await idForWriteToken(kind, userId, token);
+  const start = wordlessId.slice(0, 19);
   const end = (await idForWriteToken(kind, userId, JSON.stringify(words))).slice(19);
   // "g" sorts after every hex digit.
-  return { id: `${start}${end}`, sameForm: { gte: start, lt: `${start}g` } };
+  return { id: `${start}${end}`, sameForm: { gte: start, lt: `${start}g` }, wordlessId };
 }
 
 /** Whether `id` is a row the same form wrote. */
@@ -206,18 +209,23 @@ export function isFromSameForm({ sameForm }: SentForm, id: string): boolean {
 }
 
 /**
- * The answer to a create form that was sent again with other words than the ones its first send saved: nothing is
- * written, the page keeps what the person wrote, and `keepPageWhenLost` shows what is saved with a way to open it. The
- * page then takes a new token (`useCreateFormToken`), so sending again makes a new one, as the message says.
+ * The answer to a create form that was sent again with other words than the ones its first send saved, or whose first
+ * send doesn't tell what its words were (`wordlessId`): nothing is written, the page keeps what the person wrote, and
+ * `keepPageWhenLost` shows what is saved with a way to open it. The page then takes a new token (`useCreateFormToken`),
+ * so sending again makes a new one, as the message says.
+ *
+ * A page that doesn't read `savedEarlier`, one opened before it existed or not hydrated yet, shows `error` or
+ * `errors.general` instead, which `keepPageWhenLost` takes out. Such a page keeps its token, so it has to be opened again.
  */
-export function savedEarlierAnswer<More extends object = object>(name: string, href: string, more?: More) {
-  const savedEarlier: SavedEarlier = {
-    message: `${name} was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.`,
-    href,
-  };
-  // A page that shows its answer's `error` has none to show here.
-  const answer: More & { error?: undefined; savedEarlier: SavedEarlier } = { ...(more as More), savedEarlier };
-  return data(answer, { status: 409 });
+export function savedEarlierAnswer<More extends object = object>(
+  { wordlessId }: SentForm,
+  { id, name, href }: { id: string; name: string; href: string },
+  more?: More,
+) {
+  const saved = `${name} was saved the first time you sent this.${id === wordlessId ? "" : " What you changed since then isn't in it."}`;
+  const savedEarlier: SavedEarlier = { message: `${saved} Sending this again makes a new one.`, href };
+  const error = `${saved} To make a new one, copy anything you want to keep, then open this page again.`;
+  return data({ ...(more as More), error, errors: { general: error }, savedEarlier }, { status: 409 });
 }
 
 /**

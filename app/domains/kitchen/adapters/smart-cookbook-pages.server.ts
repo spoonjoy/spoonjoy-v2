@@ -160,7 +160,7 @@ export async function newSmartCookbookAction({ request, context }: Args) {
     const earlier = (await listSmartCookbooks(store, userId)).find((cookbook) => isFromSameForm(sent, cookbook.id));
     if (!earlier) return null;
     const href = `/cookbooks/smart/${earlier.id}`;
-    return earlier.id === sent.id ? redirect(href) : savedEarlierAnswer(`“${earlier.title}”`, href, { values });
+    return earlier.id === sent.id ? redirect(href) : savedEarlierAnswer(sent, { id: earlier.id, name: `“${earlier.title}”`, href }, { values });
   };
   const before = await savedBefore();
   if (before) return before;

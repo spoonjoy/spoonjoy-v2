@@ -205,7 +205,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     const written = sent.sameForm && await database.recipeStep.findFirst({ where: { id: sent.sameForm, recipeId: id }, select: { id: true } });
     if (!written) return null;
     const editor = `/recipes/${id}/steps/${written.id}/edit`;
-    return written.id === stepId ? redirect(`${editor}?created=1`) : savedEarlierAnswer("This step", editor);
+    return written.id === stepId ? redirect(`${editor}?created=1`) : savedEarlierAnswer(sent, { id: written.id, name: "This step", href: editor });
   };
   const before = await savedBefore();
   if (before) return before;

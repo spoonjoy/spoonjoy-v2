@@ -213,7 +213,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const savedBefore = async () => {
     const written = sameForm && await database.recipe.findFirst({ where: { id: sameForm, chefId: userId }, select: { id: true, title: true } });
     if (!written) return null;
-    return written.id === recipeId ? redirect(`/recipes/${recipeId}`) : savedEarlierAnswer(`“${written.title}”`, `/recipes/${written.id}/edit`);
+    return written.id === recipeId ? redirect(`/recipes/${recipeId}`) : savedEarlierAnswer(sent, { id: written.id, name: `“${written.title}”`, href: `/recipes/${written.id}/edit` });
   };
   const before = await savedBefore();
   if (before) return before;
