@@ -121,19 +121,19 @@
           "count": 1
         },
         {
-          "identity": "switch \"Forks of my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"A fellow chef cooks a new recipe of their own\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Origin cooks by fellow chefs\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone cooks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Saves to cookbooks\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone forks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Spoons on my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone saves my recipe to a cookbook\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
@@ -235,19 +235,19 @@
           "count": 1
         },
         {
-          "identity": "switch \"Forks of my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"A fellow chef cooks a new recipe of their own\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Origin cooks by fellow chefs\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone cooks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Saves to cookbooks\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone forks my recipe\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
-          "identity": "switch \"Spoons on my recipes\" [switch/track] in group \"What to notify me about\"",
+          "identity": "switch \"Someone saves my recipe to a cookbook\" [switch/track] in group \"What to notify me about\"",
           "count": 1
         },
         {
