@@ -217,7 +217,8 @@ export function AddWeekButton({ left }: { left: number }) {
 }
 
 /**
- * What adding the week did: how many meals went on the list, and any whose recipe is gone, or why it couldn't.
+ * What adding the week did: how many meals went on the list, any whose recipe is gone and any the page showed that the
+ * week no longer has, or why it couldn't.
  * The list is the cook's own shopping list unless the answer names another.
  */
 export function WeekListAnswer({ answer }: { answer: PlanActionAnswer }) {
@@ -225,15 +226,22 @@ export function WeekListAnswer({ answer }: { answer: PlanActionAnswer }) {
   if (!answer.added) {
     return answer.errors?.general ? <Text role="alert" tone="destructive" className="mt-3">{answer.errors.general}</Text> : null;
   }
-  const { meals, missing } = answer.added;
+  const { meals, missing, planned, gone } = answer.added;
   const list = answer.list ?? { name: "your shopping list", href: "/shopping-list" };
+  const left = `${count(gone, "meal")} ${gone === 1 ? "is" : "are"} no longer in this week's plan`;
   if (meals === 0 && missing === 0) {
-    return <Text role="status" tone="muted" className="mt-3">This week's meals were already on the list, so nothing more went on it.</Text>;
+    const why = planned === 0
+      ? "This week no longer has any meals to shop for, so nothing was added to the list."
+      : gone > 0
+        ? `${left}. The rest were already on the list, so nothing more went on it.`
+        : "This week's meals were already on the list, so nothing more went on it.";
+    return <Text role="status" tone="muted" className="mt-3">{why}</Text>;
   }
-  const gone = missing === 0 ? "" : `; ${count(missing, "recipe")} ${missing === 1 ? "is" : "are"} no longer available`;
+  const unavailable = missing === 0 ? "" : `; ${count(missing, "recipe")} ${missing === 1 ? "is" : "are"} no longer available`;
+  const removed = gone > 0 ? `; ${left}` : "";
   return (
     <Text role="status" className="mt-3">
-      Added {count(meals, "meal")} to {list.name}{gone}. <Button href={list.href} variant="plain" size="inline">Open the list</Button>
+      Added {count(meals, "meal")} to {list.name}{unavailable}{removed}. <Button href={list.href} variant="plain" size="inline">Open the list</Button>
     </Text>
   );
 }
