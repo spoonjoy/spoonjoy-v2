@@ -81,7 +81,7 @@ describe("hourly checks", () => {
     expect(await monitor.page()).toContain("returned 403, asking to wait 60 s");
     monitor.refuse({ "x-ratelimit-remaining": "12" });
     await monitor.cron(CANARY, "05:23:05");
-    expect(await monitor.page()).toMatch(/returned 403$/m);
+    expect(await monitor.page()).toMatch(/returned 403, signed in as the shared token/);
 
     const unset = setup({ token: "" });
     await unset.cron(CANARY, "05:23:05");
