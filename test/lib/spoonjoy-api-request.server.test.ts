@@ -138,7 +138,23 @@ describe("spoonjoy-api-request shared helper", () => {
         callSpoonjoyApiOperation("create_api_token", { name: "limited" }, context),
       ).rejects.toMatchObject({
         status: 403,
-        message: "Missing required scope: tokens:write",
+        message: "Missing required scope: tokens:write. Nothing was done. No connection can be allowed this. The person makes and revokes tokens on Spoonjoy's settings page, under API and app access.",
+      });
+    });
+
+    it("tells an approval-link agent which scopes to ask for, keeping the ones it has", async () => {
+      const context: SpoonjoyApiContext = { db, principal: await makePrincipal(["shopping_list:write"]) };
+      await expect(callSpoonjoyApiOperation("list_households", {}, context)).rejects.toMatchObject({
+        status: 403,
+        message: 'Missing required scope: kitchen:read and shopping_list:read. Nothing was done. Fix: call start_agent_connection with scopes "shopping_list:write kitchen:read shopping_list:read" and have the person approve it.',
+      });
+    });
+
+    it("sends the person to settings for an account permission an approval link can't grant", async () => {
+      const context: SpoonjoyApiContext = { db, principal: await makePrincipal(["kitchen:write"]) };
+      await expect(callSpoonjoyApiOperation("update_notification_settings", { cooks: false }, context)).rejects.toMatchObject({
+        status: 403,
+        message: "Missing required scope: account:write. Nothing was done. An approval link can't allow this. The person changes it on Spoonjoy's settings page, or connects Spoonjoy in an MCP client and allows \"Update your profile, photo, and notification settings, and block or unblock chefs\".",
       });
     });
 
