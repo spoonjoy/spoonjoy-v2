@@ -260,10 +260,19 @@ export function Timer(props: TimerProps): JSX.Element {
       {done ? words.restart : words.cancel}
     </Button>
   ) : null;
+  const running = `${label} · ${lengthOf(timer.duration)}`;
+  const captionLayout = cn("col-start-1 row-start-1 m-0 min-w-0 text-sm leading-5 font-medium wrap-anywhere", variant === "ring" && "text-center text-balance");
+  // The caption's place is as tall as the tallest of its three lines, so the buttons stay put when it changes under a hand.
   const caption = (
-    <p data-slot="timer-caption" className={cn("m-0 min-w-0 truncate text-sm leading-5 font-medium", done ? doneText : "text-muted-foreground")}>
-      {done ? words.done : status === "idle" && hint ? hint : `${label} · ${lengthOf(timer.duration)}`}
-    </p>
+    <div data-slot="timer-caption-place" className={cn("grid min-w-0", variant === "plain" ? "items-end" : "items-start")}>
+      <p data-slot="timer-caption" className={cn(captionLayout, done ? doneText : "text-muted-foreground")}>
+        {done ? words.done : status === "idle" && hint ? hint : running}
+      </p>
+      {[hint, running, words.done].map((text, index) => (
+        // Drawn from an attribute, so neither a screen reader nor a search of the page's text meets the other lines.
+        <span key={index} data-slot="timer-caption-line" aria-hidden="true" data-ouro-timer-line={text} className={cn(captionLayout, "invisible before:content-[attr(data-ouro-timer-line)]")} />
+      ))}
+    </div>
   );
   const paused = status === "paused" ? <span data-slot="timer-paused" className="ms-3 align-middle text-sm font-medium text-muted-foreground">{words.paused}</span> : null;
 
