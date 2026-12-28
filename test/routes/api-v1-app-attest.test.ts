@@ -9,7 +9,7 @@ vi.mock("~/lib/analytics-server", async (importOriginal) => ({
 }));
 
 import { captureEvent } from "~/lib/analytics-server";
-import { checkAppProof, keepAppAttestKey } from "~/lib/app-attest.server";
+import { checkAppProof, deleteUnusedAppAttestKeys, keepAppAttestKey } from "~/lib/app-attest.server";
 import { createUser } from "~/lib/auth.server";
 import { getLocalDb } from "~/lib/db.server";
 import { createAuthorizationCode, SPOONJOY_APPLE_OAUTH_REDIRECT_URI } from "~/lib/oauth-server.server";
@@ -202,14 +202,24 @@ describe("App Attest on the app's sign-ins", () => {
       vi.mocked(console.info).mockRestore();
     });
 
-    it("keeps one Apple signed for the app, and clears keys unused for 90 days", async () => {
-      await db.appAttestKey.create({ data: { keyId: "unused", publicKey: "", usedOn: "2026-01-01" } });
+    it("keeps one Apple signed for the app, with no account and only the day", async () => {
       await give(real.challenge);
       const app = { teamIdentifier: real.teamIdentifier, bundleIdentifier: real.bundleIdentifier };
 
       await expect(keepAppAttestKey(db, app, { key: real.keyId, challenge: real.challenge, attestation: real.attestation })).resolves.toBe(true);
 
-      expect(await db.appAttestKey.findMany({ select: { keyId: true } })).toEqual([{ keyId: real.keyId }]);
+      expect(await db.appAttestKey.findMany()).toEqual([
+        { keyId: real.keyId, publicKey: expect.stringContaining("PUBLIC KEY"), usedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+      ]);
+    });
+
+    it("deletes a key once it has gone unused for 90 days, and no sooner", async () => {
+      const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+      for (const days of [89, 90]) await db.appAttestKey.create({ data: { keyId: `${days}`, publicKey: "", usedOn: daysAgo(days) } });
+
+      await expect(deleteUnusedAppAttestKeys(db)).resolves.toBe(1);
+
+      expect(await db.appAttestKey.findMany({ select: { keyId: true } })).toEqual([{ keyId: "89" }]);
     });
 
     it("refuses a request that names no key", async () => {
