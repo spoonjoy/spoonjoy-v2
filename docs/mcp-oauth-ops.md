@@ -7,6 +7,7 @@ Spoonjoy's Claude connector depends on the remote MCP endpoint at `https://spoon
 - **Post-deploy gate**: `.github/workflows/production-deploy.yml` deploys to Cloudflare, then runs the MCP OAuth canary before the deploy workflow can finish green.
 - **Scheduled canary**: `.github/workflows/mcp-oauth-canary.yml` runs the live canary hourly and writes `mcp-oauth-canary-results.json` plus screenshots.
 - **D1 invariant audit**: `.github/workflows/mcp-oauth-d1-audit.yml` hourly dry-runs the grant backfill, runs the readonly D1 audit, and writes both `oauth-grant-backfill-report.json` and `mcp-oauth-d1-audit-results.json`.
+- **Missing runs**: the uptime monitor Worker (`workers/uptime-monitor`) starts the canary at :23 and the audit at :53, and tries again every five minutes when a start didn't happen. Its [`/checks` page](https://spoonjoy-uptime-monitor.mendelow-studio.workers.dev/checks) shows each check's last start and what GitHub answered to the last one it refused. `.github/workflows/hourly-checks-alarm.yml` opens the issue **Hourly production checks have stopped starting** when either hasn't been started for three hours, and closes it when both are again.
 - **Telemetry**: PostHog events `spoonjoy.oauth.authorize`, `spoonjoy.oauth.token`, and `spoonjoy.mcp.request` expose status/error, client/resource metadata, and latency buckets without raw tokens or request bodies.
 
 ## Canary Failure Issue
