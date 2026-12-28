@@ -3,6 +3,7 @@
 // day's Add, put the week on the shopping list (the salmon's ingredients at twice their amounts), and remove the note;
 // each change survives a reload. The week is a fixed one far from today, so the run's date never moves the days. Then
 // make the plan's calendar link, fetch the calendar at it with no session, and turn it off, so the link is refused.
+// From a browser on another date, the page loads itself again; when that fails, the open sheet stays (#1603).
 //
 // A cook has one plan, and the two device projects run at the same time, so each device signs in as its own account:
 // scratch 9's base account on iPhone, its desktop twin on desktop Chrome (support/personas.ts's
@@ -237,6 +238,37 @@ test.describe("Meal planner", () => {
         await addSheet(page, today).getByRole("button", { name: "Close", exact: true }).click();
         await expectToday();
       });
+    });
+
+    test("the open sheet and its words stay when the page's own second load fails @mutates", async ({ page, verifyAfterReload, expectConsoleError }, testInfo) => {
+      const title = `Leftovers ${testInfo.project.name}`;
+      const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: elsewhere }).format(new Date());
+      const planData = (url: URL) => url.pathname === "/plan.data";
+      let answer = () => {};
+      const typed = new Promise<void>((resolve) => { answer = resolve; });
+      expectConsoleError(/Failed to load resource: the server responded with a status of 500/, { url: /\/plan\.data/ });
+      await page.route(planData, async (route) => {
+        await typed;
+        await route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
+      });
+      const secondLoad = page.waitForResponse((response) => planData(new URL(response.url())));
+      await page.goto(`/plan?recipe=${SALMON.id}`);
+      await waitForHydration(page);
+      const sheet = addSheet(page, today);
+      await sheet.getByRole("radio", { name: "Note", exact: true }).click();
+      await sheet.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+      answer();
+      expect((await secondLoad).status()).toBe(500);
+      await expect(sheet.getByRole("textbox", { name: "Title", exact: true })).toHaveValue(title);
+      await page.unroute(planData);
+
+      await sheet.getByRole("button", { name: "Add note", exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+      const planned = day(page, today).getByText(title, { exact: true });
+      await expect(planned).toBeVisible();
+      // The recipe's link would open the sheet again over the plan.
+      await page.goto("/plan");
+      await verifyAfterReload(() => expect(planned).toBeVisible());
     });
   });
 

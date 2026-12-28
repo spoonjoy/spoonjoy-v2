@@ -15,7 +15,7 @@ import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { D1WriteUnavailableError, D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
-import PlanPage, { action, loader, meta } from "~/routes/plan";
+import PlanPage, { action, clientLoader, loader, meta } from "~/routes/plan";
 import { WeekListAnswer } from "~/components/plan/week-plan";
 import { errorsFor } from "~/domains/planning";
 import { keepPageWhenLost } from "~/lib/lost-request";
@@ -663,6 +663,35 @@ describe("meal plan route", () => {
         await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(await db.planEntry.findMany({ select: { date: true, mealType: true, title: true, note: true } })).toEqual([{ date, mealType: "lunch", title: "Pizza night", note: "Bring salad" }]);
+      });
+
+      it("keeps the sheet and its words on the cook's own day when loading again fails (#1603)", async () => {
+        const asked = (request: Request, body?: URLSearchParams) =>
+          ({ request: new UndiciRequest(request.url, { ...(body ? { method: "POST", body } : {}), headers: { Cookie: cookie } }), context: { cloudflare: { env: ENV, timeZone: "Asia/Tokyo" } }, params: {} }) as never;
+        const failed = gate();
+        const loads = vi.fn(async (request: Request) => {
+          if (loads.mock.calls.length !== 2) return loader(asked(request));
+          await failed.opened;
+          throw new Error("Unexpected Server Error");
+        });
+        const Stub = createTestRoutesStub([{
+          path: "/plan",
+          Component: PlanPage,
+          loader: (args) => clientLoader({ request: args.request, serverLoader: (() => loads(args.request)) as never }),
+          action: async ({ request }: { request: Request }) =>
+            action(asked(request, new URLSearchParams([...(await request.formData())].map(([name, value]) => [name, String(value)])))),
+        }]);
+        render(<Stub initialEntries={[`/plan?recipe=${pie}`]} />);
+        const sheet = await screen.findByRole("dialog", { name: `Add to ${own}` });
+        await userEvent.click(within(sheet).getByRole("radio", { name: "Note" }));
+        await userEvent.type(within(sheet).getByRole("textbox", { name: "Title" }), "Pizza night");
+        await waitFor(() => expect(loads).toHaveBeenCalledTimes(2));
+        await reactAct(async () => failed.open());
+        expect(screen.getByRole("dialog", { name: `Add to ${own}` })).toBe(sheet);
+        expect(within(sheet).getByRole("textbox", { name: "Title" })).toHaveValue("Pizza night");
+        await userEvent.click(within(sheet).getByRole("button", { name: "Add note" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(await db.planEntry.findMany({ select: { date: true, title: true } })).toEqual([{ date, title: "Pizza night" }]);
       });
 
       it("opens the sheet only once a page the server drew knows the cook's own day", async () => {

@@ -77,6 +77,7 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export { keepPageWhenReloadFails as clientLoader } from "~/lib/quiet-reload";
 
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await plannerUser(request, context);
