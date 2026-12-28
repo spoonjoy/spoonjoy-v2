@@ -84,11 +84,11 @@ jobs:
       - name: 🔧 Generate Prisma client
         run: pnpm prisma:generate
       
-      # On a pull request or a merge-queue group, the Ouro UI tests and specs below run only when a
-      # change can reach them; otherwise their result is the base commit's, which passed them. On a
-      # pull request, the Storybook build and story check also run only when a story, Storybook's
-      # preview or a file Storybook reads changed, or the Ouro UI tests run; otherwise the job ends
-      # here and build-storybook passes on the base commit's result (the merge queue builds it
+      # The Ouro UI tests and specs below run when a change touches a file they read, and, in the
+      # merge queue only, when it touches a file they import; otherwise their result is the base
+      # commit's. On a pull request, the Storybook build and story check also run only when a story,
+      # Storybook's preview or a file Storybook reads changed, or the Ouro UI tests run; otherwise the
+      # job ends here and build-storybook passes on the base commit's result (the merge queue builds it
       # whole). It runs the base commit's copy of scripts/storybook-scope.mjs, so a change cannot
       # set its own scope, and runs everything when the base has no copy or doesn't say.
       - name: 🧭 Ouro UI test scope
@@ -100,6 +100,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then
             base="$MERGE_GROUP_BASE"
             git fetch --quiet --no-tags --depth=1 origin "$base"
+            # A group is its pull requests' commits on top of the base, so go back far enough to join them.
+            git fetch --quiet --no-tags --deepen=200 origin "$GITHUB_SHA"
           else
             base="$(git rev-parse HEAD^1)"
           fi
@@ -123,9 +125,10 @@ jobs:
 
       # Ouro UI (app/components/ouro, installed from its shadcn registry) ships its own tests. They
       # run here, beside the Storybook they use, on each push to main the merge queue did not already
-      # test and on each pull request and merge-queue run its scope above selects: the Vitest browser tests in Chromium, WebKit and a touch phone with 100% coverage of
-      # the Ouro UI files (vitest.ouro.config.ts), then the Playwright specs in e2e/ouro against
-      # the Storybook just built (playwright.ouro.config.ts). Both run under the warning policy.
+      # test and on each pull request and merge-queue run its scope above selects: the Vitest browser
+      # tests in Chromium, WebKit and a touch phone with 100% coverage of the Ouro UI files
+      # (vitest.ouro.config.ts), then the Playwright specs in e2e/ouro against the Storybook just
+      # built (playwright.ouro.config.ts). Both run under the warning policy.
       - name: 🧪 Ouro UI browser tests and coverage
         if: steps.scope.outputs.ouro != 'false' && needs.queue-tested.outputs.tested != 'true'
         run: pnpm run verify:clean:test:ouro
