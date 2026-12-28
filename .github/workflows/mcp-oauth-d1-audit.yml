@@ -1,8 +1,14 @@
 name: MCP OAuth D1 Audit
+# hourly-checks-alarm.yml counts only the runs with this ending: the Worker's own starts.
+run-name: MCP OAuth D1 Audit${{ inputs.started_by == 'uptime-monitor' && ' (uptime monitor)' || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      started_by:
+        description: The uptime monitor Worker sets this. Leave it empty when you start a run yourself.
+        required: false
+        type: string
       apply_oauth_grant_backfill:
         description: Apply the exact reviewed OAuth grant backfill plan
         required: false

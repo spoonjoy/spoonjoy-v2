@@ -192,6 +192,12 @@ describe("uptime monitor", () => {
       fetchSpy.mockClear();
       await monitor.scheduled({ cron: "* * * * *", scheduledTime: 60_000 }, env(kv), { waitUntil });
       expect(fetchSpy.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual(["/", "/api/v1/health", "/health/ready", "/recipes/r1"]);
+
+      fetchSpy.mockClear();
+      waitUntil.mockClear();
+      await monitor.scheduled({ cron: "* * * * *", scheduledTime: Date.now() + 2 * 60 * 60_000 - (Date.now() % 300_000) }, env(kv), { waitUntil });
+      await Promise.all(waitUntil.mock.calls.map(([dispatch]) => dispatch));
+      expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/dispatches"))).toHaveLength(2);
     } finally {
       vi.restoreAllMocks();
     }
