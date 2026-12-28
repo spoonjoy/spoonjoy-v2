@@ -405,8 +405,8 @@ describe("API v1 recipe write mutations", () => {
       const payload = await readJson(response);
 
       expect(response.status).toBe(201);
-      // One deferred task is the bearer credential's lastUsedAt write; the other is the placeholder.
-      expect(waitUntil).toHaveBeenCalledTimes(2);
+      // The deferred tasks: the bearer credential's lastUsedAt write, the recipe write itself and the placeholder.
+      expect(waitUntil).toHaveBeenCalledTimes(3);
       await vi.waitFor(() => expect(placeholder).toHaveBeenCalledTimes(1));
       const cover = await db.recipeCover.findFirstOrThrow({ where: { recipeId: payload.data.recipe.id } });
       expect(cover).toMatchObject({ sourceType: "ai-placeholder", status: "processing", generationStatus: "processing", imageUrl: "", createdById: fixture.chef.id });
@@ -1200,7 +1200,8 @@ describe("API v1 recipe write mutations", () => {
     expect(replay.status).toBe(201);
     expectPrivateEnvelopeHeaders(replay, "req_recipe_fork_replay");
     expect(replayPayload).toEqual(expectedReplay);
-    expect(replayCaptured).toHaveLength(0);
+    // The request itself, and no notification.
+    expect(replayCaptured).toHaveLength(1);
     await expect(db.recipe.count({ where: { chefId: forker.id, sourceRecipeId: source.id } })).resolves.toBe(1);
     await expect(db.notificationEvent.count({
       where: { recipientId: owner.id, kind: "fork_of_my_recipe" },
