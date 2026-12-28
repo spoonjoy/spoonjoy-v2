@@ -9,13 +9,23 @@ const CONTROL = ["a[href]", "button", 'input:not([type="file"])', "select", "tex
 const LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 const TOASTS = '[data-ouro="toaster"]';
 
-let pressed: Element[] = [];
+/** A pressed control, then what it was in, innermost first. A control in a dialog or menu has only what is inside that. */
+export type Press = readonly [Element, ...Element[]];
+
+let pressed: readonly Press[] = [];
+
+function pressOf(control: Element): Press {
+  const around: Element[] = [];
+  const end = control.closest(LAYER)?.parentElement ?? document.body;
+  for (let element = control.parentElement; element && element !== end; element = element.parentElement) around.push(element);
+  return [control, ...around];
+}
 
 function onClick({ target }: Event) {
   const control = (target as Element).closest(CONTROL);
   if (!control || control.closest(TOASTS)) return;
   // A dialog or menu closes as its choice is sent, so what opened it is what the person presses next.
-  pressed = control.closest(LAYER) ? [...pressed.filter((earlier) => !earlier.closest(LAYER)), control] : [control];
+  pressed = control.closest(LAYER) ? [...pressed.filter(([earlier]) => !earlier.closest(LAYER)), pressOf(control)] : [pressOf(control)];
 }
 
 // The toaster measures when the page changes, and scrolling alone changes nothing, so the marks are written again.
@@ -35,11 +45,15 @@ export function watchPressedControls(): () => void {
 }
 
 /** The control pressed last and, when it is in a dialog or menu, the one on the page that opened that. */
-export function pressedControls(): readonly Element[] {
+export function pressedControls(): readonly Press[] {
   return pressed;
 }
 
-/** Keeps the toasts clear of the controls, or no longer. */
-export function setKeptClear(controls: readonly Element[], kept: boolean) {
-  for (const control of controls) control.toggleAttribute(KEEP_CLEAR_ATTRIBUTE, kept);
+/**
+ * Keeps the toasts clear of these controls and nothing else; `[]` lets go of them all. A page may swap a control for
+ * another while it saves, or once it is pressed, so for one that is gone it is the closest thing around it still there.
+ */
+export function keepClearOf(presses: readonly Press[]) {
+  for (const kept of document.querySelectorAll(KEEP_CLEAR)) kept.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
+  for (const press of presses) press.find((element) => element.isConnected)?.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
 }
