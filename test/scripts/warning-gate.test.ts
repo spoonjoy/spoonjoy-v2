@@ -404,6 +404,9 @@ describe("warning gate", () => {
       assetRetryNote("/assets/useControlled-C35sufZN.js", 500, 2, "8f1e2d3c4b5a6979-IAD", 6),
       assetRetryNote("/assets/useControlled-C35sufZN.js", 500, 6, "none", 6),
       assetRecoveredNote("/assets/useControlled-C35sufZN.js", 500, 6, "none", 6),
+      // A sample cover Cloudflare answered 404 for (#614).
+      assetRetryNote("/photos/samples/covers/squash-soup.jpg", 404, 2, "8f1e2d3c4b5a6979-IAD", 6),
+      assetRecoveredNote("/photos/samples/covers/squash-soup.jpg", 200, 2, "8f1e2d3c4b5a6979-IAD", 6),
     ];
 
     it.each(notes)("tolerates %s", (line) => {

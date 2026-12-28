@@ -390,6 +390,11 @@ jobs:
           NODE_OPTIONS: ${{ env.SPOONJOY_CF_REQUEST_COUNTER }}
         run: node scripts/qa-run-scope.mjs stand-in
 
+      # The time to read the edge probe's 404s against.
+      - name: Mark QA suite start
+        continue-on-error: true
+        run: date -u +"QA suite started %Y-%m-%dT%H:%M:%SZ"
+
       # The HX census (e2e/journeys/hx-census.journey.ts) reads the seeded kitchen before any other
       # journey changes QA data, so it runs alone first; the other journeys run whether or not it
       # passed, and the step fails if either did. The census writes its report and results to
@@ -400,10 +405,6 @@ jobs:
       # scope script that predates modes) or any other value runs the full suite.
       # The suite gets the Cloudflare credentials only so journeys can read the account mail the run's
       # Worker captured, from this run's D1 (e2e/journeys/support/captured-mail.ts).
-      - name: Mark QA suite start
-        continue-on-error: true
-        run: date -u +"QA suite started %Y-%m-%dT%H:%M:%SZ"
-
       - name: Run test suite
         id: suite
         env:
