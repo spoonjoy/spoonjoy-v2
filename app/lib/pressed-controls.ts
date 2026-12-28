@@ -10,6 +10,10 @@ const LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="list
 const TOASTS = '[data-ouro="toaster"]';
 // The part of HX's sheets and dialogs that scrolls; a footer stays put below it.
 const LAYER_SCROLLER = "[data-ouro-sheet-content], [data-ouro-dialog-content]";
+// A sheet's phone keyboard moves it by a style on this.
+const SHEET_VIEWPORT = '[data-slot="sheet-viewport"]';
+/** Gives a sheet or dialog's body room at its end for the message (tailwind.css). Its inline padding is Base UI's, for the keyboard. */
+const ROOM_ATTRIBUTE = "data-message-room";
 
 /** A pressed control, then what it was in, innermost first. A control in a dialog or menu has only what is inside that. */
 export type Press = readonly [Element, ...Element[]];
@@ -22,7 +26,6 @@ const PEEK = 0.75;
 let pressed: readonly Press[] = [];
 // Each lost request's presses, as pressedControls gave them.
 let kept: readonly (readonly Press[])[] = [];
-let withRoom: readonly HTMLElement[] = [];
 let stopKeeping = () => {};
 
 function pressOf(control: Element): Press {
@@ -88,6 +91,28 @@ function restOf(message: HTMLElement): Box {
   return { left, right, bottom, top: bottom - heightOf(message) };
 }
 
+/** Where a sheet or dialog's body is laid out, wherever its opening, closing or a drag has moved it for now. */
+function layoutOf(scroller: HTMLElement): Box {
+  let [left, top] = [0, 0];
+  for (let node: Element | null = scroller; node instanceof HTMLElement; node = node.offsetParent) {
+    left += node.offsetLeft;
+    top += node.offsetTop;
+  }
+  return { left, top, right: left + scroller.offsetWidth, bottom: top + scroller.offsetHeight };
+}
+
+type Place = { scroller: Window | HTMLElement; at: number };
+
+const scrolledTo = (scroller: Window | HTMLElement) => (scroller instanceof HTMLElement ? scroller.scrollTop : scroller.scrollY);
+
+/** Whether the person has scrolled away from where this was left. A scroller that got shorter moves up to its new end by itself. */
+function hasScrolledFrom({ scroller, at }: Place): boolean {
+  const now = scrolledTo(scroller);
+  const { scrollHeight, clientHeight } = scroller instanceof HTMLElement ? scroller : document.documentElement;
+  const atEnd = now >= scrollHeight - clientHeight - 1;
+  return Math.abs(now - at) > 1 && !(now < at && atEnd);
+}
+
 const overlap = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 /** How far to scroll so that the message covers none of `controls`, which start at `start` in the window: 0 when it covers none now. */
@@ -105,41 +130,32 @@ function scrollNeeded(controls: readonly Element[], message: Box, start: number)
 
 function unmark() {
   for (const marked of document.querySelectorAll(KEEP_CLEAR)) marked.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
-  for (const scroller of withRoom) scroller.style.paddingBottom = "";
-  withRoom = [];
+  for (const scroller of document.querySelectorAll(`[${ROOM_ATTRIBUTE}]`)) scroller.removeAttribute(ROOM_ATTRIBUTE);
 }
 
 /**
  * Keeps these controls in reach while the message with this toast id shows, until `letGoOfAll`. The page gets room at
- * its end for the message (tailwind.css), as does the body of a sheet or dialog the message is over, and whichever holds
- * the control scrolls once if the message covers it. For a control neither can scroll, the toasts rise instead. What
- * opened a dialog counts once the dialog has gone. Several saves can be lost at once and one message speaks for them
- * all, so these join the ones already kept. A page may swap a control for another while it saves, or once it is
- * pressed, so for one that is gone it is the closest thing around it still there.
+ * its end for the message (tailwind.css), as does the body of any open sheet or dialog the message is over, and
+ * whichever holds the control scrolls if the message covers it. For a control neither can scroll, the toasts rise
+ * instead. This measures again when the layout moves, such as when a phone's keyboard closes and its sheet drops, and
+ * scrolls again only if the person hasn't. What opened a dialog counts once the dialog has gone. Several saves can be
+ * lost at once and one message speaks for them all, so these join the ones already kept. A page may swap a control for
+ * another while it saves, or once it is pressed, so for one that is gone it is the closest thing around it still there.
  */
 export function keepInReach(presses: readonly Press[], messageId: string) {
   stopKeeping();
   kept = [...kept, presses];
   let shown: HTMLElement | null = null;
   let behind = 0;
-  let settled: readonly Press[] = [];
-  const makeRoom = () => {
-    behind = toastsBehind(shown!);
-    document.documentElement.style.setProperty("--sj-message-height", `${heightOf(shown!)}px`);
-    const rest = restOf(shown!);
-    const scrollers = settled.map(controlOf).map(scrollerOf).filter((scroller) => scroller instanceof HTMLElement);
-    // Room already given stays: it is what moved the scroller's end.
-    withRoom = [...new Set([...withRoom, ...scrollers.filter((scroller) => overlap(scroller.getBoundingClientRect(), rest))])];
-    // Enough wherever the scroller ends, since that is never below the window.
-    for (const scroller of withRoom) scroller.style.paddingBottom = `${document.documentElement.clientHeight - rest.top + GAP}px`;
-  };
-  // The message grows when the window narrows.
-  const size = new ResizeObserver(makeRoom);
-  const settle = () => {
+  // Where each press's scroller was left, or null once the person has scrolled it.
+  let left = new Map<Press, Place | null>();
+  // Presses measured before the layout last moved.
+  const unmeasured = new Set<Press>();
+  const settle = (moved: boolean) => {
     const message = document.querySelector<HTMLElement>(`[data-ouro-toast-id="${messageId}"]`);
     if (message !== shown) {
       shown = message;
-      settled = [];
+      left = new Map();
       size.disconnect();
       unmark();
       if (message) size.observe(message);
@@ -147,29 +163,55 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     if (!message) return;
     // The last press with anything still on the page: the one in the dialog, then the one that opened it.
     const current = kept.flatMap((group) => group.filter((press) => press.some(isOnPage)).slice(-1));
-    const due = current.filter((press) => !settled.includes(press)).map(controlOf);
-    settled = current;
-    if (!due.length && toastsBehind(message) === behind) return;
-    makeRoom();
-    for (const scroller of new Set(due.map(scrollerOf))) {
-      const controls = due.filter((control) => scrollerOf(control) === scroller);
+    const scrollers = [...document.querySelectorAll<HTMLElement>(LAYER_SCROLLER)];
+    if (moved) for (const press of current) unmeasured.add(press);
+    // The page behind an open sheet or dialog stays still. Its control's turn comes once that has gone.
+    const due = current.filter((press) => (unmeasured.has(press) || !left.has(press)) && !(scrollers.length && scrollerOf(controlOf(press)) === window));
+    if (!due.length && !scrollers.length && toastsBehind(message) === behind) return;
+    for (const press of due) unmeasured.delete(press);
+    behind = toastsBehind(message);
+    // Before the room below makes a scroller longer.
+    for (const [press, place] of left) if (place && hasScrolledFrom(place)) left.set(press, null);
+
+    const rest = restOf(message);
+    const root = document.documentElement;
+    root.style.setProperty("--sj-message-height", `${heightOf(message)}px`);
+    // Enough wherever a sheet or dialog's body ends, since that is never below the window.
+    root.style.setProperty("--sj-message-room", `${root.clientHeight - rest.top + GAP}px`);
+    // Room already given stays: it is what moved the body's end.
+    for (const scroller of scrollers) if (overlap(layoutOf(scroller), rest)) scroller.setAttribute(ROOM_ATTRIBUTE, "");
+
+    const unscrolled = due.filter((press) => left.get(press) !== null);
+    for (const scroller of new Set(unscrolled.map(controlOf).map(scrollerOf))) {
+      const here = unscrolled.filter((press) => scrollerOf(controlOf(press)) === scroller);
+      const controls = here.map(controlOf);
       if (!scroller) {
         for (const control of controls) control.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
+        for (const press of here) left.set(press, { scroller: window, at: window.scrollY });
         continue;
       }
       const start = scroller instanceof HTMLElement ? scroller.getBoundingClientRect().top : 0;
-      const by = scrollNeeded(controls, restOf(message), start);
+      const by = scrollNeeded(controls, rest, start);
       if (by) scroller.scrollBy({ top: by, behavior: "instant" });
+      for (const press of here) left.set(press, { scroller, at: scrolledTo(scroller) });
     }
   };
+  const onMove = () => settle(true);
+  // The message grows when the window narrows.
+  const size = new ResizeObserver(onMove);
   // The toaster draws the message later, and draws a new one when the last was still leaving.
-  const page = new MutationObserver(settle);
-  page.observe(document.body, { childList: true, subtree: true });
+  const page = new MutationObserver((changes) => {
+    const moved = changes.some(({ type, target }) => type === "attributes" && (target as Element).matches(SHEET_VIEWPORT));
+    if (moved || changes.some(({ type }) => type === "childList")) settle(moved);
+  });
+  page.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+  window.addEventListener("resize", onMove);
   stopKeeping = () => {
     page.disconnect();
     size.disconnect();
+    window.removeEventListener("resize", onMove);
   };
-  settle();
+  settle(false);
 }
 
 /** Lets go of every control that was kept in reach. */

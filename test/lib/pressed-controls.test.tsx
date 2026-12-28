@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Form, createMemoryRouter, redirect, RouterProvider, useFetcher, useNavigation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
@@ -9,6 +9,11 @@ import { keepPageWhenLost } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
 import { KEEP_CLEAR, pressedControls } from "~/lib/pressed-controls";
+
+// A wait ends when what it waits for happens, however slow the machine; only a test that would never pass runs into this.
+const NEVER_MS = 60_000;
+configure({ asyncUtilTimeout: NEVER_MS });
+vi.setConfig({ testTimeout: NEVER_MS });
 
 const WINDOW_HEIGHT = 900;
 // At rest the message covers 776 to 876, from 896 to 1256 across.
@@ -24,7 +29,10 @@ const scrollBy = vi.fn(({ top }: ScrollToOptions) => {
   for (const name of Object.keys(tops)) tops[name] -= top!;
 });
 
-const scrollInside = vi.fn();
+const scrollInside = vi.fn(function (this: Element, { top }: ScrollToOptions) {
+  this.scrollTop += top!;
+  tops["Add note"] -= top!;
+});
 
 beforeEach(() => {
   tops = {};
@@ -33,7 +41,7 @@ beforeEach(() => {
   messageHeight = MESSAGE_HEIGHT;
   scrollBy.mockClear();
   scrollInside.mockClear();
-  vi.spyOn(Element.prototype, "scrollBy").mockImplementation(scrollInside);
+  vi.spyOn(Element.prototype, "scrollBy").mockImplementation(scrollInside as never);
   stopped = vi.fn();
   vi.stubGlobal("scrollBy", scrollBy);
   vi.stubGlobal("ResizeObserver", class {
@@ -43,8 +51,16 @@ beforeEach(() => {
     disconnect() { stopped(); }
   });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-    return this.matches('[data-ouro="toast"]') ? messageHeight : 0;
+    return this.matches('[data-ouro="toast"]') ? messageHeight : heights[this.textContent ?? ""] ?? 0;
   });
+  // Only a sheet or dialog's body has a place in the layout, the same as where it shows.
+  const laidOut = (name: "offsetTop" | "offsetLeft" | "offsetWidth", place: (text: string) => number | undefined) =>
+    vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) {
+      return (this.matches("[data-ouro-sheet-content], [data-ouro-dialog-content]") && place(this.textContent ?? "")) || 0;
+    });
+  laidOut("offsetTop", (text) => tops[text]);
+  laidOut("offsetLeft", (text) => lefts[text] ?? 1000);
+  laidOut("offsetWidth", () => 160);
   vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(WINDOW_HEIGHT);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const name = this.textContent ?? "";
@@ -67,6 +83,12 @@ const button = (name: string) => screen.getByRole("button", { name });
 const keptClear = () => [...document.querySelectorAll(KEEP_CLEAR)].map((control) => control.textContent);
 const scrolls = () => scrollBy.mock.calls.map(([{ top }]) => top);
 const lift = () => screen.getByRole("region", { name: "Notifications" }).style.bottom;
+const hasRoom = (body: Element) => body.hasAttribute("data-message-room");
+const roomInside = () => document.documentElement.style.getPropertyValue("--sj-message-room");
+const bodyOf = (control: Element) => control.closest<HTMLElement>("[data-ouro-sheet-content], [data-ouro-dialog-content]")!;
+/** The phone's keyboard closes: Base UI drops the inset it wrote on the sheet's viewport. */
+const closeKeyboard = (body: Element) =>
+  act(async () => { body.closest<HTMLElement>('[data-slot="sheet-viewport"]')!.style.setProperty("--drawer-keyboard-inset", "0px"); });
 const message = () => screen.findByRole("alertdialog", { name: NETWORK_FAILURE_MESSAGE });
 
 function Item({ name }: { name: string }) {
@@ -227,16 +249,100 @@ describe("the lost-request message and the control that was pressed", () => {
     expect(body.textContent).toBe("ScaleAdd note");
     expect(scrollInside.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
     // From the window's bottom to 8 above the message.
-    expect(body.style.paddingBottom).toBe("132px");
+    expect([hasRoom(body), roomInside()]).toEqual([true, "132px"]);
     messageHeight = 160;
     resized();
-    expect(body.style.paddingBottom).toBe("192px");
+    expect([hasRoom(body), roomInside()]).toEqual([true, "192px"]);
     expect(lift()).toBe("");
     expect(keptClear()).toEqual([]);
     expect(scrolls()).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(body.style.paddingBottom).toBe(""));
+    await waitFor(() => expect(hasRoom(body)).toBe(false));
+  });
+
+  describe("in a sheet the phone's keyboard holds up", () => {
+    async function loseNoteAboveKeyboard(scrolledTo = 0) {
+      tops = { "ScaleAdd note": 100, "Add note": 430 };
+      heights = { "ScaleAdd note": 400 };
+      const view = await openPage(vi.fn().mockImplementationOnce(lost).mockResolvedValue({ ok: true }));
+      fireEvent.click(button("Open sheet"));
+      const add = await screen.findByRole("button", { name: "Add note" });
+      const body = bodyOf(add);
+      vi.spyOn(body, "clientHeight", "get").mockReturnValue(400);
+      vi.spyOn(body, "scrollHeight", "get").mockReturnValue(1000);
+      body.scrollTop = scrolledTo;
+      fireEvent.click(add);
+      await message();
+      expect(hasRoom(body)).toBe(false);
+      expect(scrollInside).not.toHaveBeenCalled();
+      tops = { "Open sheet": 800, "ScaleAdd note": 500, "Add note": 830 };
+      return { body, view };
+    }
+
+    it("gives room and scrolls the button clear once the keyboard closes and the sheet drops under the message", async () => {
+      const { body } = await loseNoteAboveKeyboard();
+      await closeKeyboard(body);
+      expect(hasRoom(body)).toBe(true);
+      expect(scrollInside.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
+      expect(scrolls()).toEqual([]);
+      expect(lift()).toBe("");
+
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+      await waitFor(() => expect(hasRoom(body)).toBe(false));
+    });
+
+    it("gives room but leaves the scrolling to a person who has scrolled since, however often the layout moves", async () => {
+      const { body } = await loseNoteAboveKeyboard();
+      body.scrollTop = 40;
+      await closeKeyboard(body);
+      expect(hasRoom(body)).toBe(true);
+      body.scrollTop = 0;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(scrollInside).not.toHaveBeenCalled();
+    });
+
+    it("still scrolls when the sheet moved up by itself, to an end the closing keyboard brought nearer", async () => {
+      const { body } = await loseNoteAboveKeyboard(40);
+      vi.spyOn(body, "scrollHeight", "get").mockReturnValue(420);
+      body.scrollTop = 20;
+      await closeKeyboard(body);
+      expect(scrollInside.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
+    });
+
+    it("stops measuring, and takes the room back, when the toaster goes", async () => {
+      const { body, view } = await loseNoteAboveKeyboard();
+      const removed = vi.spyOn(window, "removeEventListener");
+      const disconnected = vi.spyOn(MutationObserver.prototype, "disconnect");
+      await closeKeyboard(body);
+      expect(hasRoom(body)).toBe(true);
+      disconnected.mockClear();
+      view.unmount();
+      expect(document.querySelector("[data-message-room]")).toBeNull();
+      expect(removed).toHaveBeenCalledWith("resize", expect.any(Function));
+      expect(disconnected).toHaveBeenCalled();
+    });
+  });
+
+  it.each(["sheet", "dialog"])("gives room to a %s opened while the message is up, with nothing scrolled, and brings the page's button clear once it closes", async (kind) => {
+    tops = { "Save name": 300, "ScaleAdd note": 300, "Add note": 830 };
+    heights = { "ScaleAdd note": 600 };
+    await openPage(lost);
+    fireEvent.click(button("Save name"));
+    await message();
+    fireEvent.click(button(`Open ${kind}`));
+    const body = bodyOf(await screen.findByRole("button", { name: "Add note" }));
+    await waitFor(() => expect(hasRoom(body)).toBe(true));
+    expect(roomInside()).toBe("132px");
+
+    // The window changes while it is open, and puts the page's own button under the message.
+    tops["Save name"] = 830;
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(scrolls()).toEqual([]);
+    expect(scrollInside).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(body.isConnected).toBe(false));
+    await waitFor(() => expect(scrolls()).toEqual([106]));
   });
 
   it("leaves a sheet beside the message as it is", async () => {
@@ -249,7 +355,7 @@ describe("the lost-request message and the control that was pressed", () => {
     fireEvent.click(add);
     await message();
     expect(scrollInside).not.toHaveBeenCalled();
-    expect(add.closest<HTMLElement>("[data-ouro-sheet-content]")!.style.paddingBottom).toBe("");
+    expect(hasRoom(bodyOf(add))).toBe(false);
   });
 
   it("rises above a button in a sheet's footer, then brings what opened the sheet into reach once it closes", async () => {
