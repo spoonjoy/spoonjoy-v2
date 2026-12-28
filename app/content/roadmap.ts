@@ -3,8 +3,9 @@ import { SPOONJOY_APP_STORE_URL } from "~/lib/app-store";
 /**
  * Spoonjoy's public roadmap, shown at /roadmap. Each pull request that ships a roadmap item moves it
  * here in the same change: set `status: "shipped"`, add `shipped` (the day it went live) and a
- * `link` to where a cook can try it. Write each line for a cook, not an engineer, and name no other
- * recipe app.
+ * `link` to where a cook can try it. test/content/roadmap.test.ts fails while an item whose page or
+ * journey is live, with no flag hiding it, is anywhere but Shipped. Write each line for a cook, not
+ * an engineer, and name no other recipe app.
  */
 
 /** Where an item is: live, being built, up next, or later. */
@@ -162,6 +163,57 @@ export const ROADMAP: readonly RoadmapItem[] = [
     shipped: "2026-11-26",
     link: { href: "/cookbooks", label: "Make a smart cookbook" },
   },
+  {
+    id: "public-roadmap",
+    title: "This roadmap",
+    benefit: "See what's live, what's cooking and what's next, kept current by every change we ship.",
+    status: "shipped",
+    area: "Community",
+    shipped: "2026-11-22",
+  },
+  {
+    id: "unit-conversion",
+    title: "Unit conversion",
+    benefit: "Switch any recipe between metric, US and imperial measures in one tap.",
+    status: "shipped",
+    area: "Food know-how",
+    shipped: "2026-11-23",
+  },
+  {
+    id: "swaps",
+    title: "Ingredient swaps",
+    benefit: "Out of buttermilk? See what works instead, right in the step you're cooking.",
+    status: "shipped",
+    area: "Food know-how",
+    shipped: "2026-11-23",
+  },
+  {
+    id: "households",
+    title: "Households",
+    benefit: "Share one kitchen with the people you cook for: recipes, plans and lists, by invite.",
+    status: "shipped",
+    area: "Households",
+    shipped: "2026-11-26",
+    link: { href: "/households", label: "Start a household" },
+  },
+  {
+    id: "calendar-feed",
+    title: "Your meal plan in your calendar",
+    benefit: "Subscribe to your plan from any calendar app and see dinner next to everything else.",
+    status: "shipped",
+    area: "Planning",
+    shipped: "2026-11-26",
+    link: { href: "/plan", label: "Add your plan to a calendar" },
+  },
+  {
+    id: "self-hosting",
+    title: "Run Spoonjoy on your own server",
+    benefit: "One container on your own box, with the same web app and the same iPhone and iPad app.",
+    status: "shipped",
+    area: "Your own server",
+    shipped: "2026-12-25",
+    link: { href: "/self-host", label: "Set up your server" },
+  },
 
   // Building now.
   {
@@ -172,36 +224,8 @@ export const ROADMAP: readonly RoadmapItem[] = [
     area: "Moving in",
     releaseFlag: "move_in",
   },
-  {
-    id: "self-hosting",
-    title: "Run Spoonjoy on your own server",
-    benefit: "One container on your own box, with the same web app and the same iPhone and iPad app.",
-    status: "building",
-    area: "Your own server",
-  },
-  {
-    id: "public-roadmap",
-    title: "This roadmap",
-    benefit: "See what's live, what's cooking and what's next, kept current by every change we ship.",
-    status: "building",
-    area: "Community",
-  },
 
   // Next.
-  {
-    id: "households",
-    title: "Households",
-    benefit: "Share one kitchen with the people you cook for: recipes, plans and lists, by invite.",
-    status: "next",
-    area: "Households",
-  },
-  {
-    id: "unit-conversion",
-    title: "Unit conversion",
-    benefit: "Switch any recipe between metric, US and imperial measures in one tap.",
-    status: "next",
-    area: "Food know-how",
-  },
   {
     id: "nutrition",
     title: "Nutrition",
@@ -211,25 +235,11 @@ export const ROADMAP: readonly RoadmapItem[] = [
     releaseFlag: "nutrition",
   },
   {
-    id: "swaps",
-    title: "Ingredient swaps",
-    benefit: "Out of buttermilk? See what works instead, right in the step you're cooking.",
-    status: "next",
-    area: "Food know-how",
-  },
-  {
     id: "pantry",
     title: "Pantry",
     benefit: "Keep track of what you have, so the list skips it and you can cook from what's on hand.",
     status: "next",
     area: "Shopping",
-  },
-  {
-    id: "calendar-feed",
-    title: "Your meal plan in your calendar",
-    benefit: "Subscribe to your plan from any calendar app and see dinner next to everything else.",
-    status: "next",
-    area: "Planning",
   },
   {
     id: "webhooks",
@@ -255,7 +265,7 @@ export const ROADMAP: readonly RoadmapItem[] = [
   {
     id: "apple-app-everything",
     title: "Everything in the iPhone and iPad app",
-    benefit: "The planner, households, pantry and conversion in the native app, and you pick the server when you sign in.",
+    benefit: "The meal planner, households and pantry in the native app, as on the web.",
     status: "next",
     area: "Apps",
   },
