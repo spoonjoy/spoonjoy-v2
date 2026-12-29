@@ -789,7 +789,7 @@ describe("Login Route", () => {
       it.each(["access_denied", "user_cancelled_authorize"])("says a provider sign-in was cancelled or refused: %s", async (oauthError) => {
         const Stub = createTestRoutesStub([{ path: "/login", Component: Login, loader: () => ({ oauthError }) }]);
         render(<Stub initialEntries={["/login"]} />);
-        expect(await screen.findByText("That sign-in was cancelled or refused. Try again, or choose another way.")).toBeInTheDocument();
+        expect(await screen.findByText("That was cancelled, or the provider refused it. Nothing has changed, and you can try again.")).toBeInTheDocument();
       });
 
       it("should display generic OAuth error message", async () => {

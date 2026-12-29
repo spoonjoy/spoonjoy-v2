@@ -96,7 +96,8 @@ interface OAuthErrorProps {
 export function OAuthError({ error, className }: OAuthErrorProps) {
   if (!error) return null
 
-  const cancelled = 'That sign-in was cancelled or refused. Try again, or choose another way.'
+  // Also shown in account settings, after a cancelled try at connecting a provider.
+  const cancelled = 'That was cancelled, or the provider refused it. Nothing has changed, and you can try again.'
   const messages: Record<string, string> = {
     access_denied: cancelled,
     // Apple's own word for Cancel.
