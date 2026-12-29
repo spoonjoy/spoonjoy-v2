@@ -379,6 +379,7 @@ test.describe("Recipe create and edit", () => {
     });
   });
 
+  // ROADMAP: not something new: deleting a step again after a lost answer already worked, but the message covered its buttons.
   test("a step whose delete gets no answer can be deleted again with the message still up @mutates", async ({
     page,
     isMobile,
