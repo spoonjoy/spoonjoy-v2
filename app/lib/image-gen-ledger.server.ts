@@ -91,10 +91,10 @@ function isExpectedConsumeRaceError(error: unknown): boolean {
   return code === "P2002" || code === "P2003";
 }
 
-/** Whether the chef is a live test's account, whose covers are never paid for. */
-export async function isTestAccount(db: Pick<PrismaClient, "user">, userId: string): Promise<boolean> {
+/** Whether the chef is a live test's account, except for tests of the given purpose. */
+export async function isTestAccount(db: Pick<PrismaClient, "user">, userId: string, purpose: "cover" | "report" = "cover"): Promise<boolean> {
   const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
-  return user !== null && isTestAccountEmail(user.email);
+  return user !== null && isTestAccountEmail(user.email, purpose);
 }
 
 export function startOfUtcDay(date: Date): Date {

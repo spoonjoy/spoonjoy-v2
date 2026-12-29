@@ -182,6 +182,29 @@ export const Presence: Story = {
   ),
 };
 
+const reachable = [
+  { presence: "available-out-of-office", presenceLabel: "Available, out of office" },
+  { presence: "busy-out-of-office", presenceLabel: "Busy, out of office" },
+  { presence: "do-not-disturb-out-of-office", presenceLabel: "Do not disturb, out of office" },
+  { presence: "out-of-office", presenceLabel: "Out of office" },
+] as const;
+
+/** Out of office, and still available, busy or not to be disturbed: the presence's mark in a ring. Away or offline shows the arrow. */
+export const OutOfOffice: Story = {
+  parameters: { screenshot: { name: "avatar-out-of-office" } },
+  render: () => (
+    <Surface>
+      {(["xs", "sm", "md", "lg", "3xl"] as const).map((size) => (
+        <div key={size} style={row}>
+          {reachable.map((state, index) => (
+            <Avatar key={state.presence} name={people[index]!.name} src={people[index]!.src} size={size} {...state} />
+          ))}
+        </div>
+      ))}
+    </Surface>
+  ),
+};
+
 /** Initials take a hue from the name (or `idForColor`), here one name per hue; `brand` tints with the primary and `neutral` stays plain. */
 export const Colors: Story = {
   parameters: { screenshot: { name: "avatar-colors" } },

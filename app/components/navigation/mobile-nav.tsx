@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { BookOpen, CalendarDays, Globe, Home, Library, LogIn, Search, ShoppingCart } from "lucide-react";
 import { useDockContext } from "./dock-context";
+import { useAccountHref } from "~/hooks/use-redirect-hash";
 import { TabBar, type TabBarItem } from "~/components/ouro/tab-bar/tab-bar";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { KEEP_CLEAR, watchPressedControls } from "~/lib/pressed-controls";
@@ -99,6 +100,7 @@ export function MobileNavToaster({ isAuthenticated }: { isAuthenticated: boolean
 export function MobileNav({ isAuthenticated = true, cookingNowCount = 0 }: MobileNavProps) {
   const { pathname } = useLocation();
   const isEligible = useMobileNavEligibility(isAuthenticated);
+  const accountHref = useAccountHref();
 
   if (!isEligible) {
     return null;
@@ -110,8 +112,10 @@ export function MobileNav({ isAuthenticated = true, cookingNowCount = 0 }: Mobil
       currentPath={pathname}
       hideFrom="lg"
       className="sj-tab-bar"
-      items={(isAuthenticated ? signedInTabs : signedOutTabs).map((tab) =>
-        tab.href === "/" && cookingNowCount > 0 ? { ...tab, icon: homeIconWithCount(cookingNowCount) } : tab)}
+      items={(isAuthenticated ? signedInTabs : signedOutTabs).map((tab) => {
+        if (tab.href === "/login") return { ...tab, href: accountHref("/login") };
+        return tab.href === "/" && cookingNowCount > 0 ? { ...tab, icon: homeIconWithCount(cookingNowCount) } : tab;
+      })}
       accessory={{ label: "Search", href: "/search", icon: <Search /> }}
     />
   );

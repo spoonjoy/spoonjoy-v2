@@ -46,7 +46,7 @@ const CALLBACK_PATHS: Record<OAuthProvider, string> = {
   oidc: "/auth/oidc/callback",
 };
 
-function oauthSessionKey(provider: OAuthProvider, key: keyof OAuthStartSessionData) {
+function oauthSessionKey(provider: OAuthProvider, key: keyof OAuthStartSessionData | "failureKeepsDestination") {
   return `${OAUTH_SESSION_PREFIX}:${provider}:${key}`;
 }
 
@@ -187,6 +187,13 @@ function sameOriginReferer(request: Request): URL | null {
   }
 }
 
+/** The page a failed sign-in returns to, carrying the page the person came for, so signing in another way opens it. */
+function withDestination(failureRedirect: string, destination: string): string {
+  const url = new URL(failureRedirect, "http://spoonjoy.local");
+  url.searchParams.set("redirectTo", destination);
+  return `${url.pathname}${url.search}`;
+}
+
 export function resolveOAuthStartSessionData(
   request: Request,
   state: string,
@@ -196,12 +203,13 @@ export function resolveOAuthStartSessionData(
   const refererUrl = sameOriginReferer(request);
   const linking = url.searchParams.get("linking") === "true";
   const refererPath = refererUrl?.pathname;
-  const defaultFailureRedirect = refererPath === "/signup" ? "/signup" : "/login";
+  const failurePage = refererPath === "/signup" ? "/signup" : "/login";
   const defaultRedirectTo = linking ? "/account/settings" : "/recipes";
 
   const requestedRedirectTo =
     url.searchParams.get("redirectTo") ?? refererUrl?.searchParams.get("redirectTo");
-  const requestedFailureRedirect = url.searchParams.get("failureRedirect");
+  const safeRequestedRedirect = sanitizeInternalRedirect(requestedRedirectTo, "");
+  const failureRedirect = sanitizeInternalRedirect(url.searchParams.get("failureRedirect"), failurePage);
   const inviteToken = url.searchParams.get("invite")?.trim();
 
   return {
@@ -211,7 +219,7 @@ export function resolveOAuthStartSessionData(
     redirectTo: sanitizeInternalRedirect(requestedRedirectTo, defaultRedirectTo),
     failureRedirect: linking
       ? "/account/settings"
-      : sanitizeInternalRedirect(requestedFailureRedirect, defaultFailureRedirect),
+      : safeRequestedRedirect ? withDestination(failureRedirect, safeRequestedRedirect) : failureRedirect,
     linking,
     ...(inviteToken && !linking ? { inviteToken } : {}),
   };
@@ -245,7 +253,16 @@ export async function commitOAuthStartSession(
 
   session.set(oauthSessionKey(provider, "state"), data.state);
   session.set(oauthSessionKey(provider, "redirectTo"), data.redirectTo);
-  session.set(oauthSessionKey(provider, "failureRedirect"), data.failureRedirect);
+  // The destination can be long, as an app's authorization request is, and the cookie holds 4,096 characters: keep it once.
+  const failure = new URL(data.failureRedirect, "http://spoonjoy.local");
+  if (failure.searchParams.get("redirectTo") === data.redirectTo) {
+    failure.searchParams.delete("redirectTo");
+    session.set(oauthSessionKey(provider, "failureRedirect"), `${failure.pathname}${failure.search}`);
+    session.set(oauthSessionKey(provider, "failureKeepsDestination"), "true");
+  } else {
+    session.set(oauthSessionKey(provider, "failureRedirect"), data.failureRedirect);
+    session.unset(oauthSessionKey(provider, "failureKeepsDestination"));
+  }
   session.set(oauthSessionKey(provider, "linking"), data.linking ? "true" : "false");
 
   if (data.codeVerifier) {
@@ -303,25 +320,23 @@ export async function readOAuthStartSession(
   const redirectTo = session.get(oauthSessionKey(provider, "redirectTo"));
   const nonce = session.get(oauthSessionKey(provider, "nonce"));
   const redirectUri = session.get(oauthSessionKey(provider, "redirectUri"));
-  const failureRedirect = session.get(oauthSessionKey(provider, "failureRedirect"));
+  const storedFailure = session.get(oauthSessionKey(provider, "failureRedirect"));
+  const failureKeepsDestination = session.get(oauthSessionKey(provider, "failureKeepsDestination")) === "true";
   const linking = session.get(oauthSessionKey(provider, "linking"));
   const linkingUserId = session.get(oauthSessionKey(provider, "linkingUserId"));
   const linkingSessionVersion = session.get(oauthSessionKey(provider, "linkingSessionVersion"));
   const inviteToken = session.get(oauthSessionKey(provider, "inviteToken"));
+
+  const destination = sanitizeInternalRedirect(typeof redirectTo === "string" ? redirectTo : null, "/recipes");
+  const failureRedirect = sanitizeInternalRedirect(typeof storedFailure === "string" ? storedFailure : null, "/login");
 
   return {
     state,
     codeVerifier: typeof codeVerifier === "string" ? codeVerifier : undefined,
     ...(typeof nonce === "string" && nonce ? { nonce } : {}),
     redirectUri: typeof redirectUri === "string" ? redirectUri : undefined,
-    redirectTo: sanitizeInternalRedirect(
-      typeof redirectTo === "string" ? redirectTo : null,
-      "/recipes"
-    ),
-    failureRedirect: sanitizeInternalRedirect(
-      typeof failureRedirect === "string" ? failureRedirect : null,
-      "/login"
-    ),
+    redirectTo: destination,
+    failureRedirect: failureKeepsDestination ? withDestination(failureRedirect, destination) : failureRedirect,
     linking: linking === "true",
     linkingUserId: typeof linkingUserId === "string" ? linkingUserId : undefined,
     linkingSessionVersion: typeof linkingSessionVersion === "number" ? linkingSessionVersion : undefined,

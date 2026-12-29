@@ -1,4 +1,4 @@
-import { createRef, StrictMode, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { createRef, StrictMode, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogPopup,
+  DialogPopupUnchecked,
   DialogPortal,
   AlertDialogRoot,
   DialogRoot,
@@ -24,6 +25,7 @@ import { Sheet } from "~/components/ouro/sheet/sheet";
 import { act } from "~/lib/ouro/testing/act";
 import { pressDuringScroll } from "~/lib/ouro/testing/press";
 import { pageCss } from "~/lib/ouro/testing/page-css";
+import { fillWidenedText } from "~/lib/ouro/text-fill";
 import { pressTab } from "~/lib/ouro/testing/tab";
 
 // Runs in Chromium and WebKit.
@@ -807,31 +809,262 @@ describe("centered dialog", () => {
       const padding = parseFloat(getComputedStyle(body).paddingInlineStart) + parseFloat(getComputedStyle(body).paddingInlineEnd);
       const texts = [...element.querySelectorAll<HTMLElement>("[data-ouro-dialog-title], [data-ouro-dialog-description], h3, p, li, label, [data-ouro-text]")];
       expect(texts).toHaveLength(7);
-      for (const text of texts) {
-        // 65ch at the element's own font size.
-        const measure = parseFloat(getComputedStyle(text).maxWidth);
+      // 65ch at each element's own font size. The title is too short to count.
+      const measures = texts.slice(1).map((text) => parseFloat(getComputedStyle(text).maxWidth));
+      for (const measure of measures) {
         expect(measure).toBeGreaterThan(400);
         expect(measure).toBeLessThan(800);
-        expect(text.getBoundingClientRect().width).toBeLessThanOrEqual(measure + 0.01);
       }
-      const widest = Math.max(...texts.map((text) => text.getBoundingClientRect().width));
-      expect(element.getBoundingClientRect().width).toBeLessThanOrEqual(Math.max(512, widest + padding) + 0.01);
-      // Beside a wide gallery the dialog grows, and the text keeps its measure.
-      await act(async () => roots.splice(0).forEach((root) => root.unmount()));
-      const mixed = await openUncontrolled({
+      expect(element.getBoundingClientRect().width).toBeCloseTo(Math.max(512, Math.max(...measures) + padding), 0);
+    },
+  );
+
+  it.each(["auto", "xl", "2xl", "full"] as const)(
+    "fills the dialog's width with running text beside a wide table in size %s",
+    async (size) => {
+      const prose = "A sentence that runs on. ".repeat(40);
+      const element = await openUncontrolled({
         size,
+        description: prose,
         children: (
           <>
             <p>{prose}</p>
-            <div style={{ width: 860, height: 40 }} />
+            <div style={{ display: "grid", gap: 12 }}>
+              <h3>{prose}</h3>
+            </div>
+            <div className="flex flex-col items-stretch gap-4">
+              <p>{prose}</p>
+            </div>
+            <div className="p-4">
+              <p>{prose}</p>
+            </div>
+            <ul>
+              <li>{prose}</li>
+            </ul>
+            <ul className="mt-4 list-disc ps-5 text-sm">
+              <li className="min-w-0 items-center text-yellow-700">{prose}</li>
+            </ul>
+            <div style={{ display: "contents" }}>
+              <p>{prose}</p>
+            </div>
+            <table style={{ width: 820 }}>
+              <tbody>
+                <tr>
+                  <td>07:40</td>
+                </tr>
+              </tbody>
+            </table>
           </>
         ),
       } as Partial<DialogProps>);
-      expect(mixed.getBoundingClientRect().width).toBe(Math.min(860 + padding, size === "auto" || size === "xl" ? 896 : 1248));
-      const paragraph = mixed.querySelector("p")!;
-      expect(paragraph.getBoundingClientRect().width).toBeCloseTo(parseFloat(getComputedStyle(paragraph).maxWidth), 1);
+      const texts = [...element.querySelectorAll<HTMLElement>("[data-ouro-dialog-description], [data-ouro-dialog-content] :is(h3, p, li)")];
+      expect(texts).toHaveLength(8);
+      const inner = (box: Element) => {
+        const style = getComputedStyle(box);
+        return box.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+      };
+      for (const text of texts) {
+        const parent = text.parentElement!;
+        expect(text.getBoundingClientRect().width).toBeCloseTo(inner(parent.style.display === "contents" ? parent.parentElement! : parent), 0);
+        expect(text.getBoundingClientRect().width).toBeGreaterThan(parseFloat(getComputedStyle(text).maxWidth) + 50);
+      }
+      const body = element.querySelector("[data-ouro-dialog-content]")!;
+      expect(inner(body)).toBeCloseTo(820, 0);
+      expect(body.scrollWidth).toBe(body.clientWidth);
     },
   );
+
+  it("keeps text in a row, and text with its own width or side margin, at its measure beside a wide table", async () => {
+    const prose = "A sentence that runs on. ".repeat(40);
+    const element = await openUncontrolled({
+      children: (
+        <>
+          <div style={{ width: 820, height: 40 }} />
+          <div data-row="" className="flex gap-4 p-4">
+            <p>{prose}</p>
+            <button type="button">Copy</button>
+          </div>
+          <div data-row="" style={{ display: "flex", columnGap: 8 }}>
+            <p>{prose}</p>
+            <button type="button">Copy</button>
+          </div>
+          <div data-row="" className="flex flex-col gap-4 sm:flex-row">
+            <p>{prose}</p>
+            <button type="button">Copy</button>
+          </div>
+          <div data-row="" className="p-4" style={{ display: "flex" }}>
+            <p>{prose}</p>
+            <button type="button">Copy</button>
+          </div>
+          <p className="ms-6">{prose}</p>
+          <p className="me-6">{prose}</p>
+          <p className="max-w-sm">{prose}</p>
+          <style>{".lede { max-width: 40ch }"}</style>
+          <p className="lede">{prose}</p>
+          <p className="w-40">Short</p>
+          <p className="w-3/4">{prose}</p>
+          <figure data-row="" style={{ position: "relative", margin: 0, height: 200 }}>
+            <p style={{ position: "absolute", insetInline: 16, bottom: 16 }}>{prose}</p>
+          </figure>
+          <span>
+            <h4 style={{ display: "inline-block" }}>Short</h4>
+          </span>
+        </>
+      ),
+    } as Partial<DialogProps>);
+    for (const row of element.querySelectorAll("[data-row]")) expect(row.scrollWidth).toBe(row.clientWidth);
+    const paragraphs = [...element.querySelectorAll<HTMLElement>("[data-ouro-dialog-content] :is(p, h4)")];
+    expect(paragraphs).toHaveLength(12);
+    for (const paragraph of paragraphs) {
+      expect(paragraph.getBoundingClientRect().width).toBeLessThanOrEqual(parseFloat(getComputedStyle(paragraph).maxWidth) + 0.5);
+    }
+    const body = element.querySelector("[data-ouro-dialog-content]")!;
+    expect(body.scrollWidth).toBe(body.clientWidth);
+  });
+
+  it("fills text added or changed after the dialog opened, and measures it again when the window crosses a breakpoint", async () => {
+    const prose = "A sentence that runs on. ".repeat(40);
+    let update!: (step: number) => void;
+    function Steps() {
+      const [step, setStep] = useState(0);
+      useEffect(() => {
+        update = setStep;
+      }, []);
+      return (
+        <>
+          <div style={{ width: 600, height: 40 }} />
+          {step > 0 && <p data-added="">{prose}</p>}
+          <p data-changed="" className={step > 0 ? "" : "max-w-sm"}>
+            {prose}
+          </p>
+          <div data-stack="" className="flex flex-col gap-4 min-[1100px]:flex-row">
+            <p>{prose}</p>
+            <button type="button">Copy</button>
+          </div>
+        </>
+      );
+    }
+    const element = await openUncontrolled({ children: <Steps /> } as Partial<DialogProps>);
+    const filled = (selector: string) => element.querySelector(selector)!.hasAttribute("data-ouro-fill");
+    expect(filled("[data-changed]")).toBe(false);
+    await act(() => update(1));
+    await expect.poll(() => filled("[data-added]") && filled("[data-changed]")).toBe(true);
+    const { innerWidth, innerHeight } = window;
+    try {
+      await page.viewport(1000, 800);
+      await expect.poll(() => filled("[data-stack] p")).toBe(true);
+      await page.viewport(1200, 800);
+      await expect.poll(() => filled("[data-stack] p")).toBe(false);
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
+  });
+
+  it("measures its text again when the dialog or a pane in it widens, when text changes in place, and when a style shows it", async () => {
+    const prose = "A sentence that runs on. ".repeat(40);
+    let update!: (step: number) => void;
+    function Steps() {
+      const [step, setStep] = useState(0);
+      useEffect(() => {
+        update = setStep;
+      }, []);
+      return (
+        <>
+          <div className="@container">
+            <div data-stack="" className="flex flex-col gap-4 @min-[750px]:flex-row">
+              <p>{prose}</p>
+              <button type="button">Copy</button>
+            </div>
+          </div>
+          <div className="flex flex-col items-center">
+            <p data-status="">{step === 1 ? prose : "Done"}</p>
+          </div>
+          <p data-shown="" style={{ display: step < 2 ? "none" : "block" }}>
+            {prose}
+          </p>
+          <div className="flex">
+            <div style={{ flexShrink: 0, width: 240, display: step < 3 ? "block" : "none" }} />
+            <div className="@container min-w-0 flex-1">
+              <div data-pane="" className="flex flex-col gap-4 @min-[750px]:flex-row">
+                <p>{prose}</p>
+                <button type="button">Copy</button>
+              </div>
+            </div>
+          </div>
+          <div>{step > 0 && <div style={{ width: 820, height: 40 }} />}</div>
+        </>
+      );
+    }
+    const element = await openUncontrolled({ children: <Steps /> } as Partial<DialogProps>);
+    const filled = () => ["[data-stack] p", "[data-status]", "[data-shown]", "[data-pane] p"].map((selector) => element.querySelector(selector)!.hasAttribute("data-ouro-fill"));
+    expect(filled()).toEqual([true, false, false, true]);
+    await act(() => update(1));
+    await expect.poll(filled).toEqual([false, true, false, true]);
+    await act(() => update(2));
+    await expect.poll(filled).toEqual([false, false, true, true]);
+    await act(() => update(3));
+    await expect.poll(filled).toEqual([false, false, true, false]);
+  });
+
+  it("measures a kept-mounted dialog's text only once it is open, and keeps its marks while it is closed", async () => {
+    const prose = "A sentence that runs on. ".repeat(40);
+    const drawn = async () => {
+      for (let i = 0; i < 4; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+    const popup = document.createElement("div");
+    popup.hidden = true;
+    popup.style.width = "820px";
+    const text = document.createElement("p");
+    text.style.setProperty("--measure", "65ch");
+    text.textContent = prose;
+    popup.append(text);
+    const sheet = document.createElement("style");
+    sheet.textContent = "p:not([data-ouro-fill=measuring]) { max-width: var(--measure) }";
+    document.body.append(sheet, popup);
+    mounted.push(sheet, popup);
+    const stop = fillWidenedText(popup);
+    expect(text.hasAttribute("data-ouro-fill")).toBe(false);
+    popup.hidden = false;
+    await expect.poll(() => text.getAttribute("data-ouro-fill")).toBe("");
+    popup.hidden = true;
+    const added = text.cloneNode(true) as HTMLElement;
+    added.removeAttribute("data-ouro-fill");
+    popup.append(added);
+    await drawn();
+    expect([text, added].map((node) => node.hasAttribute("data-ouro-fill"))).toEqual([true, false]);
+    popup.hidden = false;
+    await expect.poll(() => added.getAttribute("data-ouro-fill")).toBe("");
+    stop();
+    text.className = "changed";
+    text.removeAttribute("data-ouro-fill");
+    window.dispatchEvent(new Event("resize"));
+    await drawn();
+    expect(text.hasAttribute("data-ouro-fill")).toBe(false);
+  });
+
+  it("measures no text in a popup that turns filling off, so typing in one costs nothing", async () => {
+    const row = (fillText?: boolean) => (
+      <DialogRoot open>
+        <DialogPortal>
+          <DialogViewport>
+            <DialogPopupUnchecked size="auto" {...(fillText === undefined ? {} : { fillText })}>
+              <DialogTitle>Go to</DialogTitle>
+              <div style={{ width: 300 }}>
+                <p>{"A sentence that runs on. ".repeat(40)}</p>
+              </div>
+            </DialogPopupUnchecked>
+          </DialogViewport>
+        </DialogPortal>
+      </DialogRoot>
+    );
+    const filled = () => dialogPopup()!.querySelector("p")!.hasAttribute("data-ouro-fill");
+    const { rerender } = await render(row());
+    await expect.poll(filled).toBe(true);
+    await rerender(null);
+    await render(row(false));
+    await settled();
+    expect(filled()).toBe(false);
+  });
 
   it("leaves running text its full width in the fixed sizes", async () => {
     const element = await openUncontrolled({ size: "lg", children: <p>{"A sentence that runs on. ".repeat(40)}</p> } as Partial<DialogProps>);

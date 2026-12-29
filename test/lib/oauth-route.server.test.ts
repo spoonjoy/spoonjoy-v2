@@ -242,6 +242,56 @@ describe("oauth-route.server", () => {
     expect(resolveOAuthStartSessionData(request, "state").failureRedirect).toBe("/signup");
   });
 
+  it("keeps a safe destination on the fallback failure page", () => {
+    const target = "/shopping-list?sort=name#items";
+    for (const page of ["/login", "/signup"]) {
+      const request = new Request(`https://spoonjoy.app/auth/google?${new URLSearchParams({ redirectTo: target })}`, {
+        headers: { Referer: `https://spoonjoy.app${page}` },
+      });
+      expect(resolveOAuthStartSessionData(request, "state").failureRedirect)
+        .toBe(`${page}?${new URLSearchParams({ redirectTo: target })}`);
+    }
+    const unsafe = new Request("https://spoonjoy.app/auth/google?redirectTo=%2F%2Fevil.example");
+    expect(resolveOAuthStartSessionData(unsafe, "state").failureRedirect).toBe("/login");
+  });
+
+  it("keeps the invite and the destination on an invite's failure page", () => {
+    const request = new Request(`https://spoonjoy.app/auth/oidc?${new URLSearchParams({ redirectTo: "/shopping-list", invite: "invite-token", failureRedirect: "/signup?invite=invite-token" })}`);
+    expect(resolveOAuthStartSessionData(request, "state").failureRedirect).toBe("/signup?invite=invite-token&redirectTo=%2Fshopping-list");
+  });
+
+  it.each(["/.//evil.example", "/x/..//evil.example", "/%2e//evil.example"])("sends nobody to another site when a start fails: %s", (crafted) => {
+    for (const name of ["failureRedirect", "redirectTo"]) {
+      const request = new Request(`https://spoonjoy.app/auth/oidc?${new URLSearchParams({ [name]: crafted })}`);
+      const data = resolveOAuthStartSessionData(request, "state");
+      expect(data).toMatchObject({ redirectTo: "/recipes", failureRedirect: "/login" });
+      expect(new URL(appendOAuthError(data.failureRedirect, "oauth_unconfigured"), request.url).origin).toBe("https://spoonjoy.app");
+    }
+  });
+
+  it.each(["google", "github", "apple", "oidc"] as const)("starts a %s sign-in for a long destination, and keeps it for a success and a failure", async (provider) => {
+    const target = `/oauth/authorize?client_id=app&state=${"s".repeat(2000)}`;
+    for (const page of ["/login", "/signup"]) {
+      const start = new Request(`https://spoonjoy.app/auth/${provider}?${new URLSearchParams({ redirectTo: target })}`, {
+        headers: { Referer: `https://spoonjoy.app${page}` },
+      });
+      const cookie = await commitOAuthStartSession(start, provider, resolveOAuthStartSessionData(start, "state", { codeVerifier: "v".repeat(43), nonce: "nonce" }));
+      const read = await readOAuthStartSession(
+        new Request(`https://spoonjoy.app/auth/${provider}/callback`, { headers: { Cookie: cookieHeader(cookie) } }),
+        provider,
+      );
+      expect(read).toMatchObject({ redirectTo: target, failureRedirect: `${page}?${new URLSearchParams({ redirectTo: target })}` });
+
+      // A later start with no destination doesn't keep the earlier one.
+      const plain = new Request(`https://spoonjoy.app/auth/${provider}`, { headers: { Cookie: cookieHeader(cookie) } });
+      const next = await commitOAuthStartSession(plain, provider, resolveOAuthStartSessionData(plain, "state"));
+      expect(await readOAuthStartSession(
+        new Request(`https://spoonjoy.app/auth/${provider}/callback`, { headers: { Cookie: cookieHeader(next) } }),
+        provider,
+      )).toMatchObject({ redirectTo: "/recipes", failureRedirect: "/login" });
+    }
+  });
+
   it("ignores cross-origin and malformed referers", () => {
     const crossOrigin = new Request("https://spoonjoy.app/auth/google", {
       headers: { Referer: "https://evil.example/signup" },
@@ -275,7 +325,7 @@ describe("oauth-route.server", () => {
 
     expect(resolveOAuthStartSessionData(request, "state")).toMatchObject({
       redirectTo: "/cookbooks",
-      failureRedirect: "/signup",
+      failureRedirect: "/signup?redirectTo=%2Fcookbooks",
       linking: false,
     });
   });

@@ -39,7 +39,7 @@ Props (* is required):
 And the props of at most one of these; mixing them is a type error.
 
 With presence and presenceLabel:
-- presence*: "offline" | "available" | "busy" | "away" | "do-not-disturb" | "out-of-office" | "unknown". The person's presence, as a dot on the lower end corner. Each state has its own shape and a named tone (available: success; busy and do not disturb: destructive; away: warning; offline: muted; out of office: primary). The avatar is cut away in a squircle round the dot (a bite), so whatever lies behind the avatar, a photo or a gradient too, shows through the gap.
+- presence*: "offline" | "available" | "busy" | "away" | "do-not-disturb" | "out-of-office" | "available-out-of-office" | "busy-out-of-office" | "do-not-disturb-out-of-office" | "unknown". The person's presence, as a dot on the lower end corner. Each state has its own shape and a named tone (available: success; busy and do not disturb: destructive; away: warning; offline: muted; out of office: primary). The avatar is cut away in a squircle round the dot (a bite), so whatever lies behind the avatar, a photo or a gradient too, shows through the gap.
 - presenceLabel*: string. What the dot says, such as "Busy" or "In a meeting": screen readers hear it after the name ("Ana Lind, Busy"). Required with `presence`, so no dot is silent.
 
 With presenceLabel:
