@@ -13,6 +13,7 @@ import {
 } from "~/lib/web-route-manifest.server";
 import { loader } from "~/routes/well-known.apple-app-site-association";
 
+// test-changed: scans test/fixtures/native-contracts/
 const UNIVERSAL_LINKS_FIXTURE = path.join(__dirname, "..", "fixtures", "native-contracts", "universal-links.json");
 
 const ALLOWED_CATEGORIES = new Set<WebRouteCategory>([
