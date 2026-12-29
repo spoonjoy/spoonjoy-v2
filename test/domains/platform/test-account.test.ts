@@ -16,4 +16,11 @@ describe("isTestAccountEmail", () => {
   ])("leaves out %s", (_who, email) => {
     expect(isTestAccountEmail(email)).toBe(false);
   });
+
+  it("uses a separate exception for tests of report emails", () => {
+    expect(isTestAccountEmail("codex-report-abc@example.com", "report")).toBe(false);
+    expect(isTestAccountEmail("CODEX-REPORT-abc@EXAMPLE.COM", "report")).toBe(false);
+    expect(isTestAccountEmail("codex-cover-abc@example.com", "report")).toBe(true);
+    expect(isTestAccountEmail("codex-report-abc@example.com")).toBe(true);
+  });
 });

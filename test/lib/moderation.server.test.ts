@@ -204,6 +204,32 @@ describe("moderation", () => {
     expect(await db.emailOutbox.count()).toBe(1);
   });
 
+  it.each([
+    ["test account", "codex-e2e-see-abc@example.com", "codex_e2e_see_abc", false],
+    ["cover test", "codex-cover-abc@example.com", "cover_test", false],
+    ["email test", "codex-report-abc@example.com", "report_test", true],
+    ["real account with test-like username", "codex-fan@gmail.com", "codex_e2e_see_real", true],
+    ["unrelated example address", "person@example.com", "person", true],
+  ])("saves a %s report and sends the appropriate email", async (_label, email, username, sendsEmail) => {
+    const { reporter, recipe } = await kitchen();
+    await db.user.update({ where: { id: reporter.id }, data: { email, username } });
+    const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "spam" });
+
+    await notifyModerators(db, { SPOONJOY_EMAIL_MODE: "capture" }, filed, username, reporter.id);
+
+    expect(await db.contentReport.findUnique({ where: { id: filed.report.id } })).toMatchObject({ reporterId: reporter.id, status: "open" });
+    expect(await db.emailOutbox.count()).toBe(sendsEmail ? 1 : 0);
+  });
+
+  it("still emails when looking up the reporter fails", async () => {
+    const { reporter, recipe } = await kitchen();
+    const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "spam" });
+    vi.spyOn(db.user, "findUnique").mockRejectedValueOnce(new Error("lookup failed"));
+
+    await expect(notifyModerators(db, { SPOONJOY_EMAIL_MODE: "capture" }, filed, reporter.username, reporter.id)).resolves.toBeUndefined();
+    expect(await db.emailOutbox.count()).toBe(1);
+  });
+
   it("lists open reports oldest first with their chefs, and resolves them once", async () => {
     const { reporter, chef, recipe } = await kitchen();
     const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "harassment" });
