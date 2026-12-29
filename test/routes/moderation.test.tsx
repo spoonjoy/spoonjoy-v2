@@ -146,6 +146,23 @@ describe("/moderation", () => {
     expect(answer(await post(reporter.cookie, { ...fields, reason: "nope" })).status).toBe(400);
   });
 
+  it.each([
+    ["codex-e2e-web@example.com", false],
+    ["codex-fan@gmail.com", true],
+  ])("files a web report from %s with the right notification", async (email, sendsEmail) => {
+    const reporter = await chef("codex_e2e_web");
+    await db.user.update({ where: { id: reporter.user.id }, data: { email } });
+    const author = await chef();
+    const send = vi.fn().mockResolvedValue(undefined);
+    const context = { cloudflare: { env: env({ EMAIL: { send }, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app" }) } };
+
+    const result = await post(reporter.cookie, { intent: "report", targetType: "chef", targetId: author.user.id, reason: "spam" }, context);
+
+    expect(answer(result).body).toEqual({ intent: "report", success: true });
+    expect(await db.contentReport.count({ where: { reporterId: reporter.user.id } })).toBe(1);
+    expect(send).toHaveBeenCalledTimes(sendsEmail ? 1 : 0);
+  });
+
   it("blocks and unblocks a chef, and refuses to block yourself", async () => {
     const me = await chef();
     const other = await chef();

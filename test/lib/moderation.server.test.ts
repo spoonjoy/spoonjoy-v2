@@ -233,6 +233,22 @@ describe("moderation", () => {
     expect(await db.emailOutbox.count()).toBe(1);
   });
 
+  it("still records analytics for a test account report", async () => {
+    const { reporter, recipe } = await kitchen();
+    await db.user.update({ where: { id: reporter.id }, data: { email: "codex-e2e-abc@example.com" } });
+    const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "spam" });
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+
+    await notifyModerators(db, { POSTHOG_KEY: "test", SPOONJOY_EMAIL_MODE: "capture", SPOONJOY_BASE_URL: "http://localhost:5173" }, filed, reporter.username, reporter.id);
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toMatchObject({
+      event: "spoonjoy.moderation.report_created",
+      properties: { report_id: filed.report.id, reason: "spam" },
+    });
+    expect(await db.emailOutbox.count()).toBe(0);
+  });
+
   it("lists open reports oldest first with their chefs, and resolves them once", async () => {
     const { reporter, chef, recipe } = await kitchen();
     const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "harassment" });
