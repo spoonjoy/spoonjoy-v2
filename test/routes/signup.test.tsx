@@ -843,6 +843,18 @@ describe("Signup Route", () => {
       expect(href.searchParams.get("failureRedirect")).toBe("/signup?invite=invite-token");
     });
 
+    it("keeps both invite and destination when provider sign-in fails", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/signup", Component: Signup, loader: () => ({ oauthProviders: ["oidc"], oidcLabel: "Kitchen sign-in", invite: "invite-token" }) },
+      ]);
+      render(<Stub initialEntries={["/signup?invite=invite-token&redirectTo=%2Fshopping-list"]} />);
+      const href = new URL((await screen.findByRole("link", { name: "Kitchen sign-in" })).getAttribute("href")!, "http://localhost");
+      const failure = new URL(href.searchParams.get("failureRedirect")!, "http://localhost");
+      expect(failure.pathname).toBe("/signup");
+      expect(failure.searchParams.get("invite")).toBe("invite-token");
+      expect(failure.searchParams.get("redirectTo")).toBe("/shopping-list");
+    });
+
     it("sends the invite with the form when opened from an invite link", async () => {
       const Stub = createTestRoutesStub([
         { path: "/signup", Component: Signup, loader: () => ({ oauthProviders: [], invite: "invite-token" }) },

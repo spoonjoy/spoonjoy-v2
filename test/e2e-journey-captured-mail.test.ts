@@ -38,6 +38,8 @@ describe("captured mail", () => {
 
   it("takes the reset link's path and query from the mail", () => {
     expect(resetLinkPath(RESET_MAIL)).toBe("/reset-password?token=AbC_d-123");
+    expect(resetLinkPath(RESET_MAIL.replace("token=AbC_d-123", "token=AbC_d-123&redirectTo=%2Fshopping-list")))
+      .toBe("/reset-password?token=AbC_d-123&redirectTo=%2Fshopping-list");
     expect(() => resetLinkPath("no link")).toThrow(/no reset link/);
   });
 

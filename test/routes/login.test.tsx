@@ -441,6 +441,12 @@ describe("Login Route", () => {
   });
 
   describe("forgot password", () => {
+    it("keeps the original destination on the reset link", async () => {
+      const Stub = createTestRoutesStub([{ path: "/login", Component: Login, loader: () => ({ oauthProviders: [], passwordReset: true }) }]);
+      render(<Stub initialEntries={["/login?redirectTo=%2Fshopping-list"]} />);
+      expect(await screen.findByRole("link", { name: "Forgot password?" }))
+        .toHaveAttribute("href", "/forgot-password?redirectTo=%2Fshopping-list");
+    });
     it("offers the reset link where account mail can be sent", async () => {
       const result = await loader({
         request: new UndiciRequest("http://localhost:3000/login"),
