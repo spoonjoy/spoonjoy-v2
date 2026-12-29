@@ -1,10 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse, createMemoryRouter, redirect, useFetcher, useLoaderData, useRevalidator, useSubmit } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isQuietReload, keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult, useQuietReload } from "~/lib/quiet-reload";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { toast } from "~/lib/ouro/toast";
+import { PAGE_MAY_BE_OLD_MESSAGE, isQuietReload, keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult, useQuietReload } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  toast.dismiss();
+});
 
 function openPage(initialEntry = "/page?week=1") {
   const root = vi.fn(async (): Promise<unknown> => null);
@@ -80,6 +85,21 @@ describe("a quiet reload", () => {
       const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(error) };
       await expect(keepPageWhenReloadFails(args)).resolves.toEqual({ dish: "Soup", linkMade: true });
       await expect(keepPageWhenReloadFails(args)).rejects.toBe(error);
+    });
+
+    it("shows the page the answer brought, or says the page may be old until it loads again", async () => {
+      await made();
+      render(<Toaster />);
+      const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(new Error("Unexpected Server Error")) };
+      keepOneTimeResult(new Request(pageUrl), { ...result, page: { dish: "Pie" } }, saved);
+      await act(async () => expect(await keepPageWhenReloadFails(args)).toEqual({ dish: "Pie" }));
+      expect(screen.queryByText(PAGE_MAY_BE_OLD_MESSAGE)).toBeNull();
+
+      keepOneTimeResult(new Request(pageUrl), result, saved);
+      await act(async () => expect(await keepPageWhenReloadFails(args)).toEqual({ dish: "Soup", linkMade: true }));
+      expect((await screen.findAllByText(PAGE_MAY_BE_OLD_MESSAGE)).length).toBeGreaterThan(0);
+      await act(async () => { await keepPageWhenReloadFails({ request: new Request(pageUrl), serverLoader: async () => ({ dish: "Pie" }) }); });
+      await waitFor(() => expect(screen.queryByText(PAGE_MAY_BE_OLD_MESSAGE)).toBeNull());
     });
 
     it("skips the root only for the matching action and page", async () => {

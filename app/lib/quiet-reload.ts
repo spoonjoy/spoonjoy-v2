@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
+import { toast } from "~/lib/ouro/toast";
 
-type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown } };
+type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown; pageRead: boolean } };
+
+const PAGE_MAY_BE_OLD = "page-may-be-old";
+export const PAGE_MAY_BE_OLD_MESSAGE = "This page couldn't load again, so it may not show your latest changes.";
 
 let pending: QuietReload | null = null;
 let shownPage: QuietReload | null = null;
@@ -24,11 +28,13 @@ export function usePageForOneTimeResult(): void {
 
 /**
  * Only call after a successful action that returns something the person cannot retrieve again. If the reload fails, the
- * page shows `saved(shown)`: the data it had, with what the action changed.
+ * page shows the data the answer brought as `page` (`pageAfterSave`). When the server couldn't read that, it shows
+ * `saved(shown)`, the data it had with what the action changed, and says it may be old: another save may be missing.
  */
 export function keepOneTimeResult<T>(request: Request, result: unknown, saved: (shown: T) => T): void {
   if (!request.signal.aborted && shownPage?.page === pageOf(new URL(request.url))) {
-    pending = { ...shownPage, shown: saved(shownPage.shown as T), action: { request, result } };
+    const { page } = result as { page?: T };
+    pending = { ...shownPage, shown: page ?? saved(shownPage.shown as T), action: { request, result, pageRead: page !== undefined } };
   }
 }
 
@@ -81,6 +87,7 @@ const isRefusal = (status: number) => status < 500 && status !== 408 && status !
  * household) is an answer, so it goes through.
  */
 export async function keepPageWhenReloadFails<T>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }): Promise<T> {
+  toast.dismiss(PAGE_MAY_BE_OLD);
   const quiet = pendingFor(pageOf(new URL(request.url)));
   if (!quiet) return serverLoader();
   pending = null;
@@ -88,6 +95,7 @@ export async function keepPageWhenReloadFails<T>({ request, serverLoader }: { re
     return await serverLoader();
   } catch (error) {
     if (error instanceof Response || (isRouteErrorResponse(error) && isRefusal(error.status))) throw error;
+    if (quiet.action && !quiet.action.pageRead) toast(PAGE_MAY_BE_OLD_MESSAGE, { id: PAGE_MAY_BE_OLD, tone: "warning", duration: Infinity });
     return quiet.shown as T;
   }
 }

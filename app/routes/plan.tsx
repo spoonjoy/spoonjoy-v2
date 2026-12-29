@@ -83,9 +83,9 @@ type PageData = Awaited<ReturnType<typeof loader>>;
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as (PlanActionAnswer & { page?: PageData }) | null;
+  const made = answer as PlanActionAnswer;
   const feedMadeAt = made?.feedMadeAt;
-  if (made?.feedUrl && feedMadeAt) keepOneTimeResult<PageData>(args.request, answer, (shown) => made.page ?? ({ ...shown, feedMadeAt }));
+  if (made?.feedUrl && feedMadeAt) keepOneTimeResult<PageData>(args.request, answer, (shown) => ({ ...shown, feedMadeAt }));
   return answer;
 }
 

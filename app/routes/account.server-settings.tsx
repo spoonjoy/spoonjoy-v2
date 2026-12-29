@@ -106,11 +106,11 @@ export type ServerSettingsActionData =
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as { invite?: ReturnType<typeof inviteRow>; page?: PageData } | null;
+  const made = answer as { invite?: ReturnType<typeof inviteRow> } | null;
   if (made?.invite) {
-    const { invite, page } = made;
+    const { invite } = made;
     // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
-    keepOneTimeResult<PageData>(args.request, answer, (shown) => page ?? ({
+    keepOneTimeResult<PageData>(args.request, answer, (shown) => ({
       ...shown,
       invites: [invite, ...shown.invites.filter(({ id }) => id !== invite.id)],
     }));
