@@ -45,7 +45,9 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
   const sending = fetcher.formData?.get("intent");
   const reporting = report.loading || sending === "report";
   const blocking = block.loading || sending === "block";
-  const answer = fetcher.state === "idle" ? fetcher.data : undefined;
+  // Read the answer while the page is still reloading: a report or block hides the content, so the reload
+  // can replace the page, and this button with it, before the fetcher is idle.
+  const answer = fetcher.state === "submitting" ? undefined : fetcher.data;
   const failure = answer && answer.success === false ? answer.error ?? "Spoonjoy didn't record that and sent back no reason. Try again." : null;
 
   useEffect(() => {

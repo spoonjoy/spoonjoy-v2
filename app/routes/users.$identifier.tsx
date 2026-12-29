@@ -6,7 +6,7 @@ import { redirect, useLoaderData } from "react-router";
 import { Settings } from "lucide-react";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { getUserId } from "~/lib/session.server";
-import { hidesChef, loadRequestViewerHides, withoutHidden } from "~/lib/moderation.server";
+import { hiddenChefResponse, hidesChef, loadRequestViewerHides, withoutHidden } from "~/lib/moderation.server";
 import { ReportOrBlockButton } from "~/components/moderation/ReportOrBlockButton";
 import { Avatar } from "~/components/ouro/avatar/avatar";
 import { Button } from "~/components/ouro/button/button";
@@ -101,10 +101,10 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
     throw new Response("User not found", { status: 404 });
   }
 
-  // A chef the viewer blocked or reported is hidden from them, as if there were no such chef.
+  // A chef the viewer blocked or reported is hidden from them, and the page says so.
   const hides = await loadRequestViewerHides(context, currentUserId);
   if (hidesChef(hides, profileUser.id)) {
-    throw new Response("User not found", { status: 404 });
+    throw hiddenChefResponse();
   }
 
   if (matchedBy === "id") {
@@ -206,6 +206,8 @@ function profileRecipesHref(username: string, cursor: string): string {
 
 type ProfileData = Exclude<Awaited<ReturnType<typeof loader>>, Response>;
 const selectProfileRecipesPage = (data: ProfileData) => ({ items: data.recipes, nextCursor: data.nextCursor ?? null });
+
+export { HiddenChefErrorBoundary as ErrorBoundary } from "~/components/users/HiddenChef";
 
 export default function UserProfile() {
   const {

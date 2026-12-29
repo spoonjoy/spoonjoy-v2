@@ -67,6 +67,11 @@ export function hidesChef(hides: ViewerHides, chefId: string | null | undefined)
   return Boolean(chefId) && hides.chefIds.has(chefId!);
 }
 
+/** What a chef's page throws when the viewer blocked or reported that chef; HiddenChefErrorBoundary says so. */
+export function hiddenChefResponse(): Response {
+  return Response.json({ hidden: true }, { status: 404 });
+}
+
 /** True when the viewer blocked or reported the content's chef, or reported the content itself. */
 export function hidesContent(hides: ViewerHides, type: ReportTargetType, id: string, chefId: string | null | undefined): boolean {
   return hidesChef(hides, chefId) || hides.targets.has(targetKey(type, id));
