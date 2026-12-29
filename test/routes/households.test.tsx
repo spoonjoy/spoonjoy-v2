@@ -407,8 +407,10 @@ describe("/households/:id", () => {
     const Stub = createTestRoutesStub([{ path: "/households/:id", Component: HouseholdPage, loader: () => loaded }]);
     const { container } = render(<Stub initialEntries={[`/households/${id}`]} />);
     await screen.findByRole("button", { name: "Leave household" });
-    const form = container.querySelector<HTMLInputElement>('input[value="leave"]')!.form!;
-    const answer = await call(householdAction, `/households/${id}`, "ann", Object.fromEntries(new FormData(form)) as Record<string, string>);
+    const sent = Object.fromEntries(new FormData(container.querySelector<HTMLInputElement>('input[value="leave"]')!.form!)) as Record<string, string>;
+    // The form still sets itself up just after it appears; the page is done with, so nothing updates while the server answers.
+    cleanup();
+    const answer = await call(householdAction, `/households/${id}`, "ann", sent);
     expect(statusOf(answer)).toBe(409);
     expect(payload(answer)).toMatchObject({ changed: false, departure: { lists: [{ name: "Weekly shop", items: 1 }] } });
   });
