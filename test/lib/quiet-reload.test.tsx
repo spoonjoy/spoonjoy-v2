@@ -124,6 +124,8 @@ describe("a quiet reload", () => {
         hold();
         press("Reload");
         await waitFor(() => expect(page).toHaveBeenCalledTimes(3));
+        // Long enough for a message being taken away to have gone.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
         expect(old()).toBe(true);
         await load("Pie");
         expect(await screen.findByRole("heading", { name: "Pie" })).toBeInTheDocument();

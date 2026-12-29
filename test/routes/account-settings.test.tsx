@@ -1978,7 +1978,8 @@ describe("Account Settings Route", () => {
       const user = userEvent.setup();
       render(<><RouterProvider router={router} /><Toaster /></>);
       await screen.findByTestId("make-api-token");
-      await before();
+      // Inside act(), as the Toaster may settle meanwhile.
+      await act(before);
       pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
       await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
       await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));

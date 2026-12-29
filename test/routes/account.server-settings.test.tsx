@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as serverRoute from "~/routes/account.server-settings";
@@ -167,7 +167,8 @@ describe("/account/server", () => {
     pageLoader.mockReturnValueOnce(new Promise<never>(() => {}));
     await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
-    expect(await signupMode(db, selfHosted)).toEqual({ mode: "open", setBy: "admin" });
+    // Inside act(), as the Toaster may settle meanwhile.
+    await act(async () => expect(await signupMode(db, selfHosted)).toEqual({ mode: "open", setBy: "admin" }));
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Make an invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));

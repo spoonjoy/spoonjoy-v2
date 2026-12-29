@@ -1,7 +1,7 @@
 import { contactFragment } from "get-the-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as householdRoute from "~/routes/households.$id";
@@ -117,7 +117,8 @@ describe("households for everyone", () => {
     const user = userEvent.setup();
     render(<><RouterProvider router={router} /><Toaster /></>);
     await screen.findByRole("heading", { name: "The Lee kitchen" });
-    if (renamed) await call(householdAction, path, "ann", { intent: "rename", name: current });
+    // Inside act(), as the Toaster may settle meanwhile.
+    if (renamed) await act(async () => { await call(householdAction, path, "ann", { intent: "rename", name: current }); });
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Copy invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
