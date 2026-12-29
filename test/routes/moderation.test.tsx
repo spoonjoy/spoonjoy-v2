@@ -148,6 +148,8 @@ describe("/moderation", () => {
 
   it.each([
     ["codex-e2e-web@example.com", false],
+    ["codex-cover-web@example.com", false],
+    ["codex-report-web@example.com", true],
     ["codex-fan@gmail.com", true],
   ])("files a web report from %s with the right notification", async (email, sendsEmail) => {
     const reporter = await chef("codex_e2e_web");
