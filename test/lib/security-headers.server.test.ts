@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLAUDE_MCP_REDIRECT_URI } from "~/lib/oauth-server.server";
 import {
   OAUTH_FORM_ACTION_ORIGIN_HEADER,
   SECURITY_HEADERS,
@@ -110,6 +111,21 @@ describe("withSecurityHeaders", () => {
 
     expect(directiveSources(csp, "form-action")).toEqual(["'self'", "https://claude.ai"]);
     expect(result.headers.get(OAUTH_FORM_ACTION_ORIGIN_HEADER)).toBeNull();
+  });
+
+  const signInFor = (callback: string, page = "/login", path = "/oauth/authorize") =>
+    `https://spoonjoy.app${page}?${new URLSearchParams({ redirectTo: `${path}?${new URLSearchParams({ redirect_uri: callback })}` })}`;
+
+  it.each([
+    ["/login", signInFor(CLAUDE_MCP_REDIRECT_URI), ["https://claude.ai"]],
+    ["/signup", signInFor(CLAUDE_MCP_REDIRECT_URI, "/signup"), ["https://claude.ai"]],
+    ["another page", signInFor(CLAUDE_MCP_REDIRECT_URI, "/recipes"), []],
+    ["another app's callback", signInFor("https://attacker.example/cb"), []],
+    ["another way back", signInFor(CLAUDE_MCP_REDIRECT_URI, "/login", "/recipes"), []],
+    ["a plain sign-in", "https://spoonjoy.app/login", []],
+  ])("lets a sign-in form go on only to Claude's callback, for Claude's connection request: %s", (_name, url, extra) => {
+    const csp = withSecurityHeaders(new Response("ok"), undefined, null, url).headers.get("Content-Security-Policy") ?? "";
+    expect(directiveSources(csp, "form-action")).toEqual(["'self'", ...extra]);
   });
 
   it.each([
