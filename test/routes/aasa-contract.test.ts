@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import routes from "../../app/routes";
 import {
@@ -10,6 +12,8 @@ import {
   type WebRouteCategory,
 } from "~/lib/web-route-manifest.server";
 import { loader } from "~/routes/well-known.apple-app-site-association";
+
+const UNIVERSAL_LINKS_FIXTURE = path.join(__dirname, "..", "fixtures", "native-contracts", "universal-links.json");
 
 const ALLOWED_CATEGORIES = new Set<WebRouteCategory>([
   "user-product",
@@ -146,9 +150,13 @@ describe("Apple app-site-association and route classification contract", () => {
       "/",
       "/recipes",
       "/recipes/*/organize",
+      "/recipes/*/fork",
+      "/recipes/*/steps/new",
+      "/recipes/*/steps/*/edit",
       "/recipes/*",
       "/cookbooks",
       "/cookbooks/smart/*",
+      "/cookbooks/new",
       "/cookbooks/*",
       "/users/*",
       "/my-recipes",
@@ -196,7 +204,26 @@ describe("Apple app-site-association and route classification contract", () => {
   it("catches an exclusion that keeps a universal link out of the app", () => {
     const shadowed: PublishedComponent[] = [{ "/": "/recipes/*/edit", exclude: true }, ...APPLE_APP_LINK_COMPONENTS];
 
-    expect(universalLinksKeptInTheBrowser(shadowed)).toEqual(["/recipes/:id/edit", "/recipes/:id/steps/:stepId/edit"]);
+    expect(universalLinksKeptInTheBrowser(shadowed)).toEqual(["/recipes/:id/edit"]);
+  });
+
+  // spoonjoy-apple keeps a copy of this list and checks that its router opens each page. A change to what
+  // opens the app fails here until the list is refreshed:
+  //
+  //   SPOONJOY_WRITE_NATIVE_CONTRACTS=1 pnpm vitest run test/routes/aasa-contract.test.ts
+  it("lists every page that opens the app for spoonjoy-apple to check", () => {
+    const pages = [...new Set(WEB_ROUTE_MANIFEST
+      .map(({ urlPattern }) => urlPattern)
+      .filter((urlPattern) => opensTheApp(urlPattern)))].sort();
+    const contract = {
+      $comment: "The spoonjoy.app pages whose links open in the app, from spoonjoy-v2 app/lib/web-route-manifest.server.ts. A part that starts with a colon stands for any value. Every other page stays in the browser.",
+      pages,
+    };
+    if (process.env.SPOONJOY_WRITE_NATIVE_CONTRACTS === "1") {
+      fs.writeFileSync(UNIVERSAL_LINKS_FIXTURE, `${JSON.stringify(contract, null, 2)}\n`);
+    }
+
+    expect(JSON.parse(fs.readFileSync(UNIVERSAL_LINKS_FIXTURE, "utf8"))).toEqual(contract);
   });
 
   it("builds AASA JSON with configured team IDs and the bare search component", () => {

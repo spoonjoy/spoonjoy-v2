@@ -38,7 +38,7 @@ import {
   ForkSourceNotFoundError,
   ForkTitleExhaustedError,
 } from "~/lib/recipe-fork.server";
-import { action } from "~/routes/recipes.$id.fork";
+import { action, loader } from "~/routes/recipes.$id.fork";
 import {
   drainScheduled,
   exceptionPosts,
@@ -78,6 +78,41 @@ function makeArgs(overrides?: {
     context: context as unknown as Parameters<typeof action>[0]["context"],
   } as unknown as Parameters<typeof action>[0];
 }
+
+describe("recipes.$id.fork loader", () => {
+  beforeEach(() => {
+    requireUserIdMock.mockReset();
+    forkRecipeMock.mockReset();
+  });
+
+  const open = (params: { id?: string }) =>
+    loader({ request: new Request("http://localhost/recipes/abc/fork"), params, context: {} } as unknown as Parameters<typeof loader>[0]);
+
+  it("shows the recipe to anyone who opens the address, without forking it", () => {
+    const response = open({ id: "abc" });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/recipes/abc");
+    expect(requireUserIdMock).not.toHaveBeenCalled();
+    expect(forkRecipeMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps an id with reserved characters inside the recipe's path", () => {
+    expect(open({ id: "a/b?c" }).headers.get("Location")).toBe("/recipes/a%2Fb%3Fc");
+  });
+
+  it("answers 404 without a recipe id", () => {
+    let thrown: unknown;
+    try {
+      open({});
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Response);
+    expect((thrown as Response).status).toBe(404);
+  });
+});
 
 describe("recipes.$id.fork action", () => {
   beforeEach(() => {
