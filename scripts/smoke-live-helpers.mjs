@@ -51,41 +51,61 @@ export async function assertConsentActionRedirect(response) {
   throw new Error(`Consent action failed with ${status}: ${responseText.slice(0, 200)}`);
 }
 
-const FAILED_ANSWER_TEXT_LIMIT = 160;
+// The error codes a failed step may name. Its message goes to stderr and into the public canary issue, so nothing else
+// from an answer is kept: Spoonjoy's own retry code (D1_WRITE_UNAVAILABLE_CODE in app/lib/d1-write-retry.server.ts) and
+// the OAuth error codes of RFC 6749 and RFC 7591.
+const REPORTABLE_ERROR_CODES = new Set([
+  "temporarily_unavailable",
+  "server_error",
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  "access_denied",
+  "invalid_token",
+  "invalid_redirect_uri",
+  "invalid_client_metadata",
+]);
+const MAX_REPORTED_RETRY_AFTER_SECONDS = 3600;
 
 /**
- * Throws when a canary step's answer isn't the status it needs, naming what answered. Spoonjoy's Worker stamps every
- * answer with X-Spoonjoy-Worker-Version and a Content-Security-Policy (finalizeResponse in workers/app.ts), so an
- * answer with either is Spoonjoy's, given with its error code and Retry-After; one with neither came from something in
- * front of it, such as Cloudflare's edge, given with the start of what it said.
+ * Throws when a canary step's answer isn't the status it needs. The message names the Worker version that answered
+ * (X-Spoonjoy-Worker-Version), or "unknown" when the answer carried none; the error code, when it is one of the known
+ * codes above; and Retry-After, when it is a whole number of seconds up to an hour. Nothing else in the answer is
+ * repeated.
  */
 export async function assertResponseStatus(response, expected, label) {
   const status = response.status();
   if (status === expected) return;
 
   const headers = response.headers();
-  const body = await response.text().catch(() => null);
-  const fromSpoonjoy = [WORKER_VERSION_RESPONSE_HEADER, "Content-Security-Policy", "Content-Security-Policy-Report-Only"]
-    .some((name) => headerValue(headers, name) !== null);
-  if (!fromSpoonjoy) {
-    const said = body === null
-      ? "<response body unavailable>"
-      : body.replace(/\s+/g, " ").trim().slice(0, FAILED_ANSWER_TEXT_LIMIT) || "<empty body>";
-    throw new Error(`${label} failed with ${status} from something in front of Spoonjoy: ${said}`);
-  }
-  const retryAfter = headerValue(headers, "Retry-After");
-  const details = [spoonjoyErrorCode(body), retryAfter === null ? null : `Retry-After ${retryAfter}`].filter(Boolean);
-  throw new Error(`${label} failed with ${status} from Spoonjoy${details.length > 0 ? `: ${details.join(", ")}` : ""}`);
+  const code = reportableErrorCode(await response.text().catch(() => ""));
+  const retryAfter = reportableRetryAfter(headerValue(headers, "Retry-After"));
+  const details = [
+    `worker ${workerVersionResponseId(headers) ?? "unknown"}`,
+    code === null ? null : `error ${code}`,
+    retryAfter === null ? null : `Retry-After ${retryAfter}s`,
+  ].filter(Boolean);
+  throw new Error(`${label} failed with ${status} (${details.join("; ")})`);
 }
 
-/** The error code in a Spoonjoy error answer: a REST error's `error`, or a JSON-RPC error's `data.code`. */
-function spoonjoyErrorCode(body) {
+/** A REST error's `error` or a JSON-RPC error's `data.code`, when it is a known code. */
+function reportableErrorCode(body) {
   try {
-    const error = JSON.parse(body ?? "").error;
-    return typeof error === "string" ? error : error?.data?.code ?? null;
+    const error = JSON.parse(body).error;
+    const code = typeof error === "string" ? error : error?.data?.code;
+    return REPORTABLE_ERROR_CODES.has(code) ? code : null;
   } catch {
     return null;
   }
+}
+
+function reportableRetryAfter(value) {
+  if (typeof value !== "string" || !/^\d{1,4}$/.test(value.trim())) return null;
+  const seconds = Number(value.trim());
+  return seconds <= MAX_REPORTED_RETRY_AFTER_SECONDS ? seconds : null;
 }
 
 function observePromise(promise) {
