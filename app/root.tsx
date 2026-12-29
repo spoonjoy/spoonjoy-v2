@@ -13,6 +13,7 @@ import {
 } from "react-router";
 import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
 import { usePostHog } from "~/lib/use-posthog";
+import { useAccountInTab } from "~/lib/one-time-value";
 import { getUserId } from "~/lib/session.server";
 import { flagsFor } from "~/domains/platform";
 import { touchLastSeen } from "~/lib/account-activity.server";
@@ -123,6 +124,7 @@ export default function App() {
   const location = useLocation();
   const navigation = useNavigation();
   const posthog = usePostHog();
+  useAccountInTab();
   // The cook's recipes in progress, read again on every page, for the nav's "Cooking" pill.
   const cookingNowCount = useCookingNow(userId ?? null, location.pathname).entries.length;
 

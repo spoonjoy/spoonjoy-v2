@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
+import { notingWhenItBegan, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 
 type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown } };
@@ -19,6 +20,7 @@ const pageOf = ({ pathname, search }: { pathname: string; search: string }) => p
  * shown is one kept from before, which may be old, a message says so.
  */
 export function usePageForOneTimeResult(): void {
+  useShowsOneTimeValue();
   const page = pageOf(useLocation());
   const shown = useLoaderData<unknown>();
   useEffect(() => {
@@ -99,12 +101,12 @@ const isRefusal = (status: number) => status < 500 && status !== 408 && status !
  * keep its page through the following reload. A redirect or a refusal (signed out, no longer in the
  * household) is an answer, so it goes through.
  */
-export async function keepPageWhenReloadFails<T>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }): Promise<T> {
+export async function keepPageWhenReloadFails<T extends object>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }): Promise<T> {
   const quiet = pendingFor(pageOf(new URL(request.url)));
-  if (!quiet) return serverLoader();
+  if (!quiet) return notingWhenItBegan(serverLoader);
   pending = null;
   try {
-    return await serverLoader();
+    return await notingWhenItBegan(serverLoader);
   } catch (error) {
     if (error instanceof Response || (isRouteErrorResponse(error) && isRefusal(error.status))) throw error;
     return quiet.shown as T;

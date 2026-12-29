@@ -2,7 +2,9 @@ import { isRouteErrorResponse, useLocation } from "react-router";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { Button } from "~/components/ouro/button/button";
+import { OneTimeValueNote } from "~/components/errors/one-time-value-note";
 import { isNetworkFailure } from "~/lib/network-failure";
+import { useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
 
 // The words for a route error: what happened, in plain language, by status.
 export function routeErrorCopy(error: unknown): { status: number; title: string; message: string } {
@@ -32,9 +34,13 @@ export function routeErrorCopy(error: unknown): { status: number; title: string;
 export function RouteErrorContent({ error }: { error: unknown }) {
   const { status, title, message } = routeErrorCopy(error);
   const { pathname, search } = useLocation();
+  useAccountInTab();
+  // A page that is gone, or closed to this person, such as when they are signed out, shows nothing it held.
+  const oneTimeValue = useShowsOneTimeValue(![401, 403, 404, 410].includes(status));
   return (
     <CookbookPage>
       <PageHeader eyebrow="Spoonjoy" title={title} size="lg" divider description={message} />
+      {oneTimeValue ? <OneTimeValueNote {...oneTimeValue} /> : null}
       <div className="mt-6 flex flex-wrap gap-3">
         {isNetworkFailure(error) ? <Button href={`${pathname}${search}`}>Try again</Button> : <Button href="/">Go home</Button>}
         {status === 401 ? <Button href="/login" variant="outline" tone="secondary">Log in</Button> : null}

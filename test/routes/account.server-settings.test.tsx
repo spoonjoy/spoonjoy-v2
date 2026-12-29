@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import { createMemoryRouter, data, Outlet, RouterProvider, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import { RouteErrorContent } from "~/components/errors/route-error";
 import * as serverRoute from "~/routes/account.server-settings";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
@@ -77,14 +78,18 @@ afterEach(async () => {
   await cleanupDatabase();
 });
 
+function ErrorPage() {
+  return <><p>Error page</p><RouteErrorContent error={useRouteError()} /></>;
+}
+
 describe("/account/server", () => {
-  async function openPage(answered = (body: ActionBody) => body) {
+  async function openPage(answered: (body: ActionBody) => unknown = (body) => body) {
     const admin = await chef();
     const pageLoader = vi.fn(() => load(admin.cookie));
     // The root loads once: in an outage, loading it again would show the error page too.
     const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
     const router = createMemoryRouter([{
-      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <ErrorPage />,
       children: [{
         path: "account/server", Component: ServerSettings,
         loader: ({ request }) => ("clientLoader" in serverRoute
@@ -178,6 +183,43 @@ describe("/account/server", () => {
     expect(within(screen.getByTestId("server-invites")).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
   });
 
+  it.each([
+    ["is refused", () => data({ intent: "signups", success: false, error: "Not now." }, { status: 409 })],
+    ["gets no answer", () => { throw new TypeError("Failed to fetch"); }],
+  ])("keeps a new invite's link when a save sent during its reload %s", async (_case, refuse) => {
+    const { user, pageLoader, rootLoader } = await openPage((body) => (body.intent === "signups" ? refuse() : body));
+    rootLoader.mockReturnValue(null);
+    pageLoader.mockImplementationOnce(() => new Promise(() => {}));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    const link = (await screen.findByTestId("server-invite-link")).textContent;
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open sign-ups" })).toBeEnabled());
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent(link!);
+  });
+
+  it("puts a new invite's link on the error page when an earlier save's reload fails, and not once it is revoked", async () => {
+    const { user, pageLoader, rootLoader } = await openPage();
+    rootLoader.mockReturnValue(null);
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    const link = (await screen.findByTestId("server-invite-link")).textContent;
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(screen.queryByTestId("server-invite-link")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument());
+
+    let failSave = (_error: unknown) => {};
+    pageLoader.mockImplementationOnce(() => new Promise((_resolve, reject) => { failSave = reject; }));
+    pageLoader.mockImplementationOnce(() => new Promise(() => {}));
+    const loads = pageLoader.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(loads + 1));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    const second = (await screen.findByTestId("server-invite-link")).textContent;
+    expect(second).not.toBe(link);
+    await act(async () => failSave(new ErrorResponse(500, "Internal Server Error", null)));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Invite link" })).toHaveValue(second);
+  });
+
   it("is not indexed", () => {
     expect(meta({} as never)).toEqual([{ title: "Server settings - Spoonjoy" }, { name: "robots", content: "noindex" }]);
   });
@@ -188,7 +230,7 @@ describe("/account/server", () => {
     expect(((await load(other.cookie)) as Response).status).toBe(404);
     expect(((await post(other.cookie, { intent: "invite" })) as Response).status).toBe(404);
     expect(((await load(admin.cookie, {})) as Response).status).toBe(404);
-    expect(await load(admin.cookie)).toEqual({ signups: { mode: "invite", setBy: "default" }, invites: [], ai: NO_AI, backups: null });
+    expect(await load(admin.cookie)).toEqual({ signups: { mode: "invite", setBy: "default" }, invites: [], ai: NO_AI, backups: null, viewerId: expect.any(String) });
   });
 
   it("lets the admin open sign-ups and close them again", async () => {
@@ -287,7 +329,7 @@ describe("/account/server", () => {
   });
 
   function renderPage(
-    loaderData: Awaited<ReturnType<typeof loader>>,
+    loaderData: Omit<Awaited<ReturnType<typeof loader>>, "viewerId">,
     reply: (form: FormData) => Record<string, unknown>,
     submitted: FormData[] = [],
   ) {
@@ -295,7 +337,7 @@ describe("/account/server", () => {
       {
         path: "/account/server",
         Component: ServerSettings,
-        loader: () => loaderData,
+        loader: () => ({ ...loaderData, viewerId: "admin" }),
         action: async ({ request }) => {
           const form = await request.formData();
           submitted.push(form);

@@ -79,12 +79,8 @@ async function calendarLinkAfterFailedReload(
   await sheet.getByRole("button", { name: /^Make (a calendar|a new) link$/ }).click();
   await expect(linkField).toHaveValue(/^https?:\/\/[^/]+\/calendar\/[A-Za-z0-9_-]{43}\.ics$/);
   const feedUrl = await linkField.inputValue();
-  // Let the reload finish before judging the sheet, rather than passing on the briefly shown answer.
-  const progress = page.locator('[data-slot="route-progress-label"]');
-  await expect(progress).toHaveText("Loading");
   failReload();
-  await reload;
-  await expect(progress).toHaveText("");
+  await (await reload).finished();
   await expect(sheet).toBeVisible();
   expect(await linkField.inputValue() === feedUrl, "the same once-only link remains").toBe(true);
   await expect(sheet.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
@@ -93,7 +89,7 @@ async function calendarLinkAfterFailedReload(
     body: await sheet.screenshot({ animations: "disabled", mask: [linkField] }),
     contentType: "image/png",
   });
-  // Opened again, the sheet says when the link was made, though the page never loaded again.
+  // Only the plan kept after the failed reload knows when the link was made, so this shows the reload was dealt with.
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(sheet).toBeHidden();
   await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
