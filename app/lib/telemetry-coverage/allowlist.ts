@@ -151,6 +151,12 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
       "Catch runs a write again only after a transient D1 error, when the operation says that is safe, and re-throws every other error unchanged; one that runs out of tries becomes D1WriteUnavailableError, which the routes answer as a retryable 503 and the route layer's handleError captures otherwise. A second catch only keeps a throwing reporter from changing the write's outcome.",
   },
   {
+    file: "app/routes/login.tsx",
+    category: "rethrow",
+    reason:
+      "Catch answers only an unavailable database (isD1Unavailable, which the binding logs as a d1_transient_error line) with a retryable 503 that keeps what was typed and records the failed sign-in, and re-throws every other error to the route layer's handleError (entry.server.tsx), which captures it.",
+  },
+  {
     file: "app/routes/signup.tsx",
     category: "rethrow",
     reason:

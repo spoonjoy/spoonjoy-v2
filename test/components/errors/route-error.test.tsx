@@ -52,6 +52,7 @@ describe("RouteErrorContent", () => {
     render(<RouterProvider router={router} />);
     expect(screen.getByRole("heading", { level: 1, name: "Not just now." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/shopping-list");
+    expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
   });
 
   it("offers only home for other errors", () => {
