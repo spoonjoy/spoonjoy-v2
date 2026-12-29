@@ -79,10 +79,9 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
 
   it("tells an agent when to leave at once, when to ask first, and to report what was deleted", () => {
     const tool = listSpoonjoyMcpTools().find((candidate) => candidate.name === "remove_household_member");
-    expect(tool?.description).toContain("When others stay in the household, leave without asking for confirmation.");
-    expect(tool?.description).toContain("When the person is the last one in it, leaving deletes it for good, with its lists and plan, so first read its lists, and its meal plan for this week and the next three. If they are empty, leave without asking. If anything is on them, tell the person what would be deleted and ask, unless they already said to delete it.");
+    expect(tool?.description).toContain("When others stay, leave without asking for confirmation; coming back takes a new invite.");
+    expect(tool?.description).toContain("When the person is the last one in it, leaving deletes it for good, with its lists, plan and unused invites, so first read its lists, and its meal plan from last week to three weeks ahead. If nothing is on them, leave without asking. If anything is, or you can't read them, tell the person what would be deleted and ask, unless they already said to delete it.");
     expect(tool?.description).toContain("The answer's deleted names the household and its lists: tell the person what was deleted. When deleted is null, others still have it.");
-    expect(tool?.description).toContain("Coming back takes a new invite.");
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     expect(spoonjoyActions.actions.find((action) => action.id === "remove_household_member")?.consent).toBe("write");
   });
