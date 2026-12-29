@@ -17,7 +17,7 @@ export function usePageForOneTimeResult(): void {
     shownPage = mine;
     return () => {
       if (shownPage === mine) shownPage = null;
-      if (pending?.page === mine.page && pending.shown === mine.shown) pending = null;
+      if (pending?.page === mine.page) pending = null;
     };
   }, [page, shown]);
 }
@@ -62,7 +62,7 @@ export function useQuietReload(): () => Promise<void> {
   }, [revalidate]);
 }
 
-/** True while a quiet reload of the page is starting: the root's data isn't what it is for, and failing to load it would show the error page. */
+/** True while a protected reload of the page is starting: the root's data isn't what it is for, and failing to load it would show the error page. */
 export function isQuietReload({ nextUrl, formMethod, actionResult }: Pick<ShouldRevalidateFunctionArgs, "nextUrl" | "formMethod" | "actionResult">): boolean {
   const reload = pendingFor(pageOf(nextUrl));
   return Boolean(reload && (!formMethod || (reload.action && reload.action.result === actionResult)));

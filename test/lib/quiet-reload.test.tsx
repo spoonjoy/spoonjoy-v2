@@ -6,7 +6,7 @@ import { shouldRevalidate } from "~/root";
 
 afterEach(cleanup);
 
-function openPage() {
+function openPage(initialEntry = "/page?week=1") {
   const root = vi.fn(async (): Promise<unknown> => null);
   const page = vi.fn(async (): Promise<unknown> => ({ dish: "Soup" }));
   const other = vi.fn(async (): Promise<unknown> => null);
@@ -40,9 +40,9 @@ function openPage() {
       { path: "page", Component: Page, action: save, loader: (args) => keepPageWhenReloadFails({ ...args, serverLoader: page as never }) },
       { path: "other", element: <h1>Other</h1>, loader: other },
     ],
-  }], { initialEntries: ["/page?week=1"] });
-  render(<RouterProvider router={router} />);
-  return { root, page, other, save, router };
+  }], { initialEntries: [initialEntry] });
+  const { unmount } = render(<RouterProvider router={router} />);
+  return { root, page, other, save, router, unmount };
 }
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -113,6 +113,20 @@ describe("a quiet reload", () => {
       cleanup();
       keepOneTimeResult(new Request(pageUrl), result);
       expect(isQuietReload({ nextUrl: new URL(pageUrl), formMethod: "POST", actionResult: result })).toBe(false);
+    });
+
+    it("clears only the unmounted page's pending result", async () => {
+      const first = openPage();
+      await screen.findByRole("heading", { name: "Soup" });
+      const second = openPage("/page?week=2");
+      await waitFor(() => expect(screen.getAllByRole("heading", { name: "Soup" })).toHaveLength(2));
+      const request = new Request("http://localhost/page?week=2");
+      keepOneTimeResult(request, result);
+      const args = { nextUrl: new URL(request.url), formMethod: "POST" as const, actionResult: result };
+      first.unmount();
+      expect(isQuietReload(args)).toBe(true);
+      second.unmount();
+      expect(isQuietReload(args)).toBe(false);
     });
   });
 
