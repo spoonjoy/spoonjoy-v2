@@ -87,6 +87,7 @@ describe("Account Settings Route", () => {
       } as any);
 
       expect(result.user).toBeDefined();
+      expect(result.viewerId).toBe(testUserId);
       expect(result.user.id).toBe(testUserId);
       expect(result.user.email).toBe(testUserEmail.toLowerCase());
       expect(result.user.username).toBe(testUsername);
