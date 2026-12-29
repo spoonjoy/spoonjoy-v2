@@ -125,7 +125,7 @@ const EXTRACTION_LIMIT_MS = 6 * 60_000;
 /** The same for reading the ingredient lines. */
 const INGREDIENT_PARSE_LIMIT_MS = 2 * 60_000;
 
-/** Longer than the source and ingredient parsing limits combined. */
+/** Longer than the six-minute source and two-minute ingredient parsing limits, with two minutes for the remaining work. */
 export const IMPORT_STOPPED_AFTER_MS = 10 * 60_000;
 
 /**
@@ -241,9 +241,10 @@ const recipeInclude = {
 } satisfies Prisma.RecipeInclude;
 
 export async function recoverImportedRecipe(db: PrismaClient, chefId: string, recipeId: string) {
-  const recipe = await db.recipe.findFirst({ where: { id: recipeId, chefId, deletedAt: null }, include: recipeInclude });
+  const recipe = await db.recipe.findFirst({ where: { id: recipeId, chefId }, include: recipeInclude });
   if (!recipe) return null;
-  return { recipeId, recipe, confidence: null, source: null, existingRecipeId: null, coverPending: false };
+  if (recipe.deletedAt) return { deleted: true as const };
+  return { value: { recipeId, recipe, confidence: null, source: null, existingRecipeId: null, coverPending: false } };
 }
 
 function normalizeName(value: string): string {
