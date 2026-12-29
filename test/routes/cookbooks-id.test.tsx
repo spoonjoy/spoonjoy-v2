@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { createTestRoutesStub, queryShownAlert } from "../utils";
 import { db } from "~/lib/db.server";
 import { loader, action, meta, clientAction, shouldRevalidate } from "~/routes/cookbooks.$id";
@@ -11,6 +11,7 @@ import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
 import { data as routerData, redirect } from "react-router";
 import { useDockSuppressed } from "~/components/navigation";
+import { clearLostRequest } from "~/lib/lost-request";
 import { share } from "~/lib/ouro/share";
 import { Toaster } from "~/components/ouro/toast/toaster";
 
@@ -2003,7 +2004,7 @@ describe("Cookbooks $id Route", () => {
         // serverAction as React Router runs it: it reads the submission's request body (single
         // fetch's createRequestInit), so a second call on the same request finds the body used.
         // `respond` sees each body that was sent and answers or loses it.
-        function renderWithClientAction(respond: (body: string) => Promise<unknown>) {
+        function renderWithClientAction(respond: (body: string) => Promise<unknown>, availableRecipes: { id: string; title: string }[] = []) {
           let loads = 0;
           const sent: string[] = [];
           const Stub = createTestRoutesStub([
@@ -2012,7 +2013,7 @@ describe("Cookbooks $id Route", () => {
               Component: CookbookDetail,
               loader: () => {
                 loads += 1;
-                return renameData;
+                return { ...renameData, availableRecipes };
               },
               action: ((args: { request: Request; params: Record<string, string> }) =>
                 clientAction({
@@ -2034,6 +2035,12 @@ describe("Cookbooks $id Route", () => {
           );
           return { loads: () => loads, sent };
         }
+
+        // It outlives the page, and so the test.
+        afterEach(() => { act(clearLostRequest); });
+
+        // The message that stays until the next send, and that confirm boxes and buttons are kept clear of (pressed-controls.ts).
+        const lastingMessage = () => document.querySelector('[data-ouro-toast-id="lost-request"]');
 
         it("sends the same rename once more, as a new request, and closes the editor when that one is answered", async () => {
           const respond = vi.fn()
@@ -2091,12 +2098,10 @@ describe("Cookbooks $id Route", () => {
         });
 
         // Pins IDEMPOTENT_INTENTS: adding a recipe that is already in the cookbook keeps one copy,
-        // so it is offered for sending again, as is a rename; removing a recipe and deleting are not.
+        // so it is offered for sending again, as is a rename.
         it.each([
           ["addRecipe", { intent: "addRecipe", recipeId: "recipe-1" }],
           ["updateTitle", { intent: "updateTitle", title: "Renamed" }],
-          ["removeRecipe", null],
-          ["delete", null],
         ])("answers a lost %s with %j to send again", async (intent, resend) => {
           const body = new URLSearchParams({ intent, ...(intent === "addRecipe" ? { recipeId: "recipe-1" } : {}), ...(intent === "updateTitle" ? { title: "Renamed" } : {}) });
           const request = new Request("https://spoonjoy.test/cookbooks/cookbook-1", { method: "POST", body });
@@ -2111,29 +2116,51 @@ describe("Cookbooks $id Route", () => {
           expect(serverAction).toHaveBeenCalledTimes(1);
         });
 
-        it("offers nothing to send again for a submission without an intent", async () => {
+        it.each([["removeRecipe"], ["delete"], [undefined]])("offers nothing to send again for a lost %s", async (intent) => {
           const serverAction = vi.fn().mockRejectedValue(noAnswer());
-          const request = new Request("https://spoonjoy.test/cookbooks/cookbook-1", { method: "POST", body: new FormData() });
-          await expect(clientAction({ request, params: { id: "cookbook-1" }, serverAction } as never)).resolves.toMatchObject({
-            intent: null,
-            resend: null,
-          });
+          const request = new Request("https://spoonjoy.test/cookbooks/cookbook-1", { method: "POST", body: new URLSearchParams(intent ? { intent } : {}) });
+          render(<Toaster />);
+          const answer = await act(() => clientAction({ request, params: { id: "cookbook-1" }, serverAction } as never));
+          expect(extractResponseData(answer)).toEqual({ data: null, status: 503 });
+          expect(serverAction).toHaveBeenCalledTimes(1);
+        });
+
+        it("says an add got no answer once its second try is lost too", async () => {
+          const respond = vi.fn().mockRejectedValue(noAnswer());
+          const { sent } = renderWithClientAction(respond, [{ id: "recipe-1", title: "Lemon rice" }]);
+
+          await openOwnerTools();
+          fireEvent.change(await screen.findByRole("combobox", { name: "Recipe" }), { target: { value: "recipe-1" } });
+          fireEvent.click(screen.getByRole("button", { name: "Add recipe" }));
+
+          await waitFor(() => expect(lastingMessage()).toHaveTextContent("No answer from Spoonjoy"));
+          expect(sent).toEqual(["intent=addRecipe&recipeId=recipe-1", "intent=addRecipe&recipeId=recipe-1"]);
         });
 
         it("never sends a delete twice, and says why it did not happen while the page stays", async () => {
           const respond = vi.fn().mockRejectedValue(noAnswer());
-          const { sent } = renderWithClientAction(respond);
+          const { loads, sent } = renderWithClientAction(respond);
 
           await openOwnerTools();
+          const loadsBeforeDelete = loads();
           fireEvent.click(await screen.findByRole("button", { name: "Delete cookbook" }));
           fireEvent.click(await screen.findByRole("button", { name: "Delete it" }));
 
           expect(await screen.findByRole("alertdialog", { name: "No answer from Spoonjoy: the connection dropped before a response came back. Check your connection and try again." })).toBeInTheDocument();
+          expect(lastingMessage()).toBeInTheDocument();
           expect(sent).toEqual(["intent=delete"]);
+          expect(loads()).toBe(loadsBeforeDelete);
           await waitFor(() => {
             expect(screen.queryByText("Delete this cookbook?")).not.toBeInTheDocument();
           });
           expect(screen.getByRole("heading", { name: "Original Title", level: 1 })).toBeInTheDocument();
+
+          // The next send takes the message off, whatever it sends.
+          respond.mockResolvedValue({ success: true, intent: "updateTitle" });
+          fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+          fireEvent.change(screen.getByRole("textbox", { name: "Cookbook title" }), { target: { value: "Renamed Title" } });
+          fireEvent.click(screen.getByRole("button", { name: "Save" }));
+          await waitFor(() => expect(lastingMessage()).toBeNull());
         });
       });
 

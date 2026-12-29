@@ -7,10 +7,11 @@
 // recipe. AI ingredient parsing is switched off in favour of manual entry (QA may have no OpenAI
 // key), except for one deliberate parse on the Add Step page, which must not take the page down.
 import { test as journeyTest, expect } from "./support/journey";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { chooseMenuItem } from "./support/menu";
+import { expectClear, pressInPlace } from "./support/message-clear";
 import { personaStorageStatePath, scratchDesktop, scratchDesktopStorageStatePath, scratchStorageStatePath } from "./support/personas";
 import { requiredLabel } from "./support/forms";
 import { recordCookSyncRequests } from "./support/cook-sync-evidence";
@@ -69,28 +70,6 @@ async function expectCookProgressSynced(page: Page) {
 // The owner's recipe actions are in the header's ⋯ menu, as the Apple app's.
 function chooseRecipeAction(page: Page, name: string) {
   return chooseMenuItem(page, page.getByTestId("recipe-header-more-action"), name);
-}
-
-// The message has stopped moving, all of it shows, and none of it is over this part of the page.
-async function expectClear(message: Locator, part: Locator) {
-  await expect(message).toBeInViewport({ ratio: 1 });
-  await expect
-    .poll(async () => {
-      const moving = await message.evaluateAll((elements) => elements.some((element) => element.getAnimations().some((animation) => animation.playState === "running")));
-      if (moving) return "still moving";
-      const [over, under] = [await message.boundingBox(), await part.boundingBox()];
-      if (!over || !under) return "not on the page";
-      const apart = over.y + over.height <= under.y || under.y + under.height <= over.y || over.x + over.width <= under.x || under.x + under.width <= over.x;
-      return apart ? "clear" : "covered";
-    })
-    .toBe("clear");
-}
-
-// Presses the middle of the button where it is. A locator's click would first scroll the button clear of what covers it.
-async function pressInPlace(page: Page, button: Locator, isMobile: boolean) {
-  const box = (await button.boundingBox())!;
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  await (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 }
 
 test.describe("Recipe create and edit", () => {

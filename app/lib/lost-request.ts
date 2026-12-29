@@ -18,6 +18,12 @@ export function sayRequestLost(pressed: readonly Press[]): void {
   keepInReach(pressed, LOST_REQUEST_TOAST);
 }
 
+/** Takes the message off, now that the person is sending again. */
+export function clearLostRequest(): void {
+  toast.dismiss(LOST_REQUEST_TOAST);
+  letGoOfAll();
+}
+
 /**
  * The clientAction of a page that has no words of its own for a lost connection: a route exports it with
  * `export { keepPageWhenLost as clientAction } from "~/lib/lost-request";`.
@@ -32,11 +38,10 @@ export function sayRequestLost(pressed: readonly Press[]): void {
  * The page's action data becomes `null`: not a success, and not the refusal it may have shown before. The 503 stops
  * React Router reloading the page's data, which would fail the same way.
  */
-export async function keepPageWhenLost({ serverAction }: ClientActionFunctionArgs): Promise<unknown> {
+export async function keepPageWhenLost({ serverAction }: Omit<ClientActionFunctionArgs, "serverAction"> & { serverAction: () => Promise<unknown> }): Promise<unknown> {
   // Read now: they may press something else while they wait.
   const pressed = pressedControls();
-  toast.dismiss(LOST_REQUEST_TOAST);
-  letGoOfAll();
+  clearLostRequest();
   try {
     const answer = await serverAction();
     const saved = savedEarlierIn(answer);

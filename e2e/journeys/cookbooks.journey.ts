@@ -4,7 +4,8 @@
 // recipe and adds its own fork from the cookbook page's "Recipe" select. On a phone the tab bar stays on the
 // cookbook list and a cookbook's page, and hides on the new-cookbook form and the title editor
 // (R-M3-2); a rename closes the editor with a short confirmation (R-M3-3). A new cookbook whose answer is
-// lost keeps the page and its title, and creating it again makes one cookbook (#1534).
+// lost keeps the page and its title, and creating it again makes one cookbook (#1534). A
+// delete whose answer is lost can be confirmed again with the message still up (#1562).
 //
 // Both device projects run this file at the same time as the same scratch user, so every cookbook
 // here has a name unique to this device and run, and the tests assert only on their own cookbooks,
@@ -14,6 +15,7 @@
 // fork title, and the fork is picked and checked by its own recipe id.
 import { test, expect } from "./support/journey";
 import type { Page } from "@playwright/test";
+import { expectClear, pressInPlace } from "./support/message-clear";
 import { openDisclosure, pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
 import { scratchStorageStatePath } from "./support/personas";
 import { expectLastRowClearsTabBar } from "./support/tab-bar-clearance";
@@ -358,6 +360,48 @@ test.describe("Cookbooks", () => {
     await expect(cookbookLink(page, title)).toHaveCount(1);
     await verifyAfterReload(async () => {
       await expect(cookbookLink(page, title)).toHaveCount(1);
+    });
+  });
+
+  test("a cookbook whose delete gets no answer can be deleted again with the message still up @mutates", async ({ page, isMobile, verifyAfterReload, expectConsoleError }, testInfo) => {
+    const title = `Journey lost delete ${uniqueSuffix()}`;
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const deleteCookbook = page.getByRole("button", { name: "Delete cookbook", exact: true });
+    const deleteDialog = page.getByRole("alertdialog", { name: "Delete this cookbook?" });
+
+    await page.goto("/cookbooks/new");
+    await waitForHydration(page);
+    await page.getByRole("textbox", { name: /Cookbook Title/ }).fill(title);
+    await page.getByRole("button", { name: "Create cookbook", exact: true }).click();
+    await expect(page).toHaveURL(COOKBOOK_URL);
+    await expect(cookbookHeading(page, title)).toBeVisible();
+
+    // The phone is on its side, where the box and the message have the least room.
+    if (isMobile) await page.setViewportSize({ width: 734, height: 343 });
+    const cookbookRequest = `${new URL(page.url()).pathname}.data`;
+    const deleteRequest = (url: URL) => url.pathname === cookbookRequest;
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/cookbooks\/[^/]+\.data/, optional: true });
+    await page.route(deleteRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.abort("connectionreset");
+    });
+    await openOwnerTools(page);
+    await deleteCookbook.click();
+    await deleteDialog.getByRole("button", { name: "Delete it", exact: true }).click();
+    await expect(lostMessage).toBeVisible();
+    await expect(deleteDialog).toHaveCount(0);
+
+    // Asked again, the whole box is clear of the message, and "Delete it" works where it is.
+    await page.unroute(deleteRequest);
+    await deleteCookbook.click();
+    await expectClear(lostMessage, deleteDialog);
+    await testInfo.attach("lost-cookbook-delete-message", { body: await page.screenshot(), contentType: "image/png" });
+    await pressInPlace(page, deleteDialog.getByRole("button", { name: "Delete it", exact: true }), isMobile);
+    await expect(page).toHaveURL(pathUrl("/cookbooks"));
+    await expect(lostMessage).toHaveCount(0);
+    await verifyAfterReload(async () => {
+      await expect(cookbooksHeading(page)).toBeVisible();
+      await expect(cookbookRow(page, title)).toHaveCount(0);
     });
   });
 });

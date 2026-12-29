@@ -100,7 +100,9 @@ import {
 } from "~/lib/cookbook-membership-compat.server";
 import { productActivationPendingWebResponse } from "~/lib/saved-recipe-cutover.server";
 import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.server";
-import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
+import { clearLostRequest, keepPageWhenLost, sayRequestLost } from "~/lib/lost-request";
+import { isNetworkFailureResult, revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
+import { pressedControls } from "~/lib/pressed-controls";
 import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { countLabel } from "~/lib/count-label";
@@ -202,18 +204,17 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 
 // The intents that leave the same result when applied twice: a rename sets a fixed title, and
 // adding a recipe that is already in the cookbook keeps one copy. Only these are sent again when
-// a submission got no answer (useResendLostSubmission); a delete or a removal is not.
+// a submission got no answer (useResendLostSubmission); a delete or a removal is not, and says so at once.
 const IDEMPOTENT_INTENTS = new Set(["updateTitle", "addRecipe"]);
 
-export async function clientAction({ request, serverAction }: Route.ClientActionArgs) {
-  const formData = await request.clone().formData();
+export async function clientAction(args: Route.ClientActionArgs) {
+  const formData = await args.request.clone().formData();
   const intent = formData.get("intent");
-  const name = typeof intent === "string" ? intent : null;
+  if (typeof intent !== "string" || !IDEMPOTENT_INTENTS.has(intent)) return keepPageWhenLost(args);
+  clearLostRequest();
   // In the order they were sent, so the second request's body is the first one's.
-  const resend = name !== null && IDEMPOTENT_INTENTS.has(name)
-    ? Object.fromEntries([...formData].filter((entry): entry is [string, string] => typeof entry[1] === "string"))
-    : null;
-  return submitOrReportLostRequest(serverAction, { intent: name, resend });
+  const resend = Object.fromEntries([...formData].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  return submitOrReportLostRequest(args.serverAction, { intent, resend });
 }
 
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
@@ -409,6 +410,11 @@ export default function CookbookDetail() {
   // the error. Each submission yields a new actionData object, so this runs once per result.
   useEffect(() => {
     if (resendingLostSubmission) return;
+    // An add whose second try was lost too. A rename says so in its editor, below.
+    if (actionData?.intent !== "updateTitle" && isNetworkFailureResult(actionData)) {
+      sayRequestLost(pressedControls());
+      return;
+    }
     // Saving, removing or deleting when the database was briefly unavailable: say so, so the cook
     // can try again.
     if (
