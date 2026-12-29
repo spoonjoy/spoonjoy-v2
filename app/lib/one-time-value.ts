@@ -43,10 +43,11 @@ export function noteAnswer(answer?: unknown): void {
 
 /** A save's answer until another save on the page ends, however that ends, so a page never says two saves' outcomes at once. */
 export function useLatestAnswer<T>(answer: T): T | undefined {
+  // An answer that was lost (`null`) says nothing about any save, but a form may need to know of it.
   const last = useSyncExternalStore(subscribe, () => lastSaveEnded, () => 0);
   // The page opened with this one (without JavaScript), so nothing noted it.
   if (Object(answer) === answer && !answeredAt.has(answer as object)) answeredAt.set(answer as object, last);
-  return (answeredAt.get(answer as object) ?? 0) < last ? undefined : answer;
+  return answer !== null && (answeredAt.get(answer as object) ?? 0) < last ? undefined : answer;
 }
 
 /** Whether `page` was asked for before the save behind `answer` was answered, so it may not show that save. */
@@ -68,17 +69,35 @@ export function hearAccount(id: string | null, at = oneTimeClock()): void {
 
 export const ACCOUNT_CHECK_MS = 2_000;
 
+let savesUnderWay = 0;
+/** When the last save got its answer, or lost it. */
+let lastSaveSettled = 0;
+
+/** Sends a save, noting that it is under way: it can give the tab a new session, so an older one counts for nothing. */
+export async function notingSave<T>(send: () => Promise<T>): Promise<T> {
+  savesUnderWay += 1;
+  try {
+    return await send();
+  } finally {
+    savesUnderWay -= 1;
+    lastSaveSettled = oneTimeClock();
+  }
+}
+
 /**
- * Asks the server whose account this tab is, while a value is kept: most answers don't say, and another tab can have
- * signed out or in as somebody else. No answer, or not soon, says nothing about the account, so the value stays.
+ * Asks the server whose account this tab is, while a value is kept or, with `anyway`, about to be: most answers don't
+ * say, and another tab can have signed out or in as somebody else. No answer, or not soon, says nothing about the
+ * account, so the value stays.
  */
-export async function checkAccount(): Promise<void> {
-  if (!kept?.account) return;
+export async function checkAccount(anyway = false): Promise<void> {
+  if (!anyway && !kept?.account) return;
   const asked = oneTimeClock();
   try {
     const me = await fetch("/api/v1/me", { signal: AbortSignal.timeout(ACCOUNT_CHECK_MS) });
-    if (me.status === 401) hearAccount(null, asked);
-    else if (me.ok) hearAccount(((await me.json()) as { data: { id: string } }).data.id, asked);
+    if (me.status === 401) {
+      // Signed out, unless a save meanwhile replaced the session this asked with. That save asks again itself.
+      if (savesUnderWay === 0 && lastSaveSettled < asked) hearAccount(null, asked);
+    } else if (me.ok) hearAccount(((await me.json()) as { data: { id: string } }).data.id, asked);
   } catch {
     // Offline, too slow, or the server is down.
   }
@@ -116,7 +135,7 @@ export function keepOneTimeValue(path: string, answer: object, value: OneTimeVal
   if (value.account) {
     // Somebody else signed in while the answer was on its way.
     if (account.id !== value.account && account.at > sent) return;
-    hearAccount(value.account);
+    hearAccount(value.account, sent);
   }
   set({ ...value, path, answer, sent, madeAt: oneTimeClock() });
 }
@@ -124,15 +143,15 @@ export function keepOneTimeValue(path: string, answer: object, value: OneTimeVal
 /**
  * Takes a value off the screen from the press of a save that may end it: the one named `id`, or whichever there is. Call
  * what it returns once the save ended. The value comes back at once only when the save surely changed nothing. Otherwise
- * only a page load that began later and still lists it brings it back, whatever the answer said.
+ * only a page load that began after the save's answer, at `at`, and still lists it brings it back, whatever the answer said.
  */
-export function revokeOneTimeValue(id?: string): (changedNothing: boolean) => void {
+export function revokeOneTimeValue(id?: string): (changedNothing: boolean, at: number) => void {
   const revoke: Revoke = { id, answeredAt: Infinity };
   revokes.push(revoke);
   set(kept && { ...kept });
-  return (changedNothing) => {
+  return (changedNothing, at) => {
     if (changedNothing) revokes = revokes.filter((other) => other !== revoke);
-    revoke.answeredAt = oneTimeClock();
+    revoke.answeredAt = at;
     set(kept && { ...kept });
   };
 }
@@ -149,9 +168,9 @@ export function hasOneTimeValue(path: string): boolean {
 
 const seen = new WeakSet<object>();
 
-/** Notes that the person has the value on screen, on the error page. */
-export function noteSeen(): void {
-  if (kept) seen.add(kept.answer);
+/** Notes that the person has this value (`useShowsOneTimeValue`) on screen, on the error page. */
+export function noteSeen(value: OneTimeValue): void {
+  seen.add((value as Kept).answer);
 }
 
 /** Whether the value `answer` brought is new to the person. It says yes once. */
@@ -212,16 +231,16 @@ export function useOneTimeAnswer<T extends object>(answer: T | undefined, valueO
 }
 
 /**
- * Takes the word of the page at `path` on which values work: one it doesn't list is gone, whatever is on screen, and one
- * it lists outlived the saves that may have ended it. Only a load that began after the value was made, and after those
- * saves were answered, can say so.
+ * Takes the word of the page at `path` on which values work. One it doesn't list is gone for good, once the load began
+ * after the value was made. One it lists outlived the saves that may have ended it, once the load began after their answers.
  */
 function hearList(path: string, listed: readonly string[], began: number): void {
-  if (kept?.path !== path) return;
+  if (kept?.path !== path || began < kept.madeAt) return;
+  if (!listed.includes(kept.id)) return set(null);
   const ends = revokesOf(kept);
-  if (began < Math.max(kept.madeAt, ...ends.map((revoke) => revoke.answeredAt))) return;
+  if (ends.some((revoke) => began < revoke.answeredAt)) return;
   revokes = revokes.filter((revoke) => !ends.includes(revoke));
-  set(listed.includes(kept.id) ? { ...kept } : null);
+  set({ ...kept });
 }
 
 /**

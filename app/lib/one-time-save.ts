@@ -1,6 +1,6 @@
 import type { ClientActionFunctionArgs } from "react-router";
 import { keepPageWhenLost } from "~/lib/lost-request";
-import { keepOneTimeValue, oneTimeClock, revokeOneTimeValue, type OneTimeValue } from "~/lib/one-time-value";
+import { checkAccount, keepOneTimeValue, oneTimeClock, revokeOneTimeValue, type OneTimeValue } from "~/lib/one-time-value";
 import { keepOneTimeResult } from "~/lib/quiet-reload";
 
 /** The ways a page's saves make and end the values it shows once. */
@@ -26,18 +26,29 @@ export async function saveOnOneTimePage<Answer extends object, Page extends obje
   const ended = ends?.(await request.clone().formData());
   const answered = ended ? revokeOneTimeValue(ended === "all" ? undefined : ended) : undefined;
   let unchanged = false;
+  let settled = sent;
+  const { serverAction } = args as ClientActionFunctionArgs;
+  const timed = async () => {
+    try {
+      return await serverAction();
+    } finally {
+      settled = oneTimeClock();
+    }
+  };
   try {
-    const answer = (await keepPageWhenLost(args as ClientActionFunctionArgs)) as Answer | null;
+    const answer = (await keepPageWhenLost({ ...(args as ClientActionFunctionArgs), serverAction: timed as typeof serverAction })) as Answer | null;
     // A lost answer is `null` with a 503 (keepPageWhenLost).
     if (!answer || "init" in answer) return answer;
     unchanged = Boolean(changedNothing?.(answer));
     const value = valueIn(answer);
     if (value) {
+      // Nothing was kept while it was on its way, so nothing noticed another account signing in.
+      await checkAccount(true);
       keepOneTimeValue(new URL(request.url).pathname, answer, value, sent);
       keepOneTimeResult<Page>(request, answer, (shown) => saved(answer, shown));
     }
     return answer;
   } finally {
-    answered?.(unchanged);
+    answered?.(unchanged, settled);
   }
 }

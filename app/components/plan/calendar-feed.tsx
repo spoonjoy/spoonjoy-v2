@@ -57,6 +57,8 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
   const latest = useCurrentAnswer(fetcher.data, fetcher.state !== "idle");
   const answer = fetcher.data ? latest : pageAnswer;
   const busy = fetcher.formData?.get("intent");
+  // One at a time: the other, sent meanwhile, would drop this one's answer, and nobody could say which the server did last.
+  const waiting = fetcher.state === "submitting";
   const lastMade = answer?.intent === MAKE && answer.feedUrl ? answer : undefined;
   // A link made in this visit shows until the sheet closes; reopened, the sheet treats it like any older link.
   const made = useOneTimeAnswer(lastMade, calendarLinkIn, madeAt === null ? [] : [madeAt]);
@@ -113,14 +115,14 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
           <div className="flex flex-wrap gap-2">
             {freshUrl ? null : (
               <FeedForm fetcher={fetcher} intent={MAKE}>
-                <Button ref={makeButton} type="submit" size="sm" loading={busy === MAKE} loadingLabel="Making a calendar link">
+                <Button ref={makeButton} type="submit" size="sm" disabled={waiting && busy === REVOKE} loading={busy === MAKE} loadingLabel="Making a calendar link">
                   {hasLink ? "Make a new link" : "Make a calendar link"}
                 </Button>
               </FeedForm>
             )}
             {hasLink ? (
               <FeedForm fetcher={fetcher} intent={REVOKE}>
-                <Button type="submit" variant="outline" tone="destructive" size="sm" loading={busy === REVOKE} loadingLabel="Turning off the calendar link">
+                <Button type="submit" variant="outline" tone="destructive" size="sm" disabled={waiting && busy === MAKE} loading={busy === REVOKE} loadingLabel="Turning off the calendar link">
                   Turn off link
                 </Button>
               </FeedForm>
