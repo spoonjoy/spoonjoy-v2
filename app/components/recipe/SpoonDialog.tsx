@@ -18,8 +18,7 @@ import {
 } from "~/lib/recipe-image";
 import { localDateTimeToIso } from "~/lib/cooked-at";
 import { claim } from "~/lib/ouro/claims";
-import { useWriteToken } from "~/hooks/use-write-token";
-import type { SavedEarlier } from "~/lib/lost-request";
+import { useAnswerWriteToken } from "~/hooks/use-write-token";
 
 /* istanbul ignore next -- @preserve backdrop closes are intentionally ignored while a post is in flight */
 function ignoreCloseWhilePosting() {}
@@ -32,8 +31,8 @@ export interface SpoonDialogProps {
   coverPromptMode?: "none" | "first-photo" | "optional-update";
   /** Messages bound to this dialog's actual accepted response with formErrors. */
   errors?: ReadonlyFormErrors;
-  /** The last answer's word that an earlier send was saved: the person knows about that cook, so the next send is a new one. */
-  savedEarlier?: SavedEarlier;
+  /** The page's last answer, which tells whether the cook sent last is logged. */
+  answer?: { success?: unknown; intent?: unknown; savedEarlier?: unknown } | null;
 }
 
 export function SpoonDialog({
@@ -43,7 +42,7 @@ export function SpoonDialog({
   isOriginCookCandidate,
   coverPromptMode = "none",
   errors: formErrors,
-  savedEarlier,
+  answer,
 }: SpoonDialogProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const submitInFlightRef = useRef(false);
@@ -55,18 +54,13 @@ export function SpoonDialog({
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [useAsRecipeCover, setUseAsRecipeCover] = useState(false);
   const [submitStarted, setSubmitStarted] = useState(false);
-  // One cook per opening of the dialog: a resubmit (after the server could not save it, or a
-  // double tap) carries the same token, and the server logs one cook for it. It is made when the
-  // dialog opens, in the browser, never during server rendering.
-  const [spoonToken, renewSpoonToken] = useWriteToken();
-
-  useEffect(() => {
-    if (isOpen) renewSpoonToken();
-  }, [isOpen, renewSpoonToken]);
-
-  useEffect(() => {
-    if (savedEarlier) renewSpoonToken();
-  }, [savedEarlier, renewSpoonToken]);
+  // One cook per token: a resubmit (after a refusal, a lost answer or a double tap) carries the same one, even when the
+  // dialog was closed in between, and the server logs one cook for it. Once an answer says a cook is logged, the next
+  // one is new.
+  const spoonToken = useAnswerWriteToken(
+    answer,
+    Boolean(answer?.savedEarlier) || (answer?.success === true && answer.intent === "createSpoon"),
+  );
 
   useEffect(() => {
     if (!isOpen) {

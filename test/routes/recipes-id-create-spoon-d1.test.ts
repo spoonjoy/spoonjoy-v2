@@ -181,13 +181,13 @@ describe("logging a cook on a D1 binding", () => {
 
   it("refuses a photo that is not an image before storing it", async () => {
     const text = new Blob([new TextEncoder().encode("not an image")], { type: "text/plain" });
-    await expect(post(ownerId, { photo: text })).rejects.toMatchObject({ status: 400 });
+    await expect(post(ownerId, { photo: text })).resolves.toMatchObject({ data: { intent: "createSpoon", error: "Photos must be JPG, PNG, or WebP." }, init: { status: 400 } });
     expect(bucket.put).not.toHaveBeenCalled();
     expect(await db.recipeSpoon.count()).toBe(0);
   });
 
   it("answers 400 for an empty cook, 404 for a missing recipe, and writes nothing", async () => {
-    await expect(post(cookId, { note: "   " })).rejects.toMatchObject({ status: 400 });
+    await expect(post(cookId, { note: "   " })).resolves.toMatchObject({ init: { status: 400 } });
     await expect(post(cookId, { note: "Good" }, { id: "missing-recipe" })).rejects.toMatchObject({ status: 404 });
     expect(await db.recipeSpoon.count()).toBe(0);
     expect(platform.getRequestDb).not.toHaveBeenCalled();

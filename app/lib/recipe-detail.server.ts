@@ -122,6 +122,14 @@ function spoonErrorToResponse(error: unknown): never {
   throw error;
 }
 
+/** A cook refused for what it says, answered to the dialog so it stays open with the words and photo. */
+function refusedSpoonAnswer(error: unknown) {
+  if (error instanceof SpoonValidationError) {
+    return data({ intent: "createSpoon", error: error.message }, { status: 400 });
+  }
+  return spoonErrorToResponse(error);
+}
+
 function getCloudflareCtx(context: AppLoadContext): {
   bucket?: R2Bucket;
   env: (ImageGenEnv & PostHogServerEnv & { DB?: unknown }) | null;
@@ -504,19 +512,23 @@ async function handleCreateSpoonOnD1(
   const { bucket, env, vapidEnv, nativePushEnv, waitUntil } = getCloudflareCtx(context);
   // The D1 binding comes from the environment, so it is always present here.
   const postHogConfig = resolvePostHogServerConfig(env as NonNullable<typeof env>);
-  // The dialog sends a token made when it opened, and the spoon's id comes from it, so a resubmit
-  // of the same cook (after a 503, or a double tap) answers the spoon already logged. One that says
+  // The dialog sends a token it keeps until an answer settles it, and the spoon's id comes from it, so a
+  // resubmit of the same cook (after a 503, a lost answer or a double tap) answers the spoon already logged. One that says
   // something else than the first is told what was saved, and leaves the dialog as it is. A cook
   // deleted since is not coming back, so the form then logs a new one.
   const logCook = async (kind: string) => {
     const sent = await sentForm(kind, userId, formData, "spoonToken");
     const { id, sameForm } = sent;
-    const logged = await createSpoonOnD1(d1, { id, sameForm, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket })
-      .catch(spoonErrorToResponse);
-    return { sent, result: logged };
+    return { sent, result: await createSpoonOnD1(d1, { id, sameForm, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket }) };
   };
-  let { sent, result } = await logCook(`spoon:${recipeId}`);
-  while (result.replayed === "deleted") ({ sent, result } = await logCook(`spoon:${result.spoon.id}`));
+  let logged: Awaited<ReturnType<typeof logCook>>;
+  try {
+    logged = await logCook(`spoon:${recipeId}`);
+    while (logged.result.replayed === "deleted") logged = await logCook(`spoon:${logged.result.spoon.id}`);
+  } catch (error) {
+    return refusedSpoonAnswer(error);
+  }
+  const { sent, result } = logged;
   if (result.replayed === "changed") {
     // The query makes the browser load the recipe, with the cook, even from the recipe's own page.
     const href = `/recipes/${recipeId}?cook=${result.spoon.id}#cooks`;
@@ -595,11 +607,12 @@ async function handleCreateSpoon(
   // POSTHOG_KEY is absent).
   const postHogConfig = resolvePostHogServerConfig(env ?? {});
 
-  const result = await createSpoon(
-    database,
-    { chefId: userId, recipeId, photoFile, note, nextTime, cookedAt },
-    { bucket },
-  ).catch(spoonErrorToResponse);
+  let result: Awaited<ReturnType<typeof createSpoon>>;
+  try {
+    result = await createSpoon(database, { chefId: userId, recipeId, photoFile, note, nextTime, cookedAt }, { bucket });
+  } catch (error) {
+    return refusedSpoonAnswer(error);
+  }
 
   // Notify the recipe owner when someone else cooks their recipe.
   try {

@@ -22,6 +22,7 @@ import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { oversizedMultipartUpload } from "../helpers/oversized-upload";
 import { FOOD_IMAGE_SIZE_MESSAGE } from "~/lib/recipe-image";
+import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 
 /** Log cook and Edit live in the recipe's ⋯ menu: open it and return the item. */
 async function recipeMenuItem(name: string | RegExp) {
@@ -521,7 +522,7 @@ describe("Recipes $id route — spoons + provenance", () => {
   });
 
   it("keeps the SpoonDialog open with its note and photo when the cook gets no answer, and logs it with the same token next time", async () => {
-    const sent: { token: unknown; note: unknown; photo: string }[] = [];
+    const sent: { token: unknown; note: unknown; photo?: string }[] = [];
     const answers = [
       async () => data({ intent: "createSpoon", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 }),
       () => Promise.reject(new TypeError("Failed to fetch")),
@@ -547,7 +548,7 @@ describe("Recipes $id route — spoons + provenance", () => {
         }),
         action: async (args) => {
           const form = await args.request.clone().formData();
-          sent.push({ token: form.get("spoonToken"), note: form.get("note"), photo: (form.get("photo") as File).name });
+          sent.push({ token: form.get("spoonToken"), note: form.get("note"), photo: (form.get("photo") as File | null)?.name });
           return clientAction({ ...args, serverAction: answers.shift()! } as never);
         },
       },
@@ -649,6 +650,92 @@ describe("Recipes $id route — spoons + provenance", () => {
     expect(tokens).toEqual([tokens[0], tokens[0], tokens[2], tokens[2]]);
     expect(tokens[2]).not.toBe(tokens[0]);
     expect(sent.slice(1).map((form) => form.note)).toEqual(Array(3).fill("crusty, and burnt"));
+  });
+
+  it("shows why a cook was refused in the dialog with its note and photo, and keeps its token when closed until an answer settles it", async () => {
+    const sent: { token: unknown; note: unknown; photo?: string }[] = [];
+    const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+    const logged = (id: string) => async () => ({ success: true, intent: "createSpoon", spoon: { id } });
+    const answers = [
+      async (args: Parameters<typeof action>[0]) => {
+        const refused = await action(args) as unknown as { data: unknown; init: ResponseInit };
+        return data(refused.data, refused.init);
+      },
+      lost,
+      logged("spoon-1"),
+      logged("spoon-2"),
+    ];
+    const Stub = createTestRoutesStub([
+      {
+        path: "/recipes/:id",
+        Component: () => <><RecipeDetail /><Toaster /></>,
+        loader: () => ({
+          recipe: { id: recipeId, title: "Mock Recipe", description: null, servings: null, sourceUrl: null, chef: { id: "c1", username: "testchef", photoUrl: null }, steps: [] },
+          coverImageUrl: "/p.png",
+          isOwner: false,
+          cookbooks: [],
+          savedInCookbookIds: [],
+          hasIngredientsInShoppingList: false,
+          spoons: [],
+          isOriginCookCandidate: false,
+        }),
+        action: async (args) => {
+          const form = await args.request.clone().formData();
+          sent.push({ token: form.get("spoonToken"), note: form.get("note"), photo: (form.get("photo") as File | null)?.name });
+          const answer = answers.shift()!;
+          const body = new UndiciFormData();
+          for (const [name, value] of form.entries()) if (typeof value === "string") body.append(name, value);
+          const request = new UndiciRequest(`http://localhost/recipes/${recipeId}`, { method: "POST", headers: { cookie: cookSessionCookie }, body }) as unknown as Request;
+          const serverAction = () => answer({ request, params: { id: recipeId }, context: { cloudflare: { env: null } } } as never);
+          return clientAction({ ...args, serverAction } as never);
+        },
+      },
+    ]);
+    render(<Stub initialEntries={[`/recipes/${recipeId}`]} />);
+    const open = async (note: string) => {
+      await userEvent.click(await recipeMenuItem(/log cook/i));
+      await userEvent.type(await screen.findByLabelText(/^note/i), note);
+    };
+    const press = async () => {
+      const logCook = screen.getByRole("button", { name: /^log cook$/i });
+      await waitFor(() => expect(logCook).toBeEnabled());
+      await userEvent.click(logCook);
+    };
+    const closed = () => waitFor(() => expect(screen.queryByRole("dialog", { name: "Log a cook" })).toBeNull(), { timeout: 5000 });
+
+    await open("porn bread");
+    const chosen = new DataTransfer();
+    chosen.items.add(validImageFile("cook.png"));
+    const photoInput = screen.getByLabelText<HTMLInputElement>(/^photo/i);
+    photoInput.files = chosen.files;
+    fireEvent.change(photoInput);
+    await press();
+    expect(await findShownAlert()).toHaveTextContent(OBJECTIONABLE_CONTENT_MESSAGE);
+    expect(screen.getByLabelText(/^note/i)).toHaveValue("porn bread");
+    expect(screen.getByText("cook.png")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await closed();
+
+    await open("crusty");
+    await press();
+    const notifications = screen.getByRole("region", { name: "Notifications" });
+    await within(notifications).findByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^log cook$/i })).toBeEnabled());
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Log a cook" })).getByRole("button", { name: "Close" }));
+    await closed();
+
+    await open("crusty");
+    await press();
+    await closed();
+    await open("crusty");
+    await press();
+    await closed();
+
+    const tokens = sent.map(({ token }) => token);
+    expect(tokens[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(tokens.slice(1, 3)).toEqual([tokens[0], tokens[0]]);
+    expect(tokens[3]).not.toBe(tokens[0]);
+    expect(sent.map(({ note }) => note)).toEqual(["porn bread", "crusty", "crusty", "crusty"]);
   });
 
   it("refuses an oversized spoon upload with 413 before buffering the whole body", async () => {
@@ -917,20 +1004,13 @@ describe("Recipes $id route — spoons + provenance", () => {
       body: fd,
     }) as unknown as Request;
 
-    let caught: unknown = null;
-    try {
-      await action({
-        request,
-        params: { id: recipeId },
-        context: { cloudflare: { env: null } } as any,
-      });
-    } catch (e) {
-      caught = e;
-    }
+    const refused = await action({
+      request,
+      params: { id: recipeId },
+      context: { cloudflare: { env: null } } as any,
+    });
 
-    expect(caught).toBeInstanceOf(Response);
-    expect((caught as Response).status).toBe(400);
-    expect(await (caught as Response).text()).toBe("Photos must be JPG, PNG, or WebP.");
+    expect(refused).toMatchObject({ data: { intent: "createSpoon", error: "Photos must be JPG, PNG, or WebP." }, init: { status: 400 } });
   });
 
   it("action with intent=createSpoon rejects an empty payload with 400", async () => {
@@ -941,18 +1021,13 @@ describe("Recipes $id route — spoons + provenance", () => {
       headers: { cookie: cookSessionCookie },
       body: fd,
     }) as unknown as Request;
-    let caught: unknown = null;
-    try {
-      await action({
-        request,
-        params: { id: recipeId },
-        context: { cloudflare: { env: null } } as any,
-      });
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(Response);
-    expect((caught as Response).status).toBe(400);
+    const refused = await action({
+      request,
+      params: { id: recipeId },
+      context: { cloudflare: { env: null } } as any,
+    });
+
+    expect(refused).toMatchObject({ data: { intent: "createSpoon", error: expect.stringContaining("at least one of") }, init: { status: 400 } });
   });
 
   it("action with intent=deleteSpoon soft-deletes a spoon owned by the requester", async () => {

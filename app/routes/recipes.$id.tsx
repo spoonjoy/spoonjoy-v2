@@ -831,7 +831,7 @@ function RecipeDetail() {
         isOriginCookCandidate={isOriginCookCandidate}
         coverPromptMode={coverPromptMode}
         errors={spoonErrors}
-        savedEarlier={actionData?.savedEarlier}
+        answer={actionData}
       />
 
       {layoutDialog}
