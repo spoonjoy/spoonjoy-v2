@@ -264,9 +264,7 @@ describe("/households/:id", () => {
     ]);
     render(<Stub initialEntries={[`/households/${id}`]} />);
     const button = await screen.findByRole("button", { name: "Leave household" });
-    expect(button).toHaveAccessibleDescription(expect.stringContaining("Leaving deletes this household for good"));
-    expect(screen.getByText(/Weekly shop — 0 items/)).toBeInTheDocument();
-    expect(screen.getByText(/There are no planned meals/)).toBeInTheDocument();
+    expect(button).toHaveAccessibleDescription("You’re the last person in The Lee kitchen, so leaving deletes it for good. Nothing is on its shared lists (Weekly shop) or its meal plan. Invites you’ve sent stop working.");
     await userEvent.click(button);
     await screen.findByText("All households");
     expect(database.sqlite.prepare(`SELECT * FROM "Household" WHERE "id" = ?`).get(id)).toBeUndefined();
@@ -276,9 +274,12 @@ describe("/households/:id", () => {
     const id = await makeHousehold();
     database.sqlite.prepare(`INSERT INTO "HouseholdList" ("id", "householdId", "name") VALUES ('list', ?, 'Weekly shop')`).run(id);
     database.sqlite.prepare(`INSERT INTO "HouseholdListItem" ("id", "listId", "text") VALUES ('item', 'list', '2 lemons')`).run();
-    const action = vi.fn();
+    const action = vi.fn(async ({ request }: { request: Request }) => payload(await call(householdAction, `/households/${id}`, "ann", Object.fromEntries(await request.formData()) as Record<string, string>)));
     const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
-    const Stub = createTestRoutesStub([{ path: "/households/:id", Component: HouseholdPage, loader: () => loaded, action }]);
+    const Stub = createTestRoutesStub([
+      { path: "/households/:id", Component: HouseholdPage, loader: () => loaded, action },
+      { path: "/households", Component: () => <p>All households</p> },
+    ]);
     render(<Stub initialEntries={[`/households/${id}`]} />);
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Leave household" });
@@ -288,6 +289,10 @@ describe("/households/:id", () => {
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining("Weekly shop"));
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(cancel).toHaveFocus());
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(within(dialog).getByRole("region", { name: "What leaving deletes" })).toHaveFocus();
+    await user.keyboard("{Tab}");
+    expect(cancel).toHaveFocus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     await waitFor(() => expect(button).toHaveFocus());
@@ -298,6 +303,100 @@ describe("/households/:id", () => {
     expect(action).not.toHaveBeenCalled();
     expect(database.sqlite.prepare(`SELECT "text" FROM "HouseholdListItem"`).all()).toEqual([{ text: "2 lemons" }]);
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdMember"`).get()).toEqual({ n: 1 });
+    await user.keyboard("{Enter}");
+    const confirming = await screen.findByRole("alertdialog");
+    await user.click(within(confirming).getByRole("button", { name: "Leave and delete household" }));
+    await screen.findByText("All households");
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdListItem"`).get()).toEqual({ n: 0 });
+  });
+
+  it("says a household without lists or meals holds neither, and doesn't warn while others stay", async () => {
+    const id = await makeHousehold();
+    const show = async () => {
+      const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
+      const Stub = createTestRoutesStub([{ path: "/households/:id", Component: HouseholdPage, loader: () => loaded }]);
+      render(<Stub initialEntries={[`/households/${id}`]} />);
+      return screen.findByRole("button", { name: "Leave household" });
+    };
+    expect(await show()).toHaveAccessibleDescription(expect.stringContaining("It has no shared lists or planned meals."));
+    cleanup();
+    database.sqlite.prepare(`INSERT INTO "HouseholdMember" ("householdId", "userId", "role") VALUES (?, 'ben', 'owner')`).run(id);
+    expect(await show()).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/last person/)).not.toBeInTheDocument();
+  });
+
+  it("names the meals from today in the plan's time zone, and counts the ones from earlier days", async () => {
+    vi.useFakeTimers({ now: new Date("2027-03-02T03:00:00Z"), toFake: ["Date"] });
+    try {
+      const id = await makeHousehold();
+      database.sqlite.prepare(`INSERT INTO "HouseholdPlan" ("id", "householdId", "timeZone") VALUES ('plan', ?, 'America/New_York')`).run(id);
+      const plan = database.sqlite.prepare(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "title") VALUES (?, 'plan', ?, 'dinner', 'note', ?)`);
+      plan.run("sunday", "2027-02-28", "Roast");
+      const show = async () => {
+        const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
+        const Stub = createTestRoutesStub([{ path: "/households/:id", Component: HouseholdPage, loader: () => loaded }]);
+        render(<Stub initialEntries={[`/households/${id}`]} />);
+        await userEvent.click(await screen.findByRole("button", { name: "Leave household" }));
+        return screen.findByRole("alertdialog");
+      };
+      expect(await show()).toHaveAccessibleDescription(expect.stringContaining("Planned meals: 1 meal from earlier days."));
+      cleanup();
+      plan.run("saturday", "2027-02-27", "Curry");
+      plan.run("monday", "2027-03-01", "Pasta");
+      expect(await show()).toHaveAccessibleDescription(expect.stringContaining("Planned meals: Monday, Mar 1: Dinner, Pasta. 2 meals from earlier days."));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats removed meals as empty but deletes their stored history with the household", async () => {
+    const id = await makeHousehold();
+    database.sqlite.prepare(`INSERT INTO "HouseholdPlan" ("id", "householdId") VALUES ('plan', ?)`).run(id);
+    database.sqlite.prepare(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "title", "deletedAt") VALUES ('removed', 'plan', '2030-06-01', 'dinner', 'note', 'Removed meal', CURRENT_TIMESTAMP)`).run();
+    const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
+    expect(loaded.departure.meals).toEqual([]);
+    expect(statusOf(await call(householdAction, `/households/${id}`, "ann", { intent: "leave", departureVersion: loaded.departure.version }))).toBe(302);
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdPlanEntry"`).get()).toEqual({ n: 0 });
+  });
+
+  it("shows fresh server confirmation, permits cancellation, then deletes only after confirmation", async () => {
+    const id = await makeHousehold();
+    database.sqlite.prepare(`INSERT INTO "HouseholdMember" ("householdId", "userId", "role") VALUES (?, 'ben', 'owner')`).run(id);
+    const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
+    database.sqlite.prepare(`DELETE FROM "HouseholdMember" WHERE "userId" = 'ben'`).run();
+    database.sqlite.prepare(`INSERT INTO "HouseholdPlan" ("id", "householdId") VALUES ('plan', ?)`).run(id);
+    database.sqlite.prepare(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "title") VALUES ('meal', 'plan', '2030-06-01', 'dinner', 'note', 'Rice night')`).run();
+    const send = vi.fn(async ({ request }: { request: Request }) => payload(await call(householdAction, `/households/${id}`, "ann", Object.fromEntries(await request.formData()) as Record<string, string>)));
+    const Stub = createTestRoutesStub([
+      { path: "/households/:id", Component: HouseholdPage, loader: () => loaded, action: send },
+      { path: "/households", Component: () => <p>All households</p> },
+    ]);
+    render(<Stub initialEntries={[`/households/${id}`]} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Leave household" }));
+    let dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining("so nothing was deleted"));
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining("Saturday, Jun 1, 2030: Dinner, Rice night."));
+    expect(dialog).not.toHaveAccessibleDescription(expect.stringContaining("Shared lists"));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdPlanEntry"`).get()).toEqual({ n: 1 });
+    await user.click(screen.getByRole("button", { name: "Leave household" }));
+    dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Leave and delete household" }));
+    await screen.findByText("All households");
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdPlanEntry"`).get()).toEqual({ n: 0 });
+    expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "Household"`).get()).toEqual({ n: 0 });
+  });
+
+  it("does not disclose deletion contents to someone outside the household", async () => {
+    const id = await makeHousehold();
+    const answer = await call(householdAction, `/households/${id}`, "ben", { intent: "leave" });
+    expect(statusOf(answer)).toBe(403);
+    expect(payload(answer)).not.toHaveProperty("departure");
+    expect(database.sqlite.prepare(`SELECT * FROM "Household" WHERE "id" = ?`).get(id)).toBeTruthy();
   });
 
   it.each(["item", "meal", "rename"] as const)("requires fresh consent when %s changes after loading an empty household", async (change) => {
@@ -361,8 +460,8 @@ describe("/households/:id", () => {
     database.sqlite.prepare(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "title") VALUES ('meal', 'plan', '2030-06-01', 'dinner', 'note', 'Rice night')`).run();
     const answer = await call(householdAction, `/households/${id}`, "ann", { intent: "leave" });
     expect(statusOf(answer)).toBe(409);
-    expect(payload(answer).departure.lists).toMatchObject([{ name: "Weekly shop", items: [{ text: "2 lemons" }] }]);
-    expect(payload(answer).departure.meals).toMatchObject([{ title: "Rice night", date: "2030-06-01" }]);
+    expect(payload(answer).departure.lists).toEqual([{ id: "list", name: "Weekly shop", items: 1 }]);
+    expect(payload(answer).departure.meals).toEqual([{ id: "meal", day: "Saturday, Jun 1, 2030", type: "Dinner", title: "Rice night" }]);
     expect(database.sqlite.prepare(`SELECT * FROM "Household" WHERE "id" = ?`).get(id)).toBeTruthy();
     const left = await call(householdAction, `/households/${id}`, "ann", { intent: "leave", departureVersion: payload(answer).departure.version });
     expect(statusOf(left)).toBe(302);
