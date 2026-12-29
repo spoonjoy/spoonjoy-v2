@@ -1,5 +1,5 @@
 import { contactFragment } from "get-the-app";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -417,7 +417,9 @@ describe("/households/:id", () => {
     let show: (departure: typeof alone | null) => void = () => {};
     const Page = () => {
       const [departure, setDeparture] = useState<typeof alone | null>(alone);
-      show = setDeparture;
+      useEffect(() => {
+        show = setDeparture;
+      }, []);
       return <LeaveHousehold departure={departure} asked={null} onAskedClose={() => {}} />;
     };
     const Stub = createTestRoutesStub([{ path: "/", Component: Page }]);
