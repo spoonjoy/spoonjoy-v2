@@ -1,0 +1,37 @@
+name: Probe 1639, see a fix working
+on:
+  push:
+    branches: [probe/see-1639]
+permissions:
+  contents: read
+jobs:
+  see:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: before, tag: 2026.12.28-ecc141f }
+          - { label: after, tag: 2026.12.28-bce967a }
+          - { label: live }
+    env:
+      LABEL: ${{ matrix.label }}
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: '22' }
+      - name: Try it
+        run: |
+          mkdir -p /tmp/see && cp probe-1639/scale.mjs /tmp/see/ && cd /tmp/see && npm init -y > /dev/null && npm i playwright@1.65.0 > /dev/null
+          npx playwright install --with-deps chromium > /dev/null
+          B=https://spoonjoy.app
+          if [ -n "$TAG" ]; then
+            B=http://localhost:8080
+            docker run -d --name sj --network host -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=2000 -e SPOONJOY_RATE_LIMIT_API_IP_RATE_LIMITER=5000 "ghcr.io/spoonjoy/spoonjoy:$TAG"
+            for i in $(seq 90); do curl -sf http://localhost:8080/health/ready > /dev/null && break; sleep 1; done
+          fi
+          node scale.mjs $B "$LABEL" 2>&1
