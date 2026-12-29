@@ -6,6 +6,7 @@ import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure } from "~/lib/d1-w
 import type { HouseholdStore, HouseholdMemberView, StoredInvite } from "../application/household-store";
 import type { HouseholdRole } from "../model/household";
 import type { HouseholdInvite } from "../model/invite";
+import { HOUSEHOLD_DEPARTURE_SNAPSHOT } from "./household-departure.server";
 
 const INVITE_COLUMNS = `i."id", i."householdId", i."role", i."usesLeft", i."email", i."expiresAt", i."revokedAt", i."createdAt"`;
 
@@ -187,13 +188,18 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
     removeMember: ({ householdId, actorId, userId }) =>
       writeIf(d1Guard(`${IS_OWNER} AND NOT ${IS_OWNER}`, householdId, actorId, householdId, userId), [DELETE_MEMBER, householdId, userId]),
 
-    leave: (householdId, userId) =>
+    leave: (householdId, userId, deletes) =>
       writeIf(
         d1Guard(
-          `NOT ${IS_OWNER}
+          `(NOT ${IS_OWNER}
            OR EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" <> ? AND "role" = 'owner')
-           OR NOT EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" <> ?)`,
+           OR NOT EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" <> ?))
+           ${deletes === undefined ? "" : `AND (
+             EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" <> ?)
+             OR ${HOUSEHOLD_DEPARTURE_SNAPSHOT} = ?
+           )`}`,
           householdId, userId, householdId, userId, householdId, userId,
+          ...(deletes === undefined ? [] : [householdId, userId, householdId, deletes]),
         ),
         [DELETE_MEMBER, householdId, userId],
       ),
