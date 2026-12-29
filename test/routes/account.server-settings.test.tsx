@@ -76,11 +76,13 @@ afterEach(async () => {
 });
 
 describe("/account/server", () => {
-  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
+  async function openPage() {
     const admin = await chef();
     const pageLoader = vi.fn(() => load(admin.cookie));
+    // The root loads once: in an outage, loading it again would show the error page too.
+    const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
     const router = createMemoryRouter([{
-      path: "/", Component: Outlet, loader: () => null, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
       children: [{
         path: "account/server", Component: ServerSettings,
         loader: ({ request }) => ("clientLoader" in serverRoute
@@ -95,6 +97,11 @@ describe("/account/server", () => {
     const user = userEvent.setup();
     render(<RouterProvider router={router} />);
     await screen.findByRole("heading", { name: "This server" });
+    return { user, pageLoader, rootLoader };
+  }
+
+  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
+    const { user, pageLoader, rootLoader } = await openPage();
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Make an invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
@@ -105,8 +112,32 @@ describe("/account/server", () => {
     await user.click(screen.getByRole("button", { name: "Make an invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(2));
+    expect(rootLoader).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
     expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
+
+  it.each(["fails", "works"])("takes a new invite's link away once it is revoked, and only then, when the reload after making it %s", async (reload) => {
+    const { user, pageLoader, rootLoader } = await openPage();
+    rootLoader.mockReturnValue(null);
+    const rows = () => within(screen.getByTestId("server-invites")).queryAllByRole("button", { name: "Revoke" });
+    const make = async (count: number) => {
+      if (reload === "fails") pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
+      await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+      await waitFor(() => expect(rows()).toHaveLength(count));
+      return (await screen.findByTestId("server-invite-link")).textContent;
+    };
+    const first = await make(1);
+    const second = await make(2);
+    expect(second).not.toBe(first);
+    await user.click(rows()[1]!);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent(second!);
+    await user.click(rows()[0]!);
+    await waitFor(() => expect(rows()).toHaveLength(0));
+    expect(screen.queryByTestId("server-invite-link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "This server" })).toBeInTheDocument();
   });
   it("is not indexed", () => {
     expect(meta({} as never)).toEqual([{ title: "Server settings - Spoonjoy" }, { name: "robots", content: "noindex" }]);
@@ -271,7 +302,7 @@ describe("/account/server", () => {
         backups: null,
       },
       (form) => form.get("intent") === "invite"
-        ? { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc" }
+        ? { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc", invite: { id: "invite-1" } }
         : { intent: "revoke", success: true },
     );
     await userEvent.click(await screen.findByRole("button", { name: "Make an invite link" }));

@@ -102,12 +102,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as AccountSettingsActionResult;
-  const credential = made?.success && made.intent === "createApiToken" && made.token && made.credential;
+  const credential = (answer as AccountSettingsActionResult | null)?.credential;
   if (credential) {
+    // Newest first, as the page lists them. One press sent twice makes one token.
     keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
       ...shown,
-      user: { ...shown.user, apiCredentials: [...(shown.user.apiCredentials ?? []).filter(({ id }) => id !== credential.id), credential] },
+      user: { ...shown.user, apiCredentials: [credential, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential.id)] },
     }));
   }
   return answer;

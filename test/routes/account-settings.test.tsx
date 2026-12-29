@@ -1939,13 +1939,15 @@ describe("Account Settings Route", () => {
 
   describe("component - API and app access", () => {
     async function renderWithFailedTokenReload() {
+      // The root loads once until the token shows: in an outage, loading it again would show the error page too.
+      const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
       let cookie = (await createUserSessionCookie(testUserId)).split(";")[0]!;
       const pageLoader = vi.fn(() => loader({
         request: new UndiciRequest("http://localhost:3000/account/settings", { headers: { Cookie: cookie } }),
         context: { cloudflare: { env: null } }, params: {},
       } as never));
       const router = createMemoryRouter([{
-        path: "/", Component: Outlet, loader: () => null, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+        path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
         children: [{
           path: "account/settings", Component: AccountSettings,
           loader: ({ request }) => ("clientLoader" in accountRoute
@@ -1979,13 +1981,21 @@ describe("Account Settings Route", () => {
       await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
       expect(await screen.findByText(/^sj_/, { selector: "code" })).toBeInTheDocument();
       expect(await screen.findByRole("button", { name: "Copy token" })).toBeInTheDocument();
+      expect(rootLoader).toHaveBeenCalledTimes(1);
+      rootLoader.mockReturnValue(null);
       return { user, pageLoader };
     }
 
-    it("keeps a new token after a failed reload and removes it when revoked", async () => {
+    it("keeps a new token after a failed reload, above the ones there were, and removes it when revoked", async () => {
+      await db.apiCredential.create({
+        data: { userId: testUserId, name: "Older program", tokenHash: "older-hash", tokenPrefix: "sj_older", scopes: "kitchen:read", createdAt: new Date("2026-01-01T00:00:00Z") },
+      });
       const { user } = await renderWithFailedTokenReload();
+      expect(screen.getAllByRole("button", { name: /^Revoke (Moving my kitchen|Older program)$/ }).map((button) => button.getAttribute("aria-label")))
+        .toEqual(["Revoke Moving my kitchen", "Revoke Older program"]);
       await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
       await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "Revoke Older program" })).toBeInTheDocument();
     });
 
     it("removes a token shown after a failed reload when signing out everywhere", async () => {
@@ -1993,6 +2003,7 @@ describe("Account Settings Route", () => {
       await user.click(screen.getByRole("button", { name: "Sign out everywhere" }));
       await user.click(screen.getByRole("button", { name: "Confirm sign out everywhere" }));
       await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
+      expect(screen.getByText("No active bearer credentials.")).toBeInTheDocument();
     });
 
     it("still shows an ordinary save's failed reload after making a token", async () => {
