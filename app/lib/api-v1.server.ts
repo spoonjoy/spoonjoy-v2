@@ -4306,7 +4306,7 @@ async function handleReportCreate(args: ApiV1RouteArgs, requestId: string, princ
     details: body.details,
   }).catch(moderationApiError);
   const reporter = await db.user.findUnique({ where: { id: principal.id }, select: { username: true } });
-  const notify = notifyModerators(db, apiV1CloudflareFor(args)?.env as ModerationEnv | undefined, filed, reporter?.username ?? principal.id);
+  const notify = notifyModerators(db, apiV1CloudflareFor(args)?.env as ModerationEnv | undefined, filed, reporter?.username ?? principal.id, principal.id);
   const waitUntil = apiV1WaitUntilFor(args);
   if (waitUntil) waitUntil(notify);
   else await notify;

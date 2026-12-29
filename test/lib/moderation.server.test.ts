@@ -1,6 +1,7 @@
 // Reports, blocks and what they hide (App Store guideline 1.2).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getLocalDb } from "~/lib/db.server";
+import { isTestAccount } from "~/lib/image-gen-ledger.server";
 import {
   MODERATION_EMAIL_DEFAULT,
   ModerationError,
@@ -43,6 +44,7 @@ describe("moderation", () => {
   beforeEach(async () => {
     await cleanupDatabase();
     db = await getLocalDb();
+    await db.emailOutbox.deleteMany();
     d1 = sqliteD1();
   });
 
@@ -183,7 +185,7 @@ describe("moderation", () => {
       details: "rude",
     };
     const capture = { SPOONJOY_EMAIL_MODE: "capture", SPOONJOY_BASE_URL: "http://localhost:5173" } as any;
-    await notifyModerators(db, capture, report, "reporter");
+    await notifyModerators(db, capture, report, "reporter", "reporter");
     const emails = await db.emailOutbox.findMany();
     expect(emails).toHaveLength(1);
     expect(emails[0]).toMatchObject({ purpose: "content_report", toAddress: MODERATION_EMAIL_DEFAULT, subject: "Spoonjoy report: Offensive or inappropriate" });
@@ -192,15 +194,15 @@ describe("moderation", () => {
     expect(emails[0]!.textBody).toContain("http://localhost:5173/moderation");
 
     const send = vi.fn().mockResolvedValue(undefined);
-    await notifyModerators(db, { EMAIL: { send }, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app" } as any, { ...report, details: null }, "reporter");
+    await notifyModerators(db, { EMAIL: { send }, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app" } as any, { ...report, details: null }, "reporter", "reporter");
     expect(send.mock.calls[0]![0].text).toContain("They added no details.");
     expect(send.mock.calls[0]![0].text).toContain("https://spoonjoy.app/moderation");
 
     // Mail off, or no environment at all: nothing is sent and nothing throws.
-    await expect(notifyModerators(db, {} as any, report, "reporter")).resolves.toBeUndefined();
-    await expect(notifyModerators(db, undefined, report, "reporter")).resolves.toBeUndefined();
+    await expect(notifyModerators(db, {} as any, report, "reporter", "reporter")).resolves.toBeUndefined();
+    await expect(notifyModerators(db, undefined, report, "reporter", "reporter")).resolves.toBeUndefined();
     // A report that was already open is not announced again.
-    await notifyModerators(db, capture, { ...report, created: false }, "reporter");
+    await notifyModerators(db, capture, { ...report, created: false }, "reporter", "reporter");
     expect(await db.emailOutbox.count()).toBe(1);
   });
 
@@ -215,7 +217,8 @@ describe("moderation", () => {
     await db.user.update({ where: { id: reporter.id }, data: { email, username } });
     const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "spam" });
 
-    await notifyModerators(db, { SPOONJOY_EMAIL_MODE: "capture" }, filed, username, reporter.id);
+    expect(await isTestAccount(db, reporter.id, "report")).toBe(!sendsEmail);
+    await notifyModerators(db, { SPOONJOY_EMAIL_MODE: "capture", SPOONJOY_BASE_URL: "http://localhost:5173" }, filed, username, reporter.id);
 
     expect(await db.contentReport.findUnique({ where: { id: filed.report.id } })).toMatchObject({ reporterId: reporter.id, status: "open" });
     expect(await db.emailOutbox.count()).toBe(sendsEmail ? 1 : 0);
@@ -226,7 +229,7 @@ describe("moderation", () => {
     const filed = await createContentReport(db, { reporterId: reporter.id, targetType: "recipe", targetId: recipe.id, reason: "spam" });
     vi.spyOn(db.user, "findUnique").mockRejectedValueOnce(new Error("lookup failed"));
 
-    await expect(notifyModerators(db, { SPOONJOY_EMAIL_MODE: "capture" }, filed, reporter.username, reporter.id)).resolves.toBeUndefined();
+    await expect(notifyModerators(db, { SPOONJOY_EMAIL_MODE: "capture", SPOONJOY_BASE_URL: "http://localhost:5173" }, filed, reporter.username, reporter.id)).resolves.toBeUndefined();
     expect(await db.emailOutbox.count()).toBe(1);
   });
 
