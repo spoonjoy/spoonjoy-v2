@@ -65,8 +65,9 @@ test.describe("Password reset", () => {
     await page.goto("/shopping-list");
     await expect(page).toHaveURL(/\/login\?/);
     await page.getByRole("link", { name: "Forgot password?" }).click();
-    await waitForHydration(page);
-    await page.getByLabel(requiredLabel("Email")).fill(account.email);
+    // The sign-in page has a "Username or email" field, so wait for this page before typing.
+    await expect(page.getByRole("heading", { name: "Reset your password", level: 1 })).toBeVisible();
+    await page.getByLabel(requiredLabel("Email"), { exact: true }).fill(account.email);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(page.getByRole("heading", { name: "Check your email", level: 1 })).toBeVisible();
 
