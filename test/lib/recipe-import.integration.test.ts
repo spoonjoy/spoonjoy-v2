@@ -11,6 +11,8 @@ import {
 } from "~/lib/recipe-import.server";
 import type { RecipeLlmRunner } from "~/lib/recipe-import-llm.server";
 import type { ParsedIngredient } from "~/lib/ingredient-parse.server";
+import OpenAI from "openai";
+import * as openAIClient from "~/lib/openai-client.server";
 
 const FIXTURES_DIR = path.resolve(
   process.cwd(),
@@ -100,7 +102,58 @@ describe("recipe-import integration", () => {
     await cleanupDatabase();
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     await cleanupDatabase();
+  });
+
+  function unavailableAi(status: number) {
+    const key = "made-up-import-key";
+    const providerFetch = vi.fn(async () => new Response(JSON.stringify({
+      error: { message: `Rejected credential: ${key}`, code: "invalid_api_key" },
+    }), { status, headers: { "content-type": "application/json" } }));
+    vi.spyOn(openAIClient, "createOpenAIClient").mockImplementation((config) =>
+      new OpenAI({ ...config, maxRetries: 0, fetch: providerFetch as typeof fetch, dangerouslyAllowBrowser: true }));
+    return { key, providerFetch };
+  }
+
+  it.each([401, 403, 429, 503])("saves complete JSON-LD with the built-in reader when AI answers %i", async (status) => {
+    const { key, providerFetch } = unavailableAi(status);
+    const fixture = await loadFixture("nyt-style-jsonld.html");
+    const chef = await makeChef();
+    const result = await importRecipeFromUrl(
+      { url: "https://example.com/r", chefId: chef.id },
+      { db, env: { OPENAI_API_KEY: key }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
+    );
+    expect(providerFetch).toHaveBeenCalled();
+    expect(result.source).toBe("json-ld");
+    const recipe = await db.recipe.findUniqueOrThrow({
+      where: { id: result.recipeId! },
+      include: { steps: true, ingredients: { include: { unit: true, ingredientRef: true } } },
+    });
+    expect(recipe.sourceUrl).toBe("https://example.com/r");
+    expect(recipe.steps).toHaveLength(3);
+    expect(recipe.ingredients).toHaveLength(3);
+    expect(recipe.ingredients).toEqual(expect.arrayContaining([
+      expect.objectContaining({ quantity: 1, unit: expect.objectContaining({ name: "pound" }), ingredientRef: expect.objectContaining({ name: "spaghetti" }) }),
+      expect.objectContaining({ quantity: 1, unit: expect.objectContaining({ name: "cup" }), ingredientRef: expect.objectContaining({ name: "grated parmesan" }) }),
+    ]));
+  });
+
+  it.each(["partial-jsonld.html", "no-jsonld-rich-html.html"])("explains a rejected key without leaking it when %s needs AI", async (fixtureName) => {
+    const { key } = unavailableAi(401);
+    const fixture = await loadFixture(fixtureName);
+    const chef = await makeChef();
+    const error = await importRecipeFromUrl(
+      { url: "https://example.com/r", chefId: chef.id },
+      { db, env: { OPENAI_API_KEY: key }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
+    ).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({
+      code: "llm-failed", status: 502,
+      message: "This import needs AI to read the recipe, but the AI service rejected OPENAI_API_KEY. Ask the server administrator to check that key.",
+    });
+    expect(JSON.stringify(error)).not.toContain(key);
+    expect(String(error)).not.toContain(key);
+    expect(await db.recipe.count({ where: { chefId: chef.id } })).toBe(0);
   });
 
   it("nyt-style-jsonld fixture → Recipe + steps + ingredients; confidence=high", async () => {
