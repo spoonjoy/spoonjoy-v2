@@ -77,6 +77,36 @@ describe('rule-based ingredient text parser', () => {
     expect(parsed('salt')).toEqual({ quantity: 1, unit: 'whole', ingredientName: 'salt' })
   })
 
+  it('saves "whole" once when the line already counts with it', () => {
+    const cases: Array<[string, number, string]> = [
+      ['6 whole granny smith apples', 6, 'granny smith apples'],
+      ['1 whole egg', 1, 'egg'],
+      ['1 Whole chicken, about 4 lb', 1, 'chicken, about 4 lb'],
+      ['2-3 whole, peeled shallots', 2, 'peeled shallots'],
+      ['½ whole nutmeg', 0.5, 'nutmeg'],
+      ['5 whole cloves', 5, 'cloves'],
+      ['1 whole head of garlic', 1, 'head of garlic'],
+    ]
+    for (const [line, quantity, ingredientName] of cases) {
+      expect(parsed(line), line).toEqual({ quantity, unit: 'whole', ingredientName })
+    }
+    expect(parsed('2 whole')).toBeNull()
+  })
+
+  it('keeps "whole" where it is part of the food', () => {
+    expect(parsed('2 whole wheat tortillas')).toEqual({ quantity: 2, unit: 'whole', ingredientName: 'whole wheat tortillas' })
+    expect(parsed('1 cup whole milk')).toEqual({ quantity: 1, unit: 'cup', ingredientName: 'whole milk' })
+    expect(parsed('1 tsp whole peppercorns')).toEqual({ quantity: 1, unit: 'tsp', ingredientName: 'whole peppercorns' })
+    expect(parsed('whole peppercorns')).toEqual({ quantity: 1, unit: 'whole', ingredientName: 'whole peppercorns' })
+  })
+
+  // "whole" is the only unit the reader adds by itself, so it is the only one it could repeat.
+  it('never leaves a counted or size unit word in the name as well', () => {
+    for (const unit of ['clove', 'pinch', 'dash', 'can', 'slice', 'piece', 'stick', 'bunch', 'sprig', 'head', 'package', 'small', 'medium', 'large']) {
+      expect(parsed(`1 ${unit} thing`), unit).toEqual({ quantity: 1, unit, ingredientName: 'thing' })
+    }
+  })
+
   it('keeps prep notes and modifiers in the name', () => {
     expect(parsed('1 cup flour, sifted')?.ingredientName).toBe('flour, sifted')
     expect(parsed('2 tbsp extra virgin olive oil')?.ingredientName).toBe('extra virgin olive oil')

@@ -1,3 +1,5 @@
+import { withoutCountingWhole } from "~/lib/ingredient-text-parser";
+
 export type ParsedItemDraft = {
   quantity: string;
   unitName: string;
@@ -92,10 +94,11 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
 
   const dozenMatch = normalized.match(/^(a|an)\s+dozen\s+(.+)$/i);
   if (dozenMatch) {
+    const name = dozenMatch[2];
     return {
       quantity: "12",
       unitName: "whole",
-      ingredientName: dozenMatch[2].trim(),
+      ingredientName: withoutCountingWhole(name.split(" ")).join(" ") || name,
       isAmbiguous: false,
       originalText: text,
     };
@@ -141,7 +144,7 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
     return {
       quantity: String(parsedQuantity),
       unitName: "whole",
-      ingredientName: remainder,
+      ingredientName: withoutCountingWhole(remainder.split(" ")).join(" "),
       isAmbiguous: false,
       originalText: text,
     };
