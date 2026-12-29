@@ -139,6 +139,8 @@ export const EMAIL_CHANGE_RECENT_SIGN_IN_MESSAGE =
 export interface AccountSettingsActionResult {
   success: boolean;
   intent?: AccountSettingsFormIntent;
+  /** A password change sent again after it landed: this send changed and disconnected nothing. */
+  alreadyChanged?: boolean;
   error?:
     | "email_taken"
     | "username_taken"
@@ -921,7 +923,7 @@ async function handleAccountSettingsIntent({
     if (!isValid) {
       // The same form sent again after its answer was lost: the new password is the account's already.
       if (await verifyStoredPassword(newPassword, { hashedPassword: user.hashedPassword, salt: user.salt })) {
-        return { success: true, intent: "changePassword", message: "Your password was already changed to this one." };
+        return { success: true, intent: "changePassword", message: "Your password was already changed to this one.", alreadyChanged: true };
       }
       return {
         success: false,

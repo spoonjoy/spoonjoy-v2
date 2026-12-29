@@ -4396,7 +4396,7 @@ describe("Account Settings Route", () => {
           expect((await change(await cookieFor(), "newSecurePassword456!") as { data: { success: boolean } }).data.success).toBe(true);
           const fresh = await cookieFor();
           expect(await change(fresh, "newSecurePassword456!")).toEqual({
-            success: true, intent: "changePassword", message: "Your password was already changed to this one.",
+            success: true, intent: "changePassword", message: "Your password was already changed to this one.", alreadyChanged: true,
           });
           expect(await change(fresh, "someOtherPassword789!")).toMatchObject({ success: false, error: "invalid_current_password" });
         });

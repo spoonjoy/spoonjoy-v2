@@ -433,11 +433,52 @@ describe("the meal plan's calendar link", () => {
           expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1);
           await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
           await waitFor(() => expect(field()).toHaveValue(made));
+          await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+          await actInReact(async () => {});
           await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 20)));
           expect(page.pageLoader).toHaveBeenCalledTimes(loads + 2);
         } finally {
           vi.useRealTimers();
         }
+      });
+
+      it("never cuts a slow load short, and stops asking once the person has left", async () => {
+        let fail = () => {};
+        const slow = new Promise<never>((_, reject) => { fail = () => reject(new TypeError("Failed to fetch")); });
+        const { page } = await turnOffWithoutAWord(({ pageLoader }) => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+          pageLoader.mockImplementationOnce(() => slow);
+        });
+        try {
+          const loads = page.pageLoader.mock.calls.length;
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 4)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads);
+          await actInReact(async () => fail());
+          await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+          await actInReact(() => page.router.navigate("/"));
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 100)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("doesn't say it is checking a link that is surely off, while the plan loads", async () => {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        let end = () => {};
+        const held = new Promise<void>((resolve) => { end = resolve; });
+        page.pageLoader.mockImplementationOnce(async () => { await held; return load(); });
+        await press(user, "Turn off link");
+        expect(await screen.findByText(/Turned off your calendar link/)).toBeInTheDocument();
+        expect(screen.queryByText(/is checking whether/)).toBeNull();
+        expect(field()).toBeNull();
+        await actInReact(async () => end());
+        await page.settled();
       });
 
       it("has a link whose answer came first, once the plan has loaded after Turn off", async () => {
