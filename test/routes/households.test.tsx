@@ -72,6 +72,8 @@ async function makeHousehold(name = "The Lee kitchen"): Promise<string> {
 
 async function makeInvite(id: string, role = "member"): Promise<string> {
   const result = payload(await call(householdAction, `/households/${id}`, "ann", { intent: "invite", role }));
+  // The page keeps the link for this account only.
+  expect(result.viewerId).toBe("ann");
   return new URL(result.inviteUrl).pathname.replace("/join/", "");
 }
 
@@ -259,6 +261,7 @@ describe("/households/:id", () => {
   it("shows a household to its members only", async () => {
     const id = await makeHousehold();
     const seen = payload(await call(householdLoader, `/households/${id}`, "ann"));
+    expect(seen.viewerId).toBe("ann");
     expect(seen.household).toMatchObject({ id, name: "The Lee kitchen", myRole: "owner", canInvite: true, canManage: true, canRename: true, maxNameLength: 80 });
     expect(seen.household.members).toEqual([
       { userId: "ann", username: "ann_cooks", photoUrl: null, role: "owner", roleLabel: "Owner", me: true },

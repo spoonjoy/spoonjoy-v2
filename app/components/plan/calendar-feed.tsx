@@ -12,7 +12,7 @@ import { Sheet } from "~/components/ouro/sheet/sheet";
 import { Text } from "~/components/ouro/text/text";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
-import { forgetOneTimeValue, hasOneTimeValue, useOneTimeAnswer } from "~/lib/one-time-value";
+import { forgetOneTimeValue, hasOneTimeValue, useOneTimeAnswer, useOneTimeValueInDoubt } from "~/lib/one-time-value";
 import { claim } from "~/lib/ouro/claims";
 
 const MAKE = "make-feed-link";
@@ -53,16 +53,19 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
   const { pathname } = useLocation();
   // Open from the start only when the plan comes back after an error page, with a new link still to show.
   const [open, setOpen] = useState(() => hasOneTimeValue(pathname));
-  const fetcher = useFetcher<PlanActionAnswer>();
-  const latest = useCurrentAnswer(fetcher.data, fetcher.state !== "idle");
-  const answer = fetcher.data ? latest : pageAnswer;
-  const busy = fetcher.formData?.get("intent");
-  // A link made before Turn off is answered may be the one it ends. Turning one off never waits.
-  const turningOff = fetcher.state === "submitting" && busy === REVOKE;
+  // One each, so turning a link off, which never waits, doesn't drop the answer with a new link in it.
+  const making = useFetcher<PlanActionAnswer>();
+  const ending = useFetcher<PlanActionAnswer>();
+  const lastMaking = useCurrentAnswer(making.data, making.state !== "idle");
+  const lastEnding = useCurrentAnswer(ending.data, ending.state !== "idle");
+  // Only the later of the two is still current.
+  const answer = making.data || ending.data ? (lastMaking ?? lastEnding) : pageAnswer;
   const lastMade = answer?.intent === MAKE && answer.feedUrl ? answer : undefined;
   // A link made in this visit shows until the sheet closes; reopened, the sheet treats it like any older link.
   const made = useOneTimeAnswer(lastMade, calendarLinkIn, madeAt === null ? [] : [madeAt]);
   const freshUrl = made?.feedUrl ?? null;
+  // Turn off may have ended it, and the plan hasn't said yet.
+  const inDoubt = useOneTimeValueInDoubt() !== null;
   const error = errorsFor(answer, MAKE)?.general ?? errorsFor(answer, REVOKE)?.general;
   const turnedOff = answer?.intent === REVOKE && answer.revoked !== undefined;
   // After a turn-off, whose button is gone, the focus lands on the one that makes a link.
@@ -70,12 +73,14 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
   useEffect(() => {
     if (turnedOff) makeButton.current?.focus();
   }, [turnedOff]);
-  // The answer says whether there is a link before the page's reload brings `madeAt`, so the sheet changes once.
-  const hasLink = Boolean(made ?? lastMade) || (madeAt !== null && !turnedOff);
+  // The answer says whether there is a link before the page's reload brings `madeAt`, so the sheet changes once. After
+  // that the page knows better: a link made just before Turn off is gone, though its answer came later.
+  const hasLink = Boolean(made) || (lastMade !== undefined && making.state !== "idle") || (madeAt !== null && !turnedOff);
 
   // Only the button opens the sheet, so the sheet's own change is always a close.
   function close() {
-    forgetOneTimeValue();
+    // One in doubt hasn't been seen since, so it stays for when the sheet opens again.
+    if (!inDoubt) forgetOneTimeValue();
     setOpen(false);
   }
 
@@ -106,6 +111,8 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
               </div>
               <Text size="sm" tone="muted">Using Google Calendar? Copy the link, then add it under Other calendars, From URL.</Text>
             </>
+          ) : inDoubt ? (
+            <Text tone="muted">Spoonjoy is checking whether your new link still works.</Text>
           ) : hasLink && madeAt ? (
             <Text tone="muted">
               You made your link on <LocalDate value={madeAt} />. Spoonjoy can't show it again; to add your plan to
@@ -114,15 +121,16 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
           ) : null}
           <div className="flex flex-wrap gap-2">
             {freshUrl ? null : (
-              <FeedForm fetcher={fetcher} intent={MAKE}>
-                <Button ref={makeButton} type="submit" size="sm" disabled={turningOff} loading={busy === MAKE} loadingLabel="Making a calendar link">
+              <FeedForm fetcher={making} intent={MAKE}>
+                {/* A link made before Turn off is answered may be the one it ends. */}
+                <Button ref={makeButton} type="submit" size="sm" disabled={ending.state === "submitting"} loading={making.state !== "idle"} loadingLabel="Making a calendar link">
                   {hasLink ? "Make a new link" : "Make a calendar link"}
                 </Button>
               </FeedForm>
             )}
             {hasLink ? (
-              <FeedForm fetcher={fetcher} intent={REVOKE}>
-                <Button type="submit" variant="outline" tone="destructive" size="sm" loading={busy === REVOKE} loadingLabel="Turning off the calendar link">
+              <FeedForm fetcher={ending} intent={REVOKE}>
+                <Button type="submit" variant="outline" tone="destructive" size="sm" loading={ending.state !== "idle"} loadingLabel="Turning off the calendar link">
                   Turn off link
                 </Button>
               </FeedForm>

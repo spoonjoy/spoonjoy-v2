@@ -7,8 +7,11 @@ import { useLocation, useRouteLoaderData } from "react-router";
  */
 export type OneTimeValue = { id: string; label: string; value: string; account?: string };
 type Kept = OneTimeValue & { path: string; answer: object; sent: number; madeAt: number };
-/** A save that ends one value, or every value when it has no `id`. `answeredAt` is Infinity until its answer comes. */
-type Revoke = { id?: string; answeredAt: number };
+/**
+ * A save that ends one value of the page at `path`, or all of them when it has no `id`. `answeredAt` is Infinity until its
+ * answer comes. It outlasts the page, since a value asked for before it can arrive after the person left and came back.
+ */
+type Revoke = { path: string; id?: string; answeredAt: number };
 
 let kept: Kept | null = null;
 let revokes: Revoke[] = [];
@@ -58,7 +61,7 @@ function set(next: Kept | null) {
   tell();
 }
 
-const revokesOf = (value: Kept) => revokes.filter(({ id, answeredAt }) => (id === undefined ? value.sent < answeredAt : id === value.id));
+const revokesOf = (value: Kept) => revokes.filter(({ path, id, answeredAt }) => path === value.path && (id === undefined ? value.sent < answeredAt : id === value.id));
 
 /** Notes whose account the server answered as at `at`. A value never outlasts a change of account, made in another tab too. */
 export function hearAccount(id: string | null, at = oneTimeClock()): void {
@@ -152,18 +155,22 @@ export function keepOneTimeValue(path: string, answer: object, value: OneTimeVal
 }
 
 /**
- * Takes a value off the screen from the press of a save that may end it: the one named `id`, or whichever there is. Call
- * what it returns once the save ended. The value comes back at once only when the save surely changed nothing. Otherwise
- * only a page load that began after the save's answer, at `at`, and still lists it brings it back, whatever the answer said.
+ * Takes a value of the page at `path` off the screen from the press of a save that may end it: the one named `id`, or
+ * whichever there is. Call what it returns once the save ended. The value comes back at once only when the save surely
+ * changed nothing, and is gone for good when it surely `ended` what there was at the press. Otherwise only a page load that
+ * began after the save's answer, at `at`, and still lists it brings it back.
  */
-export function revokeOneTimeValue(id?: string): (changedNothing: boolean, at: number) => void {
-  const revoke: Revoke = { id, answeredAt: Infinity };
+export function revokeOneTimeValue(path: string, id?: string): (changedNothing: boolean, at: number, ended?: boolean) => void {
+  const pressed = oneTimeClock();
+  const revoke: Revoke = { path, id, answeredAt: Infinity };
   revokes.push(revoke);
   set(kept && { ...kept });
-  return (changedNothing, at) => {
+  return (changedNothing, at, ended = false) => {
     if (changedNothing) revokes = revokes.filter((other) => other !== revoke);
     revoke.answeredAt = at;
-    set(kept && { ...kept });
+    // One that came after the press may have been made after the save, and still work.
+    const gone = ended && kept !== null && kept.madeAt < pressed && revokesOf(kept).includes(revoke);
+    set(gone ? null : kept && { ...kept });
   };
 }
 
@@ -197,6 +204,24 @@ function useKept(): Kept | null {
   return now?.path === pathname ? now : null;
 }
 
+/**
+ * When the last save that may have ended the page's value ended, while the value is off the screen for that and only the
+ * page's list can say. It is Infinity while that save is under way, or while whose account the tab is isn't sure, and
+ * null when nothing is in doubt.
+ */
+export function useOneTimeValueInDoubt(): number | null {
+  const now = useKept();
+  if (!now || mayShow(now)) return null;
+  const ends = revokesOf(now);
+  return ends.length > 0 ? Math.max(...ends.map(({ answeredAt }) => answeredAt)) : Infinity;
+}
+
+/** Whether a save may have ended the page's value, or be ending it now, and nothing has said yet whether it did. */
+export function useMayHaveEnded(): boolean {
+  const now = useKept();
+  return now !== null && revokesOf(now).length > 0;
+}
+
 /** For a page that shows a kept value, and for the error page in its place. The value goes once neither is on screen. */
 export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
   const { pathname } = useLocation();
@@ -208,9 +233,7 @@ export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
       shownPath = null;
       // The error page may take over in this same commit, and says so before this runs.
       queueMicrotask(() => {
-        if (shownPath === pathname) return;
-        revokes = [];
-        set(null);
+        if (shownPath !== pathname) set(null);
       });
     };
   }, [pathname, shows]);

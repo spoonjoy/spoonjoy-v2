@@ -12,7 +12,7 @@ import PlanPage, { action, clientAction, clientLoader, loader } from "~/routes/p
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { useShowsOneTimeValue } from "~/lib/one-time-value";
-import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
+import { PAGE_MAY_BE_OLD_MESSAGE, SETTLE_AGAIN_MS } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { CalendarFeed } from "~/components/plan/calendar-feed";
 import { planForFeedToken, prismaFeedLinkStore, timeZoneCookie, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
@@ -81,7 +81,7 @@ describe("the meal plan's calendar link", () => {
 
   describe("action", () => {
     it("makes a link whose address finds the cook's plan, and the page then says when it was made", async () => {
-      expect((await load()).feedMadeAt).toBeNull();
+      expect(await load()).toMatchObject({ feedMadeAt: null, viewerId: chefId });
       const made = await act({ intent: "make-feed-link" });
       expect(made.status).toBe(200);
       expect(made.data).toEqual({ intent: "make-feed-link", feedUrl: expect.stringMatching(/^http:\/\/localhost:3000\/calendar\/[A-Za-z0-9_-]{43}\.ics$/), feedMadeAt: NOW.toISOString(), viewerId: chefId, replaced: false, page: await load() });
@@ -269,28 +269,295 @@ describe("the meal plan's calendar link", () => {
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
     });
 
-    it("can turn the link off while making another gets no answer", async () => {
+    describe("turned off while another is being made", () => {
+      /** A link made earlier, then Make a new link pressed: `making` plays the server's part. */
+      async function makeAnother(making: (save: () => Promise<unknown>) => Promise<unknown>) {
+        const user = userEvent.setup();
+        await act({ intent: "make-feed-link" });
+        const page = await renderWithClient();
+        const answer = page.serverAction.getMockImplementation()!;
+        page.serverAction.mockImplementationOnce((request) => making(() => answer(request)));
+        await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+        await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
+        await waitFor(() => expect(page.serverAction).toHaveBeenCalledTimes(1));
+        const turnOff = async () => {
+          const button = within(await sheet()).getByRole("button", { name: "Turn off link" });
+          expect(button).toBeEnabled();
+          await user.click(button);
+        };
+        /** Waits for the plan to have loaded again after Turn off, with the new link's answer still held. */
+        const off = async () => {
+          expect(await within(await sheet()).findByText(/Turned off your calendar link/)).toBeInTheDocument();
+          await waitFor(() => expect([...page.router.state.fetchers.values()].some(({ state }) => state === "loading")).toBe(false));
+          expect(within(await sheet()).queryByRole("button", { name: "Turn off link" })).toBeNull();
+        };
+        return { ...page, turnOff, off };
+      }
+
+      function held() {
+        let end = () => {};
+        const until = new Promise<void>((resolve) => { end = resolve; });
+        return { until, end: () => actInReact(async () => end()) };
+      }
+
+      const link = () => screen.queryByRole("textbox", { name: "Calendar link" }) as HTMLInputElement | null;
+
+      it("goes off, though making the new one never gets an answer", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async () => { await until; return data(null); });
+        await page.turnOff();
+        await page.off();
+        await end();
+        await page.settled();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Make a calendar link" })).toBeEnabled());
+        expect(link()).toBeNull();
+        expect(await db.calendarFeed.count()).toBe(0);
+      });
+
+      it("shows the new one when it was made after the old one was turned off, though its answer came before Turn off's", async () => {
+        const [turnedOff, told] = [held(), held()];
+        const page = await makeAnother(async (save) => { await turnedOff.until; return save(); });
+        const answer = page.serverAction.getMockImplementation()!;
+        page.serverAction.mockImplementationOnce(async (request) => { const off = await answer(request); await told.until; return off; });
+        await page.turnOff();
+        await waitFor(async () => expect(await db.calendarFeed.count()).toBe(0));
+        await turnedOff.end();
+        await waitFor(async () => expect(await db.calendarFeed.count()).toBe(1));
+        await waitFor(() => expect(within(screen.getByRole("dialog")).getByText(/is checking whether/)).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByRole("button", { name: /^Make a/ })).not.toHaveAttribute("aria-busy", "true"));
+        expect(link()).toBeNull();
+        await told.end();
+        await waitFor(() => expect(link()).not.toBeNull());
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+      });
+
+      it("never shows the new one, when it was made first and its answer comes after", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async (save) => { const answer = await save(); await until; return answer; });
+        await page.turnOff();
+        await page.off();
+        expect(await db.calendarFeed.count()).toBe(0);
+        let loaded = () => {};
+        const loading = new Promise<void>((resolve) => { loaded = resolve; });
+        const loads = page.pageLoader.mock.calls.length;
+        page.pageLoader.mockImplementationOnce(async () => { await loading; return load(); });
+        await end();
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1));
+        expect(link()).toBeNull();
+        await actInReact(async () => loaded());
+        await page.settled();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Make a calendar link" })).toBeEnabled());
+        expect(link()).toBeNull();
+      });
+
+      it("shows the new one, which works, when the server made it after turning the old one off", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async (save) => { await until; return save(); });
+        await page.turnOff();
+        await page.off();
+        await end();
+        await waitFor(() => expect(link()).not.toBeNull());
+        await page.settled();
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+        expect(screen.queryByText(/Turned off your calendar link/)).toBeNull();
+      });
+
+      it("shows the new one, which works, when turning off gets no answer", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async (save) => { const answer = await save(); await until; return answer; });
+        page.serverAction.mockImplementationOnce(async () => data(null, { status: 503 }));
+        await page.turnOff();
+        await waitFor(() => expect(page.serverAction).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect([...page.router.state.fetchers.values()].filter(({ state }) => state === "submitting")).toHaveLength(1));
+        await end();
+        await waitFor(() => expect(link()).not.toBeNull());
+        await page.settled();
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+      });
+    });
+
+    describe("when turning it off gets no word on whether it did", () => {
+      const field = () => screen.queryByRole("textbox", { name: "Calendar link" }) as HTMLInputElement | null;
+      const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole("button", { name }));
+
+      it("keeps the reason on the sheet beside the link, once the plan has loaded, when the database was busy", async () => {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        page.serverAction.mockImplementationOnce(async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 }));
+        const loads = page.pageLoader.mock.calls.length;
+        await press(user, "Turn off link");
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1));
+        await waitFor(() => expect(field()).not.toBeNull());
+        await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+        expect(within(await sheet()).getByRole("alert")).toHaveTextContent(D1_WRITE_UNAVAILABLE_MESSAGE);
+      });
+
+      /** Makes a link and presses Turn off, which ends without a word. The plan's next load is `next`'s. */
+      async function turnOffWithoutAWord(next: (page: Awaited<ReturnType<typeof renderWithClient>>) => void) {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        const made = field()!.value;
+        page.serverAction.mockImplementationOnce(async () => data(null, { status: 503 }));
+        next(page);
+        const loads = page.pageLoader.mock.calls.length;
+        await press(user, "Turn off link");
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1));
+        return { user, page, made };
+      }
+
+      it("says it is checking, and has the link again once the plan lists it, though the sheet was closed meanwhile", async () => {
+        let end = () => {};
+        const held = new Promise<void>((resolve) => { end = resolve; });
+        const { user, page, made } = await turnOffWithoutAWord(({ pageLoader }) => pageLoader.mockImplementationOnce(async () => { await held; return load(); }));
+        expect(await screen.findByText("Spoonjoy is checking whether your new link still works.")).toBeInTheDocument();
+        expect(screen.queryByText(/can't show it again/)).toBeNull();
+        expect(field()).toBeNull();
+        await press(user, "Close");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await actInReact(async () => end());
+        await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+        await press(user, "Add to calendar");
+        await waitFor(() => expect(field()).toHaveValue(made));
+      });
+
+      it.each(["online", "focus", "pageshow", "visibilitychange"])("asks again on %s when that load got no answer either", async (event) => {
+        const { page, made } = await turnOffWithoutAWord(({ pageLoader }) => pageLoader.mockRejectedValueOnce(new TypeError("Failed to fetch")));
+        await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+        expect(field()).toBeNull();
+        await actInReact(async () => void window.dispatchEvent(new Event(event)));
+        await waitFor(() => expect(field()).toHaveValue(made));
+      });
+
+      it("asks again by itself, waiting longer each time, when the plan doesn't load, until it does", async () => {
+        const { page, made } = await turnOffWithoutAWord(({ pageLoader }) => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+          pageLoader.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        });
+        try {
+          const loads = page.pageLoader.mock.calls.length;
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1);
+          expect(screen.getByText("Spoonjoy is checking whether your new link still works.")).toBeInTheDocument();
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1);
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
+          await waitFor(() => expect(field()).toHaveValue(made));
+          await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+          await actInReact(async () => {});
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 20)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads + 2);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("never cuts a slow load short, and stops asking once the person has left", async () => {
+        let fail = () => {};
+        const slow = new Promise<never>((_, reject) => { fail = () => reject(new TypeError("Failed to fetch")); });
+        const { page } = await turnOffWithoutAWord(({ pageLoader }) => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+          pageLoader.mockImplementationOnce(() => slow);
+        });
+        try {
+          const loads = page.pageLoader.mock.calls.length;
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 4)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads);
+          await actInReact(async () => fail());
+          await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+          await actInReact(() => page.router.navigate("/"));
+          const rootLoads = page.rootLoader.mock.calls.length;
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 100)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads);
+          expect(page.rootLoader).toHaveBeenCalledTimes(rootLoads);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("is said to be in doubt on the error page while turning it off has no answer yet", async () => {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        let answer = () => {};
+        const ending = new Promise<void>((resolve) => { answer = resolve; });
+        page.serverAction.mockImplementationOnce(async () => { await ending; return data(null, { status: 503 }); });
+        await press(user, "Turn off link");
+        await waitFor(() => expect(field()).toBeNull());
+        page.serverAction.mockImplementationOnce(async () => data({ intent: "add-note" }));
+        page.pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+        const formData = new FormData();
+        formData.set("intent", "add-note");
+        await actInReact(() => page.router.navigate("/plan", { formMethod: "post", formData }));
+        expect(await screen.findByText(/hasn't confirmed whether your new link/)).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/plan");
+        await actInReact(async () => answer());
+      });
+
+      it("doesn't say it is checking a link that is surely off, while the plan loads", async () => {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        let end = () => {};
+        const held = new Promise<void>((resolve) => { end = resolve; });
+        page.pageLoader.mockImplementationOnce(async () => { await held; return load(); });
+        await press(user, "Turn off link");
+        expect(await screen.findByText(/Turned off your calendar link/)).toBeInTheDocument();
+        expect(screen.queryByText(/is checking whether/)).toBeNull();
+        expect(field()).toBeNull();
+        await actInReact(async () => end());
+        await page.settled();
+      });
+
+      it("has a link whose answer came first, once the plan has loaded after Turn off", async () => {
+        const user = userEvent.setup();
+        await act({ intent: "make-feed-link" });
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        let made = () => {};
+        const making = new Promise<void>((resolve) => { made = resolve; });
+        const answer = page.serverAction.getMockImplementation()!;
+        page.serverAction.mockImplementationOnce(async (request) => { const saved = await answer(request); await making; return saved; });
+        await press(user, "Make a new link");
+        let off = () => {};
+        const ending = new Promise<void>((resolve) => { off = resolve; });
+        page.serverAction.mockImplementationOnce(async () => { await ending; return data(null, { status: 503 }); });
+        await press(user, "Turn off link");
+        await waitFor(() => expect(page.serverAction).toHaveBeenCalledTimes(2));
+        await actInReact(async () => made());
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect([...page.router.state.fetchers.values()].some(({ state }) => state === "loading")).toBe(false));
+        expect(field()).toBeNull();
+        expect(screen.queryByText(/can't show it again/)).toBeNull();
+        await actInReact(async () => off());
+        await waitFor(() => expect(field()).not.toBeNull());
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(field()!.value))).toMatchObject({ ownerId: chefId });
+      });
+    });
+
+    it("takes a new link off the sheet when the person comes back to a tab that is another account's by now", async () => {
       const user = userEvent.setup();
       const page = await renderWithClient();
       await user.click(screen.getByRole("button", { name: "Add to calendar" }));
       await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
-      await within(await sheet()).findByRole("textbox", { name: "Calendar link" });
+      expect(await within(await sheet()).findByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
       await page.settled();
-      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
-      await user.click(await screen.findByRole("button", { name: "Add to calendar" }));
-      let end = () => {};
-      const never = new Promise<void>((resolve) => { end = resolve; });
-      page.serverAction.mockImplementationOnce(async () => { await never; return data(null); });
-      await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
-      const off = within(await sheet()).getByRole("button", { name: "Turn off link" });
-      expect(off).toBeEnabled();
-      await user.click(off);
-      expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
-      await page.settled();
-      await actInReact(async () => end());
-      await page.settled();
-      expect(within(await sheet()).getByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
-      expect(await db.calendarFeed.count()).toBe(0);
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { id: "somebody-else" } })));
+      await actInReact(async () => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Calendar link" })).toBeNull());
     });
 
     it("waits for the link to be turned off before making another, and shows the new one though the plan can't load again", async () => {
@@ -392,7 +659,7 @@ describe("the meal plan's calendar link", () => {
     });
 
     it.each([
-      // Either way it may be off by now, so the sheet doesn't offer it.
+      // Either way it may be off by now, so the sheet doesn't offer it, and the plan can't say yet.
       ["gets no answer", async () => { throw new TypeError("Failed to fetch"); }],
       ["finds the database busy", async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 })],
     ])("still offers to turn the link off when turning it off after that failed load %s", async (_, refuse) => {
@@ -402,7 +669,7 @@ describe("the meal plan's calendar link", () => {
       await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
       await waitFor(() => expect(serverAction).toHaveBeenCalledTimes(2));
       await settled();
-      expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
+      expect(await within(await sheet()).findByText("Spoonjoy is checking whether your new link still works.")).toBeInTheDocument();
       expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
       expect(within(await sheet()).queryByText(/Made your calendar link/)).toBeNull();
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
