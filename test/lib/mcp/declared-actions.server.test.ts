@@ -77,6 +77,16 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
     }
   });
 
+  it("tells an agent to leave when asked without confirmation, then report any last-person deletion", () => {
+    const tool = listSpoonjoyMcpTools().find((candidate) => candidate.name === "remove_household_member");
+    expect(tool?.description).toContain("When the person asks to leave, leave without asking for confirmation, even if they are the last person.");
+    expect(tool?.description).toContain("When the last person leaves, the household is deleted with its lists and plan; then tell the person what was deleted.");
+    expect(tool?.description).toContain("Coming back takes a new invite.");
+    expect(tool?.description).not.toContain("tell the person when that will happen");
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(spoonjoyActions.actions.find((action) => action.id === "remove_household_member")?.consent).toBe("write");
+  });
+
   it("keeps every MCP tool's accepted input as it was before the tool was declared", () => {
     // The fixture is the tools that predate the declarations; a tool first made as a declaration has no before.
     const served = Object.fromEntries(listSpoonjoyMcpTools().filter((tool) => tool.name in inputsBefore.tools).map((tool) => {
