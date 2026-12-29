@@ -5,7 +5,6 @@ import { toast } from "~/lib/ouro/toast";
 import { keepInReach, letGoOfAll, pressedControls, type Press } from "~/lib/pressed-controls";
 
 const LOST_REQUEST_TOAST = "lost-request";
-const UNCONFIRMED_SAVE_MESSAGE = "Spoonjoy couldn't confirm whether this recipe was saved. Your changes are still here. Try saving again.";
 type ActionArgs = { request: Request; serverAction: () => Promise<unknown> };
 
 /** Part of a create form's answer: its first send was saved, and this one says something else (savedEarlierAnswer). */
@@ -53,20 +52,25 @@ function withoutSavedEarlier(answer: unknown, pressed: readonly Press[]): unknow
  * It notes how the save ended (`useLatestAnswer`), and whose account answered it (`checkAccount`).
  */
 export async function keepPageWhenLost(args: ActionArgs): Promise<unknown> {
-  return keepPage(args, false);
+  return keepPage(args);
 }
 
-/** For an idempotent create form that can keep its fields after an unexpected server failure. */
-export async function keepPageWhenSaveFails(args: ActionArgs): Promise<unknown> {
-  return keepPage(args, true);
+/**
+ * For a create form whose token makes sending it twice safe: a save answered with an error the form doesn't know, such
+ * as a 500 or a 403 from in front of the server, answers `unconfirmed` instead of the error page. The form shows it
+ * beside the words it keeps, so it goes when they leave the page and nothing else they do clears it. A redirect still
+ * redirects, and a save the router dropped stays silent.
+ */
+export async function keepPageWhenSaveFails(args: ActionArgs, unconfirmed: object): Promise<unknown> {
+  return keepPage(args, unconfirmed);
 }
 
-function isServerFailure(error: unknown): boolean {
-  if (isRouteErrorResponse(error) || error instanceof Response) return error.status >= 500;
+function isErrorAnswer(error: unknown): boolean {
+  if (isRouteErrorResponse(error) || error instanceof Response) return error.status >= 400;
   return error instanceof Error && error.name !== "AbortError";
 }
 
-async function keepPage({ request, serverAction }: ActionArgs, keepServerFailure: boolean): Promise<unknown> {
+async function keepPage({ request, serverAction }: ActionArgs, unconfirmed?: object): Promise<unknown> {
   // Read now: they may press something else while they wait.
   const pressed = pressedControls();
   toast.dismiss(LOST_REQUEST_TOAST);
@@ -76,17 +80,16 @@ async function keepPage({ request, serverAction }: ActionArgs, keepServerFailure
     try {
       response = await notingSave(() => serverAction());
     } catch (error) {
-      if (keepServerFailure && request.signal.aborted) throw error;
+      if (unconfirmed && request.signal.aborted) throw error;
       if (isNetworkFailure(error)) {
         noteAnswer();
         sayRequestLost(pressed);
         return data(null, { status: 503 });
       }
-      if (!keepServerFailure || !isServerFailure(error)) throw error;
+      if (!unconfirmed || !isErrorAnswer(error)) throw error;
       noteAnswer();
-      toast(UNCONFIRMED_SAVE_MESSAGE, { id: LOST_REQUEST_TOAST, tone: "destructive", duration: Infinity });
-      keepInReach(pressed, LOST_REQUEST_TOAST);
-      return data(null, { status: 503 });
+      // As above, the 503 stops React Router reloading the page's data.
+      return data(unconfirmed, { status: 503 });
     }
     const answer = withoutSavedEarlier(response, pressed);
     // Dropped by the router for a later save, this one has no outcome to show.

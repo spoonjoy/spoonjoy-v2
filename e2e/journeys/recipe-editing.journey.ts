@@ -405,7 +405,7 @@ test.describe("Recipe create and edit", () => {
       await route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
     });
     await page.getByRole("button", { name: "Create recipe", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /couldn't confirm whether/i })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "isn't confirmed as saved" })).toBeVisible();
     await expect(titleField).toHaveValue(title);
     await expect(instructions).toHaveValue("Toast the bread");
 
