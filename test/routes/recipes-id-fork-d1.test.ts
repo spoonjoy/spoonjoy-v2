@@ -117,6 +117,20 @@ describe("recipes.$id.fork action on a D1 binding", () => {
     expect(await db.recipe.count({ where: { chefId: forkerId } })).toBe(3);
   });
 
+  it("finishes a fork whose browser went away, so the next submit is sent to it", async () => {
+    const scheduled: Promise<unknown>[] = [];
+    // Nothing reads the first answer: only the work Cloudflare was asked to keep is waited for.
+    void fork(forkerId, { token: "fork-token-gone", scheduled });
+    await vi.waitFor(() => expect(scheduled.length).toBeGreaterThan(0));
+    await scheduled[0];
+
+    expect(await db.apiIdempotencyKey.count({ where: { userId: forkerId, responseStatus: 200 } })).toBe(1);
+    const [made] = await db.recipe.findMany({ where: { chefId: forkerId, sourceRecipeId: recipeId } });
+    const again = await fork(forkerId, { token: "fork-token-gone", scheduled });
+    expect(again.headers.get("Location")).toBe(`/recipes/${made!.id}`);
+    await Promise.all(scheduled);
+  });
+
   it("notifies the source chef from the background task", async () => {
     const scheduled: Promise<unknown>[] = [];
     await fork(forkerId, { token: "fork-token-3", scheduled });
@@ -136,7 +150,7 @@ describe("recipes.$id.fork action on a D1 binding", () => {
   });
 
   it("answers 404 for a missing or deleted source", async () => {
-    await expect(fork(forkerId, { id: "missing-recipe", token: "fork-token-2" })).rejects.toMatchObject({ status: 404 });
+    await expect(fork(forkerId, { id: "missing-recipe", token: "fork-token-2", scheduled: [] })).rejects.toMatchObject({ status: 404 });
     await db.recipe.update({ where: { id: recipeId }, data: { deletedAt: new Date() } });
     await expect(fork(forkerId)).rejects.toMatchObject({ status: 404 });
     expect(platform.getRequestDb).not.toHaveBeenCalled();
