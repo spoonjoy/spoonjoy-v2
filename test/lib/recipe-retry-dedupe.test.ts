@@ -248,6 +248,14 @@ describe("retried imports and forks", () => {
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 
+    it("keeps the key when it cannot check whether a failed import saved", async () => {
+      vi.spyOn(recipeImport, "importRecipeFromUrl").mockRejectedValueOnce(new Error("import failed"));
+      vi.spyOn(db.recipe, "findFirst").mockRejectedValueOnce(new Error("database unavailable"));
+      await expect(importIt()).rejects.toThrow("import failed");
+      expect(await db.apiIdempotencyKey.count()).toBe(1);
+      await expect(importIt()).rejects.toMatchObject({ status: 409, message: expect.stringContaining("in progress") });
+    });
+
     it("makes one recipe for a retried import, and imports again once that recipe is deleted", async () => {
       const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async () => {
         const recipe = await db.recipe.create({ data: { title: `Imported ${crypto.randomUUID()}`, chefId: principal.id } });
