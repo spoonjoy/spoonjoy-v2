@@ -133,8 +133,23 @@ describe("household tools", () => {
   it("leaves with one's own id, except as the last owner of a household others are in", async () => {
     const { owner, guest, householdId } = await sharedHome();
     await expect(owner.call("remove_household_member", { householdId, userId: owner.user.id })).rejects.toThrow("Make someone else an owner before you leave.");
-    expect(await guest.call("remove_household_member", { householdId, userId: guest.user.id })).toEqual({ removed: true, household: null });
+    expect(await guest.call("remove_household_member", { householdId, userId: guest.user.id })).toEqual({ removed: true, household: null, deleted: null });
     expect((await owner.call("list_households")).households[0].people).toHaveLength(1);
+  });
+
+  it("says what was deleted when the last person leaves, going by who is there then", async () => {
+    const { owner, guest, householdId } = await sharedHome();
+    const { shoppingList } = await owner.call("create_household_list", { householdId, name: "Costco" });
+    await owner.call("add_shopping_list_item", { listId: shoppingList.id, name: "salt" });
+    const { household } = await owner.call("remove_household_member", { householdId, userId: guest.user.id });
+    expect(household.people).toHaveLength(1);
+    expect(await owner.call("remove_household_member", { householdId, userId: owner.user.id })).toEqual({
+      removed: true,
+      household: null,
+      deleted: { name: household.name, shoppingLists: [{ id: shoppingList.id, name: "Costco", itemCount: 1, openCount: 1 }] },
+    });
+    expect(await owner.call("list_households")).toEqual({ households: [] });
+    await expect(owner.call("remove_household_member", { householdId, userId: owner.user.id })).rejects.toMatchObject({ message: "Household not found", status: 404 });
   });
 
   it("keeps a shared list with the shopping-list tools, apart from the person's own list", async () => {
