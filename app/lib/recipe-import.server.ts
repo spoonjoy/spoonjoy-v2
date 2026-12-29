@@ -135,7 +135,7 @@ function aiRequiredError(error: RecipeLlmError | IngredientParseError): ImportRe
   return new ImportRecipeError(
     "llm-failed",
     502,
-    "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.",
+    "This import needs AI to read the recipe, but the AI service is unavailable or gave no usable answer. Try again later, or enter the recipe manually.",
   );
 }
 

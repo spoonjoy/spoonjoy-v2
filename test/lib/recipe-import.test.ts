@@ -2357,7 +2357,7 @@ describe("importRecipeFromSource — photos", () => {
       throw new RecipeLlmError("vision down");
     }));
     await expect(importRecipeFromSource({ chefId: chef.id, source: photoSource() }, baseDeps({ llmRunner: runner })))
-      .rejects.toMatchObject({ code: "llm-failed", status: 502, message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually." });
+      .rejects.toMatchObject({ code: "llm-failed", status: 502, message: "This import needs AI to read the recipe, but the AI service is unavailable or gave no usable answer. Try again later, or enter the recipe manually." });
   });
 
   it("lets an unexpected failure through", async () => {
@@ -2678,7 +2678,7 @@ describe("importRecipeFromSource — native capture inputs", () => {
     }, baseDeps({ llmRunner }))).rejects.toMatchObject({
       code: "llm-failed",
       status: 502,
-      message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.",
+      message: "This import needs AI to read the recipe, but the AI service is unavailable or gave no usable answer. Try again later, or enter the recipe manually.",
     });
   });
 
