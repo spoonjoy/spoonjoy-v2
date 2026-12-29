@@ -84,7 +84,7 @@ describe("Signup Route", () => {
       expect(result).toEqual({ oauthProviders: ["apple"] });
     });
 
-    it("should redirect when user is already logged in", async () => {
+    it.each([["", "/"], ["?redirectTo=%2Fshopping-list&oauthError=access_denied", "/shopping-list"], ["?redirectTo=%2F%2Fevil.example", "/"]])("should send somebody already logged in to the page they came for (%s)", async (search, page) => {
       const session = await sessions.sessionStorage.getSession();
       const user = await db.user.create({ data: createTestUser() });
       session.set("userId", user.id);
@@ -94,7 +94,7 @@ describe("Signup Route", () => {
       const headers = new Headers();
       headers.set("Cookie", cookieValue);
 
-      const request = new UndiciRequest("http://localhost:3000/signup", { headers });
+      const request = new UndiciRequest(`http://localhost:3000/signup${search}`, { headers });
 
       await expect(
         loader({
@@ -105,7 +105,7 @@ describe("Signup Route", () => {
       ).rejects.toSatisfy((error: any) => {
         expect(error).toBeInstanceOf(Response);
         expect(error.status).toBe(302);
-        expect(error.headers.get("Location")).toBe("/");
+        expect(error.headers.get("Location")).toBe(page);
         return true;
       });
     });

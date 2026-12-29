@@ -3,13 +3,12 @@ import { redirect } from "react-router";
 import { getGoogleOAuthConfig } from "~/lib/env.server";
 import {
   buildOAuthCallbackUrl,
-  commitOAuthStartSession,
   generateOAuthState,
   getOAuthEnv,
   resolveOAuthStartSessionData,
   assertCanStartOAuthLinking,
   appendOAuthError,
-  redirectTo,
+  redirectToProvider,
 } from "~/lib/oauth-route.server";
 import { createGoogleAuthorizationURL, generateCodeVerifier } from "~/lib/google-oauth.server";
 import { authTelemetryFromContext } from "~/lib/auth-telemetry.server";
@@ -39,9 +38,7 @@ async function initiateGoogleOAuth({ request, context }: Route.LoaderArgs | Rout
     authTelemetryFromContext(context).captureException(error, { provider: "google", phase: "initiate" });
     return redirect(appendOAuthError(sessionData.failureRedirect, "oauth_unconfigured"));
   }
-  const cookie = await commitOAuthStartSession(request, "google", sessionData, env);
-
-  return redirectTo(authorizationUrl.toString(), { "Set-Cookie": cookie });
+  return redirectToProvider(request, "google", authorizationUrl, sessionData, env);
 }
 
 export async function loader(args: Route.LoaderArgs) {

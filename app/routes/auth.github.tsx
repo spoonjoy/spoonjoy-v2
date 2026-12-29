@@ -7,10 +7,9 @@ import {
   appendOAuthError,
   assertCanStartOAuthLinking,
   buildOAuthCallbackUrl,
-  commitOAuthStartSession,
   generateOAuthState,
   getOAuthEnv,
-  redirectTo,
+  redirectToProvider,
   resolveOAuthStartSessionData,
 } from "~/lib/oauth-route.server";
 
@@ -38,9 +37,7 @@ async function initiateGitHubOAuth({ request, context }: Route.LoaderArgs | Rout
     authTelemetryFromContext(context).captureException(error, { provider: "github", phase: "initiate" });
     return redirect(appendOAuthError(sessionData.failureRedirect, "oauth_unconfigured"));
   }
-  const cookie = await commitOAuthStartSession(request, "github", sessionData, env);
-
-  return redirectTo(authorizationUrl.toString(), { "Set-Cookie": cookie });
+  return redirectToProvider(request, "github", authorizationUrl, sessionData, env);
 }
 
 export async function loader(args: Route.LoaderArgs) {

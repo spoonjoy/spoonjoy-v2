@@ -8,8 +8,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare?.env;
-  const stored = await readOAuthStartSession(request, "apple", env);
-  return redirectWithOAuthError(request, "apple", stored?.failureRedirect ?? "/login", "invalid_request", env);
+  const stored = await readOAuthStartSession(request, "apple", env, new URL(request.url).searchParams.get("state"));
+  return redirectWithOAuthError(request, stored?.failureRedirect ?? "/login", "invalid_request", env);
 }
 
 export default function AppleOAuthCallbackRoute() {
