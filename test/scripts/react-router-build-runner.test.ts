@@ -14,6 +14,10 @@ import {
   type ReactRouterBuildChild,
 } from "../../scripts/react-router-build-runner";
 
+// Prisma 6.19.2's own loader, and the same loader as patches/@prisma__client@6.19.2.patch leaves it.
+const SHARED_PROMISE_LOADER = 'Vn===void 0&&(Vn=(async()=>{let o=await n.getRuntime(),s=await n.getQueryEngineWasmModule();return o.QueryEngine})());let i=await Vn;';
+const PATCHED_LOADER = 'if(Vn===void 0){let o=await n.getRuntime(),s=await n.getQueryEngineWasmModule();if(Vn===void 0){Vn=o.QueryEngine}}let i=Vn;';
+
 function wrangler(host: string): Record<string, unknown> {
   return {
     vars: { VITE_POSTHOG_HOST: host },
@@ -87,6 +91,7 @@ describe("React Router build runner", () => {
       readBundleSources: async () => [
         'const env={VITE_POSTHOG_HOST:"https://eu.i.posthog.com"};',
       ],
+      readServerSources: async () => [PATCHED_LOADER],
       spawnBuild,
       writeMetadata,
       stdout,
@@ -136,6 +141,8 @@ describe("React Router build runner", () => {
         'const env={VITE_POSTHOG_HOST:"https://us.i.posthog.com"};',
         "utf8",
       );
+      await mkdir("build/server/assets", { recursive: true });
+      await writeFile("build/server/assets/wasm.js", PATCHED_LOADER, "utf8");
       process.env.PATH = `${root}:${previousPath ?? ""}`;
       await runReactRouterBuild();
       await runReactRouterBuildCli();
@@ -161,6 +168,7 @@ describe("React Router build runner", () => {
       readBundleSources: async () => [
         'const env={VITE_POSTHOG_HOST:"https://us.i.posthog.com"};',
       ],
+      readServerSources: async () => [PATCHED_LOADER],
       stdout: new PassThrough(),
       stderr: new PassThrough(),
     };
@@ -189,6 +197,23 @@ describe("React Router build runner", () => {
       spawnBuild: () => fakeChild(),
       readBundleSources: async () => { throw new Error("bundle read failed"); },
     })).rejects.toThrow(/bundle read failed/);
+    const writeMetadata = vi.fn(async () => undefined);
+    const formatted = SHARED_PROMISE_LOADER.replace("(async()=>{let o=await", "(async () => {\n    let o = await");
+    for (const loader of [SHARED_PROMISE_LOADER, formatted]) {
+      await expect(runReactRouterBuild({
+        ...base,
+        spawnBuild: () => fakeChild(),
+        readServerSources: async () => [PATCHED_LOADER, loader],
+        writeMetadata,
+      })).rejects.toThrow(/shares Prisma's engine-loading promise between requests/);
+    }
+    await expect(runReactRouterBuild({
+      ...base,
+      spawnBuild: () => fakeChild(),
+      readServerSources: async () => ["export default {}"],
+      writeMetadata,
+    })).rejects.toThrow(/no Prisma engine loader/);
+    expect(writeMetadata).not.toHaveBeenCalled();
   });
 
   it("reports CLI failures and success through injected process boundaries", async () => {

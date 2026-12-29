@@ -91,10 +91,19 @@ export function bundledPostHogHostMatches(
 export async function readPostHogClientBundleSources(
   rootDir = process.cwd(),
 ): Promise<readonly string[]> {
-  const clientOutputDir = path.join(rootDir, "build/client");
-  const files = await collectJavaScriptFiles(clientOutputDir);
+  return readBundleSources(path.join(rootDir, "build/client"));
+}
+
+export async function readServerBundleSources(
+  rootDir = process.cwd(),
+): Promise<readonly string[]> {
+  return readBundleSources(path.join(rootDir, "build/server"));
+}
+
+async function readBundleSources(outputDir: string): Promise<readonly string[]> {
+  const files = await collectJavaScriptFiles(outputDir);
   files.sort((a, b) =>
-    path.relative(clientOutputDir, a).localeCompare(path.relative(clientOutputDir, b)),
+    path.relative(outputDir, a).localeCompare(path.relative(outputDir, b)),
   );
   return Promise.all(files.map((file) => readFile(file, "utf8")));
 }

@@ -98,3 +98,21 @@ export function filterViteBuildErrorOutput(output: string) {
     })
     .join("");
 }
+
+// Prisma's own loader keeps `(async () => { let o = await n.getRuntime(), ...})()`, a promise that belongs to the request
+// that began it, in a variable every request in the Worker shares. When that request ends first, all later ones fail
+// (spoonjoy-v2#1673). patches/@prisma__client@6.19.2.patch keeps the loaded engine instead. A dependency patch can miss
+// the file a bundler picks, so the build reads what it bundled.
+const PRISMA_ENGINE_LOAD = /await\s+[\w$]+\.getRuntime\(\)/;
+const PRISMA_SHARED_LOADING_PROMISE = /async\s*\(\)\s*=>\s*\{\s*(?:let|const|var)\s+[\w$]+\s*=\s*await\s+[\w$]+\.getRuntime\(\)/;
+
+/** What is wrong with the Prisma engine loader in a server bundle, or null when it is the patched one. */
+export function prismaEngineBundleProblem(sources: readonly string[]): string | null {
+  if (!sources.some((source) => PRISMA_ENGINE_LOAD.test(source))) {
+    return "Server bundle has no Prisma engine loader that this check recognizes; update prismaEngineBundleProblem.";
+  }
+  if (sources.some((source) => PRISMA_SHARED_LOADING_PROMISE.test(source))) {
+    return "Server bundle shares Prisma's engine-loading promise between requests; patches/@prisma__client did not reach it.";
+  }
+  return null;
+}
