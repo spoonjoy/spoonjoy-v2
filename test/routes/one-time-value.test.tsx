@@ -3,11 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, data, Outlet, redirect, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouteErrorContent } from "~/components/errors/route-error";
+import { OuroRouterLink } from "~/components/navigation/ouro-router-link";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
 import { hearAccount, keepOneTimeValue, noteRootAsked, notingWhenItBegan, oneTimeClock, revokeOneTimeValue, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
+import { OuroProvider } from "~/lib/ouro/ouro-provider";
 import { toast } from "~/lib/ouro/toast";
 import * as serverRoute from "~/routes/account.server-settings";
 import * as accountRoute from "~/routes/account.settings";
@@ -49,7 +51,8 @@ function hold() {
 }
 
 function ErrorPage() {
-  return <RouteErrorContent error={useRouteError()} />;
+  // As the app's shell does, so its links stay in the tab.
+  return <OuroProvider linkComponent={OuroRouterLink}><RouteErrorContent error={useRouteError()} /></OuroProvider>;
 }
 
 type RouteModule = { default: unknown; clientAction: unknown; clientLoader: unknown };
