@@ -21,6 +21,7 @@ import type { SearchResult } from "~/lib/search.server";
 // Only server exports are replaced. These fixtures exercise actual route markup,
 // the actual Router/root provider, and the real installed primitives/theme.
 vi.mock("~/lib/route-platform.server", () => ({ getRequestDb: vi.fn() }));
+vi.mock("~/lib/page-after-save.server", () => ({ pageAfterSave: vi.fn() }));
 vi.mock("~/lib/d1-read.server", () => ({ requestD1: vi.fn(), d1ReadBatch: vi.fn() }));
 vi.mock("~/domains/households-and-identity", () => ({ kitchenHouseholds: vi.fn() }));
 vi.mock("~/lib/session.server", () => ({ getUserId: vi.fn() }));
