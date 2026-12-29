@@ -123,7 +123,7 @@ export async function action(args: Route.ActionArgs) {
       inviteUrl: new URL(`/join/${made.value.token}`, request.url).href,
       invitedAs: made.value.invite.role === "viewer" ? "view-only" : "as a member",
       inviteDays: DEFAULT_INVITE_DAYS,
-      page: await pageAfterSave(() => loader(args)),
+      page: await pageAfterSave(() => loader(args), args),
     };
   }
   if (intent === "email-invite") {

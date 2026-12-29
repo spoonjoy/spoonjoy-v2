@@ -108,7 +108,7 @@ export async function action(args: Route.ActionArgs) {
       // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
       const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId, madeAt));
       const origin = resolveIssuerOrigin(request.url, getCloudflareEnv(context)?.SPOONJOY_BASE_URL);
-      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced, page: await pageAfterSave(() => loader(args)) });
+      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced, page: await pageAfterSave(() => loader(args), args) });
     }
     if (intent === "revoke-feed-link") {
       const revoked = await retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(store, prismaFeedLinkStore(db), userId));

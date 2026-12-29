@@ -126,7 +126,7 @@ export async function action(args: Route.ActionArgs): Promise<AccountSettingsAct
   const answer = await handleAccountSettingsAction({ request, context });
   // A new token's answer holds its secret, which shows once.
   if (!("data" in answer) || !answer.data.token) return answer;
-  return data({ ...answer.data, page: await pageAfterSave(() => loader(args)) }, answer.init!);
+  return data({ ...answer.data, page: await pageAfterSave(() => loader(args), args) }, answer.init!);
 }
 
 const OAUTH_PROVIDERS = ["google", "github", "apple"] as const;
