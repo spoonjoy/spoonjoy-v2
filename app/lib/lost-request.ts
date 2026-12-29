@@ -1,10 +1,12 @@
-import { data, type ClientActionFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse } from "react-router";
 import { NETWORK_FAILURE_MESSAGE, isNetworkFailure } from "~/lib/network-failure";
 import { checkAccount, noteAnswer, notingSave } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 import { keepInReach, letGoOfAll, pressedControls, type Press } from "~/lib/pressed-controls";
 
 const LOST_REQUEST_TOAST = "lost-request";
+const UNCONFIRMED_SAVE_MESSAGE = "Spoonjoy couldn't confirm whether this recipe was saved. Your changes are still here. Try saving again.";
+type ActionArgs = { request: Request; serverAction: () => Promise<unknown> };
 
 /** Part of a create form's answer: its first send was saved, and this one says something else (savedEarlierAnswer). */
 export type SavedEarlier = { message: string; href: string };
@@ -50,21 +52,46 @@ function withoutSavedEarlier(answer: unknown, pressed: readonly Press[]): unknow
  *
  * It notes how the save ended (`useLatestAnswer`), and whose account answered it (`checkAccount`).
  */
-export async function keepPageWhenLost({ request, serverAction }: ClientActionFunctionArgs): Promise<unknown> {
+export async function keepPageWhenLost(args: ActionArgs): Promise<unknown> {
+  return keepPage(args, false);
+}
+
+/** For an idempotent create form that can keep its fields after an unexpected server failure. */
+export async function keepPageWhenSaveFails(args: ActionArgs): Promise<unknown> {
+  return keepPage(args, true);
+}
+
+function isServerFailure(error: unknown): boolean {
+  if (isRouteErrorResponse(error) || error instanceof Response) return error.status >= 500;
+  return error instanceof Error && error.name !== "AbortError";
+}
+
+async function keepPage({ request, serverAction }: ActionArgs, keepServerFailure: boolean): Promise<unknown> {
   // Read now: they may press something else while they wait.
   const pressed = pressedControls();
   toast.dismiss(LOST_REQUEST_TOAST);
   letGoOfAll();
   try {
-    const answer = withoutSavedEarlier(await notingSave(() => serverAction()), pressed);
+    let response: unknown;
+    try {
+      response = await notingSave(() => serverAction());
+    } catch (error) {
+      if (keepServerFailure && request.signal.aborted) throw error;
+      if (isNetworkFailure(error)) {
+        noteAnswer();
+        sayRequestLost(pressed);
+        return data(null, { status: 503 });
+      }
+      if (!keepServerFailure || !isServerFailure(error)) throw error;
+      noteAnswer();
+      toast(UNCONFIRMED_SAVE_MESSAGE, { id: LOST_REQUEST_TOAST, tone: "destructive", duration: Infinity });
+      keepInReach(pressed, LOST_REQUEST_TOAST);
+      return data(null, { status: 503 });
+    }
+    const answer = withoutSavedEarlier(response, pressed);
     // Dropped by the router for a later save, this one has no outcome to show.
     if (!request?.signal.aborted) noteAnswer(answer);
     return answer;
-  } catch (error) {
-    if (!isNetworkFailure(error)) throw error;
-    noteAnswer();
-    sayRequestLost(pressed);
-    return data(null, { status: 503 });
   } finally {
     // The page doesn't wait for it: a slow check would bring this outcome after a later save's.
     void checkAccount();

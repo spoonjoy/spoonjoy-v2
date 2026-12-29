@@ -399,11 +399,12 @@ test.describe("Recipe create and edit", () => {
     expectConsoleError(/Failed to load resource: the server responded with a status of 500/, { url: /\/recipes\/new\.data/, optional: true });
     await page.route(saveRequest, async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
-      await route.fetch({ maxRedirects: 0 });
+      const answer = await route.fetch({ maxRedirects: 0 });
+      expect(answer.status()).toBeLessThan(400);
       await route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
     });
     await page.getByRole("button", { name: "Create recipe", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /not confirmed/i })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /couldn't confirm whether/i })).toBeVisible();
     await expect(titleField).toHaveValue(title);
     await expect(instructions).toHaveValue("Toast the bread");
 
