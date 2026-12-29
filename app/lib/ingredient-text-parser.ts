@@ -4,7 +4,8 @@ import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 // A deterministic, offline ingredient parser: the web editor's fallback when AI parsing is
 // unavailable, so typed ingredients are never dropped. It is a port of the native editor's
 // `IngredientTextParser` (spoonjoy-apple, Sources/SpoonjoyCore/Features/RecipeEditor), which
-// follows the rules of the AI parser's prompt, so web and native agree:
+// follows the rules of the AI parser's prompt, so web and native agree
+// (except on a "whole" that counts, which the native editor still repeats in the name):
 // - one ingredient per non-empty line; a comma inside a line stays in the name;
 // - fractions, mixed numbers and unicode fractions become decimals, a range keeps its lower
 //   number, and approximate words ("about", "~") and list bullets are dropped;
@@ -19,20 +20,18 @@ import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 
 export const WHOLE_UNIT = 'whole'
 
-/** The words that make "whole" part of a food's name: whole wheat, whole milk, whole grain. */
-const WHOLE_FOOD_WORDS = new Set(['wheat', 'grain', 'meal', 'milk', 'rye', 'spelt', 'oat', 'kernel', 'berry'])
-
-const withoutCommas = (word: string) => word.replace(/^,+|,+$/g, '').toLowerCase()
+/**
+ * Foods whose own name starts with "whole": whole wheat, whole milk, whole bean coffee. "Whole
+ * cloves" are the spice, unless the line goes on to say garlic.
+ */
+const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|beans?|kernels?|berry|peeled\s+(?:\S+\s+)?tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
 
 /**
- * The words after an amount, without a leading "whole" that only counts the food, since the line
- * is saved with "whole" as its unit: "whole egg" is "egg", and "whole wheat tortillas" is unchanged.
+ * What follows an amount, without a leading "whole" that only counts the food, since "whole" is
+ * already the unit: "whole egg" is "egg", and "whole wheat tortillas" is unchanged.
  */
-export function withoutCountingWhole(words: string[]): string[] {
-  const [first, second] = words
-  if (first === undefined || withoutCommas(first) !== WHOLE_UNIT) return words
-  if (second !== undefined && WHOLE_FOOD_WORDS.has(withoutCommas(second))) return words
-  return words.slice(1)
+export function withoutCountingWhole(text: string): string {
+  return NAMED_WHOLE.test(text) ? text : text.replace(/^whole(?:[\s,]+|$)/i, '')
 }
 
 const UNICODE_FRACTIONS: Record<string, number> = {
@@ -214,19 +213,17 @@ export function parseIngredientLine(line: string): ParsedIngredient | null {
   const read = leadingQuantity(rest)
   if (read) {
     quantity = read[0]
-    rest = read[1]
+    // With no amount, "whole" describes the food: "whole peppercorns" aren't ground ones.
+    rest = withoutCountingWhole(read[1].trimStart())
   }
 
   let unit = WHOLE_UNIT
-  let tokens = rest.split(/\s+/).filter(Boolean)
+  const tokens = rest.split(/\s+/).filter(Boolean)
   const found = leadingUnit(tokens)
   if (found) {
     unit = found[0]
     tokens.splice(0, found[1])
     if (tokens[0]?.toLowerCase() === 'of') tokens.shift()
-  } else if (read) {
-    // With no amount, "whole" describes the food: "whole peppercorns" aren't ground ones.
-    tokens = withoutCountingWhole(tokens)
   }
 
   const ingredientName = tokens.join(' ').trim()

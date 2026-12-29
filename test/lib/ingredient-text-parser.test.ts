@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { UNIT_NAMES, resolveUnit } from '~/domains/food-knowledge'
+import { UNIT_NAMES, foodNutritionFor, formatAmount, ingredientLine, resolveUnit } from '~/domains/food-knowledge'
 import { MEASURED_UNIT_WRITTEN, parseIngredientLine, parseIngredientText } from '~/lib/ingredient-text-parser'
 
 // The same cases as the native editor's IngredientTextParserTests (spoonjoy-apple), so the web
-// fallback and the native parser agree line for line.
+// fallback and the native parser agree line for line, except on a "whole" that counts, which the
+// native parser still repeats in the name.
 
 const parsed = (line: string) => parseIngredientLine(line)
 
@@ -78,26 +79,46 @@ describe('rule-based ingredient text parser', () => {
   })
 
   it('saves "whole" once when the line already counts with it', () => {
-    const cases: Array<[string, number, string]> = [
-      ['6 whole granny smith apples', 6, 'granny smith apples'],
-      ['1 whole egg', 1, 'egg'],
-      ['1 Whole chicken, about 4 lb', 1, 'chicken, about 4 lb'],
-      ['2-3 whole, peeled shallots', 2, 'peeled shallots'],
-      ['½ whole nutmeg', 0.5, 'nutmeg'],
-      ['5 whole cloves', 5, 'cloves'],
-      ['1 whole head of garlic', 1, 'head of garlic'],
+    const cases: Array<[string, number, string, string]> = [
+      ['6 whole granny smith apples', 6, 'whole', 'granny smith apples'],
+      ['1 whole egg', 1, 'whole', 'egg'],
+      ['1 Whole chicken, about 4 lb', 1, 'whole', 'chicken, about 4 lb'],
+      ['2-3 whole, peeled shallots', 2, 'whole', 'peeled shallots'],
+      ['½ whole nutmeg', 0.5, 'whole', 'nutmeg'],
+      // A unit after "whole" is still the unit.
+      ['1 whole head of garlic', 1, 'head', 'garlic'],
+      ['3 whole large eggs', 3, 'large', 'eggs'],
+      ['2 whole cloves garlic', 2, 'clove', 'garlic'],
+      ['2 whole cloves of garlic, crushed', 2, 'clove', 'garlic, crushed'],
     ]
-    for (const [line, quantity, ingredientName] of cases) {
-      expect(parsed(line), line).toEqual({ quantity, unit: 'whole', ingredientName })
+    for (const [line, quantity, unit, ingredientName] of cases) {
+      expect(parsed(line), line).toEqual({ quantity, unit, ingredientName })
     }
     expect(parsed('2 whole')).toBeNull()
   })
 
-  it('keeps "whole" where it is part of the food', () => {
-    expect(parsed('2 whole wheat tortillas')).toEqual({ quantity: 2, unit: 'whole', ingredientName: 'whole wheat tortillas' })
+  it.each([
+    'whole wheat tortillas', 'Whole Grains rolls', 'whole bean coffee', 'whole fat yogurts', 'whole milk ricotta',
+    'whole peeled tomato', 'whole peeled plum tomatoes', 'whole cloves', 'whole cloves, crushed',
+  ])('keeps "whole" where it is part of the food: 5 %s', (food) => {
+    const read = parsed(`5 ${food}`)!
+    expect(read).toEqual({ quantity: 5, unit: 'whole', ingredientName: food })
+    // What a cook reads: the word once, and "5 whole cloves" never looks like garlic.
+    expect(ingredientLine(formatAmount(read.quantity, read.unit), { unit: read.unit, name: read.ingredientName })).toBe(`5 ${food}`)
+  })
+
+  it('keeps "whole" after another unit, and where no amount makes it a count', () => {
     expect(parsed('1 cup whole milk')).toEqual({ quantity: 1, unit: 'cup', ingredientName: 'whole milk' })
     expect(parsed('1 tsp whole peppercorns')).toEqual({ quantity: 1, unit: 'tsp', ingredientName: 'whole peppercorns' })
     expect(parsed('whole peppercorns')).toEqual({ quantity: 1, unit: 'whole', ingredientName: 'whole peppercorns' })
+  })
+
+  it('finds the same nutrition for a food whose own name starts with "whole"', () => {
+    for (const food of ['whole milk', 'whole peeled tomato']) {
+      const expected = foodNutritionFor(food)
+      expect(expected, food).not.toBeNull()
+      expect(foodNutritionFor(parsed(`1 ${food}`)!.ingredientName), food).toBe(expected)
+    }
   })
 
   // "whole" is the only unit the reader adds by itself, so it is the only one it could repeat.

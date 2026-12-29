@@ -93,12 +93,12 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
   }
 
   const dozenMatch = normalized.match(/^(a|an)\s+dozen\s+(.+)$/i);
-  if (dozenMatch) {
-    const name = dozenMatch[2];
+  const dozenName = dozenMatch && withoutCountingWhole(dozenMatch[2]);
+  if (dozenName) {
     return {
       quantity: "12",
       unitName: "whole",
-      ingredientName: withoutCountingWhole(name.split(" ")).join(" ") || name,
+      ingredientName: dozenName,
       isAmbiguous: false,
       originalText: text,
     };
@@ -116,7 +116,7 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
   }
 
   const parsedQuantity = parseFractionToken(amountMatch[1]);
-  const remainder = amountMatch[2].trim();
+  const remainder = withoutCountingWhole(amountMatch[2]);
   const [first, ...rest] = remainder.split(" ");
 
   if (!parsedQuantity || !remainder) {
@@ -144,7 +144,7 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
     return {
       quantity: String(parsedQuantity),
       unitName: "whole",
-      ingredientName: withoutCountingWhole(remainder.split(" ")).join(" "),
+      ingredientName: remainder,
       isAmbiguous: false,
       originalText: text,
     };
