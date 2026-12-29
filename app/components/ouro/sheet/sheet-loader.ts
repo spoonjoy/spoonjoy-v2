@@ -57,14 +57,17 @@ const subscribe = (l: () => void) => {
 
 /**
  * The sheet's module once it is here, loading it while `wanted`. Until it arrives, and after a failed load, the caller
- * keeps its wide form. `failed` says the last load failed, for a caller that draws something else then.
+ * keeps its wide form. `failed` says the last load failed, for a caller that draws something else then. A failed load is
+ * tried again each time `isOpen` changes, so an overlay that stays on the page can still get its sheet on a later press.
+ *
+ * @claim "A failed load is tried again each time `isOpen` changes" registry/ouro/components/ouro/sheet/sheet.load-retry.test.tsx verify:testExists(registry/ouro/components/ouro/sheet/sheet.load-retry.test.tsx::asks for the sheet's code again when a dialog already on the page opens after a failed load)
  */
-export function useLoadedSheet(wanted: boolean): { sheet: SheetModule | undefined; failed: boolean } {
+export function useLoadedSheet(wanted: boolean, isOpen?: boolean): { sheet: SheetModule | undefined; failed: boolean } {
   // Stryker disable next-line ArrowFunction: the server snapshot is read only when rendering on a server, where nothing loads.
   const current = useSyncExternalStore(subscribe, () => state, () => undefined);
   useEffect(() => {
     if (wanted) loadSheet().catch(() => {});
-  }, [wanted]);
+  }, [wanted, isOpen]);
   return { sheet: current || undefined, failed: current === false };
 }
 
@@ -84,7 +87,7 @@ export const sheetWaitMs = 3000;
  * @claim "so the sheet slides in as it does" registry/ouro/components/ouro/dialog/dialog.wait.touch.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.wait.touch.test.tsx::shows the trigger busy and pressed while a tap waits for the sheet's code, then opens as a sheet that slides in)
  */
 export function useLatchedSheet(wanted: boolean, isOpen: boolean, typedIn = false): { sheet: SheetModule | undefined; asSheet: boolean; waiting: boolean; entering: boolean } {
-  const { sheet, failed } = useLoadedSheet(wanted);
+  const { sheet, failed } = useLoadedSheet(wanted, isOpen);
   const [held, setHeld] = useState<boolean | null>(null);
   const heldNow = isOpen ? (held ?? (wanted && sheet === undefined)) : null;
   if (heldNow !== held) setHeld(heldNow);

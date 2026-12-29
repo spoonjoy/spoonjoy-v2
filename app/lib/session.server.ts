@@ -134,6 +134,9 @@ export function sanitizeSessionRedirect(
     return fallback;
   }
 
+  // "/.//evil.example" starts with one slash, but resolves to the path "//evil.example", which names another site.
+  if (new URL(redirectTo, "http://spoonjoy.local").pathname.startsWith("//")) return fallback;
+
   return redirectTo;
 }
 

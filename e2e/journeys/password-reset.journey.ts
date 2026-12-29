@@ -62,9 +62,12 @@ test.describe("Password reset", () => {
     const newPassword = Secret.generate();
 
     // Ask for a link.
-    await page.goto("/forgot-password");
-    await waitForHydration(page);
-    await page.getByLabel(requiredLabel("Email")).fill(account.email);
+    await page.goto("/shopping-list");
+    await expect(page).toHaveURL(/\/login\?/);
+    await page.getByRole("link", { name: "Forgot password?" }).click();
+    // The sign-in page has a "Username or email" field, so wait for this page before typing.
+    await expect(page.getByRole("heading", { name: "Reset your password", level: 1 })).toBeVisible();
+    await page.getByLabel(requiredLabel("Email"), { exact: true }).fill(account.email);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(page.getByRole("heading", { name: "Check your email", level: 1 })).toBeVisible();
 
@@ -86,17 +89,15 @@ test.describe("Password reset", () => {
     await expect(page.getByText("Your password has been reset.")).toBeVisible();
     await testInfo.attach("password-reset-done", { body: await page.getByRole("main").screenshot(), contentType: "image/png" });
 
-    // The link is spent.
-    await page.goto(link);
-    await expect(page.getByText("This reset link has expired or was already used.")).toBeVisible();
-
     // The new password signs in, and the account is still signed in after a reload.
-    await page.goto("/login");
+    await page.getByRole("main").getByRole("link", { name: "Log in", exact: true }).click();
     await waitForHydration(page);
     await page.getByLabel(requiredLabel("Username or email"), { exact: true }).fill(account.username);
     await fillSecret(page.getByLabel(requiredLabel("Password"), { exact: true }), newPassword);
     await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).not.toHaveURL(/\/login/);
+    await expect(page).toHaveURL(pathUrl("/shopping-list"));
+    await page.goto(link);
+    await expect(page.getByText("This reset link has expired or was already used.")).toBeVisible();
     await page.goto("/account/settings");
     await expect(page).toHaveURL(pathUrl("/account/settings"));
     await expect(page.getByTestId("user-info-section")).toContainText(account.username);

@@ -778,6 +778,18 @@ describe("Signup Route", () => {
 
   describe("the code step", () => {
     const steps: Array<Record<string, FormDataEntryValue>> = [];
+    it("shows why a provider sign-in failed above the code, until the person asks for a new one", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/signup", Component: Signup, loader: () => ({ oauthProviders: [], codeSentTo: "new-cook@example.com", oauthError: "invalid_state" }), action: () => ({ codeSent: true }) },
+      ]);
+      render(<Stub initialEntries={["/signup?oauthError=invalid_state"]} />);
+      expect(await screen.findByText(/Your sign-in session expired/)).toBeInTheDocument();
+      expect(screen.getByLabelText(requiredLabel("Code"))).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Send a new code" }));
+      expect(await screen.findByText("A new code is on its way.")).toBeInTheDocument();
+      expect(screen.queryByText(/Your sign-in session expired/)).not.toBeInTheDocument();
+    });
+
     function renderStep(answer: unknown) {
       steps.length = 0;
       const Stub = createTestRoutesStub([{

@@ -1,5 +1,5 @@
 import type { Route } from "./+types/forgot-password";
-import { Form as RouterForm, data, useActionData, useLoaderData } from "react-router";
+import { Form as RouterForm, data, useActionData, useLoaderData, useSearchParams } from "react-router";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { enforceAuthRateLimit } from "~/lib/rate-limit.server";
 import { passwordResetAvailable, requestPasswordResetAndRecord } from "~/lib/password-reset.server";
@@ -11,6 +11,7 @@ import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 import { useFormErrors } from "~/hooks/use-form-errors";
+import { sanitizeSessionRedirect } from "~/lib/session.server";
 
 interface LoaderData {
   available: boolean;
@@ -56,7 +57,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 
   // The answer never depends on whether the address has an account, and neither does its timing:
   // on Workers the lookup and the mail run after the response is sent.
-  const work = requestPasswordResetAndRecord(getRequestDb(context), env, email);
+  const redirectTo = sanitizeSessionRedirect(new URL(request.url).searchParams.get("redirectTo"), "");
+  const work = requestPasswordResetAndRecord(getRequestDb(context), env, email, redirectTo);
   const waitUntil = context.cloudflare?.ctx?.waitUntil?.bind(context.cloudflare.ctx);
   if (waitUntil) waitUntil(work);
   else await work;
@@ -67,6 +69,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 export default function ForgotPassword() {
   const { available } = useLoaderData<LoaderData>();
   const actionData = useActionData<ActionData>();
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get("redirectTo");
+  const loginHref = redirectTo ? `/login?redirectTo=${encodeURIComponent(redirectTo)}` : "/login";
   const errors = actionData && !actionData.sent ? actionData.errors : undefined;
   const formErrors = useFormErrors(errors, undefined, actionData);
 
@@ -80,7 +85,7 @@ export default function ForgotPassword() {
             description={`We sent it to ${actionData.email}. It works once, for the next 30 minutes. If nothing arrives in a few minutes, check your spam folder or ask again.`}
           />
           <Text tone="muted" align="center" className="mt-6">
-            <Link href="/login">Back to log in</Link>
+            <Link href={loginHref}>Back to log in</Link>
           </Text>
         </div>
       </AuthPage>
@@ -120,7 +125,7 @@ export default function ForgotPassword() {
           />
         )}
         <Text tone="muted" align="center" className="mt-6">
-          <Link href="/login">Back to log in</Link>
+          <Link href={loginHref}>Back to log in</Link>
         </Text>
       </div>
     </AuthPage>

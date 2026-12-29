@@ -714,11 +714,12 @@ function InspectorLayer({
     const own = layer.current!;
     let frame = 0;
     let backstop = 0;
-    // Whether anything moved at the last measure.
-    let moved: boolean | undefined;
+    // The frames still to measure in before X-ray rests. The backstop pays for none: it runs outside a frame, where
+    // WebKit can still read a style from before the last one (#478).
+    let owed = 0;
     const observed = new Set<Element>();
     const resizes = new ResizeObserver(() => schedule());
-    const update = () => {
+    const update = (inFrame: boolean) => {
       // Whichever of the frame and the backstop runs first cancels the other: a frame left pending outlives its id here.
       cancelAnimationFrame(frame);
       frame = 0;
@@ -746,31 +747,40 @@ function InspectorLayer({
       // can still read the element's style from before it ended, with no animation left running,
       // and nothing tells X-ray when the style catches up.
       const now = moving(own);
-      if (now || moved) schedule();
+      if (inFrame) owed--;
+      if (now) owed = 2;
+      // A tab in the background has no frames, so there X-ray stops measuring on a timer until the tab shows.
+      const timed = !document.hidden;
+      if (owed > 0) queue(timed);
       // Outside an animation (a scroll, a resize, a mutation) the reposition above is a synchronous
       // write with no Animation object, so nothing but this attribute tells a test it happened (#3361).
-      else own.removeAttribute("data-ouro-settling");
-      moved = now;
+      if (owed <= 0 || !timed) own.removeAttribute("data-ouro-settling");
     };
-    const schedule = () => {
-      if (!frame) {
-        // Stryker disable next-line StringLiteral: a test reads only whether the attribute is set, never its value.
-        own.setAttribute("data-ouro-settling", "");
-        frame = requestAnimationFrame(update);
-        // A stalled compositor can drop a frame callback rather than merely delay it (#3314); this
-        // backstop measures anyway so the page still outlines once the stall passes (#3740).
-        backstop = window.setTimeout(update, 500);
-      }
+    const queue = (timed: boolean) => {
+      if (!frame) frame = requestAnimationFrame(() => update(true));
+      // A stalled compositor can drop a frame callback rather than merely delay it (#3314); this
+      // backstop measures anyway so the page still outlines once the stall passes (#3740).
+      if (timed && !backstop) backstop = window.setTimeout(() => update(false), 500);
     };
+    const schedule = (frames = 1) => {
+      owed = Math.max(owed, frames);
+      // Stryker disable next-line StringLiteral: a test reads only whether the attribute is set, never its value.
+      own.setAttribute("data-ouro-settling", "");
+      queue(true);
+    };
+    const changed = () => schedule();
+    // Twice: the first frame after a hover or focus change can still read the style from before it, with no transition started yet (#478).
+    const revealed = () => schedule(2);
     // X-ray's own writes (each outline's position) are no change to the page.
     const mutations = new MutationObserver((records) => {
       if (records.some((record) => !own.contains(record.target))) schedule();
     });
     mutations.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-    addEventListener("scroll", schedule, { capture: true, passive: true });
-    addEventListener("resize", schedule);
+    addEventListener("scroll", changed, { capture: true });
+    addEventListener("resize", changed);
+    document.addEventListener("visibilitychange", changed);
     // Hover and focus change what shows without changing the page: an action that appears on hover or focus.
-    for (const type of reveals) addEventListener(type, schedule, true);
+    for (const type of reveals) addEventListener(type, revealed, true);
     schedule();
     return () => {
       cancelAnimationFrame(frame);
@@ -781,9 +791,10 @@ function InspectorLayer({
       own.removeAttribute("data-ouro-settling");
       mutations.disconnect();
       resizes.disconnect();
-      removeEventListener("scroll", schedule, { capture: true });
-      removeEventListener("resize", schedule);
-      for (const type of reveals) removeEventListener(type, schedule, true);
+      removeEventListener("scroll", changed, { capture: true });
+      removeEventListener("resize", changed);
+      document.removeEventListener("visibilitychange", changed);
+      for (const type of reveals) removeEventListener(type, revealed, true);
     };
     // `place` reads only the outlines map, which lives as long as the layer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
