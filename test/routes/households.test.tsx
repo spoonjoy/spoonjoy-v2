@@ -1,7 +1,8 @@
 import { contactFragment } from "get-the-app";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as householdRoute from "~/routes/households.$id";
@@ -14,6 +15,7 @@ import { neverStill } from "../helpers/changing-household";
 import { writesAtOnce } from "../helpers/flaky-d1";
 import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlite";
 import HouseholdsIndex, { action as indexAction, loader as indexLoader, meta as indexMeta } from "~/routes/households._index";
+import { LeaveHousehold } from "~/components/households/leave-household";
 import HouseholdPage, { action as householdAction, loader as householdLoader, meta as householdMeta } from "~/routes/households.$id";
 import JoinPage, { action as joinAction, loader as joinLoader, meta as joinMeta } from "~/routes/join.$token";
 
@@ -408,6 +410,30 @@ describe("/households/:id", () => {
     const answer = await call(householdAction, `/households/${id}`, "ann", Object.fromEntries(new FormData(form)) as Record<string, string>);
     expect(statusOf(answer)).toBe(409);
     expect(payload(answer)).toMatchObject({ changed: false, departure: { lists: [{ name: "Weekly shop", items: 1 }] } });
+  });
+
+  it("returns focus to the button after a click that didn't focus it, and stays closed once someone else has joined and left", async () => {
+    const alone = { name: "Home", lists: [{ id: "list", name: "Weekly shop", items: 1 }], meals: [], earlierMeals: 0, version: "v1" };
+    let show: (departure: typeof alone | null) => void = () => {};
+    const Page = () => {
+      const [departure, setDeparture] = useState<typeof alone | null>(alone);
+      show = setDeparture;
+      return <LeaveHousehold departure={departure} asked={null} onAskedClose={() => {}} />;
+    };
+    const Stub = createTestRoutesStub([{ path: "/", Component: Page }]);
+    render(<Stub />);
+    const button = await screen.findByRole("button", { name: "Leave household" });
+    // As in Safari, this click leaves focus where it was.
+    fireEvent.click(button);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(button).toHaveFocus());
+
+    fireEvent.click(button);
+    await screen.findByRole("alertdialog");
+    act(() => show(null));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    act(() => show(alone));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("does not disclose deletion contents to someone outside the household", async () => {
