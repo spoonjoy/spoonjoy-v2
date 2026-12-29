@@ -1,0 +1,73 @@
+name: Probe see merged 1229
+on:
+  push:
+    branches: [probe/see-merged-1229]
+permissions:
+  contents: read
+jobs:
+  see:
+    name: ${{ matrix.fix }} ${{ matrix.tag }} ${{ matrix.host }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { fix: plan, tag: 2026.12.28-e3e4c39, host: localhost }
+          - { fix: plan, tag: 2026.12.29-82b0432, host: localhost }
+          - { fix: plan, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: visibility, tag: 2026.12.29-48b225d, host: localhost }
+          - { fix: visibility, tag: 2026.12.29-d09dd2c, host: localhost }
+          - { fix: visibility, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: import, tag: 2026.12.28-e3e4c39, host: localhost }
+          - { fix: import, tag: 2026.12.29-82b0432, host: localhost }
+          - { fix: import, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost }
+          - { fix: lost, tag: 2026.12.29-f6f2363, host: localhost }
+          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: lost, tag: 2026.12.29-30c355f, host: kitchen.test }
+          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: kitchen.test }
+    env:
+      IMAGE: ghcr.io/spoonjoy/spoonjoy:${{ matrix.tag }}
+      LABEL: ${{ matrix.fix }}-${{ matrix.tag }}-${{ matrix.host }}
+      SEE_HOST: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: { node-version: 22 }
+      - name: Set up
+        run: |
+          mkdir -p see/tls && cp probe-see-merged/*.mjs see/ && cd see
+          npm init -y >/dev/null && npm i --silent playwright@1.65.0 && npx playwright install --with-deps chromium webkit >/dev/null
+          echo "127.0.0.1 kitchen.test" | sudo tee -a /etc/hosts
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=api.openai.com" -addext "subjectAltName=DNS:api.openai.com" -keyout tls/key.pem -out tls/cert.pem 2>/dev/null
+          chmod 644 tls/*; sudo sysctl -q net.ipv4.ip_unprivileged_port_start=0
+          docker run -d --name mail --network host axllent/mailpit:latest
+      - name: Start Spoonjoy
+        run: |
+          EXTRA=()
+          if [ "${{ matrix.fix }}" = import ]; then EXTRA=(--add-host api.openai.com:127.0.0.1 -e OPENAI_API_KEY=fake -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -v "$PWD/see/tls:/tls:ro"); fi
+          docker run -d --name sj --network host -v sjdata:/data -e SPOONJOY_BASE_URL="http://$SEE_HOST:9090" -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off \
+            -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=2000 -e SPOONJOY_RATE_LIMIT_API_IP_RATE_LIMITER=9000 -e SPOONJOY_RATE_LIMIT_API_TOKEN_RATE_LIMITER=9000 \
+            -e SPOONJOY_SMTP_HOST=127.0.0.1 -e SPOONJOY_SMTP_PORT=1025 -e SPOONJOY_SMTP_SECURITY=none -e SPOONJOY_EMAIL_FROM=kitchen@example.com "${EXTRA[@]}" "$IMAGE"
+          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8080/api/v1/health && break; sleep 2; done
+          docker inspect sj --format '{{.Image}} {{index .Config.Labels "org.opencontainers.image.version"}}'
+      - name: Try it
+        continue-on-error: true
+        run: cd see && timeout 2280 node ${{ matrix.fix }}.mjs 2>&1 | tee out.txt
+      - name: Say what happened
+        if: always()
+        run: |
+          { echo "### $LABEL"; docker inspect sj --format '{{index .Config.Labels "org.opencontainers.image.version"}}'; echo '```'; grep -E '^(##|RESULT)' see/out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          docker logs sj 2>&1 | tail -n 400 > see/server.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: ${{ matrix.fix }}-${{ matrix.tag }}-${{ matrix.host }}
+          path: |
+            see/out.txt
+            see/server.txt
+            see/shots
+          retention-days: 5
