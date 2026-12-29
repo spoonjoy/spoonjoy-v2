@@ -24,6 +24,28 @@ test.describe("Sign-in", () => {
     });
   });
 
+  // A press that starts before the page has started up and ends after it is lost if the button moves between.
+  // ROADMAP: not something new: checks a fix
+  test("nothing on the page moves when it finishes starting up", async ({ page }) => {
+    let start = () => {};
+    const held = new Promise<void>((resolve) => { start = resolve; });
+    await page.route(/\/assets\/.*\.js$/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto("/login", { waitUntil: "commit" });
+    const signIn = page.getByRole("main").getByRole("button", { name: "Sign in", exact: true });
+    const privacy = page.getByRole("main").getByRole("link", { name: "Privacy", exact: true });
+    await expect(signIn).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const before = [await signIn.boundingBox(), await privacy.boundingBox()];
+    await expect(page.locator("html")).not.toHaveAttribute("data-hydrated");
+    start();
+    await expect(page.locator("html")).toHaveAttribute("data-hydrated");
+    await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+    expect([await signIn.boundingBox(), await privacy.boundingBox()]).toEqual(before);
+  });
+
   // Someone Claude's connector sends here to make an account must still return to it.
   test("the top bar's Sign up keeps the page a new person was going to", async ({ page }) => {
     await page.goto("/account/settings");

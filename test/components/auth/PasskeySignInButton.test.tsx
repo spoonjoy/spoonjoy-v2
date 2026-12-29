@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestRoutesStub } from "../../utils";
 
@@ -43,9 +44,16 @@ describe("PasskeySignInButton", () => {
     vi.mocked(authenticatePasskey).mockReset();
   });
 
-  it("renders nothing when passkeys aren't supported", () => {
+  it("offers no button when passkeys aren't supported", () => {
     renderButton({ supportsPasskeys: false });
-    // After the mount effect resolves support to false, nothing renders.
+    expect(queryButton()).not.toBeInTheDocument();
+  });
+
+  it("takes up its room, unseen, from the first paint, so the form above it doesn't move", () => {
+    const { container } = render(<div dangerouslySetInnerHTML={{ __html: renderToString(<PasskeySignInButton identifierRef={{ current: null }} />) }} />);
+    const button = screen.getByText("Sign in with a passkey");
+    expect(button.closest(".invisible")).not.toBeNull();
+    expect(container.querySelector("button")).not.toBeNull();
     expect(queryButton()).not.toBeInTheDocument();
   });
 
