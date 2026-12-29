@@ -45,6 +45,7 @@ describe("Row", () => {
     const { el } = await render(<Row>{boxes}</Row>);
     expect(el.tagName).toBe("DIV");
     expect(el.getAttribute("data-ouro")).toBe("row");
+    expect(el.getAttribute("data-slot")).toBe("row");
     const style = getComputedStyle(el);
     expect(style.display).toBe("flex");
     expect(style.flexDirection).toBe("row");

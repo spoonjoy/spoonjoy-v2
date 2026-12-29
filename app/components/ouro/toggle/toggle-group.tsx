@@ -74,6 +74,7 @@ function GroupItem(props: {
   const iconOnly = Boolean(iconOnlyItem && Icon);
   const toggle = (
     <NativeToggle
+      data-slot="toggle-group-item"
       {...dataAttributes}
       pressed={pressed}
       onPressedChange={(next) => {

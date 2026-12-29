@@ -459,6 +459,7 @@ const normalized = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleUp
 function Icon({ children, className = "size-ouro-4" }: { children: ReactNode; className?: string | undefined }): JSX.Element {
   return (
     <svg
+      data-slot="combobox-icon"
       aria-hidden="true"
       viewBox="0 0 16 16"
       fill="none"
@@ -713,19 +714,20 @@ function inputHandlers(onInputKeyDown: ((event: KeyboardEvent<HTMLInputElement>)
 
 /** An item's row: its label alone, or with its picture, second line and mark. */
 function ItemContent({ option }: { option: Option }): JSX.Element {
-  if (option.media == null && !option.description && option.meta == null) return <span className="col-start-2">{option.label}</span>;
+  if (option.media == null && !option.description && option.meta == null) return <span data-slot="combobox-item-label" className="col-start-2">{option.label}</span>;
   return (
-    <span className="col-start-2 flex min-w-0 items-center gap-2">
+    <span data-slot="combobox-item-content" className="col-start-2 flex min-w-0 items-center gap-2">
       {option.media != null && (
-        <span data-ouro-combobox-media="" className="flex shrink-0">
+        <span data-slot="combobox-item-media" data-ouro-combobox-media="" className="flex shrink-0">
           {option.media}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{option.label}</span>
+      <span data-slot="combobox-item-text" className="flex min-w-0 flex-1 flex-col">
+        <span data-slot="combobox-item-label" className="truncate">{option.label}</span>
         {option.description && (
           // Muted, nudged toward the text color (as ConversationList's quiet lines), so it keeps 4.5:1 on a highlighted row too.
           <span
+            data-slot="combobox-item-description"
             data-ouro-combobox-description=""
             title={option.description}
             className="truncate text-xs text-[color-mix(in_oklab,var(--muted-foreground)_80%,var(--foreground))]"
@@ -735,7 +737,7 @@ function ItemContent({ option }: { option: Option }): JSX.Element {
         )}
       </span>
       {option.meta != null && (
-        <span data-ouro-combobox-meta="" className="flex shrink-0">
+        <span data-slot="combobox-item-meta" data-ouro-combobox-meta="" className="flex shrink-0">
           {option.meta}
         </span>
       )}
@@ -764,10 +766,11 @@ function ListBody({
 }): JSX.Element {
   return (
     <>
-      <BaseCombobox.Status className={statusClass}>
+      <BaseCombobox.Status data-slot="combobox-status" className={statusClass}>
         {loading && (
           <>
             <svg
+              data-slot="combobox-spinner"
               aria-hidden="true"
               data-ouro-spinner=""
               ref={visibleAnimation}
@@ -782,8 +785,8 @@ function ListBody({
           </>
         )}
       </BaseCombobox.Status>
-      <BaseCombobox.Empty className={emptyClass}>{!loading && showEmpty && (empty ?? emptyLabel)}</BaseCombobox.Empty>
-      <BaseCombobox.List ref={scrollThumbsRef} className={className}>{renderItem}</BaseCombobox.List>
+      <BaseCombobox.Empty data-slot="combobox-empty" className={emptyClass}>{!loading && showEmpty && (empty ?? emptyLabel)}</BaseCombobox.Empty>
+      <BaseCombobox.List data-slot="combobox-list" ref={scrollThumbsRef} className={className}>{renderItem}</BaseCombobox.List>
     </>
   );
 }
@@ -841,11 +844,11 @@ function Popup({ input, loading, children }: { input: RefObject<HTMLElement | nu
   // Inside a Dialog its own layers sit at z-1000; 1000 above --ouro-layer clears them there and
   // on the page, as Select's list does.
   return (
-    <BaseCombobox.Portal {...portal} data-ouro="combobox-portal" className="relative isolate z-[calc(var(--ouro-layer)+1000)]">
+    <BaseCombobox.Portal data-slot="combobox-portal" {...portal} data-ouro="combobox-portal" className="relative isolate z-[calc(var(--ouro-layer)+1000)]">
       <PortalScope>
         <KeepPageExposed input={input} list={list} />
-        <BaseCombobox.Positioner ref={positionerRef} sideOffset={comboboxSideOffset} positionMethod={floatingPositionMethod} className="outline-none">
-          <BaseCombobox.Popup data-ouro="combobox-popup" aria-busy={loading || undefined} className={popupClass}>
+        <BaseCombobox.Positioner data-slot="combobox-positioner" ref={positionerRef} sideOffset={comboboxSideOffset} positionMethod={floatingPositionMethod} className="outline-none">
+          <BaseCombobox.Popup data-slot="combobox-content" data-ouro="combobox-popup" aria-busy={loading || undefined} className={popupClass}>
             {children}
           </BaseCombobox.Popup>
         </BaseCombobox.Positioner>
@@ -1224,19 +1227,21 @@ function ComboboxControl(props: ControlProps): JSX.Element {
     // browser: Base UI's arrow keys lead to an input that is not there, and its Tab handling
     // puts focus back on the chip, so Tab would never leave it.
     <BaseCombobox.Chip
+      data-slot="combobox-chip"
       key={option.value}
       data-ouro-combobox-chip=""
       className={chipClass}
       render={(chip) => <div {...chip} aria-readonly={undefined} onKeyDown={sheet ? undefined : chip.onKeyDown} />}
     >
       {option.media != null && (
-        <div data-ouro-combobox-chip-media="" className="-ms-1 flex shrink-0">
+        <div data-slot="combobox-chip-media" data-ouro-combobox-chip-media="" className="-ms-1 flex shrink-0">
           {option.media}
         </div>
       )}
       <span>{option.label}</span>
       {!readOnly && (
         <BaseCombobox.ChipRemove
+          data-slot="combobox-chip-remove"
           data-ouro-combobox-chip-remove=""
           data-ouro-control="combobox"
           data-ouro-part="chip-remove"
@@ -1245,7 +1250,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
         >
           <TouchTarget />
           <CrossIcon className="size-ouro-3_5" />
-          <span className="sr-only">{removeLabel(option.label)}</span>
+          <span data-slot="combobox-chip-remove-label" className="sr-only">{removeLabel(option.label)}</span>
         </BaseCombobox.ChipRemove>
       )}
     </BaseCombobox.Chip>
@@ -1253,8 +1258,8 @@ function ComboboxControl(props: ControlProps): JSX.Element {
 
   const renderItem = (option: Option) => (
     // Stryker disable next-line StringLiteral: the ring being dropped is an outline the mutation runner's browser does not hold; the browser tests read the computed outline
-    <BaseCombobox.Item key={option.value} value={option} disabled={option.disabled} data-ouro-control="combobox" data-ouro-part="option" data-ouro-sheet-item={sheet ? "" : undefined} className={itemClass}>
-      <BaseCombobox.ItemIndicator className="col-start-1 flex">
+    <BaseCombobox.Item data-slot="combobox-item" key={option.value} value={option} disabled={option.disabled} data-ouro-control="combobox" data-ouro-part="option" data-ouro-sheet-item={sheet ? "" : undefined} className={itemClass}>
+      <BaseCombobox.ItemIndicator data-slot="combobox-item-indicator" className="col-start-1 flex">
         <Icon>
           <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
         </Icon>
@@ -1340,6 +1345,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
 
   const input = (className: string, extra: { "aria-label"?: string } = {}) => (
     <BaseCombobox.Input
+      data-slot="combobox-input"
       {...extra}
       {...inputHandlers(tokenHandlers.onKeyDown, () => !open && (Array.isArray(baseValue) ? baseValue.length > 0 : baseValue !== null))}
       onPaste={tokenHandlers.onPaste}
@@ -1434,8 +1440,9 @@ function ComboboxControl(props: ControlProps): JSX.Element {
         : {})}
     >
       {sheet && SheetFrame ? (
-        <div data-ouro-combobox-field="" className={multiple ? sheetChipsFieldClass : sheetFieldClass}>
+        <div data-slot="combobox-field" data-ouro-combobox-field="" className={multiple ? sheetChipsFieldClass : sheetFieldClass}>
           <BaseCombobox.Trigger
+            data-slot="combobox-trigger"
             ref={triggerRef}
             aria-describedby={field.describedBy}
             {...(invalid ? { "aria-invalid": true } : {})}
@@ -1471,6 +1478,7 @@ function ComboboxControl(props: ControlProps): JSX.Element {
             // Beside the button, not in it: a button can't hold another. It is in the Tab order
             // here, since the button, not an input, has focus; clearing puts focus back on the button.
             <BaseCombobox.Clear
+              data-slot="combobox-clear"
               ref={setClearNode}
               tabIndex={0}
               data-ouro-combobox-clear=""
@@ -1502,8 +1510,8 @@ function ComboboxControl(props: ControlProps): JSX.Element {
               ) : undefined
             }
           >
-            <div ref={markSheetSearch as RefCallback<HTMLDivElement>} data-ouro-combobox-search="" className={sheetInputClass}>
-              <div ref={markDismiss} data-ouro-input-group="" className={groupClass}>
+            <div data-slot="combobox-search" ref={markSheetSearch as RefCallback<HTMLDivElement>} data-ouro-combobox-search="" className={sheetInputClass}>
+              <div data-slot="combobox-input-group" ref={markDismiss} data-ouro-input-group="" className={groupClass}>
                 {input(inputClass, { "aria-label": label })}
                 {showSearchClear && (
                   <span data-slot="combobox-end" className={endSlotClass}>
@@ -1522,13 +1530,14 @@ function ComboboxControl(props: ControlProps): JSX.Element {
       ) : (
         <>
           <BaseCombobox.InputGroup
+            data-slot="combobox-input-group"
             ref={markDismiss}
             data-ouro-input-group=""
             data-ouro-tooltip-boundary=""
             className={multiple ? chipsGroupClass : groupClass}
           >
             {multiple ? (
-              <BaseCombobox.Chips className="contents">
+              <BaseCombobox.Chips data-slot="combobox-chips" className="contents">
                 <BaseCombobox.Value>
                   {(picked: Option[]) => (
                     <>
@@ -1634,8 +1643,9 @@ function AutocompleteControl(props: ControlProps): JSX.Element {
         if (details.reason !== "item-press") onInputChange?.(next);
       }}
     >
-      <BaseAutocomplete.InputGroup ref={markDismiss} data-ouro-input-group="" className={groupClass}>
+      <BaseAutocomplete.InputGroup data-slot="combobox-input-group" ref={markDismiss} data-ouro-input-group="" className={groupClass}>
         <BaseAutocomplete.Input
+          data-slot="combobox-input"
           {...inputHandlers(onInputKeyDown)}
           onFocus={() => props.onTyping(true)}
           onBlur={() => props.onTyping(false)}
@@ -1659,7 +1669,7 @@ function AutocompleteControl(props: ControlProps): JSX.Element {
           showEmpty={!onInputChange || value !== ""}
           className={listClass}
           renderItem={(option) => (
-            <BaseAutocomplete.Item key={option.value} value={option} disabled={option.disabled} data-ouro-control="combobox" data-ouro-part="option" className={itemClass}>
+            <BaseAutocomplete.Item data-slot="combobox-item" key={option.value} value={option} disabled={option.disabled} data-ouro-control="combobox" data-ouro-part="option" className={itemClass}>
               <ItemContent option={option} />
             </BaseAutocomplete.Item>
           )}

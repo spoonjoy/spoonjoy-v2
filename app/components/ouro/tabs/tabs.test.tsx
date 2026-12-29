@@ -1,13 +1,14 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { SegmentedControl } from "~/components/ouro/segmented-control/segmented-control";
 import { Tabs, type TabsProps } from "~/components/ouro/tabs/tabs";
 import { TabsIndicator, TabsList, TabsPanel, TabsRoot, TabsTab, type TabsRootProps } from "~/components/ouro/tabs/tabs-parts";
 import { OuroProvider, type OuroLinkComponent } from "~/lib/ouro/ouro-provider";
 import { act } from "~/lib/ouro/testing/act";
+import { holdFrames } from "~/lib/ouro/testing/frames";
 import { pressTab } from "~/lib/ouro/testing/tab";
 import { computedValue } from "~/lib/ouro/testing/computed";
 
@@ -57,9 +58,20 @@ const items = [
   { value: "notes", label: "Notes", content: <p>Rest overnight</p> },
 ];
 
-/** Waits until the element's transitions have finished and two reads agree. */
+/** Waits until the element's spring has finished. */
 async function settled(element: Element) {
-  await expect.poll(() => element.getAnimations({ subtree: true }).length).toBe(0);
+  await expect.poll(() => element.hasAttribute("data-ouro-settling")).toBe(false);
+}
+
+/** Records whether the line slides from here on, so a slide that ends before the next look still counts. */
+function watchSlide(indicator: Element) {
+  let slid = false;
+  const observer = new MutationObserver(() => {
+    slid ||= indicator.hasAttribute("data-ouro-settling");
+  });
+  observer.observe(indicator, { attributeFilter: ["data-ouro-settling", "style"] });
+  onTestFinished(() => observer.disconnect());
+  return () => slid;
 }
 
 describe("Tabs", () => {
@@ -356,31 +368,200 @@ describe("Tabs", () => {
       return [Math.round(a.left - b.left) + 0, Math.round(a.width - b.width) + 0];
     };
     expect(under(r.tabs[0]!)).toEqual([0, 0]);
-    let translateStarted = false;
-    const record = (event: TransitionEvent) => {
-      if (event.target === indicator && event.propertyName === "translate") translateStarted = true;
-    };
-    indicator.addEventListener("transitionrun", record);
-    try {
-      await userEvent.click(r.tabs[2]!);
-      await settled(indicator);
-      await expect.poll(() => translateStarted).toBe(true);
-    } finally {
-      indicator.removeEventListener("transitionrun", record);
-    }
+    const slid = watchSlide(indicator);
+    await userEvent.click(r.tabs[2]!);
+    await expect.poll(slid).toBe(true);
     await settled(indicator);
     expect(under(r.tabs[2]!)).toEqual([0, 0]);
   });
 
-  it("slides the indicator with translate and resizes it with scale only, on the ease-in-out token in the fast duration", async () => {
+  /** The line's start and length along the row or column, and the selected tab's. */
+  const along = (element: Element, vertical = false) => {
+    const box = element.getBoundingClientRect();
+    return vertical ? { start: box.top, length: box.height } : { start: box.left, length: box.width };
+  };
+  const choose = (tab: HTMLElement) => act(async () => tab.click());
+
+  it.each(["horizontal", "vertical"] as const)(
+    "slides the indicator with translate and scale on a spring, one frame at a time, from tab to tab (%s)",
+    async (orientation) => {
+      await page.viewport(1024, 800);
+      const vertical = orientation === "vertical";
+      const r = await render(<Tabs label="Recipe" items={items} orientation={orientation} />);
+      await expect.poll(() => r.indicator?.hidden).toBe(false);
+      const indicator = r.indicator!;
+      const { start: from, length } = along(indicator, vertical);
+      // A longer last tab, so the line's length changes on the way there in either orientation.
+      r.tabs[2]!.style[vertical ? "height" : "width"] = `${length + 40}px`;
+      const travel = along(r.tabs[2]!, vertical).start - from;
+      const across = vertical ? indicator.offsetWidth : indicator.offsetHeight;
+      const frames = holdFrames();
+      await choose(r.tabs[2]!);
+      expect(along(indicator, vertical).start).toBeCloseTo(from, 1);
+      expect(along(indicator, vertical).length).toBeCloseTo(length, 1);
+      expect(indicator.hasAttribute("data-ouro-settling")).toBe(true);
+      let last = from;
+      frames.until(() => {
+        const { start } = along(indicator, vertical);
+        // No step covers much of the way, so the line never jumps, and it never turns back.
+        expect(start - last).toBeLessThan(travel * 0.3);
+        expect(start - last).toBeGreaterThan(-0.5);
+        last = start;
+        const box = indicator.getBoundingClientRect();
+        expect(vertical ? box.width : box.height).toBeCloseTo(across, 1);
+        return !indicator.hasAttribute("data-ouro-settling");
+      });
+      expect(along(indicator, vertical).start).toBeCloseTo(along(r.tabs[2]!, vertical).start, 0);
+      expect(along(indicator, vertical).length).toBeCloseTo(along(r.tabs[2]!, vertical).length, 0);
+      // At rest the classes place it, so it follows its tab.
+      expect([indicator.style.translate, indicator.style.scale]).toEqual(["", ""]);
+    },
+  );
+
+  it("slides the indicator all the way to a tab of the same length", async () => {
     const r = await render(<Tabs label="Recipe" items={items} />);
-    await expect.poll(() => r.indicator).not.toBeNull();
-    const style = getComputedStyle(r.indicator!);
-    expect(style.transitionProperty).toBe("translate, scale");
-    expect(style.transitionDuration).toBe("0.15s");
-    expect(style.transitionTimingFunction).toBe("cubic-bezier(0.77, 0, 0.175, 1)");
-    // A fixed 1px box scaled to the tab: the layout width never changes.
-    expect(style.width).toBe("1px");
+    await expect.poll(() => r.indicator?.hidden).toBe(false);
+    const indicator = r.indicator!;
+    const { start: from, length } = along(indicator);
+    r.tabs[2]!.style.width = `${length}px`;
+    const travel = along(r.tabs[2]!).start - from;
+    const frames = holdFrames();
+    await choose(r.tabs[2]!);
+    let last = from;
+    frames.until(() => {
+      const { start } = along(indicator);
+      // The length has nowhere to go and rests at once, which must not end the slide.
+      expect(start - last).toBeLessThan(travel * 0.3);
+      last = start;
+      return !indicator.hasAttribute("data-ouro-settling");
+    });
+    expect(last).toBeCloseTo(along(r.tabs[2]!).start, 0);
+  });
+
+  it("keeps the indicator moving at its current speed when another tab is chosen mid-slide", async () => {
+    const r = await render(<Tabs label="Recipe" items={items} />);
+    await expect.poll(() => r.indicator?.hidden).toBe(false);
+    const indicator = r.indicator!;
+    const start = () => along(indicator).start;
+    const frames = holdFrames();
+    await choose(r.tabs[1]!);
+    for (let frame = 0; frame < 4; frame++) frames.step(8);
+    const before = start();
+    frames.step(8);
+    const at = start();
+    // The press lands late in the frame, which must not cost the line that time.
+    const drawn = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(drawn + 7);
+    await choose(r.tabs[2]!);
+    clock.mockRestore();
+    expect(start()).toBeCloseTo(at, 1);
+    frames.step(8);
+    expect(start() - at).toBeGreaterThan((at - before) * 0.75);
+    // It slides on to the newly chosen tab: it doesn't stop at the first one and jump the rest of the way.
+    const travel = along(r.tabs[2]!).start - at;
+    let last = start();
+    frames.until(() => {
+      const now = start();
+      expect(now - last).toBeLessThan(travel * 0.3);
+      last = now;
+      return !indicator.hasAttribute("data-ouro-settling");
+    });
+    expect(start()).toBeCloseTo(along(r.tabs[2]!).start, 0);
+  });
+
+  it("puts the indicator on the tab at once when a key moves the selection mid-slide", async () => {
+    const r = await render(<Tabs label="Recipe" items={items} />);
+    await expect.poll(() => r.indicator?.hidden).toBe(false);
+    const indicator = r.indicator!;
+    const frames = holdFrames();
+    await choose(r.tabs[2]!);
+    frames.step(16);
+    frames.step(16);
+    r.tabs[2]!.focus();
+    await act(async () => {
+      for (const key of ["ArrowLeft", "Enter"]) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    expect(r.tabs[1]!.getAttribute("aria-selected")).toBe("true");
+    for (let look = 0; look < 2; look++) {
+      expect(indicator.hasAttribute("data-ouro-settling")).toBe(false);
+      expect(along(indicator).start).toBeCloseTo(along(r.tabs[1]!).start, 0);
+      frames.step(16);
+    }
+  });
+
+  it("puts the indicator straight on the first tab chosen, then slides it", async () => {
+    const r = await render(
+      <TabsRoot defaultValue={null}>
+        <TabsList aria-label="Parts">
+          <TabsTab value="first">First</TabsTab>
+          <TabsTab value="second">Second</TabsTab>
+          <TabsIndicator />
+        </TabsList>
+      </TabsRoot>,
+    );
+    expect(r.indicator).toBeNull();
+    const frames = holdFrames();
+    await choose(r.tabs[1]!);
+    expect(r.indicator!.hasAttribute("data-ouro-settling")).toBe(false);
+    expect(along(r.indicator!).start).toBeCloseTo(along(r.tabs[1]!).start, 0);
+    await choose(r.tabs[0]!);
+    expect(r.indicator!.hasAttribute("data-ouro-settling")).toBe(true);
+    frames.until(() => !r.indicator!.hasAttribute("data-ouro-settling"));
+  });
+
+  it("puts the indicator straight on its tab when hidden tabs are shown", async () => {
+    const tabs = (shown: boolean) => (
+      <div style={{ display: shown ? "block" : "none" }}>
+        <Tabs label="Recipe" items={items} defaultValue="notes" />
+      </div>
+    );
+    const r = await render(tabs(false));
+    await expect.poll(() => r.indicator?.style.getPropertyValue("--active-tab-width")).toBe("0px");
+    const slid = watchSlide(r.indicator!);
+    await r.rerender(tabs(true));
+    await expect.poll(() => along(r.indicator!).length).toBeGreaterThan(0);
+    expect(slid()).toBe(false);
+    expect(along(r.indicator!).start).toBeCloseTo(along(r.tabs[2]!).start, 0);
+  });
+
+  it("resizes the indicator with its tab when only the tab's width changes", async () => {
+    const r = await render(<Tabs label="Recipe" items={items} />);
+    await expect.poll(() => r.indicator?.hidden).toBe(false);
+    const indicator = r.indicator!;
+    const { length } = along(indicator);
+    const frames = holdFrames();
+    await r.rerender(<Tabs label="Recipe" items={[{ ...items[0]!, label: "Ingredients and equipment" }, ...items.slice(1)]} />);
+    await expect.poll(() => indicator.hasAttribute("data-ouro-settling")).toBe(true);
+    expect(along(indicator).length).toBeCloseTo(length, 0);
+    frames.until(() => !indicator.hasAttribute("data-ouro-settling"));
+    expect(along(indicator).length).toBeCloseTo(along(r.tabs[0]!).length, 0);
+  });
+
+  it("ends the slide when the tabs go away, and stops sliding once the app reduces motion", async () => {
+    const tabs = (motion: "full" | "reduced") => (
+      <OuroProvider motion={motion}>
+        <Tabs label="Recipe" items={items} />
+      </OuroProvider>
+    );
+    const r = await render(tabs("full"));
+    await expect.poll(() => r.indicator?.hidden).toBe(false);
+    const indicator = r.indicator!;
+    const frames = holdFrames();
+    await choose(r.tabs[1]!);
+    expect(indicator.hasAttribute("data-ouro-settling")).toBe(true);
+    await r.rerender(tabs("reduced"));
+    expect(indicator.hasAttribute("data-ouro-settling")).toBe(false);
+    await choose(r.tabs[2]!);
+    expect(indicator.hasAttribute("data-ouro-settling")).toBe(false);
+    // Nothing left from before moves it on a later frame either.
+    frames.step(16);
+    expect([indicator.style.translate, indicator.style.scale]).toEqual(["", ""]);
+    expect(along(indicator).start).toBeCloseTo(along(r.tabs[2]!).start, 0);
+    await r.rerender(tabs("full"));
+    await choose(r.tabs[1]!);
+    expect(indicator.hasAttribute("data-ouro-settling")).toBe(true);
+    await r.rerender(null);
+    expect(indicator.hasAttribute("data-ouro-settling")).toBe(false);
   });
 
   it("resizes the indicator between tabs of different width without ever changing its layout box, and keeps its ends square", async () => {
@@ -393,41 +574,18 @@ describe("Tabs", () => {
     const indicator = r.indicator!;
     await settled(indicator);
     await expect.poll(() => Math.abs(indicator.getBoundingClientRect().width - r.tabs[0]!.getBoundingClientRect().width)).toBeLessThan(0.5);
-    // Capture native transitions before input acknowledgement, which can arrive after they finish.
-    const transitions = new Map<string, CSSTransition>();
-    const capture = new MutationObserver(() => {
-      for (const animation of indicator.getAnimations()) {
-        if (animation instanceof CSSTransition && !transitions.has(animation.transitionProperty)) {
-          animation.pause();
-          animation.currentTime = 0;
-          transitions.set(animation.transitionProperty, animation);
-        }
-      }
-    });
-    capture.observe(indicator, { attributes: true, attributeFilter: ["style"] });
     const widths = new Set<number>();
     const sizes: number[] = [];
-    try {
-      await userEvent.click(r.tabs[1]!);
-      await expect.poll(() => [...transitions.keys()].sort()).toEqual(["scale", "translate"]);
-      for (let sample = 0; sample < 20; sample++) {
-        for (const animation of transitions.values()) {
-          const duration = animation.effect!.getTiming().duration;
-          expect(typeof duration).toBe("number");
-          if (typeof duration !== "number") throw new Error("Tabs transition duration must be numeric");
-          animation.currentTime = duration * sample / 20;
-        }
-        widths.add(indicator.offsetWidth);
-        sizes.push(indicator.getBoundingClientRect().width);
-      }
-    } finally {
-      capture.disconnect();
-      for (const animation of transitions.values()) animation.finish();
-    }
-    await settled(indicator);
+    const frames = holdFrames();
+    await choose(r.tabs[1]!);
+    frames.until(() => {
+      widths.add(indicator.offsetWidth);
+      sizes.push(indicator.getBoundingClientRect().width);
+      return !indicator.hasAttribute("data-ouro-settling");
+    });
     // Only transforms changed: the box stayed 1px wide, and the drawn width moved between the two tabs.
     expect([...widths]).toEqual([1]);
-    // Smooth: some sampled time draws between the old width and the new one, not just the two ends.
+    // Smooth: some frame draws between the old width and the new one, not just the two ends.
     const final = r.tabs[1]!.getBoundingClientRect().width;
     expect(sizes.some((size) => size > final + 5 && size < r.tabs[0]!.getBoundingClientRect().width - 5)).toBe(true);
     expect(Math.abs(indicator.getBoundingClientRect().width - r.tabs[1]!.getBoundingClientRect().width)).toBeLessThan(0.5);
@@ -445,10 +603,12 @@ describe("Tabs", () => {
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{Enter}");
     expect(r.root.hasAttribute("data-ouro-keyboard")).toBe(true);
-    expect(getComputedStyle(r.indicator!).transitionProperty).toBe("none");
+    expect(getComputedStyle(r.indicator!).transitionDuration).toBe("0s");
+    expect(Math.abs(r.indicator!.getBoundingClientRect().left - r.tabs[1]!.getBoundingClientRect().left)).toBeLessThan(0.5);
+    const slid = watchSlide(r.indicator!);
     await userEvent.click(r.tabs[2]!);
     expect(r.root.hasAttribute("data-ouro-keyboard")).toBe(false);
-    expect(getComputedStyle(r.indicator!).transitionProperty).toBe("translate, scale");
+    await expect.poll(slid).toBe(true);
     expect(getComputedStyle(panel()).transitionDuration).toBe("0s");
   });
 
@@ -529,7 +689,10 @@ describe("Tabs", () => {
     await commands.emulateMedia({ reducedMotion: "reduce" });
     const r = await render(<Tabs label="Recipe" items={items} />);
     await expect.poll(() => r.indicator).not.toBeNull();
-    expect(getComputedStyle(r.indicator!).transitionProperty).not.toMatch(/translate|transform|scale|width|height/);
+    expect(getComputedStyle(r.indicator!).transitionDuration).toBe("0s");
+    await userEvent.click(r.tabs[2]!);
+    expect(r.indicator!.hasAttribute("data-ouro-settling")).toBe(false);
+    expect(Math.abs(r.indicator!.getBoundingClientRect().left - r.tabs[2]!.getBoundingClientRect().left)).toBeLessThan(0.5);
   });
 
   it("marks the selected tab with the foreground color and others muted", async () => {

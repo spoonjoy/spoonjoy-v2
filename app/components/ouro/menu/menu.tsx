@@ -463,20 +463,22 @@ function pressing(on: boolean) {
 }
 
 /**
- * Hides the Base UI focus guards in `element` from screen readers as they take a role; Tab still stops on them. It returns
+ * Hides the Base UI focus guards in `element` from screen readers as they take a role; Tab still stops on them. It empties
+ * the group that owns an open menu's popup from inside a menubar too, so the popup stays where it is in the page. It returns
  * a cleanup, so React runs that instead of calling the ref with `null`
  * (https://react.dev/reference/react-dom/components/common#ref-callback).
  */
 function hideGuards(element: HTMLElement | null): () => void {
   const holder = element!;
   const observer = new MutationObserver(() => {
-    for (const guard of holder.querySelectorAll("[data-base-ui-focus-guard][role]")) {
-      guard.removeAttribute("role");
-      guard.setAttribute("aria-hidden", "true");
+    for (const node of holder.querySelectorAll("[data-base-ui-focus-guard][role],[role=menubar] [aria-owns]")) {
+      node.removeAttribute("role");
+      node.removeAttribute("aria-owns");
+      node.setAttribute("aria-hidden", "true");
     }
   });
-  // Base UI mounts a guard without a role and gives it one a render later, so a change of role is all to watch for.
-  observer.observe(holder, { subtree: true, attributeFilter: ["role"] });
+  // Base UI mounts a guard without a role and gives it one a render later; the group mounts owning the popup.
+  observer.observe(holder, { subtree: true, childList: true, attributeFilter: ["role"] });
   // Stryker disable next-line ArrowFunction: an observer left on a holder that has left the page sees no more changes.
   return () => observer.disconnect();
 }
@@ -539,22 +541,17 @@ function MenuSurface({
   // the bar, a submenu in its menu. In WebKit on Apple platforms they are role="button", so that VoiceOver's cursor
   // lands on them and is sent into the popup (Base UI utils/FocusGuard), and a menubar or a menu may hold no buttons
   // (aria-required-children, issue #663). There they are hidden, as they are on every other platform; Tab still stops on
-  // them. The group Base UI puts between them owns the popup (aria-owns), so the popup is read right after its trigger.
+  // them. The group Base UI puts between them owns the popup (aria-owns), so a submenu is read right after its trigger.
+  // A bar's menu has that group emptied: while the bar owned the popup, VoiceOver's cursor was left outside the page and
+  // could not reach the items (issue #666).
   // The guards inside a dropdown's or a bar menu's popup are left as buttons, so VoiceOver's cursor still moves focus into
-  // and out of it: they sit in the owned popup, beside the menu, not among the bar's own children. A dropdown's guards
+  // and out of it: they sit in the popup, beside the menu, not among the bar's own children. A dropdown's guards
   // beside its trigger are left alone too, as its trigger sits in no container that limits its children. A submenu's own
   // are hidden: past its last item the cursor met one, said only "button", and was sent on through every guard to the
   // page, which closed the parent menu too (issue #666). Without them it stays among the menus' items.
   const inMenu = useContext(MenuContext) !== null;
   const inBar = useContext(MenuBarContext);
   const inside = inMenu || inBar;
-  const guards = useRef<HTMLSpanElement | null>(null);
-  useLayoutEffect(() => {
-    // `inside` comes from context fixed by where the surface is rendered, so the holder never comes or goes.
-    return guards.current === null ? undefined : hideGuards(guards.current);
-  },
-  // Stryker disable next-line ArrayDeclaration: the effect reads only the holder, the same element for the surface's life, so it runs once whatever it lists.
-  []);
   const surface = (
     <BaseMenu.Portal data-slot="menu-portal" {...portal} data-ouro="menu-portal" className={floatingPortalClass}>
       <PortalScope>
@@ -600,7 +597,7 @@ function MenuSurface({
   );
   if (!inside) return surface;
   return (
-    <span ref={guards} data-slot="menu-guards" data-ouro-menu-guards="" className={menuGuardsClass}>
+    <span ref={hideGuards} data-slot="menu-guards" data-ouro-menu-guards="" className={menuGuardsClass}>
       {surface}
     </span>
   );

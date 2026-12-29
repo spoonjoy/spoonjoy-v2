@@ -6,7 +6,7 @@ Find the job below, then print the pages it names from this folder, three or fou
 
 Each page has the import, an example, every prop with its type, and when to use another part. It is generated from the source beside it and installed with it, so the two match and you don't need to read both. Only a copy this app has edited can differ.
 
-A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1437`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1437`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
+A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1447`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1447`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
 
 ## Actions
 
@@ -221,4 +221,5 @@ A page that isn't here is a part this app hasn't added. Add it by its page's nam
 - inspector/inspector.usage.md: X-ray for a page built with Ouro HX
 - ../../lib/ouro/measure-interaction.usage.md: Runs `fn` in an event handler and names the interaction it belongs to, so the reports `onInteraction` sends carry `name`
 - ../../lib/ouro/ouro-provider.usage.md: Optional app-level provider that routes internal `href`s through your router's link and groups tooltips
+- ../../lib/ouro/live-facts.usage.md: Settles a page's HTML against what is true now, as it is served or built, so nobody has to edit it when that changes
 - ../../lib/ouro/use-view-transition.usage.md: Runs a navigation as a same-document view transition

@@ -1,6 +1,6 @@
 export const COMPOSED_VERSION = "1";
 
-// Vendored from ourostack/ouro-ui-core v1.17.8: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, joined into one file by scripts/core-bundle.mts
+// Vendored from ourostack/ouro-ui-core v1.17.24: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, joined into one file by scripts/core-bundle.mts
 // with the imports between them taken out. Never edit it: run `node scripts/core-bundle.mts --update <tag>`.
 
 // COMPOSED_VERSION above is the version of Ouro's composed-UI tree. (No comment goes before the first statement:
@@ -217,6 +217,16 @@ export interface Catalog {
   catalogId: string;
   components: Record<string, ComponentSpec>;
   actions: Record<string, CatalogAction>;
+}
+
+/**
+ * The components an agent's catalog may never hold: a dot in a name means a part of an app's own screens
+ * (src/screen.mts), which a card could use to pretend to be the app. Whatever takes an agent's catalog checks it.
+ */
+export function agentCatalogProblems(cat: Pick<Catalog, "components">): TreeProblem[] {
+  return Object.keys(cat.components ?? {})
+    .filter((name) => name.includes("."))
+    .map((name) => ({ path: `/components/${name}`, message: `${name} is a screen part, not for an agent's catalog. Fix: remove it from the agent's catalog.` }));
 }
 
 /**
@@ -824,6 +834,8 @@ export interface TreeUpdate {
  * sender checks this; `applyTreeUpdate` checks it too, then the ids and the tree it gives.
  */
 export function treeUpdateProblems(cat: Catalog, update: unknown): TreeProblem[] {
+  const catalogProblems = agentCatalogProblems(cat);
+  if (catalogProblems.length) return catalogProblems;
   const shape = "An update is { nodes?, data? }: nodes replace the tree's nodes by id, and data sets values by JSON pointer.";
   if (!isObj(update)) return [{ path: "", message: shape }];
   // Checked first, without recursion, so the walks below can't exhaust the stack.
@@ -954,7 +966,7 @@ export const mcpAppToolMeta = (uri: string) => ({ ui: { resourceUri: uri } });
 export function mcpAppTreeResult(args: { text: string; catalog: Catalog; tree: ComposedNode; data?: Obj }) {
   // The data is held to the depth every write to it is, so applying an update to it can't exhaust the stack (#205).
   const deep = args.data === undefined ? undefined : tooNestedAt(args.data, "/data");
-  const problems = [...validateTree(args.catalog, args.tree), ...(deep === undefined ? [] : [tooNested(deep)])];
+  const problems = [...agentCatalogProblems(args.catalog), ...validateTree(args.catalog, args.tree), ...(deep === undefined ? [] : [tooNested(deep)])];
   if (problems.length) throw new Error(`the composed tree doesn't validate: ${problems.map((p) => `${p.path} ${p.message}`).join("; ")}`);
   return {
     content: [{ type: "text" as const, text: args.text }],
@@ -2318,6 +2330,8 @@ export interface CompiledFluid {
  * or every problem with its path in the program, and nothing that can run. ViewButton joins the catalog (`fluidCatalog`).
  */
 export function compileFluid(cat: Catalog, program: unknown): { fluid: CompiledFluid } | { problems: FluidProblem[] } {
+  const catalogProblems = agentCatalogProblems(cat);
+  if (catalogProblems.length) return { problems: catalogProblems };
   const shape = 'A program is { "fluid": 1, "start": view, "views": { view: [blocks] }, "state"?: { name: { type: start } }, "on"?: { event: [steps] } }.';
   if (!isObj(program)) return { problems: [{ path: "", message: shape }] };
   const deep = tooDeep(program);
