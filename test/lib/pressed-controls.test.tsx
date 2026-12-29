@@ -346,6 +346,13 @@ describe("the lost-request message and the control that was pressed", () => {
       await waitFor(() => expect(hasRoom(body)).toBe(false));
     });
 
+    it("scrolls the button back when it moves past the end of a sheet that ends above the message", async () => {
+      await loseNoteAboveKeyboard();
+      tops = { "ScaleAdd note": 100, "Add note": 700 };
+      act(arrive);
+      expect(scrollInside.mock.calls).toEqual([[{ top: 244, behavior: "instant" }]]);
+    });
+
     it("gives room but leaves the scrolling to a person who has scrolled since, however often the layout moves", async () => {
       const { body } = await loseNoteAboveKeyboard();
       body.scrollTop = 40;
@@ -684,6 +691,14 @@ describe("the lost-request message and the control that was pressed", () => {
       act(arrive);
       expect(scrolls()).toEqual([576]);
       expect(tops["Save name"] + 44).toBe(768);
+    });
+
+    it("brings back one that is beside the message, not in line with it", async () => {
+      lefts["Save name"] = 40;
+      await loseAt(600);
+      tops["Save name"] = 1300;
+      act(arrive);
+      expect(scrolls()).toEqual([576]);
     });
 
     it("leaves it there when it was there to begin with, as when Enter in a field sends the form, until it comes under the message", async () => {

@@ -155,11 +155,12 @@ function scrollNeeded(controls: readonly Element[], message: Box, { top: start, 
   let by = 0;
   // From the highest down: scrolling for one can bring the next one under the message.
   for (const { box: { left, right, top, bottom }, follow } of boxes) {
-    // Down to wherever it ends, for one the page has moved past the end.
-    const reach = follow && bottom - by > end ? { ...message, bottom: Infinity } : message;
-    const covered = overlap({ left, right, top: top - by, bottom: bottom - by }, reach);
+    // Out of sight even beside the message, and even in a dialog that ends above it.
+    const past = follow && bottom - by > end;
+    const clear = past ? Math.min(message.top - GAP, end) : message.top - GAP;
+    const covered = past || overlap({ left, right, top: top - by, bottom: bottom - by }, message);
     // What is left of a swapped control can be taller than the window: its top stays on screen.
-    if (covered) by = Math.max(by, Math.min(bottom + GAP - message.top, top - start));
+    if (covered) by = Math.max(by, Math.min(bottom - clear, top - start));
   }
   return by;
 }

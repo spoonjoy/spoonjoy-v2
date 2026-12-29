@@ -137,6 +137,21 @@ it.each(MOVABLE)("brings it back when one change moves it from above the message
   expect(covered()).toBe(0);
 });
 
+it.each(MOVABLE.filter(([, across]) => across > 700))("brings back a left-aligned one, which is beside the message, on %s, %i by %i, %i from its bottom", async (_, across, down, fromBottom) => {
+  await showPage(across, down, fromBottom);
+  Object.assign(save().style, { position: "relative", width: "120px", minWidth: "0" });
+  save().style.left = `${24 - save().getBoundingClientRect().left}px`;
+  await act(async () => save().click());
+  await act(async () => { loseAnswer(); stopSaving(); });
+  await messageSettled();
+  await expect.poll(takesPress).toBe(true);
+  expect(save().getBoundingClientRect().right).toBeLessThan(message().getBoundingClientRect().left);
+
+  moveDown(300);
+  expect(save().getBoundingClientRect().top).toBeGreaterThan(down);
+  await expect.poll(takesPress).toBe(true);
+});
+
 it.each(MOVABLE)("keeps it clear after the page above the window has grown, which the browser scrolls for by itself, on %s, %i by %i, %i from its bottom", async (_, across, down, fromBottom) => {
   await showPage(across, down, fromBottom);
   await act(async () => save().click());
