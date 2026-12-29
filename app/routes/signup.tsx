@@ -352,7 +352,7 @@ function SignupForm({ actionData, loaderData }: { actionData: ActionData | undef
 
         {oauthProviders.length > 0 && (
           <>
-            <OAuthButtonGroup providers={oauthProviders} oidcLabel={loaderData?.oidcLabel} redirectTo={redirectTo} invite={loaderData?.invite} className="mt-8" />
+            <OAuthButtonGroup providers={oauthProviders} oidcLabel={loaderData?.oidcLabel} redirectTo={redirectTo} invite={loaderData?.invite} failurePage="/signup" className="mt-8" />
             <Separator label="or" className="my-6" data-testid="oauth-separator" />
           </>
         )}

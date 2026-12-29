@@ -196,11 +196,15 @@ export function resolveOAuthStartSessionData(
   const refererUrl = sameOriginReferer(request);
   const linking = url.searchParams.get("linking") === "true";
   const refererPath = refererUrl?.pathname;
-  const defaultFailureRedirect = refererPath === "/signup" ? "/signup" : "/login";
+  const failurePage = refererPath === "/signup" ? "/signup" : "/login";
   const defaultRedirectTo = linking ? "/account/settings" : "/recipes";
 
   const requestedRedirectTo =
     url.searchParams.get("redirectTo") ?? refererUrl?.searchParams.get("redirectTo");
+  const safeRequestedRedirect = sanitizeInternalRedirect(requestedRedirectTo, "");
+  const defaultFailureRedirect = safeRequestedRedirect
+    ? `${failurePage}?${new URLSearchParams({ redirectTo: safeRequestedRedirect })}`
+    : failurePage;
   const requestedFailureRedirect = url.searchParams.get("failureRedirect");
   const inviteToken = url.searchParams.get("invite")?.trim();
 
