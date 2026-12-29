@@ -1032,6 +1032,20 @@ describe("loadOAuthAuthorize", () => {
     expect(location.searchParams.get("error")).toBe("invalid_scope");
   });
 
+  it("gives an app nothing for a faulty request", async () => {
+    const query = { ...await validQuery(), scope: "kitchen:admin" };
+    const result = await loadOAuthAuthorize(await authorizeGet(query, await authedCookie(userId)), db, null);
+    expect(result).toMatchObject({ kind: "leave" });
+    expect(new URL((result as { continueUrl: string }).continueUrl).searchParams.has("code")).toBe(false);
+    expect({
+      consents: await db.oAuthConsentTransaction.count(),
+      codes: await db.oAuthAuthCode.count(),
+      grants: await db.oAuthGrant.count(),
+      refreshTokens: await db.oAuthRefreshToken.count(),
+      accessTokens: await db.apiCredential.count(),
+    }).toEqual({ consents: 0, codes: 0, grants: 0, refreshTokens: 0, accessTokens: 0 });
+  });
+
   it("trusts the address, not the name: another address of an app that also lists Claude's is shown", async () => {
     const other = "https://attacker.example/cb";
     const client = await db.oAuthClient.create({
