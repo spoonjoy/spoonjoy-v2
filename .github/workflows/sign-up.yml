@@ -9,4 +9,4 @@ permissions:
 
 jobs:
   sign-up:
-    uses: ourostack/.github/.github/workflows/sign-up-reusable.yml@97f549b48cf4565452c7255e3765825f3c7d1bcb # v1
+    uses: ourostack/.github/.github/workflows/sign-up-reusable.yml@1bbd4ea3ccb08d07752da8e95f9077524e51c645 # v2
