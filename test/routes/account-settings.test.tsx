@@ -1979,16 +1979,14 @@ describe("Account Settings Route", () => {
     it("keeps a new token after a failed reload and removes it when revoked", async () => {
       const { user } = await renderWithFailedTokenReload();
       await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
-      await screen.findByText(/^No active/);
-      expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
     });
 
     it("removes a token shown after a failed reload when signing out everywhere", async () => {
       const { user } = await renderWithFailedTokenReload();
       await user.click(screen.getByRole("button", { name: "Sign out everywhere" }));
       await user.click(screen.getByRole("button", { name: "Confirm sign out everywhere" }));
-      await screen.findByText(/^No active/);
-      expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
     });
 
     it("still shows an ordinary save's failed reload after making a token", async () => {

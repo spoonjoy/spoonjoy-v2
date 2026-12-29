@@ -111,7 +111,7 @@ describe("households for everyone", () => {
     pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
     await user.click(screen.getByRole("button", { name: "Copy invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole("textbox", { name: "Invite link" })).toHaveValue(expect.stringContaining("/join/"));
+    expect((await screen.findByRole("textbox", { name: "Invite link" }) as HTMLInputElement).value).toContain("/join/");
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     const name = screen.getByRole("textbox", { name: /household name/i });
     await user.clear(name);

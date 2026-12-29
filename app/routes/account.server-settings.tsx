@@ -29,6 +29,8 @@ import {
 import { AI_PROVIDERS, serverAi, setServerAi, type AiProvider } from "~/lib/server-ai.server";
 import { ServerBackupError, serverBackups, type BackupMade, type BackupRestored, type ServerBackup, type ServerBackups } from "~/lib/self-host-backups.server";
 import { claim } from "~/lib/ouro/claims";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 
 // A self-hosted server's own settings, for its admin (its first account) only: whether strangers
 // may sign up, invite links that let one person sign up while they may not, which AI the server
@@ -93,7 +95,18 @@ export type ServerSettingsActionData =
   | { intent: string; success: true; link?: string; made?: BackupMade; restored?: BackupRestored }
   | { intent: string; success: false; error: string };
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args);
+  const made = answer as ServerSettingsActionData | null;
+  if (made?.success && made.intent === "invite" && made.link) {
+    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => shown);
+  }
+  return answer;
+}
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context }: Route.ActionArgs) {
   const { env, userId, db } = await requireAdmin(request, context);
@@ -373,6 +386,7 @@ function Backups({ backups }: { backups: Awaited<ReturnType<typeof loader>>["bac
 }
 
 export default function ServerSettings() {
+  usePageForOneTimeResult();
   const { signups, invites, ai, backups } = useLoaderData<typeof loader>();
   return (
     <CookbookPage>

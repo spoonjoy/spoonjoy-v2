@@ -181,6 +181,7 @@ export interface AccountSettingsActionResult {
   photoUrl?: string;
   /** A token made by `createApiToken`, shown once: only its hash is stored. */
   token?: { id: string; name: string; secret: string };
+  credential?: NonNullable<AccountSettingsLoaderData["user"]["apiCredentials"]>[number];
 }
 
 /**
@@ -735,6 +736,15 @@ async function handleAccountSettingsIntent({
           intent,
           message: `${created.credential.name} is ready. Copy it now: Spoonjoy won't show it again.`,
           token: { id: created.credential.id, name: created.credential.name, secret: created.token },
+          credential: {
+            id: created.credential.id,
+            name: created.credential.name,
+            tokenPrefix: created.credential.tokenPrefix,
+            scopes: created.credential.scopes.trim().split(/\s+/).filter(Boolean),
+            createdAt: created.credential.createdAt.toISOString(),
+            lastUsedAt: created.credential.lastUsedAt?.toISOString() ?? null,
+            expiresAt: created.credential.expiresAt?.toISOString() ?? null,
+          },
         },
         { headers: { "Cache-Control": "private, no-store" } },
       );
