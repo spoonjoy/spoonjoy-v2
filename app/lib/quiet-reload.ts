@@ -3,6 +3,10 @@ import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavig
 import { checkAccount, notingWhenItBegan, useOneTimeValueInDoubt, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 
+/** How long after a load that settled nothing the page asks again: this at first, then twice as long each time, up to the most. */
+export const SETTLE_AGAIN_MS = 5_000;
+const SETTLE_AGAIN_MOST_MS = 300_000;
+
 /** `settles` is for a load the page asked for because a save left a value in doubt. */
 type QuietReload = { page: string; shown: unknown; settles?: boolean; action?: { request: Request; result: unknown } };
 
@@ -24,7 +28,7 @@ const pageOf = ({ pathname, search }: { pathname: string; search: string }) => p
 /**
  * Keeps the rendered data in reach for an action whose once-only answer must survive its following reload. While the page
  * shown is one kept from before, which may be old, a message says so. A value left in doubt by a save that wasn't
- * followed by a load, as when its answer was lost, has the page load again to settle it.
+ * followed by a load, as when its answer was lost, has the page load again, until that settles it.
  */
 export function usePageForOneTimeResult(): void {
   useShowsOneTimeValue();
@@ -51,14 +55,26 @@ export function usePageForOneTimeResult(): void {
   const doubt = useDeferredValue(useOneTimeValueInDoubt());
   useEffect(() => {
     if (doubt === null || doubt === Infinity || underWay) return;
-    const settle = () => void reload();
-    settle();
-    // The connection may be what lost the answer, and this load too.
-    window.addEventListener("online", settle);
-    window.addEventListener("focus", settle);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wait = SETTLE_AGAIN_MS;
+    let over = false;
+    const settle = async () => {
+      clearTimeout(timer);
+      await reload();
+      // Only now, so a slow load is never cut short by the next one.
+      clearTimeout(timer);
+      if (over) return;
+      timer = setTimeout(settle, wait);
+      wait = Math.min(wait * 2, SETTLE_AGAIN_MOST_MS);
+    };
+    void settle();
+    // The connection may be what lost the answer, and this load too. An iPhone may say only that the page is visible again.
+    const events = ["online", "focus", "pageshow", "visibilitychange"];
+    events.forEach((event) => window.addEventListener(event, settle));
     return () => {
-      window.removeEventListener("online", settle);
-      window.removeEventListener("focus", settle);
+      over = true;
+      clearTimeout(timer);
+      events.forEach((event) => window.removeEventListener(event, settle));
     };
   }, [doubt, underWay, reload]);
 }
@@ -129,7 +145,8 @@ const isRefusal = (status: number) => status < 500 && status !== 408 && status !
  * The clientLoader of a page that uses `useQuietReload`. Only that reload keeps the old data: every other load, such as
  * going to another week or after an ordinary save, still shows its failure. A successful once-only result can also
  * keep its page through the following reload. A redirect or a refusal (signed out, no longer in the
- * household) is an answer, so it goes through. A page that shows something once gives `listedIn` (`notingWhenItBegan`).
+ * household) is an answer, so it goes through, except to a load that only settles a value in doubt: nobody asked for that
+ * one, so it never takes them off the page, with what they typed or a save to send again. A page that shows something once gives `listedIn` (`notingWhenItBegan`).
  */
 export async function keepPageWhenReloadFails<T extends object>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }, listedIn?: (page: T) => readonly string[]): Promise<T> {
   const url = new URL(request.url);
@@ -141,7 +158,8 @@ export async function keepPageWhenReloadFails<T extends object>({ request, serve
     return page;
   } catch (error) {
     // The error page may show what the page made, so the tab must still be its account's.
-    if (!(error instanceof Response)) await checkAccount();
+    if (quiet?.settles || !(error instanceof Response)) await checkAccount();
+    if (quiet?.settles) return quiet.shown as T;
     if (!quiet || error instanceof Response || (isRouteErrorResponse(error) && isRefusal(error.status))) throw error;
     return quiet.shown as T;
   }

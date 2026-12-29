@@ -2,10 +2,11 @@ import { useEffect } from "react";
 import { isRouteErrorResponse, useLocation } from "react-router";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
+import { Text } from "~/components/ouro/text/text";
 import { Button } from "~/components/ouro/button/button";
 import { OneTimeValueNote } from "~/components/errors/one-time-value-note";
 import { isNetworkFailure } from "~/lib/network-failure";
-import { noteSeen, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { noteSeen, useAccountInTab, useOneTimeValueInDoubt, useShowsOneTimeValue } from "~/lib/one-time-value";
 
 // The words for a route error: what happened, in plain language, by status.
 export function routeErrorCopy(error: unknown): { status: number; title: string; message: string } {
@@ -38,6 +39,8 @@ export function RouteErrorContent({ error }: { error: unknown }) {
   useAccountInTab();
   // A page that is gone, or closed to this person, such as when they are signed out, shows nothing it held.
   const oneTimeValue = useShowsOneTimeValue(![401, 403, 404, 410].includes(status));
+  // A save may have ended it, and the page that could say is the one that didn't load.
+  const inDoubt = useOneTimeValueInDoubt() !== null;
   useEffect(() => {
     if (oneTimeValue) noteSeen(oneTimeValue);
   }, [oneTimeValue]);
@@ -45,8 +48,10 @@ export function RouteErrorContent({ error }: { error: unknown }) {
     <CookbookPage>
       <PageHeader eyebrow="Spoonjoy" title={title} size="lg" divider description={message} />
       {oneTimeValue ? <OneTimeValueNote {...oneTimeValue} /> : null}
+      {inDoubt ? <Text className="mt-6">Spoonjoy hasn't confirmed whether your new link or token still works. Try again before you leave this page, or you won't see it again.</Text> : null}
       <div className="mt-6 flex flex-wrap gap-3">
-        {isNetworkFailure(error) ? <Button href={`${pathname}${search}`}>Try again</Button> : <Button href="/">Go home</Button>}
+        {isNetworkFailure(error) || inDoubt ? <Button href={`${pathname}${search}`}>Try again</Button> : null}
+        {isNetworkFailure(error) ? null : <Button href="/" variant={inDoubt ? "outline" : undefined} tone={inDoubt ? "secondary" : undefined}>Go home</Button>}
         {status === 401 ? <Button href="/login" variant="outline" tone="secondary">Log in</Button> : null}
       </div>
     </CookbookPage>
