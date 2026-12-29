@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryRouter, RouterProvider, useFetcher } from "react-router";
 import { afterEach, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { keepPageWhenLost } from "~/lib/lost-request";
@@ -17,6 +17,7 @@ let loseAnswer: () => void;
 const { innerWidth: width, innerHeight: height } = window;
 
 afterEach(async () => {
+  await commands.throttleCpu(1);
   await act(async () => { toast.dismiss(); root?.unmount(); });
   root = undefined;
   document.body.innerHTML = "";
@@ -100,8 +101,16 @@ const SIZES: [string, number, number, string, string][] = [
   ["a desktop window", 1280, 800, "/", "Delete this step?"],
 ];
 
+// On a slow phone the first box closes while the message is on its way to the window's top, clear of Cancel.
+const REOPENED: [...(typeof SIZES)[number], slowed?: number][] = [
+  ...SIZES,
+  ["a slow phone on its side, with a long question", 734, 343, "/", LONG, 6],
+  ["a slow, short upright phone, with a long question", 320, 480, "/", LONG, 6],
+];
+
 // The toaster is raised over the tab bar on "/", below 1024 across, and not on a recipe's edit page.
-it.each(SIZES)("keeps a box opened again, and its buttons, clear of the message on %s", async (_, across, down, path, description) => {
+it.each(REOPENED)("keeps a box opened again, and its buttons, clear of the message on %s", async (_, across, down, path, description, slowed = 1) => {
+  await commands.throttleCpu(slowed);
   const button = await showPage(across, down, path, description);
   await act(async () => button("Delete").click());
   await settled("[data-ouro-confirm]");
