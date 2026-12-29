@@ -305,6 +305,14 @@ export function ingredientLine(amount: string, ingredient: { unit?: string | nul
 }
 
 /**
+ * The unit to show beside a food's name where units are shown as stored: none for a "whole" the
+ * name already says, so 5 "whole" of "whole cloves" reads "5 whole cloves".
+ */
+export function unitBesideName(unit: string, name: string): string {
+  return unit.toLowerCase() === 'whole' && /^whole\b/i.test(name) ? '' : unit
+}
+
+/**
  * The one way Spoonjoy writes an amount: a rounded, Unicode-fraction quantity followed by its
  * unit, with the unit in the plural past one.
  *
