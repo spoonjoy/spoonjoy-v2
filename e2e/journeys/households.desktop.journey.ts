@@ -381,7 +381,7 @@ test.describe("Households", () => {
       await invitePage.goto(new URL(/\S+\/join\/\S+/.exec(mail.text)![0]).pathname);
       await waitForHydration(invitePage);
       await expect(invitePage.getByRole("heading", { level: 1, name: "This invite is for a different email address.", exact: true })).toBeVisible();
-      await expect(invitePage.getByText("Sign out, then open this link again and sign in with the account this invite was sent to.", { exact: true })).toBeVisible();
+      await expect(invitePage.getByText("Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite.", { exact: true })).toBeVisible();
       await expect(invitePage.getByRole("link", { name: "Log out", exact: true })).toHaveAttribute("href", "/logout");
       await expect(invitePage.getByRole("button", { name: "Join household", exact: true })).toHaveCount(0);
       expect(await invitePage.content()).not.toContain(address);

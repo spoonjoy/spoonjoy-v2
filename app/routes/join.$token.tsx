@@ -43,7 +43,7 @@ export default function JoinPage() {
   const refusal = !invite
     ? "This invite link doesn't work. Ask for a new one."
     : emailMismatch
-      ? "Sign out, then open this link again and sign in with the account this invite was sent to."
+      ? "Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite."
       : invite.status === "usable"
         ? null
         : NOT_USABLE[invite.status];
