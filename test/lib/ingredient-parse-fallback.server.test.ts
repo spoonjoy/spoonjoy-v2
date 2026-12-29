@@ -143,10 +143,25 @@ describe('parseIngredientsWithRulesFallbackOnLimit', () => {
     await expect(parseIngredientsWithRulesFallbackOnLimit('2 cups')).rejects.toBe(error)
   })
 
-  it('still fails on provider errors, as imports did before the caps', async () => {
+  it('uses rules on provider errors after a recipe has been extracted', async () => {
     const error = new IngredientParseError('OpenAI rate limit exceeded')
     vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
 
-    await expect(parseIngredientsWithRulesFallbackOnLimit('3 large eggs')).rejects.toBe(error)
+    await expect(parseIngredientsWithRulesFallbackOnLimit('3 large eggs')).resolves.toEqual([
+      { quantity: 3, unit: 'large', ingredientName: 'eggs' },
+    ])
+  })
+
+  it.each([new Error('parser bug'), new TypeError('parser bug'), new ReferenceError('parser bug')])(
+    'does not hide unexpected errors behind the import fallback: %s', async (error) => {
+      vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
+      await expect(parseIngredientsWithRulesFallbackOnLimit('3 eggs')).rejects.toBe(error)
+    }
+  )
+
+  it('rethrows a provider error when the rules find no ingredient', async () => {
+    const error = new IngredientParseError('OpenAI refused to parse')
+    vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
+    await expect(parseIngredientsWithRulesFallbackOnLimit('2 cups')).rejects.toBe(error)
   })
 })

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { APIConnectionError, APIConnectionTimeoutError } from 'openai/core/error'
 import {
   DEFAULT_INGREDIENT_PARSE_MAX_RETRIES,
   DEFAULT_INGREDIENT_PARSE_MODEL,
@@ -1002,16 +1003,16 @@ describe('Ingredient Parsing', () => {
     })
 
     describe('error handling', () => {
-      it('throws IngredientParseError when API request fails', async () => {
-        mockCreate.mockRejectedValueOnce(new Error('API request failed'))
+      it.each(['Unexpected parser fault', 'network setup bug', 'timeout configuration bug'])(
+        'preserves unexpected errors instead of reporting a provider failure: %s', async (message) => {
+        const error = new Error(message)
+        mockCreate.mockRejectedValueOnce(error)
 
-        await expect(parseIngredients('2 cups flour', TEST_API_KEY)).rejects.toThrow(
-          IngredientParseError
-        )
+        await expect(parseIngredients('2 cups flour', TEST_API_KEY)).rejects.toBe(error)
       })
 
       it('throws IngredientParseError with original error as cause', async () => {
-        const apiError = new Error('Network error')
+        const apiError = new APIConnectionError({ message: 'Network error' })
         mockCreate.mockRejectedValueOnce(apiError)
 
         try {
@@ -1150,29 +1151,28 @@ describe('Ingredient Parsing', () => {
         )
       })
 
-      it('maps timeout and connection messages to retryable parser errors', async () => {
-        mockCreate.mockRejectedValueOnce(new Error('timed out while waiting'))
+      it('maps SDK timeout and connection failures to retryable parser errors', async () => {
+        mockCreate.mockRejectedValueOnce(new APIConnectionTimeoutError())
 
         await expect(parseIngredients('2 cups flour', TEST_API_KEY)).rejects.toThrow(
           IngredientParseError
         )
 
-        mockCreate.mockRejectedValueOnce(new Error('connection refused'))
+        mockCreate.mockRejectedValueOnce(new APIConnectionError({ message: 'connection refused' }))
 
         await expect(parseIngredients('2 cups flour', TEST_API_KEY)).rejects.toThrow(
           IngredientParseError
         )
       })
 
-      it('maps non-Error provider failures with non-numeric statuses', async () => {
-        mockCreate.mockRejectedValueOnce({
+      it('preserves unrecognized failures with non-numeric statuses', async () => {
+        const error = {
           status: 'unknown',
           toString: () => 'plain provider failure',
-        })
+        }
+        mockCreate.mockRejectedValueOnce(error)
 
-        await expect(parseIngredients('2 cups flour', TEST_API_KEY)).rejects.toThrow(
-          IngredientParseError
-        )
+        await expect(parseIngredients('2 cups flour', TEST_API_KEY)).rejects.toBe(error)
       })
 
       it('throws IngredientParseError when OpenAI returns a refusal', async () => {
@@ -1313,7 +1313,7 @@ describe('Ingredient Parsing', () => {
 
       it('emits .failed and NOT .succeeded when the call fails', async () => {
         const analyticsFetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }))
-        mockCreate.mockRejectedValueOnce(new Error('network down'))
+        mockCreate.mockRejectedValueOnce(new APIConnectionError({ message: 'network down' }))
 
         await expect(
           parseIngredients('2 cups flour', TEST_API_KEY, {
@@ -1385,7 +1385,7 @@ describe('Ingredient Parsing', () => {
 
       it('does not call analytics when PostHog is unconfigured', async () => {
         const analyticsFetch = vi.fn()
-        mockCreate.mockRejectedValueOnce(new Error('network down'))
+        mockCreate.mockRejectedValueOnce(new APIConnectionError({ message: 'network down' }))
 
         await expect(
           parseIngredients('2 cups flour', TEST_API_KEY, {
@@ -1617,6 +1617,18 @@ describe('Ingredient Parsing', () => {
           { event: 'spoonjoy.llm_call.failed', provider: 'openai' },
           { event: 'spoonjoy.llm_call.failed', provider: 'gemini' },
         ])
+      } finally {
+        geminiFetch.mockRestore()
+      }
+    })
+
+    it('preserves unexpected Gemini errors rather than reporting the OpenAI outage', async () => {
+      openAIRejectsWithStatus(429)
+      const geminiFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+        candidates: [{ content: { parts: {} } }],
+      }), { status: 200 }))
+      try {
+        await expect(parseIngredients('3 eggs', FALLBACK_ENV)).rejects.toThrow(TypeError)
       } finally {
         geminiFetch.mockRestore()
       }

@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { APIError } from "openai/core/error";
 import { createOpenAIClient } from "~/lib/openai-client.server";
 import { extractOpenAIErrorFields } from "~/lib/openai-error.server";
 
@@ -174,6 +175,9 @@ function getStatus(err: unknown): number | undefined {
 }
 
 function mapOpenAIError(err: unknown): RecipeLlmError {
+  if (err instanceof TypeError || err instanceof ReferenceError || err instanceof SyntaxError) {
+    throw err;
+  }
   const status = getStatus(err);
   if (status === 401 || status === 403) {
     return new RecipeLlmError("OpenAI rejected the API key (authentication)", err);
@@ -184,7 +188,10 @@ function mapOpenAIError(err: unknown): RecipeLlmError {
   if (status !== undefined && status >= 500) {
     return new RecipeLlmError(`OpenAI answered with server error ${status}`, err);
   }
-  return new RecipeLlmError("Recipe LLM call failed", err);
+  if (err instanceof APIError || status !== undefined) {
+    return new RecipeLlmError("Recipe LLM call failed", err);
+  }
+  throw err;
 }
 
 export interface CreateRecipeLlmRunnerOpts {

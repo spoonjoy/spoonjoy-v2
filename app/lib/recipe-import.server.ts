@@ -33,7 +33,7 @@ import {
   type RecipeLlmEnv,
   type RecipeLlmRunner,
 } from "~/lib/recipe-import-llm.server";
-import type { ParsedIngredient } from "~/lib/ingredient-parse.server";
+import { IngredientParseError, type ParsedIngredient } from "~/lib/ingredient-parse.server";
 import { parseIngredientsWithRulesFallbackOnLimit } from "~/lib/ingredient-parse-fallback.server";
 import {
   captureLlmCallFailure,
@@ -106,6 +106,13 @@ export class ImportRecipeError extends Error {
     this.code = code;
     this.status = status;
   }
+}
+
+function aiRequiredError(error?: RecipeLlmError | IngredientParseError): ImportRecipeError {
+  const message = error?.status === 401 || error?.status === 403 || error?.code === "invalid_api_key"
+    ? "This import needs AI to read the recipe, but the AI service rejected OPENAI_API_KEY. Ask the server administrator to check that key."
+    : "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.";
+  return new ImportRecipeError("llm-failed", 502, message);
 }
 
 const SAFE_FETCH_TO_IMPORT: Record<
@@ -476,11 +483,7 @@ async function runLlm(
 }> {
   const llmRunner = getLlmRunner(deps);
   if (!llmRunner) {
-    throw new ImportRecipeError(
-      "llm-failed",
-      502,
-      "LLM runner is not configured",
-    );
+    throw aiRequiredError();
   }
   const text = htmlToPlainText(html);
   const startedAt = Date.now();
@@ -491,7 +494,7 @@ async function runLlm(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -505,11 +508,7 @@ async function runTextExtraction(
 ): Promise<ExtractionOutput> {
   const llmRunner = getLlmRunner(deps);
   if (!llmRunner) {
-    throw new ImportRecipeError(
-      "llm-failed",
-      502,
-      "LLM runner is not configured",
-    );
+    throw aiRequiredError();
   }
   let extracted: {
     title: string;
@@ -524,7 +523,7 @@ async function runTextExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -568,7 +567,7 @@ async function runPhotoExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -605,11 +604,7 @@ async function runVideoExtraction(
 ): Promise<ExtractionOutput> {
   const llmRunner = getLlmRunner(deps);
   if (!llmRunner) {
-    throw new ImportRecipeError(
-      "llm-failed",
-      502,
-      "LLM runner is not configured",
-    );
+    throw aiRequiredError();
   }
   let metadata: OEmbedMetadata;
   try {
@@ -630,7 +625,7 @@ async function runVideoExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -1065,14 +1060,19 @@ async function completeImportFromExtraction(input: {
 
   const ingredientParser: NonNullable<ImportRecipeDeps["ingredientParser"]> =
     deps.ingredientParser ??
-    // Text over the parse length cap, or a spent per-user parse limit, falls back to the rule
-    // parser so the import still saves.
-    ((text, env) =>
-      parseIngredientsWithRulesFallbackOnLimit(text, env ?? undefined, {
-        postHogConfig: deps.postHogConfig,
-        fetchImpl: deps.analyticsFetchImpl,
-        distinctId: deps.analyticsDistinctId ?? chefId,
-      }));
+    // Provider failures and our parse caps fall back to the built-in reader.
+    (async (text, env) => {
+      try {
+        return await parseIngredientsWithRulesFallbackOnLimit(text, env ?? undefined, {
+          postHogConfig: deps.postHogConfig,
+          fetchImpl: deps.analyticsFetchImpl,
+          distinctId: deps.analyticsDistinctId ?? chefId,
+        });
+      } catch (error) {
+        if (error instanceof IngredientParseError) throw aiRequiredError(error);
+        throw error;
+      }
+    });
   const persisted = await persistRecipe(
     deps.db,
     chefId,
