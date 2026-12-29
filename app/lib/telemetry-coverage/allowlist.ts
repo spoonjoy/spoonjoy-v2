@@ -456,6 +456,12 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
       "LLM fallback extractor for recipe import. Instrumentation of the OpenAI call failure path is owned by the parallel LLM-telemetry PR (captureLlmCallFailure); not touched here.",
   },
   {
+    file: "app/lib/openai-client.server.ts",
+    category: "swallow",
+    reason:
+      "fetchWholeChatAnswer drops only an error answer's unreadable body and hands its status on, so the SDK still throws the refusal; both callers (ingredient-parse.server.ts and recipe-import.server.ts) capture that failure via captureLlmCallFailure.",
+  },
+  {
     file: "app/lib/gemini-text.server.ts",
     category: "rethrow",
     reason:
