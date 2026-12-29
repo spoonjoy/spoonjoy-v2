@@ -120,6 +120,16 @@ function hasScrolledFrom({ scroller, at }: Place): boolean {
   return Math.abs(now - at) > 1 && !(now < at && atEnd);
 }
 
+/** Where the message is to a sheet or dialog's body as it is drawn now, which its opening, closing or a drag can have moved from its place. */
+function asDrawnIn(scroller: HTMLElement, { left, right, top, bottom }: Box): Box {
+  const drawn = scroller.getBoundingClientRect();
+  const place = layoutOf(scroller);
+  const [across, down] = [drawn.left - place.left, drawn.top - place.top];
+  return { left: left + across, right: right + across, top: top + down, bottom: bottom + down };
+}
+
+const isSame = (a: readonly Element[], b: readonly Element[]) => a.length === b.length && a.every((element, index) => element === b[index]);
+
 const overlap = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 /** How far to scroll so that the message covers none of `controls`, which start at `start` in the window: 0 when it covers none now. */
@@ -145,10 +155,11 @@ function unmark() {
  * its end for the message (tailwind.css), as does the body of any open sheet or dialog the message is over, and
  * whichever holds the control scrolls if the message covers it. For a control neither can scroll, the toasts rise
  * instead. A confirm box the message is over is centred in what is above the message, and nothing behind it counts until
- * it has gone. This measures again when the layout moves, such as when a phone's keyboard closes and its sheet drops, and
- * scrolls again only if the person hasn't. What opened a dialog counts once the dialog has gone. Several saves can be
- * lost at once and one message speaks for them all, so these join the ones already kept. A page may swap a control for
- * another while it saves, or once it is pressed, so for one that is gone it is the closest thing around it still there.
+ * it has gone. This measures again when the layout moves, such as when a phone's keyboard closes and its sheet drops, or
+ * when anything on the page puts a control under the message, and scrolls again only if the person hasn't. What opened a
+ * dialog counts once the dialog has gone. Several saves can be lost at once and one message speaks for them all, so these
+ * join the ones already kept. A page may swap a control for another while it saves, or once it is pressed, so for one
+ * that is gone it is the closest thing around it still there.
  */
 export function keepInReach(presses: readonly Press[], messageId: string) {
   stopKeeping();
@@ -159,12 +170,36 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
   let left = new Map<Press, Place | null>();
   // Presses measured before the layout last moved.
   const unmeasured = new Set<Press>();
+  // What `arrivals` watches, and the part of the window it watches for them.
+  let watched: readonly Element[] = [];
+  let place = "";
+  /** Where the message rests. Reading that can take the toaster's mark off and put it back, which isn't a change to measure again for. */
+  const measureRest = (message: HTMLElement): Box => {
+    const rest = restOf(message);
+    page.takeRecords();
+    return rest;
+  };
+  /** Measures again when one of these comes under the message, whatever moved it. */
+  const watch = (controls: readonly Element[], rest: Box) => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    const rootMargin = [-rest.top, rest.right - clientWidth, rest.bottom - clientHeight, -rest.left].map((side) => `${side}px`).join(" ");
+    // A new watch reports what is under the message already, which would start another for good.
+    if (rootMargin === place && isSame(controls, watched)) return;
+    [watched, place] = [controls, rootMargin];
+    arrivals.disconnect();
+    // The root is named because rootMargin otherwise counts from the outermost window, not a frame's own.
+    // Beside the message with nothing under it still counts as meeting it, so a hundredth has to be.
+    arrivals = new IntersectionObserver((entries) => { if (entries.some(({ isIntersecting }) => isIntersecting)) onMove(); }, { root: document, rootMargin, threshold: 0.01 });
+    for (const control of controls) arrivals.observe(control);
+  };
   const settle = (moved: boolean) => {
     const message = document.querySelector<HTMLElement>(`[data-ouro-toast-id="${messageId}"]`);
     if (message !== shown) {
       shown = message;
       left = new Map();
       size.disconnect();
+      arrivals.disconnect();
+      watched = [];
       unmark();
       if (message) size.observe(message);
     }
@@ -174,6 +209,8 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     // The phone's menu keeps its sheet on the page, hidden, while it is closed.
     const scrollers = [...document.querySelectorAll<HTMLElement>(LAYER_SCROLLER)].filter((scroller) => !scroller.closest("[hidden]"));
     if (moved) for (const press of current) unmeasured.add(press);
+    const controls = current.map(controlOf);
+    if (moved || toastsBehind(message) !== behind || !isSame(controls, watched)) watch(controls, measureRest(message));
     const boxes = [...document.querySelectorAll<HTMLElement>(CONFIRM_BOX)];
     // Keyboard focus under the message sends it to the window's top: this measures once it is back. A confirm box gets its
     // room meanwhile, because the message comes back only once the box's focused button is clear of the bottom.
@@ -193,9 +230,7 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     // Before the room below makes a scroller longer.
     for (const [press, place] of left) if (place && hasScrolledFrom(place)) left.set(press, null);
 
-    const rest = restOf(message);
-    // Reading that can take the toaster's mark off and put it back, which isn't a change to measure again for.
-    page.takeRecords();
+    const rest = measureRest(message);
     const root = document.documentElement;
     root.style.setProperty("--sj-message-height", `${heightOf(message)}px`);
     // Enough wherever a sheet or dialog's body ends, since that is never below the window.
@@ -219,8 +254,7 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
         for (const press of here) left.set(press, { scroller: window, at: window.scrollY });
         continue;
       }
-      const start = scroller instanceof HTMLElement ? scroller.getBoundingClientRect().top : 0;
-      const by = scrollNeeded(controls, rest, start);
+      const by = scroller instanceof HTMLElement ? scrollNeeded(controls, asDrawnIn(scroller, rest), scroller.getBoundingClientRect().top) : scrollNeeded(controls, rest, 0);
       if (by) scroller.scrollBy({ top: by, behavior: "instant" });
       for (const press of here) left.set(press, { scroller, at: scrolledTo(scroller) });
     }
@@ -228,6 +262,7 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
   const onMove = () => settle(true);
   // The message grows when the window narrows.
   const size = new ResizeObserver(onMove);
+  let arrivals = new IntersectionObserver(onMove);
   // The toaster draws the message later, and draws a new one when the last was still leaving.
   const page = new MutationObserver((changes) => {
     const moved = changes.some(({ type, target }) => type === "attributes" && (target as Element).matches(SHEET_VIEWPORT));
@@ -238,6 +273,7 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
   stopKeeping = () => {
     page.disconnect();
     size.disconnect();
+    arrivals.disconnect();
     window.removeEventListener("resize", onMove);
   };
   settle(false);

@@ -26,6 +26,12 @@ let lefts: Record<string, number>;
 let heights: Record<string, number>;
 let messageHeight: number;
 let resized: () => void;
+// How far the sheet is drawn below where it is laid out, as while it slides.
+let slid: number;
+// What is watched for coming under the message, by each watch so far, and the message for the last of them to say so.
+let watches: (string | null)[][];
+let arrive: () => void;
+let leave: () => void;
 let stopped: () => void;
 const scrollBy = vi.fn(({ top }: ScrollToOptions) => {
   for (const name of Object.keys(tops)) tops[name] -= top!;
@@ -41,6 +47,8 @@ beforeEach(() => {
   lefts = {};
   heights = {};
   messageHeight = MESSAGE_HEIGHT;
+  slid = 0;
+  watches = [];
   scrollBy.mockClear();
   scrollInside.mockClear();
   vi.spyOn(Element.prototype, "scrollBy").mockImplementation(scrollInside as never);
@@ -51,6 +59,18 @@ beforeEach(() => {
     observe(element: Element) { if (element.matches('[data-ouro="toast"]')) resized = this.deliver; }
     unobserve() {}
     disconnect() { stopped(); }
+  });
+  vi.stubGlobal("IntersectionObserver", class {
+    private readonly watched: (string | null)[] = [];
+    constructor(deliver: (entries: { isIntersecting: boolean }[]) => void) {
+      arrive = () => deliver([{ isIntersecting: false }, { isIntersecting: true }]);
+      leave = () => deliver([{ isIntersecting: false }]);
+    }
+    observe(element: Element) {
+      if (!this.watched.length) watches.push(this.watched);
+      this.watched.push(element.textContent);
+    }
+    disconnect() {}
   });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
     return this.matches('[data-ouro="toast"]') ? messageHeight : heights[this.textContent ?? ""] ?? 0;
@@ -69,7 +89,7 @@ beforeEach(() => {
     const top = tops[name];
     // Whatever has no place of its own is the toaster's viewport: 24 from the window's bottom, or as far as it is raised.
     const fromBottom = parseFloat((this as HTMLElement).style.bottom) || 24;
-    return top === undefined ? new DOMRect(896, WINDOW_HEIGHT - fromBottom, 360, 0) : new DOMRect(lefts[name] ?? 1000, top, 160, heights[name] ?? 44);
+    return top === undefined ? new DOMRect(896, WINDOW_HEIGHT - fromBottom, 360, 0) : new DOMRect(lefts[name] ?? 1000, top + (this.closest("[data-ouro-sheet-content]") ? slid : 0), 160, heights[name] ?? 44);
   });
 });
 
@@ -605,6 +625,74 @@ describe("the lost-request message and the control that was pressed", () => {
     act(() => { toast("Saved", { duration: Infinity }); });
     await screen.findAllByText("Saved");
     await waitFor(() => expect(lift()).toBe(""));
+  });
+
+  it("scrolls again when the page moves the button under the message, until the person scrolls", async () => {
+    tops = { "Save name": 600 };
+    await openPage(lost);
+    fireEvent.click(button("Save name"));
+    await message();
+    expect(scrolls()).toEqual([]);
+    tops["Save name"] = 830;
+    act(leave);
+    expect(scrolls()).toEqual([]);
+    act(arrive);
+    expect(scrolls()).toEqual([106]);
+    tops["Save name"] = 800;
+    act(arrive);
+    expect(scrolls()).toEqual([106, 76]);
+
+    vi.stubGlobal("scrollY", 40);
+    tops["Save name"] = 800;
+    act(arrive);
+    expect(scrolls()).toEqual([106, 76]);
+  });
+
+  it("starts a new watch only for a change in what it watches or where the message rests", async () => {
+    tops = { "Log it": 830 };
+    await openPage(lost);
+    fireEvent.click(button("Log it"));
+    await message();
+    await waitFor(() => expect(lift()).toBe("78px"));
+    expect(watches).toEqual([["Log it"]]);
+    // It stays where it is, so a watch started for this would say the same again, for good.
+    act(arrive);
+    act(arrive);
+    expect(watches).toHaveLength(1);
+    messageHeight = 160;
+    act(resized);
+    expect(watches).toEqual([["Log it"], ["Log it"]]);
+    act(() => { toast("Saved", { duration: Infinity }); });
+    await waitFor(() => expect(watches).toHaveLength(3));
+  });
+
+  it("watches the button that opened a sheet once the sheet, and the button pressed in it, have gone", async () => {
+    tops = { "Open sheet": 600, "Add from footer": 600 };
+    await openPage(lost);
+    fireEvent.click(button("Open sheet"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add from footer" }));
+    await message();
+    expect(watches.at(-1)).toEqual(["Add from footer"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(watches.at(-1)).toEqual(["Open sheet"]));
+    tops["Open sheet"] = 830;
+    act(arrive);
+    expect(scrolls()).toEqual([106]);
+  });
+
+  it("goes by where a sliding sheet will rest, not where it is drawn", async () => {
+    tops = { "ScaleAdd note": 100, "Add note": 430 };
+    heights = { "ScaleAdd note": 700 };
+    await openPage(lost);
+    fireEvent.click(button("Open sheet"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+    await message();
+    slid = 400;
+    act(arrive);
+    expect(scrollInside).not.toHaveBeenCalled();
+    tops["Add note"] = 830;
+    act(arrive);
+    expect(scrollInside.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
   });
 
   it("scrolls to a button's row when the page swaps the button while it saves", async () => {
