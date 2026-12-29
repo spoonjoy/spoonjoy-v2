@@ -870,7 +870,8 @@ describe("the account a page and its values belong to", () => {
     render(<RouterProvider router={router} />);
     expect(await screen.findByText("nothing")).toBeInTheDocument();
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
-    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+    // The page can be drawn a moment before it listens for a kept value, so wait for it.
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
     who = userId;
     await act(() => router.navigate("/"));
     expect(await screen.findByText(shown)).toBeInTheDocument();
@@ -899,7 +900,7 @@ describe("the account a page and its values belong to", () => {
     render(<RouterProvider router={router} />);
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
     act(() => hearAccount("u2", began));
-    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
   });
 
   it.each([["lists it", "/", ["v1"], "sj_shown_once"], ["leaves it out", "/", [], "nothing"], ["is another page's", "/other", [], "sj_shown_once"]])("follows a page that loaded and %s, whatever is on screen", async (_case, path, listed, shown) => {
