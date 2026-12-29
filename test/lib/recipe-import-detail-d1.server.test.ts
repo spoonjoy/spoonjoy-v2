@@ -259,7 +259,7 @@ describe("recipe import and recipe page writes on a D1 binding", () => {
         prepare: (sql) => d1.binding.prepare(sql),
         async batch(statements) {
           await db.recipeInCookbook.deleteMany({ where: { recipeId: recipe.id } });
-          await db.recipe.delete({ where: { id: recipe.id } });
+          await db.recipe.deleteMany({ where: { id: recipe.id } });
           return d1.binding.batch(statements as never);
         },
       };

@@ -2314,26 +2314,19 @@ describe("Recipes $id Route", () => {
       expect(response).toBeNull();
     });
 
-    it("should throw 404 for soft-deleted recipe in action", async () => {
-      // Soft delete the recipe
+    it("goes to the recipes when the owner deletes a recipe already deleted, and answers 404 for its other actions", async () => {
       await db.recipe.update({
         where: { id: recipeId },
         data: { deletedAt: new Date() },
       });
+      const post = async (intent: string) => action({
+        request: await createFormRequest({ intent }, testUserId),
+        context: { cloudflare: { env: null } },
+        params: { id: recipeId },
+      } as any);
 
-      const request = await createFormRequest({ intent: "delete" }, testUserId);
-
-      await expect(
-        action({
-          request,
-          context: { cloudflare: { env: null } },
-          params: { id: recipeId },
-        } as any)
-      ).rejects.toSatisfy((error: any) => {
-        expect(error).toBeInstanceOf(Response);
-        expect(error.status).toBe(404);
-        return true;
-      });
+      await expect(post("delete")).resolves.toMatchObject({ status: 302 });
+      await expect(post("setRecipeNoCover")).rejects.toMatchObject({ status: 404 });
     });
 
     it("creates cookbook, saves recipe, and returns created cookbook for immediate UI reflection", async () => {

@@ -50,13 +50,13 @@ afterEach(async () => {
   await cleanupDatabase();
 });
 
-async function deleteRecipe(binding: unknown) {
+async function deleteRecipe(binding: unknown, userId = ownerId) {
   const body = new UndiciFormData();
   body.append("intent", "delete");
   return action({
     request: new UndiciRequest(`http://localhost/recipes/${recipeId}`, {
       method: "POST",
-      headers: { cookie: await sessionCookie(ownerId) },
+      headers: { cookie: await sessionCookie(userId) },
       body,
     }) as unknown as Request,
     params: { id: recipeId },
@@ -96,10 +96,33 @@ describe("deleting a recipe on D1 after a transient error", () => {
     await expect(deletedState()).resolves.toEqual({ deleted: false, tombstones: 0 });
   });
 
-  it("still answers 404 for a recipe someone else deleted in between", async () => {
+  it("goes to the recipes when its owner deletes it again, and changes nothing more", async () => {
+    await deleteRecipe(d1.binding);
+    const rows = () => Promise.all([
+      db.recipe.findUniqueOrThrow({ where: { id: recipeId } }),
+      db.nativeSyncTombstone.findMany({ where: { resourceId: recipeId } }),
+    ]);
+    const first = await rows();
+
+    const again = await deleteRecipe(d1.binding) as Response;
+    expect(again.status).toBe(302);
+    expect(again.headers.get("Location")).toBe("/recipes");
+    await expect(rows()).resolves.toEqual(first);
+  });
+
+  it("answers someone else 403 for the recipe and 404 once it is deleted", async () => {
+    const handle = faker.string.alphanumeric(8).toLowerCase();
+    const strangerId = (await createUser(db, `stranger-${handle}@example.com`, `stranger_${handle}`, "testPassword123")).id;
+    await expect(deleteRecipe(d1.binding, strangerId)).rejects.toMatchObject({ status: 403 });
+    await expect(deletedState()).resolves.toEqual({ deleted: false, tombstones: 0 });
+    await deleteRecipe(d1.binding);
+    await expect(deleteRecipe(d1.binding, strangerId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("goes to the recipes when the chef's other tab deleted it in between", async () => {
     const flaky = flakyD1(d1.binding);
     flaky.failNext(DELETE_BATCH, "lost");
-    // The chef's other tab deletes it while this request's first try is lost.
+    // The other tab deletes it while this request's first try is lost.
     let otherTabDeleted = false;
     const binding = {
       ...flaky.binding,
@@ -112,7 +135,7 @@ describe("deleting a recipe on D1 after a transient error", () => {
       },
     };
 
-    await expect(deleteRecipe(binding)).rejects.toMatchObject({ status: 404 });
+    await expect(deleteRecipe(binding)).resolves.toMatchObject({ status: 302 });
     expect(otherTabDeleted).toBe(true);
     await expect(db.nativeSyncTombstone.count({ where: { resourceId: recipeId } })).resolves.toBe(0);
   });

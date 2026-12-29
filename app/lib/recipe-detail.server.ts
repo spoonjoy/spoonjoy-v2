@@ -14,6 +14,7 @@ import {
   assertOwnedActiveRecipeOnD1,
   createCookbookWithRecipeOnD1,
   deleteSpoonOnD1,
+  isOwnDeletedRecipeOnD1,
   removeRecipeFromCookbookOnD1,
 } from "~/lib/recipe-detail-d1-actions.server";
 import { d1Timestamp, d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
@@ -1510,26 +1511,13 @@ async function handleRecipeDetailActionOnD1(
   }
 
   if (intent === "delete") {
-    const { title } = await assertOwnedActiveRecipeOnD1(d1, { recipeId, userId });
-    const deletedAt = new Date();
-    const deletedAtValue = d1Timestamp(deletedAt);
-    // One atomic batch: the soft delete and its native sync tombstone. A try that runs again
-    // after the earlier one committed finds the recipe already deleted and fails its guard; the
-    // recipe deleted at this request's own time says the earlier try committed.
-    await writeExistingRecipeOnD1(d1, recipeId, [
-      [`UPDATE "Recipe" SET "deletedAt" = ?, "updatedAt" = ? WHERE "id" = ?`, deletedAtValue, deletedAtValue, recipeId],
-      nativeSyncTombstoneUpsertStatement({
-        accountId: userId,
-        resourceType: "recipe",
-        resourceId: recipeId,
-        title,
-        deletedAt,
-        updatedAt: deletedAt,
-      }),
-    ], {
-      scope: "recipe.delete",
-      committedWhen: [`SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "deletedAt" = ?`, recipeId, deletedAtValue],
-    });
+    try {
+      await deleteRecipeOnD1(d1, { recipeId, userId });
+    } catch (error) {
+      // Deleted already, by a first press whose answer was lost or in another tab: it ends as that one did.
+      const alreadyGone = error instanceof Response && error.status === 404 && await isOwnDeletedRecipeOnD1(d1, { recipeId, userId });
+      if (!alreadyGone) throw error;
+    }
     return { kind: "redirect", response: redirect("/recipes") };
   }
 
@@ -1743,6 +1731,9 @@ async function handleRecipeDetailIntent(
       coverMode: true,
     },
   });
+
+  // With a D1 binding a repeated delete was answered on D1 above; this is the fallback.
+  if (intent === "delete" && recipe?.deletedAt && recipe.chefId === userId) return redirect("/recipes");
 
   if (!recipe || recipe.deletedAt) {
     throw new Response("Recipe not found", { status: 404 });
@@ -1988,6 +1979,29 @@ interface ExistingRecipeWriteRetry {
    * row only when the earlier try committed, such as the recipe deleted at this request's time.
    */
   committedWhen?: D1Query;
+}
+
+// One atomic batch: the soft delete and its native sync tombstone. A try that runs again
+// after the earlier one committed finds the recipe already deleted and fails its guard; the
+// recipe deleted at this request's own time says the earlier try committed.
+async function deleteRecipeOnD1(d1: D1ReadDatabase, { recipeId, userId }: { recipeId: string; userId: string }) {
+  const { title } = await assertOwnedActiveRecipeOnD1(d1, { recipeId, userId });
+  const deletedAt = new Date();
+  const deletedAtValue = d1Timestamp(deletedAt);
+  await writeExistingRecipeOnD1(d1, recipeId, [
+    [`UPDATE "Recipe" SET "deletedAt" = ?, "updatedAt" = ? WHERE "id" = ?`, deletedAtValue, deletedAtValue, recipeId],
+    nativeSyncTombstoneUpsertStatement({
+      accountId: userId,
+      resourceType: "recipe",
+      resourceId: recipeId,
+      title,
+      deletedAt,
+      updatedAt: deletedAt,
+    }),
+  ], {
+    scope: "recipe.delete",
+    committedWhen: [`SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "deletedAt" = ?`, recipeId, deletedAtValue],
+  });
 }
 
 /**

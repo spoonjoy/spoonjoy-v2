@@ -178,6 +178,14 @@ export async function deleteSpoonOnD1(d1: D1ReadDatabase, input: { userId: strin
   if (row.chefId !== input.userId) throw new SpoonAuthError("Spoon is not owned by requesting user");
 }
 
+/** Whether the user deleted this recipe of theirs before, so that deleting it again can answer as the first time did. */
+export async function isOwnDeletedRecipeOnD1(d1: D1ReadDatabase, input: { recipeId: string; userId: string }): Promise<boolean> {
+  const [rows] = await d1ReadBatch(d1, [[
+    `SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "chefId" = ? AND "deletedAt" IS NOT NULL`, input.recipeId, input.userId,
+  ]]);
+  return rows.length > 0;
+}
+
 /** The recipe owner's checks for the cover choices: 404 for a missing or deleted recipe, then 403. */
 export async function assertOwnedActiveRecipeOnD1(
   d1: D1ReadDatabase,
