@@ -23,7 +23,8 @@ const DEPLOY_FAILED = ["release-target=success", "deploy=failure", "report-canar
 const REPORT_FAILED = ["release-target=success", "deploy=success", "report-canary=failure"];
 
 // Runs the report step with a fake gh that answers the run's jobs and the open issues by title, and
-// returns the calls that change an issue. `jobs: null` is GitHub refusing to list them.
+// returns the calls that change an issue. Its
+// label call fails, which must not stop the alarm. `jobs: null` is GitHub refusing to list them.
 function runReport({ result, jobs = PASSED, open = {} }: { result: string; jobs?: string[] | null; open?: Record<string, string> }) {
   const step = workflow().jobs.report.steps[0];
   const bin = mkdtempSync(path.join(tmpdir(), "production-deploy-alarm-"));
@@ -31,7 +32,9 @@ function runReport({ result, jobs = PASSED, open = {} }: { result: string; jobs?
   writeFileSync(
     path.join(bin, "gh"),
     `#!/usr/bin/env bash
+if [ "$1 $2" = "label create" ]; then exit 1; fi
 if [ "$1" = "api" ]; then
+  if [ "$2" != "repos/spoonjoy/spoonjoy-v2/actions/runs/123/attempts/2/jobs?per_page=100" ]; then echo "unexpected $2" >&2; exit 1; fi
   if [ "$FAKE_JOBS" = "refused" ]; then echo "HTTP 403" >&2; exit 1; fi
   printf '%s\\n' "$FAKE_JOBS"; exit 0
 fi
@@ -54,6 +57,7 @@ printf '%s\\n' "$*" >> "${log}"
       DEPLOY_RESULT: result,
       RUN_URL,
       RUN_ID: "123",
+      RUN_ATTEMPT: "2",
       HEAD_SHA: "abc1234",
       FAKE_JOBS: jobs === null ? "refused" : jobs.join("\n"),
       FAKE_DEPLOY_ISSUE: open[DEPLOY_TITLE] ?? "",
@@ -62,7 +66,7 @@ printf '%s\\n' "$*" >> "${log}"
     encoding: "utf8",
     stdio: "pipe",
   });
-  return readFileSync(log, "utf8").trim().split("\n").filter((call) => call && !call.startsWith("label create main-red --force"));
+  return readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
 }
 
 describe("Production Deploy alarm", () => {
@@ -83,55 +87,76 @@ describe("Production Deploy alarm", () => {
     expect(report.steps[0].env.DEPLOY_RESULT).toBe("${{ github.event.workflow_run.conclusion }}");
   });
 
-  it("says main isn't reaching production when the deploy job failed", () => {
+  it("says main may not be reaching production when the deploy job failed", () => {
     expect(runReport({ result: "failure", jobs: DEPLOY_FAILED })).toEqual([
-      `issue create --title ${DEPLOY_TITLE} --label main-red --body Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: deploy (failure), report-canary (failure). Main is not reaching production until a deploy succeeds. Each later failure comments here. The next successful deploy on main closes this issue.`,
+      `issue create --title ${DEPLOY_TITLE} --label main-red --body Production Deploy ended failure in the run for abc1234: ${RUN_URL}. Failed: deploy (failure), report-canary (failure). The deploy job didn't succeed, so main may not be reaching production. Each later failure comments here. The next successful deploy on main closes this issue.`,
     ]);
   });
 
   it("says the same when an earlier job stopped the deploy", () => {
     const calls = runReport({ result: "failure", jobs: ["release-target=failure", "deploy=skipped", "report-canary=skipped"], open: { [DEPLOY_TITLE]: "42" } });
     expect(calls).toEqual([
-      `issue comment 42 --body Failed again. Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: release-target (failure). Main is not reaching production until a deploy succeeds.`,
+      `issue comment 42 --body Failed again. Production Deploy ended failure in the run for abc1234: ${RUN_URL}. Failed: release-target (failure). The deploy job didn't succeed, so main may not be reaching production.`,
     ]);
   });
 
-  it("says main reached production when only a later job failed, in an issue of its own", () => {
+  it("says it isn't a failed deploy when only a later job failed, in an issue of its own", () => {
     expect(runReport({ result: "failure", jobs: REPORT_FAILED })).toEqual([
-      `issue create --title ${LATER_TITLE} --label main-red --body Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: report-canary (failure). The deploy job succeeded, so main reached production. Each later failure comments here. The next run whose jobs all pass closes this issue.`,
+      `issue create --title ${LATER_TITLE} --label main-red --body Production Deploy ended failure in the run for abc1234: ${RUN_URL}. Failed: report-canary (failure). The deploy job succeeded, so this isn't a failed deploy. Each later failure comments here. The next run whose report-canary job passes closes this issue.`,
     ]);
   });
 
-  it("closes the failed deploys' issue once main is live, though a later job still fails", () => {
+  it("closes the failed deploys' issue once a deploy succeeds, though a later job still fails", () => {
     expect(runReport({ result: "failure", jobs: REPORT_FAILED, open: { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" } })).toEqual([
-      `issue close 42 --reason completed --comment Deployed again at abc1234, though a later job failed: ${RUN_URL}`,
-      `issue comment 43 --body Failed again. Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: report-canary (failure). The deploy job succeeded, so main reached production.`,
+      `issue comment 43 --body Failed again. Production Deploy ended failure in the run for abc1234: ${RUN_URL}. Failed: report-canary (failure). The deploy job succeeded, so this isn't a failed deploy.`,
+      `issue close 42 --reason completed --comment Deployed again, though a later job failed: ${RUN_URL}`,
     ]);
   });
 
-  it("still sounds when it can't read the jobs, without saying whether main is live", () => {
+  it("still sounds when it can't read the jobs, without saying how the deploy went", () => {
     const [call, ...rest] = runReport({ result: "timed_out", jobs: null });
-    expect(call).toContain(`Production Deploy ended timed_out at abc1234: ${RUN_URL}. Its jobs couldn't be read, so check the run`);
-    expect(call).not.toContain("Main is not reaching production");
+    expect(call).toContain(`Production Deploy ended timed_out in the run for abc1234: ${RUN_URL}. GitHub wouldn't list its jobs, so check the run`);
+    expect(call).not.toContain("reaching production");
     expect(rest).toEqual([]);
   });
 
-  it("closes both issues on the next successful run, and does nothing when neither is open", () => {
+  it("still sounds when the run never started a job", () => {
+    const [call] = runReport({ result: "startup_failure", jobs: [] });
+    expect(call).toContain("The deploy job didn't succeed, so main may not be reaching production.");
+  });
+
+  it("closes both issues when the deploy and its report pass, and does nothing when neither is open", () => {
     expect(runReport({ result: "success", open: { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" } })).toEqual([
-      `issue close 42 --reason completed --comment Deployed again at abc1234: ${RUN_URL}`,
-      `issue close 43 --reason completed --comment Every job passed again at abc1234: ${RUN_URL}`,
+      `issue close 42 --reason completed --comment Deployed again: ${RUN_URL}`,
+      `issue close 43 --reason completed --comment The deploy and the job after it both passed: ${RUN_URL}`,
     ]);
     expect(runReport({ result: "success" })).toEqual([]);
   });
 
-  it("leaves the issues alone when the deploy was skipped or cancelled", () => {
-    const open = { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" };
-    expect(runReport({ result: "skipped", open })).toEqual([]);
-    expect(runReport({ result: "cancelled", open })).toEqual([]);
+  it.each([
+    ["had nothing new to ship", ["release-target=success", "deploy=skipped", "report-canary=skipped"]],
+    ["has jobs it can't read", null],
+  ])("leaves the later job's issue open after a successful run that %s", (_label, jobs) => {
+    expect(runReport({ result: "success", jobs, open: { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" } })).toEqual([
+      `issue close 42 --reason completed --comment Production Deploy passed again: ${RUN_URL}`,
+    ]);
   });
 
-  it("reads the deploy from a job Production Deploy really has", () => {
+  it("sounds for a run cancelled after its deploy failed or while it ran", () => {
+    expect(runReport({ result: "cancelled", jobs: ["deploy=failure", "report-canary=failure"] })[0]).toContain(`issue create --title ${DEPLOY_TITLE}`);
+    expect(runReport({ result: "cancelled", jobs: ["release-target=success", "deploy=cancelled"] })[0]).toContain("Failed: deploy (cancelled).");
+  });
+
+  it("leaves the issues alone when the run was skipped, or cancelled before its deploy began", () => {
+    const open = { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" };
+    expect(runReport({ result: "skipped", open })).toEqual([]);
+    expect(runReport({ result: "cancelled", jobs: [], open })).toEqual([]);
+    expect(runReport({ result: "cancelled", jobs: null, open })).toEqual([]);
+  });
+
+  it("reads jobs that Production Deploy really has, by the names they show", () => {
     const deploy = parseDocument(readFileSync(".github/workflows/production-deploy.yml", "utf8")).toJS() as { jobs: Record<string, { name?: string }> };
     expect(deploy.jobs.deploy.name).toBe("deploy");
+    expect(deploy.jobs["report-canary"].name).toBe("report-canary");
   });
 });
