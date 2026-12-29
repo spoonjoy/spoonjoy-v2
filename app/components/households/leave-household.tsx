@@ -1,4 +1,5 @@
 // The household page's Leave section. The last person to leave deletes the household, so they are told what goes first.
+import { useState } from "react";
 import { Form as RouterForm, useSubmit } from "react-router";
 import { Button } from "~/components/ouro/button/button";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
@@ -10,10 +11,11 @@ import type { HouseholdDeparture } from "~/domains/households-and-identity";
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 // The box's description is a paragraph, so its lists are spans, and each line ends in a full stop for a screen reader,
-// which reads the description as one run of text.
+// which reads the description as one run of text. The part that scrolls has no label: a label would be read in place of
+// the text inside it.
 function WhatGoes({ departure: { name, lists, meals, earlierMeals }, changed }: { departure: HouseholdDeparture; changed: boolean }) {
   return (
-    <span role="region" aria-label="What leaving deletes" tabIndex={0} className="block max-h-[40dvh] space-y-3 overflow-y-auto wrap-anywhere">
+    <span role="group" tabIndex={0} className="block max-h-[40dvh] space-y-3 overflow-y-auto wrap-anywhere">
       {changed ? <span className="block">This household changed after you opened the page, so nothing was deleted. Check what goes now. </span> : null}
       <span className="block">You’re the last person in {name}, so leaving deletes it for good. You can’t undo this. </span>
       {lists.length > 0 ? (
@@ -35,49 +37,68 @@ function WhatGoes({ departure: { name, lists, meals, earlierMeals }, changed }: 
 }
 
 function nothingGoes({ name, lists }: HouseholdDeparture) {
-  const empty = lists.length > 0 ? `Nothing is on its shared lists (${lists.map((list) => list.name).join(", ")}) or its meal plan.` : "It has no shared lists or planned meals.";
+  const empty = lists.length > 0 ? `Nothing is on its shared lists (${lists.map((list) => list.name).join(", ")}) or its meal plan.` : "Its lists and meal plan are empty.";
   return `You’re the last person in ${name}, so leaving deletes it for good. ${empty} Invites you’ve sent stop working.`;
 }
 
+/** What the form sends while the page has yet to say what goes; the server answers with what does. */
+export const ASK_FIRST = "ask";
+
 /**
- * `departure` is what goes when the person leaves, or null while others stay. `changed` is the same, read again when
- * they pressed Leave and it was no longer what the page had told them; nothing was deleted.
+ * `departure` is what goes when the person leaves, or null while others stay. `asked` is the server's answer to a Leave
+ * it held back: what goes now, and whether that changed since the page said so.
  */
-export function LeaveHousehold({ departure, changed, onChangedClose }: { departure: HouseholdDeparture | null; changed: HouseholdDeparture | null; onChangedClose: () => void }) {
+export function LeaveHousehold({ departure, asked, onAskedClose }: {
+  departure: HouseholdDeparture | null;
+  asked: { departure: HouseholdDeparture; changed: boolean } | null;
+  onAskedClose: () => void;
+}) {
   const submit = useSubmit();
-  const confirmProps = (goes: HouseholdDeparture, isChanged: boolean) => ({
-    title: `Leave and delete ${goes.name}?`,
-    description: <WhatGoes departure={goes} changed={isChanged} />,
-    confirmLabel: "Leave and delete household",
-    tone: "destructive" as const,
-    onConfirm: () => void submit({ intent: "leave", departureVersion: goes.version }, { method: "post" }),
-  });
+  const [asking, setAsking] = useState(false);
   const holdsSomething = departure !== null && (departure.lists.some((list) => list.items > 0) || departure.meals.length + departure.earlierMeals > 0);
+  const goes = asked?.departure ?? (asking && holdsSomething ? departure : null);
   return (
     <section className="mt-10" aria-labelledby="household-leave">
       <SectionHeader id="household-leave" title="Leave" />
-      {holdsSomething ? (
+      <Form
+        method="post"
+        render={<RouterForm />}
+        className="mt-4"
+        onSubmit={(event) => {
+          if (!holdsSomething) return;
+          event.preventDefault();
+          setAsking(true);
+        }}
+      >
+        <input type="hidden" name="intent" value="leave" />
+        {departure ? <input type="hidden" name="departureVersion" value={holdsSomething ? ASK_FIRST : departure.version} /> : null}
+        {departure && !holdsSomething ? <Text id="household-leave-deletes" className="wrap-anywhere">{nothingGoes(departure)}</Text> : null}
+        <div className="flex">
+          <Button
+            type="submit"
+            variant="outline"
+            tone="destructive"
+            aria-haspopup={holdsSomething ? "dialog" : undefined}
+            aria-describedby={departure && !holdsSomething ? "household-leave-deletes" : undefined}
+          >
+            Leave household
+          </Button>
+        </div>
+      </Form>
+      {goes ? (
         <ConfirmDialog
-          {...confirmProps(departure, false)}
-          trigger={<Button variant="outline" tone="destructive" className="mt-4">Leave household</Button>}
+          open
+          onOpenChange={() => {
+            setAsking(false);
+            onAskedClose();
+          }}
+          title={`Leave and delete ${goes.name}?`}
+          description={<WhatGoes departure={goes} changed={asked?.changed ?? false} />}
+          confirmLabel="Leave and delete household"
+          tone="destructive"
+          onConfirm={() => void submit({ intent: "leave", departureVersion: goes.version }, { method: "post" })}
         />
-      ) : (
-        <Form method="post" render={<RouterForm />} className="mt-4">
-          <input type="hidden" name="intent" value="leave" />
-          {departure ? (
-            <>
-              <Text id="household-leave-deletes">{nothingGoes(departure)}</Text>
-              <input type="hidden" name="departureVersion" value={departure.version} />
-            </>
-          ) : null}
-          <div className="flex">
-            <Button type="submit" variant="outline" tone="destructive" aria-describedby={departure ? "household-leave-deletes" : undefined}>
-              Leave household
-            </Button>
-          </div>
-        </Form>
-      )}
-      {changed ? <ConfirmDialog key={changed.version} open onOpenChange={onChangedClose} {...confirmProps(changed, true)} /> : null}
+      ) : null}
     </section>
   );
 }

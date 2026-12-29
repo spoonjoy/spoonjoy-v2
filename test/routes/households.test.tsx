@@ -290,7 +290,8 @@ describe("/households/:id", () => {
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(cancel).toHaveFocus());
     await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(within(dialog).getByRole("region", { name: "What leaving deletes" })).toHaveFocus();
+    // Browsers read a label in place of the text it labels, so the part that scrolls must have none.
+    expect(within(dialog).getByRole("group", { name: "" })).toHaveFocus();
     await user.keyboard("{Tab}");
     expect(cancel).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -319,7 +320,7 @@ describe("/households/:id", () => {
       render(<Stub initialEntries={[`/households/${id}`]} />);
       return screen.findByRole("button", { name: "Leave household" });
     };
-    expect(await show()).toHaveAccessibleDescription(expect.stringContaining("It has no shared lists or planned meals."));
+    expect(await show()).toHaveAccessibleDescription(expect.stringContaining("Its lists and meal plan are empty."));
     cleanup();
     database.sqlite.prepare(`INSERT INTO "HouseholdMember" ("householdId", "userId", "role") VALUES (?, 'ben', 'owner')`).run(id);
     expect(await show()).not.toHaveAccessibleDescription();
@@ -363,32 +364,52 @@ describe("/households/:id", () => {
   it("shows fresh server confirmation, permits cancellation, then deletes only after confirmation", async () => {
     const id = await makeHousehold();
     database.sqlite.prepare(`INSERT INTO "HouseholdMember" ("householdId", "userId", "role") VALUES (?, 'ben', 'owner')`).run(id);
-    const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
-    database.sqlite.prepare(`DELETE FROM "HouseholdMember" WHERE "userId" = 'ben'`).run();
-    database.sqlite.prepare(`INSERT INTO "HouseholdPlan" ("id", "householdId") VALUES ('plan', ?)`).run(id);
-    database.sqlite.prepare(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "title") VALUES ('meal', 'plan', '2030-06-01', 'dinner', 'note', 'Rice night')`).run();
-    const send = vi.fn(async ({ request }: { request: Request }) => payload(await call(householdAction, `/households/${id}`, "ann", Object.fromEntries(await request.formData()) as Record<string, string>)));
+    const send = vi.fn(async ({ request }: { request: Request }) => call(householdAction, `/households/${id}`, "ann", Object.fromEntries(await request.formData()) as Record<string, string>));
     const Stub = createTestRoutesStub([
-      { path: "/households/:id", Component: HouseholdPage, loader: () => loaded, action: send },
+      { path: "/households/:id", Component: HouseholdPage, loader: () => call(householdLoader, `/households/${id}`, "ann"), action: send, shouldRevalidate: householdRoute.shouldRevalidate },
       { path: "/households", Component: () => <p>All households</p> },
     ]);
     render(<Stub initialEntries={[`/households/${id}`]} />);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Leave household" }));
+    const button = await screen.findByRole("button", { name: "Leave household" });
+    expect(screen.getByText("2 people")).toBeInTheDocument();
+    database.sqlite.prepare(`DELETE FROM "HouseholdMember" WHERE "userId" = 'ben'`).run();
+    database.sqlite.prepare(`INSERT INTO "HouseholdPlan" ("id", "householdId") VALUES ('plan', ?)`).run(id);
+    database.sqlite.prepare(`INSERT INTO "HouseholdPlanEntry" ("id", "householdPlanId", "date", "mealType", "kind", "title") VALUES ('meal', 'plan', '2030-06-01', 'dinner', 'note', 'Rice night')`).run();
+    await user.click(button);
     let dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining("so nothing was deleted"));
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining("Saturday, Jun 1, 2030: Dinner, Rice night."));
     expect(dialog).not.toHaveAccessibleDescription(expect.stringContaining("Shared lists"));
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(send).toHaveBeenCalledTimes(1);
+    // The page has caught up, so asking again shows what goes without another refusal.
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(await screen.findByText("1 person")).toBeInTheDocument();
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdPlanEntry"`).get()).toEqual({ n: 1 });
     await user.click(screen.getByRole("button", { name: "Leave household" }));
     dialog = await screen.findByRole("alertdialog");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(dialog).toHaveAccessibleDescription(expect.stringContaining("Rice night"));
+    expect(dialog).not.toHaveAccessibleDescription(expect.stringContaining("so nothing was deleted"));
     await user.click(within(dialog).getByRole("button", { name: "Leave and delete household" }));
     await screen.findByText("All households");
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "HouseholdPlanEntry"`).get()).toEqual({ n: 0 });
     expect(database.sqlite.prepare(`SELECT COUNT(*) AS n FROM "Household"`).get()).toEqual({ n: 0 });
+  });
+
+  it("says what goes when the form was sent before the page could, without saying the household changed", async () => {
+    const id = await makeHousehold();
+    database.sqlite.prepare(`INSERT INTO "HouseholdList" ("id", "householdId", "name") VALUES ('list', ?, 'Weekly shop')`).run(id);
+    database.sqlite.prepare(`INSERT INTO "HouseholdListItem" ("id", "listId", "text") VALUES ('item', 'list', '2 lemons')`).run();
+    const loaded = payload(await call(householdLoader, `/households/${id}`, "ann"));
+    const Stub = createTestRoutesStub([{ path: "/households/:id", Component: HouseholdPage, loader: () => loaded }]);
+    const { container } = render(<Stub initialEntries={[`/households/${id}`]} />);
+    await screen.findByRole("button", { name: "Leave household" });
+    const form = container.querySelector<HTMLInputElement>('input[value="leave"]')!.form!;
+    const answer = await call(householdAction, `/households/${id}`, "ann", Object.fromEntries(new FormData(form)) as Record<string, string>);
+    expect(statusOf(answer)).toBe(409);
+    expect(payload(answer)).toMatchObject({ changed: false, departure: { lists: [{ name: "Weekly shop", items: 1 }] } });
   });
 
   it("does not disclose deletion contents to someone outside the household", async () => {
