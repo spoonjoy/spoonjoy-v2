@@ -72,6 +72,8 @@ async function makeHousehold(name = "The Lee kitchen"): Promise<string> {
 
 async function makeInvite(id: string, role = "member"): Promise<string> {
   const result = payload(await call(householdAction, `/households/${id}`, "ann", { intent: "invite", role }));
+  // The page keeps the link for this account only.
+  expect(result.viewerId).toBe("ann");
   return new URL(result.inviteUrl).pathname.replace("/join/", "");
 }
 

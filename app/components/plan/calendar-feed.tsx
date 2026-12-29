@@ -53,12 +53,13 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
   const { pathname } = useLocation();
   // Open from the start only when the plan comes back after an error page, with a new link still to show.
   const [open, setOpen] = useState(() => hasOneTimeValue(pathname));
-  const fetcher = useFetcher<PlanActionAnswer>();
-  const latest = useCurrentAnswer(fetcher.data, fetcher.state !== "idle");
-  const answer = fetcher.data ? latest : pageAnswer;
-  const busy = fetcher.formData?.get("intent");
-  // A link made before Turn off is answered may be the one it ends. Turning one off never waits.
-  const turningOff = fetcher.state === "submitting" && busy === REVOKE;
+  // One each, so turning a link off, which never waits, doesn't drop the answer with a new link in it.
+  const making = useFetcher<PlanActionAnswer>();
+  const ending = useFetcher<PlanActionAnswer>();
+  const lastMaking = useCurrentAnswer(making.data, making.state !== "idle");
+  const lastEnding = useCurrentAnswer(ending.data, ending.state !== "idle");
+  // Only the later of the two is still current.
+  const answer = making.data || ending.data ? (lastMaking ?? lastEnding) : pageAnswer;
   const lastMade = answer?.intent === MAKE && answer.feedUrl ? answer : undefined;
   // A link made in this visit shows until the sheet closes; reopened, the sheet treats it like any older link.
   const made = useOneTimeAnswer(lastMade, calendarLinkIn, madeAt === null ? [] : [madeAt]);
@@ -114,15 +115,16 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
           ) : null}
           <div className="flex flex-wrap gap-2">
             {freshUrl ? null : (
-              <FeedForm fetcher={fetcher} intent={MAKE}>
-                <Button ref={makeButton} type="submit" size="sm" disabled={turningOff} loading={busy === MAKE} loadingLabel="Making a calendar link">
+              <FeedForm fetcher={making} intent={MAKE}>
+                {/* A link made before Turn off is answered may be the one it ends. */}
+                <Button ref={makeButton} type="submit" size="sm" disabled={ending.state === "submitting"} loading={making.state !== "idle"} loadingLabel="Making a calendar link">
                   {hasLink ? "Make a new link" : "Make a calendar link"}
                 </Button>
               </FeedForm>
             )}
             {hasLink ? (
-              <FeedForm fetcher={fetcher} intent={REVOKE}>
-                <Button type="submit" variant="outline" tone="destructive" size="sm" loading={busy === REVOKE} loadingLabel="Turning off the calendar link">
+              <FeedForm fetcher={ending} intent={REVOKE}>
+                <Button type="submit" variant="outline" tone="destructive" size="sm" loading={ending.state !== "idle"} loadingLabel="Turning off the calendar link">
                   Turn off link
                 </Button>
               </FeedForm>

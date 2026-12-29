@@ -7,8 +7,11 @@ import { useLocation, useRouteLoaderData } from "react-router";
  */
 export type OneTimeValue = { id: string; label: string; value: string; account?: string };
 type Kept = OneTimeValue & { path: string; answer: object; sent: number; madeAt: number };
-/** A save that ends one value, or every value when it has no `id`. `answeredAt` is Infinity until its answer comes. */
-type Revoke = { id?: string; answeredAt: number };
+/**
+ * A save that ends one value of the page at `path`, or all of them when it has no `id`. `answeredAt` is Infinity until its
+ * answer comes. It outlasts the page, since a value asked for before it can arrive after the person left and came back.
+ */
+type Revoke = { path: string; id?: string; answeredAt: number };
 
 let kept: Kept | null = null;
 let revokes: Revoke[] = [];
@@ -58,7 +61,7 @@ function set(next: Kept | null) {
   tell();
 }
 
-const revokesOf = (value: Kept) => revokes.filter(({ id, answeredAt }) => (id === undefined ? value.sent < answeredAt : id === value.id));
+const revokesOf = (value: Kept) => revokes.filter(({ path, id, answeredAt }) => path === value.path && (id === undefined ? value.sent < answeredAt : id === value.id));
 
 /** Notes whose account the server answered as at `at`. A value never outlasts a change of account, made in another tab too. */
 export function hearAccount(id: string | null, at = oneTimeClock()): void {
@@ -152,12 +155,12 @@ export function keepOneTimeValue(path: string, answer: object, value: OneTimeVal
 }
 
 /**
- * Takes a value off the screen from the press of a save that may end it: the one named `id`, or whichever there is. Call
- * what it returns once the save ended. The value comes back at once only when the save surely changed nothing. Otherwise
+ * Takes a value of the page at `path` off the screen from the press of a save that may end it: the one named `id`, or
+ * whichever there is. Call what it returns once the save ended. The value comes back at once only when the save surely changed nothing. Otherwise
  * only a page load that began after the save's answer, at `at`, and still lists it brings it back, whatever the answer said.
  */
-export function revokeOneTimeValue(id?: string): (changedNothing: boolean, at: number) => void {
-  const revoke: Revoke = { id, answeredAt: Infinity };
+export function revokeOneTimeValue(path: string, id?: string): (changedNothing: boolean, at: number) => void {
+  const revoke: Revoke = { path, id, answeredAt: Infinity };
   revokes.push(revoke);
   set(kept && { ...kept });
   return (changedNothing, at) => {
@@ -208,9 +211,7 @@ export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
       shownPath = null;
       // The error page may take over in this same commit, and says so before this runs.
       queueMicrotask(() => {
-        if (shownPath === pathname) return;
-        revokes = [];
-        set(null);
+        if (shownPath !== pathname) set(null);
       });
     };
   }, [pathname, shows]);

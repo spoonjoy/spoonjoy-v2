@@ -1569,6 +1569,7 @@ describe("Account Settings Route", () => {
         intent: "createApiToken",
         message: "Moving my kitchen is ready. Copy it now: Spoonjoy won't show it again.",
         token: { name: "Moving my kitchen", secret: expect.stringMatching(/^sj_/) },
+        viewerId: testUserId,
       });
       const stored = await db.apiCredential.findFirstOrThrow({ where: { userId: testUserId } });
       expect(stored).toMatchObject({ name: "Moving my kitchen", scopes: "account:read kitchen:read", revokedAt: null });

@@ -269,28 +269,100 @@ describe("the meal plan's calendar link", () => {
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
     });
 
-    it("can turn the link off while making another gets no answer", async () => {
+    describe("turned off while another is being made", () => {
+      /** A link made earlier, then Make a new link pressed: `making` plays the server's part. */
+      async function makeAnother(making: (save: () => Promise<unknown>) => Promise<unknown>) {
+        const user = userEvent.setup();
+        await act({ intent: "make-feed-link" });
+        const page = await renderWithClient();
+        const answer = page.serverAction.getMockImplementation()!;
+        page.serverAction.mockImplementationOnce((request) => making(() => answer(request)));
+        await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+        await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
+        await waitFor(() => expect(page.serverAction).toHaveBeenCalledTimes(1));
+        const turnOff = async () => {
+          const button = within(await sheet()).getByRole("button", { name: "Turn off link" });
+          expect(button).toBeEnabled();
+          await user.click(button);
+        };
+        /** Waits for the plan to have loaded again after Turn off, with the new link's answer still held. */
+        const off = async () => {
+          expect(await within(await sheet()).findByText(/Turned off your calendar link/)).toBeInTheDocument();
+          await waitFor(() => expect([...page.router.state.fetchers.values()].some(({ state }) => state === "loading")).toBe(false));
+          expect(within(await sheet()).queryByRole("button", { name: "Turn off link" })).toBeNull();
+        };
+        return { ...page, turnOff, off };
+      }
+
+      function held() {
+        let end = () => {};
+        const until = new Promise<void>((resolve) => { end = resolve; });
+        return { until, end: () => actInReact(async () => end()) };
+      }
+
+      const link = () => screen.queryByRole("textbox", { name: "Calendar link" }) as HTMLInputElement | null;
+
+      it("goes off, though making the new one never gets an answer", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async () => { await until; return data(null); });
+        await page.turnOff();
+        await page.off();
+        await end();
+        await page.settled();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Make a calendar link" })).toBeEnabled());
+        expect(link()).toBeNull();
+        expect(await db.calendarFeed.count()).toBe(0);
+      });
+
+      it("never shows the new one, when it was made first and its answer comes after", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async (save) => { const answer = await save(); await until; return answer; });
+        await page.turnOff();
+        await page.off();
+        expect(await db.calendarFeed.count()).toBe(0);
+        page.pageLoader.mockImplementationOnce(() => load().finally(() => expect(link()).toBeNull()));
+        await end();
+        await page.settled();
+        await waitFor(() => expect(screen.getByRole("button", { name: "Make a calendar link" })).toBeEnabled());
+        expect(link()).toBeNull();
+      });
+
+      it("shows the new one, which works, when the server made it after turning the old one off", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async (save) => { await until; return save(); });
+        await page.turnOff();
+        await page.off();
+        await end();
+        await waitFor(() => expect(link()).not.toBeNull());
+        await page.settled();
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+        expect(screen.queryByText(/Turned off your calendar link/)).toBeNull();
+      });
+
+      it("shows the new one, which works, when turning off gets no answer", async () => {
+        const { until, end } = held();
+        const page = await makeAnother(async (save) => { const answer = await save(); await until; return answer; });
+        page.serverAction.mockImplementationOnce(async () => data(null, { status: 503 }));
+        await page.turnOff();
+        await waitFor(() => expect(page.serverAction).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect([...page.router.state.fetchers.values()].filter(({ state }) => state === "submitting")).toHaveLength(1));
+        await end();
+        await waitFor(() => expect(link()).not.toBeNull());
+        await page.settled();
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+      });
+    });
+
+    it("takes a new link off the sheet when the person comes back to a tab that is another account's by now", async () => {
       const user = userEvent.setup();
       const page = await renderWithClient();
       await user.click(screen.getByRole("button", { name: "Add to calendar" }));
       await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
-      await within(await sheet()).findByRole("textbox", { name: "Calendar link" });
+      expect(await within(await sheet()).findByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
       await page.settled();
-      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
-      await user.click(await screen.findByRole("button", { name: "Add to calendar" }));
-      let end = () => {};
-      const never = new Promise<void>((resolve) => { end = resolve; });
-      page.serverAction.mockImplementationOnce(async () => { await never; return data(null); });
-      await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
-      const off = within(await sheet()).getByRole("button", { name: "Turn off link" });
-      expect(off).toBeEnabled();
-      await user.click(off);
-      expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
-      await page.settled();
-      await actInReact(async () => end());
-      await page.settled();
-      expect(within(await sheet()).getByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
-      expect(await db.calendarFeed.count()).toBe(0);
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { id: "somebody-else" } })));
+      await actInReact(async () => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Calendar link" })).toBeNull());
     });
 
     it("waits for the link to be turned off before making another, and shows the new one though the plan can't load again", async () => {
