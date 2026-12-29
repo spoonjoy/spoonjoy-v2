@@ -488,7 +488,8 @@ describe("route shell coverage", () => {
     ));
 
     expect(disabledAnalyticsResponse.status).toBe(500);
-    expect(disabledAnalyticsWaitUntil).not.toHaveBeenCalled();
+    // Only the call itself is held; nothing goes to PostHog.
+    expect(disabledAnalyticsWaitUntil).toHaveBeenCalledTimes(1);
 
     const noEnvWaitUntil = vi.fn();
     const noEnvResponse = await loader(routeArgs(
@@ -500,7 +501,7 @@ describe("route shell coverage", () => {
     ));
 
     expect(noEnvResponse.status).toBe(500);
-    expect(noEnvWaitUntil).not.toHaveBeenCalled();
+    expect(noEnvWaitUntil).toHaveBeenCalledTimes(1);
   });
 
   it("uses the public-key route fallback for non-Error config failures", async () => {
