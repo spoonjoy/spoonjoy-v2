@@ -232,7 +232,7 @@ export async function releaseIdempotencyKeyForRetry(db: PrismaClientType, id: st
  * this request's time, so after an ambiguous failure a read tells whether this request's claim
  * is the one that committed. For an operation with its own `stoppedAfterMs` the key is kept another day, so that
  * it can't expire, and let another retry write again, while this one is still running. Any other operation's key
- * blocks retries until it expires, so it keeps its time.
+ * can block retries until it expires, so it keeps its time.
  */
 async function resumeReservation(
   db: PrismaClientType,
