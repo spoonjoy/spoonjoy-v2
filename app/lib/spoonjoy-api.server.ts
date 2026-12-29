@@ -4872,9 +4872,9 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
     const dryRun = args.dryRun === true;
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
     const chefId = await resolveImportChefId(context);
-    const runImport = async () => {
+    const runImport = async (recipeId?: string) => {
       const result = await recipeImport.importRecipeFromUrl(
-        { url, chefId, dryRun },
+        { url, chefId, dryRun, ...(recipeId && { recipeId }) },
         {
           db: context.db,
           env: context.env ?? undefined,
@@ -4894,12 +4894,16 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
       };
     };
     if (dryRun) return json(await runImport());
-    const { value, replayed } = await dedupedMcpRecipeWrite(context.db, {
+    const { value, replayed } = await dedupedMcpRecipeWrite<Awaited<ReturnType<typeof runImport>> | NonNullable<Awaited<ReturnType<typeof recipeImport.recoverImportedRecipe>>>>(context.db, {
       chefId,
       operation: "mcp.import_recipe_from_url",
       key: idempotencyKey,
       request: { url },
       write: runImport,
+      recovery: {
+        stoppedAfterMs: recipeImport.IMPORT_STOPPED_AFTER_MS,
+        find: (id) => recipeImport.recoverImportedRecipe(context.db, chefId, id),
+      },
     });
     return json({ ...value, mutation: { idempotencyKey, replayed } });
   },

@@ -4,6 +4,7 @@ import { faker } from "@faker-js/faker";
 // Ingredient names get digit-only random suffixes: the shopping list picks an icon and category by matching words such as "cod" or "egg" inside the name, and a random letter suffix can contain one.
 import { action, loader } from "~/routes/api.$";
 import { createApiCredential } from "~/lib/api-auth.server";
+import { hashIdempotencyRequest, reserveIdempotencyKey } from "~/lib/api-idempotency.server";
 import { captureEvent, captureException } from "~/lib/analytics-server";
 import { getLocalDb } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
@@ -1136,6 +1137,38 @@ describe("Spoonjoy REST API route", () => {
   });
 
   describe("import_recipe_from_url failures", () => {
+    it("resumes a stopped import through the tool endpoint and replays its recipe", async () => {
+      const user = await db.user.create({ data: { email: uniqueEmail(), username: faker.internet.username() } });
+      const { token } = await createApiCredential(db, user.id, "Import token", { scopes: ["kitchen:write"] });
+      const url = "https://recipes.example/pasta";
+      const key = "stopped-tool-import";
+      const reservation = await reserveIdempotencyKey(db, {
+        userId: user.id,
+        clientKey: `chef:${user.id}`,
+        key: `mcp.import_recipe_from_url:key:${key}`,
+        operation: "mcp.import_recipe_from_url",
+        requestHash: await hashIdempotencyRequest({ method: "WRITE", path: "mcp.import_recipe_from_url", body: { url } }),
+      });
+      await db.apiIdempotencyKey.update({ where: { id: reservation.record.id }, data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
+        const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported pasta", chefId: user.id } });
+        return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+      });
+      const resend = () => action(routeArgs(new UndiciRequest("http://localhost/api/tools/import_recipe_from_url", {
+        method: "POST",
+        headers: { Authorization: ["Bearer", token].join(" "), "Content-Type": "application/json" },
+        body: JSON.stringify({ url, idempotencyKey: key }),
+      }), "tools/import_recipe_from_url"));
+      const first = await resend();
+      const again = await resend();
+      expect(first.status).toBe(200);
+      expect(again.status).toBe(200);
+      expect(await readJson(first)).toMatchObject({ data: { recipeId: reservation.record.id, mutation: { replayed: false } } });
+      expect(await readJson(again)).toMatchObject({ data: { recipeId: reservation.record.id, mutation: { replayed: true } } });
+      expect(importSpy).toHaveBeenCalledTimes(1);
+      expect(await db.recipe.count({ where: { chefId: user.id } })).toBe(1);
+    });
+
     async function importToolCall(
       requestId: string,
       token: string,

@@ -125,6 +125,9 @@ const EXTRACTION_LIMIT_MS = 6 * 60_000;
 /** The same for reading the ingredient lines. */
 const INGREDIENT_PARSE_LIMIT_MS = 2 * 60_000;
 
+/** Longer than the source and ingredient parsing limits combined. */
+export const IMPORT_STOPPED_AFTER_MS = 10 * 60_000;
+
 /**
  * `work`, or a timeout error once `limitMs` has passed. A provider that starts to answer and never finishes would
  * otherwise hold an import open for good. An import given up here has written nothing and never will.
@@ -236,6 +239,12 @@ const recipeInclude = {
     include: { ingredients: { include: { unit: true, ingredientRef: true } } },
   },
 } satisfies Prisma.RecipeInclude;
+
+export async function recoverImportedRecipe(db: PrismaClient, chefId: string, recipeId: string) {
+  const recipe = await db.recipe.findFirst({ where: { id: recipeId, chefId, deletedAt: null }, include: recipeInclude });
+  if (!recipe) return null;
+  return { recipeId, recipe, confidence: null, source: null, existingRecipeId: null, coverPending: false };
+}
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();

@@ -4,6 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
 import type { ApiPrincipal } from "~/lib/api-auth.server";
 import { hashIdempotencyRequest, reserveIdempotencyKey } from "~/lib/api-idempotency.server";
+import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
 import { getLocalDb } from "~/lib/db.server";
 import * as recipeImport from "~/lib/recipe-import.server";
 import { createUserSessionCookie } from "~/lib/session.server";
@@ -163,6 +164,56 @@ describe("retried imports and forks", () => {
       expect(answers.filter((answer) => "value" in answer)).toHaveLength(1);
       expect(answers.filter((answer) => "error" in answer)).toHaveLength(1);
       expect((await importIt()).recipeId).toBe(id);
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it("keeps the resend's reservation if the original fails late", async () => {
+      let failFirst!: (error: Error) => void;
+      let finishRetry!: () => void;
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl")
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirst = reject; }))
+        .mockImplementationOnce(async (options) => {
+          await new Promise<void>((resolve) => { finishRetry = resolve; });
+          const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported stew", chefId: principal.id } });
+          return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+        });
+      const first = importIt().catch((error: unknown) => error);
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      await db.apiIdempotencyKey.updateMany({ data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+      const retry = importIt();
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(2));
+      failFirst(new Error("first import failed"));
+      await expect(first).resolves.toMatchObject({ message: "first import failed" });
+      await expect(importIt()).rejects.toMatchObject({ status: 409, message: expect.stringContaining("in progress") });
+      finishRetry();
+      const answer = await retry;
+      expect((await importIt()).recipeId).toBe(answer.recipeId);
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it("keeps the same recipe id after an uncertain database failure", async () => {
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl")
+        .mockRejectedValueOnce(new D1WriteUnavailableError("import", new Error("lost answer")))
+        .mockImplementationOnce(async (options) => {
+          const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported stew", chefId: principal.id } });
+          return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+        });
+      await expect(importIt()).rejects.toBeInstanceOf(D1WriteUnavailableError);
+      const row = await db.apiIdempotencyKey.findFirstOrThrow();
+      await db.apiIdempotencyKey.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+      expect((await importIt()).recipeId).toBe(row.id);
+      expect(importSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps a saved recipe's reservation when the import fails before answering", async () => {
+      vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementationOnce(async (options) => {
+        await db.recipe.create({ data: { id: options.recipeId, title: "Already imported", chefId: principal.id } });
+        throw new Error("answer lost");
+      });
+      await expect(importIt()).rejects.toThrow("answer lost");
+      const row = await db.apiIdempotencyKey.findFirstOrThrow();
+      await db.apiIdempotencyKey.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+      expect((await importIt()).recipeId).toBe(row.id);
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 
