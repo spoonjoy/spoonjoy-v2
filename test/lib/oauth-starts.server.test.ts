@@ -20,7 +20,7 @@ vi.mock("~/lib/env.server", async (importOriginal) => ({
 import { createUser } from "~/lib/auth.server";
 import { db } from "~/lib/db.server";
 import { handleAppleCallback, handleGitHubCallback, handleGoogleCallback, handleOidcCallback } from "~/lib/oauth-callback-route.server";
-import { assertCanStartOAuthLinking, generateOAuthState, OAUTH_START_MS, redirectToProvider, resolveOAuthStartSessionData, type OAuthProvider } from "~/lib/oauth-route.server";
+import { assertCanStartOAuthLinking, COOKIE_HEADER_CHARACTERS, generateOAuthState, OAUTH_START_MS, redirectToProvider, resolveOAuthStartSessionData, type OAuthProvider } from "~/lib/oauth-route.server";
 import { createUserSession, getUserId } from "~/lib/session.server";
 import { loader as appleReturnedByLink } from "~/routes/auth.apple.callback";
 import { cleanupDatabase } from "../helpers/cleanup";
@@ -178,7 +178,14 @@ describe("two tabs", () => {
 });
 
 describe("a long address", () => {
-  const long = (letter: string) => `/oauth/authorize?state=${letter.repeat(2_600)}`;
+  const long = (letter: string, length = 2_000) => `/oauth/authorize?state=${letter.repeat(length)}`;
+
+  it.each(PROVIDERS)("as long as could ever start %s still can, beside another", async (provider) => {
+    const browser = new Browser();
+    await browser.leaveFor(provider, { redirectTo: long("a") });
+    const longest = long("b", 2_626 - "/oauth/authorize?state=".length);
+    expect(await (await browser.leaveFor(provider, { redirectTo: longest })).finish()).toBe(longest);
+  });
 
   it.each(PROVIDERS)("can start %s twice at once, and both come back to theirs", async (provider) => {
     const browser = new Browser();
@@ -195,10 +202,20 @@ describe("a long address", () => {
     const two = await browser.leaveFor("github", { redirectTo: long("b") });
     at(2 * MINUTE);
     const three = await browser.leaveFor("apple", { redirectTo: long("c") });
-    expect(browser.cookies().length).toBeLessThan(2 * 4_096 + 2);
     expect(await one.cancel()).toBe("/login?oauthError=access_denied");
     expect(await two.cancel()).toBe(login(long("b"), "access_denied"));
     expect(await three.cancel()).toBe(login(long("c"), "access_denied"));
+  });
+
+  it.each([["short", 20], ["ordinary", 40], ["long", 2_000], ["the longest", 2_600]])("%s, however many starts are left unfinished, leaves room in the Cookie header for the rest", async (_name, length) => {
+    const ana = await createUser(db, "ana@example.com", "ana_links", "testPassword123");
+    const browser = new Browser();
+    await browser.signIn(ana.id);
+    for (let day = 0; day < 25; day++) {
+      at(day * DAY);
+      await browser.leaveFor(PROVIDERS[day % 4], { redirectTo: long("a", length) });
+      expect(browser.cookies().length).toBeLessThanOrEqual(COOKIE_HEADER_CHARACTERS);
+    }
   });
 
   it("too long to remember still signs them in, and keeps their invite", async () => {
