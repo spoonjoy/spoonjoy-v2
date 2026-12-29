@@ -27,6 +27,7 @@ import {
   userAgentFamily,
 } from "~/lib/analytics-server";
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
+import { claim } from "~/lib/ouro/claims";
 import { Collapsible } from "~/components/ouro/collapsible/collapsible";
 import { DescriptionList } from "~/components/ouro/description-list/description-list";
 import { Heading } from "~/components/ouro/text/heading";
@@ -288,7 +289,8 @@ export default function OAuthAuthorize() {
         </p>
         <Heading level={1} size="xl" className="mt-3">Connection problem</Heading>
         <Text tone="muted" className="mt-4 leading-7">
-          {appName} asked to connect to your kitchen, but its request has a mistake in it. This request gave it no access.
+          {appName} asked to connect to your kitchen, but its request has a mistake in it.{" "}
+          {claim("This request gave it no access.", { source: { test: "test/lib/oauth-routes.server.test.ts::loadOAuthAuthorize > gives an app nothing for a faulty request" }, verify: [{ testExists: "test/lib/oauth-routes.server.test.ts::loadOAuthAuthorize > gives an app nothing for a faulty request" }] })}
         </Text>
         <div className="mt-6 border-y border-[var(--sj-border)] py-4" role="alert">
           <p className="mb-1 font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">Unverified app</p>
