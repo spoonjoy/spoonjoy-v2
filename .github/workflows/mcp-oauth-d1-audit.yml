@@ -58,7 +58,7 @@ jobs:
       actions: read
       issues: write
     outputs:
-      ready: ${{ steps.wait.outputs.ready }}
+      ready: ${{ steps.audit.outputs.ready }}
 
     steps:
       - name: Require GitHub Cloudflare credentials
@@ -89,24 +89,33 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # A concurrent Production Deploy or MCP OAuth Canary run can leave transient rows (e.g.
+      # A Production Deploy or MCP OAuth Canary that is running can leave transient rows (e.g.
       # canary_user_residue) that make this read-only audit report false positives (seen
-      # 2026-09-26, run 36275447499; a re-run passed). Wait out any in-flight run of either
-      # workflow immediately before the first step that reads production data, so the checkout
-      # and dependency install above cannot widen the race window between the check and the
-      # read. This avoids editing production-deploy.yml, whose deploy job step inventory and
+      # 2026-09-26, run 36275447499; a re-run passed). Each touches production in one job, so
+      # one that is only queued has nothing in production, and waiting for it left production
+      # unaudited for hours (#1668). The read takes seconds and nothing can stop a queued run
+      # from starting during it, so this looks again afterwards and throws away a read that
+      # overlapped. The protected apply writes, so it still waits for queued runs too.
+      # This avoids editing production-deploy.yml, whose deploy job step inventory and
       # shell bodies are frozen by test/release-workflow-security.test.ts.
-      - name: Wait for in-flight production deploy or canary
-        id: wait
+      - name: Audit production while no deploy or canary is running
+        id: audit
         env:
           GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ inputs.apply_oauth_grant_backfill || false }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MCP_OAUTH_AUDIT_WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           max_attempts=40
           interval_seconds=30
           attempt=0
           busy_workflows="production-deploy.yml mcp-oauth-canary.yml"
-          busy_status_pattern='^(in_progress|queued|waiting|pending|requested)$'
+          busy_status_pattern='^in_progress$'
+          if [ "$APPLY" = true ]; then
+            busy_status_pattern='^(in_progress|queued|waiting|pending|requested)$'
+          fi
 
           fetch_statuses() {
             local workflow="$1"
@@ -128,44 +137,54 @@ jobs:
             done
           }
 
-          while :; do
-            statuses=""
+          # Sets busy to the statuses that rule out a read, or to nothing.
+          check_busy() {
+            local statuses="" workflow found
             for workflow in $busy_workflows; do
-              statuses="$statuses
-          $(fetch_statuses "$workflow")"
+              found="$(fetch_statuses "$workflow")"
+              statuses="$statuses $found"
             done
-            statuses="$(printf '%s\n' "$statuses" | sed '/^$/d' | sort -u | tr '\n' ' ')"
-            if ! printf '%s\n' "$statuses" | tr ' ' '\n' | grep -Eq "$busy_status_pattern"; then
-              echo "No in-flight Production Deploy or MCP OAuth Canary run. Proceeding with the read-only audit."
-              echo "ready=true" >> "$GITHUB_OUTPUT"
-              break
+            busy="$(tr -s ' ' '\n' <<< "$statuses" | sort -u | grep -E "$busy_status_pattern" | tr '\n' ' ' || true)"
+          }
+
+          discard_read() {
+            rm -rf mcp-oauth-d1-audit-artifacts oauth-grant-backfill-report.json
+          }
+          # A read not yet checked against a run starting during it must not be uploaded or summarized.
+          checked=false
+          trap '[ "$checked" = true ] || discard_read' EXIT
+
+          while :; do
+            check_busy
+            if [ -z "$busy" ]; then
+              result=0
+              { node scripts/backfill-oauth-grants.mjs --target-env production --base-url https://spoonjoy.app --out oauth-grant-backfill-report.json &&
+                GITHUB_STEP_SUMMARY= pnpm run audit:mcp:oauth -- --out mcp-oauth-d1-audit-artifacts; } || result=$?
+              check_busy
+              if [ -z "$busy" ]; then
+                checked=true
+                if [ -f mcp-oauth-d1-audit-artifacts/mcp-oauth-d1-audit-summary.md ]; then
+                  cat mcp-oauth-d1-audit-artifacts/mcp-oauth-d1-audit-summary.md >> "$GITHUB_STEP_SUMMARY"
+                fi
+                echo "ready=true" >> "$GITHUB_OUTPUT"
+                exit "$result"
+              fi
+              echo "A Production Deploy or MCP OAuth Canary run started during the read. Discarding it."
+              discard_read
             fi
             attempt=$((attempt + 1))
             if [ "$attempt" -ge "$max_attempts" ]; then
               echo "::notice title=Audit skipped::A deploy or canary was still busy after 20 minutes; production was not audited."
-              echo "## Audit skipped" >> "$GITHUB_STEP_SUMMARY"
-              echo "A deploy or canary was still busy after 20 minutes. Production was not audited and no backfill was applied. Check the workflow runs and start the audit again when they finish." >> "$GITHUB_STEP_SUMMARY"
+              {
+                echo "## Audit skipped"
+                echo "A deploy or canary was still busy after 20 minutes, so there are no audit results and no backfill was applied. Start the audit again when they finish."
+              } >> "$GITHUB_STEP_SUMMARY"
               echo "ready=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "A Production Deploy or MCP OAuth Canary run is busy (statuses: $statuses). Waiting 30s before re-checking (attempt $attempt/$max_attempts)..."
+            echo "A Production Deploy or MCP OAuth Canary run is busy (statuses: $busy). Waiting 30s before re-checking (attempt $attempt/$max_attempts)..."
             sleep "$interval_seconds"
           done
-
-      - name: Dry-run OAuth grant backfill
-        if: steps.wait.outputs.ready == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/backfill-oauth-grants.mjs --target-env production --base-url https://spoonjoy.app --out oauth-grant-backfill-report.json
-
-      - name: Run MCP OAuth D1 audit
-        if: steps.wait.outputs.ready == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          MCP_OAUTH_AUDIT_WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: pnpm run audit:mcp:oauth -- --out mcp-oauth-d1-audit-artifacts
 
       - name: Check for audit results
         id: results
@@ -200,7 +219,7 @@ jobs:
           retention-days: 14
 
       - name: Upload OAuth grant backfill artifact
-        if: ${{ !cancelled() && steps.wait.outputs.ready == 'true' }}
+        if: ${{ !cancelled() && steps.audit.outputs.ready == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: oauth-grant-backfill-report
