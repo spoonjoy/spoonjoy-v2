@@ -4894,7 +4894,8 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
       };
     };
     if (dryRun) return json(await runImport());
-    const { value, replayed } = await dedupedMcpRecipeWrite<Awaited<ReturnType<typeof runImport>> | NonNullable<Awaited<ReturnType<typeof recipeImport.recoverImportedRecipe>>>>(context.db, {
+    type RecoveredImport = Extract<NonNullable<Awaited<ReturnType<typeof recipeImport.recoverImportedRecipe>>>, { value: unknown }>["value"];
+    const { value, replayed } = await dedupedMcpRecipeWrite<Awaited<ReturnType<typeof runImport>> | RecoveredImport>(context.db, {
       chefId,
       operation: "mcp.import_recipe_from_url",
       key: idempotencyKey,

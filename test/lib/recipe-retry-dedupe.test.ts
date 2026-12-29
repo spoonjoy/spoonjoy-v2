@@ -146,6 +146,20 @@ describe("retried imports and forks", () => {
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 
+    it("imports again when the unanswered recipe was deleted", async () => {
+      const id = await unansweredImport(11 * 60_000);
+      await db.recipe.create({ data: { id, title: "Deleted import", chefId: principal.id, deletedAt: new Date() } });
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
+        const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported again", chefId: principal.id } });
+        return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+      });
+      const answer = await importIt();
+      expect(answer.recipeId).not.toBe(id);
+      expect(importSpy).toHaveBeenCalledTimes(1);
+      expect((await importIt()).recipeId).toBe(answer.recipeId);
+      expect(await db.recipe.count({ where: { chefId: principal.id, deletedAt: null } })).toBe(1);
+    });
+
     it("lets only one of two simultaneous resends take over", async () => {
       const id = await unansweredImport(10 * 60_000 + 1_000);
       let finish!: () => void;
@@ -188,6 +202,23 @@ describe("retried imports and forks", () => {
       finishRetry();
       const answer = await retry;
       expect((await importIt()).recipeId).toBe(answer.recipeId);
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it("uses one recipe id even if the original finishes after a takeover", async () => {
+      let finishFirst!: () => void;
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
+        if (importSpy.mock.calls.length === 1) await new Promise<void>((resolve) => { finishFirst = resolve; });
+        const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported stew", chefId: principal.id } });
+        return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+      });
+      const first = importIt().catch((error: unknown) => error);
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      await db.apiIdempotencyKey.updateMany({ data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+      const retry = await importIt();
+      finishFirst();
+      expect(await first).toBeInstanceOf(Error);
+      expect((await importIt()).recipeId).toBe(retry.recipeId);
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 

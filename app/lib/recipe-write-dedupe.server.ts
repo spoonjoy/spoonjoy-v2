@@ -47,7 +47,7 @@ export interface DedupedRecipeWriteRequest<T extends { recipeId: string | null }
   request: unknown;
   write: (reservationId: string) => Promise<T>;
   /** Opt in only when the write uses the reservation id and can recover a committed result. */
-  recovery?: { stoppedAfterMs: number; find: (reservationId: string) => Promise<T | null> };
+  recovery?: { stoppedAfterMs: number; find: (reservationId: string) => Promise<{ value: T } | { deleted: true } | null> };
   /**
    * How long to wait for a first request that is still running before giving up with
    * RecipeWriteInFlightError. A browser follows only the last of its submits, so the web waits.
@@ -99,8 +99,12 @@ export async function runDedupedRecipeWrite<T extends { recipeId: string | null 
     if (reservation.resumed && input.recovery) {
       const recovered = await input.recovery.find(reservation.id);
       if (recovered) {
-        await store.complete(reservation.id, recovered);
-        return { value: recovered, replayed: true };
+        if ("deleted" in recovered) {
+          await store.forget(reservation.id, reservation.updatedAt);
+          continue;
+        }
+        await store.complete(reservation.id, recovered.value);
+        return { value: recovered.value, replayed: true };
       }
     }
 
