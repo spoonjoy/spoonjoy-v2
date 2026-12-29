@@ -43,8 +43,9 @@ import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
 import { remainingSignInMethods } from "~/lib/sign-in-methods";
 import { pageAfterSave } from "~/lib/page-after-save.server";
-import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
-import { keepPageWhenLost } from "~/lib/lost-request";
+import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -97,24 +98,29 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     // The cook's default for new recipes.
     recipeVisibilityDefault: newRecipeVisibility(null, storedVisibilityDefault),
     // A self-hosted server's admin gets a way to its settings (app/routes/account.server-settings.tsx).
+    viewerId: settings.user.id,
     serverAdmin: isSelfHosted(env) && (await isServerAdmin(await getRequestDb(context), env, settings.user.id)),
   };
 }
 
 type PageData = Awaited<ReturnType<typeof loader>>;
 
-export async function clientAction(args: Route.ClientActionArgs) {
-  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as AccountSettingsActionResult | null;
-  if (made?.credential) {
-    const { credential } = made;
+const newTokenIn = ({ token, viewerId }: AccountSettingsActionResult): OneTimeValue => ({ id: token!.id, label: "Token", value: token!.secret, account: viewerId });
+
+export function clientAction(args: Route.ClientActionArgs) {
+  return saveOnOneTimePage<AccountSettingsActionResult, PageData>(args, {
+    valueIn: (answer) => (answer.token ? newTokenIn(answer) : undefined),
     // Newest first, as the page lists them. One press sent twice makes one token.
-    keepOneTimeResult<PageData>(args.request, answer, (shown) => ({
+    saved: ({ credential }, shown) => ({
       ...shown,
-      user: { ...shown.user, apiCredentials: [credential, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential.id)] },
-    }));
-  }
-  return answer;
+      user: { ...shown.user, apiCredentials: [credential!, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential!.id)] },
+    }),
+    ends(form) {
+      const intent = form.get("intent");
+      if (intent === "revokeApiCredential") return String(form.get("credentialId"));
+      return intent === "signOutEverywhere" || (intent === "changePassword" && form.has("revokeConnections")) ? "all" : undefined;
+    },
+  });
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
@@ -222,9 +228,7 @@ export default function AccountSettings() {
   const apiCredentials = user.apiCredentials ?? [];
   // A new token's secret shows only while the token still works: revoking it, or signing out
   // everywhere, takes it off the list and so off the screen.
-  const newToken = tokenAnswer?.token && apiCredentials.some((credential) => credential.id === tokenAnswer.token!.id)
-    ? tokenAnswer.token
-    : undefined;
+  const newToken = useOneTimeAnswer(tokenAnswer?.token ? tokenAnswer : undefined, newTokenIn, apiCredentials.map(({ id }) => id))?.token;
   const oauthConnections = user.oauthConnections ?? [];
 
   // Restore form state when there are field errors (e.g., after form submission fails), and
@@ -517,7 +521,8 @@ export default function AccountSettings() {
             <Alert tone="success" title={`${newToken.name} is ready`} description="Copy it now: Spoonjoy won't show it again." />
             <CodeBlock code={newToken.secret} title="Your new token" copyLabel="Copy token" wrap />
           </div>
-        ) : tokenAnswer?.success === false ? (
+        ) : null}
+        {tokenAnswer?.success === false ? (
           <Alert
             tone="destructive"
             className="mt-4"

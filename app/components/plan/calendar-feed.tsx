@@ -1,27 +1,32 @@
 // The meal plan in a calendar app: the cook's private link to their plan's iCal feed, made, copied, opened in their
 // calendar app, replaced or turned off from one sheet. Only the link's hash is kept, so the link shows once, when it
 // is made; after that the sheet says when it was made and offers a new one instead.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarPlus } from "lucide-react";
-import { Form as RouterForm, useNavigation } from "react-router";
-import { errorsFor, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
+import { useFetcher, useLocation, type FetcherWithComponents } from "react-router";
+import { calendarLinkIn, errorsFor, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
 import { Button } from "~/components/ouro/button/button";
 import { CopyButton } from "~/components/ouro/copy-button/copy-button";
 import { LocalDate } from "~/components/ouro/local-date/local-date";
 import { Sheet } from "~/components/ouro/sheet/sheet";
 import { Text } from "~/components/ouro/text/text";
 import { TextField } from "~/components/ouro/text-field/text-field";
+import { useCurrentAnswer } from "~/hooks/use-current-answer";
+import { forgetOneTimeValue, hasOneTimeValue, useOneTimeAnswer } from "~/lib/one-time-value";
 import { claim } from "~/lib/ouro/claims";
 
 const MAKE = "make-feed-link";
 const REVOKE = "revoke-feed-link";
 
-function FeedForm({ intent, children }: { intent: string; children: ReactNode }) {
+type FeedFormProps = { fetcher: FetcherWithComponents<PlanActionAnswer>; intent: string; children: ReactNode };
+
+// Sent apart from the plan's own forms, so adding a meal meanwhile can't drop the answer with a new link in it.
+function FeedForm({ fetcher, intent, children }: FeedFormProps) {
   return (
-    <RouterForm method="post">
+    <fetcher.Form method="post">
       <input type="hidden" name="intent" value={intent} />
       {children}
-    </RouterForm>
+    </fetcher.Form>
   );
 }
 
@@ -38,27 +43,36 @@ function feedResult(answer: PlanActionAnswer, freshUrl: string | null) {
 export type CalendarFeedProps = {
   /** When the cook's link was made, as an ISO instant, or null when they have none. */
   madeAt: string | null;
+  /** The page's own answer, for a form sent without JavaScript. */
   answer: PlanActionAnswer;
 };
 
 /** The header's Add to calendar button, and the sheet it opens. */
-export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
-  const [open, setOpen] = useState(false);
+export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) {
+  const { pathname } = useLocation();
+  // Open from the start only when the plan comes back after an error page, with a new link still to show.
+  const [open, setOpen] = useState(() => hasOneTimeValue(pathname));
+  const fetcher = useFetcher<PlanActionAnswer>();
+  const latest = useCurrentAnswer(fetcher.data, fetcher.state !== "idle");
+  const answer = fetcher.data ? latest : pageAnswer;
+  const busy = fetcher.formData?.get("intent");
+  const lastMade = answer?.intent === MAKE && answer.feedUrl ? answer : undefined;
   // A link made in this visit shows until the sheet closes; reopened, the sheet treats it like any older link.
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  const navigation = useNavigation();
-  // A form is being sent only while the navigation carries its data.
-  const busy = navigation.formData?.get("intent");
-  const madeNow = answer?.intent === MAKE && answer.feedUrl ? answer.feedUrl : null;
-  const freshUrl = madeNow !== dismissed ? madeNow : null;
+  const made = useOneTimeAnswer(lastMade, calendarLinkIn, madeAt === null ? [] : [madeAt]);
+  const freshUrl = made?.feedUrl ?? null;
   const error = errorsFor(answer, MAKE)?.general ?? errorsFor(answer, REVOKE)?.general;
   const turnedOff = answer?.intent === REVOKE && answer.revoked !== undefined;
+  // After a turn-off, whose button is gone, the focus lands on the one that makes a link.
+  const makeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (turnedOff) makeButton.current?.focus();
+  }, [turnedOff]);
   // The answer says whether there is a link before the page's reload brings `madeAt`, so the sheet changes once.
-  const hasLink = madeNow !== null || (madeAt !== null && !turnedOff);
+  const hasLink = Boolean(made ?? lastMade) || (madeAt !== null && !turnedOff);
 
   // Only the button opens the sheet, so the sheet's own change is always a close.
   function close() {
-    setDismissed(madeNow);
+    forgetOneTimeValue();
     setOpen(false);
   }
 
@@ -77,7 +91,7 @@ export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
         {/* The link is a secret: analytics never records a click or an address inside this sheet. */}
         <div className="ph-no-capture grid gap-4">
           {/* One status line, there from the sheet's start, so a screen reader hears each change to it; empty, it takes no room. */}
-          <Text role="status" className="empty:-mb-4">{feedResult(answer, freshUrl)}</Text>
+          <Text role="status" className="empty:-mb-4">{feedResult(made ?? answer, freshUrl)}</Text>
           {error ? <Text role="alert" tone="destructive">{error}</Text> : null}
           {freshUrl ? (
             <>
@@ -97,15 +111,14 @@ export function CalendarFeed({ madeAt, answer }: CalendarFeedProps) {
           ) : null}
           <div className="flex flex-wrap gap-2">
             {freshUrl ? null : (
-              <FeedForm intent={MAKE}>
-                {/* After a turn-off, whose button is gone, the focus lands here. */}
-                <Button type="submit" size="sm" loading={busy === MAKE} loadingLabel="Making a calendar link" autoFocus={turnedOff}>
+              <FeedForm fetcher={fetcher} intent={MAKE}>
+                <Button ref={makeButton} type="submit" size="sm" loading={busy === MAKE} loadingLabel="Making a calendar link">
                   {hasLink ? "Make a new link" : "Make a calendar link"}
                 </Button>
               </FeedForm>
             )}
             {hasLink ? (
-              <FeedForm intent={REVOKE}>
+              <FeedForm fetcher={fetcher} intent={REVOKE}>
                 <Button type="submit" variant="outline" tone="destructive" size="sm" loading={busy === REVOKE} loadingLabel="Turning off the calendar link">
                   Turn off link
                 </Button>

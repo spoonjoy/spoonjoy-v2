@@ -13,6 +13,8 @@ export type PlanActionAnswer =
       feedUrl?: string;
       /** When that link was made, as an ISO instant. */
       feedMadeAt?: string;
+      /** Whose plan the link shows. */
+      viewerId?: string;
       /** Whether making that link replaced one the cook had. */
       replaced?: boolean;
       /** Whether turning the link off found one to turn off. */
@@ -24,4 +26,9 @@ export type PlanActionAnswer =
 export function errorsFor(answer: PlanActionAnswer, intent: string) {
   if (answer?.intent !== intent) return undefined;
   return answer.errors ?? { general: answer.error };
+}
+
+/** The new link in an answer, as a value to show once. A cook has one link, so the time it was made tells it from a later one. */
+export function calendarLinkIn({ feedUrl, feedMadeAt, viewerId }: NonNullable<PlanActionAnswer>) {
+  return { id: feedMadeAt!, label: "Calendar link", value: feedUrl!, account: viewerId };
 }
