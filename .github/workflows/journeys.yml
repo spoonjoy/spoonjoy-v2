@@ -849,6 +849,8 @@ jobs:
           node scripts/warning-gate.ts -- corepack enable
           node scripts/warning-gate.ts -- corepack prepare pnpm@10.28.1 --activate
 
+      - uses: ./.github/actions/node-headers
+
       - name: Install dependencies
         run: node scripts/warning-gate.ts -- pnpm install --frozen-lockfile
 

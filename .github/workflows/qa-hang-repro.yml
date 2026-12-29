@@ -160,6 +160,8 @@ jobs:
           node scripts/warning-gate.ts -- corepack enable
           node scripts/warning-gate.ts -- corepack prepare pnpm@10.28.1 --activate
 
+      - uses: ./.github/actions/node-headers
+
       # No Cloudflare token here: `pnpm install` runs dependency install scripts from each ref's
       # lockfile.
       - name: Fetch and build every ref for QA

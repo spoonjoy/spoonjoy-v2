@@ -1,0 +1,26 @@
+name: Use local Node headers
+description: Build native dependencies with the matching headers installed by setup-node.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        node <<'NODE'
+        const { appendFileSync, readFileSync, realpathSync } = require("node:fs");
+        const { dirname, join } = require("node:path");
+        const root = dirname(dirname(realpathSync(process.execPath)));
+        const include = join(root, "include", "node");
+        const header = readFileSync(join(include, "node_version.h"), "utf8");
+        const version = ["MAJOR", "MINOR", "PATCH"].map(part => {
+          const match = header.match(new RegExp(`^#define NODE_${part}_VERSION\\s+(\\d+)\\s*$`, "m"));
+          if (!match) throw new Error(`Missing NODE_${part}_VERSION in local headers`);
+          return match[1];
+        }).join(".");
+        if (version !== process.versions.node) {
+          throw new Error(`Local Node headers ${version} do not match Node ${process.versions.node}`);
+        }
+        for (const file of ["node.h", "common.gypi", "config.gypi"]) {
+          readFileSync(join(include, file));
+        }
+        appendFileSync(process.env.GITHUB_ENV, `npm_config_nodedir=${root}\n`);
+        NODE

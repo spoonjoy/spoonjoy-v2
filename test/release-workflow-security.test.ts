@@ -40,6 +40,7 @@ describe("GitHub Actions supply-chain policy", () => {
       const lines = workflowSource(file).split(/\r?\n/);
       lines.forEach((line, index) => {
         if (!/^\s*(?:-\s*)?uses:/.test(line)) return;
+        if (/uses:\s+\.\/\.github\/actions\/node-headers\s*$/.test(line)) return;
         if (!/uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}\s+#\s+v\d+(?:\.\d+){0,2}\s*$/.test(line)) {
           mutableReferences.push(`${file}:${index + 1}`);
         }
@@ -125,7 +126,7 @@ describe("production release provenance", () => {
     const setup = stepNames.indexOf("Setup Node.js");
     const deploy = stepNames.indexOf("Deploy staged release to Cloudflare Workers");
     const record = stepNames.indexOf("Record release source");
-    expect([checkout, validation, setup, deploy, record]).toEqual([0, 2, 3, 8, 9]);
+    expect([checkout, validation, setup, deploy, record]).toEqual([0, 2, 3, 9, 10]);
   });
 
   it("freezes the deploy step inventory and security-sensitive shell bodies", () => {
