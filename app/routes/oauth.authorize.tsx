@@ -137,7 +137,7 @@ export function meta({ data }: Route.MetaArgs) {
       { name: "description", content: `${appName} is requesting access to your Spoonjoy kitchen.` },
     ];
   }
-  if (data?.kind === "error") {
+  if (data?.kind === "error" || data?.kind === "leave") {
     return [
       { title: "Connection problem - Spoonjoy" },
       { name: "description", content: "There was a problem with this Spoonjoy connection request." },
@@ -280,6 +280,33 @@ export default function OAuthAuthorize() {
   }
 
   const appName = safeOAuthClientDisplayName(view.clientName);
+  if (view.kind === "leave") {
+    return (
+      <ConnectorConsentShell>
+        <p className="font-sj-ui text-xs font-semibold uppercase tracking-[0.18em] text-[var(--sj-ink-soft)]">
+          Kitchen connection
+        </p>
+        <Heading level={1} size="xl" className="mt-3">Connection problem</Heading>
+        <Text tone="muted" className="mt-4 leading-7">
+          {appName} asked to connect to your kitchen, but its request has a mistake in it. It has no access.
+        </Text>
+        <div className="mt-6 border-y border-[var(--sj-border)] py-4" role="alert">
+          <p className="mb-1 font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">Unverified app</p>
+          <Text tone="muted">
+            Continuing leaves Spoonjoy for <span className="break-all font-semibold text-[var(--sj-ink)]">{new URL(view.continueUrl).origin}</span> and
+            tells it what went wrong. Continue only if you recognize this site and started the connection.
+          </Text>
+        </div>
+        <div className="mt-6 grid gap-3 sm:flex sm:flex-wrap">
+          <Button className="w-full sm:w-auto" href="/">Stay on Spoonjoy</Button>
+          <Button className="w-full sm:w-auto" href={view.continueUrl} variant="outline" tone="secondary">
+            Continue to this site
+          </Button>
+        </div>
+      </ConnectorConsentShell>
+    );
+  }
+
   const redirectOrigin = new URL(view.params.redirectUri).origin;
   const resourceLabel = view.params.resource || "REST API";
   // The warning names what the app can actually do: kitchen:write can change anything in the

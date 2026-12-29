@@ -220,6 +220,8 @@ For a third-party app, use OAuth/PKCE. The client registers with `POST /oauth/re
 
 If the chef is not signed in, Spoonjoy redirects to `/login?redirectTo=...`. That full login surface supports password, passkeys, and any configured Google, GitHub, or Apple provider; each path returns to the original OAuth consent request. Those provider buttons are Spoonjoy sign-in methods, not external token grants. The client never handles the chef's password.
 
+If the authorize request itself is faulty (an unsupported scope, a `state` under 16 characters, no S256 challenge), the chef signs in first, then sees a page that names your site and chooses whether to continue. Continuing sends the usual `error`, `state` and `iss` to your `redirect_uri`. An unknown client or an unregistered `redirect_uri` gets Spoonjoy's own error page.
+
 ```text
 POST /oauth/register
 Response: { "client_id": "cm_client_id_from_register" }
