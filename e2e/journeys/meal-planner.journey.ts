@@ -58,20 +58,24 @@ async function calendarLinkAfterFailedReload(
   const linkField = sheet.getByRole("textbox", { name: "Calendar link", exact: true });
   await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
 
-  // Fail only GETs, after the first page has loaded; the real POST still makes the link.
+  // Fail only the GET after the real POST that makes the link. The page may still be loading itself again for the
+  // browser's time zone (usePlanToday), and that load goes through.
   const planData = (url: URL) => url.pathname === "/plan.data";
+  let sent = false;
   let failReload = () => {};
   const linkShown = new Promise<void>((resolve) => { failReload = resolve; });
   expectConsoleError(/Failed to load resource: the server responded with a status of 500/, { url: /\/plan\.data/, optional: true });
   await page.route(planData, async (route) => {
-    if (route.request().method() !== "GET") {
+    const making = route.request().method() === "POST";
+    sent ||= making;
+    if (making || !sent) {
       await route.continue();
       return;
     }
     await linkShown;
     await route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
   });
-  const reload = page.waitForResponse((response) => planData(new URL(response.url())) && response.request().method() === "GET");
+  const reload = page.waitForResponse((response) => planData(new URL(response.url())) && response.request().method() === "GET" && response.status() === 500);
   await sheet.getByRole("button", { name: /^Make (a calendar|a new) link$/ }).click();
   await expect(linkField).toHaveValue(/^https?:\/\/[^/]+\/calendar\/[A-Za-z0-9_-]{43}\.ics$/);
   const feedUrl = await linkField.inputValue();
@@ -79,7 +83,7 @@ async function calendarLinkAfterFailedReload(
   const progress = page.locator('[data-slot="route-progress-label"]');
   await expect(progress).toHaveText("Loading");
   failReload();
-  expect((await reload).status()).toBe(500);
+  await reload;
   await expect(progress).toHaveText("");
   await expect(sheet).toBeVisible();
   expect(await linkField.inputValue() === feedUrl, "the same once-only link remains").toBe(true);
@@ -89,6 +93,13 @@ async function calendarLinkAfterFailedReload(
     body: await sheet.screenshot({ animations: "disabled", mask: [linkField] }),
     contentType: "image/png",
   });
+  // Opened again, the sheet says when the link was made, though the page never loaded again.
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
+  await expect(sheet.getByText(/^You made your link on /)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Turn off link", exact: true })).toBeVisible();
+  await attachElement(testInfo, "calendar-link-reopened-after-failed-reload", sheet);
   await page.unroute(planData);
 
   await verifyAfterReload(async () => {
@@ -109,21 +120,9 @@ async function calendarLinkAfterFailedReload(
 test.describe("Meal planner", () => {
   test.use({ storageState: scratchStorageStateForProject(9) });
 
-  // Both projects supply their phone/desktop size and their own scratch account.
-  test.describe("calendar reload failure in Chromium", () => {
-    test.use({ browserName: "chromium" });
-    test("the new link and Copy link survive a 500 after creation @mutates", async ({ page, request, verifyAfterReload, expectConsoleError }, testInfo) => {
-      const turnedOff = await calendarLinkAfterFailedReload({ page, request, verifyAfterReload, expectConsoleError }, testInfo);
-      await verifyAfterReload(turnedOff);
-    });
-  });
-
-  test.describe("calendar reload failure in WebKit", () => {
-    test.use({ browserName: "webkit" });
-    test("the new link and Copy link survive a 500 after creation @mutates", async ({ page, request, verifyAfterReload, expectConsoleError }, testInfo) => {
-      const turnedOff = await calendarLinkAfterFailedReload({ page, request, verifyAfterReload, expectConsoleError }, testInfo);
-      await verifyAfterReload(turnedOff);
-    });
+  test("the new link and Copy link survive a 500 after creation @mutates", async ({ page, request, verifyAfterReload, expectConsoleError }, testInfo) => {
+    const turnedOff = await calendarLinkAfterFailedReload({ page, request, verifyAfterReload, expectConsoleError }, testInfo);
+    await verifyAfterReload(turnedOff);
   });
 
   test("a planned recipe and a note land on their days, and a removed note stays gone @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {

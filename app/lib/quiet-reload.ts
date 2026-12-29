@@ -22,10 +22,13 @@ export function usePageForOneTimeResult(): void {
   }, [page, shown]);
 }
 
-/** Only call after a successful action that returns something the person cannot retrieve again. */
-export function keepOneTimeResult(request: Request, result: unknown): void {
+/**
+ * Only call after a successful action that returns something the person cannot retrieve again. If the reload fails, the
+ * page shows `saved(shown)`: the data it had, with what the action changed.
+ */
+export function keepOneTimeResult<T>(request: Request, result: unknown, saved: (shown: T) => T): void {
   if (!request.signal.aborted && shownPage?.page === pageOf(new URL(request.url))) {
-    pending = { ...shownPage, action: { request, result } };
+    pending = { ...shownPage, shown: saved(shownPage.shown as T), action: { request, result } };
   }
 }
 

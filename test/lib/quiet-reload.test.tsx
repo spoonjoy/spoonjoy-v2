@@ -60,12 +60,13 @@ describe("a quiet reload", () => {
   describe("the reload after a once-only result", () => {
     const pageUrl = "http://localhost/page?week=1";
     const result = { link: "Shown once" };
+    const saved = (shown: { dish: string }) => ({ ...shown, linkMade: true });
 
     async function made(request = new Request(pageUrl)) {
       openPage();
       await screen.findByRole("heading", { name: "Soup" });
       await act(async () => {});
-      keepOneTimeResult(request, result);
+      keepOneTimeResult(request, result, saved);
     }
 
     it.each([
@@ -74,10 +75,10 @@ describe("a quiet reload", () => {
       new ErrorResponse(408, "Request Timeout", null),
       new ErrorResponse(429, "Too Many Requests", null),
       new TypeError("Load failed"),
-    ])("keeps the shown data for the following failure, once: %s", async (error) => {
+    ])("keeps the shown data, with what was saved, for the following failure, once: %s", async (error) => {
       await made();
       const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(error) };
-      await expect(keepPageWhenReloadFails(args)).resolves.toEqual({ dish: "Soup" });
+      await expect(keepPageWhenReloadFails(args)).resolves.toEqual({ dish: "Soup", linkMade: true });
       await expect(keepPageWhenReloadFails(args)).rejects.toBe(error);
     });
 
@@ -112,7 +113,7 @@ describe("a quiet reload", () => {
       const error = new Error("Unexpected Server Error");
       await expect(keepPageWhenReloadFails({ request: new Request(pageUrl), serverLoader: async () => { throw error; } })).rejects.toBe(error);
       cleanup();
-      keepOneTimeResult(new Request(pageUrl), result);
+      keepOneTimeResult(new Request(pageUrl), result, saved);
       expect(isQuietReload({ nextUrl: new URL(pageUrl), formMethod: "POST", actionResult: result })).toBe(false);
     });
 
@@ -123,7 +124,7 @@ describe("a quiet reload", () => {
       await waitFor(() => expect(screen.getAllByRole("heading", { name: "Soup" })).toHaveLength(2));
       await act(async () => {});
       const request = new Request("http://localhost/page?week=2");
-      keepOneTimeResult(request, result);
+      keepOneTimeResult(request, result, saved);
       const args = { nextUrl: new URL(request.url), formMethod: "POST" as const, actionResult: result };
       first.unmount();
       expect(isQuietReload(args)).toBe(true);
