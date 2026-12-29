@@ -22,6 +22,7 @@ import {
 } from "~/lib/d1-write-retry.server";
 import { RequestBodyTooLargeError, readLimitedTextBody } from "~/lib/request-body-limit.server";
 import {
+  CLAUDE_MCP_REDIRECT_URI,
   clientAllowsRedirect,
   consumeAuthorizationCode,
   createOAuthOpaqueToken,
@@ -655,6 +656,8 @@ export type AuthorizeView =
       params: AuthorizeRequestParams;
       consentToken: string;
     }
+  /** A faulty request at an address Spoonjoy has no reason to trust: the person chooses whether to go. */
+  | { kind: "leave"; clientName: string | null; continueUrl: string }
   | { kind: "error"; message: string; retryable?: true };
 
 const OAUTH_CONSENT_TTL_MS = 10 * 60 * 1000;
@@ -704,6 +707,8 @@ export interface OAuthAuthorizeTelemetryMetadata {
     | "consent"
     | "client_error"
     | "redirect_error"
+    /** The page that says where a faulty request leads and lets the person choose. */
+    | "redirect_choice"
     | "approved"
     | "auto_approved"
     | "denied"
@@ -872,7 +877,7 @@ function authorizeDecision(value: string): "approve" | "deny" | "other" {
 /**
  * Validate the client + redirect URI before we trust them enough to redirect
  * back to. A bad client/redirect surfaces an on-site error (never an open
- * redirect); other problems are reported to the client via `redirect_uri`.
+ * redirect); other problems go to `answerFaultyAuthorizeRequest`.
  */
 async function validateClientRedirect(
   db: Database,
@@ -894,12 +899,63 @@ async function validateClientRedirect(
   return { ok: true, client };
 }
 
-function redirectBackWithError(params: AuthorizeRequestParams, code: string, issuer: string): Response {
+function errorRedirectUrl(params: AuthorizeRequestParams, code: string, issuer: string): string {
   const url = new URL(params.redirectUri);
   url.searchParams.set("error", code);
   if (params.state) url.searchParams.set("state", params.state);
   url.searchParams.set("iss", issuer);
-  return new Response(null, { status: 302, headers: { Location: url.toString() } });
+  return url.toString();
+}
+
+function redirectBackWithError(params: AuthorizeRequestParams, code: string, issuer: string): Response {
+  return new Response(null, { status: 302, headers: { Location: errorRedirectUrl(params, code, issuer) } });
+}
+
+/**
+ * Answer a faulty request from a registered app at one of its registered addresses. Anyone can
+ * register any https address, so sending people straight on would let a spoonjoy.app link land
+ * wherever its writer likes (RFC 9700 section 4.11.2). The address decides, never the app's name:
+ * - Spoonjoy's own callback, spoonjoy.app's on every server, gets the error at once, signed in or not;
+ * - anywhere else, the person signs in first;
+ * - then Claude's callback gets the error, and any other address is shown for the person to choose.
+ */
+async function answerFaultyAuthorizeRequest(
+  request: Request,
+  env: OAuthEnv | null | undefined,
+  params: AuthorizeRequestParams,
+  fault: { code: string; clientName: string | null; resource?: string | null },
+  issuer: string,
+): Promise<AuthorizeView | Response> {
+  const telemetry = {
+    clientId: params.clientId,
+    errorCode: fault.code,
+    stateClass: authorizeStateClass(params.state),
+    resource: fault.resource ?? undefined,
+  };
+  const answerApp = (principalId?: string) => withOAuthAuthorizeTelemetry(
+    redirectBackWithError(params, fault.code, issuer),
+    { ...telemetry, principalId, outcome: "redirect_error" },
+  );
+  if (params.redirectUri === SPOONJOY_APPLE_OAUTH_REDIRECT_URI) return answerApp();
+
+  const identity = await getCurrentSessionIdentity(request, env);
+  if (!identity) {
+    return withOAuthAuthorizeTelemetry(
+      new Response(null, { status: 302, headers: { Location: loginLocation(request) } }),
+      { ...telemetry, outcome: "login_redirect" },
+    );
+  }
+  if (params.redirectUri === CLAUDE_MCP_REDIRECT_URI) return answerApp(identity.userId);
+  return withOAuthAuthorizeTelemetry(
+    { kind: "leave", clientName: fault.clientName, continueUrl: errorRedirectUrl(params, fault.code, issuer) },
+    { ...telemetry, principalId: identity.userId, outcome: "redirect_choice" },
+  );
+}
+
+/** The sign-in page, which comes back to this same request afterwards. */
+function loginLocation(request: Request): string {
+  const url = new URL(request.url);
+  return `/login?redirectTo=${encodeURIComponent(`${url.pathname}${url.search}`)}`;
 }
 
 function validS256CodeChallenge(value: string) {
@@ -920,34 +976,35 @@ async function validateAuthorizeRequest(
 ): Promise<
   | { ok: true; client: RegisteredOAuthClient; clientName: string | null; scope: string; resource: string | null }
   | { ok: false; kind: "local"; code: string; message: string }
-  | { ok: false; kind: "redirect"; code: string; resource?: string | null }
+  | { ok: false; kind: "redirect"; code: string; clientName: string | null; resource?: string | null }
 > {
   const issuer = resolveIssuerOrigin(request.url, env?.SPOONJOY_BASE_URL);
   const validation = await validateClientRedirect(db, params, issuer);
   if (!validation.ok) return { ok: false, kind: "local", code: validation.code, message: validation.message };
-  if (params.responseType !== "code") return { ok: false, kind: "redirect", code: "unsupported_response_type" };
-  if (params.state.trim().length < 16) return { ok: false, kind: "redirect", code: "invalid_request" };
+  const { clientName } = validation.client;
+  if (params.responseType !== "code") return { ok: false, kind: "redirect", code: "unsupported_response_type", clientName };
+  if (params.state.trim().length < 16) return { ok: false, kind: "redirect", code: "invalid_request", clientName };
   if (params.codeChallengeMethod !== "S256" || !validS256CodeChallenge(params.codeChallenge)) {
-    return { ok: false, kind: "redirect", code: "invalid_request" };
+    return { ok: false, kind: "redirect", code: "invalid_request", clientName };
   }
   const resource = normalizeAuthorizeResource(request, env, params.resource);
-  if (resource === "") return { ok: false, kind: "redirect", code: "invalid_target" };
+  if (resource === "") return { ok: false, kind: "redirect", code: "invalid_target", clientName };
   try {
     return {
       ok: true,
       client: validation.client,
-      clientName: validation.client.clientName,
+      clientName,
       scope: normalizeScope(params.scope),
       resource,
     };
   } catch {
-    return { ok: false, kind: "redirect", code: "invalid_scope", resource };
+    return { ok: false, kind: "redirect", code: "invalid_scope", clientName, resource };
   }
 }
 
 /**
  * GET /oauth/authorize. Returns either a redirect (login gate / error back to
- * the client) or the consent view data for the route to render.
+ * a trusted address) or the view data for the route to render.
  */
 export async function loadOAuthAuthorize(
   request: Request,
@@ -987,23 +1044,13 @@ async function loadOAuthAuthorizeView(
     );
   }
   if (!validation.ok) {
-    return withOAuthAuthorizeTelemetry(
-      redirectBackWithError(params, validation.code, issuer),
-      {
-        outcome: "redirect_error",
-        clientId: params.clientId,
-        errorCode: validation.code,
-        stateClass: authorizeStateClass(params.state),
-        resource: validation.resource ?? undefined,
-      },
-    );
+    return answerFaultyAuthorizeRequest(request, env, params, validation, issuer);
   }
 
   const firstParty = isFirstPartyAutoApprovalRequest(validation.client, params, validation);
   const identity = await getCurrentSessionIdentity(request, env);
   if (!identity) {
-    const returnTo = `${url.pathname}${url.search}`;
-    const headers: Record<string, string> = { Location: `/login?redirectTo=${encodeURIComponent(returnTo)}` };
+    const headers: Record<string, string> = { Location: loginLocation(request) };
     // Marks this request as sent to sign in, so the sign-in it comes back with can skip consent.
     if (firstParty) {
       headers["Set-Cookie"] = await firstPartyLoginMarkerCookie(env, request, params, getOAuthProviderHint(request) ?? "login_page");

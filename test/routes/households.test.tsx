@@ -300,7 +300,41 @@ describe("/households/:id", () => {
       { id: expect.any(String), email: "cal@example.com", roleLabel: "View-only" },
     ]);
 
-    expect(statusOf(await call(joinAction, `/join/${token}`, "ben", {}))).toBe(400);
+    const wrongAccount = payload(await call(joinLoader, `/join/${token}`, "ben"));
+    expect(wrongAccount).toStrictEqual({ invite: { householdName: "The Lee kitchen", role: "viewer", status: "usable", emailMismatch: true } });
+    expect(JSON.stringify(wrongAccount)).not.toContain("cal@example.com");
+    const WrongAccountPage = createTestRoutesStub([
+      { path: "/join/:token", Component: JoinPage, loader: () => wrongAccount },
+    ]);
+    render(<WrongAccountPage initialEntries={[`/join/${token}`]} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This invite is for a different email address." })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Sign in with the invited account" })).toBeTruthy();
+    expect(screen.getByText("Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Log out" }).getAttribute("href")).toBe("/logout");
+    expect(screen.queryByRole("button", { name: "Join household" })).toBeNull();
+    expect(document.body.innerHTML).not.toContain("cal@example.com");
+    cleanup();
+
+    const rightAccount = payload(await call(joinLoader, `/join/${token}`, "cal"));
+    expect(rightAccount).toStrictEqual({ invite: { householdName: "The Lee kitchen", role: "viewer", status: "usable" } });
+    expect(JSON.stringify(rightAccount)).not.toContain("cal@example.com");
+    const RightAccountPage = createTestRoutesStub([
+      { path: "/join/:token", Component: JoinPage, loader: () => rightAccount },
+    ]);
+    render(<RightAccountPage initialEntries={[`/join/${token}`]} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Join The Lee kitchen" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Join household" })).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("cal@example.com");
+    cleanup();
+
+    const signedOut = await call(joinLoader, `/join/${token}`, null) as Response;
+    expect(signedOut.status).toBe(302);
+    expect(signedOut.headers.get("Location")).toBe(`/login?redirectTo=${encodeURIComponent(`/join/${token}`)}`);
+    const refused = await call(joinAction, `/join/${token}`, "ben", {});
+    expect(statusOf(refused)).toBe(400);
+    expect(payload(refused)).toStrictEqual({ error: "This invite is for a different email address." });
+    expect(database.sqlite.prepare(`SELECT "usesLeft" FROM "HouseholdInvite" WHERE "householdId" = ?`).get(id)).toEqual({ usesLeft: 1 });
+    expect(database.sqlite.prepare(`SELECT "userId" FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" = 'ben'`).get(id)).toBeUndefined();
     expect(((await call(joinAction, `/join/${token}`, "cal", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
     expect(payload(await call(householdLoader, `/households/${id}`, "ann", undefined, mail)).household.emailInvites).toEqual([]);
   });

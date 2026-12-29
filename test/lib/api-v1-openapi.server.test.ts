@@ -767,6 +767,8 @@ describe("API v1 OpenAPI document", () => {
     expect(operation(document, "/api/v1/cookbooks/{id}/recipes/{recipeId}", "DELETE").responses["200"].content["application/json"].schema.$ref)
       .toBe("#/components/schemas/CookbookRecipeRemoveEnvelope");
 
+    expect(operation(document, "/oauth/authorize", "GET").responses["200"].description)
+      .toContain("for a faulty request, a page that names the callback's site and lets the signed-in chef choose");
     const authorizeParams = operation(document, "/oauth/authorize", "GET").parameters;
     expect(authorizeParams).toEqual(expect.arrayContaining([
       expect.objectContaining({

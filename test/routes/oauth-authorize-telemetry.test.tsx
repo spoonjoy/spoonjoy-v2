@@ -233,6 +233,22 @@ describe("OAuth authorize telemetry", () => {
     });
     expectCaptureScheduled(clientErrorArgs);
 
+    const faultyQuery = new URLSearchParams(query);
+    faultyQuery.set("response_type", "token");
+    const faultyArgs = routeArgs(new Request(`https://spoonjoy.app/oauth/authorize?${faultyQuery}`, { headers }));
+    expect(await loader(faultyArgs)).toMatchObject({ kind: "leave" });
+    expectOAuthAuthorizeEvent({
+      phase: "loader",
+      status: 200,
+      outcome: "redirect_choice",
+      errorCode: "unsupported_response_type",
+      clientId: client.clientId,
+      principalId: user.id,
+      stateClass: "present",
+      forbidden: [REDIRECT_URI, codeChallenge, query.get("state")!],
+    });
+    expectCaptureScheduled(faultyArgs);
+
     const rateLimitArgs = routeArgs(new Request(`https://spoonjoy.app/oauth/authorize?${query}`, {
       headers: { "CF-Connecting-IP": "203.0.113.7" },
     }), {
