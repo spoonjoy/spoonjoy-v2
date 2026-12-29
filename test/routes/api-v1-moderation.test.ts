@@ -112,6 +112,8 @@ describe("API v1 moderation", () => {
 
   it.each([
     ["codex-e2e-api@example.com", false],
+    ["codex-cover-api@example.com", false],
+    ["codex-report-api@example.com", true],
     ["codex-fan@gmail.com", true],
   ])("files an API report from %s with the right notification", async (email, sendsEmail) => {
     const { token, user } = await chefWithToken();
