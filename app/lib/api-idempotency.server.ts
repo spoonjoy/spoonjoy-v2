@@ -192,11 +192,11 @@ async function existingReservation(
 ): Promise<IdempotencyReservation> {
   if (existing.operation === input.operation && existing.requestHash === input.requestHash) {
     if (existing.responseBody === null && existing.responseStatus === RELEASED_FOR_RETRY_STATUS) {
-      return await resumeReservation(db, existing, now, { responseStatus: RELEASED_FOR_RETRY_STATUS });
+      return await resumeReservation(db, existing, input, now, { responseStatus: RELEASED_FOR_RETRY_STATUS });
     }
     const stoppedBefore = new Date(now.getTime() - (input.stoppedAfterMs ?? STOPPED_AFTER_MS));
     if (existing.responseStatus === null && existing.updatedAt <= stoppedBefore) {
-      return await resumeReservation(db, existing, now, { responseStatus: null, updatedAt: { lte: stoppedBefore } });
+      return await resumeReservation(db, existing, input, now, { responseStatus: null, updatedAt: { lte: stoppedBefore } });
     }
     if (existing.responseStatus === null || existing.responseBody === null) {
       return { status: "in_flight", record: existing };
@@ -230,17 +230,21 @@ export async function releaseIdempotencyKeyForRetry(db: PrismaClientType, id: st
 /**
  * Takes over a released or stopped key, unless another retry took it first and `free` no longer matches it. The claim stamps the key with
  * this request's time, so after an ambiguous failure a read tells whether this request's claim
- * is the one that committed. The key is kept a full day more, so that it can't expire, and let another
- * retry write again, while this one is still running.
+ * is the one that committed. For an operation with its own `stoppedAfterMs` the key is kept another day, so that
+ * it can't expire, and let another retry write again, while this one is still running. Any other operation's key
+ * blocks retries until it expires, so it keeps its time.
  */
 async function resumeReservation(
   db: PrismaClientType,
   existing: ApiIdempotencyKey,
+  input: { stoppedAfterMs?: number },
   now: Date,
   free: { responseStatus: number | null; updatedAt?: { lte: Date } },
 ): Promise<IdempotencyReservation> {
   const claimedAt = new Date(Math.max(now.getTime(), existing.updatedAt.getTime() + 1));
-  const expiresAt = new Date(Math.max(existing.expiresAt.getTime(), claimedAt.getTime() + IDEMPOTENCY_TTL_MS));
+  const expiresAt = input.stoppedAfterMs === undefined
+    ? existing.expiresAt
+    : new Date(Math.max(existing.expiresAt.getTime(), claimedAt.getTime() + IDEMPOTENCY_TTL_MS));
   const ours = (record: ApiIdempotencyKey | null) =>
     record !== null && record.responseStatus === null && record.updatedAt.getTime() === claimedAt.getTime();
   const claimed = await retryD1Write({
