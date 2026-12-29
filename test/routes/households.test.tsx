@@ -5,6 +5,8 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as householdRoute from "~/routes/households.$id";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
@@ -113,7 +115,7 @@ describe("households for everyone", () => {
       }],
     }], { initialEntries: [path] });
     const user = userEvent.setup();
-    render(<RouterProvider router={router} />);
+    render(<><RouterProvider router={router} /><Toaster /></>);
     await screen.findByRole("heading", { name: "The Lee kitchen" });
     if (renamed) await call(householdAction, path, "ann", { intent: "rename", name: current });
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
@@ -122,6 +124,7 @@ describe("households for everyone", () => {
     expect((await screen.findByRole("textbox", { name: "Invite link" }) as HTMLInputElement).value).toContain("/join/");
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: current })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0).toBe(!renamed));
     expect(rootLoader).toHaveBeenCalledTimes(1);
     const name = screen.getByRole("textbox", { name: /household name/i });
     await user.clear(name);

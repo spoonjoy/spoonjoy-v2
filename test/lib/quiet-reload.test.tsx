@@ -15,7 +15,7 @@ function openPage(initialEntry = "/page?week=1") {
   const root = vi.fn(async (): Promise<unknown> => null);
   const page = vi.fn(async (): Promise<unknown> => ({ dish: "Soup" }));
   const other = vi.fn(async (): Promise<unknown> => null);
-  const save = vi.fn(async (): Promise<unknown> => null);
+  const save = vi.fn(async (_args: { request: Request }): Promise<unknown> => null);
   function Page() {
     usePageForOneTimeResult();
     const { dish } = useLoaderData<{ dish: string }>();
@@ -87,19 +87,75 @@ describe("a quiet reload", () => {
       await expect(keepPageWhenReloadFails(args)).rejects.toBe(error);
     });
 
-    it("shows the page the answer brought, or says the page may be old until it loads again", async () => {
-      await made();
-      render(<Toaster />);
-      const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(new Error("Unexpected Server Error")) };
-      keepOneTimeResult(new Request(pageUrl), { ...result, page: { dish: "Pie" } }, saved);
-      await act(async () => expect(await keepPageWhenReloadFails(args)).toEqual({ dish: "Pie" }));
-      expect(screen.queryByText(PAGE_MAY_BE_OLD_MESSAGE)).toBeNull();
+    describe("on screen", () => {
+      const old = () => screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0;
 
-      keepOneTimeResult(new Request(pageUrl), result, saved);
-      await act(async () => expect(await keepPageWhenReloadFails(args)).toEqual({ dish: "Soup", linkMade: true }));
-      expect((await screen.findAllByText(PAGE_MAY_BE_OLD_MESSAGE)).length).toBeGreaterThan(0);
-      await act(async () => { await keepPageWhenReloadFails({ request: new Request(pageUrl), serverLoader: async () => ({ dish: "Pie" }) }); });
-      await waitFor(() => expect(screen.queryByText(PAGE_MAY_BE_OLD_MESSAGE)).toBeNull());
+      /** Makes the once-only thing, with its reload held until `end` is called. */
+      async function makeWithReloadHeld(answer: object) {
+        const opened = openPage();
+        render(<Toaster />);
+        await screen.findByRole("heading", { name: "Soup" });
+        opened.save.mockImplementationOnce(async ({ request }) => {
+          keepOneTimeResult(request, answer, (shown) => shown);
+          return answer;
+        });
+        let end = { fail: () => {}, load: (_dish: string) => {} };
+        const hold = () => opened.page.mockImplementationOnce(() => new Promise((resolve, reject) => {
+          end = { fail: () => reject(new Error("Unexpected Server Error")), load: (dish) => resolve({ dish }) };
+        }));
+        hold();
+        press("Save with a form");
+        await waitFor(() => expect(opened.page).toHaveBeenCalledTimes(2));
+        return { ...opened, hold, fail: () => act(async () => end.fail()), load: (dish: string) => act(async () => end.load(dish)) };
+      }
+
+      it("shows the page the answer brought, and doesn't call it old", async () => {
+        const { fail } = await makeWithReloadHeld({ ...result, page: { dish: "Pie" } });
+        await fail();
+        expect(await screen.findByRole("heading", { name: "Pie" })).toBeInTheDocument();
+        expect(old()).toBe(false);
+      });
+
+      it("says a page kept without the server's word may be old, until it has loaded again", async () => {
+        const { fail, hold, load, page } = await makeWithReloadHeld(result);
+        await fail();
+        await waitFor(() => expect(old()).toBe(true));
+        expect(screen.getByRole("heading", { name: "Soup" })).toBeInTheDocument();
+        hold();
+        press("Reload");
+        await waitFor(() => expect(page).toHaveBeenCalledTimes(3));
+        expect(old()).toBe(true);
+        await load("Pie");
+        expect(await screen.findByRole("heading", { name: "Pie" })).toBeInTheDocument();
+        await waitFor(() => expect(old()).toBe(false));
+      });
+
+      it("takes the message away with its page", async () => {
+        const { fail, router } = await makeWithReloadHeld(result);
+        await fail();
+        await waitFor(() => expect(old()).toBe(true));
+        await act(() => router.navigate("/other"));
+        expect(await screen.findByRole("heading", { name: "Other" })).toBeInTheDocument();
+        await waitFor(() => expect(old()).toBe(false));
+      });
+
+      it("says nothing when the person leaves before the reload fails", async () => {
+        const { fail, router } = await makeWithReloadHeld(result);
+        await act(() => router.navigate("/other"));
+        await fail();
+        expect(await screen.findByRole("heading", { name: "Other" })).toBeInTheDocument();
+        expect(old()).toBe(false);
+      });
+
+      it("says nothing when a later save has already loaded the page again", async () => {
+        const { fail, page } = await makeWithReloadHeld(result);
+        page.mockResolvedValueOnce({ dish: "Pie" });
+        press("Save with a form");
+        expect(await screen.findByRole("heading", { name: "Pie" })).toBeInTheDocument();
+        await fail();
+        expect(screen.getByRole("heading", { name: "Pie" })).toBeInTheDocument();
+        expect(old()).toBe(false);
+      });
     });
 
     it("skips the root only for the matching action and page", async () => {
