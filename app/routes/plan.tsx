@@ -81,7 +81,8 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
   const made = answer as PlanActionAnswer;
-  if (made?.intent === "make-feed-link" && made.feedUrl) keepOneTimeResult(args.request, answer);
+  const feedMadeAt = made?.feedMadeAt;
+  if (made?.feedUrl && feedMadeAt) keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({ ...shown, feedMadeAt }));
   return answer;
 }
 
@@ -99,10 +100,11 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "make-feed-link") {
       const links = prismaFeedLinkStore(db);
       const replaced = (await feedLinkMadeAt(store, links, userId)) !== null;
+      const madeAt = new Date();
       // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
-      const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId));
+      const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId, madeAt));
       const origin = resolveIssuerOrigin(request.url, getCloudflareEnv(context)?.SPOONJOY_BASE_URL);
-      return data({ intent, feedUrl: feedLinkUrl(origin, token), replaced });
+      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced });
     }
     if (intent === "revoke-feed-link") {
       const revoked = await retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(store, prismaFeedLinkStore(db), userId));

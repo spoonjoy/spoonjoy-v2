@@ -11,6 +11,8 @@ export type PlanActionAnswer =
       list?: { name: string; href: string };
       /** A calendar link just made: shown this once, since only its hash is kept. */
       feedUrl?: string;
+      /** When that link was made, as an ISO instant. */
+      feedMadeAt?: string;
       /** Whether making that link replaced one the cook had. */
       replaced?: boolean;
       /** Whether turning the link off found one to turn off. */
