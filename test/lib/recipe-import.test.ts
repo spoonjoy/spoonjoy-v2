@@ -2374,7 +2374,7 @@ describe("importRecipeFromSource — photos", () => {
     await expect(importRecipeFromSource(
       { chefId: chef.id, source: photoSource() },
       baseDeps({ llmRunner: undefined, env: {} }),
-    )).rejects.toMatchObject({ code: "llm-failed", message: "Photo reading is not configured" });
+    )).rejects.toMatchObject({ code: "llm-failed", message: expect.stringContaining("this server has no OPENAI_API_KEY") });
   });
 
   it("spends a photo import on a dry run, because the model still reads the photo, but writes nothing", async () => {
@@ -2697,7 +2697,7 @@ describe("importRecipeFromSource — native capture inputs", () => {
     }))).rejects.toMatchObject({
       code: "llm-failed",
       status: 502,
-      message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.",
+      message: "This import needs AI to read the recipe, but this server has no OPENAI_API_KEY. Ask the server administrator to set one, or enter the recipe manually.",
     });
   });
 

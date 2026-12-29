@@ -9,7 +9,7 @@ import {
 } from '~/lib/ingredient-parse.server'
 import {
   parseIngredientsWithRulesFallback,
-  parseIngredientsWithRulesFallbackOnLimit,
+  parseImportedIngredients,
 } from '~/lib/ingredient-parse-fallback.server'
 
 const POSTHOG = { enabled: true as const, key: 'ph_test', host: 'https://posthog.example' }
@@ -106,7 +106,7 @@ describe('parseIngredientsWithRulesFallback', () => {
   })
 })
 
-describe('parseIngredientsWithRulesFallbackOnLimit', () => {
+describe('parseImportedIngredients', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -115,12 +115,12 @@ describe('parseIngredientsWithRulesFallbackOnLimit', () => {
     const ai = [{ quantity: 2, unit: 'cup', ingredientName: 'flour' }]
     const spy = vi.spyOn(ingredientParse, 'parseIngredients').mockResolvedValue(ai)
 
-    await expect(parseIngredientsWithRulesFallbackOnLimit('2 cups flour', 'key', { distinctId: 'chef' })).resolves.toBe(ai)
+    await expect(parseImportedIngredients('2 cups flour', 'key', { distinctId: 'chef' })).resolves.toBe(ai)
     expect(spy).toHaveBeenCalledWith('2 cups flour', 'key', { distinctId: 'chef' })
   })
 
   it('parses over-long text by rules so the import still saves', async () => {
-    const parsed = await parseIngredientsWithRulesFallbackOnLimit(overLongText, { OPENAI_API_KEY: 'key' })
+    const parsed = await parseImportedIngredients(overLongText, { OPENAI_API_KEY: 'key' })
 
     expect(parsed.length).toBeGreaterThan(300)
     expect(parsed.at(-1)).toEqual({ quantity: 2, unit: 'whole', ingredientName: 'eggs' })
@@ -131,7 +131,7 @@ describe('parseIngredientsWithRulesFallbackOnLimit', () => {
     const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as unknown as typeof fetch
 
     await expect(
-      parseIngredientsWithRulesFallbackOnLimit('3 large eggs', {}, { postHogConfig: POSTHOG, fetchImpl, distinctId: 'chef-1' })
+      parseImportedIngredients('3 large eggs', {}, { postHogConfig: POSTHOG, fetchImpl, distinctId: 'chef-1' })
     ).resolves.toEqual([{ quantity: 3, unit: 'large', ingredientName: 'eggs' }])
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
@@ -140,14 +140,14 @@ describe('parseIngredientsWithRulesFallbackOnLimit', () => {
     const error = rateLimited()
     vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
 
-    await expect(parseIngredientsWithRulesFallbackOnLimit('2 cups')).rejects.toBe(error)
+    await expect(parseImportedIngredients('2 cups')).rejects.toBe(error)
   })
 
   it('uses rules on provider errors after a recipe has been extracted', async () => {
     const error = new IngredientParseError('OpenAI rate limit exceeded')
     vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
 
-    await expect(parseIngredientsWithRulesFallbackOnLimit('3 large eggs')).resolves.toEqual([
+    await expect(parseImportedIngredients('3 large eggs')).resolves.toEqual([
       { quantity: 3, unit: 'large', ingredientName: 'eggs' },
     ])
   })
@@ -155,13 +155,13 @@ describe('parseIngredientsWithRulesFallbackOnLimit', () => {
   it.each([new Error('parser bug'), new TypeError('parser bug'), new ReferenceError('parser bug')])(
     'does not hide unexpected errors behind the import fallback: %s', async (error) => {
       vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
-      await expect(parseIngredientsWithRulesFallbackOnLimit('3 eggs')).rejects.toBe(error)
+      await expect(parseImportedIngredients('3 eggs')).rejects.toBe(error)
     }
   )
 
   it('rethrows a provider error when the rules find no ingredient', async () => {
     const error = new IngredientParseError('OpenAI refused to parse')
     vi.spyOn(ingredientParse, 'parseIngredients').mockRejectedValue(error)
-    await expect(parseIngredientsWithRulesFallbackOnLimit('2 cups')).rejects.toBe(error)
+    await expect(parseImportedIngredients('2 cups')).rejects.toBe(error)
   })
 })

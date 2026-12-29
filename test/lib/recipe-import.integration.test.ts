@@ -186,6 +186,67 @@ describe("recipe-import integration", () => {
     expect(await db.recipeStep.count({ where: { recipeId: result.recipeId! } })).toBe(3);
   });
 
+  // The real SDK over a network whose AI answers arrive with a good status and then go wrong.
+  const brokenAnswers: Array<[string, () => Response]> = [
+    ["breaks off", () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"choices":['));
+        controller.error(new TypeError("terminated"));
+      },
+    }), { headers: { "content-type": "application/json" } })],
+    ["is not JSON", () => new Response("{oops", { headers: { "content-type": "application/json" } })],
+    ["is a web page", () => new Response("<html>Bad gateway</html>", { headers: { "content-type": "text/html" } })],
+    ["is not a completion", () => Response.json({ ok: true })],
+    ["is empty JSON", () => Response.json(null)],
+  ];
+
+  function brokenAi(answer: () => Response) {
+    const create = openAIClient.createOpenAIClient;
+    vi.spyOn(openAIClient, "createOpenAIClient").mockImplementation((config) => create({ ...config, maxRetries: 0 }));
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer());
+  }
+
+  it.each(brokenAnswers)("saves complete JSON-LD when the AI's answer %s", async (_name, answer) => {
+    const aiFetch = brokenAi(answer);
+    const fixture = await loadFixture("nyt-style-jsonld.html");
+    const chef = await makeChef();
+    const result = await importRecipeFromUrl(
+      { url: "https://example.com/r", chefId: chef.id },
+      { db, env: { OPENAI_API_KEY: "made-up-import-key" }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
+    );
+    expect(aiFetch).toHaveBeenCalled();
+    expect(await db.ingredient.count({ where: { recipeId: result.recipeId! } })).toBe(3);
+  });
+
+  it.each(brokenAnswers)("explains itself when the page needs AI and the AI's answer %s", async (_name, answer) => {
+    brokenAi(answer);
+    const fixture = await loadFixture("no-jsonld-rich-html.html");
+    const chef = await makeChef();
+    await expect(importRecipeFromUrl(
+      { url: "https://example.com/r", chefId: chef.id },
+      { db, env: { OPENAI_API_KEY: "made-up-import-key" }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
+    )).rejects.toMatchObject({ code: "llm-failed", status: 502, message: expect.stringContaining("unavailable or could not read it") });
+    expect(await db.recipe.count({ where: { chefId: chef.id } })).toBe(0);
+  });
+
+  it("saves complete JSON-LD when the AI starts to answer and never finishes", async () => {
+    const create = openAIClient.createOpenAIClient;
+    vi.spyOn(openAIClient, "createOpenAIClient").mockImplementation((config) => create({ ...config, timeout: 50, maxRetries: 0 }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"choices":['));
+        init!.signal!.addEventListener("abort", () => controller.error(init!.signal!.reason));
+      },
+    }), { headers: { "content-type": "application/json" } }));
+    const fixture = await loadFixture("nyt-style-jsonld.html");
+    const chef = await makeChef();
+    const result = await importRecipeFromUrl(
+      { url: "https://example.com/r", chefId: chef.id },
+      { db, env: { OPENAI_API_KEY: "made-up-import-key" }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
+    );
+    expect(await db.ingredient.count({ where: { recipeId: result.recipeId! } })).toBe(3);
+  });
+
   it("explains an AI outage when the page needs AI and saves nothing", async () => {
     const { key } = unavailableAi(503);
     const fixture = await loadFixture("no-jsonld-rich-html.html");

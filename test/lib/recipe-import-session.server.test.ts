@@ -358,6 +358,21 @@ describe("importRecipeForSession", () => {
     });
   });
 
+  it("names the key, and prints none of it, when the AI service refused the key", async () => {
+    const refusal = Object.assign(new Error("Incorrect API key provided: made-up-key"), { status: 401 });
+    const refuse = vi.fn(async () => { throw new RecipeLlmError("OpenAI rejected the API key (authentication)", refusal); });
+    const outcomes = [
+      await importRecipeForSession(args({ kind: "text", text: "toast" }, { pipeline: { llmRunner: { extract: refuse } } })),
+      await importRecipeForSession(args({ kind: "photo", photo: photoFile() }, { pipeline: { llmRunner: { extract: vi.fn(), extractFromPhoto: refuse } } })),
+    ];
+    expect(outcomes).toEqual([
+      { ok: false, kind: "text", message: IMPORT_MESSAGES.aiKeyRejected },
+      { ok: false, kind: "photo", message: IMPORT_MESSAGES.aiKeyRejected },
+    ]);
+    expect(IMPORT_MESSAGES.aiKeyRejected).toContain("OPENAI_API_KEY");
+    expect(JSON.stringify(outcomes)).not.toContain("made-up-key");
+  });
+
   it("imports a photo with the vision model and spends one photo import, not a text one", async () => {
     const runner = photoLlm({ title: "Nana's Scones", ingredients: ["2 cups flour", "1 egg"], steps: ["Rub the flour and butter.", "Beat in the egg."] });
     const outcome = await importRecipeForSession(args(

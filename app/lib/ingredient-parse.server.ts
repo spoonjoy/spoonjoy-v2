@@ -7,7 +7,7 @@
 
 import { z } from 'zod'
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai/core/error'
-import { createOpenAIClient } from '~/lib/openai-client.server'
+import { createOpenAIClient, fetchWholeChatAnswer } from '~/lib/openai-client.server'
 import { extractOpenAIErrorFields } from '~/lib/openai-error.server'
 import { captureLlmCallFailure, captureLlmCallSucceeded } from '~/lib/llm-telemetry.server'
 import {
@@ -319,9 +319,6 @@ function getErrorStatus(error: unknown): number | undefined {
 }
 
 function mapOpenAIError(error: unknown): IngredientParseError {
-  if (error instanceof TypeError || error instanceof ReferenceError || error instanceof SyntaxError) {
-    throw error
-  }
   const status = getErrorStatus(error)
 
   if (status === 401 || status === 403) {
@@ -347,6 +344,7 @@ function mapOpenAIError(error: unknown): IngredientParseError {
   if (error instanceof APIError || status !== undefined) {
     return new IngredientParseError('Failed to parse ingredients', error)
   }
+  // Not the AI service's doing, so a fault of ours: let it show.
   throw error
 }
 
@@ -487,6 +485,7 @@ async function parseWithOpenAI(
     apiKey: config.apiKey,
     timeout: config.timeoutMs,
     maxRetries: config.maxRetries,
+    fetch: fetchWholeChatAnswer,
   })
 
   const response = await openai.chat.completions.create({

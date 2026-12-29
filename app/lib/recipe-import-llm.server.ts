@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { APIError } from "openai/core/error";
-import { createOpenAIClient } from "~/lib/openai-client.server";
+import { createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
 import { extractOpenAIErrorFields } from "~/lib/openai-error.server";
 
 export const DEFAULT_RECIPE_LLM_MODEL = "gpt-4o-mini";
@@ -175,9 +175,6 @@ function getStatus(err: unknown): number | undefined {
 }
 
 function mapOpenAIError(err: unknown): RecipeLlmError {
-  if (err instanceof TypeError || err instanceof ReferenceError || err instanceof SyntaxError) {
-    throw err;
-  }
   const status = getStatus(err);
   if (status === 401 || status === 403) {
     return new RecipeLlmError("OpenAI rejected the API key (authentication)", err);
@@ -191,6 +188,7 @@ function mapOpenAIError(err: unknown): RecipeLlmError {
   if (err instanceof APIError || status !== undefined) {
     return new RecipeLlmError("Recipe LLM call failed", err);
   }
+  // Not the AI service's doing, so a fault of ours: let it show.
   throw err;
 }
 
@@ -208,6 +206,7 @@ function defaultClientFactory(config: {
   return createOpenAIClient({
     apiKey: config.apiKey,
     timeout: config.timeout,
+    fetch: fetchWholeChatAnswer,
   }) as unknown as OpenAIRecipeLlmClient;
 }
 

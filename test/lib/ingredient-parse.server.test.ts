@@ -22,6 +22,7 @@ import {
   resolveIngredientParserConfig,
   type ParsedIngredient,
 } from '~/lib/ingredient-parse.server'
+import { fetchWholeChatAnswer } from '~/lib/openai-client.server'
 import {
   DEFAULT_GEMINI_TEXT_MODEL,
   DEFAULT_GEMINI_TEXT_TIMEOUT_MS,
@@ -1444,6 +1445,7 @@ describe('Ingredient Parsing', () => {
           apiKey: TEST_API_KEY,
           timeout: 12000,
           maxRetries: 0,
+          fetch: fetchWholeChatAnswer,
           dangerouslyAllowBrowser: true,
         })
         expect(mockCreate).toHaveBeenCalledWith(
