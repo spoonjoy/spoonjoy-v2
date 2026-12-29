@@ -265,7 +265,7 @@ export function Alert(props: AlertProps): JSX.Element {
           onClick={() => onDismiss()}
           className="-my-1.5 -me-2 w-(--ouro-button-h) px-0"
         >
-          <CloseIcon aria-hidden="true" className="size-ouro-4" />
+          <CloseIcon data-slot="alert-close-icon" aria-hidden="true" className="size-ouro-4" />
         </Button>
       )}
     </div>

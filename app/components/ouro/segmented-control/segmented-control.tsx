@@ -131,6 +131,7 @@ function Segment(props: {
   const compactCount = Math.abs(item.count ?? 0) < 1000 ? fullCount : item.count?.toLocaleString(locale, { notation: "compact", useGrouping: "always", maximumFractionDigits: 1 });
   const segment = (
     <NativeButton
+      data-slot="segmented-control-segment"
       role="radio"
       aria-checked={selected}
       data-pressed={selected ? "" : undefined}

@@ -1,7 +1,7 @@
 "use client";
 
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import { Children, createContext, memo, useContext, useEffect, useLayoutEffect, useRef, type JSX, type ReactNode } from "react";
+import { Children, createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, type JSX, type ReactNode } from "react";
 import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { cn } from "~/lib/ouro/cn";
 import { Tooltip } from "~/components/ouro/tooltip/tooltip";
@@ -11,6 +11,8 @@ import { devThrow } from "~/lib/ouro/dev";
 import { useMergedRef } from "~/lib/ouro/refs";
 import { oneText } from "~/lib/ouro/one-text";
 import { watchRowFade } from "~/lib/ouro/row-fade";
+import { spring, type SpringHandle } from "~/lib/ouro/spring";
+import { useReducedMotion } from "~/lib/ouro/use-reduced-motion";
 import {
   indicatorClass,
   linkListClass,
@@ -314,10 +316,75 @@ export function TabsTab(allProps: TabsTabProps): JSX.Element {
   return reason.wrapped ? <Tooltip content={reason.reason}>{tab}</Tooltip> : tab;
 }
 
+/** Seconds. The line is on its tab in about the time a press takes, and a quick second press still finds it moving. */
+const SLIDE_RESPONSE = 0.2;
+
+/**
+ * Slides the line from tab to tab, and returns what ends that. A CSS transition starts each slide from a standstill, so a
+ * tab chosen mid-slide would stop the line; a spring carries its speed on. The classes place the line at rest, so this
+ * writes to it only while it moves.
+ *
+ * @claim "A CSS transition starts each slide" registry/ouro/components/ouro/tabs/tabs.test.tsx verify:testExists(registry/ouro/components/ouro/tabs/tabs.test.tsx::Tabs > keeps the indicator moving at its current speed when another tab is chosen mid-slide)
+ */
+function slideIndicator(indicator: HTMLElement, reduced: boolean): () => void {
+  const vertical = () => indicator.dataset.orientation === "vertical";
+  // Base UI's place for the line: how far along the row it starts, and its length. NaN before it has one, and no length while the tabs are hidden.
+  const read = () =>
+    (vertical() ? ["--active-tab-top", "--active-tab-height"] : ["--active-tab-left", "--active-tab-width"]).map((name) =>
+      Number.parseFloat(indicator.style.getPropertyValue(name)),
+    );
+  const draw = ([start, length]: number[]) => {
+    indicator.style.translate = vertical() ? `0 ${start}px` : `${start}px`;
+    indicator.style.scale = vertical() ? `1 ${length}` : `${length} 1`;
+  };
+  let place = read();
+  let springs: SpringHandle[] = [];
+  const settle = () => {
+    springs.forEach((each) => each.stop());
+    springs = [];
+    indicator.style.removeProperty("translate");
+    indicator.style.removeProperty("scale");
+    indicator.removeAttribute("data-ouro-settling");
+  };
+  const observer = new MutationObserver(() => {
+    const from = place;
+    place = read();
+    if (place.every((value, index) => value === from[index])) return;
+    if (reduced || indicator.closest("[data-ouro-keyboard]") || !from[1] || !place[1]) return settle();
+    if (springs.length > 0) return springs.forEach((each, index) => each.retarget(place[index]!));
+    const drawn = [...from];
+    draw(drawn);
+    indicator.toggleAttribute("data-ouro-settling", true);
+    springs = place.map((to, index) =>
+      spring({
+        from: from[index]!,
+        to,
+        response: SLIDE_RESPONSE,
+        reduced,
+        onUpdate: (value) => {
+          drawn[index] = value;
+          draw(drawn);
+        },
+        onRest: () => {
+          if (!springs.some((each) => each.running)) settle();
+        },
+      }),
+    );
+  });
+  observer.observe(indicator, { attributeFilter: ["style"] });
+  return () => {
+    observer.disconnect();
+    settle();
+  };
+}
+
 /** Part: the line that slides to the selected tab. Put it last inside `TabsList`. */
-export const TabsIndicator = memo(function TabsIndicator(props: Omit<BaseTabs.Indicator.Props, "className">): JSX.Element {
+export const TabsIndicator = memo(function TabsIndicator({ ref, ...props }: Omit<BaseTabs.Indicator.Props, "className">): JSX.Element {
   useTabsPart("TabsIndicator", "<TabsIndicator />");
-  return <BaseTabs.Indicator data-slot="tabs-indicator" {...props} data-ouro-tabs-indicator="" className={indicatorClass} />;
+  const reduced = useReducedMotion();
+  // A ref, not an effect: with nothing selected Base UI draws no line, and the first choice adds it.
+  const slides = useCallback((indicator: HTMLSpanElement) => slideIndicator(indicator, reduced), [reduced]);
+  return <BaseTabs.Indicator data-slot="tabs-indicator" {...props} ref={useMergedRef(ref, slides)} data-ouro-tabs-indicator="" className={indicatorClass} />;
 });
 
 /** Props for {@link TabsPanel}. */

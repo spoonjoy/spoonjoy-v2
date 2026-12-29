@@ -85,10 +85,10 @@ function presenceMarks(state: PresenceState, small: boolean): readonly PresenceM
   // clearly, keeps the original weight so its baseline stays unchanged. Do not disturb's bar is a
   // filled rect rather than a stroke for the same reason, at every size, as it always was.
   const line = { fill: "none", strokeWidth: small ? 2.5 : 1.75, strokeLinecap: "round", strokeLinejoin: "round" };
-  const dot = (className: string): PresenceMark => ["path", { "data-ouro-presence-shape": "", d: dotFill, className }];
-  const ring = (color: LineColor): PresenceMark => ["path", { "data-ouro-presence-shape": "", d: dotRing, ...line, strokeWidth: 2, ...color }];
-  const mark = (d: string, color: LineColor): PresenceMark => ["path", { d, ...line, ...color }];
-  const bar = (className: string): PresenceMark => ["rect", { ...barMark, className }];
+  const dot = (className: string): PresenceMark => ["path", { "data-slot": "avatar-presence-shape", "data-ouro-presence-shape": "", d: dotFill, className }];
+  const ring = (color: LineColor): PresenceMark => ["path", { "data-slot": "avatar-presence-shape", "data-ouro-presence-shape": "", d: dotRing, ...line, strokeWidth: 2, ...color }];
+  const mark = (d: string, color: LineColor): PresenceMark => ["path", { "data-slot": "avatar-presence-mark", d, ...line, ...color }];
+  const bar = (className: string): PresenceMark => ["rect", { "data-slot": "avatar-presence-mark", ...barMark, className }];
   switch (state) {
     case "available":
       return [dot(available), mark(checkMark, availableInk)];
@@ -137,5 +137,5 @@ function avatarPresenceGlyph(presence: AvatarPresence, size: AvatarSize = "md"):
   const marks = presenceMarks(presence, plainSizes.includes(size)).map(
     ([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([name, value]) => `${svgNames[name] ?? name}="${value}"`).join(" ")}></${tag}>`,
   );
-  return `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="block size-full">${marks.join("")}</svg>`;
+  return `<svg data-slot="avatar-presence-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false" class="block size-full">${marks.join("")}</svg>`;
 }

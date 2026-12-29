@@ -210,6 +210,7 @@ export function Toggle(props: ToggleProps): JSX.Element {
 
   const toggle = (
     <NativeToggle
+      data-slot="toggle"
       data-ouro-control="toggle"
       data-ouro-part="root"
       {...rest}

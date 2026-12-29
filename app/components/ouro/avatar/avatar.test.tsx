@@ -1388,6 +1388,16 @@ describe("Avatar presence", () => {
     expect(avatarPresenceGlyph("unknown", "sm")).toBe("");
   });
 
+  it("names the presence dot's drawing, its outline and its mark, so an app can style each from plain CSS", () => {
+    for (const presence of presenceStates) {
+      const drawing = new DOMParser().parseFromString(avatarPresenceGlyph(presence), "image/svg+xml").documentElement;
+      expect(drawing.getAttribute("data-slot")).toBe("avatar-presence-icon");
+      const parts = [...drawing.children].map((shape) => shape.getAttribute("data-slot"));
+      // Busy is told apart by having no mark.
+      expect(parts, presence).toEqual(presence === "busy" || presence === "busy-out-of-office" ? ["avatar-presence-shape"] : ["avatar-presence-shape", "avatar-presence-mark"]);
+    }
+  });
+
   it("reads --ouro-presence-<state> before the named tone, so an app can re-point one state alone", async () => {
     const amber = "rgb(193, 156, 0)";
     const { host } = await render(

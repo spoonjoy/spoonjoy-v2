@@ -234,6 +234,41 @@ describe("spring", () => {
       handle.stop();
     });
 
+    it("loses no time when retargeted between two frames", () => {
+      const seen: number[] = [];
+      const handle = spring({ from: 0, to: 300, onUpdate: (value) => seen.push(value) });
+      frames.step(16);
+      frames.step(16);
+      const before = springAt(0, 300, 0, 32);
+      const frame = performance.now();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(frame + 14);
+      handle.retarget(600);
+      clock.mockRestore();
+      frames.step(16);
+      expect(seen.at(-1)).toBeCloseTo(springAt(before.value, 600, before.velocity, 16).value, 9);
+      // At rest there is no last frame to go on from: it starts when it is sent off again.
+      frames.until(() => !handle.running);
+      frames.step(100);
+      handle.retarget(0);
+      frames.step(16);
+      expect(seen.at(-1)).toBeCloseTo(springAt(600, 0, 0, 16).value, 9);
+      handle.stop();
+    });
+
+    it("does not leap when a slow render comes before the retarget", () => {
+      const seen: number[] = [];
+      const handle = spring({ from: 0, to: 300, onUpdate: (value) => seen.push(value) });
+      frames.step(16);
+      frames.step(16);
+      const before = springAt(0, 300, 0, 32);
+      const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 100);
+      handle.retarget(600);
+      clock.mockRestore();
+      frames.step(116);
+      expect(seen.at(-1)).toBeCloseTo(springAt(before.value, 600, before.velocity, 34 + 16).value, 9);
+      handle.stop();
+    });
+
     it("does nothing in a frame that outlives its stop", () => {
       const seen: number[] = [];
       const asked: FrameRequestCallback[] = [];
