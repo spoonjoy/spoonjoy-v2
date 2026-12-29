@@ -98,7 +98,7 @@ export async function action(args: Route.ActionArgs) {
     if (!isD1Unavailable(error)) throw error;
     const telemetry = authTelemetryFromContext(args.context);
     recordSignInFailed(telemetry.captureEvent.bind(telemetry), { method: "password", platform: "web", failureReason: "database_unavailable" });
-    return data({ errors: { general: "Spoonjoy's database isn't answering, so we couldn't sign you in. Try again in a moment." } }, { status: 503, headers: d1UnavailableHeaders() });
+    return data({ errors: { general: "Spoonjoy's database isn't answering, so this sign-in didn't go through. Try again in a moment." } }, { status: 503, headers: d1UnavailableHeaders() });
   }
 }
 
