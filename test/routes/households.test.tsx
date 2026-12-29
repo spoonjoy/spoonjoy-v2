@@ -309,7 +309,7 @@ describe("/households/:id", () => {
     render(<WrongAccountPage initialEntries={[`/join/${token}`]} />);
     expect(await screen.findByRole("heading", { level: 1, name: "This invite is for a different email address." })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: "Sign in with the invited account" })).toBeTruthy();
-    expect(screen.getByText("Sign out, then open this link again and sign in with the account this invite was sent to.")).toBeTruthy();
+    expect(screen.getByText("Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Log out" }).getAttribute("href")).toBe("/logout");
     expect(screen.queryByRole("button", { name: "Join household" })).toBeNull();
     expect(document.body.innerHTML).not.toContain("cal@example.com");
