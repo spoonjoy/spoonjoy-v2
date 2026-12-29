@@ -618,6 +618,8 @@ export default function EditStep() {
   const [parsedIngredients, setParsedIngredients] = useState<ParsedIngredient[]>([]);
   const submit = useSubmit();
   const addAllFetcher = useFetcher<ActionData>();
+  // Its own fetcher, so the boxes clear only once this add is saved.
+  const manualAddFetcher = useFetcher<ActionData>();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const stepDeletionError = actionData?.errors?.stepDeletion;
@@ -625,18 +627,20 @@ export default function EditStep() {
   // Why an ingredient, or an Add All batch, could not be added (invalid field,
   // already in the recipe, nothing to add).
   const addAllErrors = addAllFetcher.data?.errors;
+  const manualAddErrors = manualAddFetcher.data?.errors;
   const ingredientErrors = [
     // The initial progressive-post general message already has one display surface
     // in the primary baseline. Later route answers belong here, not to its fetcher.
     actionData === initialActionData ? undefined : actionData?.errors?.general,
-    actionData?.errors?.quantity,
-    actionData?.errors?.unitName,
-    actionData?.errors?.ingredientName,
+    manualAddErrors?.general,
+    manualAddErrors?.quantity,
+    manualAddErrors?.unitName,
+    manualAddErrors?.ingredientName,
     addAllErrors?.general,
     addAllErrors?.quantity,
     addAllErrors?.unitName,
     addAllErrors?.ingredientName,
-  ].filter((error): error is string => Boolean(error));
+  ].filter((error, index, all): error is string => Boolean(error) && all.indexOf(error) === index);
   const showUsesStepsPicker = step.stepNum !== 1 && availableSteps.length > 0;
 
   // The update's messages for the step form, by field name. Without the picker (step 1, or no
@@ -677,7 +681,7 @@ export default function EditStep() {
     formData.set("quantity", String(ingredient.quantity));
     formData.set("unitName", ingredient.unit);
     formData.set("ingredientName", ingredient.ingredientName);
-    submit(formData, { method: "post" });
+    manualAddFetcher.submit(formData, { method: "post" });
   };
 
   const handleParsed = (ingredients: ParsedIngredient[]) => {
@@ -801,7 +805,7 @@ export default function EditStep() {
 
               {/* Conditional rendering based on mode */}
               {ingredientInputMode === "manual" ? (
-                <ManualIngredientInput onAdd={handleManualAdd} />
+                <ManualIngredientInput onAdd={handleManualAdd} saver={manualAddFetcher} />
               ) : (
                 <>
                   <IngredientParseInput

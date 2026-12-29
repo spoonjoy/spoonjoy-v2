@@ -6,6 +6,9 @@ import { db } from '~/lib/db.server'
 import { createUser } from '~/lib/auth.server'
 import { cleanupDatabase } from '../helpers/cleanup'
 import { faker } from '@faker-js/faker'
+import { data } from 'react-router'
+import { Toaster } from '~/components/ouro/toast/toaster'
+import { keepPageWhenLost } from '~/lib/lost-request'
 
 // Mock localStorage with exposed store for proper reset
 let localStorageStore: Record<string, string> = {}
@@ -104,7 +107,7 @@ describe('Step Edit Ingredient Integration', () => {
       }>
     }
     availableSteps?: Array<{ stepNum: number; stepTitle: string | null }>
-  }) {
+  }, serverAction?: (form: FormData) => Promise<unknown>) {
     const defaultLoaderData = {
       recipe: { id: recipeId, title: 'Test Recipe', chefId: testUserId },
       step: {
@@ -119,7 +122,7 @@ describe('Step Edit Ingredient Integration', () => {
       availableSteps: [],
     }
 
-    const data = { ...defaultLoaderData, ...loaderData }
+    const pageData = { ...defaultLoaderData, ...loaderData }
 
     // Dynamically import the route component
     const EditStep = (await import('~/routes/recipes.$id.steps.$stepId.edit')).default
@@ -128,8 +131,13 @@ describe('Step Edit Ingredient Integration', () => {
       {
         path: '/recipes/:id/steps/:stepId/edit',
         Component: EditStep,
-        loader: () => data,
-        action: async ({ request }) => {
+        loader: () => pageData,
+        action: async (args) => {
+          const { request } = args
+          if (serverAction) {
+            const form = await request.formData()
+            return keepPageWhenLost({ ...args, serverAction: () => serverAction(form) } as never)
+          }
           const formData = await request.formData()
           const intent = formData.get('intent')?.toString()
 
@@ -156,7 +164,7 @@ describe('Step Edit Ingredient Integration', () => {
       },
     ])
 
-    render(<Stub initialEntries={[`/recipes/${recipeId}/steps/${stepId}/edit`]} />)
+    render(<><Stub initialEntries={[`/recipes/${recipeId}/steps/${stepId}/edit`]} /><Toaster /></>)
 
     // Wait for the page to load
     await waitFor(() => {
@@ -488,6 +496,92 @@ describe('Step Edit Ingredient Integration', () => {
         expect(quantityInput).toHaveValue(null)
         expect(unitInput).toHaveValue('')
         expect(ingredientInput).toHaveValue('')
+      })
+    })
+
+    describe('until the server has saved it', () => {
+      const boxes = () => ['Quantity', 'Unit', 'Ingredient'].map((name) => (screen.getByLabelText(name) as HTMLInputElement).value)
+      const addButton = () => screen.getByRole('button', { name: 'Add ingredient' })
+      const fillIn = async (words: string[]) => {
+        for (const [i, name] of ['Quantity', 'Unit', 'Ingredient'].entries()) {
+          await userEvent.clear(screen.getByLabelText(name))
+          await userEvent.type(screen.getByLabelText(name), words[i]!)
+        }
+      }
+
+      it('keeps the words after a lost and a refused save, sends the same ones again, and clears once saved', async () => {
+        localStorageStore['ingredient-input-mode'] = 'manual'
+        const answers = [
+          () => Promise.reject(new TypeError('Failed to fetch')),
+          async () => data({ errors: { ingredientName: 'This ingredient is already in the recipe' } }, { status: 400 }),
+          async () => ({ success: true }),
+          () => Promise.reject(new TypeError('Failed to fetch')),
+        ]
+        const sent: unknown[] = []
+        await renderStepEdit(undefined, async (form) => {
+          sent.push(Object.fromEntries(form))
+          return answers.shift()!()
+        })
+        await userEvent.click(screen.getByRole('button', { name: '+ Add ingredient' }))
+        await fillIn(['1.5', 'cup', 'flour'])
+
+        await userEvent.click(addButton())
+        await waitFor(() => expect(sent).toHaveLength(1))
+        await waitFor(() => expect(addButton()).toHaveAttribute('aria-busy', 'false'))
+        expect(boxes()).toEqual(['1.5', 'cup', 'flour'])
+
+        await userEvent.click(addButton())
+        await waitFor(() => expect(getShownAlert()).toHaveTextContent('This ingredient is already in the recipe'))
+        expect(boxes()).toEqual(['1.5', 'cup', 'flour'])
+
+        await waitFor(() => expect(addButton()).toHaveAttribute('aria-busy', 'false'))
+        await userEvent.click(addButton())
+        await waitFor(() => expect(boxes()).toEqual(['', '', '']))
+        expect(queryShownAlert()).toBeNull()
+        expect(sent).toEqual(Array(3).fill({ intent: 'addIngredient', quantity: '1.5', unitName: 'cup', ingredientName: 'flour' }))
+
+        // A save before this one says nothing about it.
+        await fillIn(['2', 'tsp', 'salt'])
+        await userEvent.click(addButton())
+        await waitFor(() => expect(sent).toHaveLength(4))
+        await waitFor(() => expect(addButton()).toHaveAttribute('aria-busy', 'false'))
+        expect(boxes()).toEqual(['2', 'tsp', 'salt'])
+      })
+
+      it('sends once while it saves, and keeps the next words typed meanwhile', async () => {
+        localStorageStore['ingredient-input-mode'] = 'manual'
+        let save: (answer: unknown) => void = () => {}
+        const sent = vi.fn(() => new Promise((resolve) => { save = resolve }))
+        await renderStepEdit(undefined, sent)
+        await userEvent.click(screen.getByRole('button', { name: '+ Add ingredient' }))
+        await fillIn(['1', 'cup', 'flour'])
+        await userEvent.click(addButton())
+        await waitFor(() => expect(addButton()).toHaveAttribute('aria-busy', 'true'))
+        await userEvent.type(screen.getByLabelText('Ingredient'), '{Enter}')
+        await userEvent.clear(screen.getByLabelText('Ingredient'))
+        await userEvent.type(screen.getByLabelText('Ingredient'), 'sugar')
+        await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
+        save({ success: true })
+        await waitFor(() => expect(addButton()).toHaveAttribute('aria-busy', 'false'))
+        expect(boxes()).toEqual(['1', 'cup', 'sugar'])
+        expect(sent).toHaveBeenCalledTimes(1)
+      })
+
+      it('keeps the parsed list when Add All gets no answer', async () => {
+        localStorageStore['ingredient-input-mode'] = 'ai'
+        const sent: unknown[] = []
+        await renderStepEdit(undefined, async (form) => {
+          if (form.get('intent') === 'parseIngredients') {
+            return { parsedIngredients: [{ quantity: 2, unit: 'cups', ingredientName: 'flour' }] }
+          }
+          sent.push(form.get('intent'))
+          throw new TypeError('Failed to fetch')
+        })
+        await userEvent.click(screen.getByRole('button', { name: '+ Add ingredient' }))
+        await userEvent.type(screen.getByRole('textbox', { name: 'Ingredient text' }), '2 cups flour')
+        await userEvent.click(await screen.findByRole('button', { name: /^Add all|^Add 1/i }, { timeout: 5000 }))
+        await waitFor(() => expect(sent).toEqual(['addIngredients']))
+        expect(await screen.findByRole('button', { name: /^Add all|^Add 1/i })).toBeInTheDocument()
       })
     })
 
