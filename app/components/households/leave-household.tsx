@@ -55,7 +55,9 @@ export function LeaveHousehold({ departure, asked, onAskedClose }: {
 }) {
   const submit = useSubmit();
   const [asking, setAsking] = useState(false);
-  const holdsSomething = departure !== null && (departure.lists.some((list) => list.items > 0) || departure.meals.length + departure.earlierMeals > 0);
+  const holdsSomething = departure ? departure.lists.some((list) => list.items > 0) || departure.meals.length + departure.earlierMeals > 0 : false;
+  // A box that closed because someone joined must not come back by itself when they leave.
+  if (asking && !holdsSomething) setAsking(false);
   const goes = asked?.departure ?? (asking && holdsSomething ? departure : null);
   return (
     <section className="mt-10" aria-labelledby="household-leave">
@@ -76,6 +78,8 @@ export function LeaveHousehold({ departure, asked, onAskedClose }: {
         <div className="flex">
           <Button
             type="submit"
+            // Safari doesn't focus a clicked button, and closing the box returns focus to what had it.
+            onClick={(event) => event.currentTarget.focus()}
             variant="outline"
             tone="destructive"
             aria-haspopup={holdsSomething ? "dialog" : undefined}
