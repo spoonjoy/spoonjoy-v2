@@ -230,7 +230,8 @@ export async function releaseIdempotencyKeyForRetry(db: PrismaClientType, id: st
 /**
  * Takes over a released or stopped key, unless another retry took it first and `free` no longer matches it. The claim stamps the key with
  * this request's time, so after an ambiguous failure a read tells whether this request's claim
- * is the one that committed.
+ * is the one that committed. The key is kept a full day more, so that it can't expire, and let another
+ * retry write again, while this one is still running.
  */
 async function resumeReservation(
   db: PrismaClientType,
@@ -239,6 +240,7 @@ async function resumeReservation(
   free: { responseStatus: number | null; updatedAt?: { lte: Date } },
 ): Promise<IdempotencyReservation> {
   const claimedAt = new Date(Math.max(now.getTime(), existing.updatedAt.getTime() + 1));
+  const expiresAt = new Date(Math.max(existing.expiresAt.getTime(), claimedAt.getTime() + IDEMPOTENCY_TTL_MS));
   const ours = (record: ApiIdempotencyKey | null) =>
     record !== null && record.responseStatus === null && record.updatedAt.getTime() === claimedAt.getTime();
   const claimed = await retryD1Write({
@@ -246,11 +248,11 @@ async function resumeReservation(
     applied: async () => (ours(await db.apiIdempotencyKey.findUnique({ where: { id: existing.id } })) ? true : null),
   }, async () => (await db.apiIdempotencyKey.updateMany({
     where: { id: existing.id, responseBody: null, ...free },
-    data: { responseStatus: null, updatedAt: claimedAt },
+    data: { responseStatus: null, updatedAt: claimedAt, expiresAt },
   })).count === 1);
   // Losing the claim means another retry took the key between this one's read and now, so the record says it is as
   // recent as that, not as old as it was read: from its age, recovery decides whether that retry has stopped.
-  const record = { ...existing, responseStatus: null, updatedAt: claimedAt };
+  const record = { ...existing, responseStatus: null, updatedAt: claimedAt, expiresAt };
   return claimed ? { status: "reserved", record, resumed: true } : { status: "in_flight", record };
 }
 
