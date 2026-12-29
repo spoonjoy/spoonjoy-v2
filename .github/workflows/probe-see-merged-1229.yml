@@ -14,8 +14,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost }
-          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost, only: '^(Cookbook|Smart|Copy|API token|Move up on|Edit a recipe: answer|Report|Block|Log cook|Import)|^Step: answer lost, words' }
+          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost, only: '^(Cookbook|Smart|Copy|API token|Move up on|Edit a recipe: answer|Report|Block|Log cook|Import)|^Step: answer lost, words' }
           - { fix: import, tag: 2026.12.28-e3e4c39, host: localhost }
           - { fix: import, tag: 2026.12.29-82b0432, host: localhost }
           - { fix: import, tag: 2026.12.29-3a2f7b9, host: localhost }
@@ -31,6 +31,7 @@ jobs:
     env:
       IMAGE: ghcr.io/spoonjoy/spoonjoy:${{ matrix.tag }}
       LABEL: ${{ matrix.fix }}-${{ matrix.tag }}-${{ matrix.host }}
+      ONLY: ${{ matrix.only }}
       SEE_HOST: ${{ matrix.host }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
