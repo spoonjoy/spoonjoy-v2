@@ -95,7 +95,7 @@ import {
 import { FOOD_IMAGE_SIZE_MESSAGE, FOOD_IMAGE_TYPE_MESSAGE } from "~/lib/recipe-image";
 import { sanitizeImagePromptAddition } from "~/lib/image-gen.server";
 import { productActivationPendingWebResponse } from "~/lib/saved-recipe-cutover.server";
-import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
+import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
 import { readableRecipeWhere } from "~/domains/kitchen";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 
@@ -504,11 +504,23 @@ async function handleCreateSpoonOnD1(
   // The D1 binding comes from the environment, so it is always present here.
   const postHogConfig = resolvePostHogServerConfig(env as NonNullable<typeof env>);
   // The dialog sends a token made when it opened, and the spoon's id comes from it, so a resubmit
-  // of the same cook (after a 503, or a double tap) answers the spoon already logged.
-  const token = formWriteToken(formData.get("spoonToken"));
-  const id = token ? await idForWriteToken(`spoon:${recipeId}`, userId, token) : undefined;
-  const result = await createSpoonOnD1(d1, { id, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket })
-    .catch(spoonErrorToResponse);
+  // of the same cook (after a 503, or a double tap) answers the spoon already logged. One that says
+  // something else than the first is told what was saved, and leaves the dialog as it is. A cook
+  // deleted since is not coming back, so the form then logs a new one.
+  const logCook = async (kind: string) => {
+    const sent = await sentForm(kind, userId, formData, "spoonToken");
+    const { id, sameForm } = sent;
+    const logged = await createSpoonOnD1(d1, { id, sameForm, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket })
+      .catch(spoonErrorToResponse);
+    return { sent, result: logged };
+  };
+  let { sent, result } = await logCook(`spoon:${recipeId}`);
+  while (result.replayed === "deleted") ({ sent, result } = await logCook(`spoon:${result.spoon.id}`));
+  if (result.replayed === "changed") {
+    // The query makes the browser load the recipe, with the cook, even from the recipe's own page.
+    const href = `/recipes/${recipeId}?cook=${result.spoon.id}#cooks`;
+    return savedEarlierAnswer(sent, { id: result.spoon.id, name: "This cook", href }, { intent: "createSpoon" });
+  }
   // A resubmit of a cook already logged: its notifications and cover work went with the first one.
   if (result.replayed) {
     return { success: true, intent: "createSpoon", spoon: { id: result.spoon.id }, isOriginCook: false };

@@ -543,6 +543,69 @@ test.describe("Recipe create and edit", () => {
   });
 
   // ROADMAP: not something new: checks a fix
+  test("a cook changed after its answer was lost says the first was saved, opens it, and logs a second only when pressed again @mutates", async ({
+    page,
+    isMobile,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const suffix = `${testInfo.project.name} ${Date.now().toString(36)}`;
+    const notifications = page.getByRole("region", { name: "Notifications" });
+    const lostMessage = notifications.getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const savedMessage = notifications.getByRole("dialog", { name: /^This cook was saved the first time you sent this\./ });
+    const dialog = page.getByRole("dialog", { name: "Log a cook" });
+    const noteField = dialog.getByLabel("Note", { exact: true });
+    const logCook = dialog.getByRole("button", { name: "Log cook", exact: true });
+    const cook = (note: string) => page.getByRole("listitem").filter({ hasText: note });
+    const recipeRequest = (url: URL) => /\/recipes\/[^/]+\.data$/.test(url.pathname);
+    await createToastRecipe(page, `Journey Changed Cook ${suffix}`);
+    await waitForHydration(page);
+
+    const logLostThenChanged = async (first: string, changed: string) => {
+      expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+      expectConsoleError(/^Failed to load resource: the server responded with a status of 409/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+      await chooseRecipeAction(page, "Log cook");
+      await noteField.fill(first);
+      await page.route(recipeRequest, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await route.fetch({ maxRedirects: 0 });
+        await route.abort("connectionreset");
+      });
+      await logCook.click();
+      await expect(lostMessage).toBeVisible();
+      await page.unroute(recipeRequest);
+      await noteField.fill(changed);
+      await pressInPlace(page, logCook, isMobile);
+      await expect(savedMessage).toBeVisible();
+      await expect(noteField).toHaveValue(changed);
+      await expect(logCook).toBeEnabled();
+      await expectClear(savedMessage, logCook);
+    };
+
+    const opened = `Journey opened cook ${suffix}`;
+    const dropped = `Journey dropped words ${suffix}`;
+    await logLostThenChanged(opened, dropped);
+    await testInfo.attach("saved-earlier-cook-message", { body: await page.screenshot(), contentType: "image/png" });
+    await savedMessage.getByRole("button", { name: "Open it" }).click();
+    await expect(page).toHaveURL(/\/recipes\/[^/?]+\?cook=[^#]+#cooks$/);
+    await waitForHydration(page);
+    await expect(dialog).toBeHidden();
+    await expect(cook(opened)).toBeInViewport();
+
+    const first = `Journey first cook ${suffix}`;
+    const second = `Journey second cook ${suffix}`;
+    await logLostThenChanged(first, second);
+    await pressInPlace(page, logCook, isMobile);
+    await expect(dialog).toBeHidden();
+    await verifyAfterReload(async () => {
+      await expect(cook(opened)).toHaveCount(1);
+      await expect(cook(dropped)).toHaveCount(0);
+      await expect(cook(first)).toHaveCount(1);
+      await expect(cook(second)).toHaveCount(1);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
   test("deleting a recipe with the connection off keeps its page, and deleting it again removes it @mutates", async ({
     page,
     verifyAfterReload,

@@ -29,7 +29,7 @@ import {
 } from "~/lib/recipe-detail.server";
 import { Button } from "~/components/ouro/button/button";
 import { toast } from "~/lib/ouro/toast";
-import { keepPageWhenLost } from "~/lib/lost-request";
+import { keepPageWhenLost, type SavedEarlier } from "~/lib/lost-request";
 import { submitOrReportLostRequest } from "~/lib/network-failure";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { Dialog as OuroDialog } from "~/components/ouro/dialog/dialog";
@@ -180,6 +180,7 @@ type RecipeDetailActionData = {
   spoon?: { id?: string };
   /** Why the action failed, such as the database being briefly unavailable (a 503). */
   error?: unknown;
+  savedEarlier?: SavedEarlier;
 };
 
 const COVER_PROCESSING_POLL_INTERVAL_MS = 3000;
@@ -467,8 +468,8 @@ function RecipeDetail() {
   useEffect(() => {
     if (actionData?.intent === "createSpoon" && typeof actionData.error === "string") {
       setSpoonAnswer(actionData);
-    } else if (actionData === null) {
-      // The last send got no answer, so an earlier refusal no longer says what happened.
+    } else if (actionData === null || actionData?.savedEarlier) {
+      // The last send got no answer, or found an earlier one saved, so an earlier refusal no longer says what happened.
       setSpoonAnswer(undefined);
     }
   }, [actionData]);
@@ -830,6 +831,7 @@ function RecipeDetail() {
         isOriginCookCandidate={isOriginCookCandidate}
         coverPromptMode={coverPromptMode}
         errors={spoonErrors}
+        savedEarlier={actionData?.savedEarlier}
       />
 
       {layoutDialog}
@@ -965,7 +967,7 @@ function RecipeDetail() {
           />
         ) : null}
 
-        <div className="mt-10 space-y-4 print:hidden" data-testid="recipe-cooks">
+        <div id="cooks" className="mt-10 space-y-4 print:hidden" data-testid="recipe-cooks">
           <Heading level={2} size="xl">
             Cooks
           </Heading>

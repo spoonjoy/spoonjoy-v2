@@ -4,7 +4,7 @@
 // becomes the recipe's cover, the cover and the recipe's new cover choice together.
 import { readableRecipeSqlForViewerId } from "~/domains/kitchen";
 import { d1ReadBatch, d1NullableDateTime, type D1Query, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
-import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
+import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure, noRowInRange, type IdRange } from "~/lib/d1-write.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import { coverInsertStatement } from "~/lib/recipe-cover.server";
 import { prepareSpoonContent, type CreateSpoonDeps, type CreateSpoonInput } from "~/lib/recipe-spoon.server";
@@ -17,6 +17,8 @@ import {
 
 export interface CreateSpoonOnD1Input extends CreateSpoonInput {
   useAsRecipeCover: boolean;
+  /** The ids of every cook the same opening of the dialog logged, whatever its words were (`sentForm`). */
+  sameForm?: IdRange | null;
 }
 
 export interface CreateSpoonOnD1Result {
@@ -26,8 +28,11 @@ export interface CreateSpoonOnD1Result {
   spoonerUsername: string | null;
   /** The cover made from the spoon's photo, when one was made. */
   cover: { id: string } | null;
-  /** This cook was already logged with this id, so nothing was written now. */
-  replayed?: true;
+  /**
+   * The same form logged `spoon` before, so nothing was written now: with this id (`same`), with other words
+   * (`changed`), or with either, and the cook has deleted it since (`deleted`).
+   */
+  replayed?: "same" | "changed" | "deleted";
 }
 
 // `activateSpoonCoverForDecision`'s auto-seed condition, in SQL: the recipe is still on automatic
@@ -115,12 +120,26 @@ export function spoonInsertStatement(
 /**
  * Adds a cook's spoon to a recipe on D1. Answers 404 for a recipe that does not exist or is in the
  * trash; otherwise it decides and writes as `createSpoon` followed by the spoon-cover step on the Prisma path.
- * Given an id that this chef already logged on this recipe, it answers that spoon and writes nothing.
+ * Given an id or a form that already logged a cook, it answers that spoon and writes nothing (`replayed`).
  */
 export async function createSpoonOnD1(
   d1: D1ReadDatabase,
   input: CreateSpoonOnD1Input,
   deps: CreateSpoonDeps = {},
+): Promise<CreateSpoonOnD1Result> {
+  try {
+    return await logSpoonOnce(d1, input, deps);
+  } catch (error) {
+    if (!isD1GuardFailure(error)) throw error;
+    // Another send of the same form logged its cook between this one's read and its write, so reading again finds it.
+    return logSpoonOnce(d1, input, deps);
+  }
+}
+
+async function logSpoonOnce(
+  d1: D1ReadDatabase,
+  input: CreateSpoonOnD1Input,
+  deps: CreateSpoonDeps,
 ): Promise<CreateSpoonOnD1Result> {
   const spoonId = input.id ?? crypto.randomUUID();
   // Another cook's private recipe answers as missing, as on the Prisma path.
@@ -142,7 +161,12 @@ export async function createSpoonOnD1(
       input.recipeId,
     ],
     [`SELECT "username" FROM "User" WHERE "id" = ?`, input.chefId],
-    [`SELECT "chefId", "recipeId", "photoUrl" FROM "RecipeSpoon" WHERE "id" = ?`, spoonId],
+    [
+      `SELECT "id", "chefId", "recipeId", "photoUrl", "deletedAt" FROM "RecipeSpoon" WHERE "id" = ? OR ("id" >= ? AND "id" < ?)`,
+      spoonId,
+      input.sameForm?.gte ?? null,
+      input.sameForm?.lt ?? null,
+    ],
   ]);
   const recipeRow = recipeRows[0];
   if (!recipeRow) throw new Response("Recipe not found", { status: 404 });
@@ -158,20 +182,21 @@ export async function createSpoonOnD1(
   };
   const isOriginCook = recipe.chefId === input.chefId && priorRows.length === 0;
 
-  // The same cook again (a resubmit, or a retry after an ambiguous failure, with the same id):
+  // The same form again (a resubmit, or a retry after an ambiguous failure):
   // answer the spoon the first one wrote, without a second upload, cover or notification.
   const existing = existingRows[0];
   if (existing) {
     if (existing.chefId !== input.chefId || existing.recipeId !== input.recipeId) {
       throw new Response("This cook was already logged elsewhere", { status: 409 });
     }
+    const existingId = text(existing, "id");
     return {
-      spoon: { id: spoonId, photoUrl: nullableText(existing, "photoUrl") },
+      spoon: { id: existingId, photoUrl: nullableText(existing, "photoUrl") },
       isOriginCook: false,
       recipe: { id: recipe.id, title: recipe.title },
       spoonerUsername,
       cover: null,
-      replayed: true,
+      replayed: existing.deletedAt != null ? "deleted" : existingId === spoonId ? "same" : "changed",
     };
   }
 
@@ -187,6 +212,7 @@ export async function createSpoonOnD1(
   const nowDate = new Date();
   const now = d1Timestamp(nowDate);
   const writes: D1Query[] = [
+    d1Guard(...noRowInRange("RecipeSpoon", input.sameForm)),
     spoonInsertStatement(
       { id: spoonId, chefId: input.chefId, recipeId: input.recipeId, cookedAt: input.cookedAt ?? null, photoUrl, note, nextTime },
       nowDate,

@@ -8,7 +8,7 @@ import { createTestRoutesStub, findShownAlert, getShownAlert, queryShownAlert } 
 import { db } from "~/lib/db.server";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { data } from "react-router";
-import { D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
+import { D1_WRITE_UNAVAILABLE_MESSAGE, savedEarlierAnswer } from "~/lib/d1-write-retry.server";
 
 vi.mock("~/lib/ouro/share", async () => {
   const actual = await vi.importActual<typeof import("~/lib/ouro/share")>("~/lib/ouro/share");
@@ -582,6 +582,73 @@ describe("Recipes $id route — spoons + provenance", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: /log a cook/i })).toBeNull(), { timeout: 5000 });
     expect(within(notifications).queryByRole("alertdialog")).toBeNull();
     expect(sent).toEqual(Array(3).fill({ token: sent[0]!.token, note: "saved once", photo: "cook.png" }));
+  });
+
+  it("keeps changed words when an earlier send had logged the cook, offers that cook, and logs a new one only when pressed again", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    const sent: { token: unknown; note: unknown }[] = [];
+    const form = { id: "new", sameForm: null, wordlessId: "old" };
+    const answers = [
+      async () => data({ intent: "createSpoon", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 }),
+      async () => savedEarlierAnswer(form, { id: "first", name: "This cook", href: "/recipes/r1?cook=first#cooks" }, { intent: "createSpoon" }).data,
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      async () => ({ success: true, intent: "createSpoon", spoon: { id: "second" } }),
+    ];
+    const Stub = createTestRoutesStub([
+      {
+        path: "/recipes/:id",
+        Component: () => <><RecipeDetail /><Toaster /></>,
+        loader: () => ({
+          recipe: { id: "r1", title: "Mock Recipe", description: null, servings: null, sourceUrl: null, chef: { id: "c1", username: "testchef", photoUrl: null }, steps: [] },
+          coverImageUrl: "/p.png",
+          isOwner: false,
+          cookbooks: [],
+          savedInCookbookIds: [],
+          hasIngredientsInShoppingList: false,
+          spoons: [],
+          isOriginCookCandidate: false,
+        }),
+        action: async (args) => {
+          const posted = await args.request.clone().formData();
+          sent.push({ token: posted.get("spoonToken"), note: posted.get("note") });
+          return clientAction({ ...args, serverAction: answers.shift()! } as never);
+        },
+      },
+    ]);
+    render(<Stub initialEntries={["/recipes/r1"]} />);
+    await userEvent.click(await recipeMenuItem(/log cook/i));
+    const note = await screen.findByLabelText(/^note/i);
+    await userEvent.type(note, "crusty");
+    const logCook = screen.getByRole("button", { name: /^log cook$/i });
+    const press = async () => {
+      await waitFor(() => expect(logCook).toBeEnabled());
+      await userEvent.click(logCook);
+    };
+    await press();
+    expect(await findShownAlert()).toHaveTextContent(D1_WRITE_UNAVAILABLE_MESSAGE);
+
+    await waitFor(() => expect(note).toBeEnabled());
+    await userEvent.type(note, ", and burnt");
+    await press();
+    const notifications = screen.getByRole("region", { name: "Notifications" });
+    expect(await within(notifications).findByRole("dialog", { name: /^This cook was saved the first time you sent this\. What you changed since then isn't in it\. Sending this again makes a new one\.$/ })).toBeInTheDocument();
+    expect(screen.queryByText("Cook logged.")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Log a cook" })).toBeInTheDocument();
+    expect(note).toHaveValue("crusty, and burnt");
+    await waitFor(() => expect(screen.queryByText(D1_WRITE_UNAVAILABLE_MESSAGE)).toBeNull());
+    await userEvent.click(within(notifications).getByRole("button", { name: "Open it" }));
+    expect(assign).toHaveBeenCalledWith("/recipes/r1?cook=first#cooks");
+    assign.mockRestore();
+
+    await press();
+    await within(notifications).findByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    await press();
+    expect(await within(notifications).findByRole("dialog", { name: "Cook logged." })).toBeInTheDocument();
+    // The new cook has a token of its own, which its lost answer keeps.
+    const tokens = sent.map(({ token }) => token);
+    expect(tokens).toEqual([tokens[0], tokens[0], tokens[2], tokens[2]]);
+    expect(tokens[2]).not.toBe(tokens[0]);
+    expect(sent.slice(1).map((form) => form.note)).toEqual(Array(3).fill("crusty, and burnt"));
   });
 
   it("refuses an oversized spoon upload with 413 before buffering the whole body", async () => {

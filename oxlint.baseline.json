@@ -60,7 +60,7 @@
   },
   "app/components/recipe/SpoonDialog.tsx": {
     "eslint(no-unused-vars)": 1,
-    "react(set-state-in-effect)": 4
+    "react(set-state-in-effect)": 3
   },
   "app/components/xray/xray-provider.tsx": {
     "react(only-export-components)": 1
