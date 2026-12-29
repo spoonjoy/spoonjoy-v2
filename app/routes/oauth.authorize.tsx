@@ -27,7 +27,6 @@ import {
   userAgentFamily,
 } from "~/lib/analytics-server";
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
-import { claim } from "~/lib/ouro/claims";
 import { Collapsible } from "~/components/ouro/collapsible/collapsible";
 import { DescriptionList } from "~/components/ouro/description-list/description-list";
 import { Heading } from "~/components/ouro/text/heading";
