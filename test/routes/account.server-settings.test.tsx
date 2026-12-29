@@ -153,6 +153,23 @@ describe("/account/server", () => {
     expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "This server" })).toBeInTheDocument();
   });
+
+  it("shows a new invite's link without the settings from before another save, when the page can't load again after both", async () => {
+    const { user, pageLoader } = await openPage();
+    expect(screen.getByText("Invite only")).toBeInTheDocument();
+    // The first save's reload is still running when the invite is made.
+    pageLoader.mockReturnValueOnce(new Promise<never>(() => {}));
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    expect(await signupMode(db, selfHosted)).toEqual({ mode: "open", setBy: "admin" });
+    pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
+    const link = await waitFor(() => screen.queryByRole("textbox", { name: "Invite link" }) ?? screen.getByTestId("server-invite-link"));
+    expect((link as HTMLInputElement).value ?? link.textContent).toContain("/signup?invite=");
+    expect(screen.queryByText("Invite only")).not.toBeInTheDocument();
+  });
+
   it("is not indexed", () => {
     expect(meta({} as never)).toEqual([{ title: "Server settings - Spoonjoy" }, { name: "robots", content: "noindex" }]);
   });
