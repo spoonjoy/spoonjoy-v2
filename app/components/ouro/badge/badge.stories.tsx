@@ -7,7 +7,7 @@ import { Badge } from "~/components/ouro/badge/badge";
 const tones = ["primary", "secondary", "destructive", "success", "warning"] as const;
 const variants = ["solid", "soft", "outline"] as const;
 
-const row: CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 };
+const row: CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--ouro-gap-min)" };
 
 // Every chip carries the icon's room, so choosing one adds the check without changing its width.
 function CheckIcon({ shown, ...props }: SVGProps<SVGSVGElement> & { shown: boolean }) {
