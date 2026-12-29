@@ -1,4 +1,4 @@
-import { redirect, type ActionFunctionArgs, type AppLoadContext } from "react-router";
+import { redirect, type ActionFunctionArgs, type AppLoadContext, type LoaderFunctionArgs } from "react-router";
 import { requireUserId } from "~/lib/session.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { d1ReadBatch, requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
@@ -54,6 +54,14 @@ function getCloudflareCtx(context: AppLoadContext): {
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+
+/** A fork is only made by the recipe page's Fork button, so opening this address shows the recipe. */
+export function loader({ params }: LoaderFunctionArgs) {
+  if (!params.id) {
+    throw new Response("Not Found", { status: 404 });
+  }
+  return redirect(`/recipes/${encodeURIComponent(params.id)}`);
+}
 
 export async function action({ request, params, context }: ActionFunctionArgs) {
   const viewerId = await requireUserId(request, "/login", context.cloudflare?.env);
