@@ -133,6 +133,7 @@ describe("QA Hang Repro workflow", () => {
 
   it("pins every action to a commit", () => {
     for (const entry of steps.filter((candidate) => candidate.uses)) {
+      if (entry.uses === "./.github/actions/node-headers") continue;
       expect(entry.uses).toMatch(/@[0-9a-f]{40}$/);
     }
   });
