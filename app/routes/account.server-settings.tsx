@@ -277,8 +277,9 @@ function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["inv
   const fetcher = useFetcher<ServerSettingsActionData>();
   const made = fetcher.data?.success ? fetcher.data : null;
   const token = useAnswerWriteToken(fetcher.data, Boolean(made));
-  // A new link shows only while it still works: revoked or used, it leaves the list and goes from here too.
-  const link = made && invites.some(({ id }) => id === made.invite!.id) ? made.link! : null;
+  // A new link shows at once, while the list loads again, and then only while it works: revoked or used, it leaves the
+  // list and goes from here too.
+  const link = made && (fetcher.state === "loading" || invites.some(({ id }) => id === made.invite!.id)) ? made.link! : null;
   return (
     <section className="mt-10" aria-labelledby="server-invites" data-testid="server-invites">
       <SectionHeader id="server-invites" title="Invite links" level={2} />
