@@ -190,6 +190,8 @@ describe("the meal plan's calendar link", () => {
       await user.click(within(await sheet()).getByRole("button", { name: button }));
       await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(2));
       await page.settled();
+      // The router settles before React has drawn the link it brought.
+      await screen.findByRole("textbox", { name: "Calendar link" });
       return page;
     }
 
