@@ -951,7 +951,7 @@ describe("Menu items", () => {
     const [parent, child] = menus();
     expect(guardsIn(parent!)).toHaveLength(2);
     guardsAsOnApple();
-    // The parent menu holds items only (aria-required-children); the submenu's own guards stay buttons for VoiceOver.
+    // The parent menu holds items only (aria-required-children); the parent's own guards stay buttons for VoiceOver.
     await expect.poll(() => guardsIn(parent!).map((guard) => [guard.getAttribute("role"), guard.getAttribute("aria-hidden")])).toEqual([
       [null, "true"],
       [null, "true"],
@@ -961,6 +961,33 @@ describe("Menu items", () => {
     expect(child!.closest("[data-ouro='menu-portal']")).not.toBeNull();
     // Tab still stops on them: they keep their place in the focus order.
     expect(guardsIn(parent!).map((guard) => guard.getAttribute("tabindex"))).toEqual(["0", "0"]);
+  });
+
+  it("hides the focus guards around a submenu's items from VoiceOver's cursor, and leaves the parent menu's as buttons", async () => {
+    await render(
+      <Menu trigger={<Button>Actions</Button>}>
+        <MenuItem>Edit</MenuItem>
+        <MenuSub label="Share">
+          <MenuItem>Copy link</MenuItem>
+        </MenuSub>
+        <MenuItem>Delete</MenuItem>
+      </Menu>,
+    );
+    trigger().focus();
+    await userEvent.keyboard("{Enter}");
+    await settled();
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}");
+    await expect.poll(() => menus().length).toBe(2);
+    const [parent, child] = menus();
+    const around = (popup: Element) => [...popup.parentElement!.children].filter((element) => element.hasAttribute("data-base-ui-focus-guard"));
+    expect(around(child!)).toHaveLength(2);
+    expect(around(parent!)).toHaveLength(2);
+    guardsAsOnApple();
+    await expect.poll(() => around(child!).map((guard) => [guard.getAttribute("role"), guard.getAttribute("aria-hidden"), guard.getAttribute("tabindex")])).toEqual([
+      [null, "true", "0"],
+      [null, "true", "0"],
+    ]);
+    expect(around(parent!).map((guard) => guard.getAttribute("role"))).toEqual(["button", "button"]);
   });
 
   it("leaves a dropdown's focus guards as WebKit on Apple platforms makes them, buttons that VoiceOver's cursor lands on", async () => {

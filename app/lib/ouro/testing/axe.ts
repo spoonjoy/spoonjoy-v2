@@ -149,7 +149,7 @@ async function audit(context: axe.ElementContext, options: { keepPasses?: boolea
   auditIdle = new Promise<void>((resolve) => { release = resolve; });
   await before;
   try {
-    const kept: Keeping = { on: options.keepPasses === true, passed: [], changes: new Map() };
+    const kept: Keeping = { on: options.keepPasses === true, passed: [], changes: new Map(), missed: new Set() };
     const findings = await keepingScroll(async () => {
       // A node that leaves the page while it is measured (a "Searching…" line once results come) means
       // the page changed under the scan: scan the page as it is now, and fail once it never holds still.
@@ -284,20 +284,26 @@ interface PaintSnapshot {
   elements: Map<Element, Paint>;
 }
 
-/** Whether this audit keeps passes, the passes to keep, the page's paint before it measured them, and where the page changed since a kept pass. */
+/** Whether this audit keeps passes, the passes to keep, the page's paint before it measured them, where the page changed since a kept pass, and the texts it has given a reason to measure. */
 interface Keeping {
   on: boolean;
   before?: PaintSnapshot | undefined;
   passed: { element: Element; required: number }[];
   changes: Map<PaintSnapshot, Reached[] | null>;
+  missed: Set<Element>;
 }
 
 const keptPasses = new WeakMap<Element, { required: number; paint: PaintSnapshot }>();
+// Why the latest audit that read each text had to measure it.
 const keptPassMisses = new WeakMap<Element, string>();
+// Why the latest audit that measured each text kept no pass of it, which the next audit gives as its reason to measure.
+const unkeptPasses = new WeakMap<Element, string>();
 
 /**
- * Why a kept pass was not stored or did not hold for `element` on the latest audit, or undefined when it held.
+ * Why the latest audit that keeps passes had to measure `element`: why its kept pass did not hold, or why none was kept.
+ * Undefined when a kept pass held.
  *
+ * @claim "Why the latest audit that keeps passes" registry/ouro/lib/ouro/testing/axe.test.ts verify:testExists(registry/ouro/lib/ouro/testing/axe.test.ts::audit > a kept pass > says why a scan measured the text again, whether or not that scan kept the new pass)
  * @internal
  */
 function keptPassMiss(element: Element): string | undefined {
@@ -761,28 +767,39 @@ function reaches(reach: Reached[], element: Element, snapshot: PaintSnapshot): b
   });
 }
 
+// Records why a text is measured again. An older kept pass stays when a later scan measured the text and kept nothing,
+// so that scan's reason comes first. A scan that starts over keeps the reason its first try gave.
+function missKeptPass(element: Element, why: string, kept: Keeping): void {
+  if (kept.missed.has(element)) return;
+  kept.missed.add(element);
+  const unkept = unkeptPasses.get(element);
+  const older = keptPasses.has(element) ? `; against the older kept pass, ${why}` : "";
+  keptPassMisses.set(element, unkept === undefined ? why : unkept + older);
+}
+
 // Whether a pass kept for this text still holds on the page now: see the note above Paint.
 function stillPasses(element: Element, required: number, kept: Keeping): boolean {
   const pass = keptPasses.get(element);
   if (!pass) {
-    if (!keptPassMisses.has(element)) keptPassMisses.set(element, "stillPasses: no kept pass stored");
+    missKeptPass(element, "stillPasses: no kept pass stored", kept);
     return false;
   }
   if (pass.required !== required || closestAcross(element, "[data-base-ui-portal]") !== null) {
-    keptPassMisses.set(element, pass.required !== required ? `stillPasses: required ${pass.required}->${required}` : "stillPasses: inside portal");
+    missKeptPass(element, pass.required !== required ? `stillPasses: required ${pass.required}->${required}` : "stillPasses: inside portal", kept);
     return false;
   }
   if (!kept.changes.has(pass.paint)) kept.changes.set(pass.paint, changedReach(pass.paint, kept.before!));
   const reach = kept.changes.get(pass.paint)!;
   if (reach === null) {
-    keptPassMisses.set(element, `stillPasses: whole-page change (${describeSnapshotDiff(pass.paint, kept.before!)})`);
+    missKeptPass(element, `stillPasses: whole-page change (${describeSnapshotDiff(pass.paint, kept.before!)})`, kept);
     return false;
   }
   if (reaches(reach, element, kept.before!)) {
-    keptPassMisses.set(element, `stillPasses: change reached ${describe(element)} (${describeSnapshotDiff(pass.paint, kept.before!)})`);
+    missKeptPass(element, `stillPasses: change reached ${describe(element)} (${describeSnapshotDiff(pass.paint, kept.before!)})`, kept);
     return false;
   }
-  keptPassMisses.delete(element);
+  if (!kept.missed.has(element)) keptPassMisses.delete(element);
+  unkeptPasses.delete(element);
   return true;
 }
 
@@ -793,16 +810,16 @@ function keepPasses(kept: Keeping): void {
   const reach = changedReach(kept.before, after);
   if (reach === null) {
     const reason = `keepPasses: whole-page change (${describeSnapshotDiff(kept.before, after)})`;
-    for (const { element } of kept.passed) keptPassMisses.set(element, reason);
+    for (const { element } of kept.passed) unkeptPasses.set(element, reason);
     return;
   }
   for (const { element, required } of kept.passed) {
     if (!element.isConnected) continue;
     if (reaches(reach, element, after)) {
-      keptPassMisses.set(element, `keepPasses: change reached ${describe(element)} (${describeSnapshotDiff(kept.before, after)})`);
+      unkeptPasses.set(element, `keepPasses: change reached ${describe(element)} (${describeSnapshotDiff(kept.before, after)})`);
       continue;
     }
-    keptPassMisses.delete(element);
+    unkeptPasses.delete(element);
     keptPasses.set(element, { required, paint: after });
   }
 }
@@ -873,7 +890,11 @@ async function auditOnce(context: axe.ElementContext, last: boolean, kept: Keepi
           continue;
         }
         measured.set(item.node, verdict);
-        if (verdict.pass && keepable) kept.passed.push({ element: item.element, required: item.required });
+        if (verdict.pass && keepable) {
+          kept.passed.push({ element: item.element, required: item.required });
+          // keepPasses clears or replaces this, unless the scan ends first or the text leaves the page.
+          unkeptPasses.set(item.element, "auditOnce: it passed, but the scan ended before keeping it");
+        } else if (kept.before) unkeptPasses.set(item.element, verdict.pass ? "auditOnce: a popup or a held page left no pass to keep" : "auditOnce: it did not pass");
       }
     }
     // A link in a block of text whose colors axe could not read, as when an open list lies over the

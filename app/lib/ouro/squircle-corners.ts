@@ -25,6 +25,7 @@ interface Node {
 const CLIP = "(clip-path: shape(from 0 0, close))";
 const MISSING = `(not (corner-shape: squircle)) and ${CLIP}`;
 const KEYS = ["tl", "tr", "br", "bl"] as const;
+// Read left to right: `cornersOf` swaps each logical corner with its neighbour for right to left.
 const LONGHANDS: Record<string, number> = {
   "border-top-left-radius": 0, "border-start-start-radius": 0,
   "border-top-right-radius": 1, "border-start-end-radius": 1,
@@ -64,6 +65,8 @@ function squircleCorners(): { postcssPlugin: string; OnceExit(root: unknown): vo
       // The elements whose own rules set an outline the ring's layer redraws: only those hide their native outline.
       const ringed = new Set<string>();
       let stroked = false;
+      // The copies whose side depends on the element's direction, by rule: each direction's go in a rule of their own.
+      const sided = new Map<Node, Record<Direction, Map<string, string>>>();
       root.walkDecls?.((decl) => {
         if (decl.value?.includes("squircle-stroke()")) {
           stroked = true;
@@ -71,11 +74,30 @@ function squircleCorners(): { postcssPlugin: string; OnceExit(root: unknown): vo
           for (const [prop, value] of strokeVars()) decl.parent!.insertBefore!(decl, { prop, value });
         }
         if (decl.parent?.type !== "rule" || skipped(decl.parent)) return;
-        for (const [prop, value] of mirrored(decl.prop!, decl.value!)) {
+        const copies = mirrored(decl.prop!, decl.value!);
+        const flipped = /^border-inline/.test(decl.prop!) ? new Map(mirrored(decl.prop!, decl.value!, true)) : null;
+        let own = sided.get(decl.parent);
+        if (flipped && copies.some(([prop, value]) => flipped.get(prop) !== value)) {
+          if (!own) sided.set(decl.parent, (own = { ltr: new Map(), rtl: new Map() }));
+          for (const [prop, value] of copies) if (flipped.get(prop) !== value) own.ltr.set(prop, value);
+          for (const [prop, value] of flipped) if (!copies.some(([p, v]) => p === prop && v === value)) own.rtl.set(prop, value);
+        }
+        for (const [prop, value] of copies) {
+          if (flipped && flipped.get(prop) !== value) continue;
+          // A later declaration in the same rule wins, as it does for the border itself.
+          own?.ltr.delete(prop);
+          own?.rtl.delete(prop);
           decl.parent!.insertAfter!(decl, { prop, value });
           if (prop === "--sq-on" && value !== "0" && value !== "2") for (const s of decl.parent!.selectors ?? [decl.parent!.selector!]) { const subject = subjectOf(s); if (subject !== null) ringed.add(subject); }
         }
       });
+      for (const [rule, own] of sided) {
+        for (const direction of ["rtl", "ltr"] as const) {
+          if (own[direction].size === 0) continue;
+          const selector = (rule.selectors ?? [rule.selector!]).map((s) => inDirection(s, direction)).join(",");
+          rule.parent!.insertAfter!(rule, { selector, nodes: [...own[direction]].map(([prop, value]) => ({ prop, value })) });
+        }
+      }
       const selectors = new Set<string>();
       const lone = new Set<string>();
       // Squared rules' selectors, which get only the native corner-shape.
@@ -85,10 +107,12 @@ function squircleCorners(): { postcssPlugin: string; OnceExit(root: unknown): vo
       // same fallback declarations: grouped by parent and by those declarations, they share one sibling rule
       // instead of each writing its own, which is the only duplication this pass can safely remove (a rule's own
       // class is unique, so no other group ever claims its selector).
-      const groups = new Map<Node, Map<string, { vars: string[]; radii: string[]; selectors: string[] }>>();
+      const groups = new Map<Node, Map<string, { vars: string[]; radius: string | null; selectors: string[] }>>();
       root.walkRules((rule) => {
         if (skipped(rule)) return;
-        const corners = cornersOf(rule);
+        const ltr = cornersOf(rule);
+        const rtl = cornersOf(rule, true);
+        const corners = [...ltr, ...rtl];
         if (!corners.some((c) => c !== null && !isRound(c, rule))) {
           const own = (rule.nodes ?? []).some((d) => d.type === "decl" && d.prop === "corner-shape");
           // A rule that rounds every corner fully draws round in its own layer, so it beats ouro-base's squircle and preflight's alike.
@@ -102,29 +126,39 @@ function squircleCorners(): { postcssPlugin: string; OnceExit(root: unknown): vo
           for (const s of rule.selectors ?? [rule.selector!]) (vendorOnly(s) ? nativeLone : native).add(s);
           return;
         }
-        const vars: string[] = [];
-        const radii = corners.map((c, i) => {
-          const round = c === null || isRound(c, rule);
-          vars.push(`--sq-${KEYS[i]}: ${round ? "0px" : c}`);
-          return round ? (c ?? "0") : held(c!);
-        });
         let byBody = groups.get(rule.parent!);
         if (!byBody) groups.set(rule.parent!, (byBody = new Map()));
-        const key = `${vars.join(";")}|${radii.join(" ")}`;
-        for (const s of rule.selectors ?? [rule.selector!]) {
-          const own = vendorOnly(s);
-          const groupKey = own ? `${key}|${s}` : key;
-          let group = byBody.get(groupKey);
-          if (!group) byBody.set(groupKey, (group = { vars, radii, selectors: [] }));
-          group.selectors.push(s);
-          (own ? lone : selectors).add(s);
+        const directions: [(string | null)[], Direction | null][] = ltr.some((c, i) => c !== rtl[i]) ? [[ltr, "ltr"], [rtl, "rtl"]] : [[ltr, null]];
+        for (const [drawn, direction] of directions) {
+          const vars: string[] = [];
+          const radii = drawn.map((c, i) => {
+            const round = c === null || isRound(c, rule);
+            vars.push(`--sq-${KEYS[i]}: ${round ? "0px" : c}`);
+            return round ? (c ?? "0") : held(`var(--sq-${KEYS[i]})`);
+          });
+          // Read through the variables set beside it, the radius is the same text in most rules, which compresses well.
+          // A CSS-wide keyword such as inherit can't go in calc(): on every corner it is written as it is, so it still
+          // beats an earlier rule's radius, and on some corners only no shorthand can hold it, so none is written.
+          const same = new Set(drawn).size === 1;
+          const wide = drawn.some((c) => c !== null && /^(?:inherit|initial|unset|revert|revert-layer)$/i.test(c));
+          const radius = wide ? (same ? drawn[0]! : null) : same ? radii[0]! : radii.join(" ");
+          // Directions never share a group, or one's rule could move ahead of a rule it follows in the source.
+          const key = `${direction ?? ""}|${vars.join(";")}|${radius}`;
+          for (const s of rule.selectors ?? [rule.selector!]) {
+            const own = vendorOnly(s);
+            const groupKey = own ? `${key}|${s}` : key;
+            let group = byBody.get(groupKey);
+            if (!group) byBody.set(groupKey, (group = { vars, radius, selectors: [] }));
+            group.selectors.push(direction ? inDirection(s, direction) : s);
+            (own ? lone : selectors).add(s);
+          }
         }
       });
       for (const [parent, byBody] of groups) {
         for (const group of byBody.values()) {
           const sibling = { selector: group.selectors.join(","), nodes: [] as object[] };
           for (const v of group.vars) sibling.nodes.push({ prop: v.split(": ")[0], value: v.split(": ")[1] });
-          sibling.nodes.push({ prop: "border-radius", value: group.radii.join(" ") });
+          if (group.radius !== null) sibling.nodes.push({ prop: "border-radius", value: group.radius });
           const wrap = { name: "supports", params: MISSING, nodes: [sibling] };
           parent.append(wrap);
         }
@@ -202,10 +236,39 @@ const STYLES = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outs
 // 0 draws nothing, 1 is solid, which the layers can draw, and 2 is any other style, which the host draws itself.
 const on = (style: string, tw: string) => (/^var\(--tw-(outline|border)-style/.test(style) ? `var(${tw})` : /^(none|hidden)$/.test(style) ? "0" : /^solid$/.test(style) ? "1" : "2");
 const sideNames = ["top", "right", "bottom", "left"];
-const LOGICAL: Record<string, number[]> = { inline: [1, 3], block: [0, 2], "inline-start": [3], "inline-end": [1], "block-start": [0], "block-end": [2] };
+// Each logical side's physical ones, start first, read left to right.
+const LOGICAL: Record<string, number[]> = { inline: [3, 1], block: [0, 2], "inline-start": [3], "inline-end": [1], "block-start": [0], "block-end": [2] };
 
-// The copies one declaration sets, if it sets an outline or a border.
-function mirrored(prop: string, value: string): [string, string][] {
+type Direction = "ltr" | "rtl";
+
+/**
+ * A selector that matches only in one direction, at the specificity it had. The test goes on the element,
+ * before any pseudo-element. The direction is the one `dir` sets; CSS `direction` alone doesn't change it.
+ * It's written as `:nth-child(n of :dir())`, which matches what `:dir()` does, because a default Vite build's minifier
+ * turns a plain `:dir()` into a test of `lang`, which misses a `dir` that differs from the language.
+ */
+function inDirection(selector: string, direction: Direction): string {
+  let at = selector.length;
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i]!;
+    if (ch === "\\") i++;
+    else if (quote) quote = ch === quote ? "" : quote;
+    else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (depth === 0 && ch === ":" && /^:(?::|(?:before|after|first-line|first-letter)(?![\w-]))/.test(selector.slice(i))) {
+      at = i;
+      break;
+    }
+  }
+  return `${selector.slice(0, at)}:where(:nth-child(n of :dir(${direction})))${selector.slice(at)}`;
+}
+
+// The copies one declaration sets, if it sets an outline or a border, for an element that reads left to right or, with `rtl`, right to left.
+function mirrored(prop: string, value: string, rtl = false): [string, string][] {
+  const logical = (where: string) => LOGICAL[where]!.map((i) => (rtl && i % 2 ? 4 - i : i));
   const v = value.trim();
   if (prop === "--tw-outline-style") return [["--sq-tw-on", on(v, "")]];
   if (prop === "--tw-border-style") return [["--sq-tw-bon", on(v, "")]];
@@ -228,18 +291,18 @@ function mirrored(prop: string, value: string): [string, string][] {
   const side = /^border(?:-(top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?-(width|style|color)$/.exec(prop);
   if (side) {
     const [, where, what] = side;
-    const sides = !where ? [0, 1, 2, 3] : sideNames.includes(where) ? [sideNames.indexOf(where)] : LOGICAL[where]!;
+    const sides = !where ? [0, 1, 2, 3] : sideNames.includes(where) ? [sideNames.indexOf(where)] : logical(where);
     if (what === "style") return [["--sq-bon", on(v.split(/\s+/)[0]!, "--sq-tw-bon")]];
     if (what === "color") return where ? [] : [["--sq-bc", v]];
     const parts = splitCornerRadii(v).map((w) => WIDTHS[w] ?? w);
     const [a, b = a, c = a, d = b] = parts;
     const all = [a, b, c, d];
-    return sides.map((i) => [`--sq-w${"trbl"[i]}`, where && !sideNames.includes(where) && LOGICAL[where]!.length === 2 ? parts[LOGICAL[where]!.indexOf(i)] ?? a! : where ? a! : all[i]!]);
+    return sides.map((i) => [`--sq-w${"trbl"[i]}`, where && !sideNames.includes(where) && sides.length === 2 ? parts[sides.indexOf(i)] ?? a! : where ? a! : all[i]!]);
   }
   const shorthand = /^border(?:-(top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?$/.exec(prop);
   if (shorthand) {
     const where = shorthand[1];
-    const sides = !where ? [0, 1, 2, 3] : sideNames.includes(where) ? [sideNames.indexOf(where)] : LOGICAL[where]!;
+    const sides = !where ? [0, 1, 2, 3] : sideNames.includes(where) ? [sideNames.indexOf(where)] : logical(where);
     const out: [string, string][] = [];
     const colour: string[] = [];
     let width = "3px";
@@ -489,7 +552,7 @@ function skipped(rule: Node): boolean {
 }
 
 // The four corners' radii as written (top-left, top-right, bottom-right, bottom-left), or null for a corner the rule leaves alone.
-function cornersOf(rule: Node): (string | null)[] {
+function cornersOf(rule: Node, rtl = false): (string | null)[] {
   const out: (string | null)[] = [null, null, null, null];
   for (const decl of rule.nodes ?? []) {
     if (decl.type !== "decl") continue;
@@ -497,7 +560,10 @@ function cornersOf(rule: Node): (string | null)[] {
     if (decl.prop === "border-radius" && !value.includes("/")) {
       const [a, b = a, c = a, d = b] = splitCornerRadii(value);
       out.splice(0, 4, a ?? null, b ?? null, c ?? null, d ?? null);
-    } else if (decl.prop! in LONGHANDS) out[LONGHANDS[decl.prop!]!] = splitCornerRadii(value)[0] ?? null;
+    } else if (decl.prop! in LONGHANDS) {
+      const corner = LONGHANDS[decl.prop!]!;
+      out[rtl && /-(start|end)-radius$/.test(decl.prop!) ? corner ^ 1 : corner] = splitCornerRadii(value)[0] ?? null;
+    }
   }
   return out;
 }
@@ -638,7 +704,7 @@ function replacedHost(): object[] {
  * measured, the circle whose ring sits closest to a squircle ring.
  */
 function ringHost(): object[] {
-  return ["tl", "tr", "br", "bl"].map((c, i) => ({ prop: `border-${["top-left", "top-right", "bottom-right", "bottom-left"][i]}-radius`, value: `calc(0.5 * min(var(--sq-${c}), 50%))`, important: true }));
+  return [{ prop: "border-radius", value: KEYS.map((k) => `calc(0.5 * min(var(--sq-${k}), 50%))`).join(" "), important: true }];
 }
 
 /**

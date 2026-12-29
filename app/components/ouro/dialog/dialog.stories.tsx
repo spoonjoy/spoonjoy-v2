@@ -205,7 +205,7 @@ export const ShortQuestion: Story = {
   },
 };
 
-/** Paragraphs wrap at a readable 65ch, so long text makes a comfortable column, not a dialog as wide as the screen. */
+/** Paragraphs count as at most a readable 65ch, so long text makes a comfortable column, not a dialog as wide as the screen. */
 export const LongText: Story = {
   parameters: { screenshot: { name: "dialog-long-text-open", open: true } },
   args: {
@@ -235,12 +235,13 @@ export const WideTable: Story = {
   parameters: { screenshot: { name: "dialog-wide-table-open", open: true } },
   args: {
     title: "Ferry timetable",
-    description: "Summer sailings, from June to September.",
+    description:
+      "Summer sailings, from June to September. The last boat waits for the late train on Fridays, and every sailing takes bicycles, so book a place for yours before you travel in August.",
     children: <Timetable />,
   },
 };
 
-/** A gallery grows the dialog to its cap and wraps there; the description beside it keeps its readable measure. */
+/** A gallery grows the dialog to its cap and wraps there; text above it fills the dialog's width. */
 export const WideContent: Story = {
   parameters: { screenshot: { name: "dialog-wide-content-open", open: true } },
   args: {
