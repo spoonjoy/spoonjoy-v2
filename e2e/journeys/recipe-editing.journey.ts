@@ -93,6 +93,24 @@ async function pressInPlace(page: Page, button: Locator, isMobile: boolean) {
   await (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 }
 
+// A new recipe with one step, "Toast the bread", and its bread. Ends on the recipe's page.
+async function createToastRecipe(page: Page, title: string) {
+  await page.goto("/recipes/new");
+  await waitForHydration(page);
+  await page.getByLabel(requiredLabel("Title"), { exact: true }).fill(title);
+  await page.getByRole("button", { name: "Add step", exact: true }).click();
+  const card = page.getByRole("article", { name: "Step 1", exact: true });
+  await card.getByLabel("Instructions").fill("Toast the bread");
+  await card.getByRole("switch", { name: "AI Parse" }).setChecked(false);
+  await card.getByLabel("Quantity").fill("2");
+  await card.getByLabel("Unit").fill("slice");
+  await card.getByLabel("Ingredient", { exact: true }).fill("bread");
+  await card.getByRole("button", { name: "Add ingredient" }).click();
+  await expect(card.getByRole("button", { name: "Remove bread" })).toBeVisible();
+  await page.getByRole("button", { name: "Create recipe", exact: true }).click();
+  await expect(page).toHaveURL(RECIPE_URL);
+}
+
 test.describe("Recipe create and edit", () => {
   test.use({ storageState: scratchStorageStatePath(1) });
 
@@ -433,6 +451,125 @@ test.describe("Recipe create and edit", () => {
     await verifyAfterReload(async () => {
       await expect(page.getByRole("heading", { level: 1, name: "Edit Recipe", exact: true })).toBeVisible();
       await expect(editPageStep(page, 1)).toHaveCount(0);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
+  test("an ingredient whose save gets no answer keeps its words, and adding it again adds one @mutates", async ({
+    page,
+    isMobile,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    await createToastRecipe(page, `Journey Lost Ingredient ${testInfo.project.name} ${Date.now().toString(36)}`);
+    await page.goto(`${new URL(page.url()).pathname}/edit`);
+    await waitForHydration(page);
+    await editPageStep(page, 1).getByRole("link", { name: "Edit", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Edit Step", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "+ Add ingredient" }).click();
+    await page.getByRole("switch", { name: "AI Parse" }).setChecked(false);
+    const boxes = [page.getByLabel("Quantity"), page.getByLabel("Unit"), page.getByLabel("Ingredient", { exact: true })] as const;
+    await boxes[0].fill("2");
+    await boxes[1].fill("slice");
+    await boxes[2].fill("brioche");
+
+    // The server saves the ingredient, and the connection drops before its answer comes back.
+    const stepRequest = (url: URL) => url.pathname.endsWith("/edit.data");
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/edit\.data/, optional: true });
+    await page.route(stepRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch({ maxRedirects: 0 });
+      await route.abort("connectionreset");
+    });
+    const addButton = page.getByRole("button", { name: "Add ingredient", exact: true });
+    await addButton.click();
+    await expect(lostMessage).toBeVisible();
+    await expectClear(lostMessage, addButton);
+    await expect(boxes[0]).toHaveValue("2");
+    await expect(boxes[1]).toHaveValue("slice");
+    await expect(boxes[2]).toHaveValue("brioche");
+    await testInfo.attach("lost-ingredient-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    await page.unroute(stepRequest);
+    await pressInPlace(page, addButton, isMobile);
+    await expect(boxes[2]).toHaveValue("");
+    await expect(lostMessage).toHaveCount(0);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("button", { name: "Remove brioche" })).toHaveCount(1);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
+  test("a cook whose save gets no answer keeps its note, and logging it again logs one @mutates", async ({
+    page,
+    isMobile,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const suffix = `${testInfo.project.name} ${Date.now().toString(36)}`;
+    const note = `Journey lost cook ${suffix}`;
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    await createToastRecipe(page, `Journey Lost Cook ${suffix}`);
+    await waitForHydration(page);
+    await chooseRecipeAction(page, "Log cook");
+    const dialog = page.getByRole("dialog", { name: "Log a cook" });
+    const noteField = dialog.getByLabel("Note", { exact: true });
+    await noteField.fill(note);
+
+    // The server logs the cook, and the connection drops before its answer comes back.
+    const recipeRequest = (url: URL) => /\/recipes\/[^/]+\.data$/.test(url.pathname);
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+    await page.route(recipeRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch({ maxRedirects: 0 });
+      await route.abort("connectionreset");
+    });
+    const logCook = dialog.getByRole("button", { name: "Log cook", exact: true });
+    await logCook.click();
+    await expect(lostMessage).toBeVisible();
+    await expect(noteField).toHaveValue(note);
+    await expect(logCook).toBeEnabled();
+    await expectClear(lostMessage, logCook);
+    await testInfo.attach("lost-cook-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    await page.unroute(recipeRequest);
+    await pressInPlace(page, logCook, isMobile);
+    await expect(dialog).toBeHidden();
+    await expect(lostMessage).toHaveCount(0);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("listitem").filter({ hasText: note })).toHaveCount(1);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
+  test("deleting a recipe with the connection off keeps its page, and deleting it again removes it @mutates", async ({
+    page,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const title = `Journey Lost Delete ${testInfo.project.name} ${Date.now().toString(36)}`;
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const heading = page.getByRole("heading", { level: 1, name: title, exact: true });
+    const confirmDelete = page.getByRole("alertdialog", { name: `Delete "${title}"?`, exact: true }).getByRole("button", { name: "Delete", exact: true });
+    await createToastRecipe(page, title);
+    await waitForHydration(page);
+
+    const recipeRequest = (url: URL) => /\/recipes\/[^/]+\.data$/.test(url.pathname);
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+    await page.route(recipeRequest, (route) => (route.request().method() === "POST" ? route.abort("connectionreset") : route.fallback()));
+    await chooseRecipeAction(page, "Delete");
+    await confirmDelete.click();
+    await expect(lostMessage).toBeVisible();
+    await expect(heading).toBeVisible();
+
+    await page.unroute(recipeRequest);
+    await chooseRecipeAction(page, "Delete");
+    await confirmDelete.click();
+    await expect(page).toHaveURL(pathUrl("/recipes"));
+    await expect(lostMessage).toHaveCount(0);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("link", { name: title })).toHaveCount(0);
     });
   });
 
