@@ -8,6 +8,7 @@ import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
 import { hearAccount, keepOneTimeValue, noteRootAsked, notingWhenItBegan, oneTimeClock, revokeOneTimeValue, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
+import { toast } from "~/lib/ouro/toast";
 import * as serverRoute from "~/routes/account.server-settings";
 import * as accountRoute from "~/routes/account.settings";
 import * as householdRoute from "~/routes/households.$id";
@@ -27,6 +28,7 @@ vi.mock("~/lib/push-client", async (original) => ({ ...(await original<typeof im
 beforeEach(() => tabIs("down"));
 
 afterEach(() => {
+  act(() => toast.dismiss());
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -81,7 +83,7 @@ async function openPage(route: RouteModule, path: string, pattern: string, first
       { path: "elsewhere", element: <p>Elsewhere</p> },
     ],
   }], { initialEntries: [path], hydrationData: { loaderData: { page: first } } });
-  render(<RouterProvider router={router} />);
+  render(<><RouterProvider router={router} /><Toaster /></>);
   const go = (fields: Record<string, string>) => router.navigate(path, { formMethod: "post", formData: Object.entries(fields).reduce((form, [name, value]) => (form.set(name, value), form), new FormData()) });
   const send = (fields: Record<string, string>) => act(() => go(fields));
   /** Sends without waiting for the answer. */
@@ -278,7 +280,6 @@ describe("a new token", () => {
 
   it("goes when a notification switch is refused because the tab is signed out", async () => {
     const { user } = await showToken();
-    render(<Toaster />);
     tabIs("nobody");
     await user.click(screen.getAllByRole("switch")[0]!);
     expect((await screen.findAllByText(/That setting is back as it was/)).length).toBeGreaterThan(0);
