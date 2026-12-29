@@ -1,5 +1,5 @@
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
-import { waitForHydrationOnLoad } from "./support/app-ready";
+import { waitForHydration, waitForHydrationOnLoad } from "./support/app-ready";
 import { persona } from "./support/personas";
 import { signInThroughForm } from "./support/sign-in";
 import { Secret, fillSecret } from "./support/secret";
@@ -37,11 +37,13 @@ test.describe("Sign-in", () => {
     const signIn = page.getByRole("main").getByRole("button", { name: "Sign in", exact: true });
     const privacy = page.getByRole("main").getByRole("link", { name: "Privacy", exact: true });
     await expect(signIn).toBeVisible();
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await expect(privacy).toBeVisible();
+    // Not fonts.ready: WebKit settles that only after the load event, which the held scripts keep back.
+    await page.waitForFunction(() => document.fonts.status === "loaded");
     const before = [await signIn.boundingBox(), await privacy.boundingBox()];
     await expect(page.locator("html")).not.toHaveAttribute("data-hydrated");
     start();
-    await expect(page.locator("html")).toHaveAttribute("data-hydrated");
+    await waitForHydration(page);
     await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
     expect([await signIn.boundingBox(), await privacy.boundingBox()]).toEqual(before);
   });
