@@ -4,7 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { data, Outlet, type ShouldRevalidateFunctionArgs } from "react-router";
 import { createTestRoutesStub } from "../utils";
-import RecipeDetail, { shouldRevalidate } from "~/routes/recipes.$id";
+import RecipeDetail, { clientAction, shouldRevalidate } from "~/routes/recipes.$id";
 
 const LARGER = { miseEnPlace: true, stepAmounts: true, notes: true, largeText: true };
 
@@ -249,6 +249,22 @@ describe("Print and layout", () => {
 
     await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
     expect(await within(sheet).findByText("Your layout wasn't saved: Spoonjoy sent no answer to the save. It still applies on this page.")).toBeInTheDocument();
+  });
+
+  it("says each time a save gets no answer, and Retry saves the choice once the connection is back", async () => {
+    const answers = [() => Promise.reject(new TypeError("Failed to fetch")), () => Promise.reject(new TypeError("Failed to fetch")), async () => ({ success: true, intent: "saveRecipeView" })];
+    const send = vi.fn(() => answers.shift()!());
+    renderRecipe({ action: (args) => clientAction({ ...args, params: { id: "recipe-1" }, serverAction: send } as never) });
+    const sheet = await openPrintAndLayout();
+
+    await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
+    const retry = await within(sheet).findByRole("button", { name: "Retry" });
+    expect(within(sheet).getByText(/^No answer from Spoonjoy/)).toBeInTheDocument();
+    await userEvent.click(retry);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await userEvent.click(await within(sheet).findByRole("button", { name: "Retry" }));
+    expect(await within(sheet).findByText("Saved for every recipe")).toBeInTheDocument();
+    expect(within(sheet).getByRole("checkbox", { name: "Larger text" })).not.toBeChecked();
   });
 
   it("signed out, applies choices to this visit and offers sign-in to keep them", async () => {

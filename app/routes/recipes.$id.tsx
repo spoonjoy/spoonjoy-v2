@@ -13,6 +13,7 @@ import {
   useParams,
   useRouteError,
   useSubmit,
+  type ClientActionFunctionArgs,
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 import { RecipeNotFound } from "~/components/recipe/RecipeNotFound";
@@ -28,6 +29,8 @@ import {
 } from "~/lib/recipe-detail.server";
 import { Button } from "~/components/ouro/button/button";
 import { toast } from "~/lib/ouro/toast";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { submitOrReportLostRequest } from "~/lib/network-failure";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { Dialog as OuroDialog } from "~/components/ouro/dialog/dialog";
 import { Form } from "~/components/ouro/form/form";
@@ -125,8 +128,13 @@ export async function action({ request, params, context }: Route.ActionArgs) {
   return handleRecipeDetailAction({ request, params, context });
 }
 
-export async function clientAction({ request, params, serverAction }: Route.ClientActionArgs) {
+export async function clientAction(args: ClientActionFunctionArgs) {
+  const { request, params, serverAction } = args;
   const formData = await request.clone().formData();
+  // The layout dialog says a lost save itself, with its own Retry.
+  if (formData.get("intent") === SAVE_RECIPE_VIEW_INTENT) {
+    return submitOrReportLostRequest(serverAction, { intent: SAVE_RECIPE_VIEW_INTENT, resend: null });
+  }
   const confirmDeletion = (result: unknown) => {
     // Both delete implementations redirect here only after the delete/tombstone commit. A
     // single-fetch redirect is thrown, not returned; neither a 404 nor a login redirect proves it.
@@ -142,7 +150,7 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
     }
   };
   try {
-    const result = await serverAction();
+    const result = await keepPageWhenLost(args);
     confirmDeletion(result);
     return result;
   } catch (error) {
@@ -325,6 +333,24 @@ function RecipeDetail() {
   const [savedCookbookIds, setSavedCookbookIds] = useState<Set<string>>(
     () => new Set(savedInCookbookIds)
   );
+  // Each toggle still waiting for its answer, with whether the recipe was in that cookbook before it.
+  const unansweredToggles = useRef(new Map<string, boolean>());
+  // The location's key changes with every answer, so a second lost toggle goes back too.
+  useEffect(() => {
+    const unanswered = unansweredToggles.current;
+    if (actionData === null && unanswered.size > 0) {
+      const before = new Map(unanswered);
+      setSavedCookbookIds((prev) => {
+        const next = new Set(prev);
+        for (const [cookbookId, wasSaved] of before) {
+          if (wasSaved) next.add(cookbookId);
+          else next.delete(cookbookId);
+        }
+        return next;
+      });
+    }
+    unanswered.clear();
+  }, [actionData, location.key]);
   const isKept = isSaved || savedCookbookIds.size > 0;
   const [isAlreadyInList, setIsAlreadyInList] = useState(() => hasIngredientsInShoppingList);
   const loginRedirect = `/login?redirectTo=${encodeURIComponent(`/recipes/${recipe.id}`)}`;
@@ -441,6 +467,9 @@ function RecipeDetail() {
   useEffect(() => {
     if (actionData?.intent === "createSpoon" && typeof actionData.error === "string") {
       setSpoonAnswer(actionData);
+    } else if (actionData === null) {
+      // The last send got no answer, so an earlier refusal no longer says what happened.
+      setSpoonAnswer(undefined);
     }
   }, [actionData]);
 
@@ -668,6 +697,7 @@ function RecipeDetail() {
 
   const handleToggleCookbookSave = (cookbookId: string) => {
     const isCurrentlySaved = savedCookbookIds.has(cookbookId);
+    if (!unansweredToggles.current.has(cookbookId)) unansweredToggles.current.set(cookbookId, isCurrentlySaved);
 
     // Optimistic UI update
     setSavedCookbookIds((prev) => {

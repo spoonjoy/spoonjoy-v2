@@ -3051,6 +3051,111 @@ describe("Recipes $id Route", () => {
       await closeSaveModal(user);
     });
 
+    it("puts a cookbook toggle back each time its request gets no answer", async () => {
+      const user = userEvent.setup();
+      let send: () => Promise<unknown> = () => Promise.reject(new TypeError("Failed to fetch"));
+      const sent = vi.fn();
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id",
+          Component: RecipeDetail,
+          loader: () => ({
+            recipe: {
+              id: "recipe-1",
+              title: "Toggle Cookbook Recipe",
+              description: null,
+              servings: null,
+              coverImageUrl: null,
+              chef: { id: "user-1", username: "testchef" },
+              steps: [],
+            },
+            isOwner: true,
+            cookbooks: [
+              { id: "cb-unsaved", title: "Weeknights" },
+              { id: "cb-saved", title: "Favorites" },
+            ],
+            savedInCookbookIds: ["cb-saved"],
+          }),
+          action: async (args) => {
+            sent((await args.request.clone().formData()).get("intent"));
+            return clientAction({ ...args, serverAction: () => send() } as never);
+          },
+        },
+      ]);
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      await screen.findByRole("heading", { name: "Toggle Cookbook Recipe" });
+      await openSaveModalFromHeader();
+      await screen.findByRole("dialog", { name: "Save to cookbook" });
+
+      const unsaved = screen.getByTestId("cookbook-item-cb-unsaved");
+      const saved = screen.getByTestId("cookbook-item-cb-saved");
+      await user.click(unsaved);
+      await waitFor(() => expect(sent).toHaveBeenLastCalledWith("addToCookbook"));
+      await waitFor(() => expect(unsaved).toHaveAttribute("aria-pressed", "false"));
+      await user.click(saved);
+      await waitFor(() => expect(sent).toHaveBeenLastCalledWith("removeFromCookbook"));
+      await waitFor(() => expect(saved).toHaveAttribute("aria-pressed", "true"));
+
+      // Pressed twice before the answer, it goes back to where it was before the first press.
+      let lose: (error: Error) => void = () => {};
+      send = () => new Promise((_resolve, reject) => { lose = reject; });
+      await user.click(unsaved);
+      await user.click(unsaved);
+      await user.click(unsaved);
+      expect(unsaved).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(5));
+      await settleBrowserTasks();
+      lose(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(unsaved).toHaveAttribute("aria-pressed", "false"));
+
+      send = async () => ({ success: true });
+      await user.click(unsaved);
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(6));
+      await settleBrowserTasks();
+      expect(unsaved).toHaveAttribute("aria-pressed", "true");
+      await closeSaveModal(user);
+    });
+
+    it("stays on the recipe and says so when its delete gets no answer, and deletes when pressed again", async () => {
+      const send = vi.fn<() => Promise<unknown>>()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: "/recipes" } }));
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id",
+          Component: RecipeDetail,
+          loader: () => ({
+            recipe: {
+              id: "recipe-1",
+              title: "Kept Recipe",
+              description: null,
+              servings: null,
+              coverImageUrl: null,
+              chef: { id: "user-1", username: "testchef" },
+              steps: [],
+            },
+            isOwner: true,
+            cookbooks: [],
+            savedInCookbookIds: [],
+          }),
+          action: (args) => clientAction({ ...args, serverAction: send } as never),
+        },
+        { path: "/recipes", Component: () => <h1>All recipes</h1> },
+      ]);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+      await screen.findByRole("heading", { name: "Kept Recipe" });
+
+      await userEvent.click(await recipeMenuItem("Delete"));
+      await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+      expect(await screen.findByRole("alertdialog", { name: /^No answer from Spoonjoy/ })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Kept Recipe" })).toBeInTheDocument();
+
+      await userEvent.click(await recipeMenuItem("Delete"));
+      await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+      expect(await screen.findByRole("heading", { name: "All recipes" })).toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog", { name: /^No answer from Spoonjoy/ })).not.toBeInTheDocument();
+    });
+
     it("prevents blank cookbook creation submissions in the save modal", async () => {
       const user = userEvent.setup();
       const submittedIntents: string[] = [];

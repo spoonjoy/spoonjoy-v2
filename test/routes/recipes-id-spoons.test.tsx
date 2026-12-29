@@ -1,7 +1,7 @@
 import { readTimerCooks } from "~/lib/cook/timer-cook";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { faker } from "@faker-js/faker";
 import { createTestRoutesStub, findShownAlert, getShownAlert, queryShownAlert } from "../utils";
@@ -15,7 +15,7 @@ vi.mock("~/lib/ouro/share", async () => {
   return { ...actual, share: vi.fn(async () => "shared" as const) };
 });
 
-import { loader, action } from "~/routes/recipes.$id";
+import { loader, action, clientAction } from "~/routes/recipes.$id";
 import RecipeDetail from "~/routes/recipes.$id";
 import { createUser } from "~/lib/auth.server";
 import { sessionStorage } from "~/lib/session.server";
@@ -518,6 +518,70 @@ describe("Recipes $id route — spoons + provenance", () => {
     await userEvent.click(await recipeMenuItem(/log cook/i));
     await screen.findByRole("heading", { name: /log a cook/i });
     expect(queryShownAlert()).toBeNull();
+  });
+
+  it("keeps the SpoonDialog open with its note and photo when the cook gets no answer, and logs it with the same token next time", async () => {
+    const sent: { token: unknown; note: unknown; photo: string }[] = [];
+    const answers = [
+      async () => data({ intent: "createSpoon", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 }),
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      async () => ({ success: true, intent: "createSpoon", spoon: { id: "spoon-1" } }),
+    ];
+    const Stub = createTestRoutesStub([
+      {
+        path: "/recipes/:id",
+        Component: () => (
+          <>
+            <RecipeDetail />
+          <Toaster /></>
+        ),
+        loader: () => ({
+          recipe: { id: "r1", title: "Mock Recipe", description: null, servings: null, sourceUrl: null, chef: { id: "c1", username: "testchef", photoUrl: null }, steps: [] },
+          coverImageUrl: "/p.png",
+          isOwner: false,
+          cookbooks: [],
+          savedInCookbookIds: [],
+          hasIngredientsInShoppingList: false,
+          spoons: [],
+          isOriginCookCandidate: false,
+        }),
+        action: async (args) => {
+          const form = await args.request.clone().formData();
+          sent.push({ token: form.get("spoonToken"), note: form.get("note"), photo: (form.get("photo") as File).name });
+          return clientAction({ ...args, serverAction: answers.shift()! } as never);
+        },
+      },
+    ]);
+
+    render(<Stub initialEntries={["/recipes/r1"]} />);
+    await userEvent.click(await recipeMenuItem(/log cook/i));
+    await userEvent.type(await screen.findByLabelText(/^note/i), "saved once");
+    // HX FileField writes its files back into its input, which user-event's upload stub does not allow.
+    const chosen = new DataTransfer();
+    chosen.items.add(validImageFile("cook.png"));
+    const photoInput = screen.getByLabelText<HTMLInputElement>(/^photo/i);
+    photoInput.files = chosen.files;
+    fireEvent.change(photoInput);
+    const logCook = screen.getByRole("button", { name: /^log cook$/i });
+    await userEvent.click(logCook);
+    expect(await findShownAlert()).toHaveTextContent(D1_WRITE_UNAVAILABLE_MESSAGE);
+    await waitFor(() => expect(logCook).toBeEnabled());
+    await userEvent.click(logCook);
+
+    const notifications = screen.getByRole("region", { name: "Notifications" });
+    expect(await within(notifications).findByRole("alertdialog", { name: /^No answer from Spoonjoy/ })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Log a cook" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^note/i)).toHaveValue("saved once");
+    expect(screen.getByText("cook.png")).toBeInTheDocument();
+    // The earlier refusal no longer says what happened.
+    await waitFor(() => expect(screen.queryByText(D1_WRITE_UNAVAILABLE_MESSAGE)).toBeNull());
+
+    await waitFor(() => expect(logCook).toBeEnabled());
+    await userEvent.click(logCook);
+    expect(await within(notifications).findByRole("dialog", { name: "Cook logged." })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /log a cook/i })).toBeNull(), { timeout: 5000 });
+    expect(within(notifications).queryByRole("alertdialog")).toBeNull();
+    expect(sent).toEqual(Array(3).fill({ token: sent[0]!.token, note: "saved once", photo: "cook.png" }));
   });
 
   it("refuses an oversized spoon upload with 413 before buffering the whole body", async () => {
