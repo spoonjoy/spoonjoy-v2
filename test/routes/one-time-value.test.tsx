@@ -6,7 +6,7 @@ import { RouteErrorContent } from "~/components/errors/route-error";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
-import { hearAccount, keepOneTimeValue, noteRootAsked, notingWhenItBegan, oneTimeClock, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { hearAccount, keepOneTimeValue, noteRootAsked, notingWhenItBegan, oneTimeClock, revokeOneTimeValue, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
 import * as serverRoute from "~/routes/account.server-settings";
 import * as accountRoute from "~/routes/account.settings";
@@ -865,6 +865,19 @@ describe("the account a page and its values belong to", () => {
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
     await loading.end();
     await act(async () => void (await page));
+    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+  });
+
+  it("isn't back for a page that lists it but was asked for before its revoke was answered", async () => {
+    render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
+    act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
+    const loading = hold();
+    const page = notingWhenItBegan(() => loading.promise.then(() => ({})), "/", () => ["v1"]);
+    act(() => revokeOneTimeValue("v1")(false, oneTimeClock()));
+    await loading.end();
+    await act(async () => void (await page));
+    expect(screen.getByText("nothing")).toBeInTheDocument();
+    await act(async () => void (await notingWhenItBegan(async () => ({}), "/", () => ["v1"])));
     expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
   });
 });
