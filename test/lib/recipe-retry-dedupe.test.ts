@@ -173,6 +173,7 @@ describe("retried imports and forks", () => {
         (error: unknown) => ({ error }),
       ));
       await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      expect(await Promise.race(results)).toMatchObject({ error: { status: 409 } });
       finish();
       const answers = await Promise.all(results);
       expect(answers.filter((answer) => "value" in answer)).toHaveLength(1);
