@@ -363,6 +363,22 @@ describe("the meal plan's calendar link", () => {
       const field = () => screen.queryByRole("textbox", { name: "Calendar link" }) as HTMLInputElement | null;
       const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole("button", { name }));
 
+      it("keeps the reason on the sheet beside the link, once the plan has loaded, when the database was busy", async () => {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        page.serverAction.mockImplementationOnce(async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 }));
+        const loads = page.pageLoader.mock.calls.length;
+        await press(user, "Turn off link");
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1));
+        await waitFor(() => expect(field()).not.toBeNull());
+        await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+        expect(within(await sheet()).getByRole("alert")).toHaveTextContent(D1_WRITE_UNAVAILABLE_MESSAGE);
+      });
+
       /** Makes a link and presses Turn off, which ends without a word. The plan's next load is `next`'s. */
       async function turnOffWithoutAWord(next: (page: Awaited<ReturnType<typeof renderWithClient>>) => void) {
         const user = userEvent.setup();
@@ -540,7 +556,7 @@ describe("the meal plan's calendar link", () => {
     });
 
     it.each([
-      // Either way it may be off by now, so the sheet doesn't offer it.
+      // Either way it may be off by now, so the sheet doesn't offer it, and the plan can't say yet.
       ["gets no answer", async () => { throw new TypeError("Failed to fetch"); }],
       ["finds the database busy", async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 })],
     ])("still offers to turn the link off when turning it off after that failed load %s", async (_, refuse) => {
@@ -550,7 +566,7 @@ describe("the meal plan's calendar link", () => {
       await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
       await waitFor(() => expect(serverAction).toHaveBeenCalledTimes(2));
       await settled();
-      expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
+      expect(await within(await sheet()).findByText("Spoonjoy is checking whether your new link still works.")).toBeInTheDocument();
       expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
       expect(within(await sheet()).queryByText(/Made your calendar link/)).toBeNull();
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();

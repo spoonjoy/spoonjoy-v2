@@ -237,22 +237,33 @@ describe("a new token", () => {
     expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
   });
 
-  it.each([
-    ["the database is busy, after it may have been saved", { success: false, error: "temporarily_unavailable", message: "Try again soon." }, 503],
-    ["it was revoked before, in another tab", { success: false, error: "credential_not_found", message: "Already revoked." }, 200],
-  ])("stays off the screen, and off the error page, when it is revoked and %s", async (_case, refusal, status) => {
+  it("stays off the screen, and off the error page, when it was revoked before, in another tab", async () => {
     const { user, answer, load, send } = await showToken();
-    answer.mockResolvedValueOnce(data(refusal, { status }));
-    if (status === 200) load.mockRejectedValue(outage());
+    answer.mockResolvedValueOnce({ success: false, error: "credential_not_found", message: "Already revoked." });
+    load.mockRejectedValue(outage());
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
-    if (status === 200) expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
-    else expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
     expect(screen.queryByText("sj_shown_once")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
-    load.mockResolvedValue(accountPage(status === 200 ? [] : [CREDENTIAL]));
+    load.mockResolvedValue(accountPage());
     await send({ intent: "updateUserInfo" });
     expect(await screen.findByRole("button", { name: "Make token" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(status === 200 ? 0 : 1));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
+  it.each([["wasn't", [CREDENTIAL], 1], ["was", [], 0]])("is off the screen when its revoke finds the database busy, until the page has loaded by itself: it %s revoked", async (_case, listed, shown) => {
+    const { user, answer, load } = await showToken();
+    answer.mockResolvedValueOnce(data({ success: false, error: "temporarily_unavailable", message: "Try again soon." }, { status: 503 }));
+    const reload = hold();
+    const loads = load.mock.calls.length;
+    load.mockImplementation(() => reload.promise.then(() => accountPage(listed)));
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await reload.end();
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Revoke Moving my kitchen" })).toHaveLength(shown));
+    expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown);
   });
 
   it("comes back after a password change that turned out to be made before, and so disconnected nothing", async () => {
