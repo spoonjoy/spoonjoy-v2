@@ -66,7 +66,8 @@ export const renameCookbook = defineAction({
 
 export const deleteCookbook = defineAction({
   id: "delete_cookbook",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Delete cookbook",
   description: "Delete one of your cookbooks. Its recipes are kept.",
   agent: "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes. When an ordinary and a smart cookbook share the title, it asks for the id.",

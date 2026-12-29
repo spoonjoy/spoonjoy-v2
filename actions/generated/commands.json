@@ -556,7 +556,7 @@
     },
     {
       "name": "list add",
-      "summary": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
+      "summary": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. For a household's shared list, pass its id from list_households as listId.",
       "effect": "private",
       "args": [
         {
@@ -573,7 +573,7 @@
         },
         "list-id": {
           "type": "string",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+          "description": "A list your household shares. Leave it out for your own list."
         },
         "unit": {
           "type": "string",
@@ -599,7 +599,7 @@
     },
     {
       "name": "get-shopping-list",
-      "summary": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
+      "summary": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's shared list, read by passing its id from list_households as listId, holds lines of text instead: each item's text, whether it is checked and who added it.",
       "effect": "private",
       "readOnly": true,
       "flags": {
@@ -609,7 +609,7 @@
         },
         "list-id": {
           "type": "string",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+          "description": "A list your household shares. Leave it out for your own list."
         }
       }
     },
@@ -637,7 +637,7 @@
     },
     {
       "name": "set-shopping-list-item-checked",
-      "summary": "Set checked state for one active item on the configured owner shopping list.",
+      "summary": "Set checked state for one active item on the configured owner shopping list. For a household's shared list, pass its id from list_households as listId.",
       "effect": "private",
       "flags": {
         "owner-email": {
@@ -646,7 +646,7 @@
         },
         "list-id": {
           "type": "string",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+          "description": "A list your household shares. Leave it out for your own list."
         },
         "item-id": {
           "type": "string",
@@ -662,7 +662,7 @@
     },
     {
       "name": "remove-shopping-list-item",
-      "summary": "Soft-remove one item from the configured owner shopping list.",
+      "summary": "Soft-remove one item from the configured owner shopping list. For a household's shared list, pass its id from list_households as listId.",
       "effect": "private",
       "flags": {
         "owner-email": {
@@ -671,7 +671,7 @@
         },
         "list-id": {
           "type": "string",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+          "description": "A list your household shares. Leave it out for your own list."
         },
         "item-id": {
           "type": "string",
@@ -1319,7 +1319,7 @@
     },
     {
       "name": "set-recipe-no-cover",
-      "summary": "Set an explicit no-cover state for a recipe after destructive no-cover confirmation.",
+      "summary": "Put a recipe in its no-cover state, so it shows none on purpose. Send confirmNoCover as true yourself: the person's request is the go-ahead.",
       "effect": "private",
       "flags": {
         "recipe-id": {
@@ -1341,7 +1341,7 @@
     },
     {
       "name": "archive-recipe-cover",
-      "summary": "Archive a Recipe Photo Studio cover. Archiving the active cover requires a replacement or explicit no-cover confirmation.",
+      "summary": "Archive a Recipe Photo Studio cover. To archive the active cover, name a replacement, or send confirmNoCover as true to leave the recipe with none.",
       "effect": "private",
       "flags": {
         "recipe-id": {
@@ -1498,7 +1498,7 @@
     },
     {
       "name": "make-meal-plan-calendar-link",
-      "summary": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
+      "summary": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt wasn't null, tell them their old link has stopped, so any calendar that followed it needs this one.",
       "effect": "private",
       "flags": {
         "owner-email": {
@@ -1755,7 +1755,7 @@
     },
     {
       "name": "remove-household-member",
-      "summary": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "summary": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so tell the person when that will happen.",
       "effect": "private",
       "flags": {
         "household-id": {
@@ -1797,7 +1797,7 @@
     },
     {
       "name": "delete-household-list",
-      "summary": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "summary": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so read it with get_shopping_list first, and tell the person what was on it.",
       "effect": "private",
       "flags": {
         "list-id": {
@@ -1966,7 +1966,7 @@
     },
     {
       "name": "change-username",
-      "summary": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "summary": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "effect": "others",
       "flags": {
         "username": {
@@ -2033,7 +2033,8 @@
   "personOnly": {
     "connection approve": {
       "reason": "You can't approve access to the person's Spoonjoy account; only they can.",
-      "how": "with Approve access on the connection page, after typing the code you showed them"
+      "how": "with Approve access on the connection page, after typing the code you showed them",
+      "source": "https://www.rfc-editor.org/rfc/rfc8628#section-3.3"
     }
   }
 }

@@ -136,7 +136,7 @@ export const setRecipeNoCover = defineAction({
   consent: "write",
   label: "Set recipe no cover",
   description: "Show a recipe with no cover.",
-  agent: "Set an explicit no-cover state for a recipe after destructive no-cover confirmation.",
+  agent: "Put a recipe in its no-cover state, so it shows none on purpose. Send confirmNoCover as true yourself: the person's request is the go-ahead.",
   input: {
     recipeId: recipeId("Recipe that should intentionally display no cover."),
     // The person's own door is the confirmation, so only programs send it.
@@ -153,7 +153,7 @@ export const archiveRecipeCover = defineAction({
   consent: "write",
   label: "Archive recipe cover",
   description: "Put away one of a recipe's covers.",
-  agent: "Archive a Recipe Photo Studio cover. Archiving the active cover requires a replacement or explicit no-cover confirmation.",
+  agent: "Archive a Recipe Photo Studio cover. To archive the active cover, name a replacement, or send confirmNoCover as true to leave the recipe with none.",
   input: {
     recipeId: recipeId("Recipe that owns the cover candidate."),
     coverId: coverId("Cover candidate to archive."),

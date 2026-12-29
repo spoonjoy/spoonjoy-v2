@@ -379,6 +379,63 @@ test.describe("Recipe create and edit", () => {
     });
   });
 
+  // ROADMAP: not something new: deleting a step again after a lost answer already worked, but the message covered its buttons.
+  test("a step whose delete gets no answer can be deleted again with the message still up @mutates", async ({
+    page,
+    isMobile,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const title = `Journey Lost Delete ${testInfo.project.name} ${Date.now().toString(36)}`;
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const deleteDialog = page.getByRole("alertdialog", { name: "Delete step" });
+    const deleteStep = editPageStep(page, 1).getByRole("button", { name: "Delete", exact: true });
+
+    await page.goto("/recipes/new");
+    await waitForHydration(page);
+    await page.getByLabel(requiredLabel("Title"), { exact: true }).fill(title);
+    await page.getByRole("button", { name: "Add step", exact: true }).click();
+    const card = page.getByRole("article", { name: "Step 1", exact: true });
+    await card.getByLabel("Instructions").fill("Toast the bread");
+    await card.getByRole("switch", { name: "AI Parse" }).setChecked(false);
+    await card.getByLabel("Quantity").fill("2");
+    await card.getByLabel("Unit").fill("slice");
+    await card.getByLabel("Ingredient", { exact: true }).fill("bread");
+    await card.getByRole("button", { name: "Add ingredient" }).click();
+    await expect(card.getByRole("button", { name: "Remove bread" })).toBeVisible();
+    await page.getByRole("button", { name: "Create recipe", exact: true }).click();
+    await expect(page).toHaveURL(RECIPE_URL);
+    await page.goto(`${new URL(page.url()).pathname}/edit`);
+    await waitForHydration(page);
+    await expect(editPageStep(page, 1)).toContainText("Toast the bread");
+
+    // The phone is on its side, where the box and the message have the least room.
+    if (isMobile) await page.setViewportSize({ width: 734, height: 343 });
+    const editRequest = (url: URL) => url.pathname.endsWith("/edit.data");
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/edit\.data/, optional: true });
+    await page.route(editRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.abort("connectionreset");
+    });
+    await deleteStep.click();
+    await deleteDialog.getByRole("button", { name: "Confirm" }).click();
+    await expect(lostMessage).toBeVisible();
+    await expect(deleteDialog).toHaveCount(0);
+
+    // Asked again, the whole box is clear of the message, and Confirm works where it is.
+    await page.unroute(editRequest);
+    await deleteStep.click();
+    await expectClear(lostMessage, deleteDialog);
+    await testInfo.attach("lost-delete-message", { body: await page.screenshot(), contentType: "image/png" });
+    await pressInPlace(page, deleteDialog.getByRole("button", { name: "Confirm" }), isMobile);
+    await expect(editPageStep(page, 1)).toHaveCount(0);
+    await expect(lostMessage).toHaveCount(0);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("heading", { level: 1, name: "Edit Recipe", exact: true })).toBeVisible();
+      await expect(editPageStep(page, 1)).toHaveCount(0);
+    });
+  });
+
   test("a planned note that gets no answer leaves its sheet's fields and button clear of the message", async ({ page, isMobile, expectConsoleError }, testInfo) => {
     const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
     await page.goto("/plan?week=2027-03-01");

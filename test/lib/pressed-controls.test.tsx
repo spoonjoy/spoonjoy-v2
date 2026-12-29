@@ -3,6 +3,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@te
 import { Form, createMemoryRouter, redirect, RouterProvider, useFetcher, useNavigation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileNavToaster } from "~/components/navigation/mobile-nav";
+import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { Sheet } from "~/components/ouro/sheet/sheet";
 import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
@@ -54,10 +55,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
     return this.matches('[data-ouro="toast"]') ? messageHeight : heights[this.textContent ?? ""] ?? 0;
   });
-  // Only a sheet or dialog's body has a place in the layout, the same as where it shows.
+  // Only a sheet or dialog's body, or a confirm box, has a place in the layout, the same as where it shows.
   const laidOut = (name: "offsetTop" | "offsetLeft" | "offsetWidth", place: (text: string) => number | undefined) =>
     vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) {
-      return (this.matches("[data-ouro-sheet-content], [data-ouro-dialog-content]") && place(this.textContent ?? "")) || 0;
+      return (this.matches("[data-ouro-sheet-content], [data-ouro-dialog-content], [data-ouro-confirm]") && place(this.textContent ?? "")) || 0;
     });
   laidOut("offsetTop", (text) => tops[text]);
   laidOut("offsetLeft", (text) => lefts[text] ?? 1000);
@@ -393,6 +394,102 @@ describe("the lost-request message and the control that was pressed", () => {
     toaster.removeAttribute("data-ouro-toaster-moved");
     await waitFor(() => expect(hasRoom(body)).toBe(true));
     expect(roomInside()).toBe("132px");
+  });
+
+  describe("with a confirm box opened again after its answer was lost", () => {
+    const box = () => screen.findByRole("alertdialog", { name: "Delete step" });
+
+    function StepPage({ barred }: { barred: boolean }) {
+      const [asking, setAsking] = useState(false);
+      const { submit } = useFetcher();
+      return (
+        <>
+          <div style={barred ? { position: "fixed" } : undefined}><button type="button" onClick={() => setAsking(true)}>Delete</button></div>
+          <ConfirmDialog open={asking} onOpenChange={setAsking} title="Delete step" confirmLabel="Confirm" onConfirm={() => { void submit({}, { method: "post" }); }} />
+        </>
+      );
+    }
+
+    async function loseThenAskAgain(barred: boolean) {
+      const router = createMemoryRouter([
+        { path: "/", element: <><StepPage barred={barred} /><MobileNavToaster isAuthenticated /></>, action: (args) => keepPageWhenLost({ ...args, serverAction: lost as never }) },
+      ]);
+      render(<RouterProvider router={router} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+      await message();
+      await waitFor(() => expect(document.querySelector("[data-ouro-confirm]")).toBeNull());
+      if (barred) await waitFor(() => expect(lift()).toBe("78px"));
+      fireEvent.click(button("Delete"));
+      return (await box()).parentElement!;
+    }
+
+    it("centres the box above the message, which stays up", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 700 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      await waitFor(() => expect(hasRoom(around)).toBe(true));
+      expect(roomInside()).toBe("132px");
+      expect(await message()).toBeInTheDocument();
+    });
+
+    it("brings the button with focus back into sight in a box the message has just made shorter, once", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      const intoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      // The window gets shorter, and the message is over the box.
+      tops["Delete stepCancelConfirm"] = 700;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(true);
+      expect(intoView.mock.contexts).toEqual([cancel]);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(intoView).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the box its room while keyboard focus has the message at the window's top, which it stays at", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      const toaster = screen.getByRole("region", { name: "Notifications" });
+      toaster.setAttribute("data-ouro-toaster-moved", "top");
+      tops["Delete stepCancelConfirm"] = 700;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(true);
+      expect(toaster).toHaveAttribute("data-ouro-toaster-moved", "top");
+    });
+
+    it("gives room to a box with focus nowhere in it", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      cancel.blur();
+      tops["Delete stepCancelConfirm"] = 700;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(true);
+    });
+
+    it("leaves a box the message is not over where it is", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(false);
+    });
+
+    it("comes down from above the fixed button that opened the box, and rises again once the box closes", async () => {
+      tops = { Delete: 830, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      await loseThenAskAgain(true);
+      await waitFor(() => expect(lift()).toBe(""));
+      expect(keptClear()).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(lift()).toBe("78px"));
+    });
   });
 
   it("leaves a sheet beside the message as it is", async () => {

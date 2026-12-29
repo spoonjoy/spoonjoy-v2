@@ -12,9 +12,11 @@ const LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="list
 const TOASTS = '[data-ouro="toaster"]';
 // The part of HX's sheets and dialogs that scrolls; a footer stays put below it.
 const LAYER_SCROLLER = "[data-ouro-sheet-content], [data-ouro-dialog-content]";
+// HX's ConfirmDialog: all question and buttons, with no part that scrolls. The viewport around it centres it.
+const CONFIRM_BOX = "[data-ouro-confirm]";
 // A sheet's phone keyboard moves it by a style on this.
 const SHEET_VIEWPORT = '[data-slot="sheet-viewport"]';
-/** Gives a sheet or dialog's body room at its end for the message (tailwind.css). Its inline padding is Base UI's, for the keyboard. */
+/** Gives a sheet or dialog's body, or the viewport around a confirm box, room at its end for the message (tailwind.css). Its inline padding is Base UI's, for the keyboard. */
 const ROOM_ATTRIBUTE = "data-message-room";
 
 /** A pressed control, then what it was in, innermost first. A control in a dialog or menu has only what is inside that. */
@@ -83,24 +85,27 @@ function heightOf(message: HTMLElement): number {
 
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
 
-/** Where the message rests when it isn't raised. The toast itself is still sliding in, so this reads its viewport. */
+/** Where the message rests when it is neither raised nor at the window's top. The toast itself is still sliding in, so this reads its viewport. */
 function restOf(message: HTMLElement): Box {
   const toaster = message.closest<HTMLElement>(TOASTS)!;
   const raised = toaster.style.bottom;
+  const moved = toaster.getAttribute(TOASTER_MOVED);
   if (raised) toaster.style.bottom = "";
+  if (moved) toaster.removeAttribute(TOASTER_MOVED);
   const { left, right, bottom } = toaster.getBoundingClientRect();
   if (raised) toaster.style.bottom = raised;
+  if (moved) toaster.setAttribute(TOASTER_MOVED, moved);
   return { left, right, bottom, top: bottom - heightOf(message) };
 }
 
-/** Where a sheet or dialog's body is laid out, wherever its opening, closing or a drag has moved it for now. */
-function layoutOf(scroller: HTMLElement): Box {
+/** Where a sheet or dialog's body, or a confirm box, is laid out, wherever its opening, closing or a drag has moved it for now. */
+function layoutOf(element: HTMLElement): Box {
   let [left, top] = [0, 0];
-  for (let node: Element | null = scroller; node instanceof HTMLElement; node = node.offsetParent) {
+  for (let node: Element | null = element; node instanceof HTMLElement; node = node.offsetParent) {
     left += node.offsetLeft;
     top += node.offsetTop;
   }
-  return { left, top, right: left + scroller.offsetWidth, bottom: top + scroller.offsetHeight };
+  return { left, top, right: left + element.offsetWidth, bottom: top + element.offsetHeight };
 }
 
 type Place = { scroller: Window | HTMLElement; at: number };
@@ -139,7 +144,8 @@ function unmark() {
  * Keeps these controls in reach while the message with this toast id shows, until `letGoOfAll`. The page gets room at
  * its end for the message (tailwind.css), as does the body of any open sheet or dialog the message is over, and
  * whichever holds the control scrolls if the message covers it. For a control neither can scroll, the toasts rise
- * instead. This measures again when the layout moves, such as when a phone's keyboard closes and its sheet drops, and
+ * instead. A confirm box the message is over is centred in what is above the message, and nothing behind it counts until
+ * it has gone. This measures again when the layout moves, such as when a phone's keyboard closes and its sheet drops, and
  * scrolls again only if the person hasn't. What opened a dialog counts once the dialog has gone. Several saves can be
  * lost at once and one message speaks for them all, so these join the ones already kept. A page may swap a control for
  * another while it saves, or once it is pressed, so for one that is gone it is the closest thing around it still there.
@@ -168,23 +174,41 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     // The phone's menu keeps its sheet on the page, hidden, while it is closed.
     const scrollers = [...document.querySelectorAll<HTMLElement>(LAYER_SCROLLER)].filter((scroller) => !scroller.closest("[hidden]"));
     if (moved) for (const press of current) unmeasured.add(press);
-    // Keyboard focus under the message sends it to the window's top: this measures once it is back.
-    if (message.closest(TOASTS)!.hasAttribute(TOASTER_MOVED)) return;
+    const boxes = [...document.querySelectorAll<HTMLElement>(CONFIRM_BOX)];
+    // Keyboard focus under the message sends it to the window's top: this measures once it is back. A confirm box gets its
+    // room meanwhile, because the message comes back only once the box's focused button is clear of the bottom.
+    if (!boxes.length && message.closest(TOASTS)!.hasAttribute(TOASTER_MOVED)) return;
+    // Rising above a control behind a confirm box would put the message over the box.
+    if (boxes.length) for (const press of current) {
+      const control = controlOf(press);
+      if (!control.matches(KEEP_CLEAR)) continue;
+      control.removeAttribute(KEEP_CLEAR_ATTRIBUTE);
+      left.delete(press);
+    }
     // The page behind an open sheet or dialog stays still. Its control's turn comes once that has gone.
-    const due = current.filter((press) => (unmeasured.has(press) || !left.has(press)) && !(scrollers.length && scrollerOf(controlOf(press)) === window));
-    if (!due.length && !scrollers.length && toastsBehind(message) === behind) return;
+    const due = boxes.length ? [] : current.filter((press) => (unmeasured.has(press) || !left.has(press)) && !(scrollers.length && scrollerOf(controlOf(press)) === window));
+    if (!due.length && !scrollers.length && !boxes.length && toastsBehind(message) === behind) return;
     for (const press of due) unmeasured.delete(press);
     behind = toastsBehind(message);
     // Before the room below makes a scroller longer.
     for (const [press, place] of left) if (place && hasScrolledFrom(place)) left.set(press, null);
 
     const rest = restOf(message);
+    // Reading that can take the toaster's mark off and put it back, which isn't a change to measure again for.
+    page.takeRecords();
     const root = document.documentElement;
     root.style.setProperty("--sj-message-height", `${heightOf(message)}px`);
     // Enough wherever a sheet or dialog's body ends, since that is never below the window.
     root.style.setProperty("--sj-message-room", `${root.clientHeight - rest.top + GAP}px`);
     // Room already given stays: it is what moved the body's end.
     for (const scroller of scrollers) if (overlap(layoutOf(scroller), rest)) scroller.setAttribute(ROOM_ATTRIBUTE, "");
+    for (const box of boxes) {
+      const around = box.parentElement!;
+      if (around.hasAttribute(ROOM_ATTRIBUTE) || !overlap(layoutOf(box), rest)) continue;
+      around.setAttribute(ROOM_ATTRIBUTE, "");
+      // A box that now has to scroll starts at its title, which can leave the button with focus out of sight below.
+      box.querySelector(":focus")?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
 
     const unscrolled = due.filter((press) => left.get(press) !== null);
     for (const scroller of new Set(unscrolled.map(controlOf).map(scrollerOf))) {
