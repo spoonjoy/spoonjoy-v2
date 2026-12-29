@@ -19,7 +19,9 @@ describe("remainingSignInMethods", () => {
     expect(remainingSignInMethods(["google", "github", "apple"], true)).toBe("Google, GitHub, Apple or a passkey");
   });
 
-  it("leaves out a provider it doesn't know", () => {
-    expect(remainingSignInMethods(["myspace", "github"], false)).toBe("GitHub");
+  it("names a self-hosted server's own provider as single sign-on, never by its address", () => {
+    const own = "oidc:https://auth.example.test/realms/kitchen";
+    expect(remainingSignInMethods([own], false)).toBe("single sign-on");
+    expect(remainingSignInMethods([own, "google"], true)).toBe("Google, single sign-on or a passkey");
   });
 });
