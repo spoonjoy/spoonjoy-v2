@@ -162,7 +162,7 @@ describe("password login on a D1 binding", () => {
       const answer = await login(failure);
       expect(answer).toMatchObject({
         init: { status: 503 },
-        data: { errors: { general: "Spoonjoy's database isn't answering, so we couldn't sign you in. Try again in a moment." } },
+        data: { errors: { general: "Spoonjoy's database isn't answering, so this sign-in didn't go through. Try again in a moment." } },
       });
       expect(JSON.stringify(answer)).not.toContain("__session");
     }
