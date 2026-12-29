@@ -24,7 +24,8 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, mealsShown, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
-import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -77,7 +78,12 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
+  const made = answer as PlanActionAnswer;
+  if (made?.intent === "make-feed-link" && made.feedUrl) keepOneTimeResult(args.request, answer);
+  return answer;
+}
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
   return keepPageWhenReloadFails(args);
@@ -120,6 +126,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function PlanPage() {
+  usePageForOneTimeResult();
   const { week, weekNamed, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);
