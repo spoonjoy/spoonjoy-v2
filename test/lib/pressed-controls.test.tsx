@@ -433,6 +433,46 @@ describe("the lost-request message and the control that was pressed", () => {
       expect(await message()).toBeInTheDocument();
     });
 
+    it("brings the button with focus back into sight in a box the message has just made shorter, once", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      const intoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+      // The window gets shorter, and the message is over the box.
+      tops["Delete stepCancelConfirm"] = 700;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(true);
+      expect(intoView.mock.contexts).toEqual([cancel]);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(intoView).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the box its room while keyboard focus has the message at the window's top, which it stays at", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      const toaster = screen.getByRole("region", { name: "Notifications" });
+      toaster.setAttribute("data-ouro-toaster-moved", "top");
+      tops["Delete stepCancelConfirm"] = 700;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(true);
+      expect(toaster).toHaveAttribute("data-ouro-toaster-moved", "top");
+    });
+
+    it("gives room to a box with focus nowhere in it", async () => {
+      tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
+      heights = { "Delete stepCancelConfirm": 160 };
+      const around = await loseThenAskAgain(false);
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      await waitFor(() => expect(cancel).toHaveFocus());
+      cancel.blur();
+      tops["Delete stepCancelConfirm"] = 700;
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(hasRoom(around)).toBe(true);
+    });
+
     it("leaves a box the message is not over where it is", async () => {
       tops = { Delete: 300, "Delete stepCancelConfirm": 370 };
       heights = { "Delete stepCancelConfirm": 160 };
