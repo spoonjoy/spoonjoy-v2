@@ -114,12 +114,17 @@ export function clientAction(args: Route.ClientActionArgs) {
     valueIn: (answer) => (answer.invite ? inviteLinkIn(answer) : undefined),
     // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
     saved: ({ invite }, shown) => ({ ...shown, invites: [invite!, ...shown.invites.filter(({ id }) => id !== invite!.id)] }),
-    ends: (form) => (form.get("intent") === "revoke" ? String(form.get("inviteId")) : undefined),
+    ends(form) {
+      const intent = form.get("intent");
+      // A restore brings back the backup's invites, so the page has to say whether a new one is among them.
+      if (intent === "restore") return "list";
+      return intent === "revoke" ? String(form.get("inviteId")) : undefined;
+    },
   });
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+  return keepPageWhenReloadFails<PageData>(args, ({ invites }) => invites.map(({ id }) => id));
 }
 
 export async function action(args: Route.ActionArgs) {

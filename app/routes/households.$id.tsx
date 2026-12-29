@@ -101,6 +101,8 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 type InviteMade = { inviteUrl: string; inviteId: string; invitedAs: string; inviteDays: number; viewerId: string };
 const inviteLinkIn = ({ inviteId, inviteUrl, viewerId }: InviteMade): OneTimeValue => ({ id: inviteId, label: "Invite link", value: inviteUrl, account: viewerId });
 type PageData = Awaited<ReturnType<typeof loader>>;
+/** The new links that have gone to the clipboard by themselves. */
+const copiedOnce = new WeakSet<InviteMade>();
 
 export function clientAction(args: Route.ClientActionArgs) {
   return saveOnOneTimePage<InviteMade, PageData>(args, {
@@ -110,7 +112,7 @@ export function clientAction(args: Route.ClientActionArgs) {
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+  return keepPageWhenReloadFails<PageData>(args, ({ linkInviteIds }) => linkInviteIds);
 }
 
 export async function action(args: Route.ActionArgs) {
@@ -205,14 +207,15 @@ export default function HouseholdPage() {
   const { household, linkInviteIds } = useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const answered = useActionData<typeof action>();
-  // An answer goes once the page has loaded again for a later one, so the page never says two saves' outcomes at once.
-  const actionData = useCurrentAnswer(answered, navigation.state !== "idle");
-  const error = actionData && "error" in actionData ? actionData.error : null;
   // A link is made apart from the page's other forms, so none of them can drop the answer that brings it.
   const linkFetcher = useFetcher<typeof action>({ key: `invite-link-${household.id}` });
-  const linkRefusal = useCurrentAnswer(linkFetcher.data, linkFetcher.state !== "idle");
+  // An answer goes once the page has loaded again for a later one, or the other form has its own, so the page never says
+  // two saves' outcomes at once.
+  const actionData = useCurrentAnswer(answered, navigation.state !== "idle", linkFetcher.data);
+  const linkRefusal = useCurrentAnswer(linkFetcher.data, linkFetcher.state !== "idle", answered);
   const linkAnswer = linkFetcher.data ?? answered;
   const invite = useOneTimeAnswer((linkAnswer && "inviteUrl" in linkAnswer ? linkAnswer : undefined) as InviteMade | undefined, inviteLinkIn, linkInviteIds);
+  const error = actionData && "error" in actionData ? actionData.error : null;
   const linkError = linkRefusal && "error" in linkRefusal ? linkRefusal.error : null;
   const linkToken = useAnswerWriteToken(linkFetcher.data, Boolean(linkFetcher.data && "inviteUrl" in linkFetcher.data));
   function sendInvite(event: FormEvent<HTMLFormElement>) {
@@ -237,12 +240,14 @@ export default function HouseholdPage() {
   // A new invite link goes straight to the clipboard where the browser allows it; the field below shows it either way.
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   useEffect(() => {
-    if (!invite?.inviteUrl) return;
+    // Once: the page can come back with it after an error page, when they may have copied something else.
+    if (!invite || copiedOnce.has(invite)) return;
+    copiedOnce.add(invite);
     navigator.clipboard?.writeText(invite.inviteUrl).then(
       () => setCopiedLink(invite.inviteUrl),
       () => setCopiedLink(null),
     );
-  }, [invite?.inviteUrl]);
+  }, [invite]);
   const submit = useSubmit();
   // The person whose role change or removal the server is still deciding. Their row keeps the role it has, with a
   // spinner, until the answer comes back: the new role, or the reason in the alert above and the old role kept.

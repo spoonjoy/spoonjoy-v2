@@ -45,6 +45,7 @@ import { remainingSignInMethods } from "~/lib/sign-in-methods";
 import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
@@ -124,7 +125,7 @@ export function clientAction(args: Route.ClientActionArgs) {
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+  return keepPageWhenReloadFails<PageData>(args, ({ user }) => user.apiCredentials!.map(({ id }) => id));
 }
 
 export async function action(args: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
@@ -193,6 +194,10 @@ export default function AccountSettings() {
   // A new token's secret stays while a later request is lost.
   const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (actionData?.intent === "createApiToken" ? actionData : undefined);
   const tokenFormToken = useAnswerWriteToken(tokenFetcher.data, tokenFetcher.data?.success === true);
+  const tokenRefusal = useCurrentAnswer(tokenAnswer, tokenFetcher.state !== "idle", actionData, passwordFetcher.data);
+  const [lastMade, setLastMade] = useState("none");
+  const madeId = tokenFetcher.data?.token?.id;
+  if (madeId && madeId !== lastMade) setLastMade(madeId);
   const [passwordBaseline, setPasswordBaseline] = useState(initialActionData);
   const passwordAnswer = passwordFetcher.data;
   const passwordData = passwordAnswer ?? passwordBaseline;
@@ -499,8 +504,8 @@ export default function AccountSettings() {
           without exposing token secrets.
         </Text>
 
-        {/* Keyed on the token it made, so the form starts empty again after each one. */}
-        <tokenFetcher.Form key={newToken?.id ?? "new"} method="post" className="mt-5 grid gap-4" data-testid="make-api-token">
+        {/* Keyed on the last token it made, so the form starts empty again after each one, and only then. */}
+        <tokenFetcher.Form key={lastMade} method="post" className="mt-5 grid gap-4" data-testid="make-api-token">
           <input type="hidden" name="intent" value="createApiToken" />
           <input type="hidden" name="token" value={tokenFormToken} />
           <RadioGroup legend="What it's for" name="purpose" options={TOKEN_PURPOSES} defaultValue="move" />
@@ -522,13 +527,13 @@ export default function AccountSettings() {
             <CodeBlock code={newToken.secret} title="Your new token" copyLabel="Copy token" wrap />
           </div>
         ) : null}
-        {tokenAnswer?.success === false ? (
+        {tokenRefusal?.success === false ? (
           <Alert
             tone="destructive"
             className="mt-4"
             title="No token made"
-            description={tokenAnswer.message}
-            action={tokenAnswer.error === "signed_out" ? <Link href="/login?redirectTo=%2Faccount%2Fsettings">Sign in again</Link> : undefined}
+            description={tokenRefusal.message}
+            action={tokenRefusal.error === "signed_out" ? <Link href="/login?redirectTo=%2Faccount%2Fsettings">Sign in again</Link> : undefined}
           />
         ) : null}
 

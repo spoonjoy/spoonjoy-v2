@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
-import { useLoaderData, useLocation, useRouteLoaderData } from "react-router";
+import { useLocation, useRouteLoaderData } from "react-router";
 
 /**
  * Something Spoonjoy shows once, such as a new link. `label` names it to the person, `id` is what its page's data lists
@@ -21,8 +21,20 @@ const keptBefore = new WeakSet<object>();
 /** Counts saves, answers and page loads, to tell which came first. */
 let clock = 0;
 const loadBegan = new WeakMap<object, number>();
+const answeredAt = new WeakMap<object, number>();
 
 export const oneTimeClock = () => ++clock;
+
+/** Notes that a save's answer came, so a page can tell it from older data and older answers. */
+export function noteAnswer(answer: object): void {
+  answeredAt.set(answer, oneTimeClock());
+}
+
+/** Whether `page` was asked for before the save behind `answer` was answered, so it may not show that save. */
+export const isOlderPage = (page: object, answer: unknown) => (loadBegan.get(page) ?? Infinity) < (answeredAt.get(answer as object) ?? 0);
+
+/** Whether `other` came after `answer`. */
+export const cameAfter = (other: unknown, answer: unknown) => (answeredAt.get(other as object) ?? 0) > (answeredAt.get(answer as object) ?? 0);
 
 const listeners = new Set<() => void>();
 function set(next: Kept | null) {
@@ -41,6 +53,24 @@ export function hearAccount(id: string | null, at = oneTimeClock()): void {
   if (at < account.at) return;
   account = { id, at };
   if (kept?.account && kept.account !== id) set(null);
+}
+
+export const ACCOUNT_CHECK_MS = 2_000;
+
+/**
+ * Asks the server whose account this tab is, while a value is kept: most answers don't say, and another tab can have
+ * signed out or in as somebody else. No answer, or not soon, says nothing about the account, so the value stays.
+ */
+export async function checkAccount(): Promise<void> {
+  if (!kept?.account) return;
+  const asked = oneTimeClock();
+  try {
+    const me = await fetch("/api/v1/me", { signal: AbortSignal.timeout(ACCOUNT_CHECK_MS) });
+    if (me.status === 401) hearAccount(null, asked);
+    else if (me.ok) hearAccount(((await me.json()) as { data: { id: string } }).data.id, asked);
+  } catch {
+    // Offline, too slow, or the server is down.
+  }
 }
 
 const heardRoots = new WeakSet<object>();
@@ -128,37 +158,43 @@ export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
 
 /**
  * The answer that brought the page's one-time value, or undefined. `answer` is the form's own, for a page that opened
- * with it (without JavaScript), and `valueOf` finds its value. `listed` has the ids the page lists as working: only a
- * load that began after the value was made, and after any save that may have ended it, can say it is gone.
+ * with it (without JavaScript), `valueOf` finds its value, and `listed` has the ids the page lists as working.
  */
 export function useOneTimeAnswer<T extends object>(answer: T | undefined, valueOf: (answer: T) => OneTimeValue, listed: readonly string[]): T | undefined {
-  const page = useLoaderData<object>();
   const { pathname } = useLocation();
   const now = useKept();
-  const ends = now ? revokesOf(now) : [];
-  const saysSo = now !== null && (loadBegan.get(page) ?? 0) > Math.max(now.madeAt, ...ends.map(({ answeredAt }) => answeredAt));
-  const isListed = now !== null && listed.includes(now.id);
-  useEffect(() => {
-    if (saysSo && !isListed) set(null);
-    // Listed still, it outlived the saves that may have ended it.
-    else if (saysSo) revokes = revokes.filter((revoke) => !revokesOf(now!).includes(revoke));
-  }, [saysSo, isListed, now]);
-
   const own = !now && answer && !keptBefore.has(answer) && listed.includes(valueOf(answer).id) ? answer : undefined;
   useEffect(() => {
     if (own) keepOneTimeValue(pathname, own, valueOf(own), oneTimeClock());
   }, [own, pathname, valueOf]);
 
   if (!now) return own;
-  return (saysSo ? isListed : ends.length === 0) ? (now.answer as T) : undefined;
+  return revokesOf(now).length === 0 ? (now.answer as T) : undefined;
 }
 
-/** Loads the page's data, noting when the load began (`useOneTimeAnswer`) and whose account it was. */
-export async function notingWhenItBegan<T extends object>(load: () => Promise<T>): Promise<T> {
+/**
+ * Takes the word of the page at `path` on which values work: one it doesn't list is gone, whatever is on screen, and one
+ * it lists outlived the saves that may have ended it. Only a load that began after the value was made, and after those
+ * saves were answered, can say so.
+ */
+function hearList(path: string, listed: readonly string[], began: number): void {
+  if (kept?.path !== path) return;
+  const ends = revokesOf(kept);
+  if (began < Math.max(kept.madeAt, ...ends.map((revoke) => revoke.answeredAt))) return;
+  revokes = revokes.filter((revoke) => !ends.includes(revoke));
+  set(listed.includes(kept.id) ? { ...kept } : null);
+}
+
+/**
+ * Loads the data of the page at `path`, noting when the load began and whose account it was. `listedIn` finds the ids of
+ * the one-time values the page lists as working.
+ */
+export async function notingWhenItBegan<T extends object>(load: () => Promise<T>, path: string, listedIn?: (page: T) => readonly string[]): Promise<T> {
   const began = oneTimeClock();
   const page = await load();
   loadBegan.set(page, began);
   const { viewerId } = page as { viewerId?: string };
   if (viewerId) hearAccount(viewerId, began);
+  if (listedIn) hearList(path, listedIn(page), began);
   return page;
 }

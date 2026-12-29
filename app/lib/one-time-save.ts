@@ -1,6 +1,6 @@
 import type { ClientActionFunctionArgs } from "react-router";
 import { keepPageWhenLost } from "~/lib/lost-request";
-import { keepOneTimeValue, oneTimeClock, revokeOneTimeValue, type OneTimeValue } from "~/lib/one-time-value";
+import { checkAccount, keepOneTimeValue, noteAnswer, oneTimeClock, revokeOneTimeValue, type OneTimeValue } from "~/lib/one-time-value";
 import { keepOneTimeResult } from "~/lib/quiet-reload";
 
 type Refusal = { success?: boolean; error?: unknown; errors?: unknown };
@@ -11,7 +11,7 @@ type OneTimePage<Answer, Page> = {
   valueIn: (answer: Answer) => OneTimeValue | undefined;
   /** The page's data with what that save changed, for when the server couldn't read it. */
   saved: (answer: Answer, shown: Page) => Page;
-  /** What a form ends: one value's id, "all" of them, or nothing. */
+  /** What a form ends: one value's id, "all" of them, all the page doesn't "list" once it has loaded again, or nothing. */
   ends?: (form: FormData) => string | undefined;
 };
 
@@ -24,20 +24,25 @@ export async function saveOnOneTimePage<Answer extends object, Page extends obje
   const { request } = args as ClientActionFunctionArgs;
   const sent = oneTimeClock();
   const ended = ends?.(await request.clone().formData());
-  const answered = ended ? revokeOneTimeValue(ended === "all" ? undefined : ended) : undefined;
+  const answered = ended ? revokeOneTimeValue(ended === "all" || ended === "list" ? undefined : ended) : undefined;
   let end: "refused" | "saved" | "lost" = "lost";
   try {
     const answer = (await keepPageWhenLost(args as ClientActionFunctionArgs)) as Answer | null;
     // A lost answer is `null` with a 503 (keepPageWhenLost).
     if (!answer || "init" in answer) return answer;
+    noteAnswer(answer);
     const refusal = answer as Refusal;
-    end = refusal.success === false || refusal.error || refusal.errors ? "refused" : "saved";
+    if (refusal.success === false || refusal.error || refusal.errors) end = "refused";
+    else if (ended !== "list") end = "saved";
     const value = valueIn(answer);
     if (value) {
       keepOneTimeValue(new URL(request.url).pathname, answer, value, sent);
       keepOneTimeResult<Page>(request, answer, (shown) => saved(answer, shown));
-    }
+    } else await checkAccount();
     return answer;
+  } catch (error) {
+    await checkAccount();
+    throw error;
   } finally {
     answered?.(end);
   }
