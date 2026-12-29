@@ -9,6 +9,8 @@ import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { D1WriteUnavailableError, D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import PlanPage, { action, clientAction, clientLoader, loader } from "~/routes/plan";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { CalendarFeed } from "~/components/plan/calendar-feed";
 import { planForFeedToken, prismaFeedLinkStore, timeZoneCookie, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
@@ -218,14 +220,18 @@ describe("the meal plan's calendar link", () => {
 
     it("keeps the new link, and when it was made, when the server couldn't read the plan for its answer", async () => {
       const user = userEvent.setup();
+      // The message is a dialog to assistive technology too, so the sheet goes by its name.
+      const calendar = () => screen.findByRole("dialog", { name: "Add your meal plan to a calendar" });
+      render(<Toaster />);
       await makeLinkWithFailedReload(user, "Make a calendar link", async ({ serverAction }) => {
         serverAction.mockImplementationOnce(async (request) => data({ ...(await act(Object.fromEntries(await request.formData()) as Record<string, string>)).data, page: undefined }));
       });
-      expect(within(await sheet()).getByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
-      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(within(await calendar()).getByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
+      expect((await screen.findAllByText(PAGE_MAY_BE_OLD_MESSAGE)).length).toBeGreaterThan(0);
+      await user.click(within(await calendar()).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add your meal plan to a calendar" })).toBeNull());
       await user.click(screen.getByRole("button", { name: "Add to calendar" }));
-      expect(within(await sheet()).getByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
+      expect(within(await calendar()).getByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
     });
 
     it.each([["a first link", false], ["a link in place of an older one", true]])("says when the link was made on opening the sheet again after that failed load, for %s", async (_, older) => {

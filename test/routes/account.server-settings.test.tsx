@@ -4,6 +4,8 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as serverRoute from "~/routes/account.server-settings";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { db } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
@@ -95,15 +97,15 @@ describe("/account/server", () => {
       }],
     }], { initialEntries: ["/account/server"] });
     const user = userEvent.setup();
-    render(<RouterProvider router={router} />);
+    render(<><RouterProvider router={router} /><Toaster /></>);
     await screen.findByRole("heading", { name: "This server" });
     return { user, pageLoader, rootLoader };
   }
 
   it.each([
-    ["with the page as it is now", (body: ActionBody) => body],
-    ["without the page, which the server couldn't read", (body: ActionBody) => ({ ...body, page: undefined })],
-  ])("keeps a new invite and copy button when its reload fails, but not another save, answered %s", async (_case, answered) => {
+    ["with the page as it is now", (body: ActionBody) => body, 0],
+    ["without the page, which the server couldn't read", (body: ActionBody) => ({ ...body, page: undefined }), 1],
+  ])("keeps a new invite and copy button when its reload fails, but not another save, answered %s", async (_case, answered, notices) => {
     const { user, pageLoader, rootLoader } = await openPage(answered);
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Make an invite link" }));
@@ -116,6 +118,7 @@ describe("/account/server", () => {
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(2));
     expect(rootLoader).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0).toBe(notices > 0));
     await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
     expect(await screen.findByText("Error page")).toBeInTheDocument();
   });

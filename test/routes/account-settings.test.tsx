@@ -4,6 +4,8 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as accountRoute from "~/routes/account.settings";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
@@ -1974,7 +1976,7 @@ describe("Account Settings Route", () => {
         }],
       }], { initialEntries: ["/account/settings"] });
       const user = userEvent.setup();
-      render(<RouterProvider router={router} />);
+      render(<><RouterProvider router={router} /><Toaster /></>);
       await screen.findByTestId("make-api-token");
       await before();
       pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
@@ -2008,6 +2010,7 @@ describe("Account Settings Route", () => {
       const { user } = await renderWithFailedTokenReload({ pageRead });
       expect(screen.getAllByRole("button", { name: /^Revoke (Moving my kitchen|Older program)$/ }).map((button) => button.getAttribute("aria-label")))
         .toEqual(["Revoke Moving my kitchen", "Revoke Older program"]);
+      await waitFor(() => expect(screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0).toBe(!pageRead));
       await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
       await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
       expect(screen.getByRole("button", { name: "Revoke Older program" })).toBeInTheDocument();
