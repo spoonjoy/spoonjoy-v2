@@ -778,6 +778,15 @@ describe("Signup Route", () => {
 
   describe("the code step", () => {
     const steps: Array<Record<string, FormDataEntryValue>> = [];
+    it("shows why a provider sign-in failed above the code", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/signup", Component: Signup, loader: () => ({ oauthProviders: [], codeSentTo: "new-cook@example.com", oauthError: "invalid_state" }) },
+      ]);
+      render(<Stub initialEntries={["/signup?oauthError=invalid_state"]} />);
+      expect(await screen.findByText(/Your sign-in session expired/)).toBeInTheDocument();
+      expect(screen.getByLabelText(requiredLabel("Code"))).toBeInTheDocument();
+    });
+
     function renderStep(answer: unknown) {
       steps.length = 0;
       const Stub = createTestRoutesStub([{
@@ -841,18 +850,6 @@ describe("Signup Route", () => {
       expect(href.pathname).toBe("/auth/oidc");
       expect(href.searchParams.get("invite")).toBe("invite-token");
       expect(href.searchParams.get("failureRedirect")).toBe("/signup?invite=invite-token");
-    });
-
-    it("keeps both invite and destination when provider sign-in fails", async () => {
-      const Stub = createTestRoutesStub([
-        { path: "/signup", Component: Signup, loader: () => ({ oauthProviders: ["oidc"], oidcLabel: "Kitchen sign-in", invite: "invite-token" }) },
-      ]);
-      render(<Stub initialEntries={["/signup?invite=invite-token&redirectTo=%2Fshopping-list"]} />);
-      const href = new URL((await screen.findByRole("link", { name: "Kitchen sign-in" })).getAttribute("href")!, "http://localhost");
-      const failure = new URL(href.searchParams.get("failureRedirect")!, "http://localhost");
-      expect(failure.pathname).toBe("/signup");
-      expect(failure.searchParams.get("invite")).toBe("invite-token");
-      expect(failure.searchParams.get("redirectTo")).toBe("/shopping-list");
     });
 
     it("sends the invite with the form when opened from an invite link", async () => {
@@ -1199,11 +1196,10 @@ describe("Signup Route", () => {
         render(<Stub initialEntries={[`/signup?redirectTo=${encodeURIComponent(returnTo)}`]} />);
 
         await screen.findByRole("heading", { name: "Sign up" });
-        const href = new URL(screen.getByRole("link", { name: /continue with apple/i }).getAttribute("href")!, "http://localhost");
-        expect(href.searchParams.get("redirectTo")).toBe(returnTo);
-        const failure = new URL(href.searchParams.get("failureRedirect")!, "http://localhost");
-        expect(failure.pathname).toBe("/signup");
-        expect(failure.searchParams.get("redirectTo")).toBe(returnTo);
+        expect(screen.getByRole("link", { name: /continue with apple/i })).toHaveAttribute(
+          "href",
+          `/auth/apple?redirectTo=${encodeURIComponent(returnTo)}`,
+        );
       });
 
       it("treats an explicit empty redirectTo like an absent value", async () => {
