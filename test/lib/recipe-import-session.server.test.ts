@@ -354,7 +354,7 @@ describe("importRecipeForSession", () => {
     expect(outcome).toEqual({
       ok: false,
       kind: "text",
-      message: "Recipe reading isn't working right now. Try again in a few minutes, or write the recipe below.",
+      message: "This recipe needs AI to read it, and the AI service gave no usable answer. Try again in a few minutes, or write the recipe below.",
     });
   });
 
@@ -432,7 +432,7 @@ describe("importRecipeForSession", () => {
     expect(outcome).toEqual({
       ok: false,
       kind: "photo",
-      message: "Recipe reading isn't working right now. Try again in a few minutes, or write the recipe below.",
+      message: "This recipe needs AI to read it, and the AI service gave no usable answer. Try again in a few minutes, or write the recipe below.",
     });
   });
 

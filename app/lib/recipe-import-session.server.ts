@@ -80,7 +80,7 @@ const PIPELINE_MESSAGES: Record<ImportRecipeCode, string> = {
   "fetch-failed": "That site wouldn't share the page. Paste the recipe instead.",
   "not-html": "That link isn't a web page. Paste the recipe instead.",
   "no-content": "Spoonjoy found no recipe on that page. Paste the recipe text instead.",
-  "llm-failed": "Recipe reading isn't working right now. Try again in a few minutes, or write the recipe below.",
+  "llm-failed": "This recipe needs AI to read it, and the AI service gave no usable answer. Try again in a few minutes, or write the recipe below.",
   "rate-limited": `You've brought in ${IMPORT_DAILY_CAP} recipes today, the daily limit. You can import more tomorrow, or write this one below.`,
   "title-conflict": "You already have recipes with this title. Rename one of them, then import again.",
   "oembed-failed": "That video's details didn't load from its site. Paste the recipe from its description instead.",
