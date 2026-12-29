@@ -2,7 +2,7 @@ import { readableRecipeWhere } from "~/domains/kitchen";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 import { Empty } from "~/components/ouro/empty/empty";
 import type { Route } from "./+types/cookbooks.$id";
-import { redirect, useLoaderData, useActionData, Form as RouterForm, data, useSubmit, type AppLoadContext, type ShouldRevalidateFunctionArgs } from "react-router";
+import { redirect, useLoaderData, useActionData, Form as RouterForm, data, useSubmit, isRouteErrorResponse, useRouteError, type AppLoadContext, type ShouldRevalidateFunctionArgs } from "react-router";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { getRecipeCoverDisplay } from "~/lib/recipe-cover.server";
 import { requestD1 } from "~/lib/d1-read.server";
@@ -87,6 +87,7 @@ import { NativeSelect } from "~/components/ouro/select/native-select";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { toast } from "~/lib/ouro/toast";
 import { CookbookPage } from "~/components/cookbook/page";
+import { RouteErrorContent } from "~/components/errors/route-error";
 import { CookbookContents } from "~/components/cookbook/contents";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
 import { CookbookCoverArt } from "~/components/cookbook/CookbookCoverArt";
@@ -150,7 +151,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   }
   // A cookbook the viewer reported, or whose author they blocked or reported, is hidden from them.
   if (hidesContent(hides, "cookbook", cookbook.id, cookbook.authorId)) {
-    throw new Response("Cookbook not found", { status: 404 });
+    throw Response.json({ hidden: true }, { status: 404 });
   }
 
   const isOwner = userId !== null && cookbook.authorId === userId;
@@ -184,6 +185,27 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     isOwner,
     availableRecipes,
   };
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  if (!isRouteErrorResponse(error) || error.status !== 404 || (error.data as { hidden?: unknown } | null)?.hidden !== true) {
+    return <RouteErrorContent error={error} />;
+  }
+  return (
+    <CookbookPage>
+      <PageHeader
+        eyebrow="Cookbooks"
+        title="You've hidden this cookbook."
+        size="lg"
+        divider
+        description="You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. You can unblock chefs in Settings."
+      />
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Button href="/recipes" variant="outline" tone="secondary">Browse recipes</Button>
+      </div>
+    </CookbookPage>
+  );
 }
 
 export async function action({ request, params, context }: Route.ActionArgs) {
