@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef } from "react";
 import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
 import { checkAccount, notingWhenItBegan, useOneTimeValueInDoubt, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 
-type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown } };
+/** `settles` is for a load the page asked for because a save left a value in doubt. */
+type QuietReload = { page: string; shown: unknown; settles?: boolean; action?: { request: Request; result: unknown } };
 
 const PAGE_MAY_BE_OLD = "page-may-be-old";
 export const PAGE_MAY_BE_OLD_MESSAGE = "Spoonjoy didn't send this page's latest details, so a change you just made may be missing. Copy your new link or token, then reload the page.";
@@ -12,6 +13,11 @@ let pending: QuietReload | null = null;
 let shownPage: QuietReload | null = null;
 /** Pages kept without the server's word on what they show now. */
 const maybeOld = new WeakSet<object>();
+/** Pages loaded to settle what a save left in doubt. */
+const settling = new WeakSet<object>();
+
+/** Whether `page` was loaded only to settle what a save left in doubt, so that save's words, such as a refusal, still stand. */
+export const isSettlingPage = (page: object) => settling.has(page);
 
 const pageOf = ({ pathname, search }: { pathname: string; search: string }) => pathname + search;
 
@@ -39,9 +45,10 @@ export function usePageForOneTimeResult(): void {
   }, [shown]);
   useEffect(() => () => toast.dismiss(PAGE_MAY_BE_OLD), []);
 
-  const reload = useQuietReload();
+  const reload = useQuietReload(true);
   const underWay = useUnderWay();
-  const doubt = useOneTimeValueInDoubt();
+  // Deferred, since React draws the router's changes later than this one: seen first, the save would look finished.
+  const doubt = useDeferredValue(useOneTimeValueInDoubt());
   useEffect(() => {
     if (doubt === null || doubt === Infinity || underWay) return;
     const settle = () => void reload();
@@ -88,7 +95,7 @@ function useUnderWay(): boolean {
  * a `clientLoader` that returns `keepPageWhenReloadFails`. While something the person started is under way, such as a
  * save, this reload becomes part of the load that follows it, so a failure shows.
  */
-export function useQuietReload(): () => Promise<void> {
+export function useQuietReload(settles = false): () => Promise<void> {
   const { revalidate } = useRevalidator();
   const page = pageOf(useLocation());
   const shown = useLoaderData<unknown>();
@@ -98,15 +105,15 @@ export function useQuietReload(): () => Promise<void> {
     latest.current = { page, shown, busy };
   }, [page, shown, busy]);
   return useCallback(async () => {
-    const mine = latest.current;
-    if (mine.busy) return revalidate();
+    if (latest.current.busy) return revalidate();
+    const mine = { ...latest.current, settles };
     pending = mine;
     try {
       await revalidate();
     } finally {
       if (pending === mine) pending = null;
     }
-  }, [revalidate]);
+  }, [revalidate, settles]);
 }
 
 /** True while a protected reload of the page is starting: the root's data isn't what it is for, and failing to load it would show the error page. */
@@ -129,7 +136,9 @@ export async function keepPageWhenReloadFails<T extends object>({ request, serve
   const quiet = pendingFor(pageOf(url));
   if (quiet) pending = null;
   try {
-    return await notingWhenItBegan(serverLoader, url.pathname, listedIn);
+    const page = await notingWhenItBegan(serverLoader, url.pathname, listedIn);
+    if (quiet?.settles) settling.add(page);
+    return page;
   } catch (error) {
     // The error page may show what the page made, so the tab must still be its account's.
     if (!(error instanceof Response)) await checkAccount();
