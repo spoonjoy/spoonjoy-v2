@@ -266,7 +266,8 @@ describe("/households/:id", () => {
     ]);
     render(<Stub initialEntries={[`/households/${id}`]} />);
     const button = await screen.findByRole("button", { name: "Leave household" });
-    expect(button).toHaveAccessibleDescription("You’re the last person in The Lee kitchen, so leaving deletes it for good. Nothing is on its shared lists (Weekly shop) or its meal plan. Invites you’ve sent stop working.");
+    // Ouro's Text joins its last two words with a no-break space.
+    expect(button).toHaveAccessibleDescription("You’re the last person in The Lee kitchen, so leaving deletes it for good. Nothing is on its shared lists (Weekly shop) or its meal plan. Invites you’ve sent stop\u00a0working.");
     await userEvent.click(button);
     await screen.findByText("All households");
     expect(database.sqlite.prepare(`SELECT * FROM "Household" WHERE "id" = ?`).get(id)).toBeUndefined();
