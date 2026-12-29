@@ -5,7 +5,7 @@ import { toast } from "~/lib/ouro/toast";
 type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown } };
 
 const PAGE_MAY_BE_OLD = "page-may-be-old";
-export const PAGE_MAY_BE_OLD_MESSAGE = "This page couldn't load again, so it may not show your latest changes.";
+export const PAGE_MAY_BE_OLD_MESSAGE = "Spoonjoy didn't send this page's latest details, so a change you just made may be missing. Copy your new link or token, then reload the page.";
 
 let pending: QuietReload | null = null;
 let shownPage: QuietReload | null = null;
