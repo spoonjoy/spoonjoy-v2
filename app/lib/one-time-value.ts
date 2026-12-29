@@ -200,6 +200,18 @@ function useKept(): Kept | null {
   return now?.path === pathname ? now : null;
 }
 
+/**
+ * When the last save that may have ended the page's value ended, while the value is off the screen for that and only the
+ * page's list can say. It is Infinity while that save is under way, or while whose account the tab is isn't sure, and
+ * null when nothing is in doubt.
+ */
+export function useOneTimeValueInDoubt(): number | null {
+  const now = useKept();
+  if (!now || mayShow(now)) return null;
+  const ends = revokesOf(now);
+  return ends.length > 0 ? Math.max(...ends.map(({ answeredAt }) => answeredAt)) : Infinity;
+}
+
 /** For a page that shows a kept value, and for the error page in its place. The value goes once neither is on screen. */
 export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
   const { pathname } = useLocation();

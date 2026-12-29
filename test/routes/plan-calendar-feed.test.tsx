@@ -81,7 +81,7 @@ describe("the meal plan's calendar link", () => {
 
   describe("action", () => {
     it("makes a link whose address finds the cook's plan, and the page then says when it was made", async () => {
-      expect((await load()).feedMadeAt).toBeNull();
+      expect(await load()).toMatchObject({ feedMadeAt: null, viewerId: chefId });
       const made = await act({ intent: "make-feed-link" });
       expect(made.status).toBe(200);
       expect(made.data).toEqual({ intent: "make-feed-link", feedUrl: expect.stringMatching(/^http:\/\/localhost:3000\/calendar\/[A-Za-z0-9_-]{43}\.ics$/), feedMadeAt: NOW.toISOString(), viewerId: chefId, replaced: false, page: await load() });
@@ -320,8 +320,14 @@ describe("the meal plan's calendar link", () => {
         await page.turnOff();
         await page.off();
         expect(await db.calendarFeed.count()).toBe(0);
-        page.pageLoader.mockImplementationOnce(() => load().finally(() => expect(link()).toBeNull()));
+        let loaded = () => {};
+        const loading = new Promise<void>((resolve) => { loaded = resolve; });
+        const loads = page.pageLoader.mock.calls.length;
+        page.pageLoader.mockImplementationOnce(async () => { await loading; return load(); });
         await end();
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1));
+        expect(link()).toBeNull();
+        await actInReact(async () => loaded());
         await page.settled();
         await waitFor(() => expect(screen.getByRole("button", { name: "Make a calendar link" })).toBeEnabled());
         expect(link()).toBeNull();
@@ -350,6 +356,76 @@ describe("the meal plan's calendar link", () => {
         await waitFor(() => expect(link()).not.toBeNull());
         await page.settled();
         expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+      });
+    });
+
+    describe("when turning it off gets no word on whether it did", () => {
+      const field = () => screen.queryByRole("textbox", { name: "Calendar link" }) as HTMLInputElement | null;
+      const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(await screen.findByRole("button", { name }));
+
+      /** Makes a link and presses Turn off, which ends without a word. The plan's next load is `next`'s. */
+      async function turnOffWithoutAWord(next: (page: Awaited<ReturnType<typeof renderWithClient>>) => void) {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        const made = field()!.value;
+        page.serverAction.mockImplementationOnce(async () => data(null, { status: 503 }));
+        next(page);
+        const loads = page.pageLoader.mock.calls.length;
+        await press(user, "Turn off link");
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1));
+        return { user, page, made };
+      }
+
+      it("says it is checking, and has the link again once the plan lists it, though the sheet was closed meanwhile", async () => {
+        let end = () => {};
+        const held = new Promise<void>((resolve) => { end = resolve; });
+        const { user, page, made } = await turnOffWithoutAWord(({ pageLoader }) => pageLoader.mockImplementationOnce(async () => { await held; return load(); }));
+        expect(await screen.findByText("Spoonjoy is checking whether your new link still works.")).toBeInTheDocument();
+        expect(screen.queryByText(/can't show it again/)).toBeNull();
+        expect(field()).toBeNull();
+        await press(user, "Close");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await actInReact(async () => end());
+        await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+        await press(user, "Add to calendar");
+        await waitFor(() => expect(field()).toHaveValue(made));
+      });
+
+      it.each(["online", "focus"])("asks again on %s when that load got no answer either", async (event) => {
+        const { page, made } = await turnOffWithoutAWord(({ pageLoader }) => pageLoader.mockRejectedValueOnce(new TypeError("Failed to fetch")));
+        await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
+        expect(field()).toBeNull();
+        await actInReact(async () => void window.dispatchEvent(new Event(event)));
+        await waitFor(() => expect(field()).toHaveValue(made));
+      });
+
+      it("has a link whose answer came first, once the plan has loaded after Turn off", async () => {
+        const user = userEvent.setup();
+        await act({ intent: "make-feed-link" });
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        let made = () => {};
+        const making = new Promise<void>((resolve) => { made = resolve; });
+        const answer = page.serverAction.getMockImplementation()!;
+        page.serverAction.mockImplementationOnce(async (request) => { const saved = await answer(request); await making; return saved; });
+        await press(user, "Make a new link");
+        let off = () => {};
+        const ending = new Promise<void>((resolve) => { off = resolve; });
+        page.serverAction.mockImplementationOnce(async () => { await ending; return data(null, { status: 503 }); });
+        await press(user, "Turn off link");
+        await waitFor(() => expect(page.serverAction).toHaveBeenCalledTimes(2));
+        await actInReact(async () => made());
+        await waitFor(() => expect(page.pageLoader).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect([...page.router.state.fetchers.values()].some(({ state }) => state === "loading")).toBe(false));
+        expect(field()).toBeNull();
+        expect(screen.queryByText(/can't show it again/)).toBeNull();
+        await actInReact(async () => off());
+        await waitFor(() => expect(field()).not.toBeNull());
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(field()!.value))).toMatchObject({ ownerId: chefId });
       });
     });
 
