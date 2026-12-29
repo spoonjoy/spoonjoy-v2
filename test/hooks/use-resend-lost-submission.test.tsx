@@ -126,6 +126,19 @@ describe("useResendLostSubmission", () => {
     expect(await screen.findByText("showing")).toBeInTheDocument();
   });
 
+  it("doesn't show a loss again once the person has seen it, sent again and given that up for a link", async () => {
+    const action = vi.fn().mockReturnValueOnce(lost({ intent: "updateTitle", title: "Renamed" })).mockImplementation(never);
+    const otherLoader = vi.fn(never);
+    renderProbe(lost({ intent: "updateTitle", title: "Renamed" }), action, { otherLoader });
+    expect(await screen.findByText("showing")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("link", { name: "Elsewhere" }));
+    await waitFor(() => expect(otherLoader).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByText("holding")).toBeInTheDocument();
+  });
+
   it("sends what was pressed during a resend once more when that is what was lost", async () => {
     const action = vi.fn()
       .mockImplementationOnce(never)

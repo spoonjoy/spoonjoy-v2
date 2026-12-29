@@ -7,8 +7,9 @@ import { NETWORK_RESEND_DELAY_MS, isNetworkFailureResult } from "~/lib/network-f
  * route said the intent is idempotent (NetworkFailureResult.resend). `resending` is true while that
  * second request is pending, so the page holds back the "couldn't be reached" message; once the second
  * request is lost too, or the resend is cancelled, it is false and the page shows it. It is also true
- * while anything else is being sent: the message would be about an earlier press. A later Save starts
- * over. `firstLost` is the answer to the press itself, when the one shown is its resend's.
+ * while anything else is being sent, since the message would be about an earlier press, and from then
+ * on if the message had already shown. A later Save starts over. `firstLost` is the answer to the press
+ * itself, when the one shown is its resend's.
  *
  * The resend waits NETWORK_RESEND_DELAY_MS and is cancelled if any navigation starts meanwhile (a
  * link, or a new Save): it must never post a page's old fields after the cook has moved on.
@@ -21,10 +22,13 @@ export function useResendLostSubmission<T>(actionData: T): { resending: boolean;
   const submit = useSubmit();
   const { state, formData } = useNavigation();
   const idle = state === "idle";
+  const sending = formData !== undefined;
   // The lost result whose fields were sent again, set when the resend goes out.
   const resentFor = useRef<T>(undefined);
   // The lost result the page shows: a second loss, or one whose resend was cancelled.
-  const [shown, setShown] = useState<{ result: T; firstLost: T }>();
+  const [shown, setShown] = useState<{ result: T; firstLost: T; over?: boolean }>();
+  // The lost result the person has been told about.
+  const told = useRef<T>(undefined);
   const isShown = shown !== undefined && shown.result === actionData;
   const resendable = isNetworkFailureResult(actionData) && actionData.resend !== null;
 
@@ -52,5 +56,11 @@ export function useResendLostSubmission<T>(actionData: T): { resending: boolean;
     return () => clearTimeout(timer);
   }, [actionData, idle, isShown, submit]);
 
-  return { resending: resendable && (!isShown || formData !== undefined), firstLost: isShown ? shown.firstLost : actionData };
+  useEffect(() => {
+    if (!isShown) return;
+    if (!sending) told.current = actionData;
+    else if (told.current === actionData) setShown((current) => ({ ...current!, over: true }));
+  }, [actionData, isShown, sending]);
+
+  return { resending: resendable && (!isShown || sending || shown.over === true), firstLost: isShown ? shown.firstLost : actionData };
 }
