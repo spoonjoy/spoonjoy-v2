@@ -54,6 +54,7 @@ describe("retried imports and forks", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
     mocked.db = null;
     await cleanupDatabase();
   });
@@ -226,6 +227,41 @@ describe("retried imports and forks", () => {
       expect(await first).toMatchObject({ recipeId: retry.recipeId });
       expect((await importIt()).recipeId).toBe(retry.recipeId);
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it("doesn't import twice when the key's day ends while a resend is still importing", async () => {
+      const id = await unansweredImport(11 * 60_000);
+      await db.apiIdempotencyKey.update({ where: { id }, data: { expiresAt: new Date(Date.now() + 60_000) } });
+      let finish!: () => void;
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
+        await new Promise<void>((resolve) => { finish = resolve; });
+        return saveRecipe(options);
+      });
+      const resend = importIt();
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      const later = Date.now() + 2 * 60_000;
+      vi.useFakeTimers({ toFake: ["Date"], now: later });
+      const { expiresAt } = await db.apiIdempotencyKey.findUniqueOrThrow({ where: { id } });
+      expect(expiresAt.getTime()).toBeGreaterThan(later + 23 * 60 * 60_000);
+      await expect(importIt()).rejects.toMatchObject({ status: 409 });
+      vi.useRealTimers();
+      finish();
+      expect((await resend).recipeId).toBe(id);
+      expect(importSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("recovers an import sent without a key", async () => {
+      const send = () => callSpoonjoyApiOperation("import_recipe_from_url", { url }, { db, principal }) as Promise<{ recipeId: string }>;
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl")
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockImplementationOnce((options) => saveRecipe(options));
+      void send();
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      await expect(send()).rejects.toMatchObject({ status: 409 });
+      await db.apiIdempotencyKey.updateMany({ data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+      const answer = await send();
+      expect((await send()).recipeId).toBe(answer.recipeId);
+      expect(importSpy).toHaveBeenCalledTimes(2);
     });
 
     it("answers a recent import that saved its recipe but not its answer", async () => {
