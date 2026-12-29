@@ -22,9 +22,10 @@ type OneTimePage<Answer, Page> = {
  */
 export async function saveOnOneTimePage<Answer extends object, Page extends object>(args: unknown, { valueIn, saved, ends, changedNothing }: OneTimePage<Answer, Page>): Promise<unknown> {
   const { request } = args as ClientActionFunctionArgs;
+  const path = new URL(request.url).pathname;
   const sent = oneTimeClock();
   const ended = ends?.(await request.clone().formData());
-  const answered = ended ? revokeOneTimeValue(ended === "all" ? undefined : ended) : undefined;
+  const answered = ended ? revokeOneTimeValue(path, ended === "all" ? undefined : ended) : undefined;
   let unchanged = false;
   let settled = sent;
   const { serverAction } = args as ClientActionFunctionArgs;
@@ -44,7 +45,7 @@ export async function saveOnOneTimePage<Answer extends object, Page extends obje
     if (value) {
       // Nothing was kept while it was on its way, so nothing noticed another account signing in.
       await checkAccount(true);
-      keepOneTimeValue(new URL(request.url).pathname, answer, value, sent);
+      keepOneTimeValue(path, answer, value, sent);
       keepOneTimeResult<Page>(request, answer, (shown) => saved(answer, shown));
     }
     return answer;

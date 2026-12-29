@@ -538,6 +538,26 @@ describe("a new token", () => {
     expect(screen.queryByText("sj_shown_once")).toBeNull();
   });
 
+  it("isn't shown when it arrives after everything was signed out, though the person left the page and came back meanwhile", async () => {
+    const { user, answer, load, router, send } = await openAccount();
+    const made = hold();
+    answer.mockImplementation(async (intent) => (intent === "createApiToken" ? made.promise.then(TOKEN) : { success: true }));
+    await makeToken(user);
+    await send({ intent: "signOutEverywhere" });
+    await act(() => router.navigate("/elsewhere"));
+    expect(screen.getByText("Elsewhere")).toBeInTheDocument();
+    await act(() => router.navigate("/account/settings"));
+    const reload = hold();
+    load.mockImplementation(() => reload.promise.then(() => accountPage()));
+    const loads = load.mock.calls.length;
+    await made.end();
+    // The answer is in, and the load that will leave the token out isn't.
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(loads));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await reload.end();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
   it("isn't shown when it arrives after another tab signed out, though another save here never gets its answer", async () => {
     const { user, answer, load } = await openAccount();
     const made = hold();
@@ -788,19 +808,30 @@ describe("a new server invite link, when a backup is restored", () => {
   const page = (invites: unknown[] = []) => ({ viewerId: "u1", signups: { mode: "invite", setBy: "admin" }, invites, ai: { provider: "off", setBy: "admin" }, backups: null });
   // Text on the settings page, a field on the error page.
   const field = () => [...screen.queryAllByText(LINK), ...screen.queryAllByDisplayValue(LINK)];
-  async function restore(answered: () => Promise<unknown>, reload: () => Promise<unknown>) {
+  async function invited() {
     const opened = await openPage(serverRoute, "/account/server-settings", "account/server-settings", page());
     opened.answer.mockResolvedValueOnce({ intent: "invite", success: true, link: LINK, invite, viewerId: "u1" });
     opened.load.mockResolvedValueOnce(page([invite]));
     await opened.user.click(screen.getByRole("button", { name: /invite link/i }));
     await waitFor(() => expect(opened.load).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(field()).toHaveLength(1));
+    return opened;
+  }
+  async function restore(answered: () => Promise<unknown>, reload: () => Promise<unknown>) {
+    const opened = await invited();
     opened.answer.mockImplementationOnce(answered);
     opened.load.mockImplementation(reload);
     await opened.send({ intent: "restore", name: "monday" });
     return opened;
   }
   const saved = async () => ({ intent: "restore", success: true });
+
+  it("goes when the person comes back to a tab that is another account's by now", async () => {
+    await invited();
+    tabIs("u2");
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(field()).toHaveLength(0));
+  });
 
   it("isn't on the error page when the reload fails", async () => {
     await restore(saved, async () => { throw outage(); });
@@ -920,12 +951,19 @@ describe("the account a page and its values belong to", () => {
     expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
   });
 
+  it("isn't hidden by another page's save that never gets its answer", async () => {
+    render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
+    act(() => void revokeOneTimeValue("/other"));
+    act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
+    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+  });
+
   it("isn't back for a page that lists it but was asked for before its revoke was answered", async () => {
     render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
     const loading = hold();
     const page = notingWhenItBegan(() => loading.promise.then(() => ({})), "/", () => ["v1"]);
-    act(() => revokeOneTimeValue("v1")(false, oneTimeClock()));
+    act(() => revokeOneTimeValue("/", "v1")(false, oneTimeClock()));
     await loading.end();
     await act(async () => void (await page));
     expect(screen.getByText("nothing")).toBeInTheDocument();

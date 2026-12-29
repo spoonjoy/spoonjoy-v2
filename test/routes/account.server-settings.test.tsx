@@ -256,6 +256,8 @@ describe("/account/server", () => {
     const made = answer(await post(admin.cookie, { intent: "invite" }));
     expect(made.status).toBe(200);
     expect(made.body.link).toMatch(/^https:\/\/kitchen\.example\.com\/signup\?invite=[A-Za-z0-9_-]{43}$/);
+    // The page keeps the link for this account only.
+    expect(made.body).toMatchObject({ viewerId: (await load(admin.cookie) as { viewerId: string }).viewerId });
     const token = new URL(made.body.link!).searchParams.get("invite")!;
     expect(await serverInviteStatus(db, token)).toBe("valid");
 
