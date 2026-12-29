@@ -216,6 +216,12 @@ export function useOneTimeValueInDoubt(): number | null {
   return ends.length > 0 ? Math.max(...ends.map(({ answeredAt }) => answeredAt)) : Infinity;
 }
 
+/** Whether a save may have ended the page's value, or be ending it now, and nothing has said yet whether it did. */
+export function useMayHaveEnded(): boolean {
+  const now = useKept();
+  return now !== null && revokesOf(now).length > 0;
+}
+
 /** For a page that shows a kept value, and for the error page in its place. The value goes once neither is on screen. */
 export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
   const { pathname } = useLocation();

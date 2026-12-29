@@ -250,6 +250,7 @@ describe("a new token", () => {
     expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
     expect(screen.queryByText("sj_shown_once")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
     load.mockResolvedValue(accountPage());
     await send({ intent: "updateUserInfo" });
     expect(await screen.findByRole("button", { name: "Make token" })).toBeInTheDocument();
@@ -287,10 +288,28 @@ describe("a new token", () => {
     expect(router.state.location.pathname).toBe("/account/settings");
     expect(screen.getByRole("button", { name: "Make token" })).toBeInTheDocument();
     expect(screen.queryByText("sj_shown_once")).toBeNull();
+    // That load asked whose account the tab is, so nothing after it needs to.
+    tabIs("down");
     load.mockResolvedValue(accountPage([CREDENTIAL]));
     await send({ intent: "updateUserInfo" });
     await waitFor(() => expect(router.state.navigation.state).toBe("idle"));
     await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown));
+  });
+
+  it("isn't said to have been ended on the error page when only whose account the tab is isn't sure", async () => {
+    const { answer, load, start } = await showToken();
+    const saving = hold();
+    answer.mockImplementationOnce(() => saving.promise.then(() => ({ success: true })));
+    load.mockRejectedValue(outage());
+    await start({ intent: "updateUserInfo" });
+    tabIs("nobody");
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
+    tabIs("down");
+    await saving.end();
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
   });
 
   it("is reached by trying again from the error page, when a revoke and the loads after it failed", async () => {
