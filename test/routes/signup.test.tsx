@@ -1199,10 +1199,11 @@ describe("Signup Route", () => {
         render(<Stub initialEntries={[`/signup?redirectTo=${encodeURIComponent(returnTo)}`]} />);
 
         await screen.findByRole("heading", { name: "Sign up" });
-        expect(screen.getByRole("link", { name: /continue with apple/i })).toHaveAttribute(
-          "href",
-          `/auth/apple?redirectTo=${encodeURIComponent(returnTo)}`,
-        );
+        const href = new URL(screen.getByRole("link", { name: /continue with apple/i }).getAttribute("href")!, "http://localhost");
+        expect(href.searchParams.get("redirectTo")).toBe(returnTo);
+        const failure = new URL(href.searchParams.get("failureRedirect")!, "http://localhost");
+        expect(failure.pathname).toBe("/signup");
+        expect(failure.searchParams.get("redirectTo")).toBe(returnTo);
       });
 
       it("treats an explicit empty redirectTo like an absent value", async () => {

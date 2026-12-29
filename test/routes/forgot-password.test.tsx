@@ -18,10 +18,10 @@ function unwrap(response: any): { data: any; status: number } {
   return { data: response, status: 200 };
 }
 
-async function submit(fields: Record<string, string>, env: Record<string, unknown> = QA_ENV, ctx?: { waitUntil: (p: Promise<unknown>) => void }) {
+async function submit(fields: Record<string, string>, env: Record<string, unknown> = QA_ENV, ctx?: { waitUntil: (p: Promise<unknown>) => void }, search = "") {
   const form = new UndiciFormData();
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
-  const request = new UndiciRequest("http://localhost:3000/forgot-password", { method: "POST", body: form });
+  const request = new UndiciRequest(`http://localhost:3000/forgot-password${search}`, { method: "POST", body: form });
   return unwrap(await action({ request, context: { cloudflare: { env, ctx } }, params: {} } as any));
 }
 
@@ -66,11 +66,8 @@ describe("forgot-password route", () => {
     ["/\\evil.example", null],
     ["https://evil.example", null],
   ])("mails only a safe return destination: %s", async (destination, expected) => {
-    const form = new UndiciFormData();
-    form.append("email", email);
     const query = new URLSearchParams({ redirectTo: destination });
-    const request = new UndiciRequest(`http://localhost:3000/forgot-password?${query}`, { method: "POST", body: form });
-    await action({ request, context: { cloudflare: { env: QA_ENV } }, params: {} } as any);
+    await submit({ email }, QA_ENV, undefined, `?${query}`);
     const mail = await db.emailOutbox.findFirstOrThrow({ where: { toAddress: email } });
     const link = new URL(mail.textBody.match(/http:\/\/localhost:3000\/reset-password\?\S+/)![0]);
     expect(link.searchParams.get("redirectTo")).toBe(expected);
