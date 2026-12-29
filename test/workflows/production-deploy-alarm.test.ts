@@ -16,32 +16,53 @@ function workflow(): Workflow {
   return parseDocument(readFileSync(WORKFLOW_PATH, "utf8")).toJS() as Workflow;
 }
 
-// Runs the report step with a fake gh that logs each call and answers `issue list` with
-// FAKE_OPEN_ISSUE (empty when no issue is open).
-function runReport(options: { result: string; openIssue?: string }) {
+const DEPLOY_TITLE = "Production deploys are failing on main";
+const LATER_TITLE = "A job after the production deploy is failing on main";
+const PASSED = ["release-target=success", "deploy=success", "report-canary=success"];
+const DEPLOY_FAILED = ["release-target=success", "deploy=failure", "report-canary=failure"];
+const REPORT_FAILED = ["release-target=success", "deploy=success", "report-canary=failure"];
+
+// Runs the report step with a fake gh that answers the run's jobs and the open issues by title, and
+// returns the calls that change an issue. `jobs: null` is GitHub refusing to list them.
+function runReport({ result, jobs = PASSED, open = {} }: { result: string; jobs?: string[] | null; open?: Record<string, string> }) {
   const step = workflow().jobs.report.steps[0];
   const bin = mkdtempSync(path.join(tmpdir(), "production-deploy-alarm-"));
   const log = path.join(bin, "gh.log");
   writeFileSync(
     path.join(bin, "gh"),
     `#!/usr/bin/env bash
+if [ "$1" = "api" ]; then
+  if [ "$FAKE_JOBS" = "refused" ]; then echo "HTTP 403" >&2; exit 1; fi
+  printf '%s\\n' "$FAKE_JOBS"; exit 0
+fi
+if [ "$1 $2" = "issue list" ]; then
+  case "$*" in
+    *"${DEPLOY_TITLE}"*) printf '%s' "$FAKE_DEPLOY_ISSUE" ;;
+    *"${LATER_TITLE}"*) printf '%s' "$FAKE_LATER_ISSUE" ;;
+  esac
+  exit 0
+fi
 printf '%s\\n' "$*" >> "${log}"
-if [ "$1 $2" = "issue list" ]; then printf '%s' "$FAKE_OPEN_ISSUE"; fi
 `,
   );
   chmodSync(path.join(bin, "gh"), 0o755);
   writeFileSync(log, "");
-  execFileSync("bash", ["-e", "-c", step.run], {
+  execFileSync("bash", ["--noprofile", "--norc", "-e", "-c", step.run], {
     env: {
       PATH: `${bin}:${process.env.PATH}`,
-      DEPLOY_RESULT: options.result,
+      GH_REPO: "spoonjoy/spoonjoy-v2",
+      DEPLOY_RESULT: result,
       RUN_URL,
+      RUN_ID: "123",
       HEAD_SHA: "abc1234",
-      FAKE_OPEN_ISSUE: options.openIssue ?? "",
+      FAKE_JOBS: jobs === null ? "refused" : jobs.join("\n"),
+      FAKE_DEPLOY_ISSUE: open[DEPLOY_TITLE] ?? "",
+      FAKE_LATER_ISSUE: open[LATER_TITLE] ?? "",
     },
     encoding: "utf8",
+    stdio: "pipe",
   });
-  return readFileSync(log, "utf8").trim().split("\n");
+  return readFileSync(log, "utf8").trim().split("\n").filter((call) => call && !call.startsWith("label create main-red --force"));
 }
 
 describe("Production Deploy alarm", () => {
@@ -62,32 +83,55 @@ describe("Production Deploy alarm", () => {
     expect(report.steps[0].env.DEPLOY_RESULT).toBe("${{ github.event.workflow_run.conclusion }}");
   });
 
-  it("opens one main-red issue on a failed deploy when none is open", () => {
-    const calls = runReport({ result: "failure" });
-    expect(calls[0]).toMatch(/^label create main-red --force/);
-    expect(calls[1]).toMatch(/^issue list --state open --label main-red/);
-    expect(calls[2]).toMatch(/^issue create --title Production deploys are failing on main --label main-red --body .*failed \(failure\) at abc1234/);
-    expect(calls[2]).toContain(RUN_URL);
-    expect(calls).toHaveLength(3);
+  it("says main isn't reaching production when the deploy job failed", () => {
+    expect(runReport({ result: "failure", jobs: DEPLOY_FAILED })).toEqual([
+      `issue create --title ${DEPLOY_TITLE} --label main-red --body Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: deploy (failure), report-canary (failure). Main is not reaching production until a deploy succeeds. Each later failure comments here. The next successful deploy on main closes this issue.`,
+    ]);
   });
 
-  it("comments on the open issue when a deploy fails again, or times out", () => {
-    expect(runReport({ result: "failure", openIssue: "42" })[2]).toBe(`issue comment 42 --body Failed again (failure) at abc1234: ${RUN_URL}`);
-    expect(runReport({ result: "timed_out", openIssue: "42" })[2]).toBe(`issue comment 42 --body Failed again (timed_out) at abc1234: ${RUN_URL}`);
+  it("says the same when an earlier job stopped the deploy", () => {
+    const calls = runReport({ result: "failure", jobs: ["release-target=failure", "deploy=skipped", "report-canary=skipped"], open: { [DEPLOY_TITLE]: "42" } });
+    expect(calls).toEqual([
+      `issue comment 42 --body Failed again. Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: release-target (failure). Main is not reaching production until a deploy succeeds.`,
+    ]);
   });
 
-  it("closes the open issue on the next successful deploy", () => {
-    const calls = runReport({ result: "success", openIssue: "42" });
-    expect(calls[2]).toBe(`issue close 42 --reason completed --comment Deployed again at abc1234: ${RUN_URL}`);
-    expect(calls).toHaveLength(3);
+  it("says main reached production when only a later job failed, in an issue of its own", () => {
+    expect(runReport({ result: "failure", jobs: REPORT_FAILED })).toEqual([
+      `issue create --title ${LATER_TITLE} --label main-red --body Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: report-canary (failure). The deploy job succeeded, so main reached production. Each later failure comments here. The next run whose jobs all pass closes this issue.`,
+    ]);
   });
 
-  it("does nothing more on a success when no issue is open", () => {
-    expect(runReport({ result: "success" })).toHaveLength(2);
+  it("closes the failed deploys' issue once main is live, though a later job still fails", () => {
+    expect(runReport({ result: "failure", jobs: REPORT_FAILED, open: { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" } })).toEqual([
+      `issue close 42 --reason completed --comment Deployed again at abc1234, though a later job failed: ${RUN_URL}`,
+      `issue comment 43 --body Failed again. Production Deploy ended failure at abc1234: ${RUN_URL}. Failed: report-canary (failure). The deploy job succeeded, so main reached production.`,
+    ]);
   });
 
-  it("leaves the issue alone when the deploy was skipped or cancelled", () => {
-    expect(runReport({ result: "skipped", openIssue: "42" })).toEqual([""]);
-    expect(runReport({ result: "cancelled", openIssue: "42" })).toEqual([""]);
+  it("still sounds when it can't read the jobs, without saying whether main is live", () => {
+    const [call, ...rest] = runReport({ result: "timed_out", jobs: null });
+    expect(call).toContain(`Production Deploy ended timed_out at abc1234: ${RUN_URL}. Its jobs couldn't be read, so check the run`);
+    expect(call).not.toContain("Main is not reaching production");
+    expect(rest).toEqual([]);
+  });
+
+  it("closes both issues on the next successful run, and does nothing when neither is open", () => {
+    expect(runReport({ result: "success", open: { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" } })).toEqual([
+      `issue close 42 --reason completed --comment Deployed again at abc1234: ${RUN_URL}`,
+      `issue close 43 --reason completed --comment Every job passed again at abc1234: ${RUN_URL}`,
+    ]);
+    expect(runReport({ result: "success" })).toEqual([]);
+  });
+
+  it("leaves the issues alone when the deploy was skipped or cancelled", () => {
+    const open = { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" };
+    expect(runReport({ result: "skipped", open })).toEqual([]);
+    expect(runReport({ result: "cancelled", open })).toEqual([]);
+  });
+
+  it("reads the deploy from a job Production Deploy really has", () => {
+    const deploy = parseDocument(readFileSync(".github/workflows/production-deploy.yml", "utf8")).toJS() as { jobs: Record<string, { name?: string }> };
+    expect(deploy.jobs.deploy.name).toBe("deploy");
   });
 });
