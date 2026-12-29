@@ -424,8 +424,9 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
   const [finishedSaves, setFinishedSaves] = useState(0);
   // One recipe per opening of the page: a save after a 503, or a double tap, writes it once.
   const recipeToken = useCreateFormToken(saveFetcher.data);
-  const isLoading = saveFetcher.state === "submitting" || navigation.state === 'submitting' ||
-    (submitStarted && saveFetcher.state === "idle");
+  const isSaving = saveFetcher.state === "submitting" || (submitStarted && saveFetcher.state === "idle");
+  // The page's own submission is an import, not a save: the form waits for it without calling it one.
+  const otherActionRunning = navigation.state === "submitting";
 
   useEffect(() => {
     if (navigation.state === "idle" && saveFetcher.state !== "submitting") {
@@ -484,7 +485,8 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
           onCancel={handleCancel}
           errors={saveData?.errors}
           answer={saveAnswer}
-          loading={isLoading}
+          loading={isSaving}
+          disabled={otherActionRunning}
           visibility={loaderData?.visibilityDefault}
         />
       </div>

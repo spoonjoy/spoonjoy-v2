@@ -22,6 +22,14 @@ import { oversizedMultipartUpload } from "../helpers/oversized-upload";
 import { RECIPE_IMAGE_SIZE_MESSAGE } from "~/lib/recipe-image";
 import { faker } from "@faker-js/faker";
 
+/** What Ouro's shared region has said to a screen reader. */
+const announced = () => [...document.querySelectorAll("[data-ouro-announcer]")].map((region) => region.textContent).filter(Boolean);
+const clearAnnounced = () => {
+  for (const region of document.querySelectorAll("[data-ouro-announcer]")) region.remove();
+};
+/** Longer than the shared region waits before it speaks. */
+const afterAnnouncements = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+
 // Helper to extract data from React Router's data() response
 function extractResponseData(response: any): { data: any; status: number } {
   if (response && typeof response === "object" && response.type === "DataWithResponseInit") {
@@ -1757,7 +1765,9 @@ describe("Recipes New Route", () => {
       await waitFor(() => {
         expect(actionCalls).toBe(1);
       });
-      expect(screen.getByText(/uploading image/i)).toHaveAttribute("role", "status");
+      // Shown on the page and said once, by the button: no second live region repeats it.
+      expect(screen.getByText("Uploading image...")).not.toHaveAttribute("role");
+      await waitFor(() => expect(announced()).toEqual(["Uploading image"]));
       expect(submitButton).toBeDisabled();
 
       await act(async () => {
@@ -1765,6 +1775,41 @@ describe("Recipes New Route", () => {
         await actionPromise;
       });
       expect(await screen.findByText("Recipe Detail")).toBeInTheDocument();
+    });
+
+    it("does not call an import a save while it runs", async () => {
+      const user = userEvent.setup();
+      clearAnnounced();
+      let finishImport!: () => void;
+      const held = new Promise<void>((resolve) => {
+        finishImport = resolve;
+      });
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/new",
+          Component: NewRecipe,
+          loader: () => null,
+          action: async () => {
+            await held;
+            return { importResult: { kind: "link", error: "No recipe there." } };
+          },
+        },
+      ]);
+      render(<Stub initialEntries={["/recipes/new"]} />);
+
+      await user.type(await screen.findByLabelText(/Recipe link/), "https://example.com/soup");
+      await user.click(screen.getByRole("button", { name: "Import recipe" }));
+      expect(await screen.findByRole("button", { name: "Reading the recipe…" })).toBeInTheDocument();
+      await afterAnnouncements();
+
+      const save = screen.getByRole("button", { name: "Create recipe" });
+      expect(save).toBeDisabled();
+      expect(save).not.toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByText(/saving recipe/i)).not.toBeInTheDocument();
+      expect(announced()).toEqual([]);
+
+      await act(async () => finishImport());
+      await waitFor(() => expect(save).not.toHaveAttribute("disabled"));
     });
 
     it("should display general error message when present", async () => {

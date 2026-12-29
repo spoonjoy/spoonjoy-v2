@@ -610,8 +610,9 @@ export default function EditRecipe() {
   const moving = navigation.formData?.get("intent") === "reorderStep" ? navigation.formData : undefined;
   const movingStep = moving !== undefined;
   const isMoving = (stepId: string, direction: "up" | "down") => moving?.get("stepId") === stepId && moving.get("direction") === direction;
-  const isLoading = saveFetcher.state === "submitting" || navigation.state === 'submitting' ||
-    (submitStarted && saveFetcher.state === "idle");
+  const isSaving = saveFetcher.state === "submitting" || (submitStarted && saveFetcher.state === "idle");
+  // The page's own submission is a step's move or delete, not a save: the form waits for it without calling it one.
+  const otherActionRunning = navigation.state === "submitting";
 
   useEffect(() => {
     if (navigation.state === "idle" && saveFetcher.state !== "submitting") {
@@ -695,7 +696,8 @@ export default function EditRecipe() {
           onCancel={handleCancel}
           errors={saveData?.errors}
           answer={saveAnswer}
-          loading={isLoading}
+          loading={isSaving}
+          disabled={otherActionRunning}
           showSteps={false}
           visibility={visibility}
         />
