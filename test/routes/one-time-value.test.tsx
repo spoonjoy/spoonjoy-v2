@@ -852,11 +852,20 @@ describe("a new server invite link, when a backup is restored", () => {
   it.each([
     ["its answer is lost", async () => { throw new TypeError("Failed to fetch"); }],
     ["it fails halfway", async () => data({ intent: "restore", success: false, error: "A photo is missing.", unchanged: false }, { status: 500 })],
-  ])("stays away when %s, until a load lists it", async (_case, answered) => {
-    const { router } = await restore(answered, async () => page([invite]));
-    await waitFor(() => expect(field()).toHaveLength(0));
-    await act(() => router.navigate("/account/server-settings"));
+  ])("stays away when %s, until the page has loaded by itself and lists it", async (_case, answered) => {
+    const reload = hold();
+    const { load } = await restore(answered, () => reload.promise.then(() => page([invite])));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(field()).toHaveLength(0);
+    await reload.end();
     await waitFor(() => expect(field()).toHaveLength(1));
+  });
+
+  it("is gone when its answer is lost and the page, loaded by itself, doesn't list it", async () => {
+    const { load } = await restore(async () => { throw new TypeError("Failed to fetch"); }, async () => page());
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(field()).toHaveLength(0);
   });
 });
 

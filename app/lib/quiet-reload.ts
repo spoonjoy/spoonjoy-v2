@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
-import { checkAccount, notingWhenItBegan, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { checkAccount, notingWhenItBegan, useOneTimeValueInDoubt, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 
 type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown } };
@@ -17,7 +17,8 @@ const pageOf = ({ pathname, search }: { pathname: string; search: string }) => p
 
 /**
  * Keeps the rendered data in reach for an action whose once-only answer must survive its following reload. While the page
- * shown is one kept from before, which may be old, a message says so.
+ * shown is one kept from before, which may be old, a message says so. A value left in doubt by a save that wasn't
+ * followed by a load, as when its answer was lost, has the page load again to settle it.
  */
 export function usePageForOneTimeResult(): void {
   useShowsOneTimeValue();
@@ -37,6 +38,22 @@ export function usePageForOneTimeResult(): void {
     else toast.dismiss(PAGE_MAY_BE_OLD);
   }, [shown]);
   useEffect(() => () => toast.dismiss(PAGE_MAY_BE_OLD), []);
+
+  const reload = useQuietReload();
+  const underWay = useUnderWay();
+  const doubt = useOneTimeValueInDoubt();
+  useEffect(() => {
+    if (doubt === null || doubt === Infinity || underWay) return;
+    const settle = () => void reload();
+    settle();
+    // The connection may be what lost the answer, and this load too.
+    window.addEventListener("online", settle);
+    window.addEventListener("focus", settle);
+    return () => {
+      window.removeEventListener("online", settle);
+      window.removeEventListener("focus", settle);
+    };
+  }, [doubt, underWay, reload]);
 }
 
 /**
@@ -58,6 +75,13 @@ function pendingFor(page: string) {
   return pending?.page === page && !pending.action?.request.signal.aborted ? pending : null;
 }
 
+/** Whether something the person started is under way: a navigation, or a save with the load that follows it. */
+function useUnderWay(): boolean {
+  const navigating = useNavigation().state !== "idle";
+  const saving = useFetchers().some(({ state }) => state !== "idle");
+  return navigating || saving;
+}
+
 /**
  * Loads this page's data again without the person asking. If that fails, the page stays as it is, with whatever they
  * have open or typed, where `revalidate()` would replace it with the error page. The page's route must have
@@ -68,9 +92,7 @@ export function useQuietReload(): () => Promise<void> {
   const { revalidate } = useRevalidator();
   const page = pageOf(useLocation());
   const shown = useLoaderData<unknown>();
-  const navigating = useNavigation().state !== "idle";
-  const saving = useFetchers().some(({ state }) => state !== "idle");
-  const busy = navigating || saving;
+  const busy = useUnderWay();
   const latest = useRef({ page, shown, busy });
   useEffect(() => {
     latest.current = { page, shown, busy };
