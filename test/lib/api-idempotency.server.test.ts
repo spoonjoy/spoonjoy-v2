@@ -648,6 +648,15 @@ describe("API idempotency keys when D1's connection drops", () => {
       });
     });
 
+    it("leaves a key that a retry has taken over since the time it is given", async () => {
+      const first = await released();
+      const retry = await reserveIdempotencyKey(db, input());
+      await releaseIdempotencyKeyForRetry(db, first.id, first.updatedAt);
+      await expect(reserveIdempotencyKey(db, input())).resolves.toMatchObject({ status: "in_flight" });
+      await releaseIdempotencyKeyForRetry(db, first.id, retry.record.updatedAt);
+      await expect(reserveIdempotencyKey(db, input())).resolves.toMatchObject({ status: "reserved", resumed: true });
+    });
+
     it.each(["answer", "write"] as const)(
       "takes the key over once when the takeover's connection drops (lost %s)",
       async (lost) => {

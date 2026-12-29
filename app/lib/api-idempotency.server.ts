@@ -217,11 +217,12 @@ const RELEASED_FOR_RETRY_STATUS = 503;
  * of the same request to take over. The key is kept, not deleted: the write may still commit,
  * and the retry must run under the same key id, which writes that take their ids from it would
  * then collide on rather than write twice. Setting a fixed value, it runs again after a
- * transient D1 error.
+ * transient D1 error. Given `takenAt`, when this request took the key, it leaves a key that a retry
+ * has taken over since.
  */
-export async function releaseIdempotencyKeyForRetry(db: PrismaClientType, id: string): Promise<void> {
+export async function releaseIdempotencyKeyForRetry(db: PrismaClientType, id: string, takenAt?: Date): Promise<void> {
   await retryD1Write({ scope: "idempotency.release" }, () => db.apiIdempotencyKey.updateMany({
-    where: { id, responseBody: null },
+    where: { id, responseBody: null, ...(takenAt && { updatedAt: takenAt }) },
     data: { responseStatus: RELEASED_FOR_RETRY_STATUS },
   }));
 }

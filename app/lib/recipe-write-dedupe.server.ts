@@ -3,6 +3,7 @@ import {
   completeIdempotencyKey,
   hashIdempotencyRequest,
   IDEMPOTENCY_TTL_MS,
+  releaseIdempotencyKeyForRetry,
   reserveIdempotencyKey,
 } from "~/lib/api-idempotency.server";
 import { d1EpochMsSql, d1ReadBatch, type D1ReadDatabase } from "~/lib/d1-read.server";
@@ -32,10 +33,23 @@ export class RecipeWriteInFlightError extends Error {
   }
 }
 
-/** Where the reservations live: Prisma, or the request's D1 binding so the write never builds a client. */
-type RecipeWriteKeyDatabase = { db: PrismaClient; d1?: null } | { d1: D1ReadDatabase; db?: undefined };
+type SavedRecipe<T> = { value: T } | { deleted: true } | null;
 
-export type DedupedRecipeWrite<T extends { recipeId: string | null }> = RecipeWriteKeyDatabase & DedupedRecipeWriteRequest<T>;
+/**
+ * For a write that makes its recipe under the reservation id, so a second try can't make a second recipe. `find` looks
+ * for that recipe when the write's answer was lost; after `stoppedAfterMs` without one, a repeat writes again.
+ */
+export interface RecipeWriteRecovery<T> {
+  stoppedAfterMs: number;
+  find: (reservationId: string) => Promise<SavedRecipe<T>>;
+}
+
+/** Where the reservations live: Prisma, or the request's D1 binding so the write never builds a client. */
+type RecipeWriteKeyDatabase<T> =
+  | { db: PrismaClient; d1?: null; recovery?: RecipeWriteRecovery<T> }
+  | { d1: D1ReadDatabase; db?: undefined; recovery?: undefined };
+
+export type DedupedRecipeWrite<T extends { recipeId: string | null }> = RecipeWriteKeyDatabase<T> & DedupedRecipeWriteRequest<T>;
 
 export interface DedupedRecipeWriteRequest<T extends { recipeId: string | null }> {
   chefId: string;
@@ -46,8 +60,6 @@ export interface DedupedRecipeWriteRequest<T extends { recipeId: string | null }
   /** What identifies the request: a repeat must match it exactly. */
   request: unknown;
   write: (reservationId: string) => Promise<T>;
-  /** Opt in only when the write uses the reservation id and can recover a committed result. */
-  recovery?: { stoppedAfterMs: number; find: (reservationId: string) => Promise<{ value: T } | { deleted: true } | null> };
   /**
    * How long to wait for a first request that is still running before giving up with
    * RecipeWriteInFlightError. A browser follows only the last of its submits, so the web waits.
@@ -66,7 +78,6 @@ const CLIENT_KEY_PREFIX = "chef:";
 export async function runDedupedRecipeWrite<T extends { recipeId: string | null }>(
   input: DedupedRecipeWrite<T>,
 ): Promise<{ value: T; replayed: boolean }> {
-  if (input.recovery && input.d1) throw new Error("Recipe write recovery requires Prisma");
   const requestHash = await hashIdempotencyRequest({ method: "WRITE", path: input.operation, body: input.request });
   const key = input.key ? `${input.operation}:key:${input.key}` : `${input.operation}:request:${requestHash}`;
   const reservationInput = {
@@ -78,12 +89,18 @@ export async function runDedupedRecipeWrite<T extends { recipeId: string | null 
     stoppedAfterMs: input.recovery?.stoppedAfterMs,
   };
   const store = input.d1 ? d1KeyStore(input.d1) : prismaKeyStore(input.db!);
+  const recovery = input.recovery ? { find: input.recovery.find, keys: prismaKeyStore(input.db) } : null;
   const deadline = Date.now() + (input.waitForInFlightMs ?? 0);
 
   for (;;) {
     const reservation = await store.reserve(reservationInput);
     if (reservation.status === "conflict") throw new RecipeWriteKeyConflictError();
     if (reservation.status === "in_flight") {
+      const saved = recovery && await recovery.find(reservation.id);
+      if (saved && "value" in saved) {
+        await recovery.keys.completeRecovered(reservation.id, saved.value);
+        return { value: saved.value, replayed: true };
+      }
       if (Date.now() >= deadline) throw new RecipeWriteInFlightError();
       await new Promise((resolve) => setTimeout(resolve, input.pollMs ?? 250));
       continue;
@@ -96,15 +113,23 @@ export async function runDedupedRecipeWrite<T extends { recipeId: string | null 
       continue;
     }
 
-    if (reservation.resumed && input.recovery) {
-      const recovered = await input.recovery.find(reservation.id);
-      if (recovered) {
-        if ("deleted" in recovered) {
-          await store.forget(reservation.id, reservation.updatedAt);
-          continue;
-        }
-        await store.complete(reservation.id, recovered.value);
-        return { value: recovered.value, replayed: true };
+    if (reservation.resumed && recovery) {
+      let saved: SavedRecipe<T>;
+      try {
+        saved = await recovery.find(reservation.id);
+      } catch (error) {
+        // Nothing was written, so the next repeat can take the key over at once.
+        await Promise.allSettled([recovery.keys.release(reservation)]);
+        throw error;
+      }
+      if (saved && "deleted" in saved) {
+        // A new recipe can't take the deleted one's id, so start again under a new key.
+        await recovery.keys.forgetOwn(reservation);
+        continue;
+      }
+      if (saved) {
+        await recovery.keys.completeRecovered(reservation.id, saved.value);
+        return { value: saved.value, replayed: true };
       }
     }
 
@@ -112,12 +137,24 @@ export async function runDedupedRecipeWrite<T extends { recipeId: string | null 
     try {
       value = await input.write(reservation.id);
     } catch (error) {
-      if (input.recovery) {
-        const saved = await input.recovery.find(reservation.id).catch(() => true);
-        if (!saved && !isD1Unavailable(error)) await store.forget(reservation.id, reservation.updatedAt);
-      } else {
+      if (!recovery) {
         await store.forget(reservation.id);
+        throw error;
       }
+      let saved: SavedRecipe<T>;
+      try {
+        saved = await recovery.find(reservation.id);
+      } catch {
+        await Promise.allSettled([recovery.keys.release(reservation)]);
+        throw error;
+      }
+      if (saved && "value" in saved) {
+        await recovery.keys.completeRecovered(reservation.id, saved.value);
+        return { value: saved.value, replayed: false };
+      }
+      // A write that lost the database may still commit, so its key stays, for a repeat to write under the same id.
+      if (isD1Unavailable(error)) await Promise.allSettled([recovery.keys.release(reservation)]);
+      else await recovery.keys.forgetOwn(reservation);
       throw error;
     }
     await store.complete(reservation.id, value);
@@ -139,17 +176,25 @@ interface KeyReservation {
   id: string;
   responseBody: string | null;
   resumed?: boolean;
+  /** When this request took the key: a repeat that takes it over stamps it with a later time. */
   updatedAt?: Date;
 }
 
 interface RecipeWriteKeyStore {
   reserve(input: KeyReservationInput): Promise<KeyReservation>;
   recipeStillActive(chefId: string, recipeId: string | null): Promise<boolean>;
-  forget(id: string, updatedAt?: Date): Promise<void>;
+  forget(id: string): Promise<void>;
   complete(id: string, body: unknown): Promise<void>;
 }
 
-function prismaKeyStore(db: PrismaClient): RecipeWriteKeyStore {
+/** What `recovery` needs besides. Each leaves alone a key that a repeat has taken over or answered since. */
+interface RecoverableKeyStore extends RecipeWriteKeyStore {
+  forgetOwn(reservation: KeyReservation): Promise<void>;
+  release(reservation: KeyReservation): Promise<void>;
+  completeRecovered(id: string, body: unknown): Promise<void>;
+}
+
+function prismaKeyStore(db: PrismaClient): RecoverableKeyStore {
   return {
     async reserve(input) {
       const reservation = await reserveIdempotencyKey(db, input);
@@ -161,9 +206,22 @@ function prismaKeyStore(db: PrismaClient): RecipeWriteKeyStore {
       const recipe = await db.recipe.findFirst({ where: { id: recipeId, chefId, deletedAt: null }, select: { id: true } });
       return recipe !== null;
     },
-    async forget(id, updatedAt) {
+    async forget(id) {
       // A delete by id, so it is safe to run again after a transient D1 error.
-      await retryD1Write({ scope: "recipe_write_key.forget" }, () => db.apiIdempotencyKey.deleteMany({ where: { id, ...(updatedAt && { updatedAt, responseBody: null }) } }));
+      await retryD1Write({ scope: "recipe_write_key.forget" }, () => db.apiIdempotencyKey.deleteMany({ where: { id } }));
+    },
+    async forgetOwn({ id, updatedAt }) {
+      await retryD1Write({ scope: "recipe_write_key.forget" }, () =>
+        db.apiIdempotencyKey.deleteMany({ where: { id, updatedAt, responseBody: null } }));
+    },
+    async release({ id, updatedAt }) {
+      await releaseIdempotencyKeyForRetry(db, id, updatedAt);
+    },
+    async completeRecovered(id, body) {
+      await retryD1Write({ scope: "recipe_write_key.complete" }, () => db.apiIdempotencyKey.updateMany({
+        where: { id, responseBody: null },
+        data: { responseStatus: 200, responseBody: JSON.stringify(body) },
+      }));
     },
     async complete(id, body) {
       await completeIdempotencyKey(db, id, { status: 200, body });

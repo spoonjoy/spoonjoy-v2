@@ -161,17 +161,6 @@ describe("recipe write keys shared between Prisma and D1", () => {
     expect(write).toHaveBeenCalledTimes(2);
   });
 
-  it("refuses recovery on the D1 key store", async () => {
-    await expect(runDedupedRecipeWrite({
-      d1: d1!.binding,
-      chefId,
-      operation: "test.write",
-      request: {},
-      recovery: { stoppedAfterMs: 1, find: async () => null },
-      write: async () => ({ recipeId: null }),
-    })).rejects.toThrow("Recipe write recovery requires Prisma");
-  });
-
   it("reserves, reads back and records on D1 in one round trip each, saving the row Prisma would", async () => {
     store = "d1";
     const before = d1!.roundTrips();

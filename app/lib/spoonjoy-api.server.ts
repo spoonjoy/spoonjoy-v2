@@ -120,6 +120,7 @@ import {
   RecipeWriteInFlightError,
   type DedupedRecipeWriteRequest,
   RecipeWriteKeyConflictError,
+  type RecipeWriteRecovery,
   runDedupedRecipeWrite,
 } from "~/lib/recipe-write-dedupe.server";
 import {
@@ -4872,7 +4873,8 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
     const dryRun = args.dryRun === true;
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
     const chefId = await resolveImportChefId(context);
-    const runImport = async (recipeId?: string) => {
+    type ImportAnswer = Omit<recipeImport.ImportRecipeResult, "confidence" | "source"> & { confidence: string | null; source: string | null };
+    const runImport = async (recipeId?: string): Promise<ImportAnswer> => {
       const result = await recipeImport.importRecipeFromUrl(
         { url, chefId, dryRun, ...(recipeId && { recipeId }) },
         {
@@ -4894,8 +4896,7 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
       };
     };
     if (dryRun) return json(await runImport());
-    type RecoveredImport = Extract<NonNullable<Awaited<ReturnType<typeof recipeImport.recoverImportedRecipe>>>, { value: unknown }>["value"];
-    const { value, replayed } = await dedupedMcpRecipeWrite<Awaited<ReturnType<typeof runImport>> | RecoveredImport>(context.db, {
+    const { value, replayed } = await dedupedMcpRecipeWrite<ImportAnswer>(context.db, {
       chefId,
       operation: "mcp.import_recipe_from_url",
       key: idempotencyKey,
@@ -4913,7 +4914,7 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
 /** runDedupedRecipeWrite, with its key errors answered as MCP errors. */
 async function dedupedMcpRecipeWrite<T extends { recipeId: string | null }>(
   db: PrismaClientType,
-  input: DedupedRecipeWriteRequest<T>,
+  input: DedupedRecipeWriteRequest<T> & { recovery?: RecipeWriteRecovery<T> },
 ): Promise<{ value: T; replayed: boolean }> {
   try {
     return await runDedupedRecipeWrite({ db, ...input });
