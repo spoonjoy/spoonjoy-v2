@@ -42,6 +42,8 @@ import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisib
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
 import { remainingSignInMethods } from "~/lib/sign-in-methods";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -98,7 +100,22 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args);
+  const made = answer as AccountSettingsActionResult;
+  const credential = made?.success && made.intent === "createApiToken" && made.token && made.credential;
+  if (credential) {
+    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
+      ...shown,
+      user: { ...shown.user, apiCredentials: [...(shown.user.apiCredentials ?? []).filter(({ id }) => id !== credential.id), credential] },
+    }));
+  }
+  return answer;
+}
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context }: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
   return handleAccountSettingsAction({ request, context });
@@ -144,6 +161,7 @@ const TOKEN_PURPOSES = [
 ];
 
 export default function AccountSettings() {
+  usePageForOneTimeResult();
   const { user, oauthError, notifications, blockedChefs = [], serverAdmin = false, recipeVisibilityDefault } = useLoaderData<
     AccountSettingsLoaderData & {
       blockedChefs?: BlockedChefRow[];
