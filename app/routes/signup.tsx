@@ -99,7 +99,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const oidcLabel = providersOffered ? getOidcButtonLabel(getOAuthEnv(context)) : undefined;
   const access = door.door === "closed" ? { signupsClosed: door.message } : door.door === "invite" ? { invite: inviteToken! } : {};
 
-  if (waiting) return { oauthProviders, oidcLabel, codeSentTo: waiting.email } as LoaderData;
+  if (waiting) return { oauthProviders, oidcLabel, codeSentTo: waiting.email, ...(oauthError ? { oauthError } : {}) } as LoaderData;
 
   if (oauthError) {
     return { oauthError, oauthProviders, oidcLabel, ...access } as LoaderData;
@@ -250,8 +250,10 @@ export async function action({ request, context }: Route.ActionArgs) {
     try {
       const started = await startSignUp(database, env, { email, username, password, ip: request.headers.get("CF-Connecting-IP") });
       if (!started.ok) return refused(started.problem, { email, username });
-      // The same page, which now asks for the code.
-      return redirect(`/signup${new URL(request.url).search}`, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize(started.secret) } });
+      // The same page, which now asks for the code. A provider sign-in that failed before this no longer matters.
+      const here = new URL(request.url);
+      here.searchParams.delete("oauthError");
+      return redirect(`/signup${here.search}`, { headers: { "Set-Cookie": await signUpCookie(env, request).serialize(started.secret) } });
     } catch (error) {
       if (!isD1Unavailable(error)) throw error;
       return busy({ email, username });
@@ -282,11 +284,13 @@ const LEAD = {
 const CODE_FIELDS = ["code"];
 
 /** The second half of signing up: the code mailed to the address. */
-function CodeStep({ email, answer }: { email: string; answer: ActionData | undefined }) {
+function CodeStep({ email, oauthError, answer }: { email: string; oauthError: string | undefined; answer: ActionData | undefined }) {
   const formErrors = useFormErrors(answer?.errors, CODE_FIELDS, answer);
   return (
     <AuthPage {...LEAD} formTitle="Check your email">
       <div className="w-full max-w-sm">
+        {/* Why a provider sign-in failed, until the person does something here. */}
+        <OAuthError error={answer ? undefined : oauthError} className="mt-4" />
         <Text tone="muted" className="mt-4">
           We sent a code to {email}. {claim("It works for 15 minutes.", { source: { file: "app/domains/households-and-identity/model/sign-up-code.ts" }, verify: [{ fileLine: "app/domains/households-and-identity/model/sign-up-code.ts", pattern: "^export const SIGN_UP_CODE_TTL_MS = 15 \\* 60 \\* 1000;$" }] })}
         </Text>
@@ -327,7 +331,7 @@ function CodeStep({ email, answer }: { email: string; answer: ActionData | undef
 export default function Signup() {
   const actionData = useActionData<ActionData>();
   const loaderData = useLoaderData<LoaderData | null>();
-  if (loaderData?.codeSentTo) return <CodeStep email={loaderData.codeSentTo} answer={actionData} />;
+  if (loaderData?.codeSentTo) return <CodeStep email={loaderData.codeSentTo} oauthError={loaderData.oauthError} answer={actionData} />;
   return <SignupForm actionData={actionData} loaderData={loaderData} />;
 }
 

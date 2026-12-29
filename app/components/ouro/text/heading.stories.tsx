@@ -93,7 +93,7 @@ export const RecipeCard: Story = {
         <Text tone="muted" lines={3}>
           {description}
         </Text>
-        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+        <div style={{ display: "flex", gap: "var(--ouro-gap-min)", marginTop: 8 }}>
           <Button href="#cook">Start cooking</Button>
           <Button variant="soft" tone="secondary">
             Save

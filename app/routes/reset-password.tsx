@@ -1,5 +1,5 @@
 import type { Route } from "./+types/reset-password";
-import { Form as RouterForm, data, useActionData, useLoaderData } from "react-router";
+import { Form as RouterForm, data, useActionData, useLoaderData, useSearchParams } from "react-router";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import { enforceAuthRateLimit } from "~/lib/rate-limit.server";
@@ -67,6 +67,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 export default function ResetPassword() {
   const loaderData = useLoaderData<LoaderData>();
   const actionData = useActionData<ActionData>();
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get("redirectTo");
+  const returnQuery = redirectTo ? `?redirectTo=${encodeURIComponent(redirectTo)}` : "";
   const formErrors = useFormErrors(actionData?.state === "form" ? actionData.errors : undefined, undefined, actionData);
   const state = actionData?.state ?? loaderData.state;
 
@@ -79,7 +82,7 @@ export default function ResetPassword() {
             title="Your password has been reset."
             description={claim("You've been signed out everywhere, and apps, agents and API tokens have been disconnected. Log in with your new password.", { source: { test: "test/lib/password-reset.server.test.ts::password reset > sets the password, verifies the address and revokes every session and credential, once" }, verify: [{ testExists: "test/lib/password-reset.server.test.ts::password reset > sets the password, verifies the address and revokes every session and credential, once" }] })}
           />
-          <Button href="/login" className="mt-6 w-full">
+          <Button href={`/login${returnQuery}`} className="mt-6 w-full">
             Log in
           </Button>
         </div>
@@ -96,11 +99,11 @@ export default function ResetPassword() {
             title="This reset link has expired or was already used."
             description={claim("Each link works once, for 30 minutes. Ask for a new one.", { source: { test: "test/routes/reset-password.test.tsx::reset-password route > resets the password once, and refuses the link afterwards" }, verify: [{ testExists: "test/routes/reset-password.test.tsx::reset-password route > resets the password once, and refuses the link afterwards" }, { testExists: "test/lib/password-reset.server.test.ts::password reset > refuses an empty, unknown, expired, other-purpose or re-addressed token" }, { fileLine: "app/lib/password-reset.server.ts", pattern: "30 \\* 60" }] })}
           />
-          <Button href="/forgot-password" className="mt-6 w-full">
+          <Button href={`/forgot-password${returnQuery}`} className="mt-6 w-full">
             Send a new link
           </Button>
           <Text tone="muted" align="center" className="mt-6">
-            <Link href="/login">Back to log in</Link>
+            <Link href={`/login${returnQuery}`}>Back to log in</Link>
           </Text>
         </div>
       </AuthPage>

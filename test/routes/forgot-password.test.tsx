@@ -18,10 +18,10 @@ function unwrap(response: any): { data: any; status: number } {
   return { data: response, status: 200 };
 }
 
-async function submit(fields: Record<string, string>, env: Record<string, unknown> = QA_ENV, ctx?: { waitUntil: (p: Promise<unknown>) => void }) {
+async function submit(fields: Record<string, string>, env: Record<string, unknown> = QA_ENV, ctx?: { waitUntil: (p: Promise<unknown>) => void }, search = "") {
   const form = new UndiciFormData();
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
-  const request = new UndiciRequest("http://localhost:3000/forgot-password", { method: "POST", body: form });
+  const request = new UndiciRequest(`http://localhost:3000/forgot-password${search}`, { method: "POST", body: form });
   return unwrap(await action({ request, context: { cloudflare: { env, ctx } }, params: {} } as any));
 }
 
@@ -58,6 +58,19 @@ describe("forgot-password route", () => {
     expect(unknown).toEqual({ status: 200, data: { sent: true, email: "nobody-here@example.com" } });
     expect(await db.emailOutbox.count({ where: { toAddress: email } })).toBe(1);
     expect(await db.emailOutbox.count({ where: { toAddress: "nobody-here@example.com" } })).toBe(0);
+  });
+
+  it.each([
+    ["/shopping-list?sort=name#items", "/shopping-list?sort=name#items"],
+    ["//evil.example", null],
+    ["/\\evil.example", null],
+    ["https://evil.example", null],
+  ])("mails only a safe return destination: %s", async (destination, expected) => {
+    const query = new URLSearchParams({ redirectTo: destination });
+    await submit({ email }, QA_ENV, undefined, `?${query}`);
+    const mail = await db.emailOutbox.findFirstOrThrow({ where: { toAddress: email } });
+    const link = new URL(mail.textBody.match(/http:\/\/localhost:3000\/reset-password\?\S+/)![0]);
+    expect(link.searchParams.get("redirectTo")).toBe(expected);
   });
 
   it("does the lookup and the mail after the response on Workers", async () => {
@@ -97,6 +110,16 @@ describe("forgot-password route", () => {
   });
 
   describe("page", () => {
+    it("keeps the destination on the link back before and after sending", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/forgot-password", Component: ForgotPassword, loader: () => ({ available: true }), action: () => ({ sent: true, email }) },
+      ]);
+      render(<Stub initialEntries={["/forgot-password?redirectTo=%2Fshopping-list"]} />);
+      expect(await screen.findByRole("link", { name: "Back to log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+      await userEvent.type(screen.getByLabelText(requiredLabel("Email")), email);
+      await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+      expect(await screen.findByRole("link", { name: "Back to log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+    });
     it("asks for the email, then shows the same answer whatever was typed", async () => {
       const Stub = createTestRoutesStub([
         { path: "/forgot-password", Component: ForgotPassword, loader: () => ({ available: true }), action: () => ({ sent: true, email: "someone@example.com" }) },

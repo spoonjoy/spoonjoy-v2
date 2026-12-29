@@ -212,7 +212,7 @@ export default function Login() {
           <TextField label="Password" type="password" name="password" autoComplete="current-password" required />
           {loaderData?.passwordReset ? (
             <Text tone="muted" align="end" className="-mt-4">
-              <Link href="/forgot-password">Forgot password?</Link>
+              <Link href={redirectTo ? `/forgot-password?redirectTo=${encodeURIComponent(redirectTo)}` : "/forgot-password"}>Forgot password?</Link>
             </Text>
           ) : null}
 

@@ -441,6 +441,12 @@ describe("Login Route", () => {
   });
 
   describe("forgot password", () => {
+    it("keeps the original destination on the reset link", async () => {
+      const Stub = createTestRoutesStub([{ path: "/login", Component: Login, loader: () => ({ oauthProviders: [], passwordReset: true }) }]);
+      render(<Stub initialEntries={["/login?redirectTo=%2Fshopping-list"]} />);
+      expect(await screen.findByRole("link", { name: "Forgot password?" }))
+        .toHaveAttribute("href", "/forgot-password?redirectTo=%2Fshopping-list");
+    });
     it("offers the reset link where account mail can be sent", async () => {
       const result = await loader({
         request: new UndiciRequest("http://localhost:3000/login"),
@@ -778,6 +784,12 @@ describe("Login Route", () => {
         await screen.findByRole("heading", { name: "Sign in" });
         expect(screen.getByText(/an account with this email already exists/i)).toBeInTheDocument();
         expect(screen.getByText(/log in.*to link/i)).toBeInTheDocument();
+      });
+
+      it.each(["access_denied", "user_cancelled_authorize"])("says a provider sign-in was cancelled or refused: %s", async (oauthError) => {
+        const Stub = createTestRoutesStub([{ path: "/login", Component: Login, loader: () => ({ oauthError }) }]);
+        render(<Stub initialEntries={["/login"]} />);
+        expect(await screen.findByText("That was cancelled, or the provider refused it. Nothing has changed, and you can try again.")).toBeInTheDocument();
       });
 
       it("should display generic OAuth error message", async () => {
