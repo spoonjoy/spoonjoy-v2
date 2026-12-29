@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, render, screen } from "@testing-library/react";
 import { getLocalDb } from "~/lib/db.server";
+import { unblockChef } from "~/lib/moderation.server";
 import { createUserSessionCookie } from "~/lib/session.server";
 import CookbookDetail, { ErrorBoundary, loader } from "~/routes/cookbooks.$id";
 import { cleanupDatabase } from "../helpers/cleanup";
@@ -62,10 +63,29 @@ describe("opening a hidden cookbook", () => {
     }
     open();
     expect(await screen.findByRole("heading", { name: "You've hidden this cookbook." })).toBeInTheDocument();
-    expect(screen.getByText("You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. You can unblock chefs in Settings.")).toBeInTheDocument();
+    expect(screen.getByText("You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. If you only blocked its chef, unblock them in Settings to see it again.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Browse recipes" })).toHaveAttribute("href", "/recipes");
     expect(screen.queryByText("Page not found.")).not.toBeInTheDocument();
     expect(screen.queryByText("Hidden Book")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["only its chef is blocked", null, "Hidden Book"],
+    ["its chef is also reported", "chef", "You've hidden this cookbook."],
+    ["it is also reported", "cookbook", "You've hidden this cookbook."],
+  ])("comes back after unblocking its chef only as the page says: when %s", async (_when, targetType, heading) => {
+    await db.chefBlock.create({ data: { blockerId: viewerId, blockedId: chefId } });
+    if (targetType) {
+      await db.contentReport.create({ data: {
+        reporterId: viewerId, targetType, targetId: targetType === "chef" ? chefId : cookbookId, targetChefId: chefId, reason: "offensive",
+      } });
+    }
+    open();
+    expect(await screen.findByText(/If you only blocked its chef, unblock them in Settings to see it again\.$/)).toBeInTheDocument();
+    cleanup();
+    await unblockChef(db, viewerId, chefId);
+    open();
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
   });
 
   it("still says Page not found for a cookbook that does not exist", async () => {
