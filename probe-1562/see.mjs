@@ -31,7 +31,7 @@ async function api(page, method, path, body) {
   if (a.status >= 300) throw new Error(`${method} ${path}: ${a.status} ${JSON.stringify(a.json?.error)}`);
   return a.json.data;
 }
-const recipe = async (page, title) => (await api(page, "POST", "/recipes", { title, servings: "2", steps: ["Chop the onion.", "Fry it slowly.", "Serve it warm."].map((description, i) => ({ description, ingredients: [{ quantity: i + 1, unit: "cup", name: `stock ${i}` }] })) })).recipe.id;
+const recipe = async (page, title) => { if (page.url() === "about:blank") await go(page, "/my-recipes"); return (await api(page, "POST", "/recipes", { title, servings: "2", steps: ["Chop the onion.", "Fry it slowly.", "Serve it warm."].map((description, i) => ({ description, ingredients: [{ quantity: i + 1, unit: "cup", name: `stock ${i}` }] })) })).recipe.id; };
 
 /** What covers what, as the person sees it now. */
 const look = (page) => page.evaluate(([MSG, ANY, BOX]) => {
@@ -84,7 +84,7 @@ class Run {
     await this.shot(what.replaceAll(" ", "-")); return l;
   }
   /** How the connection is lost: off, or the server saves and its answer is dropped. */
-  async lose(how) { if (how === "off") return this.context.setOffline(true); await this.page.route((u) => u.pathname.endsWith(".data"), async (r) => { if (r.request().method() !== "POST") return r.fallback(); await r.fetch({ maxRedirects: 0 }); await r.abort("connectionreset"); }); }
+  async lose(how) { if (how === "off") return this.context.setOffline(true); if (how === "cut") return this.page.route((u) => u.pathname.endsWith(".data"), (r) => r.request().method() === "POST" ? r.abort("connectionreset") : r.fallback()); await this.page.route((u) => u.pathname.endsWith(".data"), async (r) => { if (r.request().method() !== "POST") return r.fallback(); await r.fetch({ maxRedirects: 0 }); await r.abort("connectionreset"); }); }
   async restore(how) { if (how === "off") await this.context.setOffline(false); else await this.page.unrouteAll({ behavior: "wait" }); await wait(400); }
 }
 const results = [];
@@ -95,22 +95,41 @@ async function scenario(name, view, act, opts) {
 }
 const ids = (page, title) => page.locator('a[href^="/recipes/"]').filter({ hasText: title }).evaluateAll((as) => new Set(as.map((a) => a.getAttribute("href"))).size);
 
-async function newRecipe(run, page, how, keys = false) {
+/** Notes each change of the page's scroll, the button and the message, and who scrolled, until read. */
+const watch = (page) => page.evaluate(() => {
+  const log = (window.__log = []), from = performance.now(); let was = "";
+  for (const [o, k] of [[window, "scrollBy"], [window, "scrollTo"], [window, "scroll"], [Element.prototype, "scrollIntoView"], [Element.prototype, "scrollBy"], [Element.prototype, "scrollTo"]]) { const f = o[k]; o[k] = function (...a) { log.push([Math.round(performance.now() - from), `${k} ${JSON.stringify(a)}`]); return f.apply(this, a); }; }
+  const b = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Create recipe"); window.__first = b;
+  const step = () => {
+    const now = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Create recipe"), m = document.querySelector('[data-ouro-toast-id="lost-request"]') ?? [...document.querySelectorAll('[data-ouro="toast"]')].at(-1), t = document.querySelector('[data-ouro="toaster"]');
+    const R = (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.top)}-${Math.round(r.bottom)}`; };
+    const s = `scroll ${Math.round(scrollY)}/${document.documentElement.scrollHeight - innerHeight} button ${now ? R(now) : "none"}${b.isConnected ? "" : " (a new one)"}${now?.disabled ? " disabled" : ""} message ${m ? R(m) : "none"}${t?.hasAttribute("data-ouro-toaster-moved") ? " MOVED" : ""}${now?.hasAttribute("data-keep-clear") ? " keep-clear" : ""} focus ${document.activeElement?.tagName}`;
+    if (s !== was) { log.push([Math.round(performance.now() - from), s]); was = s; } requestAnimationFrame(step);
+  }; step();
+});
+async function newRecipe(run, page, how, { keys = false, start = "edge" } = {}) {
   const title = `Lost soup ${randomBytes(4).toString("hex")}`;
   await go(page, "/recipes/new"); await page.locator('input[name="title"]').fill(title);
   const create = page.getByRole("button", { name: "Create recipe", exact: true });
   const press = async (w) => { if (!keys) return run.press(create, w); if (w === "Create first") await create.focus(); await page.keyboard.press("Enter"); return true; };
-  await run.lose(how); await press("Create first");
+  if (start === "end") await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  if (start === "middle") await create.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  // As a person does: scrolls down in small moves until the button is whole.
+  if (start === "wheel") for (let i = 0; i < 80 && !await create.evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight - 4); i++) { if (run.view === "desktop") { await page.mouse.move(500, 400); await page.mouse.wheel(0, 60); } else await page.evaluate(() => scrollBy(0, 40)); await wait(60); }
+  await wait(400); await run.lose(how); await watch(page); await press("Create first");
   if (!await run.message()) { await run.shot("no-message"); return `no message; ${(await page.locator("body").innerText()).slice(0, 150)}`; }
-  await run.restore(how); const l = await look(page); await run.shot("message");
-  const b = await create.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); });
+  await wait(3000); await run.restore(how); const l = await look(page); await run.shot("message");
+  const box = () => create.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }), b = await box();
+  const over = (a, c) => c && a[0] < c[2] && a[2] > c[0] && a[1] < c[3] && a[3] > c[1], part = over(b, l.message) ? Math.round(100 * (Math.min(b[3], l.message[3]) - Math.max(b[1], l.message[1])) / (b[3] - b[1])) : 0;
   run.note("button and message", { button: b, message: l.message, whole: l.messageWhole, onTop: l.messageOnTop });
-  const before = run.posts.length, hit = await press("Create again"), sent = await run.sent(before);
-  await wait(2500); await run.shot("after-second-press");
+  for (const line of await page.evaluate(() => window.__log.slice(0, 60))) run.note("time", line);
+  const before = run.posts.length; let hit = await press("Create again"), sent = await run.sent(before), extra = "";
+  await wait(2000); await run.shot("after-second-press");
+  if (!hit) { await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await wait(500); const m = (await look(page)).message, c = await box(); await run.shot("after-scrolling-down"); const h2 = await run.press(create, "Create after scrolling down"), s2 = await run.sent(before); extra = `; after scrolling down ${over(c, m) ? "still covered" : "clear"}, ${h2 && s2 ? "sent" : "not sent"}`; await wait(2000); }
   run.note("sent", run.posts.map((p) => p.end)); run.note("now at", new URL(page.url()).pathname);
   const kept = await page.locator(ANY).allInnerTexts(); if (kept.length) run.note("messages now", kept);
   await go(page, "/my-recipes"); await wait(500); const n = await ids(page, title); await run.shot("my-recipes");
-  return `second press ${hit ? "landed" : "HIT THE MESSAGE"}, ${sent ? "sent" : "NOT SENT"}, saved ${n}x after reload`;
+  return `message covers ${part}% of the button's height, second press ${hit ? "landed" : "HIT THE MESSAGE"}, ${sent ? "sent" : "NOT SENT"}${extra}, saved ${n}x after reload`;
 }
 
 /** Confirm, lose it, ask again, cancel, ask again, Escape, ask again, confirm. */
@@ -148,21 +167,20 @@ const stepBox = async (run, page, extra = {}) => {
 };
 const LONGLIST = "Everything we need for the long weekend at the lake house with both our families"; // 80 letters, the most it takes
 const LONGTAG = "Slow Sunday dinners that everybody in the family asks for";
-const LONGTITLE = "Grandmother's slow-cooked Sunday beef and barley stew with roasted root vegetables, red wine, thyme and a very generous spoon of horseradish cream, the way she made it for the whole family every winter";
+const LONGTITLE = "Grandmother's slow-cooked Sunday beef and barley stew with roasted root vegetables, red wine, thyme and a very generous spoon of horseradish cream, as she made it every winter";
 
 async function run() {
   await signUp();
-  await scenario("new recipe, connection off", "desktop", (r, p) => newRecipe(r, p, "off"));
-  await scenario("new recipe, answer lost after saving", "desktop", (r, p) => newRecipe(r, p, "after"), { block: true });
+  const views = label === "older" ? ["desktop"] : ["desktop", "sideways", "upright"];
+  for (const v of views) for (const start of ["edge", "edge again", "wheel", "middle", "end"]) await scenario(`new recipe, connection off, button at ${start}`, v, (r, p) => newRecipe(r, p, "off", { start: start.split(" ")[0] }));
+  for (const v of views) for (const how of ["cut", "after"]) await scenario(`new recipe, ${how === "cut" ? "request cut" : "answer lost after saving"}, button at edge`, v, (r, p) => newRecipe(r, p, how), { block: true });
   if (label === "older") return;
-  for (const v of ["sideways", "upright"]) await scenario("new recipe, connection off", v, (r, p) => newRecipe(r, p, "off"));
-  await scenario("new recipe by keyboard, connection off", "desktop", (r, p) => newRecipe(r, p, "off", true));
   for (const v of ["sideways", "upright", "desktop"]) await scenario("delete step", v, (r, p) => stepBox(r, p));
   await scenario("delete step, answer lost after deleting", "sideways", (r, p) => stepBox(r, p, { how: "after" }), { block: true });
   for (const v of ["sideways", "desktop"]) await scenario("delete step by keyboard", v, (r, p) => stepBox(r, p, { keys: true }));
   // The message comes while the box is open again.
   for (const v of ["sideways", "upright"]) await scenario("delete step, message comes with the box open", v, async (r, page) => {
-    const id = await recipe(page, "Held"); await go(page, `/recipes/${id}/edit`);
+    const id = await recipe(page, `Held ${randomBytes(3).toString("hex")}`); await go(page, `/recipes/${id}/edit`);
     const del = page.getByRole("article", { name: "Step 2", exact: true }).getByRole("button", { name: "Delete", exact: true }), confirm = page.locator(`${BOX} [data-ouro-part="confirm"]`);
     let drop; const held = new Promise((k) => { drop = k; }); let first = true;
     await page.route((u) => u.pathname.endsWith("edit.data"), async (q) => { if (q.request().method() !== "POST" || !first) return q.fallback(); first = false; await held; await q.abort("connectionreset"); });
@@ -182,17 +200,17 @@ async function run() {
       return confirmAgain(r, page, { open: (w) => r.press(del, `Delete ${w}`), saved: async () => { await go(page, `${household}/lists`); return `list ${await page.getByText(LONGLIST).count() ? "there" : "gone"}`; } });
     });
     await scenario("delete tag, long name", v, async (r, page) => {
-      await go(page, "/my-recipes"); const id = await recipe(page, "Tagged"); const o = await api(page, "PUT", `/recipes/${id}/organizers`, { tags: [LONGTAG] }); const slug = o.organizers.find((x) => x.name === LONGTAG)?.slug ?? LONGTAG.toLowerCase().replaceAll(" ", "-");
+      await go(page, "/my-recipes"); const id = await recipe(page, `Tagged ${randomBytes(3).toString("hex")}`); const o = await api(page, "PUT", `/recipes/${id}/organizers`, { tags: [LONGTAG] }); const slug = o.organizers.find((x) => x.name === LONGTAG)?.slug ?? LONGTAG.toLowerCase().replaceAll(" ", "-");
       await go(page, `/tags/${slug}`); const del = page.getByRole("button", { name: "Delete tag", exact: true });
       return confirmAgain(r, page, { open: (w) => r.press(del, `Delete ${w}`), saved: async () => `tag page answers ${(await page.goto(`${base}/tags/${slug}`)).status()}` });
     });
     const menu = async (r, page, item) => { await r.press(page.getByTestId("recipe-header-more-action"), "More"); await page.getByRole("menu").waitFor(); await wait(900); await r.press(page.getByRole("menuitem", { name: item, exact: true }), item); await wait(300); };
     const gone = (page, id) => async () => `recipe page answers ${(await page.goto(`${base}/recipes/${id}`)).status()}`;
     for (const [n, title] of [["delete recipe", "Plain stew"], ["delete recipe, long title", LONGTITLE]]) {
-      await scenario(n, v, async (r, page) => { await go(page, "/my-recipes"); const id = await recipe(page, title); await go(page, `/recipes/${id}`); const out = await confirmAgain(r, page, { open: () => menu(r, page, "Delete"), saved: gone(page, id) }); return `${out}; ${await gone(page, id)()}`; });
+      await scenario(n, v, async (r, page) => { await go(page, "/my-recipes"); const id = await recipe(page, `${title} ${randomBytes(3).toString("hex")}`); await go(page, `/recipes/${id}`); const out = await confirmAgain(r, page, { open: () => menu(r, page, "Delete"), saved: gone(page, id) }); return `${out}; ${await gone(page, id)()}`; });
       // A save lost on Edit recipe leaves the message up on the recipe's own page.
       await scenario(`${n}, under a message from Edit recipe`, v, async (r, page) => {
-        await go(page, "/my-recipes"); const id = await recipe(page, title); await go(page, `/recipes/${id}`); await menu(r, page, "Edit"); await page.waitForURL(/\/edit$/); await wait(800);
+        await go(page, "/my-recipes"); const id = await recipe(page, `${title} ${randomBytes(3).toString("hex")}`); await go(page, `/recipes/${id}`); await menu(r, page, "Edit"); await page.waitForURL(/\/edit$/); await wait(800);
         await r.context.setOffline(true); await r.press(page.getByRole("article", { name: "Step 3", exact: true }).getByRole("button", { name: "Delete", exact: true }), "Delete step"); await page.locator(BOX).waitFor(); await wait(400); await r.press(page.locator(`${BOX} [data-ouro-part="confirm"]`), "Confirm step");
         if (!await r.message()) return "no message on Edit recipe"; await r.context.setOffline(false); await wait(300); await page.goBack(); await page.getByTestId("recipe-header-more-action").waitFor(); await wait(1000);
         const up = await page.locator(MSG).count(); await r.shot("back-on-the-recipe"); if (!up) return "the message goes when you leave Edit recipe";
@@ -203,7 +221,7 @@ async function run() {
     }
     await scenario("delete cookbook", v, async (r, page) => {
       await go(page, "/my-recipes"); const c = await api(page, "POST", "/cookbooks", { title: `Book ${randomBytes(3).toString("hex")}` }); const id = (c.cookbook ?? c).id; await go(page, `/cookbooks/${id}`);
-      return confirmAgain(r, page, { open: (w) => r.press(page.getByRole("button", { name: "Delete cookbook", exact: true }), `Delete ${w}`), saved: async () => `cookbook page answers ${(await page.goto(`${base}/cookbooks/${id}`)).status()}` });
+      return confirmAgain(r, page, { open: async (w) => { const d = page.getByRole("button", { name: "Delete cookbook", exact: true }); if (!await d.isVisible()) { await r.press(page.getByText("Owner tools", { exact: true }), "Owner tools"); await wait(700); } return r.press(page.getByRole("button", { name: "Delete cookbook", exact: true }), `Delete ${w}`); }, saved: async () => `cookbook page answers ${(await page.goto(`${base}/cookbooks/${id}`)).status()}` });
     });
   }
 }
