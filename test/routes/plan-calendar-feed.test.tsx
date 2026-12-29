@@ -3,12 +3,13 @@ import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ComponentProps } from "react";
-import { useLoaderData } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, useLoaderData } from "react-router";
 import { createTestRoutesStub, createTestUser } from "../utils";
 import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { D1WriteUnavailableError, D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
-import PlanPage, { action, loader } from "~/routes/plan";
+import PlanPage, { action, clientAction, clientLoader, loader } from "~/routes/plan";
+import { shouldRevalidate } from "~/root";
 import { CalendarFeed } from "~/components/plan/calendar-feed";
 import { planForFeedToken, prismaFeedLinkStore, timeZoneCookie, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
 import { cleanupDatabase } from "../helpers/cleanup";
@@ -134,6 +135,48 @@ describe("the meal plan's calendar link", () => {
     function sheet() {
       return screen.findByRole("dialog", { name: "Add your meal plan to a calendar" });
     }
+
+    it("keeps the sheet, new link and Copy link when the load after making it fails", async () => {
+      const user = userEvent.setup();
+      const pageLoader = vi.fn(() => load());
+      const rootLoader = vi.fn(() => null);
+      const router = createMemoryRouter([{
+        path: "/",
+        Component: Outlet,
+        loader: rootLoader,
+        shouldRevalidate,
+        hydrateFallbackElement: <p>Loading</p>,
+        errorElement: <p>Error page</p>,
+        children: [{
+          path: "plan",
+          Component: PlanPage,
+          loader: ({ request }) => clientLoader({ request, serverLoader: pageLoader } as never),
+          action: ({ request }) => clientAction({
+            request,
+            serverAction: async () => (await act(Object.fromEntries(await request.formData()) as Record<string, string>)).data,
+          } as never),
+        }],
+      }], { initialEntries: ["/plan"] });
+      render(<RouterProvider router={router} />);
+      await screen.findByRole("heading", { level: 1 });
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+      rootLoader.mockImplementation(() => { throw new Error("Unexpected Server Error"); });
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(router.state.navigation.state).toBe("idle"));
+
+      const dialog = screen.getByRole("dialog", { name: "Add your meal plan to a calendar" });
+      const field = within(dialog).getByRole("textbox", { name: "Calendar link" }) as HTMLInputElement;
+      expect(within(dialog).getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+      expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(field.value))).toMatchObject({ ownerId: chefId });
+      expect(rootLoader).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Error page")).toBeNull();
+
+      // This exception belongs to making the once-only link, not to turning it off or another save.
+      await user.click(within(dialog).getByRole("button", { name: "Turn off link" }));
+      expect(await screen.findByText("Error page")).toBeInTheDocument();
+    });
 
     it("makes a link and shows it once, to copy or open in a calendar app", async () => {
       const user = userEvent.setup();
