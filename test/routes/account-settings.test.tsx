@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as accountRoute from "~/routes/account.settings";
 import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
@@ -1969,9 +1969,10 @@ describe("Account Settings Route", () => {
       const user = userEvent.setup();
       render(<RouterProvider router={router} />);
       await screen.findByTestId("make-api-token");
-      pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
       await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
       await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText(/^sj_/, { selector: "code" })).toBeInTheDocument();
       expect(await screen.findByRole("button", { name: "Copy token" })).toBeInTheDocument();
       return { user, pageLoader };
     }
@@ -1991,7 +1992,7 @@ describe("Account Settings Route", () => {
 
     it("still shows an ordinary save's failed reload after making a token", async () => {
       const { user, pageLoader } = await renderWithFailedTokenReload();
-      pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
       await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
       expect(await screen.findByText("Error page")).toBeInTheDocument();
     });

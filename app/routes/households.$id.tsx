@@ -92,7 +92,7 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 }
 
 export async function clientAction(args: Route.ClientActionArgs) {
-  const answer = await keepPageWhenLost(args);
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
   const made = answer as { inviteUrl?: string } | null;
   if (made?.inviteUrl) keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => shown);
   return answer;
