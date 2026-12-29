@@ -34,8 +34,12 @@ export interface HouseholdStore {
   setRole(row: { householdId: string; actorId: string; userId: string; role: HouseholdRole; from?: HouseholdRole }): Promise<boolean>;
   /** Takes someone out; false, changing nothing, when `actorId` is no longer an owner or `userId` has become one. */
   removeMember(row: { householdId: string; actorId: string; userId: string }): Promise<boolean>;
-  /** Ends `userId`'s own membership; false, changing nothing, when that would leave the others without an owner. */
-  leave(householdId: string, userId: string): Promise<boolean>;
+  /**
+   * Ends `userId`'s own membership; false, changing nothing, when that would leave the others without an owner.
+   * `deletes` is what the person was told goes when the last one leaves (`householdDeparture`): false, changing nothing,
+   * when that is no longer so, or when it is null and nobody else is left. Without it, the last one leaves unasked.
+   */
+  leave(householdId: string, userId: string, deletes?: string | null): Promise<boolean>;
   revokeInvite(householdId: string, inviteId: string, now: Date): Promise<void>;
   /** The account's email address, lowercased, or null when it has none. */
   emailOf(userId: string): Promise<string | null>;

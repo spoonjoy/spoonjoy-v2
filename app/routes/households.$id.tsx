@@ -21,6 +21,7 @@ import { NativeSelect } from "~/components/ouro/select/native-select";
 import { Text } from "~/components/ouro/text/text";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { CookbookPage } from "~/components/cookbook/page";
+import { LeaveHousehold } from "~/components/households/leave-household";
 // Only the loader and action use the households context: its index also exports server code, which the browser
 // bundle must not reach, so the page reads labels from the loader.
 import {
@@ -34,12 +35,14 @@ import {
   createInvite,
   emailInvite,
   getHousehold,
+  householdDeparture,
   householdsRequest,
   leave,
   removeFromHousehold,
   renameHousehold,
   revokeInvite,
 } from "~/domains/households-and-identity";
+import { cookTimeZone } from "~/domains/planning";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { useAnswerWriteToken } from "~/hooks/use-write-token";
 import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
@@ -61,6 +64,11 @@ export function meta({ data: loaded }: Route.MetaArgs) {
   return [{ title: `${loaded?.household.name ?? "Household"} - Spoonjoy` }];
 }
 
+function leavingDeletes(request: Request, context: Route.LoaderArgs["context"], householdId: string, userId: string) {
+  const cook = cookTimeZone(request.headers.get("Cookie"), context.cloudflare?.timeZone);
+  return householdDeparture(context, { householdId, userId, cook, now: new Date() });
+}
+
 export async function loader({ request, context, params }: Route.LoaderArgs) {
   const { userId, store } = await householdsRequest(request, context);
   const household = await getHousehold(store, params.id, userId);
@@ -71,6 +79,7 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
     viewerId: userId,
     // The invite links that still work, so the page takes down a new one once somebody used it or turned it off.
     linkInviteIds: usable.filter((invite) => !invite.email).map(({ id }) => id),
+    departure: household.members.length === 1 ? ((await leavingDeletes(request, context, params.id, userId))?.departure ?? null) : null,
     household: {
       id: household.id,
       name: household.name,
@@ -192,9 +201,17 @@ export async function action(args: Route.ActionArgs) {
     return { done: "removed" as const };
   }
   if (intent === "leave") {
-    const left = await leave(store, { householdId: params.id, userId });
+    // Whoever would delete the household by leaving must have been told what goes, as it is now.
+    const told = () => leavingDeletes(request, context, params.id, userId);
+    const alone = await told();
+    if (alone && form.get("departureVersion") !== alone.departure.version) return data({ departure: alone.departure }, { status: 409 });
+    const left = await leave(store, { householdId: params.id, userId, deletes: alone?.snapshot ?? null });
     // A refusal to leave is about who is asking (not in it, or the last owner), or the household changing under it.
-    if (!left.ok) return data({ error: left.error }, { status: left.forbidden ? 403 : 503 });
+    if (!left.ok) {
+      const changed = left.forbidden ? null : await told();
+      if (changed) return data({ departure: changed.departure }, { status: 409 });
+      return data({ error: left.error }, { status: left.forbidden ? 403 : 503 });
+    }
     return redirect("/households");
   }
   return data({ error: "Unknown action." }, { status: 400 });
@@ -202,7 +219,7 @@ export async function action(args: Route.ActionArgs) {
 
 export default function HouseholdPage() {
   usePageForOneTimeResult();
-  const { household, linkInviteIds } = useLoaderData<typeof loader>();
+  const { household, departure, linkInviteIds } = useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const answered = useActionData<typeof action>();
   // A link is made apart from the page's other forms, so none of them can drop the answer that brings it.
@@ -212,6 +229,9 @@ export default function HouseholdPage() {
   const linkRefusal = useCurrentAnswer(linkFetcher.data, linkFetcher.state !== "idle");
   const linkAnswer = linkFetcher.data ?? answered;
   const invite = useOneTimeAnswer((linkAnswer && "inviteUrl" in linkAnswer ? linkAnswer : undefined) as InviteMade | undefined, inviteLinkIn, linkInviteIds);
+  // Leaving was refused because what goes with the household had changed, so the page asks again with what goes now.
+  const [closedDeparture, setClosedDeparture] = useState<typeof answered>();
+  const changedDeparture = actionData && "departure" in actionData && actionData !== closedDeparture ? actionData.departure : null;
   const error = actionData && "error" in actionData ? actionData.error : null;
   const linkError = linkRefusal && "error" in linkRefusal ? linkRefusal.error : null;
   const linkToken = useAnswerWriteToken(linkFetcher.data, Boolean(linkFetcher.data && "inviteUrl" in linkFetcher.data));
@@ -472,17 +492,7 @@ export default function HouseholdPage() {
           </section>
         ) : null}
 
-        <section className="mt-10" aria-labelledby="household-leave">
-          <SectionHeader id="household-leave" title="Leave" />
-          <Form method="post" render={<RouterForm />} className="mt-4">
-            <input type="hidden" name="intent" value="leave" />
-            <div className="flex">
-              <Button type="submit" variant="outline" tone="destructive">
-                Leave household
-              </Button>
-            </div>
-          </Form>
-        </section>
+        <LeaveHousehold departure={departure} changed={changedDeparture} onChangedClose={() => setClosedDeparture(answered)} />
       </div>
     </CookbookPage>
   );
