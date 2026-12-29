@@ -181,6 +181,8 @@ describe("new recipe save recovery", () => {
 });
 
 describe("a recipe whose save fails before the page can show it saving", () => {
+  const unconfirmedInForm = [/isn't confirmed as saved/i, { selector: '[data-slot="form-error"]' }] as const;
+
   it.each([false, true])("keeps the new recipe and its create token after an unconfirmed 500 (changed: %s)", async (changed) => {
     const user = userEvent.setup();
     const tokens: string[] = [];
@@ -204,7 +206,7 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /description/i }), { target: { value: "For winter" } });
     await user.click(screen.getByRole("button", { name: "Create recipe" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
+    expect(await screen.findByText(...unconfirmedInForm)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Sunday soups");
     expect(screen.getByRole("textbox", { name: /description/i })).toHaveValue("For winter");
     await waitFor(() => expect(screen.getByRole("button", { name: "Create recipe" })).toBeEnabled());
@@ -240,7 +242,7 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     await user.click(screen.getByRole("button", { name: "Create recipe" }));
     if (left === "after") {
       await act(async () => fail());
-      expect(await screen.findByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
+      expect(await screen.findByText(...unconfirmedInForm)).toBeInTheDocument();
     }
     await user.click(screen.getByRole("link", { name: /back to recipes/i }));
     expect(await screen.findByRole("heading", { name: "My recipes" })).toBeInTheDocument();
@@ -248,7 +250,8 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     await waitFor(() => expect(finished).toBe(true));
     expect(screen.getByRole("heading", { name: "My recipes" })).toBeInTheDocument();
     // Whatever its words: no message about that save, in the page or over it.
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // (The Toaster's own live region is always there, and empty.)
+    for (const region of screen.queryAllByRole("alert")) expect(region).toBeEmptyDOMElement();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -276,10 +279,10 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     render(<><WithParse initialEntries={["/recipes/new"]} /><Toaster /></>);
     fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
     await user.click(screen.getByRole("button", { name: "Create recipe" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
+    expect(await screen.findByText(...unconfirmedInForm)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Read ingredients" }));
     await waitFor(() => expect(parses).toBe(1));
-    expect(screen.getByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
+    expect(screen.getByText(...unconfirmedInForm)).toBeInTheDocument();
   });
 
   it.each([
