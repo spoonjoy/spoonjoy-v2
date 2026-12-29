@@ -3,8 +3,7 @@ import { Request as UndiciRequest } from "undici";
 import { cleanup, render, screen } from "@testing-library/react";
 import { getLocalDb } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
-import { ErrorBoundary } from "~/root";
-import CookbookDetail, { loader } from "~/routes/cookbooks.$id";
+import CookbookDetail, { ErrorBoundary, loader } from "~/routes/cookbooks.$id";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { createTestRoutesStub, createTestUser } from "../utils";
 
