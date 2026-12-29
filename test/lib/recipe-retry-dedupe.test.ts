@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { FormData as UndiciFormData, Request as UndiciRequest } from "undici";
 import type { ApiPrincipal } from "~/lib/api-auth.server";
+import { hashIdempotencyRequest, reserveIdempotencyKey } from "~/lib/api-idempotency.server";
 import { getLocalDb } from "~/lib/db.server";
 import * as recipeImport from "~/lib/recipe-import.server";
 import { createUserSessionCookie } from "~/lib/session.server";
@@ -95,6 +96,76 @@ describe("retried imports and forks", () => {
   });
 
   describe("import_recipe_from_url", () => {
+    const url = "https://example.com/stew";
+    const key = "stopped-import";
+    const importIt = () => callSpoonjoyApiOperation("import_recipe_from_url", { url, idempotencyKey: key }, { db, principal }) as Promise<{
+      recipeId: string;
+      mutation: { replayed: boolean };
+    }>;
+
+    async function unansweredImport(ageMs: number) {
+      const reservation = await reserveIdempotencyKey(db, {
+        userId: principal.id,
+        clientKey: `chef:${principal.id}`,
+        key: `mcp.import_recipe_from_url:key:${key}`,
+        operation: "mcp.import_recipe_from_url",
+        requestHash: await hashIdempotencyRequest({ method: "WRITE", path: "mcp.import_recipe_from_url", body: { url } }),
+      });
+      await db.apiIdempotencyKey.update({ where: { id: reservation.record.id }, data: { updatedAt: new Date(Date.now() - ageMs) } });
+      return reservation.record.id;
+    }
+
+    it("runs an unanswered import again after ten minutes", async () => {
+      const id = await unansweredImport(10 * 60_000 + 1_000);
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
+        const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported stew", chefId: principal.id } });
+        return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+      });
+      const answer = await importIt();
+      expect(answer.recipeId).toBe(id);
+      expect(importSpy).toHaveBeenCalledTimes(1);
+      expect((await importIt()).recipeId).toBe(id);
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it("keeps a recent unanswered import in progress", async () => {
+      await unansweredImport(9 * 60_000);
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl");
+      await expect(importIt()).rejects.toMatchObject({ status: 409, message: expect.stringContaining("in progress") });
+      expect(importSpy).not.toHaveBeenCalled();
+    });
+
+    it("recovers a saved recipe whose answer was never recorded", async () => {
+      const id = await unansweredImport(10 * 60_000 + 1_000);
+      await db.recipe.create({ data: { id, title: "Already imported", chefId: principal.id } });
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl");
+      expect(await importIt()).toMatchObject({ recipeId: id, recipe: { id, title: "Already imported" } });
+      expect((await importIt()).recipeId).toBe(id);
+      expect(importSpy).not.toHaveBeenCalled();
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it("lets only one of two simultaneous resends take over", async () => {
+      const id = await unansweredImport(10 * 60_000 + 1_000);
+      let finish!: () => void;
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
+        await new Promise<void>((resolve) => { finish = resolve; });
+        const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported stew", chefId: principal.id } });
+        return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
+      });
+      const results = [importIt(), importIt()].map((promise) => promise.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      ));
+      await vi.waitFor(() => expect(importSpy).toHaveBeenCalledTimes(1));
+      finish();
+      const answers = await Promise.all(results);
+      expect(answers.filter((answer) => "value" in answer)).toHaveLength(1);
+      expect(answers.filter((answer) => "error" in answer)).toHaveLength(1);
+      expect((await importIt()).recipeId).toBe(id);
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
     it("makes one recipe for a retried import, and imports again once that recipe is deleted", async () => {
       const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async () => {
         const recipe = await db.recipe.create({ data: { title: `Imported ${crypto.randomUUID()}`, chefId: principal.id } });
