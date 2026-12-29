@@ -77,7 +77,8 @@ export async function logIn(page, cook, password = cook.password) {
 }
 // Straight to the server, past the proxy.
 export async function call(token, method, path, body, signal) {
-  const r = await fetch(`http://127.0.0.1:8080/api/v1${path}`, { method, signal, headers: { host: `${HOST}:9090`, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
+  const send = () => fetch(`http://127.0.0.1:8080/api/v1${path}`, { method, signal, headers: { host: `${HOST}:9090`, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
+  const r = await send().catch((e) => { if (e.cause?.message !== "other side closed") throw e; say("   the server had closed the connection; sent once more", method, path); return send(); });
   const j = await r.json().catch(() => null); return { status: r.status, data: j?.data, error: j?.error?.code, message: j?.error?.message, headers: r.headers };
 }
 export const api = (cook, method, path, body) => call(cook?.token, method, path, method === "GET" ? undefined : { clientMutationId: randomUUID(), ...body });

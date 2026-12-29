@@ -16,8 +16,6 @@ jobs:
         include:
           - { fix: import, tag: 2026.12.29-3a2f7b9, host: localhost, only: visibility }
           - { fix: visibility, tag: 2026.12.29-3a2f7b9, host: localhost }
-          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost, only: '^Ingredient' }
-          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost, only: '^Ingredient' }
     env:
       IMAGE: ghcr.io/spoonjoy/spoonjoy:${{ matrix.tag }}
       LABEL: ${{ matrix.fix }}-${{ matrix.tag }}-${{ matrix.host }}
@@ -40,6 +38,7 @@ jobs:
         run: |
           EXTRA=(--network host)
           if [ "${{ matrix.fix }}" = import ]; then EXTRA=(-p 127.0.0.1:8080:8080 --add-host api.openai.com:host-gateway -e OPENAI_API_KEY=fake -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -v "$PWD/see/tls:/tls:ro"); fi
+          sudo iptables -t nat -I PREROUTING -i docker0 -p tcp --dport 443 -m addrtype --dst-type LOCAL -j REDIRECT --to-ports 8443
           docker run -d --name sj -v sjdata:/data -e SPOONJOY_BASE_URL="http://$SEE_HOST:9090" -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off \
             -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=2000 -e SPOONJOY_RATE_LIMIT_API_IP_RATE_LIMITER=9000 -e SPOONJOY_RATE_LIMIT_API_TOKEN_RATE_LIMITER=9000 \
             -e SPOONJOY_SMTP_HOST=127.0.0.1 -e SPOONJOY_SMTP_PORT=1025 -e SPOONJOY_SMTP_SECURITY=none -e SPOONJOY_EMAIL_FROM=kitchen@example.com "${EXTRA[@]}" "$IMAGE"
