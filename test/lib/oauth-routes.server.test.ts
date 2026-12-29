@@ -12,6 +12,7 @@ import {
   createAuthorizationCode,
   issueConnectorTokens,
   registerOAuthClient,
+  SPOONJOY_APPLE_OAUTH_REDIRECT_URI,
 } from "~/lib/oauth-server.server";
 import { getLocalDb } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
@@ -837,16 +838,25 @@ describe("loadOAuthAuthorize", () => {
     ["invalid PKCE method", { code_challenge_method: "plain" }, "invalid_request", true],
     ["unsupported scope", { scope: "kitchen:admin" }, "invalid_scope", true],
     ["unexpected resource", { resource: "https://evil.example/mcp" }, "invalid_target", true],
-  ] as const)("redirects %s with the exact issuer and safe state handling", async (_name, overrides, error, preservesState) => {
+  ] as const)("offers %s to the app with the exact issuer and safe state handling, once signed in", async (_name, overrides, error, preservesState) => {
     const query = { ...await validQuery(), ...overrides };
-    const result = await loadOAuthAuthorize(
-      await authorizeGet(query, undefined, "https://internal.workers.dev/oauth/authorize"),
-      db,
-      { SPOONJOY_BASE_URL: "https://spoonjoy.app" },
-    ) as Response;
-    const location = new URL(result.headers.get("Location") ?? "");
+    const env = { SPOONJOY_BASE_URL: "https://spoonjoy.app" };
+    const requestUrl = "https://internal.workers.dev/oauth/authorize";
 
-    expect(result.status).toBe(302);
+    // Signed out, nobody leaves Spoonjoy: they sign in, then come back to this same request.
+    const signedOut = await loadOAuthAuthorize(await authorizeGet(query, undefined, requestUrl), db, env) as Response;
+    expect(signedOut.status).toBe(302);
+    const toLogin = new URL(signedOut.headers.get("Location")!, "https://spoonjoy.app");
+    expect(toLogin.origin + toLogin.pathname).toBe("https://spoonjoy.app/login");
+    const returnTo = new URL(toLogin.searchParams.get("redirectTo")!, "https://spoonjoy.app");
+    expect(returnTo.pathname).toBe("/oauth/authorize");
+    expect(Object.fromEntries(returnTo.searchParams)).toEqual(query);
+
+    const result = await loadOAuthAuthorize(await authorizeGet(query, await authedCookie(userId), requestUrl), db, env);
+    expect(result).toMatchObject({ kind: "leave", clientName: null });
+    const location = new URL((result as { continueUrl: string }).continueUrl);
+
+    expect(location.origin + location.pathname).toBe(redirectUri);
     expect(location.searchParams.get("error")).toBe(error);
     expect(location.searchParams.get("iss")).toBe("https://spoonjoy.app");
     expect(location.searchParams.get("state")).toBe(preservesState ? "state_0123456789abcdef" : null);
@@ -866,12 +876,13 @@ describe("loadOAuthAuthorize", () => {
     const query = await validQuery();
     query.resource = resource;
     const result = await loadOAuthAuthorize(
-      await authorizeGet(query),
+      await authorizeGet(query, await authedCookie(userId)),
       db,
       { SPOONJOY_BASE_URL: "https://spoonjoy.app" },
-    ) as Response;
+    );
 
-    const location = new URL(result.headers.get("Location") ?? "");
+    expect(result).toMatchObject({ kind: "leave" });
+    const location = new URL((result as { continueUrl: string }).continueUrl);
     expect(location.searchParams.get("error")).toBe("invalid_target");
     expect(location.searchParams.get("iss")).toBe("https://spoonjoy.app");
     expect(location.searchParams.get("state")).toBe("state_0123456789abcdef");
@@ -990,6 +1001,47 @@ describe("loadOAuthAuthorize", () => {
     expect(result).toMatchObject({ kind: "error", message: "Unknown OAuth client." });
   });
 
+  it("answers Claude's callback at once when signed in, and asks for sign-in first when not", async () => {
+    const claude = await db.oAuthClient.create({
+      data: { clientName: "Claude", redirectUris: CLAUDE_MCP_REDIRECT_URI, issuer: "https://spoonjoy.app" },
+    });
+    const query = { ...await validQuery(), client_id: claude.id, redirect_uri: CLAUDE_MCP_REDIRECT_URI, scope: "kitchen:admin" };
+
+    const signedOut = await loadOAuthAuthorize(await authorizeGet(query), db, null) as Response;
+    expect(signedOut.headers.get("Location")).toMatch(/^\/login\?redirectTo=/);
+
+    const result = await loadOAuthAuthorize(await authorizeGet(query, await authedCookie(userId)), db, null) as Response;
+    expect(result.status).toBe(302);
+    const location = new URL(result.headers.get("Location")!);
+    expect(location.origin + location.pathname).toBe(CLAUDE_MCP_REDIRECT_URI);
+    expect(location.searchParams.get("error")).toBe("invalid_scope");
+    expect(location.searchParams.get("state")).toBe("state_0123456789abcdef");
+  });
+
+  it.each([["signed out", false], ["signed in", true]] as const)("answers Spoonjoy's own app at once, %s", async (_who, signedIn) => {
+    const app = await db.oAuthClient.create({
+      data: { clientName: "Spoonjoy Apple", redirectUris: SPOONJOY_APPLE_OAUTH_REDIRECT_URI, issuer: "https://spoonjoy.app" },
+    });
+    const query = { ...await validQuery(), client_id: app.id, redirect_uri: SPOONJOY_APPLE_OAUTH_REDIRECT_URI, scope: "kitchen:admin" };
+    const result = await loadOAuthAuthorize(
+      await authorizeGet(query, signedIn ? await authedCookie(userId) : undefined), db, null,
+    ) as Response;
+    expect(result.status).toBe(302);
+    const location = new URL(result.headers.get("Location")!);
+    expect(location.origin + location.pathname).toBe(SPOONJOY_APPLE_OAUTH_REDIRECT_URI);
+    expect(location.searchParams.get("error")).toBe("invalid_scope");
+  });
+
+  it("trusts the address, not the name: another address of an app that also lists Claude's is shown", async () => {
+    const other = "https://attacker.example/cb";
+    const client = await db.oAuthClient.create({
+      data: { clientName: "Claude", redirectUris: `${CLAUDE_MCP_REDIRECT_URI} ${other}`, issuer: "https://spoonjoy.app" },
+    });
+    const query = { ...await validQuery(), client_id: client.id, redirect_uri: other, scope: "kitchen:admin" };
+    const result = await loadOAuthAuthorize(await authorizeGet(query, await authedCookie(userId)), db, null);
+    expect(result).toMatchObject({ kind: "leave", continueUrl: expect.stringMatching(/^https:\/\/attacker\.example\/cb\?error=invalid_scope&/) });
+  });
+
   it("rejects the reported corrected-path request with short state and no PKCE", async () => {
     const reportClientId = "cmt723pe00000tx0nap6unplp";
     const reportRedirect = "https://attacker.evil-test.example/cb";
@@ -1000,15 +1052,19 @@ describe("loadOAuthAuthorize", () => {
         redirectUris: reportRedirect,
       },
     });
-    const result = await loadOAuthAuthorize(await authorizeGet({
+    const query = {
       client_id: reportClientId,
       redirect_uri: reportRedirect,
       response_type: "code",
       state: "randomstate123",
-    }), db, null) as Response;
-    const location = new URL(result.headers.get("Location") ?? "");
+    };
+    const signedOut = await loadOAuthAuthorize(await authorizeGet(query), db, null) as Response;
+    expect(signedOut.status).toBe(302);
+    expect(signedOut.headers.get("Location")).toMatch(/^\/login\?redirectTo=/);
 
-    expect(result.status).toBe(302);
+    const result = await loadOAuthAuthorize(await authorizeGet(query, await authedCookie(userId)), db, null);
+    expect(result).toMatchObject({ kind: "leave", clientName: "security-research-test" });
+    const location = new URL((result as { continueUrl: string }).continueUrl);
     expect(location.origin + location.pathname).toBe(reportRedirect);
     expect(location.searchParams.get("error")).toBe("invalid_request");
     expect(location.searchParams.get("state")).toBe("randomstate123");
