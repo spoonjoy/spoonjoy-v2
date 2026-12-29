@@ -1,17 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse, createMemoryRouter, redirect, useFetcher, useLoaderData, useRevalidator, useSubmit } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
+import { isQuietReload, keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult, useQuietReload } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 
 afterEach(cleanup);
 
-function openPage() {
+function openPage(initialEntry = "/page?week=1") {
   const root = vi.fn(async (): Promise<unknown> => null);
   const page = vi.fn(async (): Promise<unknown> => ({ dish: "Soup" }));
   const other = vi.fn(async (): Promise<unknown> => null);
   const save = vi.fn(async (): Promise<unknown> => null);
   function Page() {
+    usePageForOneTimeResult();
     const { dish } = useLoaderData<{ dish: string }>();
     const reload = useQuietReload();
     const { revalidate } = useRevalidator();
@@ -39,9 +40,9 @@ function openPage() {
       { path: "page", Component: Page, action: save, loader: (args) => keepPageWhenReloadFails({ ...args, serverLoader: page as never }) },
       { path: "other", element: <h1>Other</h1>, loader: other },
     ],
-  }], { initialEntries: ["/page?week=1"] });
-  render(<RouterProvider router={router} />);
-  return { root, page, other, save, router };
+  }], { initialEntries: [initialEntry] });
+  const { unmount } = render(<RouterProvider router={router} />);
+  return { root, page, other, save, router, unmount };
 }
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -54,6 +55,82 @@ describe("a quiet reload", () => {
     press("Reload quietly");
     expect(await screen.findByRole("heading", { name: "Pie" })).toBeInTheDocument();
     expect(root).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the reload after a once-only result", () => {
+    const pageUrl = "http://localhost/page?week=1";
+    const result = { link: "Shown once" };
+    const saved = (shown: { dish: string }) => ({ ...shown, linkMade: true });
+
+    async function made(request = new Request(pageUrl)) {
+      openPage();
+      await screen.findByRole("heading", { name: "Soup" });
+      await act(async () => {});
+      keepOneTimeResult(request, result, saved);
+    }
+
+    it.each([
+      new Error("Unexpected Server Error"),
+      new ErrorResponse(500, "Internal Server Error", null),
+      new ErrorResponse(408, "Request Timeout", null),
+      new ErrorResponse(429, "Too Many Requests", null),
+      new TypeError("Load failed"),
+    ])("keeps the shown data, with what was saved, for the following failure, once: %s", async (error) => {
+      await made();
+      const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(error) };
+      await expect(keepPageWhenReloadFails(args)).resolves.toEqual({ dish: "Soup", linkMade: true });
+      await expect(keepPageWhenReloadFails(args)).rejects.toBe(error);
+    });
+
+    it("skips the root only for the matching action and page", async () => {
+      await made();
+      const args = { nextUrl: new URL(pageUrl), formMethod: "POST" as const, actionResult: result };
+      expect(isQuietReload(args)).toBe(true);
+      expect(isQuietReload({ ...args, actionResult: { ...result } })).toBe(false);
+      expect(isQuietReload({ ...args, nextUrl: new URL("http://localhost/page?week=2") })).toBe(false);
+      await keepPageWhenReloadFails({ request: new Request(pageUrl), serverLoader: async () => ({ dish: "Pie" }) });
+      expect(isQuietReload(args)).toBe(false);
+    });
+
+    it.each([redirect("/other"), new ErrorResponse(403, "Forbidden", null)])("does not hide redirects or refusals: %s", async (error) => {
+      await made();
+      await expect(keepPageWhenReloadFails({ request: new Request(pageUrl), serverLoader: async () => { throw error; } })).rejects.toBe(error);
+    });
+
+    it.each(["before", "after"])("does not keep an interrupted action's page when cancelled %s arming", async (when) => {
+      const controller = new AbortController();
+      const request = new Request(pageUrl, { signal: controller.signal });
+      if (when === "before") controller.abort();
+      await made(request);
+      controller.abort();
+      expect(isQuietReload({ nextUrl: new URL(pageUrl), formMethod: "POST", actionResult: result })).toBe(false);
+      const error = new Error("Unexpected Server Error");
+      await expect(keepPageWhenReloadFails({ request, serverLoader: async () => { throw error; } })).rejects.toBe(error);
+    });
+
+    it("cannot arm a page that is not shown", async () => {
+      await made(new Request("http://localhost/other"));
+      const error = new Error("Unexpected Server Error");
+      await expect(keepPageWhenReloadFails({ request: new Request(pageUrl), serverLoader: async () => { throw error; } })).rejects.toBe(error);
+      cleanup();
+      keepOneTimeResult(new Request(pageUrl), result, saved);
+      expect(isQuietReload({ nextUrl: new URL(pageUrl), formMethod: "POST", actionResult: result })).toBe(false);
+    });
+
+    it("clears only the unmounted page's pending result", async () => {
+      const first = openPage();
+      await screen.findByRole("heading", { name: "Soup" });
+      const second = openPage("/page?week=2");
+      await waitFor(() => expect(screen.getAllByRole("heading", { name: "Soup" })).toHaveLength(2));
+      await act(async () => {});
+      const request = new Request("http://localhost/page?week=2");
+      keepOneTimeResult(request, result, saved);
+      const args = { nextUrl: new URL(request.url), formMethod: "POST" as const, actionResult: result };
+      first.unmount();
+      expect(isQuietReload(args)).toBe(true);
+      second.unmount();
+      expect(isQuietReload(args)).toBe(false);
+    });
   });
 
   it.each([
