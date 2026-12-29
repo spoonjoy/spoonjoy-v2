@@ -25,6 +25,7 @@ import {
   type ColumnSpec,
 } from "~/lib/d1-models.server";
 import { getRecipeCoverDisplay } from "~/lib/recipe-cover.server";
+import { unitBesideName } from "~/domains/food-knowledge";
 import { canRead, readableRecipeSql, readableRecipeSqlOnForViewerId } from "~/domains/kitchen";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
 import {
@@ -644,13 +645,14 @@ function recipeDocuments(sources: SearchSources): SearchDocumentInput[] {
       return [
         step.stepTitle,
         step.description,
-        ...stepIngredients.map((ingredient) =>
-          compactText([
+        ...stepIngredients.map((ingredient) => {
+          const name = ingredientRefById.get(ingredient.ingredientRefId)!.name;
+          return compactText([
             String(ingredient.quantity),
-            unitById.get(ingredient.unitId)!.name,
-            ingredientRefById.get(ingredient.ingredientRefId)!.name,
-          ])
-        ),
+            unitBesideName(unitById.get(ingredient.unitId)!.name, name),
+            name,
+          ]);
+        }),
       ];
     });
     const ingredientNames = uniqueSorted(
