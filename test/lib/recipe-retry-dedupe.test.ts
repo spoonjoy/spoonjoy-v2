@@ -231,7 +231,11 @@ describe("retried imports and forks", () => {
 
     it("doesn't import twice when the key's day ends while a resend is still importing", async () => {
       const id = await unansweredImport(11 * 60_000);
-      await db.apiIdempotencyKey.update({ where: { id }, data: { expiresAt: new Date(Date.now() + 60_000) } });
+      // Prisma sets updatedAt on any update that doesn't, which would make the import look recent.
+      await db.apiIdempotencyKey.update({
+        where: { id },
+        data: { expiresAt: new Date(Date.now() + 60_000), updatedAt: new Date(Date.now() - 11 * 60_000) },
+      });
       let finish!: () => void;
       const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
         await new Promise<void>((resolve) => { finish = resolve; });
