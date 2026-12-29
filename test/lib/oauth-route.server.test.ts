@@ -242,6 +242,19 @@ describe("oauth-route.server", () => {
     expect(resolveOAuthStartSessionData(request, "state").failureRedirect).toBe("/signup");
   });
 
+  it("keeps a safe destination on the fallback failure page", () => {
+    const target = "/shopping-list?sort=name#items";
+    for (const page of ["/login", "/signup"]) {
+      const request = new Request(`https://spoonjoy.app/auth/google?${new URLSearchParams({ redirectTo: target })}`, {
+        headers: { Referer: `https://spoonjoy.app${page}` },
+      });
+      expect(resolveOAuthStartSessionData(request, "state").failureRedirect)
+        .toBe(`${page}?${new URLSearchParams({ redirectTo: target })}`);
+    }
+    const unsafe = new Request("https://spoonjoy.app/auth/google?redirectTo=%2F%2Fevil.example");
+    expect(resolveOAuthStartSessionData(unsafe, "state").failureRedirect).toBe("/login");
+  });
+
   it("ignores cross-origin and malformed referers", () => {
     const crossOrigin = new Request("https://spoonjoy.app/auth/google", {
       headers: { Referer: "https://evil.example/signup" },

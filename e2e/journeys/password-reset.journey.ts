@@ -62,7 +62,9 @@ test.describe("Password reset", () => {
     const newPassword = Secret.generate();
 
     // Ask for a link.
-    await page.goto("/forgot-password");
+    await page.goto("/shopping-list");
+    await expect(page).toHaveURL(/\/login\?/);
+    await page.getByRole("link", { name: "Forgot password?" }).click();
     await waitForHydration(page);
     await page.getByLabel(requiredLabel("Email")).fill(account.email);
     await page.getByRole("button", { name: "Send reset link" }).click();
@@ -86,17 +88,15 @@ test.describe("Password reset", () => {
     await expect(page.getByText("Your password has been reset.")).toBeVisible();
     await testInfo.attach("password-reset-done", { body: await page.getByRole("main").screenshot(), contentType: "image/png" });
 
-    // The link is spent.
-    await page.goto(link);
-    await expect(page.getByText("This reset link has expired or was already used.")).toBeVisible();
-
     // The new password signs in, and the account is still signed in after a reload.
-    await page.goto("/login");
+    await page.getByRole("link", { name: "Log in", exact: true }).click();
     await waitForHydration(page);
     await page.getByLabel(requiredLabel("Username or email"), { exact: true }).fill(account.username);
     await fillSecret(page.getByLabel(requiredLabel("Password"), { exact: true }), newPassword);
     await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).not.toHaveURL(/\/login/);
+    await expect(page).toHaveURL(pathUrl("/shopping-list"));
+    await page.goto(link);
+    await expect(page.getByText("This reset link has expired or was already used.")).toBeVisible();
     await page.goto("/account/settings");
     await expect(page).toHaveURL(pathUrl("/account/settings"));
     await expect(page.getByTestId("user-info-section")).toContainText(account.username);

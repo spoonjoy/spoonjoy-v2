@@ -60,6 +60,22 @@ describe("forgot-password route", () => {
     expect(await db.emailOutbox.count({ where: { toAddress: "nobody-here@example.com" } })).toBe(0);
   });
 
+  it.each([
+    ["/shopping-list?sort=name#items", "/shopping-list?sort=name#items"],
+    ["//evil.example", null],
+    ["/\\evil.example", null],
+    ["https://evil.example", null],
+  ])("mails only a safe return destination: %s", async (destination, expected) => {
+    const form = new UndiciFormData();
+    form.append("email", email);
+    const query = new URLSearchParams({ redirectTo: destination });
+    const request = new UndiciRequest(`http://localhost:3000/forgot-password?${query}`, { method: "POST", body: form });
+    await action({ request, context: { cloudflare: { env: QA_ENV } }, params: {} } as any);
+    const mail = await db.emailOutbox.findFirstOrThrow({ where: { toAddress: email } });
+    const link = new URL(mail.textBody.match(/http:\/\/localhost:3000\/reset-password\?\S+/)![0]);
+    expect(link.searchParams.get("redirectTo")).toBe(expected);
+  });
+
   it("does the lookup and the mail after the response on Workers", async () => {
     const pending: Promise<unknown>[] = [];
     const result = await submit({ email }, QA_ENV, { waitUntil: (promise) => pending.push(promise) });
@@ -97,6 +113,16 @@ describe("forgot-password route", () => {
   });
 
   describe("page", () => {
+    it("keeps the destination on the link back before and after sending", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/forgot-password", Component: ForgotPassword, loader: () => ({ available: true }), action: () => ({ sent: true, email }) },
+      ]);
+      render(<Stub initialEntries={["/forgot-password?redirectTo=%2Fshopping-list"]} />);
+      expect(await screen.findByRole("link", { name: "Back to log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+      await userEvent.type(screen.getByLabelText(requiredLabel("Email")), email);
+      await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+      expect(await screen.findByRole("link", { name: "Back to log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+    });
     it("asks for the email, then shows the same answer whatever was typed", async () => {
       const Stub = createTestRoutesStub([
         { path: "/forgot-password", Component: ForgotPassword, loader: () => ({ available: true }), action: () => ({ sent: true, email: "someone@example.com" }) },

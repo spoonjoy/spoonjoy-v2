@@ -126,6 +126,21 @@ describe("reset-password route", () => {
   }
 
   describe("page", () => {
+    it("keeps the destination from the mailed link on the sign-in and expired-link paths", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/reset-password", Component: ResetPassword, loader: () => ({ state: "form", token: "tok" }), action: () => ({ state: "done" }) },
+      ]);
+      render(<Stub initialEntries={["/reset-password?token=tok&redirectTo=%2Fshopping-list"]} />);
+      await fillAndSubmit();
+      expect(await screen.findByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+    });
+
+    it("keeps the destination when an expired link asks for another", async () => {
+      const Stub = createTestRoutesStub([{ path: "/reset-password", Component: ResetPassword, loader: () => ({ state: "invalid" }) }]);
+      render(<Stub initialEntries={["/reset-password?token=old&redirectTo=%2Fshopping-list"]} />);
+      expect(await screen.findByRole("link", { name: "Send a new link" })).toHaveAttribute("href", "/forgot-password?redirectTo=%2Fshopping-list");
+      expect(screen.getByRole("link", { name: "Back to log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+    });
     it("takes the new password and then shows the way to log in", async () => {
       const Stub = createTestRoutesStub([
         { path: "/reset-password", Component: ResetPassword, loader: () => ({ state: "form", token: "tok" }), action: () => ({ state: "done" }) },
