@@ -359,7 +359,7 @@ describe("Signup Route", () => {
     });
 
     describe("sent again after a lost answer", () => {
-      const send = async (changed: Record<string, string> = {}, env: Record<string, unknown> | null = null) => {
+      const send = async (changed: Record<string, string> = {}, env: Record<string, unknown> = LOCAL) => {
         const body = new FormData();
         const typed = { email: "Fresh.Chef@example.com", username: "fresh_chef_1", password: "Valid-Test-Password-42!", ...changed };
         for (const [name, value] of Object.entries({ confirmPassword: typed.password, ...typed })) body.set(name, value);
@@ -374,7 +374,7 @@ describe("Signup Route", () => {
         expect(again.headers.get("Location")).toBe("/");
         const user = await db.user.findUniqueOrThrow({ where: { email: "fresh.chef@example.com" } });
         // Signed in to that account, as logging in would be, and recorded as a sign-in.
-        expect(startSession).toHaveBeenLastCalledWith(user.id, "/", null, expect.anything(), { sessionVersion: user.sessionVersion, signInMethod: "password" });
+        expect(startSession).toHaveBeenLastCalledWith(user.id, "/", LOCAL, expect.anything(), { sessionVersion: user.sessionVersion, signInMethod: "password" });
         expect(user.lastSignInMethod).toBe("password");
         expect(await db.user.count()).toBe(1);
       });
