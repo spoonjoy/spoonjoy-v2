@@ -89,7 +89,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       token = recipeId;
     }
     if (token) {
-      const { value } = await runDedupedRecipeWrite({
+      const write = runDedupedRecipeWrite({
         ...(d1 ? { d1 } : { db: await prisma() }),
         chefId: viewerId,
         operation: "web.fork_recipe",
@@ -98,6 +98,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
         waitForInFlightMs: IN_FLIGHT_WAIT_MS,
         write: async () => ({ recipeId: await fork() }),
       });
+      // A browser drops the first of two submits, and Cloudflare stops a dropped request's work: held here, the fork
+      // is finished for the second to find.
+      getCloudflareCtx(context).waitUntil?.(write.catch(() => undefined));
+      const { value } = await write;
       return redirect(`/recipes/${value.recipeId}`);
     }
     return redirect(`/recipes/${await fork()}`);

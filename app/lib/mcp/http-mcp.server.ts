@@ -498,7 +498,11 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
       if (refused) return refused;
       const context = buildSpoonjoyApiContext({ db, principal, cloudflareEnv, waitUntil, request });
       try {
-        const text = await callSpoonjoyMcpTool(name, args, context);
+        // Cloudflare stops a request's work when its caller disconnects. Stopped between taking an idempotencyKey and
+        // writing, a tool would leave the key taken and every resend told "in progress", so waitUntil holds the call.
+        const call = callSpoonjoyMcpTool(name, args, context);
+        waitUntil?.(call.catch(() => undefined));
+        const text = await call;
         return { content: [{ type: "text", text }] };
       } catch (error) {
         if (isCookbookMembershipCutoverToolError(name, error)) {
