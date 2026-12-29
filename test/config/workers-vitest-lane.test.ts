@@ -213,11 +213,14 @@ jobs:
     }
     expect(packageJson.devDependencies?.["@cloudflare/vitest-plugin"]).toBe("1.0.0");
     expect(packageJson.devDependencies?.["@cloudflare/vitest-pool-workers"]).toBeUndefined();
+    expect(packageJson.scripts?.["test:prisma-engine"]).toBe(
+      "vitest run --config test/prisma-engine/vitest.config.ts",
+    );
     expect(packageJson.scripts?.["test:workers"]).toBe(
-      "vitest run --config vitest.workers.config.ts --maxWorkers=1 --no-isolate",
+      "vitest run --config vitest.workers.config.ts --maxWorkers=1 --no-isolate && pnpm run test:prisma-engine",
     );
     expect(packageJson.scripts?.["test:workers:coverage"]).toBe(
-      "vitest run --config vitest.workers.config.ts --maxWorkers=1 --no-isolate --coverage",
+      "vitest run --config vitest.workers.config.ts --maxWorkers=1 --no-isolate --coverage && pnpm run test:prisma-engine",
     );
   });
 

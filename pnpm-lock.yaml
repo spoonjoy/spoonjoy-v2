@@ -51,6 +51,9 @@ patchedDependencies:
   '@prisma/adapter-d1@6.19.2':
     hash: e9689cdfdb869cc4ca76e29b717fb6b6456f71d7a7e74498da910497aa434879
     path: patches/@prisma__adapter-d1@6.19.2.patch
+  '@prisma/client@6.19.2':
+    hash: e956b5a7f871719fa8e32ce0f3e8c20ecf5ea1d68163898f6b5fd63bb3873b71
+    path: patches/@prisma__client@6.19.2.patch
   miniflare@4.20260507.1:
     hash: dc5c122413e7d293215d196c0c6250d63b8111f860ddcb6b0393550d8922dd06
     path: patches/miniflare@4.20260507.1.patch
@@ -91,7 +94,7 @@ importers:
         version: 6.19.2(patch_hash=e9689cdfdb869cc4ca76e29b717fb6b6456f71d7a7e74498da910497aa434879)
       '@prisma/client':
         specifier: 6.19.2
-        version: 6.19.2(prisma@6.19.2(typescript@6.0.3))(typescript@6.0.3)
+        version: 6.19.2(patch_hash=e956b5a7f871719fa8e32ce0f3e8c20ecf5ea1d68163898f6b5fd63bb3873b71)(prisma@6.19.2(typescript@6.0.3))(typescript@6.0.3)
       '@react-router/cloudflare':
         specifier: 7.18.5
         version: 7.18.5(@cloudflare/workers-types@4.20260507.1)(react-router@7.18.5(patch_hash=6afdfff31b8e196acc0026a588f7f4687dc160786efcfaa4187f03935138babc)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(typescript@6.0.3)
@@ -4604,7 +4607,7 @@ snapshots:
       '@prisma/driver-adapter-utils': 6.19.2
       ky: 1.7.5
 
-  '@prisma/client@6.19.2(prisma@6.19.2(typescript@6.0.3))(typescript@6.0.3)':
+  '@prisma/client@6.19.2(patch_hash=e956b5a7f871719fa8e32ce0f3e8c20ecf5ea1d68163898f6b5fd63bb3873b71)(prisma@6.19.2(typescript@6.0.3))(typescript@6.0.3)':
     optionalDependencies:
       prisma: 6.19.2(typescript@6.0.3)
       typescript: 6.0.3
