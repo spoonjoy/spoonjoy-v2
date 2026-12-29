@@ -161,7 +161,8 @@ function createOAuthSessionStorageForSecret(secret: string) {
       path: "/",
       httpOnly: true,
       secure: true,
-      maxAge: 60 * 10,
+      // How long the way back is remembered. The sign-in itself has 10 minutes (OAUTH_START_MS, oauth-route.server.ts).
+      maxAge: 60 * 60 * 24 * 30,
     }),
   });
 }

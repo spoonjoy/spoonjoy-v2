@@ -1,4 +1,4 @@
-import type { AppLoadContext } from "react-router";
+import type { AppLoadContext, Session } from "react-router";
 import { redirect } from "react-router";
 import { generateState } from "arctic";
 import { requestCanonicalOrigin } from "~/lib/canonical-host.server";
@@ -39,6 +39,11 @@ export interface OAuthStartSessionData {
 }
 
 const OAUTH_SESSION_PREFIX = "oauth";
+/**
+ * How long after its start a provider sign-in or link can finish. The cookie lasts longer, so that a person who comes
+ * back later still gets the page they came for, but nobody can finish what somebody else left open on this computer.
+ */
+export const OAUTH_START_MS = 10 * 60 * 1000;
 const CALLBACK_PATHS: Record<OAuthProvider, string> = {
   apple: "/auth/apple/callback",
   github: "/auth/github/callback",
@@ -46,8 +51,17 @@ const CALLBACK_PATHS: Record<OAuthProvider, string> = {
   oidc: "/auth/oidc/callback",
 };
 
-function oauthSessionKey(provider: OAuthProvider, key: keyof OAuthStartSessionData | "failureKeepsDestination") {
+const PROVIDERS = Object.keys(CALLBACK_PATHS) as OAuthProvider[];
+
+function oauthSessionKey(provider: OAuthProvider, key: keyof OAuthStartSessionData | "failureKeepsDestination" | "startedAt") {
   return `${OAUTH_SESSION_PREFIX}:${provider}:${key}`;
+}
+
+/** Whether a provider's start is too old to finish. */
+function startIsOver(session: Session, provider: OAuthProvider): boolean {
+  const startedAt = session.get(oauthSessionKey(provider, "startedAt"));
+  // A start from before this was recorded has a cookie that lasts 10 minutes itself.
+  return typeof startedAt === "number" && Date.now() - startedAt > OAUTH_START_MS;
 }
 
 export function generateOAuthState(): string {
@@ -251,6 +265,11 @@ export async function commitOAuthStartSession(
   const storage = getOAuthSessionStorage(env);
   const session = await storage.getSession(request.headers.get("Cookie"));
 
+  // The cookie has room for one long destination, so starts that are over make way for this one.
+  const over = PROVIDERS.filter((other) => startIsOver(session, other)).map((other) => `${OAUTH_SESSION_PREFIX}:${other}:`);
+  for (const key of Object.keys(session.data)) if (over.some((prefix) => key.startsWith(prefix))) session.unset(key);
+
+  session.set(oauthSessionKey(provider, "startedAt"), Date.now());
   session.set(oauthSessionKey(provider, "state"), data.state);
   session.set(oauthSessionKey(provider, "redirectTo"), data.redirectTo);
   // The destination can be long, as an app's authorization request is, and the cookie holds 4,096 characters: keep it once.
@@ -330,14 +349,20 @@ export async function readOAuthStartSession(
   const destination = sanitizeInternalRedirect(typeof redirectTo === "string" ? redirectTo : null, "/recipes");
   const failureRedirect = sanitizeInternalRedirect(typeof storedFailure === "string" ? storedFailure : null, "/login");
 
+  const ways = {
+    redirectTo: destination,
+    failureRedirect: failureKeepsDestination ? withDestination(failureRedirect, destination) : failureRedirect,
+    linking: linking === "true",
+  };
+  // An empty state matches no callback, so only the way back is left of a start that is over.
+  if (startIsOver(session, provider)) return { state: "", ...ways };
+
   return {
     state,
     codeVerifier: typeof codeVerifier === "string" ? codeVerifier : undefined,
     ...(typeof nonce === "string" && nonce ? { nonce } : {}),
     redirectUri: typeof redirectUri === "string" ? redirectUri : undefined,
-    redirectTo: destination,
-    failureRedirect: failureKeepsDestination ? withDestination(failureRedirect, destination) : failureRedirect,
-    linking: linking === "true",
+    ...ways,
     linkingUserId: typeof linkingUserId === "string" ? linkingUserId : undefined,
     linkingSessionVersion: typeof linkingSessionVersion === "number" ? linkingSessionVersion : undefined,
     ...(typeof inviteToken === "string" && inviteToken ? { inviteToken } : {}),
