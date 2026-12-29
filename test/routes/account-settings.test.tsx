@@ -1558,7 +1558,7 @@ describe("Account Settings Route", () => {
       formData.append("purpose", "move");
       const before = Date.now();
 
-      const answer = (await authenticatedPost(formData)) as unknown as { data: { token: { secret: string } }; init: ResponseInit };
+      const answer = (await authenticatedPost(formData)) as unknown as { data: { token: { secret: string }; credential: NonNullable<AccountSettingsLoaderData["user"]["apiCredentials"]>[number] }; init: ResponseInit };
       const result = answer.data;
 
       expect(new Headers(answer.init.headers).get("Cache-Control")).toBe("private, no-store");
@@ -1570,6 +1570,11 @@ describe("Account Settings Route", () => {
       });
       const stored = await db.apiCredential.findFirstOrThrow({ where: { userId: testUserId } });
       expect(stored).toMatchObject({ name: "Moving my kitchen", scopes: "account:read kitchen:read", revokedAt: null });
+      expect(result.credential).toEqual({
+        id: stored.id, name: stored.name, tokenPrefix: stored.tokenPrefix,
+        scopes: stored.scopes.split(" "), createdAt: stored.createdAt.toISOString(),
+        lastUsedAt: null, expiresAt: stored.expiresAt!.toISOString(),
+      });
       expect(stored.tokenHash).toBe(await hashApiToken(result.token.secret));
       const days = (stored.expiresAt!.getTime() - before) / 86_400_000;
       expect(days).toBeGreaterThan(6.99);
