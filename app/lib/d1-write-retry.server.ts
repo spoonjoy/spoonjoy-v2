@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { data } from "react-router";
-import { d1TransientKind, DEFAULT_D1_RETRY_DELAYS_MS, type D1TransientKind } from "./d1-transient-retry.server";
+import { d1RetryMayHelp, d1TransientKind, DEFAULT_D1_RETRY_DELAYS_MS, type D1TransientKind } from "./d1-transient-retry.server";
 import type { IdRange } from "./d1-write.server";
 import type { SavedEarlier } from "./lost-request";
 import { qaErrorLogsEnabled } from "./qa-error-logs.server";
@@ -25,12 +25,15 @@ import { qaErrorLogsEnabled } from "./qa-error-logs.server";
  * routes answer with a 503 the page shows next to the user's input, and the API with a retryable
  * error, instead of a 500. Any other error passes through unchanged.
  *
+ * An overloaded or silent database (`d1RetryMayHelp`) is not asked to write again: that error comes at once.
+ *
  * Each retry decision is reported, with no SQL and no values, to the request's reporter, which a
  * per-run QA Worker logs for the Journeys tail summary (see `runWithD1WriteRetryReporter`).
  */
 
 export const D1_WRITE_UNAVAILABLE_CODE = "temporarily_unavailable";
 export const D1_WRITE_UNAVAILABLE_MESSAGE = "Spoonjoy's database is busy and didn't save that. Try again in a moment.";
+export const D1_NO_ANSWER_MESSAGE = "Spoonjoy's database isn't answering right now. Try again in a moment.";
 export const D1_WRITE_RETRY_AFTER_SECONDS = 1;
 
 /** Every try of a write failed with a transient D1 error. */
@@ -138,7 +141,7 @@ export async function retryD1Write<T>(options: D1WriteRetryOptions<T>, write: ()
         throw error;
       }
       ambiguous = true;
-      const last = attempt > delays.length;
+      const last = attempt > delays.length || !d1RetryMayHelp(kind);
       if (!last) await sleep(delays[attempt - 1]);
       const earlier = await earlierTry(error);
       report({
@@ -232,9 +235,9 @@ export function savedEarlierAnswer<More extends object = object>(
  * What a page's loader throws when the database was briefly unavailable: a retryable 503 whose
  * text the error page shows, instead of a 500. Null for any other error.
  */
-export function d1UnavailablePageError(error: unknown): Response | null {
+export function d1UnavailablePageError(error: unknown, message: string = D1_WRITE_UNAVAILABLE_MESSAGE): Response | null {
   if (!isD1Unavailable(error)) return null;
-  return new Response(D1_WRITE_UNAVAILABLE_MESSAGE, { status: 503, headers: d1UnavailableHeaders() });
+  return new Response(message, { status: 503, headers: d1UnavailableHeaders() });
 }
 
 /** The body of `d1UnavailableWebResponse`. */
