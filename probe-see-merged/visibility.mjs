@@ -1,4 +1,4 @@
-import { signUp, openDevice, go, api, call, mcp, mcpText, makeRecipe, told, shot, part, begin, closeAll, words, RESULT, say } from "./lib.mjs";
+import { signUp, openDevice, go, api, call, mcp, mcpText, makeRecipe, told, shot, part, begin, closeAll, words, RESULT, say, wait } from "./lib.mjs";
 import { randomUUID } from "node:crypto";
 await begin();
 const chef = await signUp(), stranger = await signUp(), mate = await signUp("phone");
