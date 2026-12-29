@@ -225,6 +225,9 @@ function validStorybookWorkflow(): string {
   ].join("\n");
 }
 
+const NODE_HEADERS_STEP =
+  `      - name: Use Node's own headers\n        run: echo "npm_config_nodedir=$(node -p 'path.resolve(process.execPath, "../..")')" >> "$GITHUB_ENV"\n`;
+
 function validCiWorkflow(): string {
   return readFileSync(".github/workflows/ci.yml", "utf8");
 }
@@ -2325,7 +2328,8 @@ describe("deployment preflight", () => {
       '            test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"',
       "            true",
     ],
-    ["Node's own headers before the install", "      - name: Use Node's own headers\n        uses: ./.github/actions/node-headers\n", ""],
+    ["Node's own headers before the install", NODE_HEADERS_STEP, ""],
+    ["nothing more in the step that uses Node's own headers", NODE_HEADERS_STEP, NODE_HEADERS_STEP.replace("run: ", "run: echo /tmp >> \"$GITHUB_PATH\"; ")],
     ["immutable action references", CHECKOUT_ACTION, "actions/checkout@v6"],
   ])("requires %s", (_name, expected, replacement) => {
     const inputs = validInputs();
@@ -4094,14 +4098,14 @@ describe("deployment preflight", () => {
 
   it.each([
     ["missing", ""],
-    ["given another name", "      - name: Something else\n        uses: ./.github/actions/node-headers\n"],
-    ["allowed to fail", "      - name: Use Node's own headers\n        uses: ./.github/actions/node-headers\n        continue-on-error: true\n"],
+    ["changed", NODE_HEADERS_STEP.replace("run: ", "run: echo /tmp >> \"$GITHUB_PATH\"; ")],
+    ["allowed to fail", `${NODE_HEADERS_STEP}        continue-on-error: true\n`],
   ])("refuses the step that uses Node's own headers when it is %s", (_case, replacement) => {
     const inputs = validInputs();
     expect(validateDeploymentConfig(inputs).errors.map((entry) => entry.name)).not.toContain("CI workflow");
     inputs.ciWorkflow = replaceRequired(
       inputs.ciWorkflow,
-      "      - name: Use Node's own headers\n        uses: ./.github/actions/node-headers\n",
+      NODE_HEADERS_STEP,
       replacement,
     );
 

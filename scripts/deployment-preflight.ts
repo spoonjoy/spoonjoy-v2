@@ -476,11 +476,12 @@ const CI_INVOCATION_VALIDATION_COMMAND =
   `${WARNING_GATE_COMMAND_PREFIX}node scripts/workflow-security.mjs validate-ci-invocation`;
 const CI_DISPOSABLE_CLEANUP_COMMAND =
   `${WARNING_GATE_COMMAND_PREFIX}pnpm run cleanup:local:apply`;
-// Points node-gyp at the headers setup-node installed, before each install that compiles a native
-// dependency, so no install downloads them from nodejs.org.
+// Points node-gyp at the headers that came with Node, before each install that compiles a native
+// dependency, so no install downloads them from nodejs.org. It is one inline line, not a script or a
+// local action, so these lists hold all of it and it works on any commit a deploy checks out.
 const NODE_HEADERS_STEP = Object.freeze({
   name: "Use Node's own headers",
-  uses: "./.github/actions/node-headers",
+  run: `echo "npm_config_nodedir=$(node -p 'path.resolve(process.execPath, "../..")')" >> "$GITHUB_ENV"`,
 });
 function actionStepSignature(action: string): string {
   return `action:${action}`;
@@ -551,7 +552,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    actionStepSignature(NODE_HEADERS_STEP.uses),
+    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature('test "${{ needs.coverage-parts.result }}" = "success"'),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
@@ -589,7 +590,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    actionStepSignature(NODE_HEADERS_STEP.uses),
+    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature("pnpm run verify:clean:migrations"),
@@ -608,7 +609,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    actionStepSignature(NODE_HEADERS_STEP.uses),
+    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature("pnpm run verify:clean:migrations"),
@@ -635,7 +636,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    actionStepSignature(NODE_HEADERS_STEP.uses),
+    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature("pnpm run verify:clean:test:workers:coverage"),
   ]],
@@ -904,8 +905,6 @@ function parsedCiWorkflowIsCanonical(workflow: string): boolean {
             typeof step.name !== "string" ||
             !exactWorkflowRecord(withValues, contract.container ? CONTAINER_SETUP_NODE_WITH : { "node-version": "22" })
           ) return false;
-        } else if (step.uses === NODE_HEADERS_STEP.uses) {
-          if (!exactWorkflowRecord(step, NODE_HEADERS_STEP)) return false;
         } else if (step.uses === PINNED_SETUP_PYTHON_ACTION) {
           if (
             !exactObjectKeys(step, ["name", "uses", "with"]) ||
