@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { data, Form, createMemoryRouter, redirect, RouterProvider, UNSAFE_ErrorResponseImpl, useActionData, useLoaderData, type ClientActionFunctionArgs } from "react-router";
+import { data, Form, createMemoryRouter, redirect, RouterProvider, UNSAFE_ErrorResponseImpl, useActionData, useFetcher, useLoaderData, type ClientActionFunctionArgs } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { savedEarlierAnswer } from "~/lib/d1-write-retry.server";
@@ -100,24 +100,26 @@ describe("keepPageWhenLost", () => {
 
 describe("new recipe save recovery", () => {
   const createUrl = "https://spoonjoy.app/new?recipe-create=1";
+  const unconfirmed = { errors: { general: "Not confirmed." } };
   it.each([
     ["redirect", redirect("/login")],
-    ["forbidden", new Response("Forbidden", { status: 403 })],
-    ["not found", new Response("Not Found", { status: 404 })],
-    ["conflict", new Response("Conflict", { status: 409 })],
-    ["router 404", new UNSAFE_ErrorResponseImpl(404, "Not Found", "Not Found")],
     ["abort", new DOMException("Aborted", "AbortError")],
   ])("leaves a thrown %s alone", async (_name, failure) => {
     const request = new Request(createUrl, { method: "POST", body: new FormData() });
     const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
-    await expect(keepPageWhenSaveFails(args)).rejects.toBe(failure);
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).rejects.toBe(failure);
   });
 
-  it("keeps a page for a plain 500 decoded by React Router", async () => {
+  it.each([
+    ["500", new UNSAFE_ErrorResponseImpl(500, "Internal Server Error", "bad gateway")],
+    ["403 from in front of the server", new UNSAFE_ErrorResponseImpl(403, "Forbidden", "blocked")],
+    ["404 from in front of the server", new UNSAFE_ErrorResponseImpl(404, "Not Found", "")],
+    ["429", new Response("Slow down", { status: 429 })],
+    ["error the server threw", new Error("Unexpected Server Error")],
+  ])("keeps the page for a save answered with a %s", async (_name, failure) => {
     const request = new Request(createUrl, { method: "POST", body: new FormData() });
-    const failure = new UNSAFE_ErrorResponseImpl(500, "Internal Server Error", "bad gateway");
     const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
-    await expect(keepPageWhenSaveFails(args)).resolves.toMatchObject({ data: null, init: { status: 503 } });
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).resolves.toMatchObject({ data: unconfirmed, init: { status: 503 } });
   });
 
   it("does not recover a save the router already aborted", async () => {
@@ -126,7 +128,7 @@ describe("new recipe save recovery", () => {
     const request = new Request(createUrl, { method: "POST", body: new FormData(), signal: controller.signal });
     const failure = new Error("Unexpected Server Error");
     const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
-    await expect(keepPageWhenSaveFails(args)).rejects.toBe(failure);
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).rejects.toBe(failure);
   });
 
   it("passes through a late success after the router aborts", async () => {
@@ -135,14 +137,14 @@ describe("new recipe save recovery", () => {
     const request = new Request(createUrl, { method: "POST", body: new FormData(), signal: controller.signal });
     const answer = { success: true };
     const args = { request, serverAction: async () => answer } as unknown as ClientActionFunctionArgs;
-    await expect(keepPageWhenSaveFails(args)).resolves.toBe(answer);
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).resolves.toBe(answer);
   });
 
   it("preserves an answered 500 with its own form message", async () => {
     const answer = data({ errors: { general: "Try a different image." } }, { status: 500 });
     const request = new Request(createUrl, { method: "POST", body: new FormData() });
     const args = { request, serverAction: async () => answer } as unknown as ClientActionFunctionArgs;
-    await expect(keepPageWhenSaveFails(args)).resolves.toBe(answer);
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).resolves.toBe(answer);
   });
 
   it.each([createUrl, "https://spoonjoy.app/new"])("does not read or clone the form body before the server action (%s)", async (url) => {
@@ -202,7 +204,7 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /description/i }), { target: { value: "For winter" } });
     await user.click(screen.getByRole("button", { name: "Create recipe" }));
 
-    expect(await screen.findByRole("alertdialog", { name: /couldn't confirm whether/i })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Sunday soups");
     expect(screen.getByRole("textbox", { name: /description/i })).toHaveValue("For winter");
     await waitFor(() => expect(screen.getByRole("button", { name: "Create recipe" })).toBeEnabled());
@@ -213,6 +215,69 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     if (changed) expect(await screen.findByRole("button", { name: "Open it" })).toBeInTheDocument();
     expect(tokens[0]).toMatch(/^[\w-]{8,}$/);
     expect(tokens[1]).toBe(tokens[0]);
+  });
+
+  it.each(["before", "after"])("says nothing about kept words once the cook has left (%s the 500 came)", async (left) => {
+    const user = userEvent.setup();
+    let fail!: () => void;
+    const failed = new Promise<never>((_resolve, reject) => { fail = () => reject(new Error("Unexpected Server Error")); });
+    let finished = false;
+    const Stub = createTestRoutesStub([
+      {
+        path: "/recipes/new",
+        Component: NewRecipe,
+        loader: () => ({ visibilityDefault: "PRIVATE" }),
+        action: async (args) => {
+          const answer = await newRecipeClientAction({ ...args, serverAction: () => failed } as never);
+          finished = true;
+          return answer;
+        },
+      },
+      { path: "/recipes", Component: () => <h1>My recipes</h1> },
+    ]);
+    render(<><Stub initialEntries={["/recipes/new"]} /><Toaster /></>);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    await user.click(screen.getByRole("button", { name: "Create recipe" }));
+    if (left === "after") {
+      await act(async () => fail());
+      expect(await screen.findByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
+    }
+    await user.click(screen.getByRole("link", { name: /back to recipes/i }));
+    expect(await screen.findByRole("heading", { name: "My recipes" })).toBeInTheDocument();
+    if (left === "before") await act(async () => fail());
+    await waitFor(() => expect(finished).toBe(true));
+    expect(screen.getByRole("heading", { name: "My recipes" })).toBeInTheDocument();
+    expect(screen.queryByText(/isn't confirmed as saved/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps saying a save isn't confirmed while the ingredient box reads what was typed", async () => {
+    const user = userEvent.setup();
+    let parses = 0;
+    const Parse = () => {
+      const fetcher = useFetcher();
+      return <button type="button" onClick={() => void fetcher.submit({ intent: "parseIngredients" }, { method: "post", action: "/recipes/new" })}>Read ingredients</button>;
+    };
+    const WithParse = createTestRoutesStub([{
+      path: "/recipes/new",
+      Component: (props) => <><NewRecipe {...props as never} /><Parse /></>,
+      loader: () => ({ visibilityDefault: "PRIVATE" }),
+      action: async (args) => {
+        const parse = (await args.request.clone().formData()).get("intent") === "parseIngredients";
+        const serverAction = async () => {
+          if (!parse) throw new Error("Unexpected Server Error");
+          parses += 1;
+          return { parsedIngredients: [] };
+        };
+        return newRecipeClientAction({ ...args, serverAction } as never);
+      },
+    }]);
+    render(<><WithParse initialEntries={["/recipes/new"]} /><Toaster /></>);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    await user.click(screen.getByRole("button", { name: "Create recipe" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
+    await user.click(screen.getByRole("button", { name: "Read ingredients" }));
+    await waitFor(() => expect(parses).toBe(1));
+    expect(screen.getByRole("alert")).toHaveTextContent(/isn't confirmed as saved/i);
   });
 
   it.each([
