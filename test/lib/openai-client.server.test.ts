@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
+import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
 
 const constructorOptions = vi.hoisted(() => vi.fn());
 
@@ -43,14 +43,41 @@ describe("fetchWholeChatAnswer", () => {
     expect(await response.json()).toEqual(answer);
   });
 
-  it("leaves a refusal's body for the SDK to read", async () => {
-    const refusal = new Response("nope", { status: 401 });
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(refusal);
-    expect(await fetchWholeChatAnswer("https://ai.example")).toBe(refusal);
+  it("hands on a refusal's status, headers and body for the SDK to read", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 429, headers: { "retry-after": "3" } }));
+    const response = await fetchWholeChatAnswer("https://ai.example");
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("3");
+    expect(await response.text()).toBe("nope");
   });
 
-  it.each(["{oops", "<html></html>", "null", "{}"])("fails on a good status whose body is %s", async (body) => {
+  it("keeps a refusal's status when its body breaks off", async () => {
+    const body = new ReadableStream({ start: (controller) => controller.error(new TypeError("terminated")) });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, { status: 401 }));
+    const response = await fetchWholeChatAnswer("https://ai.example");
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("");
+  });
+
+  it.each(["{oops", "<html></html>", "null", "{}", '{"choices":[null]}', '{"choices":[{}]}', '{"choices":[{"message":null}]}'])("fails on a good status whose body is %s", async (body) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
     await expect(fetchWholeChatAnswer("https://ai.example")).rejects.toThrow();
+  });
+});
+
+describe("assertSendableOpenAIKey", () => {
+  it("passes a key made of the characters keys have", () => {
+    expect(() => assertSendableOpenAIKey("sk-proj_Made-up.1")).not.toThrow();
+  });
+
+  it.each(["sk-made\nup", "sk-made up", "sk-made\u2026up"])("refuses %j as a rejected key, without repeating it", (key) => {
+    let refusal: unknown;
+    try {
+      assertSendableOpenAIKey(key);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toMatchObject({ status: 401, code: "invalid_api_key" });
+    expect(String(refusal)).not.toContain("sk-made");
   });
 });

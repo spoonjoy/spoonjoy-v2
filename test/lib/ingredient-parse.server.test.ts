@@ -23,6 +23,7 @@ import {
   type ParsedIngredient,
 } from '~/lib/ingredient-parse.server'
 import { fetchWholeChatAnswer } from '~/lib/openai-client.server'
+import * as geminiText from '~/lib/gemini-text.server'
 import {
   DEFAULT_GEMINI_TEXT_MODEL,
   DEFAULT_GEMINI_TEXT_TIMEOUT_MS,
@@ -1624,13 +1625,24 @@ describe('Ingredient Parsing', () => {
       }
     })
 
-    it('preserves unexpected Gemini errors rather than reporting the OpenAI outage', async () => {
+    it('lets a fault of our own on the Gemini path show', async () => {
+      openAIRejectsWithStatus(429)
+      const ours = new TypeError('our own fault')
+      const gemini = vi.spyOn(geminiText, 'geminiGenerateJson').mockRejectedValue(ours)
+      try {
+        await expect(parseIngredients('3 eggs', FALLBACK_ENV)).rejects.toBe(ours)
+      } finally {
+        gemini.mockRestore()
+      }
+    })
+
+    it('reports the OpenAI outage when Gemini answers in a shape we cannot read', async () => {
       openAIRejectsWithStatus(429)
       const geminiFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
         candidates: [{ content: { parts: {} } }],
       }), { status: 200 }))
       try {
-        await expect(parseIngredients('3 eggs', FALLBACK_ENV)).rejects.toThrow(TypeError)
+        await expect(parseIngredients('3 eggs', FALLBACK_ENV)).rejects.toMatchObject({ name: 'IngredientParseError', status: 429 })
       } finally {
         geminiFetch.mockRestore()
       }

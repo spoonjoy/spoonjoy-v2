@@ -7,7 +7,7 @@
 
 import { z } from 'zod'
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai/core/error'
-import { createOpenAIClient, fetchWholeChatAnswer } from '~/lib/openai-client.server'
+import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from '~/lib/openai-client.server'
 import { extractOpenAIErrorFields } from '~/lib/openai-error.server'
 import { captureLlmCallFailure, captureLlmCallSucceeded } from '~/lib/llm-telemetry.server'
 import {
@@ -481,6 +481,7 @@ async function parseWithOpenAI(
   text: string,
   config: IngredientParserConfig
 ): Promise<ParsedIngredient[]> {
+  assertSendableOpenAIKey(config.apiKey)
   const openai = createOpenAIClient({
     apiKey: config.apiKey,
     timeout: config.timeoutMs,
