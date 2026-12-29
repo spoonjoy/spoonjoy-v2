@@ -199,7 +199,7 @@ export function ErrorBoundary() {
         title="You've hidden this cookbook."
         size="lg"
         divider
-        description="You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. You can unblock chefs in Settings."
+        description="You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. If you only blocked its chef, unblock them in Settings to see it again."
       />
       <div className="mt-6 flex flex-wrap gap-3">
         <Button href="/recipes" variant="outline" tone="secondary">Browse recipes</Button>

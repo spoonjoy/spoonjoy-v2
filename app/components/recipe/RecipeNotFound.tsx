@@ -18,7 +18,7 @@ export function RecipeNotFound({ deleted, hidden = false }: { deleted: boolean; 
         size="lg"
         divider
         description={hidden
-          ? "You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. You can unblock chefs in Settings."
+          ? "You reported it, or blocked or reported its chef, so Spoonjoy keeps it out of your kitchen. If you only blocked its chef, unblock them in Settings to see it again."
           : deleted
             ? "Its chef deleted it, so the link no longer opens. Search for something like it, or browse every public recipe."
             : "The link may be mistyped, or the recipe may have been removed. Try a search, or browse every public recipe."}
