@@ -54,8 +54,8 @@ async function createSearchableRecipe(chefId: string, title: string, ingredientN
   return recipe;
 }
 
-async function addIngredient(recipeId: string, ingredientName: string) {
-  const unit = await getOrCreateUnit(db, `tsp_${faker.string.alphanumeric(5).toLowerCase()}`);
+async function addIngredient(recipeId: string, ingredientName: string, unitName = `tsp_${faker.string.alphanumeric(5).toLowerCase()}`) {
+  const unit = await getOrCreateUnit(db, unitName);
   const ingredientRef = await getOrCreateIngredientRef(db, ingredientName);
   await db.ingredient.create({
     data: { recipeId, stepNum: 1, quantity: 1, unitId: unit.id, ingredientRefId: ingredientRef.id },
@@ -113,6 +113,21 @@ describe("search.server", () => {
     expect(tokenizeSearchQuery("Creme brulee, beans-2!")).toEqual(["creme", "brulee", "beans", "2"]);
     expect(toFtsQuery("Creme brulee")).toBe("creme* AND brulee*");
     expect(toFtsQuery("!!!")).toBeNull();
+  });
+
+  it('says "whole" once in the search text of a recipe with a food whose own name starts with it', async () => {
+    const chef = await createChef("clovechef");
+    const recipe = await createSearchableRecipe(chef.id, "Pilaf", "rice");
+    await addIngredient(recipe.id, "whole cloves", "whole");
+    await addIngredient(recipe.id, "eggs", "whole");
+    await rebuildSearchIndex(db);
+
+    for (const query of ["cloves", "whole cloves"]) {
+      expect(await searchSpoonjoy(db, { query, scope: "recipes" }), query).toMatchObject([{ id: recipe.id }]);
+    }
+    const [{ body }] = await db.$queryRaw<Array<{ body: string }>>`SELECT "body" FROM "SearchDocument" WHERE "type" = 'recipe'`;
+    expect(body).toContain("1 whole cloves");
+    expect(body).toContain("1 whole eggs");
   });
 
   it("indexes recipes, cookbooks, chefs, and active cookbook recipes for full-text search", async () => {
