@@ -37,13 +37,16 @@ export async function parseIngredientsWithRulesFallback(
  * The recipe import's parse: fall back for a provider failure or one of our own caps, so a
  * recipe already extracted can still save. Unexpected errors in our code still propagate.
  */
-export async function parseIngredientsWithRulesFallbackOnLimit(
+export async function parseImportedIngredients(
   text: string,
   configInput?: IngredientParserConfigInput,
   telemetry?: IngredientParseTelemetry
 ): Promise<ParsedIngredient[]> {
   return parseWithRulesFallback(
-    text, configInput, telemetry, (error) => error instanceof IngredientParseError
+    text,
+    configInput,
+    telemetry,
+    (error) => error instanceof IngredientParseError
   )
 }
 

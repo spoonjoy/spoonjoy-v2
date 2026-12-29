@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { createOpenAIClient } from "~/lib/openai-client.server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
 
 const constructorOptions = vi.hoisted(() => vi.fn());
 
@@ -26,5 +26,31 @@ describe("createOpenAIClient", () => {
       maxRetries: 0,
       dangerouslyAllowBrowser: true,
     });
+  });
+});
+
+describe("fetchWholeChatAnswer", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("hands on a chat completion it has read to the end", async () => {
+    const answer = { choices: [{ message: { content: "{}" } }] };
+    const network = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(answer));
+    const init = { method: "POST" };
+    const response = await fetchWholeChatAnswer("https://ai.example/v1/chat/completions", init);
+    expect(network).toHaveBeenCalledWith("https://ai.example/v1/chat/completions", init);
+    expect(await response.json()).toEqual(answer);
+  });
+
+  it("leaves a refusal's body for the SDK to read", async () => {
+    const refusal = new Response("nope", { status: 401 });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(refusal);
+    expect(await fetchWholeChatAnswer("https://ai.example")).toBe(refusal);
+  });
+
+  it.each(["{oops", "<html></html>", "null", "{}"])("fails on a good status whose body is %s", async (body) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+    await expect(fetchWholeChatAnswer("https://ai.example")).rejects.toThrow();
   });
 });
