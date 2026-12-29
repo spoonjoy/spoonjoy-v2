@@ -47,7 +47,7 @@ describe("API v1 moderation", () => {
     await cleanupDatabase();
   });
 
-  function call(token: string, method: string, path: string, body?: unknown, ctx?: unknown) {
+  function call(token: string, method: string, path: string, body?: unknown, ctx?: unknown, extraEnv: Record<string, unknown> = {}) {
     const request = new UndiciRequest(`http://localhost/api/v1/${path}`, {
       method,
       headers: {
@@ -60,7 +60,7 @@ describe("API v1 moderation", () => {
     const args = {
       request,
       params: { "*": path.split("?")[0] },
-      context: { cloudflare: { env: { NODE_ENV: "production", SPOONJOY_BASE_URL: "https://spoonjoy.app" }, ...(ctx ? { ctx } : {}) } },
+      context: { cloudflare: { env: { NODE_ENV: "production", SPOONJOY_BASE_URL: "https://spoonjoy.app", ...extraEnv }, ...(ctx ? { ctx } : {}) } },
     } as never;
     return method === "GET" ? loader(args) : action(args);
   }
@@ -108,6 +108,25 @@ describe("API v1 moderation", () => {
         : findUnique(query as never)) as never);
     const response = await call(token, "POST", "reports", { targetType: "chef", targetId: author.id, reason: "spam" });
     expect(response.status).toBe(201);
+  });
+
+  it.each([
+    ["codex-e2e-api@example.com", false],
+    ["codex-fan@gmail.com", true],
+  ])("files an API report from %s with the right notification", async (email, sendsEmail) => {
+    const { token, user } = await chefWithToken();
+    await db.user.update({ where: { id: user.id }, data: { email, username: "codex_e2e_api" } });
+    const author = await db.user.create({ data: createTestUser() });
+    const send = vi.fn().mockResolvedValue(undefined);
+
+    const response = await call(token, "POST", "reports", { targetType: "chef", targetId: author.id, reason: "spam" }, undefined, {
+      EMAIL: { send },
+      SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app",
+    });
+
+    expect(response.status).toBe(201);
+    expect(await db.contentReport.count({ where: { reporterId: user.id } })).toBe(1);
+    expect(send).toHaveBeenCalledTimes(sendsEmail ? 1 : 0);
   });
 
   it("refuses an objectionable cookbook title, and rethrows unexpected report failures", async () => {
