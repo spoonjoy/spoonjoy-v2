@@ -64,6 +64,7 @@ describe("a quiet reload", () => {
     async function made(request = new Request(pageUrl)) {
       openPage();
       await screen.findByRole("heading", { name: "Soup" });
+      await act(async () => {});
       keepOneTimeResult(request, result);
     }
 
@@ -120,6 +121,7 @@ describe("a quiet reload", () => {
       await screen.findByRole("heading", { name: "Soup" });
       const second = openPage("/page?week=2");
       await waitFor(() => expect(screen.getAllByRole("heading", { name: "Soup" })).toHaveLength(2));
+      await act(async () => {});
       const request = new Request("http://localhost/page?week=2");
       keepOneTimeResult(request, result);
       const args = { nextUrl: new URL(request.url), formMethod: "POST" as const, actionResult: result };
