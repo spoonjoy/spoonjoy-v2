@@ -176,7 +176,7 @@ export function amountLabel(
 
 export default function ShoppingList() {
   const actionData = useActionData<ShoppingListActionData>();
-  const resendingLostSubmission = useResendLostSubmission(actionData);
+  const { resending: resendingLostSubmission } = useResendLostSubmission(actionData);
   const { shoppingList, recipes, recipeIngredientRefs, unitSystem } = useLoaderData<typeof loader>();
   const [units, setUnits] = useState<UnitSystem>(unitSystem);
   const [showClearDialog, setShowClearDialog] = useState(false);

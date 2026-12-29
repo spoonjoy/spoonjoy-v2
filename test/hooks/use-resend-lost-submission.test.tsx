@@ -15,7 +15,7 @@ function Probe({ result }: { result: unknown }) {
   return (
     <>
       <button type="button" onClick={() => setRenders(renders + 1)}>Render again</button>
-      <p>{useResendLostSubmission(actionData) ? "holding" : "showing"}</p>
+      <p>{useResendLostSubmission(actionData).resending ? "holding" : "showing"}</p>
       <Link to="/other">Elsewhere</Link>
       <Form method="post">
         <input type="hidden" name="intent" value="fresh" />
@@ -111,7 +111,31 @@ describe("useResendLostSubmission", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save again" }));
     await act(() => new Promise((resolve) => setTimeout(resolve, NETWORK_RESEND_DELAY_MS + 100)));
     expect(action.mock.calls).toEqual([["intent=fresh"]]);
+    // The loss it shows would be the earlier one's, beside the new Save.
+    expect(screen.getByText("holding")).toBeInTheDocument();
     await act(async () => answer({ success: true }));
+    expect(screen.getByText("showing")).toBeInTheDocument();
     expect(action).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the loss once the new Save that cancelled the resend is itself given up for a link", async () => {
+    renderProbe(lost({ intent: "updateTitle", title: "Renamed" }), vi.fn(never), { otherLoader: never });
+    expect(await screen.findByText("holding")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
+    fireEvent.click(screen.getByRole("link", { name: "Elsewhere" }));
+    expect(await screen.findByText("showing")).toBeInTheDocument();
+  });
+
+  it("sends what was pressed during a resend once more when that is what was lost", async () => {
+    const action = vi.fn()
+      .mockImplementationOnce(never)
+      .mockReturnValueOnce(lost({ intent: "fresh" }))
+      .mockReturnValueOnce({ success: true });
+    renderProbe(lost({ intent: "updateTitle", title: "Renamed" }), action);
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+    expect(action.mock.calls.slice(1)).toEqual([["intent=fresh"], ["intent=fresh"]]);
+    expect(await screen.findByText("showing")).toBeInTheDocument();
   });
 });

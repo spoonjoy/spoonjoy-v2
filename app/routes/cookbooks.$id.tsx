@@ -102,7 +102,7 @@ import { productActivationPendingWebResponse } from "~/lib/saved-recipe-cutover.
 import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.server";
 import { clearLostRequest, keepPageWhenLost, sayRequestLost } from "~/lib/lost-request";
 import { isNetworkFailureResult, revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
-import { pressedControls } from "~/lib/pressed-controls";
+import { pressedControls, type Press } from "~/lib/pressed-controls";
 import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { containsObjectionableContent, OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 import { countLabel } from "~/lib/count-label";
@@ -208,13 +208,16 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 const IDEMPOTENT_INTENTS = new Set(["updateTitle", "addRecipe"]);
 
 export async function clientAction(args: Route.ClientActionArgs) {
+  // Read now: they may press something else while they wait.
+  const pressed = pressedControls();
   const formData = await args.request.clone().formData();
   const intent = formData.get("intent");
   if (typeof intent !== "string" || !IDEMPOTENT_INTENTS.has(intent)) return keepPageWhenLost(args);
   clearLostRequest();
   // In the order they were sent, so the second request's body is the first one's.
   const resend = Object.fromEntries([...formData].filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-  return submitOrReportLostRequest(args.serverAction, { intent, resend });
+  const answer = await submitOrReportLostRequest(args.serverAction, { intent, resend });
+  return isNetworkFailureResult(answer) ? { ...answer, pressed } : answer;
 }
 
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
@@ -380,6 +383,8 @@ interface CookbookActionData {
   error?: unknown;
   errorCode?: string;
   retryable?: boolean;
+  /** On a lost rename or add, what the person pressed to send it. */
+  pressed?: readonly Press[];
 }
 
 export default function CookbookDetail() {
@@ -402,7 +407,7 @@ export default function CookbookDetail() {
   );
   const submit = useSubmit();
   // A lost rename or add is sent once more before the page says Spoonjoy couldn't be reached.
-  const resendingLostSubmission = useResendLostSubmission(actionData);
+  const { resending: resendingLostSubmission, firstLost } = useResendLostSubmission(actionData);
   // The title editor is a form, so it hides the dock like other edit forms (R-M3-2).
   useDockSuppressed(isEditingTitle);
 
@@ -412,7 +417,7 @@ export default function CookbookDetail() {
     if (resendingLostSubmission) return;
     // An add whose second try was lost too. A rename says so in its editor, below.
     if (actionData?.intent !== "updateTitle" && isNetworkFailureResult(actionData)) {
-      sayRequestLost(pressedControls());
+      sayRequestLost(firstLost!.pressed!);
       return;
     }
     // Saving, removing or deleting when the database was briefly unavailable: say so, so the cook
@@ -433,7 +438,7 @@ export default function CookbookDetail() {
     setTitleAnswer(undefined);
     setIsEditingTitle(false);
     toast("Cookbook renamed.", { tone: "success" });
-  }, [actionData, resendingLostSubmission]);
+  }, [actionData, firstLost, resendingLostSubmission]);
 
   const openTitleEditor = () => {
     setTitleAnswer(undefined);

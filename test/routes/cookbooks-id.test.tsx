@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { createTestRoutesStub, queryShownAlert } from "../utils";
@@ -12,6 +12,8 @@ import { faker } from "@faker-js/faker";
 import { data as routerData, redirect } from "react-router";
 import { useDockSuppressed } from "~/components/navigation";
 import { clearLostRequest } from "~/lib/lost-request";
+import { NETWORK_RESEND_DELAY_MS } from "~/lib/network-failure";
+import { watchPressedControls } from "~/lib/pressed-controls";
 import { share } from "~/lib/ouro/share";
 import { Toaster } from "~/components/ouro/toast/toaster";
 
@@ -2112,6 +2114,7 @@ describe("Cookbooks $id Route", () => {
             errorCode: "network_failure",
             retryable: true,
             resend,
+            pressed: [],
           });
           expect(serverAction).toHaveBeenCalledTimes(1);
         });
@@ -2135,6 +2138,70 @@ describe("Cookbooks $id Route", () => {
 
           await waitFor(() => expect(lastingMessage()).toHaveTextContent("No answer from Spoonjoy"));
           expect(sent).toEqual(["intent=addRecipe&recipeId=recipe-1", "intent=addRecipe&recipeId=recipe-1"]);
+        });
+
+        const available = [{ id: "recipe-1", title: "Lemon rice" }];
+
+        async function pressAdd() {
+          await openOwnerTools();
+          fireEvent.change(await screen.findByRole("combobox", { name: "Recipe" }), { target: { value: "recipe-1" } });
+          fireEvent.click(screen.getByRole("button", { name: "Add recipe" }));
+        }
+
+        it("keeps Add recipe clear of the message, whatever is pressed while it is sent again", async () => {
+          const watched: (string | null)[] = [];
+          vi.stubGlobal("IntersectionObserver", class {
+            observe(control: Element) { watched.push(control.textContent); }
+            disconnect() {}
+          });
+          const stopWatching = watchPressedControls();
+          onTestFinished(() => {
+            stopWatching();
+            vi.unstubAllGlobals();
+          });
+          let drop = () => {};
+          const respond = vi.fn()
+            .mockRejectedValueOnce(noAnswer())
+            .mockImplementationOnce(() => new Promise((_, reject) => { drop = () => reject(noAnswer()); }));
+          renderWithClientAction(respond, available);
+          await pressAdd();
+          await waitFor(() => expect(respond).toHaveBeenCalledTimes(2));
+          fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+          await act(async () => drop());
+          await waitFor(() => expect(lastingMessage()).toBeInTheDocument());
+          expect(new Set(watched)).toEqual(new Set(["Add recipe"]));
+        });
+
+        it.each([
+          ["Add recipe is pressed again", "intent=addRecipe&recipeId=recipe-1", () => fireEvent.click(screen.getByRole("button", { name: "Add recipe" }))],
+          ["the cookbook is deleted", "intent=delete", async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Delete cookbook" }));
+            fireEvent.click(await screen.findByRole("button", { name: "Delete it" }));
+          }],
+        ])("doesn't say an add got no answer once %s before it is sent again", async (_, body, press) => {
+          // The wait before the resend never ends here, however long the press takes.
+          const { setTimeout: startTimer } = globalThis;
+          const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, delay?: number) =>
+            startTimer(delay === NETWORK_RESEND_DELAY_MS ? () => {} : callback, delay)) as typeof setTimeout);
+          onTestFinished(() => timers.mockRestore());
+          let answer: (value: unknown) => void = () => {};
+          const respond = vi.fn()
+            .mockRejectedValueOnce(noAnswer())
+            .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+          const { sent } = renderWithClientAction(respond, available);
+          await pressAdd();
+          await waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), NETWORK_RESEND_DELAY_MS));
+          const shown: string[] = [];
+          const watch = new MutationObserver(() => { if (lastingMessage()) shown.push(lastingMessage()!.textContent!); });
+          watch.observe(document.body, { childList: true, subtree: true });
+          await press();
+          await waitFor(() => expect(sent).toHaveLength(2));
+          await act(async () => answer({ success: true }));
+          await waitFor(() => expect(screen.queryByRole("button", { name: "Delete it" })).toBeNull());
+          expect(sent[1]).toBe(body);
+          expect(shown).toEqual([]);
+          expect(lastingMessage()).toBeNull();
+          watch.disconnect();
         });
 
         it("never sends a delete twice, and says why it did not happen while the page stays", async () => {
