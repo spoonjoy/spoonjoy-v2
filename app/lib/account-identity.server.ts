@@ -83,6 +83,14 @@ export async function saveAccountIdentity(db: IdentityDb, change: AccountIdentit
     return "username_taken";
   }
 
+  // The sign-up that made this account is kept until its code expires (sign-up-code.server.ts). It
+  // names the old address, so its code would make a second account.
+  if (emailChanged) {
+    await retryD1Write({ scope: "account.end_sign_up" }, () => db.$executeRaw`
+      DELETE FROM "SignUpCode" WHERE "hashedPassword" = (SELECT "hashedPassword" FROM "User" WHERE "id" = ${userId})
+    `);
+  }
+
   // A new address has not been proven yet, so the guarded write above clears the verification in
   // the same statement (Google and GitHub sign-in will not link to it until it is confirmed): no
   // moment, and no failed second write, leaves the old verification on the new address. The raw

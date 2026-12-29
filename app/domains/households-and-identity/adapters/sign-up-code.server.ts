@@ -177,11 +177,12 @@ export async function cancelSignUp(db: PrismaClient, secret: string): Promise<{ 
   return waiting;
 }
 
-export type SignUpFinish = { ok: true; userId: string; sessionVersion: number } | { ok: false; problem: SignUpProblem };
+export type SignUpFinish = { ok: true; userId: string } | { ok: false; problem: SignUpProblem };
 
 /**
  * Makes the account when the code is right. The try is counted before the code is looked at. The sign-up is kept until
- * its code expires, so the same browser sending the code again after a lost answer gets the account it made (#1696).
+ * its code expires, or a new one it asked for does, so the same browser sending the code again after a lost answer gets
+ * the account it made (#1696).
  */
 export async function finishSignUp(db: PrismaClient, env: Env, secret: string, typed: unknown, now = new Date()): Promise<SignUpFinish> {
   const finish = async (): Promise<SignUpFinish> => {
@@ -196,11 +197,12 @@ export async function finishSignUp(db: PrismaClient, env: Env, secret: string, t
     if ((await keyedHash(env, "code", id, typedSignUpCode(typed))) !== waiting.codeHash) return { ok: false, problem: "wrong" };
     const taken = async (): Promise<SignUpProblem | null> =>
       (await emailExists(db, waiting.email)) ? "emailTaken" : (await findUsernameConflict(db, waiting.username)) ? "usernameTaken" : null;
-    // A bcrypt hash has its own salt, so only the account this sign-up made has this one, until its password changes.
-    const made = () => db.user.findFirst({ where: { email: waiting.email, hashedPassword: waiting.hashedPassword }, select: { id: true, sessionVersion: true } });
+    // A bcrypt hash has its own salt, so only the account this sign-up made has this one. Signing out everywhere or
+    // changing the password raises sessionVersion, and the code stops working like any other old sign-in.
+    const made = () => db.user.findFirst({ where: { email: waiting.email, hashedPassword: waiting.hashedPassword, sessionVersion: 0 }, select: { id: true } });
     const refused = async (problem: SignUpProblem): Promise<SignUpFinish> => {
       const user = await made();
-      return user ? { ok: true, userId: user.id, sessionVersion: user.sessionVersion } : { ok: false, problem };
+      return user ? { ok: true, userId: user.id } : { ok: false, problem };
     };
     const before = await taken();
     if (before) return refused(before);
@@ -214,7 +216,7 @@ export async function finishSignUp(db: PrismaClient, env: Env, secret: string, t
       return refused(since);
     }
     await db.signUpCode.deleteMany({ where: { email: waiting.email, id: { not: id } } });
-    return { ok: true, userId, sessionVersion: 0 };
+    return { ok: true, userId };
   };
   const result = await finish();
   await record(env, "finished", result.ok ? "ok" : result.problem);
