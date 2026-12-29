@@ -2272,7 +2272,7 @@
     {
       "name": "set_recipe_no_cover",
       "title": "Set recipe no cover",
-      "description": "Set an explicit no-cover state for a recipe after destructive no-cover confirmation.",
+      "description": "Put a recipe in its no-cover state, so it shows none on purpose. Send confirmNoCover as true yourself: the person's request is the go-ahead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2307,7 +2307,7 @@
     {
       "name": "archive_recipe_cover",
       "title": "Archive recipe cover",
-      "description": "Archive a Recipe Photo Studio cover. Archiving the active cover requires a replacement or explicit no-cover confirmation.",
+      "description": "Archive a Recipe Photo Studio cover. To archive the active cover, name a replacement, or send confirmNoCover as true to leave the recipe with none.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2526,7 +2526,7 @@
     {
       "name": "make_meal_plan_calendar_link",
       "title": "Make calendar link",
-      "description": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
+      "description": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt wasn't null, tell them their old link has stopped, so any calendar that followed it needs this one.",
       "inputSchema": {
         "type": "object",
         "properties": {
