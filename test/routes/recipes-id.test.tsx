@@ -8,6 +8,7 @@ import { data as routerData, Outlet, redirect, useLocation, useNavigate, useNavi
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { Toaster } from "~/components/ouro/toast/toaster";
+import { savedEarlierAnswer } from "~/lib/d1-write-retry.server";
 
 vi.mock("~/lib/ouro/share", async () => {
   const actual = await vi.importActual<typeof import("~/lib/ouro/share")>("~/lib/ouro/share");
@@ -2915,6 +2916,71 @@ describe("Recipes $id Route", () => {
       expect(await screen.findByText("That didn't save. Try again.", { selector: "[data-slot='toaster-title']" })).toBeInTheDocument();
       expect(intents).toEqual(["saveRecipe", "unsaveRecipe"]);
       await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+      await closeSaveModal(user);
+    });
+
+    it("sends Create & Save again with the same token until an answer settles it, and lists what an earlier send saved", async () => {
+      const user = userEvent.setup();
+      const sent: { token: unknown; title: unknown }[] = [];
+      const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+      const answers = [
+        lost,
+        async () => ({ success: true, newCookbook: { id: "cb-breads", title: "Breads" } }),
+        lost,
+        async () => ({
+          ...savedEarlierAnswer({ id: "new", sameForm: null }, { id: "cb-soups", name: "“Soups”", href: "/cookbooks/cb-soups" }, { intent: "createCookbookAndSave" }).data,
+          newCookbook: { id: "cb-soups", title: "Soups" },
+        }),
+        async () => ({ success: true, newCookbook: { id: "cb-stews", title: "Stews" } }),
+      ];
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id",
+          Component: () => <><RecipeDetail /><Toaster /></>,
+          loader: () => saveModalMockData,
+          action: async (args) => {
+            const form = await args.request.clone().formData();
+            sent.push({ token: form.get("cookbookToken"), title: form.get("title") });
+            return clientAction({ ...args, serverAction: answers.shift()! } as never);
+          },
+        },
+      ]);
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      await screen.findByRole("heading", { name: "Save Modal Recipe" });
+      await openSaveModalFromHeader();
+      const title = await screen.findByLabelText("Create new cookbook");
+      const create = screen.getByRole("button", { name: "Create & Save" });
+      const press = async () => {
+        await waitFor(() => expect(create).toBeEnabled());
+        await user.click(create);
+      };
+      const notifications = screen.getByRole("region", { name: "Notifications" });
+      const lostMessage = () => within(notifications).findByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+
+      await user.type(title, "Breads");
+      await press();
+      await lostMessage();
+      expect(title).toHaveValue("Breads");
+      await press();
+      expect(await screen.findByTestId("cookbook-item-cb-breads")).toHaveAttribute("aria-pressed", "true");
+      expect(title).toHaveValue("");
+
+      await user.type(title, "Soups");
+      await press();
+      await lostMessage();
+      await user.clear(title);
+      await user.type(title, "Stews");
+      await press();
+      expect(await within(notifications).findByRole("dialog", { name: /^“Soups” was saved the first time you sent this\./ })).toBeInTheDocument();
+      expect(await screen.findByTestId("cookbook-item-cb-soups")).toHaveAttribute("aria-pressed", "true");
+      expect(title).toHaveValue("Stews");
+      await press();
+      expect(await screen.findByTestId("cookbook-item-cb-stews")).toHaveAttribute("aria-pressed", "true");
+
+      const [first, second, third, fourth, fifth] = sent.map(({ token }) => token);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect([second, fourth]).toEqual([first, third]);
+      expect(new Set([first, third, fifth]).size).toBe(3);
       await closeSaveModal(user);
     });
 

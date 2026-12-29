@@ -636,6 +636,83 @@ test.describe("Recipe create and edit", () => {
     });
   });
 
+  // ROADMAP: not something new: checks a fix
+  test("deleting a recipe again after its delete landed without an answer goes to the recipes @mutates", async ({
+    page,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const title = `Journey Landed Delete ${testInfo.project.name} ${Date.now().toString(36)}`;
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const confirmDelete = page.getByRole("alertdialog", { name: `Delete "${title}"?`, exact: true }).getByRole("button", { name: "Delete", exact: true });
+    await createToastRecipe(page, title);
+    await waitForHydration(page);
+
+    // The server deletes the recipe, and the connection drops before its answer comes back.
+    const recipeRequest = (url: URL) => /\/recipes\/[^/]+\.data$/.test(url.pathname);
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+    await page.route(recipeRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch({ maxRedirects: 0 });
+      await route.abort("connectionreset");
+    });
+    await chooseRecipeAction(page, "Delete");
+    await confirmDelete.click();
+    await expect(lostMessage).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
+
+    await page.unroute(recipeRequest);
+    await chooseRecipeAction(page, "Delete");
+    await confirmDelete.click();
+    await expect(page).toHaveURL(pathUrl("/recipes"));
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("link", { name: title })).toHaveCount(0);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
+  test("a cookbook made from the Save dialog without an answer is listed when it is sent again @mutates", async ({
+    page,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const suffix = `${testInfo.project.name} ${Date.now().toString(36)}`;
+    const cookbook = `Journey Lost Cookbook ${suffix}`;
+    const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const saveDialog = page.getByRole("dialog", { name: "Save to cookbook" });
+    const cookbookToggle = saveDialog.getByRole("button", { name: cookbook, exact: true });
+    const titleField = saveDialog.getByRole("textbox", { name: "Create new cookbook", exact: true });
+    const createAndSave = saveDialog.getByRole("button", { name: "Create & Save", exact: true });
+    await createToastRecipe(page, `Journey Lost Save ${suffix}`);
+    await waitForHydration(page);
+    await page.getByTestId("recipe-header-save-action").click();
+    await titleField.fill(cookbook);
+
+    // The server makes the cookbook, and the connection drops before its answer comes back.
+    const recipeRequest = (url: URL) => /\/recipes\/[^/]+\.data$/.test(url.pathname);
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+    await page.route(recipeRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch({ maxRedirects: 0 });
+      await route.abort("connectionreset");
+    });
+    await createAndSave.click();
+    await expect(lostMessage).toBeVisible();
+    await expect(titleField).toHaveValue(cookbook);
+
+    await page.unroute(recipeRequest);
+    await createAndSave.click();
+    await expect(cookbookToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(titleField).toHaveValue("");
+    await verifyAfterReload(async () => {
+      await waitForHydration(page);
+      await page.getByTestId("recipe-header-save-action").click();
+      await expect(cookbookToggle).toHaveCount(1);
+      await expect(cookbookToggle).toHaveAttribute("aria-pressed", "true");
+    });
+  });
+
   test("a planned note that gets no answer leaves its sheet's fields and button clear of the message", async ({ page, isMobile, expectConsoleError }, testInfo) => {
     const lostMessage = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
     await page.goto("/plan?week=2027-03-01");

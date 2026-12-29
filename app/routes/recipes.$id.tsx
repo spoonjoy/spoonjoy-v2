@@ -66,7 +66,7 @@ import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync"
 import { endTimerCook, forgetTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
-import { useWriteToken } from "~/hooks/use-write-token";
+import { useAnswerWriteToken, useWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
@@ -668,11 +668,14 @@ function RecipeDetail() {
     setIsAlreadyInList(hasIngredientsInShoppingList);
   }, [hasIngredientsInShoppingList]);
 
+  // `newCookbook` also comes with the answer that an earlier send of the form was saved.
+  const createdCookbook = (createCookbookFetcher.data as { newCookbook?: CookbookListItem } | null | undefined)?.newCookbook;
+  const cookbookToken = useAnswerWriteToken(createCookbookFetcher.data, Boolean(createdCookbook));
+
   useEffect(() => {
     const result = createCookbookFetcher.data as { success?: unknown; newCookbook?: CookbookListItem } | undefined;
     if (
-      result?.success === true &&
-      result.newCookbook &&
+      result?.newCookbook &&
       lastHandledCreatedCookbookId.current !== result.newCookbook.id
     ) {
       const nextState = applyCreatedCookbookState(
@@ -682,8 +685,9 @@ function RecipeDetail() {
       );
       setAvailableCookbooks(nextState.cookbooks);
       setSavedCookbookIds(nextState.savedCookbookIds);
-      setNewCookbookTitle("");
-      setCookbookToFocus(result.newCookbook.id);
+      const { success, newCookbook } = result;
+      setNewCookbookTitle((title) => (success === true ? "" : title));
+      setCookbookToFocus((focused) => (success === true ? newCookbook.id : focused));
       lastHandledCreatedCookbookId.current = result.newCookbook.id;
     }
   }, [createCookbookFetcher.data, availableCookbooks, savedCookbookIds]);
@@ -727,7 +731,7 @@ function RecipeDetail() {
 
   const handleCreateAndSave = (title: string) => {
     createCookbookFetcher.submit(
-      { intent: "createCookbookAndSave", title },
+      { intent: "createCookbookAndSave", title, cookbookToken },
       { method: "post" }
     );
 
@@ -861,6 +865,7 @@ function RecipeDetail() {
               }}
             >
               <input type="hidden" name="intent" value="createCookbookAndSave" />
+              <input type="hidden" name="cookbookToken" value={cookbookToken} />
               <TextField
                 label="Create new cookbook"
                 name="title"
