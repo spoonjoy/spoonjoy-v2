@@ -122,10 +122,24 @@ describe("/account/server", () => {
     rootLoader.mockReturnValue(null);
     const rows = () => within(screen.getByTestId("server-invites")).queryAllByRole("button", { name: "Revoke" });
     const make = async (count: number) => {
-      if (reload === "fails") pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
+      let endReload = () => {};
+      const held = new Promise<void>((resolve) => { endReload = resolve; });
+      const load = pageLoader.getMockImplementation()!;
+      pageLoader.mockImplementationOnce(async () => {
+        await held;
+        if (reload === "fails") throw new ErrorResponse(500, "Internal Server Error", null);
+        return load();
+      });
+      const reloads = pageLoader.mock.calls.length;
       await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(reloads + 1));
+      // The link doesn't wait for the page to load again.
+      const link = (await screen.findByTestId("server-invite-link")).textContent;
+      expect(rows()).toHaveLength(count - 1);
+      endReload();
       await waitFor(() => expect(rows()).toHaveLength(count));
-      return (await screen.findByTestId("server-invite-link")).textContent;
+      expect(screen.getByTestId("server-invite-link")).toHaveTextContent(link!);
+      return link;
     };
     const first = await make(1);
     const second = await make(2);
