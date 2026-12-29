@@ -76,8 +76,9 @@ describe("a quiet reload", () => {
 
     it("keeps the page for a save as early as it can be on screen", async () => {
       // A child's effect runs before its page's own, and after the page is drawn.
+      const save = vi.fn(() => keepOneTimeResult(new Request(pageUrl), result, saved));
       function SavesAtOnce() {
-        useEffect(() => keepOneTimeResult(new Request(pageUrl), result, saved), []);
+        useEffect(save, []);
         return null;
       }
       function Page() {
@@ -85,9 +86,9 @@ describe("a quiet reload", () => {
         return <><h1>{useLoaderData<{ dish: string }>().dish}</h1><SavesAtOnce /></>;
       }
       render(<RouterProvider router={createMemoryRouter([{ path: "/page", Component: Page, loader: () => ({ dish: "Soup" }), hydrateFallbackElement: <p>Loading</p> }], { initialEntries: ["/page?week=1"] })} />);
-      await screen.findByRole("heading", { name: "Soup" });
+      // The heading can be drawn before the effect runs, so wait for the save itself.
+      await waitFor(() => expect(save).toHaveBeenCalled());
       const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(new Error("Unexpected Server Error")) };
-      await act(async () => {});
       await expect(keepPageWhenReloadFails(args)).resolves.toEqual({ dish: "Soup", linkMade: true });
     });
 

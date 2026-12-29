@@ -87,6 +87,7 @@ describe("Account Settings Route", () => {
       } as any);
 
       expect(result.user).toBeDefined();
+      expect(result.viewerId).toBe(testUserId);
       expect(result.user.id).toBe(testUserId);
       expect(result.user.email).toBe(testUserEmail.toLowerCase());
       expect(result.user.username).toBe(testUsername);
@@ -1569,6 +1570,7 @@ describe("Account Settings Route", () => {
         intent: "createApiToken",
         message: "Moving my kitchen is ready. Copy it now: Spoonjoy won't show it again.",
         token: { name: "Moving my kitchen", secret: expect.stringMatching(/^sj_/) },
+        viewerId: testUserId,
       });
       const stored = await db.apiCredential.findFirstOrThrow({ where: { userId: testUserId } });
       expect(stored).toMatchObject({ name: "Moving my kitchen", scopes: "account:read kitchen:read", revokedAt: null });
@@ -4394,7 +4396,7 @@ describe("Account Settings Route", () => {
           expect((await change(await cookieFor(), "newSecurePassword456!") as { data: { success: boolean } }).data.success).toBe(true);
           const fresh = await cookieFor();
           expect(await change(fresh, "newSecurePassword456!")).toEqual({
-            success: true, intent: "changePassword", message: "Your password was already changed to this one.",
+            success: true, intent: "changePassword", message: "Your password was already changed to this one.", alreadyChanged: true,
           });
           expect(await change(fresh, "someOtherPassword789!")).toMatchObject({ success: false, error: "invalid_current_password" });
         });

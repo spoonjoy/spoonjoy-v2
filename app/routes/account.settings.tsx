@@ -123,6 +123,7 @@ export function clientAction(args: Route.ClientActionArgs) {
     },
     // A busy database may have saved it, and a token that isn't there was revoked before.
     changedNothing: ({ error }) => Boolean(error) && error !== "temporarily_unavailable" && error !== "credential_not_found",
+    ended: ({ success, error, alreadyChanged }) => (success && !alreadyChanged) || error === "credential_not_found",
   });
 }
 

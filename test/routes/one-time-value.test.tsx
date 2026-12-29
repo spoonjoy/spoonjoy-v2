@@ -1,13 +1,15 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, data, Outlet, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import { createMemoryRouter, data, Outlet, redirect, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouteErrorContent } from "~/components/errors/route-error";
+import { OuroRouterLink } from "~/components/navigation/ouro-router-link";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
 import { hearAccount, keepOneTimeValue, noteRootAsked, notingWhenItBegan, oneTimeClock, revokeOneTimeValue, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
+import { OuroProvider } from "~/lib/ouro/ouro-provider";
 import { toast } from "~/lib/ouro/toast";
 import * as serverRoute from "~/routes/account.server-settings";
 import * as accountRoute from "~/routes/account.settings";
@@ -49,7 +51,8 @@ function hold() {
 }
 
 function ErrorPage() {
-  return <RouteErrorContent error={useRouteError()} />;
+  // As the app's shell does, so its links stay in the tab.
+  return <OuroProvider linkComponent={OuroRouterLink}><RouteErrorContent error={useRouteError()} /></OuroProvider>;
 }
 
 type RouteModule = { default: unknown; clientAction: unknown; clientLoader: unknown };
@@ -175,6 +178,8 @@ describe("a new token", () => {
       await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
     });
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    // It surely ended, so nothing says it may still work.
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
   });
 
   it("leaves the page when a later load no longer lists it, as when it was revoked in another tab", async () => {
@@ -237,27 +242,112 @@ describe("a new token", () => {
     expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
   });
 
-  it.each([
-    ["the database is busy, after it may have been saved", { success: false, error: "temporarily_unavailable", message: "Try again soon." }, 503],
-    ["it was revoked before, in another tab", { success: false, error: "credential_not_found", message: "Already revoked." }, 200],
-  ])("stays off the screen, and off the error page, when it is revoked and %s", async (_case, refusal, status) => {
+  it("stays off the screen, and off the error page, when it was revoked before, in another tab", async () => {
     const { user, answer, load, send } = await showToken();
-    answer.mockResolvedValueOnce(data(refusal, { status }));
-    if (status === 200) load.mockRejectedValue(outage());
+    answer.mockResolvedValueOnce({ success: false, error: "credential_not_found", message: "Already revoked." });
+    load.mockRejectedValue(outage());
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
-    if (status === 200) expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
-    else expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
     expect(screen.queryByText("sj_shown_once")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
-    load.mockResolvedValue(accountPage(status === 200 ? [] : [CREDENTIAL]));
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
+    load.mockResolvedValue(accountPage());
     await send({ intent: "updateUserInfo" });
     expect(await screen.findByRole("button", { name: "Make token" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(status === 200 ? 0 : 1));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
+  it.each([["wasn't", [CREDENTIAL], 1], ["was", [], 0]])("is off the screen when its revoke finds the database busy, until the page has loaded by itself: it %s revoked", async (_case, listed, shown) => {
+    const { user, answer, load } = await showToken();
+    answer.mockResolvedValueOnce(data({ success: false, error: "temporarily_unavailable", message: "Try again soon." }, { status: 503 }));
+    const reload = hold();
+    const loads = load.mock.calls.length;
+    load.mockImplementation(() => reload.promise.then(() => accountPage(listed)));
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await reload.end();
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Revoke Moving my kitchen" })).toHaveLength(shown));
+    expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown);
+  });
+
+  it.each([
+    ["sends them to sign in", () => redirect("/elsewhere"), "down", 1],
+    // Signed out, the tab is nobody's, so the token is gone for good.
+    ["finds them signed out", () => redirect("/elsewhere"), "nobody", 0],
+    ["is refused", () => { throw new ErrorResponse(403, "Refused", ""); }, "u1", 1],
+  ])("keeps the person on the page, able to send a lost save again, when the load that settles it %s", async (_case, refuse, who, shown) => {
+    const { answer, load, send, router } = await showToken();
+    answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const loads = load.mock.calls.length;
+    load.mockImplementation(async () => { tabIs(who); throw refuse(); });
+    await send(DISCONNECT);
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(loads));
+    await waitFor(() => expect(router.state.revalidation).toBe("idle"));
+    expect(router.state.location.pathname).toBe("/account/settings");
+    expect(screen.getByRole("button", { name: "Make token" })).toBeInTheDocument();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    // That load asked whose account the tab is, so nothing after it needs to.
+    tabIs("down");
+    load.mockResolvedValue(accountPage([CREDENTIAL]));
+    await send({ intent: "updateUserInfo" });
+    await waitFor(() => expect(router.state.navigation.state).toBe("idle"));
+    await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown));
+  });
+
+  it("isn't said to have been ended on the error page when only whose account the tab is isn't sure", async () => {
+    const { answer, load, start } = await showToken();
+    const saving = hold();
+    answer.mockImplementationOnce(() => saving.promise.then(() => ({ success: true })));
+    load.mockRejectedValue(outage());
+    await start({ intent: "updateUserInfo" });
+    tabIs("nobody");
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
+    tabIs("down");
+    await saving.end();
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
+  });
+
+  it("is reached by trying again from the error page, when a revoke and the loads after it failed", async () => {
+    const { user, answer, load, send, router } = await showToken();
+    answer.mockResolvedValueOnce(data({ success: false, error: "temporarily_unavailable", message: "Try again soon." }, { status: 503 }));
+    const loads = load.mock.calls.length;
+    load.mockRejectedValue(outage());
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
+    await waitFor(() => expect(router.state.revalidation).toBe("idle"));
+    await act(async () => {});
+    await send({ intent: "updateUserInfo" });
+    expect(await screen.findByText(/hasn't confirmed whether your new link or token still works/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    load.mockResolvedValue(accountPage([CREDENTIAL]));
+    await user.click(screen.getByRole("link", { name: "Try again" }));
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
+  });
+
+  it.each([
+    ["it was changed and disconnected everything", {}, 0],
+    ["it was changed before, which disconnected nothing now", { alreadyChanged: true }, 1],
+  ])("is only said to be in doubt on the error page after a password change when it is: %s", async (_case, more, doubted) => {
+    const { answer, load, send } = await showToken();
+    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Changed.", ...more });
+    load.mockRejectedValue(outage());
+    await send(DISCONNECT);
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    expect(screen.queryAllByText(/hasn't confirmed/)).toHaveLength(doubted);
   });
 
   it("comes back after a password change that turned out to be made before, and so disconnected nothing", async () => {
     const { answer, send } = await showToken();
-    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Your password was already changed to this one." });
+    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Your password was already changed to this one.", alreadyChanged: true });
     await send(DISCONNECT);
     expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
   });
@@ -295,15 +385,18 @@ describe("a new token", () => {
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
   });
 
-  it.each([["lists it still", true], ["no longer lists it", false]])("stays off the screen after a revoke whose answer is lost, until the page loads again and %s", async (_case, listed) => {
+  it.each([["lists it still", true], ["no longer lists it", false]])("stays off the screen after a revoke whose answer is lost, until the page has loaded by itself and %s", async (_case, listed) => {
     const { user, answer, load, send } = await showToken();
     answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const reload = hold();
+    const loads = load.mock.calls.length;
+    load.mockImplementation(() => reload.promise.then(() => accountPage(listed ? [CREDENTIAL] : [])));
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Revoke Moving my kitchen" })).toBeEnabled());
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
     expect(screen.queryByText("sj_shown_once")).toBeNull();
-    load.mockResolvedValue(accountPage(listed ? [CREDENTIAL] : []));
-    await send({ intent: "updateUserInfo" });
+    await reload.end();
     if (listed) expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
     else await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke Moving my kitchen" })).toBeNull());
     expect(screen.queryAllByText("sj_shown_once")).toHaveLength(listed ? 1 : 0);
@@ -535,6 +628,26 @@ describe("a new token", () => {
     await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
     await never.end();
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
+  it("isn't shown when it arrives after everything was signed out, though the person left the page and came back meanwhile", async () => {
+    const { user, answer, load, router, send } = await openAccount();
+    const made = hold();
+    answer.mockImplementation(async (intent) => (intent === "createApiToken" ? made.promise.then(TOKEN) : { success: true }));
+    await makeToken(user);
+    await send({ intent: "signOutEverywhere" });
+    await act(() => router.navigate("/elsewhere"));
+    expect(screen.getByText("Elsewhere")).toBeInTheDocument();
+    await act(() => router.navigate("/account/settings"));
+    const reload = hold();
+    load.mockImplementation(() => reload.promise.then(() => accountPage()));
+    const loads = load.mock.calls.length;
+    await made.end();
+    // The answer is in, and the load that will leave the token out isn't.
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(loads));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await reload.end();
     expect(screen.queryByText("sj_shown_once")).toBeNull();
   });
 
@@ -788,19 +901,40 @@ describe("a new server invite link, when a backup is restored", () => {
   const page = (invites: unknown[] = []) => ({ viewerId: "u1", signups: { mode: "invite", setBy: "admin" }, invites, ai: { provider: "off", setBy: "admin" }, backups: null });
   // Text on the settings page, a field on the error page.
   const field = () => [...screen.queryAllByText(LINK), ...screen.queryAllByDisplayValue(LINK)];
-  async function restore(answered: () => Promise<unknown>, reload: () => Promise<unknown>) {
+  async function invited() {
     const opened = await openPage(serverRoute, "/account/server-settings", "account/server-settings", page());
     opened.answer.mockResolvedValueOnce({ intent: "invite", success: true, link: LINK, invite, viewerId: "u1" });
     opened.load.mockResolvedValueOnce(page([invite]));
     await opened.user.click(screen.getByRole("button", { name: /invite link/i }));
     await waitFor(() => expect(opened.load).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(field()).toHaveLength(1));
+    return opened;
+  }
+  async function restore(answered: () => Promise<unknown>, reload: () => Promise<unknown>) {
+    const opened = await invited();
     opened.answer.mockImplementationOnce(answered);
     opened.load.mockImplementation(reload);
     await opened.send({ intent: "restore", name: "monday" });
     return opened;
   }
   const saved = async () => ({ intent: "restore", success: true });
+
+  it("goes when the person comes back to a tab that is another account's by now", async () => {
+    await invited();
+    tabIs("u2");
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(field()).toHaveLength(0));
+  });
+
+  it("is gone for good once it is revoked, though the page doesn't load again", async () => {
+    const { answer, load, send } = await invited();
+    answer.mockResolvedValueOnce({ intent: "revoke", success: true });
+    load.mockRejectedValue(outage());
+    await send({ intent: "revoke", inviteId: "i1" });
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(field()).toHaveLength(0);
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
+  });
 
   it("isn't on the error page when the reload fails", async () => {
     await restore(saved, async () => { throw outage(); });
@@ -821,11 +955,27 @@ describe("a new server invite link, when a backup is restored", () => {
   it.each([
     ["its answer is lost", async () => { throw new TypeError("Failed to fetch"); }],
     ["it fails halfway", async () => data({ intent: "restore", success: false, error: "A photo is missing.", unchanged: false }, { status: 500 })],
-  ])("stays away when %s, until a load lists it", async (_case, answered) => {
-    const { router } = await restore(answered, async () => page([invite]));
-    await waitFor(() => expect(field()).toHaveLength(0));
-    await act(() => router.navigate("/account/server-settings"));
+  ])("stays away when %s, until the page has loaded by itself and lists it", async (_case, answered) => {
+    const reload = hold();
+    const { load } = await restore(answered, () => reload.promise.then(() => page([invite])));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(field()).toHaveLength(0);
+    await reload.end();
     await waitFor(() => expect(field()).toHaveLength(1));
+  });
+
+  it("is gone when its answer is lost and the page, loaded by itself, doesn't list it", async () => {
+    const { load, send } = await restore(async () => { throw new TypeError("Failed to fetch"); }, async () => page());
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(field()).toHaveLength(0);
+    // Gone, not only hidden: a later list with it in brings nothing back.
+    load.mockResolvedValue(page([invite]));
+    const loads = load.mock.calls.length;
+    await send({ intent: "signups", mode: "open" });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
+    await act(async () => {});
+    expect(field()).toHaveLength(0);
   });
 });
 
@@ -920,12 +1070,19 @@ describe("the account a page and its values belong to", () => {
     expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
   });
 
+  it("isn't hidden by another page's save that never gets its answer", async () => {
+    render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
+    act(() => void revokeOneTimeValue("/other"));
+    act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
+    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+  });
+
   it("isn't back for a page that lists it but was asked for before its revoke was answered", async () => {
     render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
     const loading = hold();
     const page = notingWhenItBegan(() => loading.promise.then(() => ({})), "/", () => ["v1"]);
-    act(() => revokeOneTimeValue("v1")(false, oneTimeClock()));
+    act(() => revokeOneTimeValue("/", "v1")(false, oneTimeClock()));
     await loading.end();
     await act(async () => void (await page));
     expect(screen.getByText("nothing")).toBeInTheDocument();

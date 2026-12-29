@@ -13,6 +13,8 @@ type OneTimePage<Answer, Page> = {
   ends?: (form: FormData) => string | undefined;
   /** Whether that form's answer says it changed nothing. A failure that may have come halfway doesn't. */
   changedNothing?: (answer: Answer) => boolean;
+  /** Whether that form's answer says that what it was sent to end has ended. */
+  ended?: (answer: Answer) => boolean;
 };
 
 /**
@@ -20,12 +22,14 @@ type OneTimePage<Answer, Page> = {
  * happens to the page, and one a save may have ended is off the screen from the press. A lost connection is answered as
  * `keepPageWhenLost` does.
  */
-export async function saveOnOneTimePage<Answer extends object, Page extends object>(args: unknown, { valueIn, saved, ends, changedNothing }: OneTimePage<Answer, Page>): Promise<unknown> {
+export async function saveOnOneTimePage<Answer extends object, Page extends object>(args: unknown, { valueIn, saved, ends, changedNothing, ended }: OneTimePage<Answer, Page>): Promise<unknown> {
   const { request } = args as ClientActionFunctionArgs;
+  const path = new URL(request.url).pathname;
   const sent = oneTimeClock();
-  const ended = ends?.(await request.clone().formData());
-  const answered = ended ? revokeOneTimeValue(ended === "all" ? undefined : ended) : undefined;
+  const ending = ends?.(await request.clone().formData());
+  const answered = ending ? revokeOneTimeValue(path, ending === "all" ? undefined : ending) : undefined;
   let unchanged = false;
+  let surelyEnded = false;
   let settled = sent;
   const { serverAction } = args as ClientActionFunctionArgs;
   const timed = async () => {
@@ -40,15 +44,16 @@ export async function saveOnOneTimePage<Answer extends object, Page extends obje
     // A lost answer is `null` with a 503 (keepPageWhenLost).
     if (!answer || "init" in answer) return answer;
     unchanged = Boolean(changedNothing?.(answer));
+    surelyEnded = Boolean(ended?.(answer));
     const value = valueIn(answer);
     if (value) {
       // Nothing was kept while it was on its way, so nothing noticed another account signing in.
       await checkAccount(true);
-      keepOneTimeValue(new URL(request.url).pathname, answer, value, sent);
+      keepOneTimeValue(path, answer, value, sent);
       keepOneTimeResult<Page>(request, answer, (shown) => saved(answer, shown));
     }
     return answer;
   } finally {
-    answered?.(unchanged, settled);
+    answered?.(unchanged, settled, surelyEnded);
   }
 }

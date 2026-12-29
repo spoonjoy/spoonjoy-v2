@@ -11,7 +11,7 @@ import {
 } from "~/lib/kitchen-home.server";
 import { getUserId } from "~/lib/session.server";
 import { SPOONJOY_APP_STORE_URL } from "~/lib/app-store";
-import { hidesChef, withoutHidden } from "~/lib/moderation.server";
+import { hiddenChefResponse, hidesChef, withoutHidden } from "~/lib/moderation.server";
 import { Button } from "~/components/ouro/button/button";
 import { Link } from "~/components/ouro/link/link";
 import { KitchenHome, absoluteKitchenUrl } from "~/components/cookbook/KitchenHome";
@@ -156,9 +156,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     };
   }
 
-  // Another chef's kitchen the viewer blocked or reported is hidden, as if there were none.
+  // Another chef's kitchen the viewer blocked or reported is hidden, and the page says so.
   if (hidesChef(hides, kitchenUser.id)) {
-    throw new Response("Kitchen not found", { status: 404 });
+    throw hiddenChefResponse();
   }
 
   const recipesWithCover = withoutHidden(hides, recipes, (recipe) => ({ type: "recipe", id: recipe.id, chefId: kitchenUser.id })).map(({ covers, ...rest }) => {
@@ -202,6 +202,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     renderedAt,
   };
 }
+
+export { HiddenChefErrorBoundary as ErrorBoundary } from "~/components/users/HiddenChef";
 
 export default function Index() {
   const { kitchenUser, isOwner, recipes, counterRecipeId, cookbooks, cookingNow = [], counterCook = null, households, renderedAt } = useLoaderData<typeof loader>();
