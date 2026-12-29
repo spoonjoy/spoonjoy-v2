@@ -620,6 +620,26 @@
     "status": 400
   },
   {
+    "name": "recipe-cover-generate",
+    "endpoint": "POST /api/v1/recipes/{id}/covers/generate",
+    "status": 201
+  },
+  {
+    "name": "recipe-cover-regenerate",
+    "endpoint": "POST /api/v1/recipes/{id}/covers/regenerate",
+    "status": 200
+  },
+  {
+    "name": "native-diagnostics",
+    "endpoint": "POST /api/v1/native/diagnostics",
+    "status": 202
+  },
+  {
+    "name": "health",
+    "endpoint": "GET /api/v1/health",
+    "status": 200
+  },
+  {
     "name": "cook-session-patch",
     "endpoint": "PATCH /api/cook-sessions/{recipeId}",
     "status": 200
