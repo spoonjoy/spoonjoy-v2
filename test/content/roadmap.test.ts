@@ -68,6 +68,7 @@ const notOnTheRoadmap: Record<string, string[]> = {
     "account-settings.journey.ts",
     "auth-large-text.mobile.journey.ts",
     "new-user.journey.ts",
+    "oauth-faulty-request.journey.ts",
     "password-reset.journey.ts",
     "sessions.desktop.journey.ts",
     "sign-in.journey.ts",

@@ -870,7 +870,8 @@ describe("the account a page and its values belong to", () => {
     render(<RouterProvider router={router} />);
     expect(await screen.findByText("nothing")).toBeInTheDocument();
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
-    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+    // The page can be drawn a moment before it listens for a kept value, so wait for it.
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
     who = userId;
     await act(() => router.navigate("/"));
     expect(await screen.findByText(shown)).toBeInTheDocument();

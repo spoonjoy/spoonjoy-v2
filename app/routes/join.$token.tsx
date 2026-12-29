@@ -15,8 +15,8 @@ export function meta() {
 }
 
 export async function loader({ request, context, params }: Route.LoaderArgs) {
-  const { store } = await householdsRequest(request, context);
-  return { invite: await previewInvite(store, params.token, new Date()) };
+  const { userId, store } = await householdsRequest(request, context);
+  return { invite: await previewInvite(store, params.token, new Date(), userId) };
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
@@ -39,25 +39,35 @@ export default function JoinPage() {
   const { invite } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
 
+  const emailMismatch = invite?.emailMismatch;
   const refusal = !invite
     ? "This invite link doesn't work. Ask for a new one."
-    : invite.status === "usable"
-      ? null
-      : NOT_USABLE[invite.status];
+    : emailMismatch
+      ? "Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite."
+      : invite.status === "usable"
+        ? null
+        : NOT_USABLE[invite.status];
 
   if (!invite || refusal) {
     return (
       <CookbookPage>
         <div className="mx-auto max-w-3xl">
-          <PageHeader eyebrow="Household invite" title="This invite can't be used" size="lg" divider />
+          <PageHeader
+            eyebrow="Household invite"
+            title={emailMismatch ? "This invite is for a different email address." : "This invite can't be used"}
+            size="lg"
+            divider
+          />
           <Empty
             headingLevel={2}
             align="start"
             className="mt-6"
             icon={<Users aria-hidden="true" />}
-            title="Ask for a new link"
+            title={emailMismatch ? "Sign in with the invited account" : "Ask for a new link"}
             description={refusal}
-            action={<Button href="/households" variant="outline" tone="secondary">Your households</Button>}
+            action={emailMismatch
+              ? <Button href="/logout" variant="outline" tone="secondary">Log out</Button>
+              : <Button href="/households" variant="outline" tone="secondary">Your households</Button>}
           />
         </div>
       </CookbookPage>

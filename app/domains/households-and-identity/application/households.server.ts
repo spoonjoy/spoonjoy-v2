@@ -194,19 +194,23 @@ export async function emailInvite(
 
 /**
  * What an invite link joins, for whoever offers to join; null when the token matches no invite. Given a `viewerId`, it
- * also has the household's id when they are in it already.
+ * also has the household's id when they are in it already, or says when a usable invite is for a different address
+ * without revealing that address.
  */
 export async function previewInvite(
   store: HouseholdStore,
   token: string,
   now: Date,
   viewerId?: string,
-): Promise<{ householdName: string; role: HouseholdInvite["role"]; status: InviteStatus; householdId?: string } | null> {
+): Promise<{ householdName: string; role: HouseholdInvite["role"]; status: InviteStatus; householdId?: string; emailMismatch?: true } | null> {
   const invite = await store.inviteByTokenHash(await hashInviteToken(token));
   if (!invite) return null;
   const { householdName, role, householdId } = invite;
   const isIn = viewerId !== undefined && (await store.members(householdId)).some(({ userId }) => userId === viewerId);
-  return { householdName, role, status: inviteStatus(invite, now), ...(isIn ? { householdId } : {}) };
+  const status = inviteStatus(invite, now);
+  const emailMismatch = viewerId !== undefined && !isIn && status === "usable" && invite.email &&
+    invite.email !== (await store.emailOf(viewerId))?.trim().toLowerCase();
+  return { householdName, role, status, ...(isIn ? { householdId } : {}), ...(emailMismatch ? { emailMismatch: true } : {}) };
 }
 
 export const UNKNOWN_INVITE = "This invite link doesn't work. Ask for a new one.";

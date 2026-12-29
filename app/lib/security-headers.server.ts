@@ -264,6 +264,24 @@ export function isPotentiallyTrustworthy(url: string): boolean {
   return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
 }
 
+const AUTHORIZE_PREFIX = "/oauth/authorize?";
+/** `CLAUDE_MCP_REDIRECT_URI`, kept here because the Vite config loads this file on its own. */
+const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+
+/**
+ * Claude's origin on a sign-in page that a connection request from Claude led to. A faulty request
+ * is answered to Claude right after the sign-in, and until the page's script has started the browser
+ * submits the form itself, following that redirect only where `form-action` allows.
+ */
+function signInFormActionOrigin(requestUrl: string): string | null {
+  const url = new URL(requestUrl);
+  if (url.pathname !== "/login" && url.pathname !== "/signup") return null;
+  const redirectTo = url.searchParams.get("redirectTo");
+  if (!redirectTo?.startsWith(AUTHORIZE_PREFIX)) return null;
+  const callback = new URLSearchParams(redirectTo.slice(AUTHORIZE_PREFIX.length)).get("redirect_uri");
+  return callback === CLAUDE_CALLBACK ? new URL(CLAUDE_CALLBACK).origin : null;
+}
+
 /** Static, nonce-independent security headers. */
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
@@ -299,7 +317,8 @@ export function withSecurityHeaders(
   requestUrl?: string,
 ): Response {
   const headers = new Headers(response.headers);
-  const oauthFormActionOrigin = headers.get(OAUTH_FORM_ACTION_ORIGIN_HEADER);
+  const oauthFormActionOrigin = headers.get(OAUTH_FORM_ACTION_ORIGIN_HEADER)
+    ?? (requestUrl ? signInFormActionOrigin(requestUrl) : null);
   headers.delete(OAUTH_FORM_ACTION_ORIGIN_HEADER);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (name === "Referrer-Policy" && headers.get(name)?.trim().toLowerCase() === "no-referrer") {

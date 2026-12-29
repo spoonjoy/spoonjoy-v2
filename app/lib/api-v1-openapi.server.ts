@@ -4687,8 +4687,8 @@ function authOperationPaths() {
           { name: "resource", in: "query", required: false, description: "Protected resource audience. Use https://spoonjoy.app/mcp only for MCP OAuth; omit for REST OAuth apps.", schema: uriSchema },
         ],
         responses: {
-          302: { description: "Redirects to login, consent, callback, or client error with state preserved." },
-          200: { description: "Renders Spoonjoy consent HTML for a signed-in chef." },
+          302: { description: "Redirects to login or to the callback, with state preserved. A faulty request goes to login first too, then sends the error on its own only to Claude's callback; Spoonjoy's own callback gets it without a login." },
+          200: { description: "Renders Spoonjoy HTML: consent for a signed-in chef; for a faulty request, a page that names the callback's site and lets the signed-in chef choose whether to send the error there; or an error page for an unknown client or an unregistered redirect_uri." },
         },
       },
     },
