@@ -16,6 +16,8 @@ jobs:
         include:
           - { fix: import, tag: 2026.12.29-3a2f7b9, host: localhost, only: visibility }
           - { fix: visibility, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost, only: '^Ingredient' }
+          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost, only: '^Ingredient' }
     env:
       IMAGE: ghcr.io/spoonjoy/spoonjoy:${{ matrix.tag }}
       LABEL: ${{ matrix.fix }}-${{ matrix.tag }}-${{ matrix.host }}
