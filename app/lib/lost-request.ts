@@ -1,6 +1,6 @@
 import { data, type ClientActionFunctionArgs } from "react-router";
 import { NETWORK_FAILURE_MESSAGE, isNetworkFailure } from "~/lib/network-failure";
-import { checkAccount, noteAnswer } from "~/lib/one-time-value";
+import { checkAccount, noteAnswer, notingSave } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 import { keepInReach, letGoOfAll, pressedControls, type Press } from "~/lib/pressed-controls";
 
@@ -56,10 +56,11 @@ export async function keepPageWhenLost({ request, serverAction }: ClientActionFu
   toast.dismiss(LOST_REQUEST_TOAST);
   letGoOfAll();
   try {
-    const answer = withoutSavedEarlier(await serverAction(), pressed);
-    // Dropped by the router for a later save, this one has no outcome to show.
-    if (!request?.signal.aborted) noteAnswer(answer);
+    const answer = withoutSavedEarlier(await notingSave(() => serverAction()), pressed);
     await checkAccount();
+    // Noted as the page gets it, so a save that ends during the check doesn't hide it. Dropped by the router for a later
+    // save, this one has no outcome to show.
+    if (!request?.signal.aborted) noteAnswer(answer);
     return answer;
   } catch (error) {
     if (!isNetworkFailure(error)) {
@@ -67,6 +68,7 @@ export async function keepPageWhenLost({ request, serverAction }: ClientActionFu
       throw error;
     }
     noteAnswer();
+    void checkAccount();
     sayRequestLost(pressed);
     return data(null, { status: 503 });
   }

@@ -39,7 +39,7 @@ export function RouteErrorContent({ error }: { error: unknown }) {
   // A page that is gone, or closed to this person, such as when they are signed out, shows nothing it held.
   const oneTimeValue = useShowsOneTimeValue(![401, 403, 404, 410].includes(status));
   useEffect(() => {
-    if (oneTimeValue) noteSeen();
+    if (oneTimeValue) noteSeen(oneTimeValue);
   }, [oneTimeValue]);
   return (
     <CookbookPage>

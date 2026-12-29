@@ -269,6 +269,31 @@ describe("the meal plan's calendar link", () => {
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
     });
 
+    it("waits for the link to be turned off before making another, and shows the new one though the plan can't load again", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      const field = async () => (await within(await sheet()).findByRole("textbox", { name: "Calendar link" })) as HTMLInputElement;
+      const first = (await field()).value;
+      await page.settled();
+      let off = () => {};
+      const held = new Promise<void>((resolve) => { off = resolve; });
+      const answer = page.serverAction.getMockImplementation()!;
+      page.serverAction.mockImplementationOnce(async (request) => { await held; return answer(request); });
+      await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
+      expect(within(await sheet()).getByRole("button", { name: "Make a new link" })).toBeDisabled();
+      await actInReact(async () => off());
+      const again = await within(await sheet()).findByRole("button", { name: "Make a calendar link" });
+      await waitFor(() => expect(again).toBeEnabled());
+      await page.settled();
+      page.pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      await user.click(again);
+      const link = (await field()).value;
+      expect(link).not.toBe(first);
+      expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link))).toMatchObject({ ownerId: chefId });
+    });
+
     it("takes a new link off the sheet once the plan says another replaced it, as from another tab", async () => {
       const user = userEvent.setup();
       const page = await renderWithClient();
@@ -369,7 +394,9 @@ describe("the meal plan's calendar link", () => {
     ])("does not protect a reload without a new calendar link: %s", async (answer) => {
       await renderLive();
       const request = new Request("http://localhost:3000/plan", { method: "POST", body: new URLSearchParams({ intent: "add-note" }) });
-      await expect(clientAction({ request, serverAction: async () => answer } as never)).resolves.toBe(answer);
+      let answered: unknown;
+      await actInReact(async () => { answered = await clientAction({ request, serverAction: async () => answer } as never); });
+      expect(answered).toBe(answer);
       const failure = new Error("Unexpected Server Error");
       await expect(clientLoader({ request, serverLoader: async () => { throw failure; } } as never)).rejects.toBe(failure);
     });
