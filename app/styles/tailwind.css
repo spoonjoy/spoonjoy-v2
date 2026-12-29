@@ -412,9 +412,16 @@ body {
     padding-bottom: calc(var(--sj-message-height, 0px) + max(1.5rem, env(safe-area-inset-bottom)) + 0.5rem);
   }
 
-  /* So does the body of a sheet or dialog the message is over, and the viewport that centres a confirm box. */
+  /* So does the body of a sheet or dialog the message is over. */
   [data-message-room] {
     padding-bottom: var(--sj-message-room);
+  }
+
+  /* The viewport that centres a confirm box ends above the message instead: HX holds an open box's top where it was
+     until the viewport's own height changes, and padding doesn't change that. */
+  [data-ouro="dialog-viewport"][data-message-room] {
+    bottom: var(--sj-message-room);
+    padding-bottom: 0;
   }
 
   /* A confirm box too tall for what is left scrolls to its buttons. */
