@@ -121,8 +121,16 @@ export class ImportAiKeyRejectedError extends ImportRecipeError {
 
 // The provider's own error stays out, `cause` included: OpenAI's message for a refused key repeats part of the key.
 function aiRequiredError(error: RecipeLlmError | IngredientParseError): ImportRecipeError {
-  if (error.status === 401 || error.status === 403 || error.code === "invalid_api_key") {
+  if (error.status === 401 || error.code === "invalid_api_key") {
     return new ImportAiKeyRejectedError();
+  }
+  // A good key the service still turns away: its project can't use the model, or the region isn't served.
+  if (error.status === 403) {
+    return new ImportRecipeError(
+      "llm-failed",
+      502,
+      "This import needs AI to read the recipe, but the AI service doesn't allow this server's account to do that. Ask the server administrator to check the account, or enter the recipe manually.",
+    );
   }
   return new ImportRecipeError(
     "llm-failed",

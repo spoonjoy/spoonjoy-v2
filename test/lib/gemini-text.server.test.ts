@@ -215,12 +215,7 @@ describe('geminiGenerateJson', () => {
   })
 
   it('throws GeminiTextError when the OK response body is not JSON', async () => {
-    const badJsonResponse = {
-      ok: true,
-      status: 200,
-      json: () => Promise.reject(new Error('Unexpected token')),
-    }
-    const fetchImpl = vi.fn().mockResolvedValue(badJsonResponse)
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('<html>'))
 
     try {
       await geminiGenerateJson({
@@ -236,6 +231,45 @@ describe('geminiGenerateJson', () => {
       expect(geminiError.status).toBe(200)
       expect(geminiError.message).toContain('non-JSON')
     }
+  })
+
+  it.each([
+    null,
+    { candidates: null },
+    { candidates: [null] },
+    { candidates: [{ content: null }] },
+    { candidates: [{ content: { parts: {} } }] },
+    { candidates: [{ content: { parts: [null, { text: 5 }] } }] },
+  ])('throws GeminiTextError when the answer is %j', async (answer) => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(answer))
+    await expect(
+      geminiGenerateJson({
+        config: buildConfig({ fetchImpl: fetchImpl as unknown as typeof fetch }),
+        systemPrompt: 'system',
+        userText: 'user',
+        responseSchema: RESPONSE_SCHEMA,
+      })
+    ).rejects.toMatchObject({ name: 'GeminiTextError', message: 'Gemini returned empty content' })
+  })
+
+  it.each([
+    [200, 'timeout'],
+    [503, '503'],
+  ])('ends within the timeout when a %i answer starts and never finishes', async (status, code) => {
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{'))
+        init.signal!.addEventListener('abort', () => controller.error(init.signal!.reason))
+      },
+    }), { status }))
+    await expect(
+      geminiGenerateJson({
+        config: buildConfig({ fetchImpl: fetchImpl as unknown as typeof fetch, timeoutMs: 20 }),
+        systemPrompt: 'system',
+        userText: 'user',
+        responseSchema: RESPONSE_SCHEMA,
+      })
+    ).rejects.toMatchObject({ name: 'GeminiTextError', code })
   })
 
   it('throws GeminiTextError when candidates are missing (empty content)', async () => {

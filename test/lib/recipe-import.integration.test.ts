@@ -6,6 +6,7 @@ import { db } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import {
+  ImportAiKeyRejectedError,
   importRecipeFromUrl,
   type ImportRecipeDeps,
 } from "~/lib/recipe-import.server";
@@ -198,6 +199,7 @@ describe("recipe-import integration", () => {
     ["is a web page", () => new Response("<html>Bad gateway</html>", { headers: { "content-type": "text/html" } })],
     ["is not a completion", () => Response.json({ ok: true })],
     ["is empty JSON", () => Response.json(null)],
+    ["has a choice with no message", () => Response.json({ choices: [{}] })],
   ];
 
   function brokenAi(answer: () => Response) {
@@ -229,22 +231,91 @@ describe("recipe-import integration", () => {
     expect(await db.recipe.count({ where: { chefId: chef.id } })).toBe(0);
   });
 
-  it("saves complete JSON-LD when the AI starts to answer and never finishes", async () => {
-    const create = openAIClient.createOpenAIClient;
-    vi.spyOn(openAIClient, "createOpenAIClient").mockImplementation((config) => create({ ...config, timeout: 50, maxRetries: 0 }));
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => new Response(new ReadableStream({
+  /** An answer whose headers arrive and whose body never ends, until the caller gives up on it. */
+  function endless(status: number, init: RequestInit | undefined): Response {
+    return new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode('{"choices":['));
         init!.signal!.addEventListener("abort", () => controller.error(init!.signal!.reason));
       },
-    }), { headers: { "content-type": "application/json" } }));
-    const fixture = await loadFixture("nyt-style-jsonld.html");
+    }), { status, headers: { "content-type": "application/json" } });
+  }
+
+  function endlessAi(status: number) {
+    const create = openAIClient.createOpenAIClient;
+    vi.spyOn(openAIClient, "createOpenAIClient").mockImplementation((config) => create({ ...config, timeout: 50, maxRetries: 0 }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => endless(status, init));
+  }
+
+  async function importPage(fixtureName: string, env: Record<string, string>, deps: Partial<Parameters<typeof importRecipeFromUrl>[1]> = {}) {
+    const fixture = await loadFixture(fixtureName);
     const chef = await makeChef();
-    const result = await importRecipeFromUrl(
+    return importRecipeFromUrl(
       { url: "https://example.com/r", chefId: chef.id },
-      { db, env: { OPENAI_API_KEY: "made-up-import-key" }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
+      { db, env, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch, ...deps },
     );
+  }
+
+  it.each([200, 401, 503])("saves complete JSON-LD when the AI starts a %i answer and never finishes", async (status) => {
+    endlessAi(status);
+    const result = await importPage("nyt-style-jsonld.html", { OPENAI_API_KEY: "made-up-import-key" });
     expect(await db.ingredient.count({ where: { recipeId: result.recipeId! } })).toBe(3);
+  });
+
+  it.each([
+    [200, "unavailable or could not read it"],
+    [401, "rejected OPENAI_API_KEY"],
+    [503, "unavailable or could not read it"],
+  ])("explains itself when the page needs AI and a %i answer never finishes", async (status, message) => {
+    endlessAi(status);
+    await expect(importPage("no-jsonld-rich-html.html", { OPENAI_API_KEY: "made-up-import-key" }))
+      .rejects.toMatchObject({ code: "llm-failed", status: 502, message: expect.stringContaining(message) });
+  });
+
+  it.each<[string, (init: RequestInit | undefined) => Response]>([
+    ["is empty JSON", () => Response.json(null)],
+    ["has an empty part", () => Response.json({ candidates: [{ content: { parts: [null] } }] })],
+    ["never finishes", (init) => endless(200, init)],
+  ])("saves complete JSON-LD when OpenAI is down and Gemini's answer %s", async (_name, geminiAnswer) => {
+    const create = openAIClient.createOpenAIClient;
+    vi.spyOn(openAIClient, "createOpenAIClient").mockImplementation((config) => create({ ...config, maxRetries: 0 }));
+    const network = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+      String(input).includes("generativelanguage") ? geminiAnswer(init) : new Response("{}", { status: 503 }));
+    const result = await importPage("nyt-style-jsonld.html", {
+      OPENAI_API_KEY: "made-up-import-key", GOOGLE_API_KEY: "made-up-google-key", GEMINI_TEXT_TIMEOUT_MS: "50",
+    });
+    expect(network.mock.calls.some(([input]) => String(input).includes("generativelanguage"))).toBe(true);
+    expect(await db.ingredient.count({ where: { recipeId: result.recipeId! } })).toBe(3);
+  });
+
+  it("does not blame the key when the AI service turns a good key's account away", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(
+      { error: { message: "Country, region, or territory not supported", code: "unsupported_country_region_territory" } },
+      { status: 403 },
+    ));
+    const error = await importPage("no-jsonld-rich-html.html", { OPENAI_API_KEY: "made-up-import-key" })
+      .catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ code: "llm-failed", status: 502, message: expect.stringContaining("check the account") });
+    expect(error).not.toBeInstanceOf(ImportAiKeyRejectedError);
+    expect(String(error)).not.toContain("OPENAI_API_KEY");
+  });
+
+  it("saves complete JSON-LD when the key can't be sent at all", async () => {
+    const network = vi.spyOn(globalThis, "fetch");
+    const result = await importPage("nyt-style-jsonld.html", { OPENAI_API_KEY: "sk-made\nup" });
+    expect(network).not.toHaveBeenCalled();
+    expect(await db.ingredient.count({ where: { recipeId: result.recipeId! } })).toBe(3);
+  });
+
+  it("names a key that can't be sent, and prints none of it", async () => {
+    const analyticsFetchImpl = vi.fn(async () => new Response("{}"));
+    const logger = { error: vi.fn() };
+    const error = await importPage("no-jsonld-rich-html.html", { OPENAI_API_KEY: "sk-made\nup" }, {
+      postHogConfig: { enabled: true, key: "ph_test", host: "https://posthog.example" }, analyticsFetchImpl, logger,
+    }).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ImportAiKeyRejectedError);
+    expect(analyticsFetchImpl).toHaveBeenCalled();
+    expect(JSON.stringify([error, String(error), analyticsFetchImpl.mock.calls, logger.error.mock.calls])).not.toContain("sk-made");
   });
 
   it("explains an AI outage when the page needs AI and saves nothing", async () => {

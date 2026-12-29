@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { APIError } from "openai/core/error";
-import { createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
+import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
 import { extractOpenAIErrorFields } from "~/lib/openai-error.server";
 
 export const DEFAULT_RECIPE_LLM_MODEL = "gpt-4o-mini";
@@ -227,6 +227,7 @@ export function createOpenAIRecipeLlmRunner(
   ): Promise<ExtractedRecipe> {
     let response;
     try {
+      assertSendableOpenAIKey(apiKey!);
       response = await client.chat.completions.create({
         model,
         messages,
