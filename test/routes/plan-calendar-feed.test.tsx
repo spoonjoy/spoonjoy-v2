@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act as actInReact, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ComponentProps } from "react";
-import { createMemoryRouter, data, Outlet, RouterProvider, useLoaderData } from "react-router";
+import { createMemoryRouter, data, Outlet, RouterProvider, useLoaderData, useRouteError } from "react-router";
 import { createTestRoutesStub, createTestUser } from "../utils";
 import { db } from "~/lib/db.server";
 import { sessionStorage } from "~/lib/session.server";
 import { D1WriteUnavailableError, D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
 import PlanPage, { action, clientAction, clientLoader, loader } from "~/routes/plan";
+import { RouteErrorContent } from "~/components/errors/route-error";
 import { Toaster } from "~/components/ouro/toast/toaster";
+import { useShowsOneTimeValue } from "~/lib/one-time-value";
 import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { CalendarFeed } from "~/components/plan/calendar-feed";
@@ -66,8 +68,12 @@ describe("the meal plan's calendar link", () => {
     cookie = await signIn(chefId);
   });
 
+  // The page asks whose account the tab is; here the server can't say.
+  beforeEach(() => void vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 }))));
+
   afterEach(async () => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
     await cleanupDatabase();
@@ -78,7 +84,7 @@ describe("the meal plan's calendar link", () => {
       expect((await load()).feedMadeAt).toBeNull();
       const made = await act({ intent: "make-feed-link" });
       expect(made.status).toBe(200);
-      expect(made.data).toEqual({ intent: "make-feed-link", feedUrl: expect.stringMatching(/^http:\/\/localhost:3000\/calendar\/[A-Za-z0-9_-]{43}\.ics$/), feedMadeAt: NOW.toISOString(), replaced: false, page: await load() });
+      expect(made.data).toEqual({ intent: "make-feed-link", feedUrl: expect.stringMatching(/^http:\/\/localhost:3000\/calendar\/[A-Za-z0-9_-]{43}\.ics$/), feedMadeAt: NOW.toISOString(), viewerId: chefId, replaced: false, page: await load() });
       expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(made.data.feedUrl))).toMatchObject({ ownerId: chefId });
       expect((await load()).feedMadeAt).toBe(NOW.toISOString());
     });
@@ -130,8 +136,11 @@ describe("the meal plan's calendar link", () => {
       const Stub = createTestRoutesStub([{
         path: "/plan",
         Component: CountedPlanPage,
-        loader: () => load(),
-        action: async ({ request }: { request: Request }) => (await act(Object.fromEntries(await request.formData()) as Record<string, string>)).data,
+        loader: ({ request }: { request: Request }) => clientLoader({ request, serverLoader: () => load() } as never),
+        action: ({ request }: { request: Request }) => clientAction({
+          request,
+          serverAction: async () => (await act(Object.fromEntries(await request.formData()) as Record<string, string>)).data,
+        } as never),
       }]);
       render(<Stub initialEntries={["/plan"]} />);
       return screen.findByRole("heading", { level: 1 });
@@ -139,6 +148,10 @@ describe("the meal plan's calendar link", () => {
 
     function sheet() {
       return screen.findByRole("dialog", { name: "Add your meal plan to a calendar" });
+    }
+
+    function ErrorPage() {
+      return <><p>Error page</p><RouteErrorContent error={useRouteError()} /></>;
     }
 
     /** The plan in a router that runs its clientAction and clientLoader, as a browser does. */
@@ -155,7 +168,7 @@ describe("the meal plan's calendar link", () => {
         loader: rootLoader,
         shouldRevalidate,
         hydrateFallbackElement: <p>Loading</p>,
-        errorElement: <p>Error page</p>,
+        errorElement: <ErrorPage />,
         children: [{
           path: "plan",
           Component: PlanPage,
@@ -177,8 +190,8 @@ describe("the meal plan's calendar link", () => {
       }], { initialEntries: ["/plan"] });
       render(<RouterProvider router={router} />);
       await screen.findByRole("heading", { level: 1 });
-      const settled = () => waitFor(() => expect(router.state.navigation.state).toBe("idle"));
-      return { pageLoader, rootLoader, serverAction, settled };
+      const settled = () => waitFor(() => expect([router.state.navigation, ...router.state.fetchers.values()].every(({ state }) => state === "idle")).toBe(true));
+      return { router, pageLoader, rootLoader, serverAction, settled };
     }
 
     async function makeLinkWithFailedReload(user: ReturnType<typeof userEvent.setup>, button: string, before?: (page: Awaited<ReturnType<typeof renderWithClient>>) => Promise<void>) {
@@ -209,6 +222,132 @@ describe("the meal plan's calendar link", () => {
       // This exception belongs to making the once-only link, not to turning it off or another save.
       await user.click(within(dialog).getByRole("button", { name: "Turn off link" }));
       expect(await screen.findByText("Error page")).toBeInTheDocument();
+      // Turned off, the link shows nowhere again.
+      expect(screen.queryByRole("textbox", { name: "Calendar link" })).toBeNull();
+    });
+
+    /** Sends the plan's form for a note, as pressing it does. */
+    function addNote({ router }: Awaited<ReturnType<typeof renderWithClient>>) {
+      const formData = new FormData();
+      for (const [name, value] of Object.entries({ intent: "add-note", date: "2026-11-26", mealType: "lunch", title: "Soup from the freezer" })) formData.set(name, value);
+      return actInReact(() => router.navigate("/plan", { formMethod: "post", formData }));
+    }
+
+    it("shows the new link when the sheet is closed and a meal is added while it is being made", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      let made = () => {};
+      const held = new Promise<void>((resolve) => { made = resolve; });
+      const answer = page.serverAction.getMockImplementation()!;
+      page.serverAction.mockImplementationOnce(async (request) => { await held; return answer(request); });
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await addNote(page);
+      expect(await screen.findByText("Soup from the freezer")).toBeInTheDocument();
+      await actInReact(async () => made());
+      await page.settled();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      const field = within(await sheet()).getByRole("textbox", { name: "Calendar link" }) as HTMLInputElement;
+      expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(field.value))).toMatchObject({ ownerId: chefId });
+    });
+
+    it("says a link was turned off only until the plan loads again, when it may have been made anew elsewhere", async () => {
+      const user = userEvent.setup();
+      await act({ intent: "make-feed-link" });
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
+      expect(await within(await sheet()).findByText(/Turned off your calendar link/)).toBeInTheDocument();
+      await page.settled();
+      expect(within(await sheet()).getByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
+      await actInReact(async () => void await act({ intent: "make-feed-link" }));
+      await addNote(page);
+      expect(await within(await sheet()).findByText(/You made your link on/)).toBeInTheDocument();
+      expect(within(await sheet()).queryByText(/Turned off your calendar link/)).toBeNull();
+      expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
+    });
+
+    it("can turn the link off while making another gets no answer", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      await within(await sheet()).findByRole("textbox", { name: "Calendar link" });
+      await page.settled();
+      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
+      await user.click(await screen.findByRole("button", { name: "Add to calendar" }));
+      let end = () => {};
+      const never = new Promise<void>((resolve) => { end = resolve; });
+      page.serverAction.mockImplementationOnce(async () => { await never; return data(null); });
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
+      const off = within(await sheet()).getByRole("button", { name: "Turn off link" });
+      expect(off).toBeEnabled();
+      await user.click(off);
+      expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
+      await page.settled();
+      await actInReact(async () => end());
+      await page.settled();
+      expect(within(await sheet()).getByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
+      expect(await db.calendarFeed.count()).toBe(0);
+    });
+
+    it("waits for the link to be turned off before making another, and shows the new one though the plan can't load again", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      const field = async () => (await within(await sheet()).findByRole("textbox", { name: "Calendar link" })) as HTMLInputElement;
+      const first = (await field()).value;
+      await page.settled();
+      let off = () => {};
+      const held = new Promise<void>((resolve) => { off = resolve; });
+      const answer = page.serverAction.getMockImplementation()!;
+      page.serverAction.mockImplementationOnce(async (request) => { await held; return answer(request); });
+      await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
+      expect(within(await sheet()).getByRole("button", { name: "Make a new link" })).toBeDisabled();
+      await actInReact(async () => off());
+      const again = await within(await sheet()).findByRole("button", { name: "Make a calendar link" });
+      await waitFor(() => expect(again).toBeEnabled());
+      await page.settled();
+      page.pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      await user.click(again);
+      const link = (await field()).value;
+      expect(link).not.toBe(first);
+      expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link))).toMatchObject({ ownerId: chefId });
+    });
+
+    it("takes a new link off the sheet once the plan says another replaced it, as from another tab", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      expect(await within(await sheet()).findByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
+      await page.settled();
+      await actInReact(async () => {
+        await act({ intent: "make-feed-link" });
+        await db.calendarFeed.updateMany({ data: { createdAt: new Date("2026-12-17T12:00:00Z") } });
+      });
+      await addNote(page);
+      expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 17, 2026");
+      expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
+    });
+
+    it("puts the link on the error page when a meal's reload fails, and opens the sheet with it once the plan is back", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      const link = ((await within(await sheet()).findByRole("textbox", { name: "Calendar link" })) as HTMLInputElement).value;
+      await page.settled();
+      page.pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      await addNote(page);
+      expect(await screen.findByText("Your new calendar link is ready")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Calendar link" })).toHaveValue(link);
+      await actInReact(() => page.router.navigate("/plan"));
+      expect(within(await sheet()).getByRole("textbox", { name: "Calendar link" })).toHaveValue(link);
+      expect(within(await sheet()).getByRole("status")).toHaveTextContent("Copy your calendar link now: Spoonjoy shows it only this once.");
     });
 
     it("shows a meal planned since the page loaded, on the plan kept with a new link", async () => {
@@ -217,7 +356,7 @@ describe("the meal plan's calendar link", () => {
         await act({ intent: "add-note", date: "2026-11-26", mealType: "lunch", title: "Soup from the freezer" });
       });
       // The sheet is over the plan, so the plan is hidden from assistive technology.
-      expect(screen.getByText("Soup from the freezer")).toBeInTheDocument();
+      expect(await screen.findByText("Soup from the freezer")).toBeInTheDocument();
     });
 
     it("keeps the new link, and when it was made, when the server couldn't read the plan for its answer", async () => {
@@ -253,6 +392,7 @@ describe("the meal plan's calendar link", () => {
     });
 
     it.each([
+      // Either way it may be off by now, so the sheet doesn't offer it.
       ["gets no answer", async () => { throw new TypeError("Failed to fetch"); }],
       ["finds the database busy", async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 })],
     ])("still offers to turn the link off when turning it off after that failed load %s", async (_, refuse) => {
@@ -263,6 +403,8 @@ describe("the meal plan's calendar link", () => {
       await waitFor(() => expect(serverAction).toHaveBeenCalledTimes(2));
       await settled();
       expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
+      expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
+      expect(within(await sheet()).queryByText(/Made your calendar link/)).toBeNull();
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
       expect(within(await sheet()).queryByRole("button", { name: "Make a calendar link" })).toBeNull();
       expect(await db.calendarFeed.count()).toBe(1);
@@ -275,8 +417,10 @@ describe("the meal plan's calendar link", () => {
       { intent: "add-note" },
     ])("does not protect a reload without a new calendar link: %s", async (answer) => {
       await renderLive();
-      const request = new Request("http://localhost:3000/plan");
-      await expect(clientAction({ request, serverAction: async () => answer } as never)).resolves.toBe(answer);
+      const request = new Request("http://localhost:3000/plan", { method: "POST", body: new URLSearchParams({ intent: "add-note" }) });
+      let answered: unknown;
+      await actInReact(async () => { answered = await clientAction({ request, serverAction: async () => answer } as never); });
+      expect(answered).toBe(answer);
       const failure = new Error("Unexpected Server Error");
       await expect(clientLoader({ request, serverLoader: async () => { throw failure; } } as never)).rejects.toBe(failure);
     });
@@ -334,17 +478,19 @@ describe("the meal plan's calendar link", () => {
       expect(await db.calendarFeed.count()).toBe(0);
     });
 
-    it("changes once when a link is made or turned off, before the page has loaded again", async () => {
+    it("shows a link the page opened with, and that one is off before the page has loaded again", async () => {
       const user = userEvent.setup();
       async function open(answer: PlanActionAnswer, madeAt: string | null) {
         cleanup();
-        const Stub = createTestRoutesStub([{ path: "/plan", Component: () => <CalendarFeed madeAt={madeAt} answer={answer} /> }]);
+        // The page before is left, not replaced.
+        await Promise.resolve();
+        const Stub = createTestRoutesStub([{ path: "/plan", Component: () => { useShowsOneTimeValue(); return <CalendarFeed madeAt={madeAt} answer={answer} />; } }]);
         render(<Stub initialEntries={["/plan"]} />);
         await user.click(await screen.findByRole("button", { name: "Add to calendar" }));
         return within(await sheet());
       }
 
-      const made = await open({ intent: "make-feed-link", feedUrl: "https://spoonjoy.app/calendar/abc.ics", replaced: false }, null);
+      const made = await open({ intent: "make-feed-link", feedUrl: "https://spoonjoy.app/calendar/abc.ics", feedMadeAt: "2026-12-01T00:00:00.000Z", replaced: false }, "2026-12-01T00:00:00.000Z");
       expect(made.getByRole("textbox", { name: "Calendar link" })).toBeTruthy();
       expect(made.getByRole("button", { name: "Turn off link" })).toBeTruthy();
 

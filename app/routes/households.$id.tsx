@@ -1,8 +1,8 @@
 import type { Route } from "./+types/households.$id";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { contactFragment } from "get-the-app";
 import { CalendarDays, Ellipsis, ListChecks } from "lucide-react";
-import { Form as RouterForm, data, redirect, useActionData, useLoaderData, useNavigation, useSubmit } from "react-router";
+import { Form as RouterForm, data, redirect, useActionData, useFetcher, useLoaderData, useNavigation, useSubmit } from "react-router";
 import { Alert } from "~/components/ouro/alert/alert";
 import { Avatar } from "~/components/ouro/avatar/avatar";
 import { Badge } from "~/components/ouro/badge/badge";
@@ -40,6 +40,7 @@ import {
   renameHousehold,
   revokeInvite,
 } from "~/domains/households-and-identity";
+import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { useAnswerWriteToken } from "~/hooks/use-write-token";
 import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
@@ -47,8 +48,9 @@ import { cloudflarePlatform, type CloudflarePlatformEnv } from "~/domains/platfo
 import { canSendAccountEmail } from "~/lib/transactional-email.server";
 import { claim } from "~/lib/ouro/claims";
 import { pageAfterSave } from "~/lib/page-after-save.server";
-import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
-import { keepPageWhenLost } from "~/lib/lost-request";
+import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { isNewToThem, useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 const INVITE_ROLE_OPTIONS = [
   { value: "member", label: "Member: adds to the shared lists" },
@@ -64,7 +66,11 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   const household = await getHousehold(store, params.id, userId);
   if (!household) throw new Response("Household not found", { status: 404 });
   const now = new Date();
+  const usable = household.invites.filter((invite) => inviteStatus(invite, now) === "usable");
   return {
+    viewerId: userId,
+    // The invite links that still work, so the page takes down a new one once somebody used it or turned it off.
+    linkInviteIds: usable.filter((invite) => !invite.email).map(({ id }) => id),
     household: {
       id: household.id,
       name: household.name,
@@ -76,8 +82,8 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
       // Inviting by email shows only where this server can send mail.
       canEmailInvites: can(household.me, "invite") && canSendAccountEmail(context.cloudflare?.env),
       // Email invites still waiting to be used; owners only, as getHousehold gives invites to owners alone.
-      emailInvites: household.invites
-        .filter((invite) => invite.email && inviteStatus(invite, now) === "usable")
+      emailInvites: usable
+        .filter((invite) => invite.email)
         .map((invite) => ({ id: invite.id, email: invite.email!, roleLabel: HOUSEHOLD_ROLE_LABELS[invite.role] })),
       roleChoices: HOUSEHOLD_ROLES.map((role) => ({ value: role, label: HOUSEHOLD_ROLE_LABELS[role] })),
       members: household.members.map((member) => ({
@@ -92,17 +98,19 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   };
 }
 
+type InviteMade = { inviteUrl: string; inviteId: string; invitedAs: string; inviteDays: number; viewerId: string };
+const inviteLinkIn = ({ inviteId, inviteUrl, viewerId }: InviteMade): OneTimeValue => ({ id: inviteId, label: "Invite link", value: inviteUrl, account: viewerId });
 type PageData = Awaited<ReturnType<typeof loader>>;
 
-export async function clientAction(args: Route.ClientActionArgs) {
-  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as { inviteUrl?: string } | null;
-  if (made?.inviteUrl) keepOneTimeResult<PageData>(args.request, answer, (shown) => shown);
-  return answer;
+export function clientAction(args: Route.ClientActionArgs) {
+  return saveOnOneTimePage<InviteMade, PageData>(args, {
+    valueIn: (answer) => (answer.inviteUrl ? inviteLinkIn(answer) : undefined),
+    saved: ({ inviteId }, shown) => ({ ...shown, linkInviteIds: [...shown.linkInviteIds, inviteId] }),
+  });
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+  return keepPageWhenReloadFails<PageData>(args, ({ linkInviteIds }) => linkInviteIds);
 }
 
 export async function action(args: Route.ActionArgs) {
@@ -121,6 +129,8 @@ export async function action(args: Route.ActionArgs) {
     if (!made.ok) return data({ error: made.error }, { status: made.forbidden ? 403 : 400 });
     return {
       inviteUrl: new URL(`/join/${made.value.token}`, request.url).href,
+      inviteId: made.value.invite.id,
+      viewerId: userId,
       invitedAs: made.value.invite.role === "viewer" ? "view-only" : "as a member",
       inviteDays: DEFAULT_INVITE_DAYS,
       page: await pageAfterSave(() => loader(args), args),
@@ -192,35 +202,51 @@ export async function action(args: Route.ActionArgs) {
 
 export default function HouseholdPage() {
   usePageForOneTimeResult();
-  const { household } = useLoaderData<typeof loader>();
-  const actionData = useActionData<typeof action>();
+  const { household, linkInviteIds } = useLoaderData<typeof loader>();
+  const navigation = useNavigation();
+  const answered = useActionData<typeof action>();
+  // A link is made apart from the page's other forms, so none of them can drop the answer that brings it.
+  const linkFetcher = useFetcher<typeof action>({ key: `invite-link-${household.id}` });
+  // An answer goes once another save has ended, so the page never says two saves' outcomes at once.
+  const actionData = useCurrentAnswer(answered, navigation.state !== "idle");
+  const linkRefusal = useCurrentAnswer(linkFetcher.data, linkFetcher.state !== "idle");
+  const linkAnswer = linkFetcher.data ?? answered;
+  const invite = useOneTimeAnswer((linkAnswer && "inviteUrl" in linkAnswer ? linkAnswer : undefined) as InviteMade | undefined, inviteLinkIn, linkInviteIds);
   const error = actionData && "error" in actionData ? actionData.error : null;
-  const invite = actionData && "inviteUrl" in actionData && actionData.inviteUrl
-    ? { inviteUrl: actionData.inviteUrl, invitedAs: actionData.invitedAs, inviteDays: actionData.inviteDays }
-    : null;
+  const linkError = linkRefusal && "error" in linkRefusal ? linkRefusal.error : null;
+  const linkToken = useAnswerWriteToken(linkFetcher.data, Boolean(linkFetcher.data && "inviteUrl" in linkFetcher.data));
+  function sendInvite(event: FormEvent<HTMLFormElement>) {
+    if (((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value !== "invite") return;
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    fields.set("intent", "invite");
+    fields.set("token", linkToken);
+    void linkFetcher.submit(fields, { method: "post" });
+  }
   const invitedEmail = actionData && "invitedEmail" in actionData ? actionData.invitedEmail : null;
+  const sentTo = answered && "invitedEmail" in answered ? answered.invitedEmail : null;
   const sentBefore = Boolean(actionData && "sentBefore" in actionData && actionData.sentBefore);
-  const inviteToken = useAnswerWriteToken(actionData, Boolean(invite || invitedEmail));
+  const inviteToken = useAnswerWriteToken(answered, Boolean(sentTo));
   // The address typed for an email invite: Send invite needs one, and a sent invite clears it.
   const [inviteEmail, setInviteEmail] = useState("");
-  const [clearedFor, setClearedFor] = useState(invitedEmail);
-  if (invitedEmail !== clearedFor) {
-    setClearedFor(invitedEmail);
-    if (invitedEmail) setInviteEmail("");
+  const [clearedFor, setClearedFor] = useState(answered);
+  if (answered !== clearedFor) {
+    setClearedFor(answered);
+    if (sentTo) setInviteEmail("");
   }
   // A new invite link goes straight to the clipboard where the browser allows it; the field below shows it either way.
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   useEffect(() => {
-    if (!invite?.inviteUrl) return;
+    // Only while it is new to them: after the error page showed it, they may have copied something else.
+    if (!invite || !isNewToThem(invite)) return;
     navigator.clipboard?.writeText(invite.inviteUrl).then(
       () => setCopiedLink(invite.inviteUrl),
       () => setCopiedLink(null),
     );
-  }, [invite?.inviteUrl]);
+  }, [invite]);
   const submit = useSubmit();
   // The person whose role change or removal the server is still deciding. Their row keeps the role it has, with a
   // spinner, until the answer comes back: the new role, or the reason in the alert above and the old role kept.
-  const navigation = useNavigation();
   const savingFor = navigation.state !== "idle" ? navigation.formData?.get("targetId") : null;
   const [removing, setRemoving] = useState<{ userId: string; username: string } | null>(null);
   // Choosing a role keeps a menu open by default; this one closes once the role is sent.
@@ -330,7 +356,7 @@ export default function HouseholdPage() {
         {household.canInvite ? (
           <section className="mt-10" aria-labelledby="household-invite">
             <SectionHeader id="household-invite" title="Invite someone" />
-            <Form method="post" render={<RouterForm />} className="mt-4 gap-4" aria-labelledby="household-invite">
+            <Form method="post" render={<RouterForm onSubmit={sendInvite} />} className="mt-4 gap-4" aria-labelledby="household-invite">
               <input type="hidden" name="token" value={inviteToken} />
               <NativeSelect label="They join as" name="role" defaultValue="member" options={INVITE_ROLE_OPTIONS} />
               {household.canEmailInvites ? (
@@ -349,6 +375,8 @@ export default function HouseholdPage() {
                   name="intent"
                   value="invite"
                   formNoValidate
+                  loading={linkFetcher.state !== "idle"}
+                  loadingLabel="Making an invite link"
                   variant={household.canEmailInvites ? "outline" : undefined}
                   tone={household.canEmailInvites ? "secondary" : undefined}
                 >
@@ -366,6 +394,7 @@ export default function HouseholdPage() {
                 ) : null}
               </div>
             </Form>
+            {linkError ? <Alert tone="destructive" className="mt-4" title={linkError} /> : null}
             {invite ? (
               <div className="mt-6 flex flex-col gap-3">
                 <div className="flex items-end gap-2">

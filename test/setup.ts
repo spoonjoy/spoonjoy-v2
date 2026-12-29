@@ -59,6 +59,13 @@ afterAll(async () => {
   letGoOfAll();
 });
 
+// A page that keeps a new link or token asks the server whose account the tab is (app/lib/one-time-value.ts). A page
+// test has no server, so by default that gets no answer; a test about the account stubs `fetch` itself.
+if (typeof document !== "undefined") {
+  const send = globalThis.fetch;
+  globalThis.fetch = (input, init) => (input === "/api/v1/me" ? Promise.resolve(new Response(null, { status: 503 })) : send(input, init));
+}
+
 // happy-dom does not compile the app's Tailwind stylesheet. Supply its installed base
 // token here; CI's Ouro browser projects load the actual stylesheet and check the theme.
 beforeAll(() => {

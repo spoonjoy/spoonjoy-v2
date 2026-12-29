@@ -30,8 +30,9 @@ import { AI_PROVIDERS, serverAi, setServerAi, type AiProvider } from "~/lib/serv
 import { ServerBackupError, serverBackups, type BackupMade, type BackupRestored, type ServerBackup, type ServerBackups } from "~/lib/self-host-backups.server";
 import { claim } from "~/lib/ouro/claims";
 import { pageAfterSave } from "~/lib/page-after-save.server";
-import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
-import { keepPageWhenLost } from "~/lib/lost-request";
+import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { useLatestAnswer, useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 // A self-hosted server's own settings, for its admin (its first account) only: whether strangers
 // may sign up, invite links that let one person sign up while they may not, which AI the server
@@ -89,6 +90,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     invites: invites.map(inviteRow),
     ai: await serverAi(db, env),
     backups: await loadBackups(context, request, userId),
+    viewerId: userId,
   };
 }
 
@@ -101,25 +103,29 @@ const inviteRow = ({ id, createdAt, expiresAt }: { id: string; createdAt: Date; 
 type PageData = Awaited<ReturnType<typeof loader>>;
 
 export type ServerSettingsActionData =
-  | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; page?: PageData; made?: BackupMade; restored?: BackupRestored }
-  | { intent: string; success: false; error: string };
+  | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; viewerId?: string; page?: PageData; made?: BackupMade; restored?: BackupRestored }
+  | { intent: string; success: false; error: string; unchanged?: boolean };
 
-export async function clientAction(args: Route.ClientActionArgs) {
-  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as { invite?: ReturnType<typeof inviteRow> } | null;
-  if (made?.invite) {
-    const { invite } = made;
+type InviteMade = { unchanged?: boolean; link?: string; invite?: ReturnType<typeof inviteRow>; viewerId?: string };
+const inviteLinkIn = ({ link, invite, viewerId }: InviteMade): OneTimeValue => ({ id: invite!.id, label: "Invite link", value: link!, account: viewerId });
+
+export function clientAction(args: Route.ClientActionArgs) {
+  return saveOnOneTimePage<InviteMade, PageData>(args, {
+    valueIn: (answer) => (answer.invite ? inviteLinkIn(answer) : undefined),
     // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
-    keepOneTimeResult<PageData>(args.request, answer, (shown) => ({
-      ...shown,
-      invites: [invite, ...shown.invites.filter(({ id }) => id !== invite.id)],
-    }));
-  }
-  return answer;
+    saved: ({ invite }, shown) => ({ ...shown, invites: [invite!, ...shown.invites.filter(({ id }) => id !== invite!.id)] }),
+    ends(form) {
+      const intent = form.get("intent");
+      // A restore brings back the backup's invites, and a new one may not be among them.
+      if (intent === "restore") return "all";
+      return intent === "revoke" ? String(form.get("inviteId")) : undefined;
+    },
+    changedNothing: ({ unchanged }) => Boolean(unchanged),
+  });
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+  return keepPageWhenReloadFails<PageData>(args, ({ invites }) => invites.map(({ id }) => id));
 }
 
 export async function action(args: Route.ActionArgs) {
@@ -143,7 +149,7 @@ export async function action(args: Route.ActionArgs) {
       const sent = formWriteToken(form.get("token"));
       const { token, invite } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
       const origin = env?.SPOONJOY_BASE_URL && URL.canParse(env.SPOONJOY_BASE_URL) ? new URL(env.SPOONJOY_BASE_URL).origin : new URL(request.url).origin;
-      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite), page: await pageAfterSave(() => loader(args), args) });
+      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite), viewerId: userId, page: await pageAfterSave(() => loader(args), args) });
     }
     case "ai": {
       const provider = String(form.get("provider")) as AiProvider;
@@ -161,7 +167,9 @@ export async function action(args: Route.ActionArgs) {
         return data<ServerSettingsActionData>({ intent, success: true, restored: await host.restore(String(form.get("name") ?? "")) });
       } catch (error) {
         reportBackupFailure(context, request, userId, error, intent);
-        return fail(reason(error), error instanceof ServerBackupError ? error.status : 500);
+        const status = error instanceof ServerBackupError ? error.status : 500;
+        // The server answers under 500 before it touches anything; a restore that failed later may have come halfway.
+        return data<ServerSettingsActionData>({ intent, success: false, error: reason(error), unchanged: status < 500 }, { status });
       }
     }
     case "revoke": {
@@ -176,7 +184,8 @@ export async function action(args: Route.ActionArgs) {
 function SignupsSwitch({ signups }: { signups: Awaited<ReturnType<typeof loader>>["signups"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
   const busy = fetcher.state !== "idle";
-  const failure = fetcher.data && !fetcher.data.success ? fetcher.data.error : null;
+  const answer = useLatestAnswer(fetcher.data);
+  const failure = answer && !answer.success ? answer.error : null;
   const open = signups.mode === "open";
   return (
     <section className="mt-8" aria-labelledby="server-signups" data-testid="server-signups">
@@ -215,7 +224,8 @@ const AI_OPTIONS = [
 function AiChoice({ ai }: { ai: Awaited<ReturnType<typeof loader>>["ai"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
   const [provider, setProvider] = useState<string>(ai.provider);
-  const reply = fetcher.state === "idle" ? fetcher.data : undefined;
+  const answer = useLatestAnswer(fetcher.data);
+  const reply = fetcher.state === "idle" ? answer : undefined;
   const failure = reply && !reply.success ? reply.error : null;
   const keepsKey = ai.setBy === "admin" && provider === ai.provider;
   return (
@@ -270,7 +280,7 @@ function InviteRow({ invite }: { invite: Awaited<ReturnType<typeof loader>>["inv
         tone="destructive"
         size="sm"
         disabled={fetcher.state !== "idle"}
-        onClick={() => fetcher.submit({ intent: "revoke", inviteId: invite.id }, { method: "post" })}
+        onClick={() => void fetcher.submit({ intent: "revoke", inviteId: invite.id }, { method: "post" })}
       >
         Revoke
       </Button>
@@ -282,9 +292,8 @@ function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["inv
   const fetcher = useFetcher<ServerSettingsActionData>();
   const made = fetcher.data?.success ? fetcher.data : null;
   const token = useAnswerWriteToken(fetcher.data, Boolean(made));
-  // A new link shows at once, while the list loads again, and then only while it works: revoked or used, it leaves the
-  // list and goes from here too.
-  const link = made && (fetcher.state === "loading" || invites.some(({ id }) => id === made.invite!.id)) ? made.link! : null;
+  // A new link shows at once, and then only while it works: revoked or used, it leaves the list and goes from here too.
+  const link = useOneTimeAnswer(made?.invite ? made : undefined, inviteLinkIn, invites.map(({ id }) => id))?.link;
   return (
     <section className="mt-10" aria-labelledby="server-invites" data-testid="server-invites">
       <SectionHeader id="server-invites" title="Invite links" level={2} />
@@ -333,8 +342,9 @@ function scheduleText({ schedule, keep }: ServerBackups) {
 
 function BackupRow({ backup }: { backup: ServerBackup }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
-  const failure = fetcher.data && !fetcher.data.success ? fetcher.data.error : null;
-  const restored = fetcher.data?.success ? fetcher.data.restored : undefined;
+  const answer = useLatestAnswer(fetcher.data);
+  const failure = answer && !answer.success ? answer.error : null;
+  const restored = answer?.success ? answer.restored : undefined;
   return (
     <li className="py-3" data-testid="server-backup">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -367,10 +377,11 @@ function BackupRow({ backup }: { backup: ServerBackup }) {
 
 function Backups({ backups }: { backups: Awaited<ReturnType<typeof loader>>["backups"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
-  const made = fetcher.data?.success ? fetcher.data.made : undefined;
+  const answer = useLatestAnswer(fetcher.data);
+  const made = answer?.success ? answer.made : undefined;
   const token = useAnswerWriteToken(fetcher.data, Boolean(made));
   if (!backups) return null;
-  const failure = fetcher.data && !fetcher.data.success ? fetcher.data.error : null;
+  const failure = answer && !answer.success ? answer.error : null;
   return (
     <section className="mt-10" aria-labelledby="server-backups" data-testid="server-backups">
       <SectionHeader id="server-backups" title="Backups" level={2} />

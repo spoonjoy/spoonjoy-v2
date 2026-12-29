@@ -183,6 +183,8 @@ export interface AccountSettingsActionResult {
   token?: { id: string; name: string; secret: string };
   /** The same token as the page lists it. */
   credential?: ApiCredentialRow;
+  /** Whose account it opens. */
+  viewerId?: string;
 }
 
 type ApiCredentialRow = NonNullable<AccountSettingsLoaderData["user"]["apiCredentials"]>[number];
@@ -745,6 +747,7 @@ async function handleAccountSettingsIntent({
           message: `${created.credential.name} is ready. Copy it now: Spoonjoy won't show it again.`,
           token: { id: created.credential.id, name: created.credential.name, secret: created.token },
           credential: apiCredentialRow(created.credential),
+          viewerId: userId,
         },
         { headers: { "Cache-Control": "private, no-store" } },
       );

@@ -15,9 +15,11 @@ import { useEffect, useState } from "react";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { Button } from "~/components/ouro/button/button";
 import { Text } from "~/components/ouro/text/text";
+import { checkAccount, noteAnswer, useLatestAnswer } from "~/lib/one-time-value";
 import {
   browserSupportsPasskeys,
   registerPasskey,
+  type PasskeyResult,
 } from "~/lib/webauthn-client";
 
 export interface AddPasskeyButtonProps {
@@ -29,8 +31,9 @@ export interface AddPasskeyButtonProps {
 
 export function AddPasskeyButton({ supportsPasskeys, onAdded }: AddPasskeyButtonProps) {
   const [support, setSupport] = useState<"unknown" | "supported" | "unsupported">("unknown");
-  const [status, setStatus] = useState<"idle" | "pending" | "added">("idle");
-  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<PasskeyResult | null>(null);
+  const latest = useLatestAnswer(result);
   const [name, setName] = useState("");
 
   useEffect(() => {
@@ -49,16 +52,16 @@ export function AddPasskeyButton({ supportsPasskeys, onAdded }: AddPasskeyButton
   }
 
   async function handleClick() {
-    setError(null);
-    setStatus("pending");
-    const result = await registerPasskey({ name: name.trim() || undefined });
-    if (result.ok) {
-      setStatus("added");
+    setResult(null);
+    setPending(true);
+    const answer = await registerPasskey({ name: name.trim() || undefined });
+    noteAnswer(answer);
+    if (!answer.ok) await checkAccount();
+    setPending(false);
+    setResult(answer);
+    if (answer.ok) {
       setName("");
       onAdded?.();
-    } else {
-      setStatus("idle");
-      setError(result.error);
     }
   }
 
@@ -71,17 +74,17 @@ export function AddPasskeyButton({ supportsPasskeys, onAdded }: AddPasskeyButton
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <Button type="button" className="justify-self-start" disabled={status === "pending"} onClick={handleClick}>
-        {status === "pending" ? "Waiting for passkey…" : "Add a passkey"}
+      <Button type="button" className="justify-self-start" disabled={pending} onClick={handleClick}>
+        {pending ? "Waiting for passkey…" : "Add a passkey"}
       </Button>
-      {status === "added" && (
+      {latest?.ok && (
         <Text size="sm" tone="success" role="status">
           Passkey added. You can now sign in with it.
         </Text>
       )}
-      {error && (
+      {latest && !latest.ok && (
         <Text size="sm" tone="destructive" role="alert">
-          {error}
+          {latest.error}
         </Text>
       )}
     </div>

@@ -540,6 +540,7 @@ describe("/households/:id", () => {
           path: "/households/:id",
           Component: HouseholdPage,
           loader: () => ({
+            linkInviteIds: ["tok"],
             household: {
               id: "h1",
               name: "Home",
@@ -586,6 +587,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -636,6 +638,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -695,6 +698,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -731,8 +735,8 @@ describe("/households/:id", () => {
       {
         path: "/households/:id",
         Component: HouseholdPage,
-        loader: () => ({ household }),
-        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }),
+        loader: () => ({ household, linkInviteIds: ["tok"] }),
+        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 }),
       },
     ]);
     render(<Stub initialEntries={["/households/h1"]} />);
@@ -763,8 +767,8 @@ describe("/households/:id", () => {
       {
         path: "/households/:id",
         Component: HouseholdPage,
-        loader: () => ({ household }),
-        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }),
+        loader: () => ({ household, linkInviteIds: ["tok"] }),
+        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 }),
       },
     ]);
     render(<Stub initialEntries={["/households/h1"]} />);
@@ -786,6 +790,7 @@ describe("/households/:id", () => {
           path: "/households/:id",
           Component: HouseholdPage,
           loader: () => ({
+            linkInviteIds: ["tok"],
             household: {
               id: "h1",
               name: "Home",
@@ -800,7 +805,7 @@ describe("/households/:id", () => {
             const fields = Object.fromEntries((await request.formData()) as unknown as Iterable<[string, string]>);
             submitted.push(fields);
             return fields.intent === "invite"
-              ? { inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }
+              ? { inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 }
               : { invitedEmail: fields.email!, ...(fields.email === "dee@example.com" ? { sentBefore: true } : {}) };
           },
         },
@@ -850,6 +855,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -885,6 +891,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -908,6 +915,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",

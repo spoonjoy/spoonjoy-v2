@@ -1,5 +1,6 @@
 import { data, type ClientActionFunctionArgs } from "react-router";
 import { NETWORK_FAILURE_MESSAGE, isNetworkFailure } from "~/lib/network-failure";
+import { checkAccount, noteAnswer, notingSave } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 import { keepInReach, letGoOfAll, pressedControls, type Press } from "~/lib/pressed-controls";
 
@@ -18,6 +19,21 @@ export function sayRequestLost(pressed: readonly Press[]): void {
   keepInReach(pressed, LOST_REQUEST_TOAST);
 }
 
+/** Tells the person what an earlier send of a create form saved, and leaves it out of the answer. */
+function withoutSavedEarlier(answer: unknown, pressed: readonly Press[]): unknown {
+  const saved = savedEarlierIn(answer);
+  if (!saved) return answer;
+  toast(saved.message, {
+    id: LOST_REQUEST_TOAST,
+    tone: "warning",
+    duration: Infinity,
+    action: { label: "Open it", onClick: () => window.location.assign(saved.href) },
+  });
+  keepInReach(pressed, LOST_REQUEST_TOAST);
+  // The page would show these a second time (savedEarlierAnswer).
+  return { ...(answer as object), error: undefined, errors: undefined };
+}
+
 /**
  * The clientAction of a page that has no words of its own for a lost connection: a route exports it with
  * `export { keepPageWhenLost as clientAction } from "~/lib/lost-request";`.
@@ -31,30 +47,26 @@ export function sayRequestLost(pressed: readonly Press[]): void {
  *
  * The page's action data becomes `null`: not a success, and not the refusal it may have shown before. The 503 stops
  * React Router reloading the page's data, which would fail the same way.
+ *
+ * It notes how the save ended (`useLatestAnswer`), and whose account answered it (`checkAccount`).
  */
-export async function keepPageWhenLost({ serverAction }: ClientActionFunctionArgs): Promise<unknown> {
+export async function keepPageWhenLost({ request, serverAction }: ClientActionFunctionArgs): Promise<unknown> {
   // Read now: they may press something else while they wait.
   const pressed = pressedControls();
   toast.dismiss(LOST_REQUEST_TOAST);
   letGoOfAll();
   try {
-    const answer = await serverAction();
-    const saved = savedEarlierIn(answer);
-    if (saved) {
-      toast(saved.message, {
-        id: LOST_REQUEST_TOAST,
-        tone: "warning",
-        duration: Infinity,
-        action: { label: "Open it", onClick: () => window.location.assign(saved.href) },
-      });
-      keepInReach(pressed, LOST_REQUEST_TOAST);
-      // The page would show these a second time (savedEarlierAnswer).
-      return { ...(answer as object), error: undefined, errors: undefined };
-    }
+    const answer = withoutSavedEarlier(await notingSave(() => serverAction()), pressed);
+    // Dropped by the router for a later save, this one has no outcome to show.
+    if (!request?.signal.aborted) noteAnswer(answer);
     return answer;
   } catch (error) {
     if (!isNetworkFailure(error)) throw error;
+    noteAnswer();
     sayRequestLost(pressed);
     return data(null, { status: 503 });
+  } finally {
+    // The page doesn't wait for it: a slow check would bring this outcome after a later save's.
+    void checkAccount();
   }
 }

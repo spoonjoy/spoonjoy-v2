@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
+import { checkAccount, notingWhenItBegan, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 
 type QuietReload = { page: string; shown: unknown; action?: { request: Request; result: unknown } };
@@ -19,9 +20,11 @@ const pageOf = ({ pathname, search }: { pathname: string; search: string }) => p
  * shown is one kept from before, which may be old, a message says so.
  */
 export function usePageForOneTimeResult(): void {
+  useShowsOneTimeValue();
   const page = pageOf(useLocation());
   const shown = useLoaderData<unknown>();
-  useEffect(() => {
+  // A layout effect, so the page can be kept from the moment it is on screen, before anybody can press anything.
+  useLayoutEffect(() => {
     const mine = { page, shown };
     shownPage = mine;
     return () => {
@@ -97,16 +100,18 @@ const isRefusal = (status: number) => status < 500 && status !== 408 && status !
  * The clientLoader of a page that uses `useQuietReload`. Only that reload keeps the old data: every other load, such as
  * going to another week or after an ordinary save, still shows its failure. A successful once-only result can also
  * keep its page through the following reload. A redirect or a refusal (signed out, no longer in the
- * household) is an answer, so it goes through.
+ * household) is an answer, so it goes through. A page that shows something once gives `listedIn` (`notingWhenItBegan`).
  */
-export async function keepPageWhenReloadFails<T>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }): Promise<T> {
-  const quiet = pendingFor(pageOf(new URL(request.url)));
-  if (!quiet) return serverLoader();
-  pending = null;
+export async function keepPageWhenReloadFails<T extends object>({ request, serverLoader }: { request: Request; serverLoader: () => Promise<T> }, listedIn?: (page: T) => readonly string[]): Promise<T> {
+  const url = new URL(request.url);
+  const quiet = pendingFor(pageOf(url));
+  if (quiet) pending = null;
   try {
-    return await serverLoader();
+    return await notingWhenItBegan(serverLoader, url.pathname, listedIn);
   } catch (error) {
-    if (error instanceof Response || (isRouteErrorResponse(error) && isRefusal(error.status))) throw error;
+    // The error page may show what the page made, so the tab must still be its account's.
+    if (!(error instanceof Response)) await checkAccount();
+    if (!quiet || error instanceof Response || (isRouteErrorResponse(error) && isRefusal(error.status))) throw error;
     return quiet.shown as T;
   }
 }
