@@ -57,19 +57,16 @@ export async function keepPageWhenLost({ request, serverAction }: ClientActionFu
   letGoOfAll();
   try {
     const answer = withoutSavedEarlier(await notingSave(() => serverAction()), pressed);
-    await checkAccount();
-    // Noted as the page gets it, so a save that ends during the check doesn't hide it. Dropped by the router for a later
-    // save, this one has no outcome to show.
+    // Dropped by the router for a later save, this one has no outcome to show.
     if (!request?.signal.aborted) noteAnswer(answer);
     return answer;
   } catch (error) {
-    if (!isNetworkFailure(error)) {
-      await checkAccount();
-      throw error;
-    }
+    if (!isNetworkFailure(error)) throw error;
     noteAnswer();
-    void checkAccount();
     sayRequestLost(pressed);
     return data(null, { status: 503 });
+  } finally {
+    // The page doesn't wait for it: a slow check would bring this outcome after a later save's.
+    void checkAccount();
   }
 }

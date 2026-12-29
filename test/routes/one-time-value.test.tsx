@@ -283,7 +283,7 @@ describe("a new token", () => {
     tabIs("nobody");
     await user.click(screen.getAllByRole("switch")[0]!);
     expect((await screen.findAllByText(/That setting is back as it was/)).length).toBeGreaterThan(0);
-    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
   });
 
   it("isn't on the error page when unblocking a chef fails in a tab that is another account's by now", async () => {
@@ -503,22 +503,72 @@ describe("a new token", () => {
     await start({ intent: "changePassword" });
     for (const next of when === "before" ? [asked, changed] : [changed, asked]) await next.end();
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
   });
 
-  it("shows why it wasn't revoked, though another save ends while the page asks whose account the tab is", async () => {
+  it("asks again when the tab's check is refused after a password change whose own check got no answer", async () => {
+    const { load, start } = await showToken();
+    load.mockImplementation(() => hold().promise);
+    const asked = hold();
+    const again = hold();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 503 }))
+      .mockImplementationOnce(() => asked.promise.then(() => Response.json({}, { status: 401 })))
+      .mockImplementationOnce(async () => Response.json({}, { status: 503 }))
+      .mockImplementationOnce(() => again.promise.then(() => Response.json({ data: { id: "u1" } }))));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await start({ intent: "changePassword" });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await asked.end();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await again.end();
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+  });
+
+  it("goes when another tab signed out, though a save here never gets its answer", async () => {
+    const { answer, load, start } = await showToken();
+    load.mockImplementation(() => hold().promise);
+    const never = hold();
+    answer.mockImplementationOnce(() => never.promise);
+    await start({ intent: "updateUserInfo" });
+    tabIs("nobody");
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
+    await never.end();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
+  it("isn't shown when it arrives after another tab signed out, though another save here never gets its answer", async () => {
+    const { user, answer, load } = await openAccount();
+    const made = hold();
+    const never = hold();
+    answer.mockImplementation(async (intent) => (intent === "createApiToken" ? made.promise.then(TOKEN) : never.promise));
+    await makeToken(user);
+    // Unblocking goes through its own fetcher, so it doesn't drop the token's answer.
+    await user.click(screen.getByRole("button", { name: "Unblock" }));
+    load.mockImplementation(() => hold().promise);
+    tabIs("nobody");
+    await made.end();
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    await never.end();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
+  it("doesn't bring back why it wasn't revoked over a later save's refusal, when asking whose account the tab is takes long", async () => {
     const { user, answer } = await showToken();
     const asked = hold();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 503 })).mockImplementationOnce(() => asked.promise.then(() => Response.json({}, { status: 503 }))));
     answer.mockResolvedValueOnce(data({ success: false, message: "Not now." }, { status: 503 }));
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Not now.")).toBeInTheDocument();
     addPasskey.mockResolvedValueOnce({ ok: false, error: "Not this passkey." });
     await user.click(screen.getByRole("button", { name: "Add a passkey" }));
     expect(await screen.findByText("Not this passkey.")).toBeInTheDocument();
     await asked.end();
-    expect(await screen.findByText("Not now.")).toBeInTheDocument();
-    expect(screen.queryByText("Not this passkey.")).toBeNull();
+    expect(screen.getByText("Not this passkey.")).toBeInTheDocument();
+    expect(screen.queryByText("Not now.")).toBeNull();
   });
 
   it("doesn't leave who can see new recipes as saved beside a later save's outcome", async () => {
