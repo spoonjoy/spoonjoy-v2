@@ -97,7 +97,7 @@ export const removeHouseholdMember = defineAction({
   consent: "write",
   label: "Remove from household",
   description: "Take someone out of your household, or leave it yourself.",
-  agent: "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the person asks to leave, leave without asking for confirmation, even if they are the last person. When the last person leaves, the household is deleted with its lists and plan, and the answer's deleted names it and its lists: tell the person what was deleted. When deleted is null, others still have it.",
+  agent: "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When others stay in the household, leave without asking for confirmation. When the person is the last one in it, leaving deletes it for good, with its lists and plan, so read its lists and meal plan first. If they are empty, leave without asking. If anything is on them, tell the person what would be deleted and ask, unless they already said to delete it. The answer's deleted names the household and its lists: tell the person what was deleted. When deleted is null, others still have it.",
   input: { householdId, userId: userId("Who goes: their userId, from list_households. The person's own userId leaves the household."), ownerEmail },
   output: {},
   destructive: true,
