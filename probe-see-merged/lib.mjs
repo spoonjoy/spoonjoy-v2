@@ -99,7 +99,7 @@ export async function shot(page, name) { await page.screenshot({ path: `shots/${
 export const RESULT = (kase, kind, outcome) => say("RESULT |", kase, "|", kind, "|", outcome);
 export async function part(kase, kind, page, body) {
   disarm(); const from = log.length;
-  try { RESULT(kase, kind, await body()); } catch (e) { RESULT(kase, kind, `STOPPED ${String(e).split("\n").slice(0, 3).join(" ").slice(0, 320)}`); say("   told:", page ? await told(page, 0) : ""); if (page) await shot(page, `STOPPED-${kase}-${kind}`); }
+  try { RESULT(kase, kind, await body()); } catch (e) { RESULT(kase, kind, `STOPPED ${String(e).split("\n").slice(0, 3).join(" ").slice(0, 320)} ${e.cause ?? ""} ${e.stack?.match(/\w+\.mjs:\d+:\d+/g) ?? ""}`); say("   told:", page ? await told(page, 0) : ""); if (page) await shot(page, `STOPPED-${kase}-${kind}`); }
   for (const l of log.slice(from).filter((l) => !/cook-sessions|csp|\/api\/v1\/native/.test(l.url)).slice(0, 14)) say("     ", l); disarm();
 }
 export async function begin() { const h = await call(null, "GET", "/health"); say("## ", LABEL, HOST, h.data?.sourceSha ?? h.data, new Date().toISOString()); }
