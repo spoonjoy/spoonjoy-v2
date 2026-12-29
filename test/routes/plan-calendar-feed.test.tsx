@@ -12,7 +12,7 @@ import PlanPage, { action, clientAction, clientLoader, loader } from "~/routes/p
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { useShowsOneTimeValue } from "~/lib/one-time-value";
-import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
+import { PAGE_MAY_BE_OLD_MESSAGE, SETTLE_AGAIN_MS } from "~/lib/quiet-reload";
 import { shouldRevalidate } from "~/root";
 import { CalendarFeed } from "~/components/plan/calendar-feed";
 import { planForFeedToken, prismaFeedLinkStore, timeZoneCookie, webcalUrl, type PlanActionAnswer } from "~/domains/planning";
@@ -411,12 +411,33 @@ describe("the meal plan's calendar link", () => {
         await waitFor(() => expect(field()).toHaveValue(made));
       });
 
-      it.each(["online", "focus"])("asks again on %s when that load got no answer either", async (event) => {
+      it.each(["online", "focus", "pageshow", "visibilitychange"])("asks again on %s when that load got no answer either", async (event) => {
         const { page, made } = await turnOffWithoutAWord(({ pageLoader }) => pageLoader.mockRejectedValueOnce(new TypeError("Failed to fetch")));
         await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
         expect(field()).toBeNull();
         await actInReact(async () => void window.dispatchEvent(new Event(event)));
         await waitFor(() => expect(field()).toHaveValue(made));
+      });
+
+      it("asks again by itself, waiting longer each time, when the plan doesn't load, until it does", async () => {
+        const { page, made } = await turnOffWithoutAWord(({ pageLoader }) => {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+          pageLoader.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        });
+        try {
+          const loads = page.pageLoader.mock.calls.length;
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1);
+          expect(screen.getByText("Spoonjoy is checking whether your new link still works.")).toBeInTheDocument();
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads + 1);
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS)));
+          await waitFor(() => expect(field()).toHaveValue(made));
+          await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 20)));
+          expect(page.pageLoader).toHaveBeenCalledTimes(loads + 2);
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it("has a link whose answer came first, once the plan has loaded after Turn off", async () => {

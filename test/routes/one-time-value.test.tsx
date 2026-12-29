@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, data, Outlet, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import { createMemoryRouter, data, Outlet, redirect, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { Toaster } from "~/components/ouro/toast/toaster";
@@ -264,6 +264,44 @@ describe("a new token", () => {
     await reload.end();
     await waitFor(() => expect(screen.queryAllByRole("button", { name: "Revoke Moving my kitchen" })).toHaveLength(shown));
     expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown);
+  });
+
+  it.each([
+    ["sends them to sign in", () => redirect("/elsewhere"), "nobody", 0],
+    ["is refused", () => { throw new ErrorResponse(403, "Refused", ""); }, "u1", 1],
+  ])("keeps the person on the page, able to send a lost save again, when the load that settles it %s", async (_case, refuse, who, shown) => {
+    const { answer, load, send, router } = await showToken();
+    tabIs(who);
+    answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const loads = load.mock.calls.length;
+    load.mockImplementation(async () => { throw refuse(); });
+    await send(DISCONNECT);
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(loads));
+    await waitFor(() => expect(router.state.revalidation).toBe("idle"));
+    expect(router.state.location.pathname).toBe("/account/settings");
+    expect(screen.getByRole("button", { name: "Make token" })).toBeInTheDocument();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    load.mockResolvedValue(accountPage([CREDENTIAL]));
+    await send({ intent: "updateUserInfo" });
+    await waitFor(() => expect(router.state.navigation.state).toBe("idle"));
+    // Signed out, the tab is nobody's, so the token is gone for good.
+    await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown));
+  });
+
+  it("is reached by trying again from the error page, when a revoke and the loads after it failed", async () => {
+    const { user, answer, load, send } = await showToken();
+    answer.mockResolvedValueOnce(data({ success: false, error: "temporarily_unavailable", message: "Try again soon." }, { status: 503 }));
+    load.mockRejectedValue(outage());
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    await send({ intent: "updateUserInfo" });
+    expect(await screen.findByText(/hasn't confirmed whether your new link or token still works/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    load.mockResolvedValue(accountPage([CREDENTIAL]));
+    await user.click(screen.getByRole("link", { name: "Try again" }));
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
   });
 
   it("comes back after a password change that turned out to be made before, and so disconnected nothing", async () => {
@@ -876,8 +914,15 @@ describe("a new server invite link, when a backup is restored", () => {
   });
 
   it("is gone when its answer is lost and the page, loaded by itself, doesn't list it", async () => {
-    const { load } = await restore(async () => { throw new TypeError("Failed to fetch"); }, async () => page());
+    const { load, send } = await restore(async () => { throw new TypeError("Failed to fetch"); }, async () => page());
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(field()).toHaveLength(0);
+    // Gone, not only hidden: a later list with it in brings nothing back.
+    load.mockResolvedValue(page([invite]));
+    const loads = load.mock.calls.length;
+    await send({ intent: "signups", mode: "open" });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
     await act(async () => {});
     expect(field()).toHaveLength(0);
   });
