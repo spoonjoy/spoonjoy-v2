@@ -71,8 +71,9 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
   useEffect(() => {
     if (turnedOff) makeButton.current?.focus();
   }, [turnedOff]);
-  // The answer says whether there is a link before the page's reload brings `madeAt`, so the sheet changes once.
-  const hasLink = Boolean(made ?? lastMade) || (madeAt !== null && !turnedOff);
+  // The answer says whether there is a link before the page's reload brings `madeAt`, so the sheet changes once. After
+  // that the page knows better: a link made just before Turn off is gone, though its answer came later.
+  const hasLink = Boolean(made) || (lastMade !== undefined && making.state !== "idle") || (madeAt !== null && !turnedOff);
 
   // Only the button opens the sheet, so the sheet's own change is always a close.
   function close() {
