@@ -46,7 +46,7 @@ export function mailFromD1Output(stdout: string): CapturedMail | null {
 
 /** The path and query of the reset link in a reset mail, so the journey opens it on its own origin. */
 export function resetLinkPath(text: string): string {
-  const match = text.match(/https:\/\/[^\s/]+(\/reset-password\?token=[A-Za-z0-9_-]+)/);
+  const match = text.match(/https:\/\/[^\s/]+(\/reset-password\?token=[A-Za-z0-9_-]+(?:&[^\s]*)?)/);
   if (!match) throw new Error("The captured reset mail has no reset link.");
   return match[1];
 }

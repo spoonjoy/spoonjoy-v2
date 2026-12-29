@@ -2830,7 +2830,7 @@
     {
       "name": "remove_household_member",
       "title": "Remove from household",
-      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so tell the person when that will happen.",
+      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the person asks to leave, leave without asking for confirmation, even if they are the last person. When the last person leaves, the household is deleted with its lists and plan, and the answer's deleted names it and its lists: tell the person what was deleted. When deleted is null, others still have it.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -46,6 +46,8 @@ import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/l
 import { cloudflarePlatform, type CloudflarePlatformEnv } from "~/domains/platform/index.server";
 import { canSendAccountEmail } from "~/lib/transactional-email.server";
 import { claim } from "~/lib/ouro/claims";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 
 const INVITE_ROLE_OPTIONS = [
   { value: "member", label: "Member: adds to the shared lists" },
@@ -89,7 +91,16 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   };
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
+  const made = answer as { inviteUrl?: string } | null;
+  if (made?.inviteUrl) keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => shown);
+  return answer;
+}
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { userId, store } = await householdsRequest(request, context);
@@ -175,6 +186,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
 }
 
 export default function HouseholdPage() {
+  usePageForOneTimeResult();
   const { household } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const error = actionData && "error" in actionData ? actionData.error : null;

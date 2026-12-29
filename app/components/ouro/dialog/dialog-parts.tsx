@@ -7,6 +7,7 @@ import { useAppearanceClassNameCheck } from "~/lib/ouro/class-name-check";
 import { devThrow } from "~/lib/ouro/dev";
 import { useExitHandoff } from "~/lib/ouro/exit-handoff";
 import { useMergedRef } from "~/lib/ouro/refs";
+import { fillWidenedText } from "~/lib/ouro/text-fill";
 import { useBackdropAnchor } from "~/lib/ouro/use-backdrop-anchor";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { useKeyboardScrollable } from "~/lib/ouro/use-keyboard-scrollable";
@@ -54,12 +55,15 @@ const popupClass =
   "motion-reduce:[transition:opacity_var(--ouro-duration-base)_var(--ouro-ease-out)] " +
   "motion-reduce:data-starting-style:[transform:none] motion-reduce:data-ending-style:[transform:none] data-ouro-instant:[transition:none]";
 
-// Running text: the elements Link also treats as text. In a dialog that fits its content they wrap at 65ch, so their
-// one-line width does not widen it, while a table, an image or a grid still does. The rule sits in the ouro-reset
-// layer, so the app's own max-width class on a paragraph wins.
+// Running text: the elements Link also treats as text. While a dialog that fits its content works out its width, they
+// wrap at 65ch, so their one-line width does not widen it, while a table, an image or a grid still does. Once the width
+// is known, the text fillWidenedText marks fills it: a percentage min-width counts as nothing while the dialog measures
+// its content, and then beats the max-width. The cap sits in the ouro-reset layer, so the app's own max-width class on a
+// paragraph wins, and such a paragraph is never marked.
 const fitClass =
   "w-fit min-w-[min(32rem,100%)] " +
-  "[@layer_ouro-reset]:[&_:where(p,h1,h2,h3,h4,h5,h6,li,dt,dd,label,legend,blockquote,figcaption,[data-ouro=text],[data-ouro-text])]:max-w-[65ch]";
+  "[@layer_ouro-reset]:[&_:where(p,h1,h2,h3,h4,h5,h6,li,dt,dd,label,legend,blockquote,figcaption,[data-ouro=text],[data-ouro-text]):where(:not([data-ouro-fill=measuring]))]:max-w-[65ch] " +
+  "[&_[data-ouro-fill='']]:min-w-full!";
 
 // sm, md and lg keep one width whatever the content. auto and the wide sizes fit their content: at least md's width,
 // so a short form does not shrink, and at most their cap and the viewport less its margins. auto's cap is 70% of the
@@ -211,8 +215,10 @@ export type DialogPopupProps = Omit<BaseDialog.Popup.Props, "className"> & {
   /**
    * The panel's width. By default (`auto`) it fits its content and the screen: at least 32rem, so a form or a short
    * question keeps a comfortable width, and at most 70% of the screen, from 40rem up to 56rem, so a gallery or a table grows
-   * on a big screen. Running text (paragraphs, headings, list items, labels, `Text`) wraps at a readable 65ch and does not
-   * widen it; bare text in a `div` measures as one long line, so put prose in a `<p>`. `xl` (56rem), `2xl` (72rem) and
+   * on a big screen. Running text (paragraphs, headings, list items, labels, `Text`) counts as at most a readable 65ch, so
+   * text alone does not widen the dialog. Beside a table or a gallery that does, stacked text fills the dialog's width; text in
+   * a row, and text with a width or side margin of its own, keeps its measure. Bare text in a `div` measures as one long
+   * line, so put prose in a `<p>`. `xl` (56rem), `2xl` (72rem) and
    * `full` (the viewport) raise the cap for wide content. `sm` (24rem), `md` (32rem) and `lg` (40rem) pin a fixed width
    * whatever the content. Every size narrows to the viewport less its 1rem margins (or the safe area). @default "auto"
    *
@@ -220,6 +226,8 @@ export type DialogPopupProps = Omit<BaseDialog.Popup.Props, "className"> & {
    * @claim "By default (`auto`) it fits" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > follows the screen by default: a wide table makes it %ipx wide on a %ipx screen)
    * @claim "Running text (paragraphs, headings, list" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > keeps running text at a readable 65ch in size %s, so text alone does not widen it)
    * @claim "Running text (paragraphs, headings, list" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > lets the app's own max-width class on a paragraph win over the 65ch measure)
+   * @claim "Beside a table or a gallery that" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > fills the dialog's width with running text beside a wide table in size %s)
+   * @claim "Beside a table or a gallery that" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > keeps text in a row, and text with its own width or side margin, at its measure beside a wide table)
    * @claim "`xl` (56rem), `2xl` (72rem) and" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > caps size %s at %ipx wide)
    * @claim "`sm` (24rem), `md` (32rem) and" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > keeps size %s at %ipx whatever the content)
    * @claim "Every size narrows to the viewport" registry/ouro/components/ouro/dialog/dialog.test.tsx verify:testExists(registry/ouro/components/ouro/dialog/dialog.test.tsx::centered dialog > keeps size %s inside a 390px phone's 16px margins when presentation is dialog)
@@ -264,13 +272,15 @@ export function DialogPopup({ size: sizeProp = "auto", ...props }: DialogPopupPr
 export function DialogPopupUnchecked({
   className,
   size,
+  // Off for a popup of rows, such as Command, which would measure its text on every letter typed.
+  fillText = true,
   ref,
   children,
   ...props
-}: Omit<DialogPopupProps, "size"> & { size: DialogSize }): JSX.Element {
+}: Omit<DialogPopupProps, "size"> & { size: DialogSize; fillText?: boolean }): JSX.Element {
   useDialogPart("DialogPopup");
   const handoff = useExitHandoff(props.finalFocus, props.initialFocus);
-  const holdRef = useMergedRef(useMergedRef(ref, useHeldTop()), handoff.ref);
+  const holdRef = useMergedRef(useMergedRef(useMergedRef(ref, useHeldTop()), fillText ? fillWidenedText : null), handoff.ref);
   return (
     <BaseDialog.Popup
       data-slot="dialog-content"

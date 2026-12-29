@@ -29,6 +29,8 @@ import {
 import { AI_PROVIDERS, serverAi, setServerAi, type AiProvider } from "~/lib/server-ai.server";
 import { ServerBackupError, serverBackups, type BackupMade, type BackupRestored, type ServerBackup, type ServerBackups } from "~/lib/self-host-backups.server";
 import { claim } from "~/lib/ouro/claims";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 
 // A self-hosted server's own settings, for its admin (its first account) only: whether strangers
 // may sign up, invite links that let one person sign up while they may not, which AI the server
@@ -83,17 +85,38 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const invites = await listServerInvites(db);
   return {
     signups: await signupMode(db, env),
-    invites: invites.map((invite) => ({ id: invite.id, createdAt: invite.createdAt.toISOString(), expiresAt: invite.expiresAt.toISOString() })),
+    invites: invites.map(inviteRow),
     ai: await serverAi(db, env),
     backups: await loadBackups(context, request, userId),
   };
 }
 
+const inviteRow = ({ id, createdAt, expiresAt }: { id: string; createdAt: Date; expiresAt: Date }) => ({
+  id,
+  createdAt: createdAt.toISOString(),
+  expiresAt: expiresAt.toISOString(),
+});
+
 export type ServerSettingsActionData =
-  | { intent: string; success: true; link?: string; made?: BackupMade; restored?: BackupRestored }
+  | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; made?: BackupMade; restored?: BackupRestored }
   | { intent: string; success: false; error: string };
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
+  const invite = (answer as { invite?: ReturnType<typeof inviteRow> } | null)?.invite;
+  if (invite) {
+    // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
+    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
+      ...shown,
+      invites: [invite, ...shown.invites.filter(({ id }) => id !== invite.id)],
+    }));
+  }
+  return answer;
+}
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context }: Route.ActionArgs) {
   const { env, userId, db } = await requireAdmin(request, context);
@@ -113,9 +136,9 @@ export async function action({ request, context }: Route.ActionArgs) {
     }
     case "invite": {
       const sent = formWriteToken(form.get("token"));
-      const { token } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
+      const { token, invite } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
       const origin = env?.SPOONJOY_BASE_URL && URL.canParse(env.SPOONJOY_BASE_URL) ? new URL(env.SPOONJOY_BASE_URL).origin : new URL(request.url).origin;
-      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}` });
+      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite) });
     }
     case "ai": {
       const provider = String(form.get("provider")) as AiProvider;
@@ -252,8 +275,11 @@ function InviteRow({ invite }: { invite: Awaited<ReturnType<typeof loader>>["inv
 
 function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["invites"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
-  const link = fetcher.data?.success && fetcher.data.intent === "invite" ? fetcher.data.link : null;
-  const token = useAnswerWriteToken(fetcher.data, Boolean(link));
+  const made = fetcher.data?.success ? fetcher.data : null;
+  const token = useAnswerWriteToken(fetcher.data, Boolean(made));
+  // A new link shows at once, while the list loads again, and then only while it works: revoked or used, it leaves the
+  // list and goes from here too.
+  const link = made && (fetcher.state === "loading" || invites.some(({ id }) => id === made.invite!.id)) ? made.link! : null;
   return (
     <section className="mt-10" aria-labelledby="server-invites" data-testid="server-invites">
       <SectionHeader id="server-invites" title="Invite links" level={2} />
@@ -373,6 +399,7 @@ function Backups({ backups }: { backups: Awaited<ReturnType<typeof loader>>["bac
 }
 
 export default function ServerSettings() {
+  usePageForOneTimeResult();
   const { signups, invites, ai, backups } = useLoaderData<typeof loader>();
   return (
     <CookbookPage>

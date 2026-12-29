@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import * as serverRoute from "~/routes/account.server-settings";
+import { shouldRevalidate } from "~/root";
 import { db } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { gateAccountCreation, serverInviteStatus, signupMode } from "~/lib/server-access.server";
@@ -73,6 +76,83 @@ afterEach(async () => {
 });
 
 describe("/account/server", () => {
+  async function openPage() {
+    const admin = await chef();
+    const pageLoader = vi.fn(() => load(admin.cookie));
+    // The root loads once: in an outage, loading it again would show the error page too.
+    const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
+    const router = createMemoryRouter([{
+      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      children: [{
+        path: "account/server", Component: ServerSettings,
+        loader: ({ request }) => ("clientLoader" in serverRoute
+          ? (serverRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+          : pageLoader()),
+        action: ({ request }) => serverRoute.clientAction({
+          request,
+          serverAction: async () => answer(await post(admin.cookie, Object.fromEntries(await request.formData()) as Record<string, string>)).body,
+        } as never),
+      }],
+    }], { initialEntries: ["/account/server"] });
+    const user = userEvent.setup();
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading", { name: "This server" });
+    return { user, pageLoader, rootLoader };
+  }
+
+  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
+    const { user, pageLoader, rootLoader } = await openPage();
+    pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("server-invite-link")).toHaveTextContent("/signup?invite=");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    const working = await screen.findByRole("list", { name: "Invite links that still work" });
+    expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(2));
+    expect(rootLoader).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
+
+  it.each(["fails", "works"])("takes a new invite's link away once it is revoked, and only then, when the reload after making it %s", async (reload) => {
+    const { user, pageLoader, rootLoader } = await openPage();
+    rootLoader.mockReturnValue(null);
+    const rows = () => within(screen.getByTestId("server-invites")).queryAllByRole("button", { name: "Revoke" });
+    const make = async (count: number) => {
+      let endReload = () => {};
+      const held = new Promise<void>((resolve) => { endReload = resolve; });
+      const load = pageLoader.getMockImplementation()!;
+      pageLoader.mockImplementationOnce(async () => {
+        await held;
+        if (reload === "fails") throw new ErrorResponse(500, "Internal Server Error", null);
+        return load();
+      });
+      const reloads = pageLoader.mock.calls.length;
+      await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(reloads + 1));
+      // The link doesn't wait for the page to load again.
+      const link = (await screen.findByTestId("server-invite-link")).textContent;
+      expect(rows()).toHaveLength(count - 1);
+      endReload();
+      await waitFor(() => expect(rows()).toHaveLength(count));
+      expect(screen.getByTestId("server-invite-link")).toHaveTextContent(link!);
+      return link;
+    };
+    const first = await make(1);
+    const second = await make(2);
+    expect(second).not.toBe(first);
+    await user.click(rows()[1]!);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent(second!);
+    await user.click(rows()[0]!);
+    await waitFor(() => expect(rows()).toHaveLength(0));
+    expect(screen.queryByTestId("server-invite-link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "This server" })).toBeInTheDocument();
+  });
   it("is not indexed", () => {
     expect(meta({} as never)).toEqual([{ title: "Server settings - Spoonjoy" }, { name: "robots", content: "noindex" }]);
   });
@@ -236,7 +316,7 @@ describe("/account/server", () => {
         backups: null,
       },
       (form) => form.get("intent") === "invite"
-        ? { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc" }
+        ? { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc", invite: { id: "invite-1" } }
         : { intent: "revoke", success: true },
     );
     await userEvent.click(await screen.findByRole("button", { name: "Make an invite link" }));

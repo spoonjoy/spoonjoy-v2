@@ -86,7 +86,7 @@ export async function action({ request, context }: Route.ActionArgs) {
           reason: form.get("reason"),
           details: form.get("details") ?? undefined,
         });
-        const notified = notifyModerators(db, env, report, username);
+        const notified = notifyModerators(db, env, report, username, userId);
         const ctx = context.cloudflare?.ctx;
         if (ctx?.waitUntil) ctx.waitUntil(notified);
         else await notified;

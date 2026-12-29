@@ -260,11 +260,11 @@ export const InContext: Story = {
   render: () => (
     <div style={{ width: 360, display: "grid", gap: 20 }}>
       <Surface>
-        <div style={{ display: "grid", gap: 8 }}>
+        <div style={{ display: "grid", gap: "var(--ouro-gap-min)" }}>
           <Button fullWidth size="lg" startIcon={PlusIcon}>
             Add to shopping list
           </Button>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--ouro-gap-min)" }}>
             <Button variant="soft" tone="secondary" fullWidth>
               Cancel
             </Button>

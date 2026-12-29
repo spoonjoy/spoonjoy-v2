@@ -8,6 +8,7 @@ import { canSendAccountEmail, sendTransactionalEmail, type TransactionalEmailEnv
 import { renderAccountEmail, type AccountEmailContent } from "~/domains/platform";
 import { captureEvent, resolvePostHogServerConfig, type PostHogServerEnv } from "~/lib/analytics-server";
 import { PASSWORD_MIN_LENGTH } from "~/lib/password-policy";
+import { sanitizeSessionRedirect } from "~/lib/session.server";
 
 export { PASSWORD_MIN_LENGTH };
 
@@ -68,6 +69,7 @@ export async function requestPasswordReset(
   env: TransactionalEmailEnv | null | undefined,
   email: string,
   now: Date = new Date(),
+  redirectTo?: string,
 ): Promise<PasswordResetRequestOutcome> {
   const normalized = email.trim().toLowerCase();
   const matches = await db.$queryRaw<Array<{ id: string; email: string }>>`
@@ -112,7 +114,10 @@ export async function requestPasswordReset(
   );
 
   const baseUrl = env?.SPOONJOY_BASE_URL?.trim() || "https://spoonjoy.app";
-  const link = `${baseUrl}/reset-password?token=${token}`;
+  const params = new URLSearchParams({ token });
+  const safeRedirect = sanitizeSessionRedirect(redirectTo, "");
+  if (safeRedirect) params.set("redirectTo", safeRedirect);
+  const link = `${baseUrl}/reset-password?${params}`;
   try {
     await sendTransactionalEmail(db, env, {
       to: user.email,
@@ -156,9 +161,10 @@ export async function requestPasswordResetAndRecord(
   db: Promise<Database>,
   env: TransactionalEmailEnv | null | undefined,
   email: string,
+  redirectTo?: string,
 ): Promise<void> {
   try {
-    const outcome = await requestPasswordReset(await db, env, email);
+    const outcome = await requestPasswordReset(await db, env, email, undefined, redirectTo);
     await recordPasswordResetEvent(env, "spoonjoy.password_reset.requested", { outcome });
   } catch (error) {
     await recordPasswordResetEvent(env, "spoonjoy.password_reset.requested", {

@@ -41,6 +41,9 @@ import { getRequestDb } from "~/lib/route-platform.server";
 import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisibilityDefaultSection";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
+import { remainingSignInMethods } from "~/lib/sign-in-methods";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -97,7 +100,22 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
+  const credential = (answer as AccountSettingsActionResult | null)?.credential;
+  if (credential) {
+    // Newest first, as the page lists them. One press sent twice makes one token.
+    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
+      ...shown,
+      user: { ...shown.user, apiCredentials: [credential, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential.id)] },
+    }));
+  }
+  return answer;
+}
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails(args);
+}
 
 export async function action({ request, context }: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
   return handleAccountSettingsAction({ request, context });
@@ -143,6 +161,7 @@ const TOKEN_PURPOSES = [
 ];
 
 export default function AccountSettings() {
+  usePageForOneTimeResult();
   const { user, oauthError, notifications, blockedChefs = [], serverAdmin = false, recipeVisibilityDefault } = useLoaderData<
     AccountSettingsLoaderData & {
       blockedChefs?: BlockedChefRow[];
@@ -726,7 +745,10 @@ export default function AccountSettings() {
               </Form>
             ) : passwordFormState === "removeConfirm" ? (
               <div className="space-y-4">
-                <Text tone="muted">Are you sure you want to remove your password? You will only be able to sign in using your linked OAuth accounts.</Text>
+                <Text tone="muted">
+                  Are you sure you want to remove your password? You will only be able to sign in with{" "}
+                  {remainingSignInMethods(user.oauthAccounts.map((account) => account.provider), user.passkeys.length > 0)}.
+                </Text>
                 <Form method="post" errors={removePasswordErrors} render={<passwordFetcher.Form />} className="gap-4">
                   <input type="hidden" name="intent" value="removePassword" />
                   <TextField

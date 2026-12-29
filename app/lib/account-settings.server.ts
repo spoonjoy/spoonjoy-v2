@@ -2,7 +2,7 @@ import type { AppLoadContext } from "react-router";
 import { data, redirect } from "react-router";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { requestD1 } from "~/lib/d1-read.server";
-import { readAccountSettingsFromD1, readAccountSettingsWithPrisma } from "~/lib/account-settings-reads.server";
+import { readAccountSettingsFromD1, readAccountSettingsWithPrisma, type AccountSettingsReads } from "~/lib/account-settings-reads.server";
 import { createUserSessionCookie, destroyUserSession, getSessionAuthenticatedAt, getSessionIdentity, getSessionSignIn, getUserId, requireUserId } from "~/lib/session.server";
 import { ApiAuthError, createApiCredentialForPrincipal, resolvePersonalTokenExpiry } from "~/lib/api-auth.server";
 import { isRecentSignIn, verifyAccountOwnerProof } from "~/lib/account-reauthentication.server";
@@ -181,6 +181,23 @@ export interface AccountSettingsActionResult {
   photoUrl?: string;
   /** A token made by `createApiToken`, shown once: only its hash is stored. */
   token?: { id: string; name: string; secret: string };
+  /** The same token as the page lists it. */
+  credential?: ApiCredentialRow;
+}
+
+type ApiCredentialRow = NonNullable<AccountSettingsLoaderData["user"]["apiCredentials"]>[number];
+
+/** A token as the settings page lists it, without its secret. */
+function apiCredentialRow(credential: Pick<AccountSettingsReads["apiCredentials"][number], keyof ApiCredentialRow>): ApiCredentialRow {
+  return {
+    id: credential.id,
+    name: credential.name,
+    tokenPrefix: credential.tokenPrefix,
+    scopes: credential.scopes.trim().split(/\s+/).filter(Boolean),
+    createdAt: credential.createdAt.toISOString(),
+    lastUsedAt: credential.lastUsedAt ? credential.lastUsedAt.toISOString() : null,
+    expiresAt: credential.expiresAt ? credential.expiresAt.toISOString() : null,
+  };
 }
 
 /**
@@ -307,15 +324,7 @@ export async function loadAccountSettings({
         transports: passkey.transports,
         createdAt: passkey.createdAt ? passkey.createdAt.toISOString() : null,
       })),
-      apiCredentials: apiCredentials.map((credential) => ({
-        id: credential.id,
-        name: credential.name,
-        tokenPrefix: credential.tokenPrefix,
-        scopes: credential.scopes.trim().split(/\s+/).filter(Boolean),
-        createdAt: credential.createdAt.toISOString(),
-        lastUsedAt: credential.lastUsedAt ? credential.lastUsedAt.toISOString() : null,
-        expiresAt: credential.expiresAt ? credential.expiresAt.toISOString() : null,
-      })),
+      apiCredentials: apiCredentials.map(apiCredentialRow),
       oauthConnections: Array.from(oauthConnectionGroups.values()).flatMap((connection) => {
         const keys = Array.from(connection.connectionKeys).sort();
         const batches = Array.from(
@@ -735,6 +744,7 @@ async function handleAccountSettingsIntent({
           intent,
           message: `${created.credential.name} is ready. Copy it now: Spoonjoy won't show it again.`,
           token: { id: created.credential.id, name: created.credential.name, secret: created.token },
+          credential: apiCredentialRow(created.credential),
         },
         { headers: { "Cache-Control": "private, no-store" } },
       );

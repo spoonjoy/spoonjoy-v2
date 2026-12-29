@@ -96,7 +96,12 @@ interface OAuthErrorProps {
 export function OAuthError({ error, className }: OAuthErrorProps) {
   if (!error) return null
 
+  // Also shown in account settings, after a cancelled try at connecting a provider.
+  const cancelled = 'That was cancelled, or the provider refused it. Nothing has changed, and you can try again.'
   const messages: Record<string, string> = {
+    access_denied: cancelled,
+    // Apple's own word for Cancel.
+    user_cancelled_authorize: cancelled,
     apple_email_unavailable: "No Spoonjoy account uses this Apple ID yet. Sign in with Google or your password and we'll connect Apple for you.",
     account_exists: 'An account with this email already exists. Please log in to link your account.',
     account_exists_unverified: 'An account with this email already exists. Sign in to it the way you usually do, then link this sign-in from Account settings.',

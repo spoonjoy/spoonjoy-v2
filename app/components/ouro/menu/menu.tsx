@@ -462,6 +462,25 @@ function pressing(on: boolean) {
   return (event: TouchEvent<HTMLElement>) => event.currentTarget.toggleAttribute("data-ouro-pressing", on);
 }
 
+/**
+ * Hides the Base UI focus guards in `element` from screen readers as they take a role; Tab still stops on them. It returns
+ * a cleanup, so React runs that instead of calling the ref with `null`
+ * (https://react.dev/reference/react-dom/components/common#ref-callback).
+ */
+function hideGuards(element: HTMLElement | null): () => void {
+  const holder = element!;
+  const observer = new MutationObserver(() => {
+    for (const guard of holder.querySelectorAll("[data-base-ui-focus-guard][role]")) {
+      guard.removeAttribute("role");
+      guard.setAttribute("aria-hidden", "true");
+    }
+  });
+  // Base UI mounts a guard without a role and gives it one a render later, so a change of role is all to watch for.
+  observer.observe(holder, { subtree: true, attributeFilter: ["role"] });
+  // Stryker disable next-line ArrowFunction: an observer left on a holder that has left the page sees no more changes.
+  return () => observer.disconnect();
+}
+
 /** The portal, positioner and popup of a menu or submenu, beside its trigger or as a phone sheet. */
 function MenuSurface({
   sheet,
@@ -521,28 +540,18 @@ function MenuSurface({
   // lands on them and is sent into the popup (Base UI utils/FocusGuard), and a menubar or a menu may hold no buttons
   // (aria-required-children, issue #663). There they are hidden, as they are on every other platform; Tab still stops on
   // them. The group Base UI puts between them owns the popup (aria-owns), so the popup is read right after its trigger.
-  // The guards inside the popup are left as buttons on purpose, so VoiceOver's cursor still moves focus into and out of
-  // it: they sit in the owned popup, beside the menu, not among the bar's or the menu's own children. A dropdown's guards
-  // are left alone too, as its trigger sits in no container that limits its children.
+  // The guards inside a dropdown's or a bar menu's popup are left as buttons, so VoiceOver's cursor still moves focus into
+  // and out of it: they sit in the owned popup, beside the menu, not among the bar's own children. A dropdown's guards
+  // beside its trigger are left alone too, as its trigger sits in no container that limits its children. A submenu's own
+  // are hidden: past its last item the cursor met one, said only "button", and was sent on through every guard to the
+  // page, which closed the parent menu too (issue #666). Without them it stays among the menus' items.
   const inMenu = useContext(MenuContext) !== null;
   const inBar = useContext(MenuBarContext);
   const inside = inMenu || inBar;
   const guards = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
-    const holder = guards.current;
-    if (holder === null) return;
-    const hide = () => {
-      for (const guard of holder.querySelectorAll("[data-base-ui-focus-guard][role]")) {
-        guard.removeAttribute("role");
-        guard.setAttribute("aria-hidden", "true");
-      }
-    };
-    const observer = new MutationObserver(hide);
-    // Base UI mounts a guard without a role and gives it one a render later, so a change of role is all to watch for.
-    observer.observe(holder, { subtree: true, attributeFilter: ["role"] });
     // `inside` comes from context fixed by where the surface is rendered, so the holder never comes or goes.
-    // Stryker disable next-line ArrowFunction: an observer left on a holder that has left the page sees no more changes.
-    return () => observer.disconnect();
+    return guards.current === null ? undefined : hideGuards(guards.current);
   },
   // Stryker disable next-line ArrayDeclaration: the effect reads only the holder, the same element for the surface's life, so it runs once whatever it lists.
   []);
@@ -551,6 +560,7 @@ function MenuSurface({
       <PortalScope>
         {sheet && <BaseMenu.Backdrop data-slot="menu-overlay" data-ouro="menu-backdrop" className={menuBackdropClass} />}
         <Positioner
+          ref={inMenu ? hideGuards : undefined}
           data-slot="menu-positioner"
           data-ouro="menu-positioner"
           className={sheet ? menuSheetPositionerClass : menuPositionerClass}

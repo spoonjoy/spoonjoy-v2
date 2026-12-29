@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import * as accountRoute from "~/routes/account.settings";
+import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
@@ -1555,7 +1558,7 @@ describe("Account Settings Route", () => {
       formData.append("purpose", "move");
       const before = Date.now();
 
-      const answer = (await authenticatedPost(formData)) as unknown as { data: { token: { secret: string } }; init: ResponseInit };
+      const answer = (await authenticatedPost(formData)) as unknown as { data: { token: { secret: string }; credential: NonNullable<AccountSettingsLoaderData["user"]["apiCredentials"]>[number] }; init: ResponseInit };
       const result = answer.data;
 
       expect(new Headers(answer.init.headers).get("Cache-Control")).toBe("private, no-store");
@@ -1567,6 +1570,11 @@ describe("Account Settings Route", () => {
       });
       const stored = await db.apiCredential.findFirstOrThrow({ where: { userId: testUserId } });
       expect(stored).toMatchObject({ name: "Moving my kitchen", scopes: "account:read kitchen:read", revokedAt: null });
+      expect(result.credential).toEqual({
+        id: stored.id, name: stored.name, tokenPrefix: stored.tokenPrefix,
+        scopes: stored.scopes.split(" "), createdAt: stored.createdAt.toISOString(),
+        lastUsedAt: null, expiresAt: stored.expiresAt!.toISOString(),
+      });
       expect(stored.tokenHash).toBe(await hashApiToken(result.token.secret));
       const days = (stored.expiresAt!.getTime() - before) / 86_400_000;
       expect(days).toBeGreaterThan(6.99);
@@ -1930,6 +1938,81 @@ describe("Account Settings Route", () => {
   });
 
   describe("component - API and app access", () => {
+    async function renderWithFailedTokenReload() {
+      // The root loads once until the token shows: in an outage, loading it again would show the error page too.
+      const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
+      let cookie = (await createUserSessionCookie(testUserId)).split(";")[0]!;
+      const pageLoader = vi.fn(() => loader({
+        request: new UndiciRequest("http://localhost:3000/account/settings", { headers: { Cookie: cookie } }),
+        context: { cloudflare: { env: null } }, params: {},
+      } as never));
+      const router = createMemoryRouter([{
+        path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+        children: [{
+          path: "account/settings", Component: AccountSettings,
+          loader: ({ request }) => ("clientLoader" in accountRoute
+            ? (accountRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+            : pageLoader()),
+          action: ({ request }) => accountRoute.clientAction({
+            request,
+            serverAction: async () => {
+              const fields = new URLSearchParams(await request.formData() as never);
+              const result = await action({
+                request: new UndiciRequest("http://localhost:3000/account/settings", {
+                  method: "POST", headers: { Cookie: cookie }, body: fields,
+                }),
+                context: { cloudflare: { env: null } }, params: {},
+              } as never);
+              if ("data" in result) {
+                const setCookie = new Headers(result.init?.headers).get("Set-Cookie");
+                if (setCookie) cookie = setCookie.split(";")[0]!;
+                return result.data;
+              }
+              return result;
+            },
+          } as never),
+        }],
+      }], { initialEntries: ["/account/settings"] });
+      const user = userEvent.setup();
+      render(<RouterProvider router={router} />);
+      await screen.findByTestId("make-api-token");
+      pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
+      await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText(/^sj_/, { selector: "code" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Copy token" })).toBeInTheDocument();
+      expect(rootLoader).toHaveBeenCalledTimes(1);
+      rootLoader.mockReturnValue(null);
+      return { user, pageLoader };
+    }
+
+    it("keeps a new token after a failed reload, above the ones there were, and removes it when revoked", async () => {
+      await db.apiCredential.create({
+        data: { userId: testUserId, name: "Older program", tokenHash: "older-hash", tokenPrefix: "sj_older", scopes: "kitchen:read", createdAt: new Date("2026-01-01T00:00:00Z") },
+      });
+      const { user } = await renderWithFailedTokenReload();
+      expect(screen.getAllByRole("button", { name: /^Revoke (Moving my kitchen|Older program)$/ }).map((button) => button.getAttribute("aria-label")))
+        .toEqual(["Revoke Moving my kitchen", "Revoke Older program"]);
+      await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "Revoke Older program" })).toBeInTheDocument();
+    });
+
+    it("removes a token shown after a failed reload when signing out everywhere", async () => {
+      const { user } = await renderWithFailedTokenReload();
+      await user.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+      await user.click(screen.getByRole("button", { name: "Confirm sign out everywhere" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
+      expect(screen.getByText("No active bearer credentials.")).toBeInTheDocument();
+    });
+
+    it("still shows an ordinary save's failed reload after making a token", async () => {
+      const { user, pageLoader } = await renderWithFailedTokenReload();
+      pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
+      await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+      expect(await screen.findByText("Error page")).toBeInTheDocument();
+    });
+
     const MOVE_TOKEN = {
       id: "cred_move",
       name: "Moving my kitchen",
@@ -5200,8 +5283,10 @@ describe("Account Settings Route", () => {
         const removePasswordBtn = screen.getByRole("button", { name: /remove password/i });
         await user.click(removePasswordBtn);
 
-        // Should show confirmation dialog
-        expect(await screen.findByText(/are you sure/i)).toBeInTheDocument();
+        // Should show confirmation dialog, naming the way back in
+        expect(await screen.findByText(/are you sure/i)).toHaveTextContent(
+          "Are you sure you want to remove your password? You will only be able to sign in with Google.",
+        );
         expect(screen.getByRole("button", { name: /confirm/i })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
       });
