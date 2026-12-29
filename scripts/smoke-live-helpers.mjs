@@ -72,7 +72,7 @@ const MAX_REPORTED_RETRY_AFTER_SECONDS = 3600;
 
 /**
  * Throws when a canary step's answer isn't the status it needs. The message names the Worker version that answered
- * (X-Spoonjoy-Worker-Version), or "unknown" when the answer carried none; the error code, when it is one of the known
+ * (X-Spoonjoy-Worker-Version), or "unknown" when the answer carried no Worker version id; the error code, when it is one of the known
  * codes above; and Retry-After, when it is a whole number of seconds up to an hour. Nothing else in the answer is
  * repeated.
  */
@@ -84,11 +84,17 @@ export async function assertResponseStatus(response, expected, label) {
   const code = reportableErrorCode(await response.text().catch(() => ""));
   const retryAfter = reportableRetryAfter(headerValue(headers, "Retry-After"));
   const details = [
-    `worker ${workerVersionResponseId(headers) ?? "unknown"}`,
+    `worker ${reportableWorkerVersion(headers)}`,
     code === null ? null : `error ${code}`,
     retryAfter === null ? null : `Retry-After ${retryAfter}s`,
   ].filter(Boolean);
   throw new Error(`${label} failed with ${status} (${details.join("; ")})`);
+}
+
+/** The answering Worker version for a failure message: a Worker version id, or "unknown" for anything else. */
+function reportableWorkerVersion(headers) {
+  const id = workerVersionResponseId(headers);
+  return id !== null && WORKER_VERSION_UUID.test(id) ? id : "unknown";
 }
 
 /** A REST error's `error` or a JSON-RPC error's `data.code`, when it is a known code. */

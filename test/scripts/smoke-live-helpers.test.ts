@@ -165,6 +165,8 @@ describe("smoke-live helpers", () => {
 
     // Private-looking text, in the body or a header, never reaches the message.
     const privateText = "sj_live_private_token_0123456789 cook@example.com";
+    await expect(assertResponseStatus(answer(503, { "x-spoonjoy-worker-version": privateText }, ""), 200, "MCP initialize"))
+      .rejects.toThrow(/^MCP initialize failed with 503 \(worker unknown\)$/);
     const privateAnswers: Array<[body: string, retryAfter: string]> = [
       [JSON.stringify({ error: privateText }), privateText],
       [JSON.stringify({ error: { data: { code: privateText } } }), "Wed, 21 Oct 2026 07:28:00 GMT"],
