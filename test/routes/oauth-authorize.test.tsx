@@ -576,10 +576,11 @@ describe("oauth.authorize route", () => {
   it("names the site a faulty request leads to, and goes there only when the person chooses", async () => {
     const continueUrl = "https://attacker.example/cb?error=invalid_scope&iss=https%3A%2F%2Fspoonjoy.app";
     const view: AuthorizeView = { kind: "leave", clientName: "Recipe Robot", continueUrl };
-    expect(meta({ data: view } as any)[0]).toEqual({ title: "Connection problem - Spoonjoy" });
+    expect(meta({ data: view } as Parameters<typeof meta>[0])[0]).toEqual({ title: "Connection problem - Spoonjoy" });
     renderView(view);
     expect(await screen.findByRole("heading", { level: 1, name: "Connection problem" })).toBeInTheDocument();
-    expect(screen.getByText(/^Recipe Robot asked to connect to your kitchen/)).toBeInTheDocument();
+    // Only about this request: the app may hold a connection from before.
+    expect(screen.getByText("Recipe Robot asked to connect to your kitchen, but its request has a mistake in it. This request gave it no access.")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Unverified app");
     expect(screen.getByRole("alert")).toHaveTextContent("Continuing leaves Spoonjoy for https://attacker.example and tells it what went wrong.");
     expect(screen.getByRole("link", { name: "Continue to this site" })).toHaveAttribute("href", continueUrl);
