@@ -4,7 +4,7 @@ import { Heading } from "~/components/ouro/text/heading";
 import { Link } from "~/components/ouro/link/link";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { getUserId } from "~/lib/session.server";
-import { hidesChef, loadRequestViewerHides } from "~/lib/moderation.server";
+import { hiddenChefResponse, hidesChef, loadRequestViewerHides } from "~/lib/moderation.server";
 import {
   listKitchenVisitors,
   DEFAULT_LIMIT,
@@ -83,7 +83,7 @@ export async function loader({
 
   const hides = await loadRequestViewerHides(context, currentUserId);
   if (hidesChef(hides, profileUser.id)) {
-    throw new Response("User not found", { status: 404 });
+    throw hiddenChefResponse();
   }
 
   if (!userByUsername && identifier === profileUser.id) {
@@ -112,6 +112,8 @@ export async function loader({
     pageSize,
   };
 }
+
+export { HiddenChefErrorBoundary as ErrorBoundary } from "~/components/users/HiddenChef";
 
 export default function KitchenVisitorsPage() {
   const { profileUsername, viewerIsOwner, rows, total, page, pageSize } =
