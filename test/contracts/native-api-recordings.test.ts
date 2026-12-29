@@ -29,6 +29,7 @@ import { recordCookingNow } from "~/lib/cooking-now.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
 import { getLocalDb } from "~/lib/db.server";
 import * as recipeImport from "~/lib/recipe-import.server";
+import * as recipeCovers from "~/lib/recipe-cover-service.server";
 import * as recipeWrites from "~/lib/api-v1-recipe-writes.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1 } from "../helpers/sqlite-d1";
@@ -647,7 +648,7 @@ async function recordNativeSession() {
     endpoint: "POST /api/v1/recipes/{id}/image",
     status: 201,
   });
-  await api("recipe-cover-from-spoon", "POST", `recipes/${recipeId}/covers/from-spoon/${photoSpoon.data.spoon.id}`, {
+  const spoonCover = await api("recipe-cover-from-spoon", "POST", `recipes/${recipeId}/covers/from-spoon/${photoSpoon.data.spoon.id}`, {
     token: chef,
     body: { clientMutationId: "cm_cover_from_spoon", activate: false, generateEditorial: false },
     endpoint: "POST /api/v1/recipes/{id}/covers/from-spoon/{spoonId}",
@@ -966,7 +967,7 @@ async function recordNativeSession() {
     env: { SPOONJOY_NATIVE_KILL_SWITCHES: "{\"cook-session-sync\":\"Cook sessions are being repaired\"}" },
   });
 
-  // Placeholders are numbered in order, so the meal plan and then households go last and renumber no recording above. The chef
+  // Placeholders are numbered in order, so each part below goes after everything recorded before it and renumbers none of it. The chef
   // signs in again, because disconnecting the app revoked the first token.
   const signInAgain = await api("auth-password-native-again", "POST", "auth/password/native", {
     body: { emailOrUsername: "contract_chef", password: CHEF_PASSWORD },
@@ -976,6 +977,57 @@ async function recordNativeSession() {
   recordings.pop();
   await recordMealPlan(db, chefUser.id, signInAgain.data.access_token, recipeId);
   await recordHouseholds(db);
+  vi.useRealTimers();
+
+  // The AI covers a cook asks for: a new one, then one drawn from the spoon photo's cover. Each answers at once with a cover
+  // still being made, and the app reads the recipe's covers later to see how it went. The making is left out: here it fails
+  // for want of an image provider, sometimes before the answer is read.
+  vi.spyOn(recipeCovers, "scheduleRecipePlaceholderGeneration").mockResolvedValueOnce();
+  vi.spyOn(recipeCovers, "scheduleRecipeCoverStylization").mockResolvedValueOnce();
+  await api("recipe-cover-generate", "POST", `recipes/${recipeId}/covers/generate`, {
+    token: signInAgain.data.access_token,
+    body: { clientMutationId: "cm_cover_generate", promptAddition: "On a blue plate.", activateWhenReady: true },
+    endpoint: "POST /api/v1/recipes/{id}/covers/generate",
+    status: 201,
+  });
+  await api("recipe-cover-regenerate", "POST", `recipes/${recipeId}/covers/regenerate`, {
+    token: signInAgain.data.access_token,
+    body: { clientMutationId: "cm_cover_regenerate", coverId: spoonCover.data.createdCover.id, activateWhenReady: false },
+    endpoint: "POST /api/v1/recipes/{id}/covers/regenerate",
+  });
+  // A crash report with every field the app fills in. It sends them signed in or not.
+  await api("native-diagnostics", "POST", "native/diagnostics", {
+    token: signInAgain.data.access_token,
+    body: {
+      kind: "crash",
+      diagnosticId: "33333333-3333-4333-8333-333333333333",
+      installId: "contract-install-1",
+      environment: "production",
+      platform: "ios",
+      appVersion: "1.0",
+      buildNumber: "1",
+      osVersion: "iPhone OS 27.2 (24C101)",
+      deviceModel: "iPhone18,4",
+      timestampBegin: "2026-01-01T00:00:00Z",
+      timestampEnd: "2026-01-02T00:00:00Z",
+      exceptionType: 1,
+      signal: 11,
+      exceptionCode: "0",
+      terminationReason: "Namespace SIGNAL, Code 11 Segmentation fault: 11",
+      frames: [{ binaryName: "Spoonjoy", binaryUUID: "22222222-2222-4222-8222-222222222222", offsetIntoBinaryTextSegment: 4096 }],
+    },
+    endpoint: "POST /api/v1/native/diagnostics",
+    status: 202,
+  });
+  // How the app asks whether an address is a Spoonjoy server, before anyone signs in there. A deployed server names its commit
+  // and its deployment.
+  vi.stubGlobal("__SPOONJOY_SOURCE_SHA__", "5".repeat(40));
+  await api("health", "GET", "health", {
+    endpoint: "GET /api/v1/health",
+    env: {
+      CF_VERSION_METADATA: { id: "44444444-4444-4444-8444-444444444444", tag: "contract-deployment", timestamp: "2026-01-01T00:00:00.000Z" },
+    },
+  });
 }
 
 describe("native API recordings", () => {
@@ -991,6 +1043,7 @@ describe("native API recordings", () => {
   afterAll(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     await cleanupDatabase();
   });
 
