@@ -28,11 +28,12 @@ export const RECIPE_VISIBILITIES = ["public", "household", "private"] as const;
 /** What each level means, for the actions that show or change who can see a recipe. */
 export const RECIPE_VISIBILITY_MEANING = "public is anyone, signed in or not; household is the person and the people in their household; private is only the person";
 
-/** A shared list in place of the person's own. */
+/** A shared list in place of the person's own: picked by name in Siri and Shortcuts, and passed as its id by an agent. */
 export const sharedListId = field.string({
   label: "Shared list",
-  description: "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+  description: "A list your household shares. Leave it out for your own list.",
   optional: true,
+  entity: "SharedShoppingListEntity",
 });
 
 /** A household's plan in place of the person's own. */

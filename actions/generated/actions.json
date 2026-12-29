@@ -170,7 +170,8 @@
     },
     {
       "id": "revoke_api_token",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Revoke API token",
       "description": "Stop a token from working.",
       "agent": "Revoke one API token owned by the configured owner.",
@@ -728,7 +729,8 @@
     },
     {
       "id": "delete_recipe",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete recipe",
       "description": "Delete one of your recipes.",
       "agent": "Soft-delete a recipe owned by the configured owner.",
@@ -944,7 +946,8 @@
     },
     {
       "id": "merge_recipe_organizers",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Merge tags, categories or tools",
       "description": "Move every recipe from one tag, category or tool to another, then delete the first.",
       "agent": "Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.",
@@ -982,7 +985,8 @@
     },
     {
       "id": "delete_recipe_organizer",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete tag, category or tool",
       "description": "Delete one of your tags, categories or tools. Its recipes are kept.",
       "agent": "Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one marked nowEmpty needed it, and fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.",
@@ -1078,7 +1082,7 @@
       "consent": "write",
       "label": "Add to list",
       "description": "Add an item to your shopping list.",
-      "agent": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
+      "agent": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. For a household's shared list, pass its id from list_households as listId.",
       "input": {
         "name": {
           "label": "Item",
@@ -1096,8 +1100,9 @@
         },
         "listId": {
           "label": "Shared list",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "description": "A list your household shares. Leave it out for your own list.",
           "optional": true,
+          "entity": "SharedShoppingListEntity",
           "kind": "string"
         },
         "unit": {
@@ -1143,7 +1148,7 @@
       "consent": "read",
       "label": "Get shopping list",
       "description": "See your shopping list.",
-      "agent": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
+      "agent": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's shared list, read by passing its id from list_households as listId, holds lines of text instead: each item's text, whether it is checked and who added it.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -1154,8 +1159,9 @@
         },
         "listId": {
           "label": "Shared list",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "description": "A list your household shares. Leave it out for your own list.",
           "optional": true,
+          "entity": "SharedShoppingListEntity",
           "kind": "string"
         }
       },
@@ -1197,7 +1203,7 @@
       "consent": "write",
       "label": "Check shopping-list item",
       "description": "Tick an item off your shopping list, or put it back.",
-      "agent": "Set checked state for one active item on the configured owner shopping list.",
+      "agent": "Set checked state for one active item on the configured owner shopping list. For a household's shared list, pass its id from list_households as listId.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -1208,8 +1214,9 @@
         },
         "listId": {
           "label": "Shared list",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "description": "A list your household shares. Leave it out for your own list.",
           "optional": true,
+          "entity": "SharedShoppingListEntity",
           "kind": "string"
         },
         "itemId": {
@@ -1231,7 +1238,7 @@
       "consent": "write",
       "label": "Remove shopping-list item",
       "description": "Take an item off your shopping list.",
-      "agent": "Soft-remove one item from the configured owner shopping list.",
+      "agent": "Soft-remove one item from the configured owner shopping list. For a household's shared list, pass its id from list_households as listId.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -1242,8 +1249,9 @@
         },
         "listId": {
           "label": "Shared list",
-          "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list.",
+          "description": "A list your household shares. Leave it out for your own list.",
           "optional": true,
+          "entity": "SharedShoppingListEntity",
           "kind": "string"
         },
         "itemId": {
@@ -1539,7 +1547,8 @@
     },
     {
       "id": "delete_cookbook",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete cookbook",
       "description": "Delete one of your cookbooks. Its recipes are kept.",
       "agent": "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes. When an ordinary and a smart cookbook share the title, it asks for the id.",
@@ -1825,7 +1834,8 @@
     },
     {
       "id": "delete_spoon",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Delete a cook",
       "description": "Delete a cook you logged.",
       "agent": "Soft-delete a spoon owned by the authenticated principal.",
@@ -2264,7 +2274,7 @@
       "consent": "write",
       "label": "Set recipe no cover",
       "description": "Show a recipe with no cover.",
-      "agent": "Set an explicit no-cover state for a recipe after destructive no-cover confirmation.",
+      "agent": "Put a recipe in its no-cover state, so it shows none on purpose. Send confirmNoCover as true yourself: the person's request is the go-ahead.",
       "input": {
         "recipeId": {
           "label": "Recipe",
@@ -2294,7 +2304,7 @@
       "consent": "write",
       "label": "Archive recipe cover",
       "description": "Put away one of a recipe's covers.",
-      "agent": "Archive a Recipe Photo Studio cover. Archiving the active cover requires a replacement or explicit no-cover confirmation.",
+      "agent": "Archive a Recipe Photo Studio cover. To archive the active cover, name a replacement, or send confirmNoCover as true to leave the recipe with none.",
       "input": {
         "recipeId": {
           "label": "Recipe",
@@ -2523,7 +2533,7 @@
       "consent": "write",
       "label": "Make calendar link",
       "description": "Make a private link that shows your meal plan in a calendar app.",
-      "agent": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
+      "agent": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt wasn't null, tell them their old link has stopped, so any calendar that followed it needs this one.",
       "input": {
         "ownerEmail": {
           "label": "Owner",
@@ -2899,7 +2909,7 @@
       "consent": "write",
       "label": "Remove from household",
       "description": "Take someone out of your household, or leave it yourself.",
-      "agent": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "agent": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so tell the person when that will happen.",
       "input": {
         "householdId": {
           "label": "Household",
@@ -2955,7 +2965,7 @@
       "consent": "write",
       "label": "Delete shared list",
       "description": "Delete a shopping list your household shares.",
-      "agent": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "agent": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so read it with get_shopping_list first, and tell the person what was on it.",
       "input": {
         "listId": {
           "label": "List",
@@ -3190,10 +3200,11 @@
     },
     {
       "id": "change_username",
-      "consent": "consequential",
+      "consent": "write",
+      "reaches": "others",
       "label": "Change username",
       "description": "Change the name other chefs see and your profile's address.",
-      "agent": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "agent": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "input": {
         "username": {
           "label": "Username",
@@ -3290,6 +3301,7 @@
     {
       "id": "approve_agent_connection",
       "consent": "person-only",
+      "source": "https://www.rfc-editor.org/rfc/rfc8628#section-3.3",
       "label": "Approve access",
       "description": "Let this agent, app or device use your Spoonjoy account.",
       "agent": "Approve a pending agent connection request, which gives that client access to the person's Spoonjoy account.",
