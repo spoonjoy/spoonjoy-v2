@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { APIConnectionError } from "openai/core/error";
 import {
   RECIPE_LLM_PROVIDER,
   RecipeLlmError,
@@ -281,9 +282,9 @@ describe("createOpenAIRecipeLlmRunner", () => {
     await expect(runner.extract("t")).rejects.toThrow(RecipeLlmError);
   });
 
-  it("throws RecipeLlmError on generic error without status", async () => {
+  it("throws RecipeLlmError on an SDK connection failure without status", async () => {
     const create = vi.fn(async () => {
-      throw new Error("network down");
+      throw new APIConnectionError({ message: "network down" });
     });
     const runner = createOpenAIRecipeLlmRunner(env, {
       clientFactory: () => makeClient(create),
@@ -291,24 +292,25 @@ describe("createOpenAIRecipeLlmRunner", () => {
     await expect(runner.extract("t")).rejects.toThrow(RecipeLlmError);
   });
 
-  it("maps non-object thrown values to RecipeLlmError", async () => {
+  it("preserves unrecognized non-object thrown values", async () => {
     const create = vi.fn(async () => {
       throw "string error";
     });
     const runner = createOpenAIRecipeLlmRunner(env, {
       clientFactory: () => makeClient(create as never),
     });
-    await expect(runner.extract("t")).rejects.toThrow(RecipeLlmError);
+    await expect(runner.extract("t")).rejects.toBe("string error");
   });
 
-  it("maps object errors with non-numeric status to RecipeLlmError", async () => {
+  it("preserves object errors with non-numeric status", async () => {
+    const error = { status: "weird" };
     const create = vi.fn(async () => {
-      throw { status: "weird" };
+      throw error;
     });
     const runner = createOpenAIRecipeLlmRunner(env, {
       clientFactory: () => makeClient(create as never),
     });
-    await expect(runner.extract("t")).rejects.toThrow(RecipeLlmError);
+    await expect(runner.extract("t")).rejects.toBe(error);
   });
 
   it("uses the default OpenAI client factory when opts is omitted", () => {

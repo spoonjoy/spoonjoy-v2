@@ -1628,13 +1628,9 @@ describe("importRecipeFromUrl — extraction paths", () => {
       expect(result.recipeId).toBeTruthy();
     });
 
-    it("default ingredient parser is parseIngredients (env propagated)", async () => {
+    it("default ingredient parser uses rules when the key is missing", async () => {
       const fixture = await loadFixture("nyt-style-jsonld.html");
       const chef = await makeChef();
-      // We CAN'T actually call OpenAI in tests. Instead, we exercise the
-      // default-parser line by relying on parseIngredients's "OPENAI_API_KEY
-      // required" guard: pass empty env to trigger that synchronous error.
-      // The default parser is invoked because we omit deps.ingredientParser.
       await expect(
         importRecipeFromUrl(
           { url: "https://example.com/r", chefId: chef.id },
@@ -1642,11 +1638,11 @@ describe("importRecipeFromUrl — extraction paths", () => {
             db,
             env: { OPENAI_API_KEY: "" },
             fetchImpl: makeFetchImpl(fixture),
-            // No ingredientParser → defaults to parseIngredients
+            // No ingredientParser → defaults to the AI parser with rules fallback
             // No llmRunner needed (JSON-LD covers everything)
           },
         ),
-      ).rejects.toThrow(/OpenAI API key/i);
+      ).resolves.toMatchObject({ recipeId: expect.any(String), source: "json-ld" });
     });
 
     it("default ingredient parser works when env is null", async () => {
@@ -1662,7 +1658,7 @@ describe("importRecipeFromUrl — extraction paths", () => {
             fetchImpl: makeFetchImpl(fixture),
           },
         ),
-      ).rejects.toThrow(/OpenAI API key/i);
+      ).resolves.toMatchObject({ recipeId: expect.any(String), source: "json-ld" });
     });
   });
 
@@ -2361,7 +2357,7 @@ describe("importRecipeFromSource — photos", () => {
       throw new RecipeLlmError("vision down");
     }));
     await expect(importRecipeFromSource({ chefId: chef.id, source: photoSource() }, baseDeps({ llmRunner: runner })))
-      .rejects.toMatchObject({ code: "llm-failed", status: 502, message: "vision down" });
+      .rejects.toMatchObject({ code: "llm-failed", status: 502, message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually." });
   });
 
   it("lets an unexpected failure through", async () => {
@@ -2682,7 +2678,7 @@ describe("importRecipeFromSource — native capture inputs", () => {
     }, baseDeps({ llmRunner }))).rejects.toMatchObject({
       code: "llm-failed",
       status: 502,
-      message: "native OCR extraction failed",
+      message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.",
     });
   });
 
@@ -2701,7 +2697,7 @@ describe("importRecipeFromSource — native capture inputs", () => {
     }))).rejects.toMatchObject({
       code: "llm-failed",
       status: 502,
-      message: "LLM runner is not configured",
+      message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.",
     });
   });
 
