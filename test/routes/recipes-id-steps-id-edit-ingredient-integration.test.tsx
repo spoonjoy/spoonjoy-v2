@@ -567,6 +567,21 @@ describe('Step Edit Ingredient Integration', () => {
         expect(sent).toHaveBeenCalledTimes(1)
       })
 
+      it('says why an ingredient was not removed, and keeps the words waiting to be added', async () => {
+        localStorageStore['ingredient-input-mode'] = 'manual'
+        const step = {
+          id: stepId, recipeId, stepNum: 1, description: 'Mix', stepTitle: null,
+          ingredients: [{ id: 'ing-1', quantity: 1, unit: { name: 'cup' }, ingredientRef: { name: 'salt' } }],
+        }
+        await renderStepEdit({ step }, async () => data({ errors: { ingredientName: 'Not saved just now' } }, { status: 503 }))
+        await userEvent.click(screen.getByRole('button', { name: '+ Add ingredient' }))
+        await fillIn(['2', 'cups', 'flour'])
+        await userEvent.click(screen.getByRole('button', { name: 'Remove salt' }))
+        await userEvent.click(await screen.findByRole('button', { name: 'Remove it' }))
+        await waitFor(() => expect(getShownAlert()).toHaveTextContent('Not saved just now'))
+        expect(boxes()).toEqual(['2', 'cups', 'flour'])
+      })
+
       it('keeps the parsed list when Add All gets no answer', async () => {
         localStorageStore['ingredient-input-mode'] = 'ai'
         const sent: unknown[] = []

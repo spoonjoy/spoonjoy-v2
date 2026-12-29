@@ -632,6 +632,8 @@ export default function EditStep() {
     // The initial progressive-post general message already has one display surface
     // in the primary baseline. Later route answers belong here, not to its fetcher.
     actionData === initialActionData ? undefined : actionData?.errors?.general,
+    // Removing an ingredient posts to the page itself.
+    actionData?.errors?.ingredientName,
     manualAddErrors?.general,
     manualAddErrors?.quantity,
     manualAddErrors?.unitName,
