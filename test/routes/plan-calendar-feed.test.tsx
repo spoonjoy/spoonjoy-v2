@@ -178,6 +178,19 @@ describe("the meal plan's calendar link", () => {
       expect(await screen.findByText("Error page")).toBeInTheDocument();
     });
 
+    it.each([
+      null,
+      { intent: "make-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE },
+      { intent: "make-feed-link", feedUrl: "" },
+      { intent: "add-note" },
+    ])("does not protect a reload without a new calendar link: %s", async (answer) => {
+      await renderLive();
+      const request = new Request("http://localhost:3000/plan");
+      await expect(clientAction({ request, serverAction: async () => answer } as never)).resolves.toBe(answer);
+      const failure = new Error("Unexpected Server Error");
+      await expect(clientLoader({ request, serverLoader: async () => { throw failure; } } as never)).rejects.toBe(failure);
+    });
+
     it("makes a link and shows it once, to copy or open in a calendar app", async () => {
       const user = userEvent.setup();
       await renderLive();
