@@ -96,8 +96,8 @@ type PageData = Awaited<ReturnType<typeof loader>>;
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as { inviteUrl?: string; page?: PageData } | null;
-  if (made?.inviteUrl) keepOneTimeResult<PageData>(args.request, answer, (shown) => made.page ?? shown);
+  const made = answer as { inviteUrl?: string } | null;
+  if (made?.inviteUrl) keepOneTimeResult<PageData>(args.request, answer, (shown) => shown);
   return answer;
 }
 

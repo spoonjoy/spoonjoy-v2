@@ -105,11 +105,11 @@ type PageData = Awaited<ReturnType<typeof loader>>;
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as (AccountSettingsActionResult & { page?: PageData }) | null;
+  const made = answer as AccountSettingsActionResult | null;
   if (made?.credential) {
-    const { credential, page } = made;
+    const { credential } = made;
     // Newest first, as the page lists them. One press sent twice makes one token.
-    keepOneTimeResult<PageData>(args.request, answer, (shown) => page ?? ({
+    keepOneTimeResult<PageData>(args.request, answer, (shown) => ({
       ...shown,
       user: { ...shown.user, apiCredentials: [credential, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential.id)] },
     }));
