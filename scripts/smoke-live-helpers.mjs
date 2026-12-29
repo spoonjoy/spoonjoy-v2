@@ -51,6 +51,43 @@ export async function assertConsentActionRedirect(response) {
   throw new Error(`Consent action failed with ${status}: ${responseText.slice(0, 200)}`);
 }
 
+const FAILED_ANSWER_TEXT_LIMIT = 160;
+
+/**
+ * Throws when a canary step's answer isn't the status it needs, naming what answered. Spoonjoy's Worker stamps every
+ * answer with X-Spoonjoy-Worker-Version and a Content-Security-Policy (finalizeResponse in workers/app.ts), so an
+ * answer with either is Spoonjoy's, given with its error code and Retry-After; one with neither came from something in
+ * front of it, such as Cloudflare's edge, given with the start of what it said.
+ */
+export async function assertResponseStatus(response, expected, label) {
+  const status = response.status();
+  if (status === expected) return;
+
+  const headers = response.headers();
+  const body = await response.text().catch(() => null);
+  const fromSpoonjoy = [WORKER_VERSION_RESPONSE_HEADER, "Content-Security-Policy", "Content-Security-Policy-Report-Only"]
+    .some((name) => headerValue(headers, name) !== null);
+  if (!fromSpoonjoy) {
+    const said = body === null
+      ? "<response body unavailable>"
+      : body.replace(/\s+/g, " ").trim().slice(0, FAILED_ANSWER_TEXT_LIMIT) || "<empty body>";
+    throw new Error(`${label} failed with ${status} from something in front of Spoonjoy: ${said}`);
+  }
+  const retryAfter = headerValue(headers, "Retry-After");
+  const details = [spoonjoyErrorCode(body), retryAfter === null ? null : `Retry-After ${retryAfter}`].filter(Boolean);
+  throw new Error(`${label} failed with ${status} from Spoonjoy${details.length > 0 ? `: ${details.join(", ")}` : ""}`);
+}
+
+/** The error code in a Spoonjoy error answer: a REST error's `error`, or a JSON-RPC error's `data.code`. */
+function spoonjoyErrorCode(body) {
+  try {
+    const error = JSON.parse(body ?? "").error;
+    return typeof error === "string" ? error : error?.data?.code ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function observePromise(promise) {
   return promise.then(
     (value) => ({ fulfilled: true, value }),

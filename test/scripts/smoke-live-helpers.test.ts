@@ -12,6 +12,7 @@ import {
   MCP_CANARY_MAX_ATTEMPTS,
   OtherWorkerVersionError,
   assertConsentActionRedirect,
+  assertResponseStatus,
   assertWorkerVersionResponse,
   buildWorkerVersionRequestHeaders,
   buildD1CommandArgs,
@@ -122,6 +123,52 @@ describe("smoke-live helpers", () => {
     await expect(assertConsentActionRedirect(response)).rejects.toThrow(
       "Consent action failed with 503: <response body unavailable>",
     );
+  });
+
+  // Production's hourly canary failed on "MCP initialize failed with 503" (run 52616733134) and kept nothing else, so
+  // nobody could tell Spoonjoy's own retry-me answer from Cloudflare's.
+  it("names what answered a failed step: Spoonjoy's error and Retry-After, or something in front of it", async () => {
+    const answer = (status: number, headers: Record<string, string>, body: string) => ({
+      status: () => status,
+      headers: () => headers,
+      text: vi.fn(async () => body),
+    });
+
+    await expect(assertResponseStatus(answer(200, {}, ""), 200, "MCP initialize")).resolves.toBeUndefined();
+    await expect(assertResponseStatus(
+      answer(503, { "x-spoonjoy-worker-version": "v1", "retry-after": "2" }, JSON.stringify({ error: "d1_write_unavailable", message: "Try again" })),
+      200,
+      "MCP initialize",
+    )).rejects.toThrow("MCP initialize failed with 503 from Spoonjoy: d1_write_unavailable, Retry-After 2");
+    await expect(assertResponseStatus(
+      answer(500, { "content-security-policy": "default-src 'self'" }, JSON.stringify({ jsonrpc: "2.0", error: { code: -32603, data: { code: "internal" } } })),
+      200,
+      "MCP tools/list",
+    )).rejects.toThrow("MCP tools/list failed with 500 from Spoonjoy: internal");
+    await expect(assertResponseStatus(answer(400, { "x-spoonjoy-worker-version": "v1" }, "not json"), 201, "OAuth dynamic registration"))
+      .rejects.toThrow(/^OAuth dynamic registration failed with 400 from Spoonjoy$/);
+    await expect(assertResponseStatus(
+      answer(503, { "content-type": "text/html" }, `<html>\n  <title>Service   Unavailable</title>${"x".repeat(300)}`),
+      200,
+      "MCP initialize",
+    )).rejects.toThrow(`MCP initialize failed with 503 from something in front of Spoonjoy: <html> <title>Service Unavailable</title>${"x".repeat(119)}`);
+    await expect(assertResponseStatus(answer(404, { "content-security-policy-report-only": "x" }, JSON.stringify({ error: { code: -32601 } })), 200, "MCP tools/call"))
+      .rejects.toThrow(/^MCP tools\/call failed with 404 from Spoonjoy$/);
+    await expect(assertResponseStatus(answer(503, { "x-spoonjoy-worker-version": "v1" }, "{}"), 200, "MCP initialize"))
+      .rejects.toThrow(/^MCP initialize failed with 503 from Spoonjoy$/);
+    await expect(assertResponseStatus(answer(502, {}, "  "), 200, "API health"))
+      .rejects.toThrow("API health failed with 502 from something in front of Spoonjoy: <empty body>");
+    const unreadable = (headers: Record<string, string>) => ({ status: () => 502, headers: () => headers, text: vi.fn(async () => { throw new Error("stream"); }) });
+    await expect(assertResponseStatus(unreadable({}), 200, "API health"))
+      .rejects.toThrow("API health failed with 502 from something in front of Spoonjoy: <response body unavailable>");
+    await expect(assertResponseStatus(unreadable({ "x-spoonjoy-worker-version": "v1", "retry-after": "1" }), 200, "API health"))
+      .rejects.toThrow(/^API health failed with 502 from Spoonjoy: Retry-After 1$/);
+  });
+
+  it("names what answered at each of the live canary's status checks", () => {
+    const source = readFileSync("scripts/smoke-mcp-oauth-live.mjs", "utf8");
+    expect(source).not.toMatch(/failed with \$\{response\.status\(\)\}/);
+    expect(source.match(/await assertResponseStatus\(response, /g)).toHaveLength(7);
   });
 
   it("observes both consent waiters before submission and returns their successful values", async () => {
