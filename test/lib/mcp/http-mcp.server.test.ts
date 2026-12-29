@@ -1302,7 +1302,7 @@ describe("handleMcpHttpRequest", () => {
     await Promise.all(kept);
 
     const resend = await (await fork()).json() as { result: { content: { text: string }[] } };
-    expect(JSON.parse(resend.result.content[0]!.text)).toMatchObject({ data: { mutation: { idempotencyKey: "caller-gone-1", replayed: true } } });
+    expect(JSON.parse(resend.result.content[0]!.text)).toMatchObject({ mutation: { idempotencyKey: "caller-gone-1", replayed: true } });
     await expect(db.recipe.count({ where: { sourceRecipeId: source.id } })).resolves.toBe(1);
   });
 

@@ -1135,6 +1135,27 @@ describe("Spoonjoy REST API route", () => {
     });
   });
 
+  it("finishes a tool call whose caller disconnects, so its resend gets the answer", async () => {
+    const user = await db.user.create({ data: { email: uniqueEmail(), username: faker.internet.username() } });
+    const { token } = await createApiCredential(db, user.id, "Cut-off token", { scopes: ["kitchen:read", "kitchen:write"] });
+    const source = await db.recipe.create({ data: { title: "Cut-off bread", chefId: user.id } });
+    const forkArgs = () => routeArgs(new UndiciRequest("http://localhost/api/tools/fork_recipe", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceRecipeId: source.id, idempotencyKey: "tools-caller-gone-1" }),
+    }) as unknown as Request, "tools/fork_recipe");
+
+    // Nothing reads the first answer: only the work Cloudflare was asked to keep is waited for, which is the call.
+    const first = forkArgs();
+    void action(first);
+    await vi.waitFor(() => expect(first.waitUntil).toHaveBeenCalledTimes(1));
+    await first.waitUntil.mock.calls[0][0];
+
+    const resend = await readJson(await action(forkArgs()));
+    expect(resend).toMatchObject({ ok: true, data: { mutation: { idempotencyKey: "tools-caller-gone-1", replayed: true } } });
+    await expect(db.recipe.count({ where: { sourceRecipeId: source.id } })).resolves.toBe(1);
+  });
+
   describe("import_recipe_from_url failures", () => {
     async function importToolCall(
       requestId: string,
