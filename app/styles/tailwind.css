@@ -412,9 +412,22 @@ body {
     padding-bottom: calc(var(--sj-message-height, 0px) + max(1.5rem, env(safe-area-inset-bottom)) + 0.5rem);
   }
 
-  /* So does the body of a sheet or dialog the message is over. */
+  /* So does the body of a sheet or dialog the message is over, and the viewport that centres a confirm box. */
   [data-message-room] {
     padding-bottom: var(--sj-message-room);
+  }
+
+  /* A confirm box too tall for what is left scrolls to its buttons. */
+  [data-message-room] > [data-ouro-confirm] {
+    overflow-y: auto;
+  }
+}
+
+/* A phone on its side has no room for a confirm box above a message raised over the tab bar, which the box's
+   backdrop covers anyway, so the message goes down to the window's edge meanwhile. */
+@media screen and (width < 64rem) and (max-height: 30rem) {
+  body:has([data-ouro-confirm]) [data-ouro="toaster"] {
+    bottom: var(--ouro-toaster-bottom, 1rem);
   }
 }
 
