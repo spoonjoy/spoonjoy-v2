@@ -13,6 +13,7 @@ const root = process.cwd();
 /**
  * A JSON Schema with what doesn't change the inputs it accepts taken out: descriptions, and equivalent spellings
  * (anyOf [T, null] is type [T, null]; const: true is a boolean; a oneOf's option order; the order of required).
+ * "Above 0" is taken out too: the handlers refused 0 before the schemas could say so.
  */
 type Schema = unknown;
 function accepted(s: Schema): Schema {
@@ -27,6 +28,7 @@ function accepted(s: Schema): Schema {
     if (options.length === 2 && options.every((o) => Object.keys(o).length === 1) && types.includes("null")) out.type = types.filter((t) => t !== "null").concat("null");
     else out.oneOf = [...options].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
+  if (out.exclusiveMinimum === 0) delete out.exclusiveMinimum;
   if (Array.isArray(out.type)) out.type = [...(out.type as string[])].sort();
   if (out.const === true && !("type" in out)) out.type = "boolean";
   if (Array.isArray(out.required)) out.required = [...(out.required as string[])].sort();
@@ -38,10 +40,10 @@ const canonical = (s: Schema): string => JSON.stringify(s, (_k, v) => (v && type
 const sha256 = async (path: string) => createHash("sha256").update(await readFile(join(root, path))).digest("hex");
 
 describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
-  it("vendors the generator and its claims from ouro-ui-core v0.15.0, byte for byte", async () => {
-    // The release's dist-manifest.json: https://github.com/ourostack/ouro-ui-core/releases/tag/v0.15.0
-    expect(await sha256("tools/ouro-actions/ouro-actions.mts")).toBe("37b1f9dd0daa0bdb6b26aed5b292bc498740210f7895991c09e6d34c63d7c6fa");
-    expect(await sha256("tools/ouro-actions/actions.claims.json")).toBe("944f48be5f9409dd70e0774dfe4976fef9cc3ba3f4ab4b9231df428700523f1a");
+  it("vendors the generator and its claims from ouro-ui-core v1.17.17, byte for byte", async () => {
+    // The release's dist-manifest.json: https://github.com/ourostack/ouro-ui-core/releases/tag/v1.17.17
+    expect(await sha256("tools/ouro-actions/ouro-actions.mts")).toBe("6f83f0ba73019dcfcf86c1b66818c8163babbf73c8821c571095c38a896be497");
+    expect(await sha256("tools/ouro-actions/actions.claims.json")).toBe("31c13994ddcdd54abfaffb4bf203b12f873747dbdcd995f90cc73c40cedd401a");
   });
 
   it("commits exactly what the declarations generate", async () => {
@@ -56,11 +58,32 @@ describe("Spoonjoy's declared actions (Ouro UI's one action model)", () => {
     const served = Object.fromEntries(listSpoonjoyMcpTools().filter((tool) => tool.name in inputsBefore.tools).map((tool) => {
       if (tool.name !== "add_recipe_to_shopping_list") return [tool.name, canonical(accepted(tool.inputSchema))];
       const { scaleFactor, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
-      expect(scaleFactor).toMatchObject({ type: "number", minimum: 0 });
+      expect(scaleFactor).toMatchObject({ type: "number", exclusiveMinimum: 0 });
       return [tool.name, canonical(accepted({ ...tool.inputSchema, properties }))];
     }));
-    const before = Object.fromEntries(Object.entries(inputsBefore.tools).map(([name, schema]) => [name, canonical(accepted(schema))]));
+    // The one amount whose schema said 0 was fine while its handler refused it.
+    const { minimum, ...quantity } = inputsBefore.tools.add_shopping_list_item.properties.quantity;
+    expect(minimum).toBe(0);
+    const addItem = inputsBefore.tools.add_shopping_list_item;
+    const tools = { ...inputsBefore.tools, add_shopping_list_item: { ...addItem, properties: { ...addItem.properties, quantity } } };
+    const before = Object.fromEntries(Object.entries(tools).map(([name, schema]) => [name, canonical(accepted(schema))]));
     expect(served).toEqual(before);
+  });
+
+  it("says 0 isn't allowed wherever a tool refuses it", () => {
+    const aboveZero = (schema: unknown, path: string): string[] => typeof schema !== "object" || schema === null ? [] : [
+      ...((schema as { exclusiveMinimum?: number }).exclusiveMinimum === 0 ? [path] : []),
+      ...Object.entries(schema).flatMap(([key, value]) => aboveZero(value, ["properties", "items", "anyOf"].includes(key) || /^\d+$/.test(key) ? path : `${path}.${key}`)),
+    ];
+    expect(listSpoonjoyMcpTools().flatMap((tool) => aboveZero(tool.inputSchema, tool.name)).sort()).toEqual([
+      "add_recipe_to_shopping_list.scaleFactor",
+      "add_shopping_list_item.quantity",
+      "create_recipe.steps.ingredients.quantity",
+      "plan_meal.scaleFactor",
+      "update_recipe.stepPatches.duration",
+      "update_recipe.steps.duration",
+      "update_recipe.steps.ingredients.quantity",
+    ]);
   });
 
   it("serves every MCP tool from its declaration, exactly", () => {

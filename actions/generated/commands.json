@@ -1,5 +1,5 @@
 {
-  "generator": "ouro-actions 0.15.0",
+  "generator": "ouro-actions 1.17.17",
   "set": "spoonjoy",
   "tool": "spoonjoy",
   "commands": [
@@ -569,7 +569,7 @@
         "quantity": {
           "type": "number",
           "description": "How many or how much, as a number above 0. Leave it out when it doesn't matter.",
-          "min": 0
+          "exclusiveMinimum": 0
         },
         "list-id": {
           "type": "string",
@@ -717,7 +717,7 @@
         "scale-factor": {
           "type": "number",
           "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
-          "min": 0
+          "exclusiveMinimum": 0
         },
         "idempotency-key": {
           "type": "string",
@@ -1438,7 +1438,7 @@
         "scale-factor": {
           "type": "number",
           "description": "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.",
-          "min": 0,
+          "exclusiveMinimum": 0,
           "max": 50
         },
         "idempotency-key": {

@@ -12,7 +12,7 @@ export const addShoppingListItem = defineAction({
   agent: "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
   input: {
     name: field.string({ label: "Item", description: "What to buy, such as eggs or flour.", arg: true, ask: "What should I add to your shopping list?" }),
-    quantity: field.number({ label: "Quantity", description: "How many or how much, as a number above 0. Leave it out when it doesn't matter.", optional: true, min: 0 }),
+    quantity: field.number({ label: "Quantity", description: "How many or how much, as a number above 0. Leave it out when it doesn't matter.", optional: true, exclusiveMinimum: 0 }),
     listId: sharedListId,
     unit: field.string({ label: "Unit", description: "The unit for the quantity, such as grams, cups or cans. Leave it out for a plain count.", optional: true }),
     categoryKey: field.string({ label: "Category", description: "Optional. The aisle's category key, such as produce or pantry.", optional: true, protocolOnly: true }),
@@ -100,7 +100,7 @@ export const addRecipeToShoppingList = defineAction({
   input: {
     ownerEmail,
     recipeId: field.string({ label: "Recipe", description: "The recipe whose ingredients to add, by id." }),
-    scaleFactor: field.number({ label: "Scale", description: "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.", optional: true, min: 0 }),
+    scaleFactor: field.number({ label: "Scale", description: "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.", optional: true, exclusiveMinimum: 0 }),
     idempotencyKey: idempotencyKey("Optional. Send the same key again when retrying this exact call, such as after a timeout, and the items are added once."),
   },
   output: {},

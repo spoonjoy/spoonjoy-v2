@@ -1,5 +1,5 @@
 {
-  "generator": "ouro-actions 0.15.0",
+  "generator": "ouro-actions 1.17.17",
   "set": "spoonjoy",
   "tool": "spoonjoy",
   "actions": [
@@ -483,7 +483,8 @@
                     },
                     "quantity": {
                       "label": "Quantity",
-                      "description": "How much, as a number.",
+                      "description": "How much, as a number above 0.",
+                      "exclusiveMinimum": 0,
                       "kind": "number"
                     },
                     "unit": {
@@ -612,6 +613,7 @@
                 "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.",
                 "optional": true,
                 "nullable": true,
+                "exclusiveMinimum": 0,
                 "kind": "number"
               },
               "ingredients": {
@@ -629,7 +631,8 @@
                     },
                     "quantity": {
                       "label": "Quantity",
-                      "description": "How much, as a number.",
+                      "description": "How much, as a number above 0.",
+                      "exclusiveMinimum": 0,
                       "kind": "number"
                     },
                     "unit": {
@@ -699,6 +702,7 @@
                 "description": "How long the step takes, in minutes, or null to clear it.",
                 "optional": true,
                 "nullable": true,
+                "exclusiveMinimum": 0,
                 "kind": "number"
               },
               "outputStepNums": {
@@ -1087,7 +1091,7 @@
           "label": "Quantity",
           "description": "How many or how much, as a number above 0. Leave it out when it doesn't matter.",
           "optional": true,
-          "min": 0,
+          "exclusiveMinimum": 0,
           "kind": "number"
         },
         "listId": {
@@ -1303,7 +1307,7 @@
           "label": "Scale",
           "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
           "optional": true,
-          "min": 0,
+          "exclusiveMinimum": 0,
           "kind": "number"
         },
         "idempotencyKey": {
@@ -2428,7 +2432,7 @@
           "label": "Servings scale",
           "description": "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.",
           "optional": true,
-          "min": 0,
+          "exclusiveMinimum": 0,
           "max": 50,
           "kind": "number"
         },

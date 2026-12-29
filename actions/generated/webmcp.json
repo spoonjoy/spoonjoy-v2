@@ -1,9 +1,10 @@
 {
-  "generator": "ouro-actions 0.15.0",
+  "generator": "ouro-actions 1.17.17",
   "set": "spoonjoy",
   "tools": [
     {
       "name": "health",
+      "title": "Health check",
       "description": "Check Spoonjoy API readiness and whether the caller can use owner-scoped write operations.",
       "inputSchema": {
         "type": "object",
@@ -18,6 +19,7 @@
     },
     {
       "name": "auth_status",
+      "title": "Authentication status",
       "description": "Report the current Spoonjoy MCP authentication state, the scopes the person allowed this connection, and how an agent should obtain delegated access without asking for raw user credentials. signInEndsAt is when this connection stops working. Before then, call start_agent_connection with this connection's scopes, leaving out any account or token ones, and have the person approve it; if your MCP client's settings hold a fixed token, have the person replace it there instead. It is null when the connection doesn't end, and left out when your client renews it or no token is in use.",
       "inputSchema": {
         "type": "object",
@@ -32,6 +34,7 @@
     },
     {
       "name": "start_agent_connection",
+      "title": "Start delegated connection",
       "description": "Start a browser-approved delegated Spoonjoy connection for this agent. Show the user authorizationUrl and, separately, userCode: they open the link, sign in and type the code to approve. Then poll with deviceCode. Grants kitchen and shopping-list scopes only, never account access.",
       "inputSchema": {
         "type": "object",
@@ -59,6 +62,7 @@
     },
     {
       "name": "poll_agent_connection",
+      "title": "Poll delegated connection",
       "description": "Poll a pending delegated Spoonjoy connection. When approved, the Spoonjoy MCP bridge activates and caches access; never ask for a Spoonjoy password.",
       "inputSchema": {
         "type": "object",
@@ -88,6 +92,7 @@
     },
     {
       "name": "create_api_token",
+      "title": "Create API token",
       "description": "Create an owner-scoped Spoonjoy API token. The token is returned once and is stored hashed.",
       "inputSchema": {
         "type": "object",
@@ -149,6 +154,7 @@
     },
     {
       "name": "list_api_tokens",
+      "title": "List API tokens",
       "description": "List API token metadata for the configured owner. Token secrets are never returned.",
       "inputSchema": {
         "type": "object",
@@ -168,6 +174,7 @@
     },
     {
       "name": "revoke_api_token",
+      "title": "Revoke API token",
       "description": "Revoke one API token owned by the configured owner.",
       "inputSchema": {
         "type": "object",
@@ -189,10 +196,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Stop a token from working."
       }
     },
     {
       "name": "search_spoonjoy",
+      "title": "Search Spoonjoy",
       "description": "Full-text search Spoonjoy recipes, cookbooks, chefs, and the configured owner's private shopping list. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.",
       "inputSchema": {
         "type": "object",
@@ -234,6 +245,7 @@
     },
     {
       "name": "search_recipes",
+      "title": "Search recipes",
       "description": "Full-text search Spoonjoy recipes by title, description, source URL, steps and ingredients, optionally limited to one chef by username, or to your own recipes by your own chefEmail. Each result carries cookCount and forkCount; when suggesting what to cook, favour recipes people have cooked and forked, and say so. When nothing found fits what the person asked for, don't stretch a poor match: write them a new recipe from their own past cooks and notes, tell them why nothing fitted and which cooks and notes it draws on, and save it with create_recipe. Signed in, find their cooks with list_spoons_by_chef (their username is in auth_status) and the notes on those recipes with get_recipe. Signed out you can't read their cooks or save anything: write it from what they tell you and the cooks and notes on the closest public recipes (get_recipe), give it to them in your reply, say it isn't saved, and that create_recipe will ask them to connect Spoonjoy to save it. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used. Without a query it lists the latest recipes. To find the person's own recipes by their tags, categories and tools, give with or without; the query then matches as one phrase. hasMore says others match too: narrow the query, or raise limit (25 at most). Give the person a recipe's url to open it.",
       "inputSchema": {
         "type": "object",
@@ -323,6 +335,7 @@
     },
     {
       "name": "get_recipe",
+      "title": "Get recipe",
       "description": "Fetch a Spoonjoy recipe by id or exact title with ordered steps and ingredients, and what is recorded about it: cooks (how many cooks were logged, the latest, and up to five recent notes with what to do next time), forks (how many you can read, and forkedFrom, the original you can read it was forked from), visibility (who can see it: public, household or private) and notesReadableBy (who can read a note logged on it). Amounts are as the recipe is written: for another number of servings or other units, print_recipe works them out. Each step lists in usesSteps the earlier steps it folds in, as the recipe page shows them with its ingredients. For the recipe's own cook, organizers gives its tags, categories and tools, each with the page that lists its recipes; anyone else gets organizers: null. Answer \"is this any good?\" from these, quoting the notes. When cooks.count is 0, say \"Nobody has logged cooking this on Spoonjoy yet.\" and don't rate it.",
       "inputSchema": {
         "type": "object",
@@ -346,6 +359,7 @@
     },
     {
       "name": "print_recipe",
+      "title": "Print recipe",
       "description": "Get a Spoonjoy recipe as the one page a person prints: text is the page in reading order (title, mise en place with every ingredient scaled and combined, each step with its own amounts and method, the reader's own next-time notes when they are signed in, and where it lives); layout is the Print and layout choices it follows, the reader's own or the defaults; printUrl opens the same recipe ready to print at this scale and unit system, and carries no notes or credentials. Use it when someone wants to print, cook away from a screen or keep a recipe on paper.",
       "inputSchema": {
         "type": "object",
@@ -383,6 +397,7 @@
     },
     {
       "name": "create_recipe",
+      "title": "Create recipe",
       "description": "Create a Spoonjoy recipe for the configured owner, including steps and ingredients. When a step uses what an earlier one made, name that step in its outputStepNums instead of listing the ingredients again. Use it too when search_recipes found nothing that fits: write the recipe from the person's own past cooks and notes (list_spoons_by_chef, get_recipe), and tell them why it's new and which cooks and notes it draws on. The answer's visibility is who can see it: the person's default for new recipes unless you give another they asked for. It needs their account: signed out it saves nothing and asks them to connect Spoonjoy, so give them the recipe in your reply first.",
       "inputSchema": {
         "type": "object",
@@ -452,7 +467,8 @@
                       },
                       "quantity": {
                         "type": "number",
-                        "description": "How much, as a number."
+                        "description": "How much, as a number above 0.",
+                        "exclusiveMinimum": 0
                       },
                       "unit": {
                         "type": "string",
@@ -496,6 +512,7 @@
     },
     {
       "name": "update_recipe",
+      "title": "Update recipe",
       "description": "Update a recipe owned by the configured owner. With steps, the recipe's steps become the given list, in order: a step with an id updates that step, a step without one updates the step at its position or is added, and steps left out are removed. An updated step keeps its id, and keeps its title, duration, ingredients and the steps whose output it uses when you leave them out; null clears a title or duration, and an empty list clears the others. Each ingredient appears in one step only, so listing it in another step moves it there. To change one step's text without sending the rest, pass stepPatches instead of steps: each names a step by stepId or stepNum (from 1) and gives only the fields to change (title, description, duration, outputStepNums); the other steps and every ingredient stay as they are. Pass steps or stepPatches, not both. visibility changes who can see the recipe; let more people see it only when the person asked for that.",
       "inputSchema": {
         "type": "object",
@@ -576,7 +593,8 @@
                     "number",
                     "null"
                   ],
-                  "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it."
+                  "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.",
+                  "exclusiveMinimum": 0
                 },
                 "ingredients": {
                   "type": "array",
@@ -591,7 +609,8 @@
                       },
                       "quantity": {
                         "type": "number",
-                        "description": "How much, as a number."
+                        "description": "How much, as a number above 0.",
+                        "exclusiveMinimum": 0
                       },
                       "unit": {
                         "type": "string",
@@ -654,7 +673,8 @@
                     "number",
                     "null"
                   ],
-                  "description": "How long the step takes, in minutes, or null to clear it."
+                  "description": "How long the step takes, in minutes, or null to clear it.",
+                  "exclusiveMinimum": 0
                 },
                 "outputStepNums": {
                   "type": "array",
@@ -683,6 +703,7 @@
     },
     {
       "name": "delete_recipe",
+      "title": "Delete recipe",
       "description": "Soft-delete a recipe owned by the configured owner.",
       "inputSchema": {
         "type": "object",
@@ -704,10 +725,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete one of your recipes."
       }
     },
     {
       "name": "upload_recipe_image",
+      "title": "Upload recipe image",
       "description": "Store a recipe photo and return a Spoonjoy image URL for recipe cover assignment. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
@@ -748,6 +773,7 @@
     },
     {
       "name": "fork_recipe",
+      "title": "Fork recipe",
       "description": "Fork an existing Spoonjoy recipe into the authenticated principal's kitchen. Clones title, description, servings, steps, ingredients, and step-output uses; snapshots the source's latest cover; sets sourceRecipeId on the new recipe. Retrying the same fork (the same idempotencyKey, or the same source and title without a key) within 24 hours returns the first fork instead of creating another, unless that fork was deleted.",
       "inputSchema": {
         "type": "object",
@@ -777,6 +803,7 @@
     },
     {
       "name": "list_recipe_organizers",
+      "title": "List tags, categories and tools",
       "description": "List the tags, categories and tools the person sorts their recipes by, each with how many recipes have it (recipeCount) and the page that lists them. To find those recipes, give one to search_recipes in with.",
       "inputSchema": {
         "type": "object",
@@ -796,6 +823,7 @@
     },
     {
       "name": "organize_recipe",
+      "title": "Organize recipe",
       "description": "Set the tags, categories and tools on one of the person's own recipes. A list you give becomes all the recipe has of that kind, so to add one, send the ones it has too (get_recipe's organizers). A name the person has no tag, category or tool for is made. Reuse the ones they have when one fits (list_recipe_organizers).",
       "inputSchema": {
         "type": "object",
@@ -848,6 +876,7 @@
     },
     {
       "name": "rename_recipe_organizer",
+      "title": "Rename tag, category or tool",
       "description": "Rename one of the person's own tags, categories or tools, on every recipe that has it; smart cookbooks that use it keep working. To change only one recipe, use organize_recipe. A name they already use for that kind is refused: use merge_recipe_organizers to make the two one.",
       "inputSchema": {
         "type": "object",
@@ -888,6 +917,7 @@
     },
     {
       "name": "merge_recipe_organizers",
+      "title": "Merge tags, categories or tools",
       "description": "Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.",
       "inputSchema": {
         "type": "object",
@@ -924,10 +954,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Move every recipe from one tag, category or tool to another, then delete the first."
       }
     },
     {
       "name": "delete_recipe_organizer",
+      "title": "Delete tag, category or tool",
       "description": "Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one marked nowEmpty needed it, and fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.",
       "inputSchema": {
         "type": "object",
@@ -959,10 +993,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete one of your tags, categories or tools. Its recipes are kept."
       }
     },
     {
       "name": "list_saved_recipes",
+      "title": "List saved recipes",
       "description": "List the recipes the person saved, last saved first, as their Saved page shows them: each with its cook, its url and the person's cookbooks it is in (none when they only keep it in Saved). hasMore says others match too: narrow the query, or raise limit.",
       "inputSchema": {
         "type": "object",
@@ -992,6 +1030,7 @@
     },
     {
       "name": "save_recipe",
+      "title": "Save recipe",
       "description": "Keep someone's recipe in the person's Saved without choosing a cookbook, or take it out with saved: false. Only the person sees it, and its cook isn't told. To file it in a cookbook, use add_recipe_to_cookbook instead; a recipe taken out of Saved stays in the cookbooks it is in.",
       "inputSchema": {
         "type": "object",
@@ -1021,6 +1060,7 @@
     },
     {
       "name": "add_shopping_list_item",
+      "title": "Add to list",
       "description": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
       "inputSchema": {
         "type": "object",
@@ -1032,7 +1072,7 @@
           "quantity": {
             "type": "number",
             "description": "How many or how much, as a number above 0. Leave it out when it doesn't matter.",
-            "minimum": 0
+            "exclusiveMinimum": 0
           },
           "listId": {
             "type": "string",
@@ -1071,6 +1111,7 @@
     },
     {
       "name": "get_shopping_list",
+      "title": "Get shopping list",
       "description": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
       "inputSchema": {
         "type": "object",
@@ -1094,6 +1135,7 @@
     },
     {
       "name": "search_shopping_list",
+      "title": "Search shopping list",
       "description": "Full-text search the configured owner's private shopping list by ingredient, unit, category, icon, and checked state. Without commas every query word must match; commas separate alternatives, so a result matching any of them is returned, ordered by how many alternatives it matches, and at most 12 alternatives are used.",
       "inputSchema": {
         "type": "object",
@@ -1123,6 +1165,7 @@
     },
     {
       "name": "set_shopping_list_item_checked",
+      "title": "Check shopping-list item",
       "description": "Set checked state for one active item on the configured owner shopping list.",
       "inputSchema": {
         "type": "object",
@@ -1157,6 +1200,7 @@
     },
     {
       "name": "remove_shopping_list_item",
+      "title": "Remove shopping-list item",
       "description": "Soft-remove one item from the configured owner shopping list.",
       "inputSchema": {
         "type": "object",
@@ -1186,6 +1230,7 @@
     },
     {
       "name": "clear_shopping_list",
+      "title": "Clear shopping list",
       "description": "Take every checked item, or every item, off the person's own shopping list at once. It answers how many went and what is left. It can't be undone, so use all only when the person asks to empty the whole list.",
       "inputSchema": {
         "type": "object",
@@ -1215,6 +1260,7 @@
     },
     {
       "name": "add_recipe_to_shopping_list",
+      "title": "Add recipe to shopping list",
       "description": "Add all ingredients from a recipe to the configured owner shopping list. Each ingredient adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
       "inputSchema": {
         "type": "object",
@@ -1230,7 +1276,7 @@
           "scaleFactor": {
             "type": "number",
             "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
-            "minimum": 0
+            "exclusiveMinimum": 0
           },
           "idempotencyKey": {
             "type": "string",
@@ -1249,6 +1295,7 @@
     },
     {
       "name": "list_cookbooks",
+      "title": "List cookbooks",
       "description": "List cookbooks owned by the configured owner, with active recipe counts and covers, and in smartCookbooks the person's smart cookbooks: each one's rules (the tags, categories and tools a recipe needs or must not have) and href. Open one with get_cookbook by its id or title.",
       "inputSchema": {
         "type": "object",
@@ -1278,6 +1325,7 @@
     },
     {
       "name": "get_cookbook",
+      "title": "Get cookbook",
       "description": "Fetch one cookbook owned by the configured owner by cookbookId or exact title. Given a smart cookbook's id or title (from list_cookbooks), it answers cookbook: null and smartCookbook: its rules, how many of the person's recipes match them (recipeCount), and the newest of those recipes, with hasMoreRecipes when there are more.",
       "inputSchema": {
         "type": "object",
@@ -1309,6 +1357,7 @@
     },
     {
       "name": "create_cookbook",
+      "title": "Create cookbook",
       "description": "Create or return an existing cookbook for the configured owner by exact title.",
       "inputSchema": {
         "type": "object",
@@ -1338,6 +1387,7 @@
     },
     {
       "name": "add_recipe_to_cookbook",
+      "title": "Add recipe to cookbook",
       "description": "Idempotently add an active recipe to a cookbook owned by the configured owner.",
       "inputSchema": {
         "type": "object",
@@ -1375,6 +1425,7 @@
     },
     {
       "name": "remove_recipe_from_cookbook",
+      "title": "Remove recipe from cookbook",
       "description": "Idempotently remove a recipe from a cookbook owned by the configured owner.",
       "inputSchema": {
         "type": "object",
@@ -1412,6 +1463,7 @@
     },
     {
       "name": "rename_cookbook",
+      "title": "Rename cookbook",
       "description": "Give a cookbook owned by the configured owner a new title: one they add recipes to, or a smart cookbook. Its recipes and rules stay as they are.",
       "inputSchema": {
         "type": "object",
@@ -1445,6 +1497,7 @@
     },
     {
       "name": "delete_cookbook",
+      "title": "Delete cookbook",
       "description": "Delete a cookbook owned by the configured owner, for good: one they add recipes to, or a smart cookbook. The recipes in it are kept; only the cookbook goes. When an ordinary and a smart cookbook share the title, it asks for the id.",
       "inputSchema": {
         "type": "object",
@@ -1468,10 +1521,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete one of your cookbooks. Its recipes are kept."
       }
     },
     {
       "name": "create_smart_cookbook",
+      "title": "Create smart cookbook",
       "description": "Make a smart cookbook, which fills itself with the person's own recipes that carry everything in with and nothing in without. Give at least one rule. Rules name tags, categories and tools the person already has; list_recipe_organizers lists them. For a cookbook they choose the recipes of, use create_cookbook.",
       "inputSchema": {
         "type": "object",
@@ -1554,6 +1611,7 @@
     },
     {
       "name": "set_smart_cookbook_rules",
+      "title": "Change smart cookbook rules",
       "description": "Change a smart cookbook's rules. A list you give replaces that side's rules, an empty list clears that side, and a side you leave out keeps its rules. list_cookbooks shows the rules it has.",
       "inputSchema": {
         "type": "object",
@@ -1637,6 +1695,7 @@
     },
     {
       "name": "create_spoon",
+      "title": "Log a cook",
       "description": "Log a cook of a recipe (a RecipeSpoon) as the signed-in chef. From ordinary talk such as \"made it last night, too salty, less salt next time\": how it went goes in note, what to change in nextTime, and when it was cooked in cookedAt. Call get_recipe first and tell the person who will be able to read the note (its notesReadableBy) before saving. The answer's readableBy says who can read it now: confirm what was saved and who can read it, and say so if that differs from what you told them.",
       "inputSchema": {
         "type": "object",
@@ -1678,6 +1737,7 @@
     },
     {
       "name": "update_spoon",
+      "title": "Update a cook",
       "description": "Update note, nextTime, photoUrl, or cookedAt on a spoon owned by the authenticated principal.",
       "inputSchema": {
         "type": "object",
@@ -1718,6 +1778,7 @@
     },
     {
       "name": "delete_spoon",
+      "title": "Delete a cook",
       "description": "Soft-delete a spoon owned by the authenticated principal.",
       "inputSchema": {
         "type": "object",
@@ -1735,10 +1796,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete a cook you logged."
       }
     },
     {
       "name": "list_spoons_for_recipe",
+      "title": "List cooks for recipe",
       "description": "List the most-recent non-deleted spoons for a recipe.",
       "inputSchema": {
         "type": "object",
@@ -1768,6 +1833,7 @@
     },
     {
       "name": "list_spoons_by_chef",
+      "title": "List cooks by chef",
       "description": "List the chef's most-recent non-deleted spoons across all recipes.",
       "inputSchema": {
         "type": "object",
@@ -1797,6 +1863,7 @@
     },
     {
       "name": "start_photo_upload",
+      "title": "Start photo upload",
       "description": "Start a photo upload and get a single-use upload link for one JPEG, PNG or WebP photo. Returns uploadId, putUrl, expiresAt, maxBytes and mimeTypes. PUT the photo's raw bytes to putUrl with no Authorization header (the link is signed), for example `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` from a code sandbox, before expiresAt (about 15 minutes). Then pass uploadId to upload_spoon_photo, upload_recipe_image, create_recipe_cover_from_upload or set_profile_photo, once. Use this instead of imageBase64 whenever the photo is a file you can reach from a shell, such as a chat attachment: never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
@@ -1816,6 +1883,7 @@
     },
     {
       "name": "upload_spoon_photo",
+      "title": "Upload spoon photo",
       "description": "Store a spoon/cook photo and return a Spoonjoy image URL for create_spoon or update_spoon's photoUrl. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
@@ -1856,6 +1924,7 @@
     },
     {
       "name": "list_recipe_covers",
+      "title": "List recipe covers",
       "description": "List Recipe Photo Studio cover candidates. Owners with kitchen write access receive full cover history; other readers receive active public cover metadata only. May record that an abandoned generation failed: a cover still processing ten minutes after its generation started is reported, and stored, as failed.",
       "inputSchema": {
         "type": "object",
@@ -1892,6 +1961,7 @@
     },
     {
       "name": "list_recipe_spoon_images",
+      "title": "List recipe spoon images",
       "description": "List owner-only Spoon photos that can be used as Recipe Photo Studio cover sources.",
       "inputSchema": {
         "type": "object",
@@ -1924,6 +1994,7 @@
     },
     {
       "name": "create_recipe_cover_from_upload",
+      "title": "Create recipe cover from upload",
       "description": "Create a Recipe Photo Studio cover candidate from a photo: a Spoonjoy uploaded recipe or spoon photo URL (imageUrl), or a start_photo_upload upload (uploadId). Pass exactly one of the two. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
@@ -1991,6 +2062,7 @@
     },
     {
       "name": "generate_recipe_cover_placeholder",
+      "title": "Generate recipe cover placeholder",
       "description": "Generate an AI placeholder cover candidate for a recipe with an optional prompt addition.",
       "inputSchema": {
         "type": "object",
@@ -2030,6 +2102,7 @@
     },
     {
       "name": "regenerate_recipe_cover",
+      "title": "Regenerate recipe cover",
       "description": "Regenerate the editorial image for a recipe cover candidate with an optional prompt addition.",
       "inputSchema": {
         "type": "object",
@@ -2074,6 +2147,7 @@
     },
     {
       "name": "get_cover_generation_status",
+      "title": "Get cover generation status",
       "description": "Fetch Recipe Photo Studio generation status and active-cover context. May record that an abandoned generation failed: a cover still processing ten minutes after its generation started is reported, and stored, as failed, so polling can stop.",
       "inputSchema": {
         "type": "object",
@@ -2100,6 +2174,7 @@
     },
     {
       "name": "set_active_recipe_cover",
+      "title": "Set active recipe cover",
       "description": "Set one existing Recipe Photo Studio cover variant as the active recipe cover.",
       "inputSchema": {
         "type": "object",
@@ -2139,6 +2214,7 @@
     },
     {
       "name": "set_recipe_no_cover",
+      "title": "Set recipe no cover",
       "description": "Set an explicit no-cover state for a recipe after destructive no-cover confirmation.",
       "inputSchema": {
         "type": "object",
@@ -2171,6 +2247,7 @@
     },
     {
       "name": "archive_recipe_cover",
+      "title": "Archive recipe cover",
       "description": "Archive a Recipe Photo Studio cover. Archiving the active cover requires a replacement or explicit no-cover confirmation.",
       "inputSchema": {
         "type": "object",
@@ -2221,6 +2298,7 @@
     },
     {
       "name": "get_meal_plan",
+      "title": "Get meal plan",
       "description": "Fetch one week of the person's meal plan: seven days from the plan's first day of the week, each with its planned meals in meal order, and calendarLinkMadeAt, when the plan's private calendar link was made (null when it has none). A meal is a recipe at a servings scale (scaleFactor multiplies the recipe's servings) or a note. As the plan page labels them, a meal's lastMade is the day the person last cooked that recipe (null for a recipe they haven't cooked and for a note), and onList is true once the recipe is on their shopping list at its whole scale. Leave week out for this week in the plan's own time zone.",
       "inputSchema": {
         "type": "object",
@@ -2249,6 +2327,7 @@
     },
     {
       "name": "plan_meal",
+      "title": "Plan a meal",
       "description": "Plan one meal on the person's meal plan: a recipe (give recipeId, from search_recipes or get_recipe, of any recipe they can see) or a note (give title, such as Eating out). It goes after the meals already planned for that day and meal type.",
       "inputSchema": {
         "type": "object",
@@ -2287,7 +2366,7 @@
           "scaleFactor": {
             "type": "number",
             "description": "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.",
-            "minimum": 0,
+            "exclusiveMinimum": 0,
             "maximum": 50
           },
           "idempotencyKey": {
@@ -2308,6 +2387,7 @@
     },
     {
       "name": "remove_meal_plan_entry",
+      "title": "Remove planned meal",
       "description": "Remove one planned meal from the person's meal plan by its id, from get_meal_plan. Removing it again answers removed: false.",
       "inputSchema": {
         "type": "object",
@@ -2337,6 +2417,7 @@
     },
     {
       "name": "add_meal_plan_to_shopping_list",
+      "title": "Shop for planned meals",
       "description": "Add the ingredients of the recipes planned from one day to another, at most 7 days, to the person's shopping list, each at its planned servings. Use this for a planned week instead of add_recipe_to_shopping_list: each meal remembers what is already on the list, so calling it again adds only what isn't there yet. Answers added, how many meals went on the list, and missing, how many had a recipe that is gone.",
       "inputSchema": {
         "type": "object",
@@ -2377,6 +2458,7 @@
     },
     {
       "name": "make_meal_plan_calendar_link",
+      "title": "Make calendar link",
       "description": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
       "inputSchema": {
         "type": "object",
@@ -2396,6 +2478,7 @@
     },
     {
       "name": "remove_meal_plan_calendar_link",
+      "title": "Turn off calendar link",
       "description": "Turn off the meal plan's calendar link, so calendars that follow it stop getting the plan. Turning it off again changes nothing.",
       "inputSchema": {
         "type": "object",
@@ -2415,6 +2498,7 @@
     },
     {
       "name": "get_cooking_now",
+      "title": "Cooking now",
       "description": "List the recipes the person is in the middle of cooking, most recently touched first, as the app's Cooking now card shows them: each recipe's id, title and link, the step they're on (activeStepIndex counts from 0, out of stepCount), how many of its checklist items they've checked (checkedCount of totalCount), when everything became checked, and when the recipe leaves the list unless they cook it again. Use it to help them pick up where they left off; see its steps and checklist with get_cook_progress.",
       "inputSchema": {
         "type": "object",
@@ -2434,6 +2518,7 @@
     },
     {
       "name": "get_cook_progress",
+      "title": "Cook progress",
       "description": "Read one recipe's cook as cook mode shows it: currentStepId, scaleFactor, and each step's text and checklist, with what's checked and amounts at that scale. An earlierStep item is what an earlier step made. cooking is false when the person has no cook of this recipe under way.",
       "inputSchema": {
         "type": "object",
@@ -2459,6 +2544,7 @@
     },
     {
       "name": "update_cook_progress",
+      "title": "Move a cook along",
       "description": "Move the person's cook of a recipe along, starting it if it isn't under way. Give what changes: the step to turn to, items to check or uncheck, or the scale. The rest stays, including what they check on their own phone meanwhile. A recipe page they have open shows the change when they next come back to it or reload it. Answers with the whole cook, like get_cook_progress. When they've finished cooking, log it with create_spoon.",
       "inputSchema": {
         "type": "object",
@@ -2510,6 +2596,7 @@
     },
     {
       "name": "set_recipe_layout",
+      "title": "Print and layout",
       "description": "Change the person's Print and layout choices, which every recipe they print or cook from follows, on every device. Give only the choices to change; the rest stay. Use it when they ask for larger text, or to hide or show the mise en place, each step's amounts or their own next-time notes. Answers with all four as they now are; print_recipe's layout shows them without changing any.",
       "inputSchema": {
         "type": "object",
@@ -2545,6 +2632,7 @@
     },
     {
       "name": "list_households",
+      "title": "Households",
       "description": "List the person's households: each one's people and their roles, its shared shopping lists, and, when the person owns it, the invites still waiting to be used. An owner manages people, a member changes the shared lists and meal plan, and a viewer reads them. Read a shared list with get_shopping_list's listId, and the shared meal plan with get_meal_plan's householdId.",
       "inputSchema": {
         "type": "object",
@@ -2564,6 +2652,7 @@
     },
     {
       "name": "create_household",
+      "title": "Start a household",
       "description": "Start a household with the person as its owner. Bring others in with invite_to_household.",
       "inputSchema": {
         "type": "object",
@@ -2590,6 +2679,7 @@
     },
     {
       "name": "rename_household",
+      "title": "Rename household",
       "description": "Rename a household the person owns.",
       "inputSchema": {
         "type": "object",
@@ -2621,6 +2711,7 @@
     },
     {
       "name": "invite_to_household",
+      "title": "Invite to household",
       "description": "Make an invite link to a household the person owns. It lets one person join, once, within 14 days. With email, the link works only for the account with that address, so give it when you know the address they use for Spoonjoy; without it, whoever has the link can use it. From then on they see the recipes and lists the household shares, so give it only to the person you are acting for, to send on themselves. It is in this answer only.",
       "inputSchema": {
         "type": "object",
@@ -2658,6 +2749,7 @@
     },
     {
       "name": "turn_off_household_invite",
+      "title": "Turn off invite",
       "description": "Turn off an invite that hasn't been used yet, by its id from list_households.",
       "inputSchema": {
         "type": "object",
@@ -2688,6 +2780,7 @@
     },
     {
       "name": "join_household",
+      "title": "Join a household",
       "description": "Join the household an invite link is for. The people in it can then see the recipes the person shares with their household. Use it only when the person gives you the link and asks to join.",
       "inputSchema": {
         "type": "object",
@@ -2713,6 +2806,7 @@
     },
     {
       "name": "set_household_role",
+      "title": "Change role",
       "description": "Change the role of someone else in a household the person owns.",
       "inputSchema": {
         "type": "object",
@@ -2753,6 +2847,7 @@
     },
     {
       "name": "remove_household_member",
+      "title": "Remove from household",
       "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
       "inputSchema": {
         "type": "object",
@@ -2783,6 +2878,7 @@
     },
     {
       "name": "create_household_list",
+      "title": "New shared list",
       "description": "Make a shopping list for a household. Add to it with add_shopping_list_item's listId.",
       "inputSchema": {
         "type": "object",
@@ -2814,6 +2910,7 @@
     },
     {
       "name": "delete_household_list",
+      "title": "Delete shared list",
       "description": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
       "inputSchema": {
         "type": "object",
@@ -2839,6 +2936,7 @@
     },
     {
       "name": "get_chef",
+      "title": "Chef",
       "description": "Look up a chef by username or id and see what their page shows the person: who they are and when they joined, how many recipes they have shared, their newest recipes (up to limit, 10 by default), their cookbooks with how many recipes each holds, and how many fellow chefs and kitchen visitors they have, with fellowChefs (chefs whose recipes they cooked, forked or saved) and kitchenVisitors (chefs who did that with theirs): the first page of each list, how each chef engaged (interactionCounts) and when last, with hasMore when the list runs on. Leaves out recipes and cookbooks the person reported or that are by a chef they blocked or reported, and answers chef: null for a chef they blocked or reported or one that does not exist. Find a chef with search_spoonjoy; open a recipe with get_recipe, see their cooks with list_spoons_by_chef, and search more of their recipes with search_recipes and chefUsername.",
       "inputSchema": {
         "type": "object",
@@ -2866,6 +2964,7 @@
     },
     {
       "name": "get_chef_activity",
+      "title": "Chef activity",
       "description": "Read the person's own recent activity with other chefs, newest first, as their Chefs page shows it: who cooked or forked their recipes or saved them to a cookbook (direction inbound), and whose recipes they did the same with (direction outbound). It is private to them. A recipe someone keeps in Saved without a cookbook is private to that person, so it is not here: do not say nobody saved a recipe. The chefs themselves, with how often each engaged, are in get_chef on the person's own username.",
       "inputSchema": {
         "type": "object",
@@ -2891,6 +2990,7 @@
     },
     {
       "name": "list_blocked_chefs",
+      "title": "Blocked chefs",
       "description": "List the chefs the person has blocked, newest first. A blocked chef's kitchen, recipes and activity are left out of what the other tools answer.",
       "inputSchema": {
         "type": "object",
@@ -2910,6 +3010,7 @@
     },
     {
       "name": "block_chef",
+      "title": "Block chef",
       "description": "Block one chef for the person, who then stops seeing that chef's recipes, kitchen and activity. The chef isn't told, and unblock_chef undoes it. Use it only when the person asks to block this exact chef, never on your own judgement. It isn't a report: to tell Spoonjoy's moderators about something, the person opens its page on Spoonjoy and picks Report there.",
       "inputSchema": {
         "type": "object",
@@ -2935,6 +3036,7 @@
     },
     {
       "name": "unblock_chef",
+      "title": "Unblock chef",
       "description": "Unblock one chef, only when the person asks to unblock this exact chef.",
       "inputSchema": {
         "type": "object",
@@ -2960,6 +3062,7 @@
     },
     {
       "name": "get_notification_settings",
+      "title": "Notification settings",
       "description": "See which notifications the person gets, each true or false: cooks (someone cooks their recipe), forks (someone forks their recipe), cookbookSaves (someone saves their recipe to a cookbook) and fellowChefFirstCooks (a chef whose recipes the person has cooked, forked or saved to a cookbook cooks a new recipe of their own for the first time, if the person can see that recipe). On Spoonjoy's settings page the switches are named, in that order, \"Someone cooks my recipe\", \"Someone forks my recipe\", \"Someone saves my recipe to a cookbook\" and \"A fellow chef cooks a new recipe of their own\": use those names with the person. registeredDevices is how many of their browsers and Apple devices are set up to get them; with none, nothing arrives, and note says what the person does about it.",
       "inputSchema": {
         "type": "object",
@@ -2979,6 +3082,7 @@
     },
     {
       "name": "update_notification_settings",
+      "title": "Change notifications",
       "description": "Turn one or more kinds of notification on or off for the person; a kind you leave out stays as it is. These four are the only kinds, so when the person asks for another, such as every cook by anyone they know, say Spoonjoy doesn't offer it rather than turning on the nearest one. It can't set a browser or phone up to receive notifications: the person does that there. Answers what get_notification_settings answers.",
       "inputSchema": {
         "type": "object",
@@ -3014,6 +3118,7 @@
     },
     {
       "name": "get_new_recipe_visibility",
+      "title": "Who can see your new recipes",
       "description": "See who can see the person's new recipes unless they choose otherwise for one: public is anyone, signed in or not; household is the person and the people in their household; private is only the person. Who can see a recipe they already have is get_recipe's visibility.",
       "inputSchema": {
         "type": "object",
@@ -3033,6 +3138,7 @@
     },
     {
       "name": "set_new_recipe_visibility",
+      "title": "Change who can see your new recipes",
       "description": "Change who can see the recipes the person adds from now on; let more people see them only when the person asked for that. Recipes they already have stay as they are: update_recipe's visibility changes one of those.",
       "inputSchema": {
         "type": "object",
@@ -3063,6 +3169,7 @@
     },
     {
       "name": "change_username",
+      "title": "Change username",
       "description": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "inputSchema": {
         "type": "object",
@@ -3084,10 +3191,14 @@
       "annotations": {
         "readOnlyHint": false,
         "consequentialHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Change the name other chefs see and your profile's address."
       }
     },
     {
       "name": "set_profile_photo",
+      "title": "Set profile photo",
       "description": "Set the person's profile photo, which other chefs see, to a photo they gave you; it replaces and deletes the one they had. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. It takes a JPEG, PNG or WebP of at most 5 MB. Pass exactly one of uploadId (from start_photo_upload) or imageBase64. To send a photo that is a file (in a chat, an attachment is at /mnt/user-data/uploads/<name>): call start_photo_upload, run `curl -fsS -T /mnt/user-data/uploads/<name> \"<putUrl>\"` in your code sandbox, then pass the returned uploadId here. Never read the photo into the conversation or write it out as base64.",
       "inputSchema": {
         "type": "object",
@@ -3128,6 +3239,7 @@
     },
     {
       "name": "remove_profile_photo",
+      "title": "Remove profile photo",
       "description": "Remove and delete the person's profile photo. A deleted photo's direct link can still open for about a day, and for up to a year in the browser of someone who already viewed it. If the person wants the photo gone for privacy, tell them this before you act. Use it only when they ask for no photo; to change it, set_profile_photo replaces it. Answers removed: false when they had none.",
       "inputSchema": {
         "type": "object",
@@ -3147,6 +3259,7 @@
     },
     {
       "name": "export_account",
+      "title": "Download my data",
       "description": "Get a copy of what the signed-in person put into Spoonjoy, as one JSON document: profile and email, their own recipes, cookbooks, saved recipes, their own meal plan and shopping list, and cooks with their notes. It leaves out a household's plan and lists, which get_meal_plan and get_shopping_list read. A recipe with a deletedAt date is one they deleted. It is private: save it only where the person asked. Photos are links, not files. The whole copy comes back in this answer, about 4 KB a recipe, so when they have more than a few dozen recipes, or only want the file, send them to Download my data in Account settings on their Spoonjoy site instead (/account/settings): it saves the same copy as a file. A copy over 1 MB is refused. Needs account:read and kitchen:read.",
       "inputSchema": {
         "type": "object",

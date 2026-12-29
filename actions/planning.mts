@@ -31,7 +31,7 @@ export const planMeal = defineAction({
     recipeId: field.string({ label: "Recipe", description: "Optional. The recipe to plan; leave it out to plan a note.", optional: true }),
     title: field.string({ label: "Title", description: "Optional. A note's title, up to 200 characters; required for a note.", optional: true, maxLength: 200 }),
     note: field.string({ label: "Note", description: "Optional. More about the meal, up to 2000 characters.", optional: true, maxLength: 2000, multiline: true }),
-    scaleFactor: field.number({ label: "Servings scale", description: "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.", optional: true, min: 0, max: 50 }),
+    scaleFactor: field.number({ label: "Servings scale", description: "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.", optional: true, exclusiveMinimum: 0, max: 50 }),
     idempotencyKey: idempotencyKey("Optional. Send the same key again when retrying this exact call, such as after a timeout, and the meal is planned once."),
   },
   output: {},
