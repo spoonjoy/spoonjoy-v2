@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useActionData } from "react-router";
+import { newBrowserId } from "~/lib/browser-id";
 
 /**
  * A form's write token: the same submission carries the same token, so a resubmit (after the
@@ -10,9 +11,30 @@ import { useActionData } from "react-router";
  */
 export function useWriteToken(): [token: string, renew: () => void] {
   const [token, setToken] = useState("");
-  const renew = useCallback(() => setToken(crypto.randomUUID()), []);
+  const renew = useCallback(() => setToken(newBrowserId()), []);
   useEffect(renew, [renew]);
   return [token, renew];
+}
+
+/**
+ * A write token for a form whose answers the page reads itself, such as a fetcher's. `landed` says whether `answer`
+ * means the write is in: the next submission is then a new write. A lost answer (`null`) or a refusal keeps the token,
+ * so the same submission sent again is recognised.
+ */
+export function useAnswerWriteToken(answer: unknown, landed: boolean): string {
+  const [token, renew] = useWriteToken();
+  useEffect(() => {
+    if (landed) renew();
+  }, [answer, landed, renew]);
+  return token;
+}
+
+/**
+ * A create form's write token. It is kept while the form is refused or its answer is lost, and renewed once an answer
+ * said what an earlier send saved (`savedEarlierAnswer`): the person knows about that one, so the next send is a new one.
+ */
+export function useCreateFormToken(answer: unknown): string {
+  return useAnswerWriteToken(answer, Boolean((answer as { savedEarlier?: unknown } | null | undefined)?.savedEarlier));
 }
 
 /**

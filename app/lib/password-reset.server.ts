@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { PrismaClient as PrismaClientType } from "@prisma/client";
-import { hashPassword } from "~/lib/auth.server";
+import { hashPassword, verifyStoredPassword } from "~/lib/auth.server";
 import { revokeAllAccountAccess } from "~/lib/account-revocation.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
@@ -87,7 +87,7 @@ export async function requestPasswordReset(
   if (recent >= PASSWORD_RESET_MAX_PER_WINDOW) return "throttled";
 
   // Only the newest link works.
-  await invalidatePasswordResetTokens(db, user.id, now);
+  await invalidatePasswordResetTokens(db, user.id);
 
   const token = generatePasswordResetToken();
   const tokenHash = await hashPasswordResetToken(token);
@@ -183,11 +183,15 @@ export async function recordPasswordResetEvent(
   await captureEvent(resolvePostHogServerConfig(env), { event, distinctId: "system", properties });
 }
 
-/** Ends every reset link the account has not used yet. Called on any password change. */
-export async function invalidatePasswordResetTokens(db: Database, userId: string, now: Date = new Date()): Promise<void> {
+/**
+ * Ends every reset link the account has not used yet, by its time: `usedAt` stays for a link that reset the password
+ * (`spentLinkAnswer`). The time is one that is past for every request, so a reset that checked the link before this, and
+ * claims it by its own earlier clock, finds it ended. Called on any password change.
+ */
+export async function invalidatePasswordResetTokens(db: Database, userId: string): Promise<void> {
   await retryD1Write({ scope: "password_reset.invalidate" }, () => db.accountEmailToken.updateMany({
     where: { userId, purpose: PASSWORD_RESET_PURPOSE, usedAt: null },
-    data: { usedAt: now },
+    data: { expiresAt: new Date(0) },
   }));
 }
 
@@ -229,6 +233,24 @@ export type PasswordResetResult =
   | { ok: false; reason: "invalid_password"; fieldErrors: PasswordResetFieldErrors };
 
 /**
+ * The answer to a link that can't be used. The same form sent again after its answer was lost is told the password is
+ * reset: this link reset it, within the link's time, and the password it brings is the account's, which proves as much
+ * as logging in does. Anything else, a link that a newer one or another password change ended included, is only told
+ * the link doesn't work.
+ */
+async function spentLinkAnswer(db: Database, input: { token: string; password: string; confirmPassword: string }, now: Date): Promise<PasswordResetResult> {
+  const refused = { ok: false, reason: "invalid_token" } as const;
+  if (!input.token || validateNewPassword(input.password, input.confirmPassword)) return refused;
+  const link = await db.accountEmailToken.findUnique({
+    where: { tokenHash: await hashPasswordResetToken(input.token) },
+    select: { userId: true, purpose: true, usedAt: true, expiresAt: true, user: { select: { hashedPassword: true, salt: true } } },
+  });
+  if (!link?.usedAt || link.expiresAt <= now || link.purpose !== PASSWORD_RESET_PURPOSE || !link.user.hashedPassword) return refused;
+  const { hashedPassword, salt } = link.user;
+  return (await verifyStoredPassword(input.password, { hashedPassword, salt })) ? { ok: true, userId: link.userId } : refused;
+}
+
+/**
  * Uses a reset link: spends the token (so a second use, even a concurrent one, fails), then sets
  * the password and revokes every session and bearer credential in one atomic step. The person
  * proved they read mail at the account's address, so the address is marked verified.
@@ -239,7 +261,7 @@ export async function resetPasswordWithToken(
 ): Promise<PasswordResetResult> {
   const now = input.now ?? new Date();
   const usable = await findUsablePasswordResetToken(db, input.token, now);
-  if (!usable) return { ok: false, reason: "invalid_token" };
+  if (!usable) return spentLinkAnswer(db, input, now);
 
   const fieldErrors = validateNewPassword(input.password, input.confirmPassword);
   if (fieldErrors) return { ok: false, reason: "invalid_password", fieldErrors };
@@ -257,11 +279,11 @@ export async function resetPasswordWithToken(
       data: { usedAt: now },
     })).count === 1,
   );
-  if (!claimed) return { ok: false, reason: "invalid_token" };
+  if (!claimed) return spentLinkAnswer(db, input, now);
 
   const password = await hashPassword(input.password);
   await revokeAllAccountAccess(db, usable.userId, { d1: input.d1, password, now });
-  await invalidatePasswordResetTokens(db, usable.userId, now);
+  await invalidatePasswordResetTokens(db, usable.userId);
   await retryD1Write({ scope: "password_reset.verify_email" }, () => db.user.updateMany({
     where: { id: usable.userId, email: usable.email, emailVerifiedAt: null },
     data: { emailVerifiedAt: now },

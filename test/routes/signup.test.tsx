@@ -7,7 +7,7 @@ import { db } from "~/lib/db.server";
 import { loader, action, meta } from "~/routes/signup";
 import Signup from "~/routes/signup";
 import { createUser } from "~/lib/auth.server";
-import { sessionStorage } from "~/lib/session.server";
+import * as sessions from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
 import { INVITE_ONLY_MESSAGE, createServerInvite, serverAdminId, setSignupMode } from "~/lib/server-access.server";
@@ -85,10 +85,10 @@ describe("Signup Route", () => {
     });
 
     it("should redirect when user is already logged in", async () => {
-      const session = await sessionStorage.getSession();
+      const session = await sessions.sessionStorage.getSession();
       const user = await db.user.create({ data: createTestUser() });
       session.set("userId", user.id);
-      const setCookieHeader = await sessionStorage.commitSession(session);
+      const setCookieHeader = await sessions.sessionStorage.commitSession(session);
       const cookieValue = setCookieHeader.split(";")[0];
 
       const headers = new Headers();
@@ -356,6 +356,38 @@ describe("Signup Route", () => {
       });
       expect(user).not.toBeNull();
       expect(user?.username).toBe(username);
+    });
+
+    describe("sent again after a lost answer", () => {
+      const send = async (changed: Record<string, string> = {}, env: Record<string, unknown> = LOCAL) => {
+        const body = new FormData();
+        const typed = { email: "Fresh.Chef@example.com", username: "fresh_chef_1", password: "Valid-Test-Password-42!", ...changed };
+        for (const [name, value] of Object.entries({ confirmPassword: typed.password, ...typed })) body.set(name, value);
+        return action({ request: new Request("http://localhost:3000/signup", { method: "POST", body }), context: { cloudflare: { env } }, params: {} } as never);
+      };
+
+      it("lets in the person whose first send made the account", async () => {
+        expect(((await send()) as Response).status).toBe(302);
+        const startSession = vi.spyOn(sessions, "createUserSession");
+        const again = (await send()) as Response;
+        expect(again.status).toBe(302);
+        expect(again.headers.get("Location")).toBe("/");
+        const user = await db.user.findUniqueOrThrow({ where: { email: "fresh.chef@example.com" } });
+        // Signed in to that account, as logging in would be, and recorded as a sign-in.
+        expect(startSession).toHaveBeenLastCalledWith(user.id, "/", LOCAL, expect.anything(), { sessionVersion: user.sessionVersion, signInMethod: "password" });
+        expect(user.lastSignInMethod).toBe("password");
+        expect(await db.user.count()).toBe(1);
+      });
+
+      it("answers anyone without that email, username and password as it always has", async () => {
+        await send();
+        const taken = { email: "An account with this email already exists", username: "This username is already taken" };
+        expect(extractResponseData(await send({ password: "Another-Password-42!" })).data.errors).toEqual(taken);
+        expect(extractResponseData(await send({ username: "someone_else" })).data.errors).toEqual({ email: taken.email });
+        expect(extractResponseData(await send({ email: "other@example.com" })).data.errors).toEqual({ username: taken.username });
+        expect(extractResponseData(await send({ confirmPassword: "Another-Password-42!" })).data.errors)
+          .toEqual({ ...taken, confirmPassword: "Passwords do not match" });
+      });
     });
 
     describe("username trimming and format (ui-map bug 18)", () => {

@@ -171,6 +171,21 @@ export const CLIENT_ASSETS_DIR = `${path.resolve(path.dirname(fileURLToPath(impo
 const BUILT_FILE_NAME = /^[^/]+\.[A-Za-z0-9]+$/;
 
 let builtFiles: Set<string> | undefined;
+let sampleCovers: Set<string> | undefined;
+
+/** True for a sample cover uploaded by this run, not an arbitrary photo. */
+export function isSampleCover(pathname: string): boolean {
+  if (!sampleCovers) {
+    try {
+      const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../assets/sample-covers");
+      sampleCovers = new Set(readdirSync(dir).filter((name) => !name.startsWith(".") && /\.(?:jpe?g|png|webp)$/i.test(name))
+        .map((name) => `/photos/samples/covers/${name}`));
+    } catch {
+      sampleCovers = new Set();
+    }
+  }
+  return sampleCovers.has(pathname);
+}
 
 /** True when this run's build has `pathname` (an /assets/ path); without a build, never. */
 export function isBuiltAsset(pathname: string, list: (dir: string) => string[] = (dir) => readdirSync(dir)): boolean {
@@ -203,7 +218,7 @@ type AssetRoute = Pick<Route, "fetch" | "fulfill" | "continue" | "request">;
 /**
  * Answers a static file request, asking Cloudflare again, at most twice, while it answers 502, 503
  * or 504, and at most five times, over about 50 s, while it answers 404, 409 or 500 for a file this run
- * built.
+ * built, or a 404 for a sample cover this run uploaded.
  * When the request itself fails, the browser makes it as if nothing were routed.
  */
 export async function answerStaticAsset(
@@ -226,9 +241,9 @@ export async function answerStaticAsset(
     }
     const status = response.status();
     const ray = cfRay(response);
-    const builtFileMissing = BUILT_FILE_FAULTS.has(status) && isBuilt(pathname);
+    const builtFileMissing = (BUILT_FILE_FAULTS.has(status) && isBuilt(pathname)) || (status === 404 && isSampleCover(pathname));
     const delays = builtFileMissing ? BUILT_FILE_404_RETRY_DELAYS_MS : STATIC_ASSET_RETRY_DELAYS_MS;
-    const retryable = RETRYABLE_ASSET_STATUSES.has(status) || builtFileMissing;
+    const retryable = (pathname.startsWith("/assets/") && RETRYABLE_ASSET_STATUSES.has(status)) || builtFileMissing;
     if (!retryable || attempt >= delays.length) {
       if (attempt > 0) onRecovered(pathname, status, attempt + 1, ray, tries);
       // After a long wait the test may have ended and closed the page; the answer then has nowhere to go.
@@ -342,7 +357,9 @@ export function isSlowSubmission(request: { method(): string; headers(): Record<
  * a journey checks what the page shows next, so a submission applied twice still fails it. A slow one (isSlowSubmission) is left to the
  * browser and never sent again: a second copy would make a second recipe, photo or move-in, and WebKit leaves a file's
  * bytes out of the body it shows Playwright, so sending it from here posts an empty file (Journeys run 51734985786).
- * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well.
+ * A GET or HEAD that Cloudflare's edge answered with a fault of its own (isEdgeFault) is sent once more as well;
+ * a submission is sent again only for an edge 404 with Cloudflare's workers.dev placeholder, not a
+ * different 404, 502 or 504 that may follow execution.
  * Every other answer, and the second one, reaches the page unchanged, redirects included, though whole rather than
  * streamed: the app has no deferred loader data, and one that streams would need this revisited.
  * When both tries fail, or the request fails any other way, the page's fetch fails as a lost request ("Failed to
@@ -364,14 +381,27 @@ export async function answerDataRequest(
     return;
   }
   const options = { maxRedirects: 0, timeout: ROUTED_FETCH_TIMEOUT_MS };
+  const safe = SAFE_METHODS.has(request.method());
+  let checkedResponse: APIResponse | undefined;
+  let checkedPlaceholder = false;
+  const isPlaceholder = async (answer: APIResponse): Promise<boolean> => {
+    if (answer !== checkedResponse) {
+      checkedPlaceholder = await isWorkersDevPlaceholder(answer);
+      checkedResponse = answer;
+    }
+    return checkedPlaceholder;
+  };
   let response: APIResponse;
   try {
     response = await route.fetch(options);
-    if (SAFE_METHODS.has(request.method()) && isEdgeFault(response)) {
-      onEdgeFault(request.method(), pathname, response.status(), cfRay(response));
-      await wait(DATA_REQUEST_RETRY_DELAY_MS);
-      // A second send that gets no answer leaves the page the first one's.
-      response = await route.fetch(options).catch(() => response);
+    if (isEdgeFault(response)) {
+      const placeholder = !safe && response.status() === 404 && await isPlaceholder(response);
+      if (safe || placeholder) {
+        onEdgeFault(request.method(), pathname, response.status(), cfRay(response));
+        await wait(DATA_REQUEST_RETRY_DELAY_MS);
+        // A second send that gets no answer leaves the page the first one's.
+        response = await route.fetch(options).catch(() => response);
+      }
     }
   } catch (error) {
     if (!isFetchTimeout(error) && !isFetchTransportFailure(error)) {
@@ -386,6 +416,9 @@ export async function answerDataRequest(
       await route.abort("connectionreset").catch(() => undefined);
       return;
     }
+  }
+  if (!safe && response.status() === 404 && isEdgeFault(response) && !(await isPlaceholder(response))) {
+    console.log(`Journeys: ${request.method()} ${pathname} answered 404 without a policy header; body was not recognized as Cloudflare's workers.dev placeholder (cf-ray ${cfRay(response)})`);
   }
   try {
     await route.fulfill({ response });
@@ -469,6 +502,7 @@ export function waitForHydrationOnLoad(page: Page): void {
   const assetsRouted = base
     ? Promise.all([
         page.route(`${new URL(base).origin}/assets/**`, (route) => answerStaticAsset(route)),
+        page.route(`${new URL(base).origin}/photos/samples/covers/**`, (route) => answerStaticAsset(route)),
         // A RegExp, like a glob, is handed to Playwright to match, so other requests are not paused.
         page.route(dataRequestPattern(new URL(base).origin), (route) => answerDataRequest(route)),
       ])

@@ -22,6 +22,7 @@ const coverageInclude = [
   "scripts/generate-photo-variants.mjs",
   "scripts/backfill-fork-sources.mjs",
   "scripts/hide-test-account-recipes.mjs",
+  "scripts/smoke-disposable-user.mjs",
   "scripts/smoke-live-helpers.mjs",
   "scripts/smoke-live-oauth.mjs",
   "scripts/smoke-live-runtime.mjs",

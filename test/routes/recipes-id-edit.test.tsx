@@ -2628,7 +2628,7 @@ describe("Recipes $id Edit Route", () => {
     it("sends the loaded updatedAt with a save, shows an edit conflict, and saves again against the current updatedAt", async () => {
       const user = userEvent.setup();
       const sent: Array<string | null> = [];
-      const conflict = "This recipe changed after you opened it, maybe in another tab or the app. Nothing was saved. Save again to keep your version, or reload the page to see the other changes.";
+      const conflict = "This recipe changed after you opened it, maybe by an earlier try to save it, in another tab or in the app. This save changed nothing. Save again to keep your version, or reload the page to see what is saved.";
 
       const Stub = createTestRoutesStub([
         {
@@ -2922,6 +2922,49 @@ describe("Recipes $id Edit Route", () => {
       await waitForSaveToSettle();
 
       expect(submittedData.clearImage).toBe("true");
+    });
+
+    it("takes no other move while one is being saved, so every press moves a step", async () => {
+      const step = (id: string, stepNum: number) => ({ id, stepNum, stepTitle: id, description: id, ingredients: [] });
+      let order = ["one", "two", "three"];
+      const moves: string[] = [];
+      let save!: () => void;
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id/edit",
+          Component: EditRecipe,
+          loader: () => ({
+            recipe: { id: "recipe-1", title: "Test Recipe", description: null, servings: null, steps: order.map((id, index) => step(id, index + 1)) },
+            coverImageUrl: "",
+            formattedSteps: [],
+          }),
+          action: async ({ request }) => {
+            const posted = await request.formData();
+            moves.push(String(posted.get("stepId")));
+            await new Promise<void>((resolve) => { save = resolve; });
+            const at = order.indexOf(String(posted.get("stepId")));
+            order = order.toSpliced(at, 1).toSpliced(at - 1, 0, order[at]!);
+            return { success: true };
+          },
+        },
+      ]);
+      render(<Stub initialEntries={["/recipes/recipe-1/edit"]} />);
+      const moveUp = async (stepNum: number) => within(await screen.findByRole("article", { name: `Step ${stepNum}` })).getByRole("button", { name: "Move up" });
+
+      await userEvent.click(await moveUp(3));
+      await waitFor(() => expect(moves).toEqual(["three"]));
+      const pressed = await moveUp(3);
+      expect(pressed).toHaveAttribute("aria-busy", "true");
+      for (const button of screen.getAllByRole("button", { name: /^Move (up|down)$/ })) expect(button).toHaveAttribute("data-disabled");
+      await userEvent.click(pressed);
+      expect(moves).toEqual(["three"]);
+
+      save();
+      await waitFor(async () => expect(await moveUp(2)).not.toHaveAttribute("data-disabled"));
+      await userEvent.click(await moveUp(2));
+      await waitFor(() => expect(moves).toEqual(["three", "three"]));
+      save();
+      await waitFor(() => expect(order).toEqual(["three", "one", "two"]));
     });
 
     it("should display reorder validation error when present", async () => {

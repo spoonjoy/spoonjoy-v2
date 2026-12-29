@@ -363,7 +363,7 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
     file: "app/lib/spoonjoy-api.server.ts",
     category: "delegated",
     reason:
-      "Handler catches are expected-4xx (coverLifecycleApiError -> ApiAuthError 400; fork -> ApiAuthError 404/409 else rethrow) or notification swallows that delegate capture to enqueueNotification via the threaded postHogConfig (proven by spoonjoy-api-posthog-wiring.test.ts). Genuine unexpected failures are captured at the api.$.ts and http-mcp.server.ts route boundaries.",
+      "Handler catches are expected-4xx (fork -> ApiAuthError 404/409 else rethrow) or notification swallows that delegate capture to enqueueNotification via the threaded postHogConfig (proven by spoonjoy-api-posthog-wiring.test.ts). Genuine unexpected failures are captured at the api.$.ts and http-mcp.server.ts route boundaries.",
   },
   {
     file: "app/routes/auth.webauthn.register.options.ts",

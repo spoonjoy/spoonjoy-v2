@@ -14,6 +14,8 @@ import { RadioGroup } from "~/components/ouro/radio-group/radio-group";
 import { SectionHeader } from "~/components/ouro/section-header/section-header";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
+import { useAnswerWriteToken } from "~/hooks/use-write-token";
+import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { requireUserId } from "~/lib/session.server";
 import {
@@ -110,7 +112,8 @@ export async function action({ request, context }: Route.ActionArgs) {
       return data<ServerSettingsActionData>({ intent, success: true });
     }
     case "invite": {
-      const { token } = await createServerInvite(db, userId);
+      const sent = formWriteToken(form.get("token"));
+      const { token } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
       const origin = env?.SPOONJOY_BASE_URL && URL.canParse(env.SPOONJOY_BASE_URL) ? new URL(env.SPOONJOY_BASE_URL).origin : new URL(request.url).origin;
       return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}` });
     }
@@ -126,7 +129,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       const host = serverBackups(env);
       if (!host) return fail("This server has no backups.", 404);
       try {
-        if (intent === "backup") return data<ServerSettingsActionData>({ intent, success: true, made: await host.backUpNow() });
+        if (intent === "backup") return data<ServerSettingsActionData>({ intent, success: true, made: await host.backUpNow(formWriteToken(form.get("token"))) });
         return data<ServerSettingsActionData>({ intent, success: true, restored: await host.restore(String(form.get("name") ?? "")) });
       } catch (error) {
         reportBackupFailure(context, request, userId, error, intent);
@@ -250,6 +253,7 @@ function InviteRow({ invite }: { invite: Awaited<ReturnType<typeof loader>>["inv
 function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["invites"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
   const link = fetcher.data?.success && fetcher.data.intent === "invite" ? fetcher.data.link : null;
+  const token = useAnswerWriteToken(fetcher.data, Boolean(link));
   return (
     <section className="mt-10" aria-labelledby="server-invites" data-testid="server-invites">
       <SectionHeader id="server-invites" title="Invite links" level={2} />
@@ -260,7 +264,7 @@ function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["inv
         type="button"
         className="mt-3"
         disabled={fetcher.state !== "idle"}
-        onClick={() => fetcher.submit({ intent: "invite" }, { method: "post" })}
+        onClick={() => fetcher.submit({ intent: "invite", token }, { method: "post" })}
       >
         Make an invite link
       </Button>
@@ -332,8 +336,9 @@ function BackupRow({ backup }: { backup: ServerBackup }) {
 
 function Backups({ backups }: { backups: Awaited<ReturnType<typeof loader>>["backups"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
-  if (!backups) return null;
   const made = fetcher.data?.success ? fetcher.data.made : undefined;
+  const token = useAnswerWriteToken(fetcher.data, Boolean(made));
+  if (!backups) return null;
   const failure = fetcher.data && !fetcher.data.success ? fetcher.data.error : null;
   return (
     <section className="mt-10" aria-labelledby="server-backups" data-testid="server-backups">
@@ -343,10 +348,16 @@ function Backups({ backups }: { backups: Awaited<ReturnType<typeof loader>>["bac
       ) : (
         <>
           <Text tone="muted" size="sm" className="mt-2">{scheduleText(backups)}</Text>
-          <Button type="button" className="mt-3" disabled={fetcher.state !== "idle"} onClick={() => fetcher.submit({ intent: "backup" }, { method: "post" })}>
+          <Button type="button" className="mt-3" disabled={fetcher.state !== "idle"} onClick={() => fetcher.submit({ intent: "backup", token }, { method: "post" })}>
             {fetcher.state === "idle" ? "Back up now" : "Backing up..."}
           </Button>
-          {made ? <Text role="status" size="sm" className="mt-2">Backed up {made.rows} rows and {made.photos} photos.</Text> : null}
+          {made ? (
+            <Text role="status" size="sm" className="mt-2">
+              {made.madeAt
+                ? <>This press already backed up {made.rows} rows and {made.photos} photos, on <LocalDate value={made.madeAt} format="datetime" />. Press again for a newer backup.</>
+                : <>Backed up {made.rows} rows and {made.photos} photos.</>}
+            </Text>
+          ) : null}
           {failure ? <Text role="alert" tone="destructive" size="sm" className="mt-2">{failure}</Text> : null}
           {backups.backups.length > 0 ? (
             <ul className="mt-6 divide-y divide-[var(--sj-border)]" aria-label="Backups">

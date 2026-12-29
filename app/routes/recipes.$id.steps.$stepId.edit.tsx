@@ -9,6 +9,7 @@ import {
   deleteRecipeStepOnD1,
   deleteStepIngredientOnD1,
   ingredientAlreadyInRecipe,
+  stepHasIngredients,
   RECIPE_CHANGED_MESSAGE,
   recipeEditorUnavailable,
   stepDeletionRaceAnswer,
@@ -315,6 +316,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     // A read only: the units and ingredient names are created with the add, in its batch.
     const already = await ingredientAlreadyInRecipe(database, id, drafts.map((draft) => draft.ingredientName));
     if (already) {
+      if (await stepHasIngredients(database, id, step.stepNum, drafts)) return data({ success: true });
       return data({ errors: { ingredientName: `${already} is already in the recipe` } }, { status: 400 });
     }
 
@@ -328,6 +330,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
         const unavailable = recipeEditorUnavailable(error);
         if (unavailable) return unavailable;
         if (!isD1GuardFailure(error)) throw error;
+        if (await stepHasIngredients(database, id, step.stepNum, drafts)) return data({ success: true });
         const taken = await ingredientAlreadyInRecipe(database, id, drafts.map((draft) => draft.ingredientName));
         return taken
           ? data({ errors: { ingredientName: `${taken} is already in the recipe` } }, { status: 400 })
@@ -398,7 +401,9 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 
     // Check for duplicate ingredient in recipe. A read only: the unit and ingredient name
     // are created with the add, in its batch.
+    const rows = [{ quantity, unitName: unitKey, ingredientName: ingredientKey }];
     if (await ingredientAlreadyInRecipe(database, id, [ingredientKey])) {
+      if (await stepHasIngredients(database, id, step.stepNum, rows)) return data({ success: true });
       return data(
         { errors: { ingredientName: "This ingredient is already in the recipe" } },
         { status: 400 }
@@ -413,13 +418,14 @@ export async function action({ request, params, context }: Route.ActionArgs) {
           recipeId: id,
           stepId,
           stepNum: step.stepNum,
-          rows: [{ quantity, unitName: unitKey, ingredientName: ingredientKey }],
+          rows,
         });
       } catch (error) {
         // Another request added this ingredient, or moved the step, in between.
         const unavailable = recipeEditorUnavailable(error, "ingredientName");
         if (unavailable) return unavailable;
         if (!isD1GuardFailure(error)) throw error;
+        if (await stepHasIngredients(database, id, step.stepNum, rows)) return data({ success: true });
         return await ingredientAlreadyInRecipe(database, id, [ingredientKey])
           ? data({ errors: { ingredientName: "This ingredient is already in the recipe" } }, { status: 400 })
           : data({ errors: { general: RECIPE_CHANGED_MESSAGE } }, { status: 409 });

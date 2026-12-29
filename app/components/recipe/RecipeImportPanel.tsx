@@ -17,6 +17,7 @@ import { SegmentedControl } from "~/components/ouro/segmented-control/segmented-
 import { TextArea } from "~/components/ouro/text-field/text-area";
 import { TextField } from "~/components/ouro/text-field/text-field";
 import { formErrors } from "~/lib/ouro/form-answer";
+import { newBrowserId } from "~/lib/browser-id";
 
 export type RecipeImportKind = "link" | "text" | "photo";
 
@@ -40,7 +41,7 @@ const KIND_OPTIONS: Array<{ value: RecipeImportKind; label: string }> = [
 const FIELD_NAME: Record<RecipeImportKind, string> = { link: "url", text: "text", photo: "photo" };
 
 function newImportId(): string {
-  return crypto.randomUUID();
+  return newBrowserId();
 }
 
 export function RecipeImportPanel({ result }: { result?: RecipeImportActionData }) {

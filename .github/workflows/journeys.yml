@@ -291,6 +291,13 @@ jobs:
           NODE_OPTIONS: ${{ env.SPOONJOY_CF_REQUEST_COUNTER }}
         run: node scripts/qa-run-scope.mjs verify
 
+      # Measure the edge after verification without delaying the suite. A sample may still be
+      # uploading; the probe records whether each 404 carried the app's CSP.
+      - name: Probe the QA edge
+        continue-on-error: true
+        run: |
+          nohup node scripts/probe-qa-edge.mjs > "$RUNNER_TEMP/qa-edge-probe.log" 2>&1 < /dev/null &
+
       # The run's Worker makes covers from these sample images instead of a paid generation call
       # (IMAGE_PROVIDER_PRIMARY=sample in wrangler.json's env.qa); runs share QA's photo bucket.
       - name: Put the sample cover images in QA's photo bucket
@@ -383,6 +390,11 @@ jobs:
           NODE_OPTIONS: ${{ env.SPOONJOY_CF_REQUEST_COUNTER }}
         run: node scripts/qa-run-scope.mjs stand-in
 
+      # The time to read the edge probe's 404s against.
+      - name: Mark QA suite start
+        continue-on-error: true
+        run: date -u +"QA suite started %Y-%m-%dT%H:%M:%SZ"
+
       # The HX census (e2e/journeys/hx-census.journey.ts) reads the seeded kitchen before any other
       # journey changes QA data, so it runs alone first; the other journeys run whether or not it
       # passed, and the step fails if either did. The census writes its report and results to
@@ -464,6 +476,12 @@ jobs:
             [ "$rest" -ne 0 ] && exit "$rest"
             exit "$move_in"
           fi
+
+      - name: Report the QA edge probe
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -f "$RUNNER_TEMP/qa-edge-probe.log" ]; then cat "$RUNNER_TEMP/qa-edge-probe.log"; fi
 
       # Each census worker wrote hx-census/census-actual.<project>.<worker>.json, and the census
       # wrote the states it must cover to hx-census/census-expected.json; HX's census kit merges

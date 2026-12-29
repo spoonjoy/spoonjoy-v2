@@ -13,6 +13,7 @@ import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
 import { ImportRecipeError } from "~/lib/recipe-import.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { getOrCreateIngredientRef } from "../utils";
+import { expectConsoleError } from "../warning-policy";
 
 vi.mock("~/lib/analytics-server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/lib/analytics-server")>()),
@@ -129,6 +130,37 @@ describe("Spoonjoy REST API route", () => {
 
   afterEach(async () => {
     await cleanupDatabase();
+    vi.restoreAllMocks();
+  });
+
+  it("does not mistake an internal not-found exception for a client refusal", async () => {
+    const error = new Error("database table not found: secret");
+    expectConsoleError("An API request threw something Spoonjoy didn't expect", error);
+    vi.spyOn(spoonjoyApi, "callSpoonjoyApiOperation").mockRejectedValueOnce(error);
+    const user = await db.user.create({ data: { email: uniqueEmail(), username: faker.internet.username() } });
+    const credential = await createApiCredential(db, user.id, "test");
+    const response = await action(routeArgs(new UndiciRequest("http://localhost/api/tools/get_recipe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: ["Bearer", credential.token].join(" ") },
+      body: "{}",
+    }), "tools/get_recipe"));
+    expect(response.status).toBe(500);
+    expect(await readJson(response)).toMatchObject({ error: { status: 500, message: "Internal server error: Spoonjoy's server hit an unexpected fault" } });
+  });
+
+  it("marks deliberate REST refusals without reporting validation as authentication", async () => {
+    const user = await db.user.create({ data: { email: uniqueEmail(), username: faker.internet.username() } });
+    const credential = await createApiCredential(db, user.id, "test");
+    const response = await action(routeArgs(new UndiciRequest("http://localhost/api/tools/change_username", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: ["Bearer", credential.token].join(" "), "X-Request-Id": "req_refusal_telemetry" },
+      body: JSON.stringify({ username: "!" }),
+    }), "tools/change_username", { POSTHOG_KEY: "ph_test" }));
+    expect(response.status).toBe(400);
+    expect(await readJson(response)).toMatchObject({
+      error: { status: 400, code: "spoonjoy_refusal", message: expect.stringMatching(/Nothing changed/) },
+    });
+    expectLegacyEvent({ requestId: "req_refusal_telemetry", operation: "change_username", status: 400, authMode: "bearer", errorCode: "validation_error" });
   });
 
   it("serves discovery, health, tools, and CORS preflight", async () => {
@@ -252,7 +284,7 @@ describe("Spoonjoy REST API route", () => {
     expect(response.status).toBe(413);
     await expect(readJson(response)).resolves.toEqual({
       ok: false,
-      error: { message: "Request body is too large.", status: 413 },
+      error: { message: "Request body is too large.", status: 413, code: "spoonjoy_refusal" },
     });
   });
 
@@ -273,7 +305,7 @@ describe("Spoonjoy REST API route", () => {
     expect(response.status).toBe(413);
     await expect(readJson(response)).resolves.toEqual({
       ok: false,
-      error: { message: "Request body is too large.", status: 413 },
+      error: { message: "Request body is too large.", status: 413, code: "spoonjoy_refusal" },
     });
   });
 
@@ -374,6 +406,7 @@ describe("Spoonjoy REST API route", () => {
   });
 
   it("keeps an unwrapped write's transient D1 error internal, since a second call could apply it twice", async () => {
+    expectConsoleError("An API request threw something Spoonjoy didn't expect", new Error("D1_ERROR: Network connection lost."));
     const user = await db.user.create({ data: { email: uniqueEmail(), username: faker.internet.username() } });
     const credential = await createApiCredential(db, user.id, "Ambiguous client", { scopes: ["shopping_list:write"] });
     vi.spyOn(spoonjoyApi, "callSpoonjoyApiOperation").mockRejectedValueOnce(new Error("D1_ERROR: Network connection lost."));
@@ -962,6 +995,7 @@ describe("Spoonjoy REST API route", () => {
     });
 
     const malformedSplat = "%E0%A4%A";
+    expectConsoleError("An API request threw something Spoonjoy didn't expect", new URIError("URI malformed"));
     const malformed = await loader(routeArgs(new UndiciRequest(`http://localhost/api/${malformedSplat}`, {
       headers: { "X-Request-Id": "req_legacy_malformed_path" },
     }), malformedSplat, telemetryEnv));
@@ -1194,6 +1228,7 @@ describe("Spoonjoy REST API route", () => {
       try {
         const response = await importToolCall("req_import_bad_url", token);
         expect(response.status).toBe(400);
+        expect((await response.json()).error).toEqual({ message: "Cannot parse URL", status: 400, code: "spoonjoy_refusal" });
         expectLegacyEvent({
           requestId: "req_import_bad_url",
           operation: "import_recipe_from_url",
@@ -1220,6 +1255,7 @@ describe("Spoonjoy REST API route", () => {
         // disabled, so capture is skipped while the status still passes through.
         const response = await importToolCall("req_import_no_posthog", token, {});
         expect(response.status).toBe(502);
+        expect((await response.json()).error).not.toHaveProperty("code");
         expect(captureException).not.toHaveBeenCalled();
       } finally {
         importSpy.mockRestore();

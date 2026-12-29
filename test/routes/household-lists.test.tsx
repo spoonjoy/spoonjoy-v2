@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
+import { writesAtOnce } from "../helpers/flaky-d1";
 import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlite";
 import ListsPage, { action as listsAction, loader as listsLoader, meta as listsMeta } from "~/routes/households.$id.lists._index";
 import ListPage, { action as listAction, loader as listLoader, meta as listMeta } from "~/routes/households.$id.lists.$listId";
@@ -91,6 +92,28 @@ describe("/households/:id/lists", () => {
     expect(payload(await call(listsLoader, { id: "h1" }, "ben")).canEdit).toBe(true);
     expect(listsMeta({ data: { household: { name: "The Lee kitchen" } } } as never)).toEqual([{ title: "Shopping lists - The Lee kitchen - Spoonjoy" }]);
     expect(listsMeta({ data: undefined } as never)).toEqual([{ title: "Shopping lists - Spoonjoy" }]);
+  });
+
+  it("says what the first send saved when the name changed before sending again, and makes no second list", async () => {
+    const send = (name: string) => call(listsAction, { id: "h1" }, "ann", { intent: "create", name, token: "list-form" });
+    const place = ((await send("Groceries")) as Response).headers.get("Location");
+    const again = await send("Weekend");
+    expect(statusOf(again)).toBe(409);
+    expect(payload(again).savedEarlier).toEqual({ message: "“Groceries” was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.", href: place });
+    expect(payload(await call(listsLoader, { id: "h1" }, "ann")).lists.map((list: { name: string }) => list.name)).toEqual(["Groceries"]);
+  });
+
+  it("makes one list when the form is sent twice at once with different names, and says so to the later one", async () => {
+    const using = { DB: writesAtOnce(database.binding, /INSERT INTO "HouseholdList"/) };
+    const answers = await Promise.all(["Groceries", "Costco"].map((name) =>
+      call(listsAction, { id: "h1" }, "ann", { intent: "create", name, token: "list-form" }, using)));
+    const { lists } = payload(await call(listsLoader, { id: "h1" }, "ann"));
+    expect(lists).toHaveLength(1);
+    const href = `/households/h1/lists/${lists[0].id}`;
+    expect((answers.find((answer) => answer instanceof Response) as Response).headers.get("Location")).toBe(href);
+    expect(payload(answers.find((answer) => !(answer instanceof Response))).savedEarlier).toMatchObject({
+      message: expect.stringContaining(`“${lists[0].name}” was saved`), href,
+    });
   });
 
   it("makes one list, and adds an item once, when the same form is sent again after a lost answer", async () => {

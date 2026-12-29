@@ -149,6 +149,19 @@ describe("saveAccountIdentity", () => {
     expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).emailVerifiedAt).toBeNull();
   });
 
+  it("ends the sign-up that made the account when the email changes, and no one else's", async () => {
+    await db.user.update({ where: { id: userId }, data: { hashedPassword: "made here" } });
+    for (const hashedPassword of ["made here", "someone else's"]) {
+      await db.signUpCode.create({ data: { id: hashedPassword, email: "old@example.com", username: "original_chef", hashedPassword, codeHash: "code", createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000) } });
+    }
+    const change = { userId, email: "new@example.com", username: "renamed_chef", usernameChanged: true };
+
+    await saveAccountIdentity(db, { ...change, emailChanged: false });
+    expect(await db.signUpCode.count()).toBe(2);
+    await saveAccountIdentity(db, { ...change, emailChanged: true });
+    expect((await db.signUpCode.findMany()).map(({ id }) => id)).toEqual(["someone else's"]);
+  });
+
   // Review of audit finding 2: clearing the verification in a second write left the old
   // verification on the new address if that write failed (a D1 error, the Worker cut off).
   it("clears the verification in the same write that changes the email", async () => {

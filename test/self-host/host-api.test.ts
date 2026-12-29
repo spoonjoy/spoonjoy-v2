@@ -74,6 +74,67 @@ describe("hostApi", () => {
     expect(calls).toEqual([["backUp", "manual"], ["restore", path.join(backupsDir, NAME)]]);
   });
 
+  it("backs up once when the same press is sent again after a lost answer, while the first still runs too", async () => {
+    let finish!: () => void;
+    const backUp = vi.fn(async () => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { name: `backup-${backUp.mock.calls.length}` };
+    });
+    const { call } = api({ backUp });
+    const first = call("POST", "/backups?key=press-one");
+    const whileRunning = call("POST", "/backups?key=press-one");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    finish();
+    const afterwards = call("POST", "/backups?key=press-one");
+    for (const answer of [first, whileRunning, afterwards]) expect(await (await answer).json()).toEqual({ name: "backup-1" });
+    expect(backUp).toHaveBeenCalledTimes(1);
+
+    const next = call("POST", "/backups?key=press-two");
+    await vi.waitFor(() => expect(backUp).toHaveBeenCalledTimes(2));
+    finish();
+    expect(await (await next).json()).toEqual({ name: "backup-2" });
+  });
+
+  it("still knows a press after another one was turned away while it ran", async () => {
+    let finish!: () => void;
+    const backUp = vi.fn(async () => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { name: `backup-${backUp.mock.calls.length}` };
+    });
+    const { call } = api({ backUp });
+    const first = call("POST", "/backups?key=press-one");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect((await call("POST", "/backups?key=press-two")).status).toBe(409);
+    finish();
+    await first;
+    expect(await (await call("POST", "/backups?key=press-one")).json()).toEqual({ name: "backup-1", madeAt: expect.any(String) });
+    expect(backUp).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the backup was made to a press sent again within minutes, and makes a new one for a press hours later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T08:00:00Z") });
+    try {
+      const { call, calls } = api();
+      const press = async () => (await call("POST", "/backups?key=press-one")).json();
+      expect(await press()).not.toHaveProperty("madeAt");
+      vi.setSystemTime(new Date("2026-12-27T08:04:00Z"));
+      expect(await press()).toEqual({ name: "spoonjoy-manual-new.tar.gz", rows: 3, madeAt: "2026-12-27T08:00:00.000Z" });
+      expect(calls).toHaveLength(1);
+      vi.setSystemTime(new Date("2026-12-27T11:00:00Z"));
+      expect(await press()).not.toHaveProperty("madeAt");
+      expect(calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries again when the same press is sent after a backup that failed", async () => {
+    const backUp = vi.fn().mockRejectedValueOnce(new Error("disk full")).mockResolvedValue({ name: "made" });
+    const { call } = api({ backUp });
+    expect((await call("POST", "/backups?key=press-one")).status).toBe(500);
+    expect(await (await call("POST", "/backups?key=press-one")).json()).toEqual({ name: "made" });
+  });
+
   it("hands over a backup file to download", async () => {
     const response = await api().call("GET", `/backups/${NAME}`);
     expect(response.status).toBe(200);

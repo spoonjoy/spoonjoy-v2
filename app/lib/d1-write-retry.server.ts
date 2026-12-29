@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { data } from "react-router";
 import { d1TransientKind, DEFAULT_D1_RETRY_DELAYS_MS, type D1TransientKind } from "./d1-transient-retry.server";
+import type { IdRange } from "./d1-write.server";
+import type { SavedEarlier } from "./lost-request";
 import { qaErrorLogsEnabled } from "./qa-error-logs.server";
 
 /**
@@ -170,6 +172,60 @@ export async function idForWriteToken(kind: string, userId: string, token: strin
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${kind}\u0000${userId}\u0000${token}`)));
   const hex = Array.from(digest.subarray(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** What a create form writes: its row's id, and where to find what the same form wrote before. */
+export interface SentForm {
+  id: string;
+  /** Matches the ids of every row this form's token wrote, whatever its words were; null when the form sent no token. */
+  sameForm: IdRange | null;
+  /** The id the form's token alone made before the words were part of it: such a row can't tell what its words were. */
+  wordlessId?: string;
+}
+
+/**
+ * The id for the row a create form makes, from the form's write token (as `idForWriteToken`) and from what the form
+ * says. The first half is the token's and the second half the words', so a form sent again finds the row the first one
+ * made, and can tell whether its words have changed since: same words, same id. `savedEarlierAnswer` answers changed
+ * ones. Changed words have another id, so the write itself must check that no row is in `sameForm` (`noRowInRange`). A
+ * file counts by its name, type and size.
+ */
+export async function sentForm(kind: string, userId: string, form: FormData, tokenField: string): Promise<SentForm> {
+  const token = formWriteToken(form.get(tokenField));
+  if (!token) return { id: crypto.randomUUID(), sameForm: null };
+  const words = [...form.entries()]
+    .filter(([name]) => name !== tokenField)
+    .map(([name, value]) => [name, typeof value === "string" ? value.trim() : [value.name, value.type, value.size]]);
+  const wordlessId = await idForWriteToken(kind, userId, token);
+  const start = wordlessId.slice(0, 19);
+  const end = (await idForWriteToken(kind, userId, JSON.stringify(words))).slice(19);
+  // "g" sorts after every hex digit.
+  return { id: `${start}${end}`, sameForm: { gte: start, lt: `${start}g` }, wordlessId };
+}
+
+/** Whether `id` is a row the same form wrote. */
+export function isFromSameForm({ sameForm }: SentForm, id: string): boolean {
+  return sameForm !== null && id >= sameForm.gte && id < sameForm.lt;
+}
+
+/**
+ * The answer to a create form that was sent again with other words than the ones its first send saved, or whose first
+ * send doesn't tell what its words were (`wordlessId`): nothing is written, the page keeps what the person wrote, and
+ * `keepPageWhenLost` shows what is saved with a way to open it. The page then takes a new token (`useCreateFormToken`),
+ * so sending again makes a new one, as the message says.
+ *
+ * A page that doesn't read `savedEarlier`, one opened before it existed or not hydrated yet, shows `error` or
+ * `errors.general` instead, which `keepPageWhenLost` takes out. Such a page keeps its token, so it has to be opened again.
+ */
+export function savedEarlierAnswer<More extends object = object>(
+  { wordlessId }: SentForm,
+  { id, name, href }: { id: string; name: string; href: string },
+  more?: More,
+) {
+  const saved = `${name} was saved the first time you sent this.${id === wordlessId ? "" : " What you changed since then isn't in it."}`;
+  const savedEarlier: SavedEarlier = { message: `${saved} Sending this again makes a new one.`, href };
+  const error = `${saved} To make a new one, copy anything you want to keep, then open this page again.`;
+  return data({ ...(more as More), error, errors: { general: error }, savedEarlier }, { status: 409 });
 }
 
 /**

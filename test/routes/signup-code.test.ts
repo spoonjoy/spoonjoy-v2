@@ -78,7 +78,30 @@ describe("signing up on a hosted server", () => {
     expect(user).toMatchObject({ email: EMAIL, username: "new_cook" });
     expect(user!.emailVerifiedAt).toBeInstanceOf(Date);
     expect(await db.serverSetting.count()).toBe(0);
-    expect(await load(cookie)).toEqual({ oauthProviders: [] });
+  });
+
+  it("signs in the person who sends the code again after a lost answer", async () => {
+    const cookie = await askForCode();
+    const code = await mailedCode();
+    await post({ step: "code", code }, { cookie });
+    // The answer never arrived, so the browser still holds the sign-up and a reload still asks for the code.
+    expect(await load(cookie)).toEqual({ oauthProviders: [], codeSentTo: EMAIL });
+    const again = (await post({ step: "code", code }, { cookie })) as Response;
+    expect(again.status).toBe(302);
+    expect(again.headers.get("Location")).toBe("/");
+    expect(again.headers.getSetCookie().some((value) => value.startsWith("__sj_sign_up=;"))).toBe(true);
+    expect(await db.user.count()).toBe(1);
+  });
+
+  it("signs in the person who sends the sign-up form again once their account is made, and mails no code", async () => {
+    const cookie = await askForCode();
+    await post({ step: "code", code: await mailedCode() }, { cookie });
+    await db.emailOutbox.deleteMany({});
+    const again = (await post(DETAILS)) as Response;
+    expect(again.status).toBe(302);
+    expect(again.headers.get("Location")).toBe("/");
+    expect(await db.user.count()).toBe(1);
+    expect(await db.emailOutbox.count()).toBe(0);
   });
 
   it("returns to the assistant's consent screen once the code is typed", async () => {
@@ -99,7 +122,7 @@ describe("signing up on a hosted server", () => {
     const second = await mailedCode();
     if (first !== second) expect(problemOf(await post({ step: "code", code: first }, { cookie })).errors.code).toBe(SIGN_UP_MESSAGES.wrong);
     expect(((await post({ step: "code", code: second }, { cookie })) as Response).status).toBe(302);
-    expect(problemOf(await post({ step: "resend" }, { cookie }))).toEqual({ status: 400, errors: { general: SIGN_UP_MESSAGES.expired } });
+    expect(problemOf(await post({ step: "resend" }))).toEqual({ status: 400, errors: { general: SIGN_UP_MESSAGES.expired } });
   });
 
   it("goes back to the form with what was typed, or an empty one when the code had expired", async () => {

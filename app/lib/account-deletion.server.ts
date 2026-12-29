@@ -223,6 +223,8 @@ export function accountDeletionStatements(userId: string, now: Date): D1Query[] 
     ],
     // The account. Its cookbooks, shopping list, spoons, push subscriptions and devices,
     // Notifications, preferences, idempotency keys and sync tombstones cascade.
+    // A sign-up is kept until its code expires, and the code would make this account again.
+    [`DELETE FROM "SignUpCode" WHERE "email" = (SELECT "email" FROM "User" WHERE "id" = ?)`, id],
     [`DELETE FROM "User" WHERE "id" = ?`, id],
     // With the account's forks, saves and cooks gone, the recipes only it was still engaged with, and
     // any left over from before: their photos are queued, forks and planned meals let go, then they go.

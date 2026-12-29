@@ -20,7 +20,7 @@ const flagsWithoutRoadmap: Record<string, string> = {};
 // page, journey or API brings no new file, so whatIsNew below asks about those.
 const builtFrom: Record<string, string[]> = {
   "import-text-and-photos": ["recipe-editing.journey.ts"],
-  "step-by-step-cooking": ["cooking.journey.ts", "cooking.mobile.journey.ts", "test-kitchen.journey.ts"],
+  "step-by-step-cooking": ["cooking.journey.ts", "cooking.mobile.journey.ts", "cook-mode-large-text.mobile.journey.ts", "test-kitchen.journey.ts"],
   "cook-on-any-device": ["cook-session-sync.desktop.journey.ts", "cooking-now-postures.desktop.journey.ts"],
   "cook-notes": ["social.journey.ts"],
   cookbooks: ["cookbooks.journey.ts"],

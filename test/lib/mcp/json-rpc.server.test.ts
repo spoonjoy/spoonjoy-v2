@@ -1,10 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  INTERNAL_ERROR_MESSAGE,
   handleJsonRpcLine,
   handleJsonRpcMessage,
   parseJsonRpcLine,
   type JsonRpcToolRouter,
 } from "~/lib/mcp/json-rpc.server";
+import { ApiAuthError } from "~/lib/api-auth.server";
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
+import { StepUpdateError } from "~/lib/recipe-steps-update.server";
+import { SpoonNotFoundError, SpoonAuthError, SpoonValidationError } from "~/lib/recipe-spoon.server";
+import { ActiveRecipeTitleConflictError } from "~/lib/recipe-title-uniqueness.server";
+import { ForkSourceNotFoundError, ForkTitleExhaustedError } from "~/lib/recipe-fork.server";
+import { RecipeWriteInFlightError, RecipeWriteKeyConflictError } from "~/lib/recipe-write-dedupe.server";
+import { ObjectionableContentError } from "~/lib/objectionable-terms";
+import { PlanEntryConflictError } from "~/domains/planning";
 
 function router(overrides: Partial<JsonRpcToolRouter> = {}): JsonRpcToolRouter {
   return {
@@ -48,6 +58,61 @@ describe("parseJsonRpcLine", () => {
 });
 
 describe("json-rpc MCP server", () => {
+  it.each([
+    new ApiAuthError("username is taken", 409),
+    new SpoonjoyRefusal("This server doesn't keep cook progress.", 503),
+    new StepUpdateError("step is invalid"),
+    new SpoonValidationError("invalid spoon"),
+    new SpoonAuthError("not your spoon"),
+    new SpoonNotFoundError("spoon not found"),
+    new ActiveRecipeTitleConflictError(),
+    new ForkSourceNotFoundError("missing"),
+    new ForkTitleExhaustedError("recipe"),
+    new RecipeWriteInFlightError(),
+    new RecipeWriteKeyConflictError(),
+    new ObjectionableContentError(),
+    new PlanEntryConflictError(),
+  ])("keeps intentional refusals actionable: $message", async (refusal) => {
+    const onError = vi.fn();
+    const result = await handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x" } },
+      router({ callTool: async () => { throw refusal; } }), { onError },
+    );
+    expect(result).toMatchObject({ error: { code: -32602, message: refusal.message } });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it.each([new ApiAuthError("database secret", 503), "raw secret", { detail: "database secret" }])(
+    "hides unexpected failures and reports the original value", async (failure) => {
+      const onError = vi.fn();
+      const result = await handleJsonRpcMessage(
+        { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "x" } },
+        router({ callTool: async () => { throw failure; } }), { onError },
+      );
+      expect(result).toMatchObject({ error: { code: -32603, message: INTERNAL_ERROR_MESSAGE } });
+      expect(onError).toHaveBeenCalledExactlyOnceWith(failure);
+    },
+  );
+  it("hides unexpected tool failures while reporting the original error", async () => {
+    const error = new Error("database connector: internal details");
+    const onError = vi.fn();
+    const response = await handleJsonRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "set_profile_photo" } },
+      router({ callTool: async () => { throw error; } }),
+      { onError },
+    );
+
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32603,
+        message: "Spoonjoy hit a problem it didn't expect and may not have finished. Check whether the change happened before trying again.",
+      },
+    });
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
   it("returns parse and invalid request errors", async () => {
     await expect(handleJsonRpcLine("{", router())).resolves.toMatchObject({
       id: null,
@@ -161,14 +226,14 @@ describe("json-rpc MCP server", () => {
     });
 
     await expect(handleJsonRpcLine(JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/list" }), router({ listTools: () => { throw new Error("boom"); } }))).resolves.toMatchObject({
-      error: { code: -32603, message: "boom" },
+      error: { code: -32603, message: INTERNAL_ERROR_MESSAGE },
     });
 
     await expect(handleJsonRpcLine(
       JSON.stringify({ jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "explode" } }),
       router({ callTool: async () => { throw "string boom"; } })
     )).resolves.toMatchObject({
-      error: { code: -32602, message: "string boom" },
+      error: { code: -32603, message: INTERNAL_ERROR_MESSAGE },
     });
   });
 
@@ -278,7 +343,7 @@ describe("json-rpc MCP server", () => {
       { onError },
     );
     expect(onError).toHaveBeenCalledExactlyOnceWith(boom);
-    expect(response).toMatchObject({ error: { code: -32602, message: "kaboom" } });
+    expect(response).toMatchObject({ error: { code: -32603, message: INTERNAL_ERROR_MESSAGE } });
   });
 
   it("preserves a typed transient tool error code and data", async () => {
@@ -318,7 +383,7 @@ describe("json-rpc MCP server", () => {
     });
   });
 
-  it("keeps ordinary thrown tool validation errors at exact -32602 without data", async () => {
+  it("does not trust an ordinary error even when it sounds like a refusal", async () => {
     const ordinary = await handleJsonRpcMessage(
       { jsonrpc: "2.0", id: "ordinary", method: "tools/call", params: { name: "invalid" } },
       router({ callTool: async () => { throw new Error("recipeId is required"); } }),
@@ -326,7 +391,7 @@ describe("json-rpc MCP server", () => {
     expect(ordinary).toEqual({
       jsonrpc: "2.0",
       id: "ordinary",
-      error: { code: -32602, message: "recipeId is required" },
+      error: { code: -32603, message: INTERNAL_ERROR_MESSAGE },
     });
   });
 });

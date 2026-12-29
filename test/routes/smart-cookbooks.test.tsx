@@ -10,6 +10,7 @@ import NewSmartCookbook, { action as newAction, loader as newLoader, meta as new
 import SmartCookbookPage, { action as pageAction, loader as pageLoader, meta as pageMeta } from "~/routes/cookbooks.smart.$id";
 import CookbooksIndex, { loader as cookbooksLoader } from "~/routes/cookbooks._index";
 import { cleanupDatabase } from "../helpers/cleanup";
+import { writesAtOnce } from "../helpers/flaky-d1";
 import { sqliteD1 } from "../helpers/sqlite-d1";
 import { createTestRoutesStub } from "../utils";
 import { createDrawerRecipe, createDrawerUser, sessionHeaders } from "./kitchen-drawer-test-utils";
@@ -122,6 +123,48 @@ describe("smart cookbooks", () => {
     expect(soup.id).not.toBe(salad.id);
     expect(pageMeta({ data: loaded } as never)).toEqual([{ title: "Quick ones - Spoonjoy" }]);
     expect(pageMeta({ data: undefined } as never)).toEqual([{ title: "Smart cookbook - Spoonjoy" }]);
+  });
+
+  it("open the one the first send made when the same form is sent again, and say it is there when the form changed since", async () => {
+    const { cook, quick, pot } = await kitchen();
+    for (const context of [CONTEXT, { cloudflare: { env: { DB: sqliteD1().binding } } }]) {
+      await db.smartCookbook.deleteMany();
+      const send = (fields: [string, string][]) => create(cook.id, [["token", "form-opened-once"], ...fields], context);
+      const first: [string, string][] = [["title", "Quick ones"], ["with", quick.id]];
+      const place = redirectedTo(await send(first));
+      expect(place).toMatch(/^\/cookbooks\/smart\/.+$/);
+      expect(redirectedTo(await send(first))).toBe(place);
+
+      expect(await send([...first, ["without", pot.id]])).toMatchObject({
+        init: { status: 409 },
+        data: {
+          savedEarlier: { message: "“Quick ones” was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.", href: place },
+          // The form is keyed by these, so it keeps what the cook picked.
+          values: { title: "Quick ones", with: [quick.id], without: [pot.id] },
+        },
+      });
+      expect(await db.smartCookbook.count()).toBe(1);
+
+      // Sent twice at once, it is made once and both answers open it.
+      await db.smartCookbook.deleteMany();
+      const places = (await Promise.all([send(first), send(first)])).map(redirectedTo);
+      expect(places).toEqual([place, place]);
+    }
+  });
+
+  it("make one when the form is sent twice at once with different titles, and say so to the later one", async () => {
+    const { cook, quick } = await kitchen();
+    const context = { cloudflare: { env: { DB: writesAtOnce(sqliteD1().binding, /INSERT INTO "SmartCookbook"/) } } };
+    const answers = await Promise.all(["Quick ones", "Weeknights"].map((title) =>
+      create(cook.id, [["token", "form-opened-once"], ["title", title], ["with", quick.id]], context)));
+    const made = await db.smartCookbook.findMany();
+    expect(made).toHaveLength(1);
+    const href = `/cookbooks/smart/${made[0]!.id}`;
+    expect(redirectedTo(answers.find((answer) => answer instanceof Response))).toBe(href);
+    expect(answers.find((answer) => !(answer instanceof Response))).toMatchObject({
+      init: { status: 409 },
+      data: { savedEarlier: { message: expect.stringContaining(`“${made[0]!.title}” was saved`), href } },
+    });
   });
 
   it("refuse a form with no title, no rules, or a word that isn't allowed, and keep what the cook picked", async () => {

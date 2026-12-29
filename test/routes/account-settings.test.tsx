@@ -7,7 +7,9 @@ import { db } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
 import { createApiCredential, hashApiToken } from "~/lib/api-auth.server";
 import { issueConnectorTokens } from "~/lib/oauth-server.server";
-import { sessionStorage } from "~/lib/session.server";
+import * as sessions from "~/lib/session.server";
+import * as passwordChangedNotice from "~/lib/password-changed-notice.server";
+import { createUserSessionCookie, sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
 
@@ -1589,6 +1591,32 @@ describe("Account Settings Route", () => {
       const days = (stored.expiresAt!.getTime() - Date.now()) / 86_400_000;
       expect(days).toBeGreaterThan(89.99);
       expect(days).toBeLessThan(90.01);
+    });
+
+    it("leaves one token that works, the one it shows, when the same form is sent again after a lost answer", async () => {
+      const make = async (token: string, fields: Record<string, string> = {}) => {
+        const formData = new FormData();
+        for (const [name, value] of Object.entries({ intent: "createApiToken", token, ...fields })) formData.append(name, value);
+        return ((await authenticatedPost(formData)) as unknown as { data: { token: { id: string; secret: string } } }).data.token;
+      };
+      await make("form-opened-once");
+      // They changed the name and the kind before sending again: the token is what they asked for last.
+      const shown = await make("form-opened-once", { name: "Kitchen display", purpose: "program" });
+
+      const [stored, ...others] = await db.apiCredential.findMany({ where: { userId: testUserId } });
+      expect(others).toEqual([]);
+      expect(stored).toMatchObject({
+        id: shown.id,
+        name: "Kitchen display",
+        scopes: expect.stringContaining("shopping_list:write"),
+        tokenHash: await hashApiToken(shown.secret),
+        tokenPrefix: shown.secret.slice(0, 12),
+        revokedAt: null,
+      });
+      expect((stored!.expiresAt!.getTime() - Date.now()) / 86_400_000).toBeGreaterThan(89);
+
+      await make("form-opened-again");
+      await expect(db.apiCredential.count({ where: { userId: testUserId } })).resolves.toBe(2);
     });
 
     it("makes the narrowest token, for moving the kitchen, for a purpose it doesn't know", async () => {
@@ -4200,6 +4228,70 @@ describe("Account Settings Route", () => {
 
         expect(result.success).toBe(false);
         expect(result.error).toBe("current_password_required");
+      });
+
+      describe("sent again after a lost answer", () => {
+        const change = (cookieHeader: string, newPassword: string, env: Record<string, unknown> | null = null) => action({
+          request: new UndiciRequest("http://localhost:3000/account/settings", {
+            method: "POST",
+            headers: { Cookie: cookieHeader, "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ intent: "changePassword", currentPassword: "testPassword123", newPassword, confirmPassword: newPassword }).toString(),
+          }),
+          context: { cloudflare: { env } },
+          params: {},
+        } as never).catch((thrown: unknown) => {
+          if (thrown instanceof Response) return thrown;
+          throw thrown;
+        });
+        const cookieFor = async () => (await createUserSessionCookie(testUserId)).split(";")[0]!;
+
+        it("says the password was changed on the way to log in, only when the new password is the account's", async () => {
+          const stale = await cookieFor();
+          expect((await change(stale, "newSecurePassword456!") as { data: { success: boolean } }).data.success).toBe(true);
+
+          const endSession = vi.spyOn(sessions, "destroyUserSession");
+          const startSession = vi.spyOn(sessions, "createUserSessionCookie");
+          const remember = vi.spyOn(passwordChangedNotice, "rememberPasswordChanged");
+          const addHeader = vi.spyOn(Headers.prototype, "append");
+          const again = await change(stale, "newSecurePassword456!") as Response;
+          expect(again.status).toBe(302);
+          expect(again.headers.get("Location")).toBe("/login?redirectTo=%2Faccount%2Fsettings");
+          // Log-in says so to this browser, and to no one else.
+          expect(remember).toHaveBeenCalledTimes(1);
+          expect(addHeader).toHaveBeenCalledWith("Set-Cookie", await remember.mock.results[0]!.value);
+          // Signed out as before: the old session gets no new one.
+          expect(endSession).toHaveBeenCalledTimes(1);
+          expect(startSession).not.toHaveBeenCalled();
+
+          const guess = await change(stale, "someOtherPassword789!") as Response;
+          expect(guess.headers.get("Location")).toBe("/login?redirectTo=%2Faccount%2Fsettings");
+          const limiter = { limit: vi.fn().mockResolvedValue({ success: false }) };
+          const limited = await change(stale, "newSecurePassword456!", { AUTH_IP_RATE_LIMITER: limiter }) as Response;
+          expect(limiter.limit).toHaveBeenCalledTimes(1);
+          expect(limited.headers.get("Location")).toBe("/login?redirectTo=%2Faccount%2Fsettings");
+          const signOut = await action({
+            request: new UndiciRequest("http://localhost:3000/account/settings", {
+              method: "POST", headers: { Cookie: stale }, body: new URLSearchParams({ intent: "signOutEverywhere" }),
+            }),
+            context: { cloudflare: { env: null } },
+            params: {},
+          } as never).catch((thrown: Response) => thrown) as Response;
+          expect(signOut.headers.get("Location")).toBe("/login?redirectTo=%2Faccount%2Fsettings");
+          const stranger = await change("", "newSecurePassword456!") as Response;
+          expect(stranger.headers.get("Location")).toBe("/login?redirectTo=%2Faccount%2Fsettings");
+          await db.user.update({ where: { id: testUserId }, data: { hashedPassword: null, salt: null } });
+          expect((await change(stale, "newSecurePassword456!") as Response).headers.get("Location")).toBe("/login?redirectTo=%2Faccount%2Fsettings");
+          expect(remember).toHaveBeenCalledTimes(1);
+        });
+
+        it("says the password is already the new one when the new sign-in did arrive", async () => {
+          expect((await change(await cookieFor(), "newSecurePassword456!") as { data: { success: boolean } }).data.success).toBe(true);
+          const fresh = await cookieFor();
+          expect(await change(fresh, "newSecurePassword456!")).toEqual({
+            success: true, intent: "changePassword", message: "Your password was already changed to this one.",
+          });
+          expect(await change(fresh, "someOtherPassword789!")).toMatchObject({ success: false, error: "invalid_current_password" });
+        });
       });
 
       it("should return error when trying to change password for OAuth-only user (no password set)", async () => {

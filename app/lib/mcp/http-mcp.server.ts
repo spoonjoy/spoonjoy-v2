@@ -421,9 +421,10 @@ export async function handleMcpHttpRequest(params: HandleMcpHttpRequestParams): 
   let principal: ApiPrincipal | null = null;
   let legacyOAuthResourceAllowed: boolean | undefined;
   // Surface unexpected exceptions in the token check and tool dispatch to PostHog. Without
-  // this they become a 503, or a JSON-RPC -32603 with the message on the wire, and leave no
+  // this they become a 503, or a generic JSON-RPC -32603, and leave no
   // record of the original stack in observability.
   const onError = (error: unknown) => {
+    console.error("An MCP request threw something Spoonjoy didn't expect", error);
     if (!waitUntil || !cloudflareEnv) return;
     const phConfig = resolvePostHogServerConfig(cloudflareEnv);
     if (!phConfig.enabled) return;

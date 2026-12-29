@@ -16,6 +16,7 @@ import {
 import { inviteStatus, validateInviteInput, type HouseholdInvite, type InviteStatus } from "../model/invite";
 import type { HouseholdMemberView, HouseholdStore, HouseholdSummary, StoredInvite } from "./household-store";
 import { renderAccountEmail, type AccountEmailContent, type Email } from "~/domains/platform";
+import type { IdRange } from "~/lib/d1-write.server";
 
 export type HouseholdView = {
   id: string;
@@ -49,14 +50,17 @@ export async function hashInviteToken(token: string): Promise<string> {
   return Buffer.from(digest).toString("hex");
 }
 
-/** Starts a household. A caller that may send the same one twice gives its `id`, and it is started once. */
+/**
+ * Starts a household. A caller that may send the same one twice gives its `id`, and it is started once. With `sameForm`,
+ * it isn't started when the owner is in one with an id in that range; the caller then looks for that one.
+ */
 export async function createHousehold(
   store: HouseholdStore,
-  { id = crypto.randomUUID(), userId, name, now }: { id?: string; userId: string; name: unknown; now: Date },
+  { id = crypto.randomUUID(), sameForm, userId, name, now }: { id?: string; sameForm?: IdRange | null; userId: string; name: unknown; now: Date },
 ): Promise<Validated<{ id: string; name: string }>> {
   const checked = validateHouseholdName(name);
   if (!checked.ok) return checked;
-  await store.insertHousehold({ id, name: checked.value, ownerId: userId, now });
+  await store.insertHousehold({ id, sameForm, name: checked.value, ownerId: userId, now });
   return { ok: true, value: { id, name: checked.value } };
 }
 
@@ -86,18 +90,23 @@ export async function renameHousehold(
   return { ok: true, value: { id: householdId, name: checked.value } };
 }
 
+/**
+ * Makes an invite and answers its token, which is shown or mailed once and never stored. A caller that may send the same
+ * form twice gives the invite's `id`, and there is one invite. `fresh` is false when that invite was already there and
+ * its mailed link still works or let its person in, so the token answered now opens nothing.
+ */
 export async function createInvite(
   store: HouseholdStore,
-  { householdId, userId, input, now }: { householdId: string; userId: string; input: Record<string, unknown>; now: Date },
-): Promise<Validated<{ invite: HouseholdInvite; token: string }>> {
+  { id = crypto.randomUUID(), householdId, userId, input, now }: { id?: string; householdId: string; userId: string; input: Record<string, unknown>; now: Date },
+): Promise<Validated<{ invite: HouseholdInvite; token: string; fresh: boolean }>> {
   const me = (await store.members(householdId)).find((member) => member.userId === userId);
   if (!can(me, "invite")) return forbid("Only an owner can invite people.");
   const checked = validateInviteInput(input, now);
   if (!checked.ok) return checked;
   const token = generateInviteToken();
-  const invite: HouseholdInvite = { id: crypto.randomUUID(), householdId, revokedAt: null, ...checked.value };
-  await store.insertInvite(invite, { createdById: userId, tokenHash: await hashInviteToken(token), now });
-  return { ok: true, value: { invite, token } };
+  const invite: HouseholdInvite = { id, householdId, revokedAt: null, ...checked.value };
+  const fresh = await store.insertInvite(invite, { createdById: userId, tokenHash: await hashInviteToken(token), now });
+  return { ok: true, value: { invite, token, fresh } };
 }
 
 /**
@@ -141,12 +150,15 @@ export function householdInviteEmail({ inviter, household, viewer, link, days, a
  * Sends an invite to one address: an invite only that address's account can use, mailed with its link, which
  * `joinUrl` makes from the token. When the mail can't be sent the invite is turned off again, so no one holds a link
  * that was never delivered. `androidUrl` makes the mail's link for hearing about the Android app from the invited
- * address: this mail goes to that one address, so it is the only place the address may ride along.
+ * address: this mail goes to that one address, so it is the only place the address may ride along. A caller that may
+ * send the same form twice gives the invite's `id`, and the address is mailed once; `sentBefore` then says the invite was
+ * there already, whose mail may still be on its way or be turned down yet.
  */
 export async function emailInvite(
   store: HouseholdStore,
   email: Email,
-  { householdId, userId, input, now, joinUrl, androidUrl }: {
+  { id, householdId, userId, input, now, joinUrl, androidUrl }: {
+    id?: string;
     householdId: string;
     userId: string;
     input: Record<string, unknown>;
@@ -154,12 +166,13 @@ export async function emailInvite(
     joinUrl: (token: string) => string;
     androidUrl?: (email: string) => string;
   },
-): Promise<Validated<{ to: string }>> {
+): Promise<Validated<{ to: string; sentBefore?: true }>> {
   if (typeof input.email !== "string" || !input.email.trim()) return fail("Enter the email address to send the invite to.");
-  const made = await createInvite(store, { householdId, userId, input, now });
+  const made = await createInvite(store, { id, householdId, userId, input, now });
   if (!made.ok) return made;
-  const { invite, token } = made.value;
+  const { invite, token, fresh } = made.value;
   const to = invite.email!;
+  if (!fresh) return { ok: true, value: { to, sentBefore: true } };
   const [household, members] = await Promise.all([store.household(householdId), store.members(householdId)]);
   const name = household!.name;
   const inviter = members.find((member) => member.userId === userId)!.username;

@@ -416,6 +416,33 @@ body {
   [data-message-room] {
     padding-bottom: var(--sj-message-room);
   }
+
+  /* The viewport that centres a confirm box ends above the message instead: HX holds an open box's top where it was
+     until the viewport's own height changes, and padding doesn't change that. */
+  [data-ouro="dialog-viewport"][data-message-room] {
+    bottom: var(--sj-message-room);
+    padding-bottom: 0;
+  }
+
+  /* That box's place is clear of the message at the bottom only. Keyboard focus can have sent the message to the
+     window's top before the box opened, and HX may leave it there, over the box. So its place at the top is where it
+     rests at the bottom: the room, less the gap above the message. */
+  body:has([data-ouro="dialog-viewport"][data-message-room]) [data-ouro="toaster"] {
+    --ouro-toaster-moved-top: calc(100% - var(--sj-message-room) + 0.5rem) !important;
+  }
+
+  /* A confirm box too tall for what is left scrolls to its buttons. */
+  [data-message-room] > [data-ouro-confirm] {
+    overflow-y: auto;
+  }
+}
+
+/* A phone on its side has no room for a confirm box above a message raised over the tab bar, which the box's
+   backdrop covers anyway, so the message goes down to the window's edge meanwhile. */
+@media screen and (width < 64rem) and (max-height: 30rem) {
+  body:has([data-ouro-confirm]) [data-ouro="toaster"] {
+    bottom: var(--ouro-toaster-bottom, 1rem);
+  }
 }
 
 ::selection {

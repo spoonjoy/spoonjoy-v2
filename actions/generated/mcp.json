@@ -1,5 +1,5 @@
 {
-  "generator": "ouro-actions 0.15.0",
+  "generator": "ouro-actions 1.17.17",
   "set": "spoonjoy",
   "tools": [
     {
@@ -476,7 +476,8 @@
                       },
                       "quantity": {
                         "type": "number",
-                        "description": "How much, as a number."
+                        "description": "How much, as a number above 0.",
+                        "exclusiveMinimum": 0
                       },
                       "unit": {
                         "type": "string",
@@ -602,7 +603,8 @@
                     "number",
                     "null"
                   ],
-                  "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it."
+                  "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.",
+                  "exclusiveMinimum": 0
                 },
                 "ingredients": {
                   "type": "array",
@@ -617,7 +619,8 @@
                       },
                       "quantity": {
                         "type": "number",
-                        "description": "How much, as a number."
+                        "description": "How much, as a number above 0.",
+                        "exclusiveMinimum": 0
                       },
                       "unit": {
                         "type": "string",
@@ -680,7 +683,8 @@
                     "number",
                     "null"
                   ],
-                  "description": "How long the step takes, in minutes, or null to clear it."
+                  "description": "How long the step takes, in minutes, or null to clear it.",
+                  "exclusiveMinimum": 0
                 },
                 "outputStepNums": {
                   "type": "array",
@@ -1075,7 +1079,7 @@
     {
       "name": "add_shopping_list_item",
       "title": "Add to list",
-      "description": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one.",
+      "description": "Add or restore one item on the person's shopping list. It adds to the quantity of a matching item still on the list (same ingredient and unit); a removed or cleared matching item comes back at the added quantity, not on top of its old one. For a household's shared list, pass its id from list_households as listId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1086,11 +1090,11 @@
           "quantity": {
             "type": "number",
             "description": "How many or how much, as a number above 0. Leave it out when it doesn't matter.",
-            "minimum": 0
+            "exclusiveMinimum": 0
           },
           "listId": {
             "type": "string",
-            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+            "description": "A list your household shares. Leave it out for your own list."
           },
           "unit": {
             "type": "string",
@@ -1127,7 +1131,7 @@
     {
       "name": "get_shopping_list",
       "title": "Get shopping list",
-      "description": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's list (listId) holds lines of text instead: each item's text, whether it is checked and who added it.",
+      "description": "Fetch the configured owner shopping list. Each item has its aisle (key and label), the aisle the shopping list page files it under: its stored category, or else the aisle its name falls in. forRecipes names the person's own recipes that call for what is on the list, as the page's For these recipes panel does, most items first: each recipe's id and title, the list's items it calls for (itemIds) and those not yet checked (toBuyItemIds). Use it to say what they are shopping for and what a recipe still needs. A household's shared list, read by passing its id from list_households as listId, holds lines of text instead: each item's text, whether it is checked and who added it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1137,7 +1141,7 @@
           },
           "listId": {
             "type": "string",
-            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+            "description": "A list your household shares. Leave it out for your own list."
           }
         },
         "required": [],
@@ -1183,7 +1187,7 @@
     {
       "name": "set_shopping_list_item_checked",
       "title": "Check shopping-list item",
-      "description": "Set checked state for one active item on the configured owner shopping list.",
+      "description": "Set checked state for one active item on the configured owner shopping list. For a household's shared list, pass its id from list_households as listId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1193,7 +1197,7 @@
           },
           "listId": {
             "type": "string",
-            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+            "description": "A list your household shares. Leave it out for your own list."
           },
           "itemId": {
             "type": "string",
@@ -1220,7 +1224,7 @@
     {
       "name": "remove_shopping_list_item",
       "title": "Remove shopping-list item",
-      "description": "Soft-remove one item from the configured owner shopping list.",
+      "description": "Soft-remove one item from the configured owner shopping list. For a household's shared list, pass its id from list_households as listId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1230,7 +1234,7 @@
           },
           "listId": {
             "type": "string",
-            "description": "Optional. A household's shopping list, by its id from list_households. Leave it out for the person's own list."
+            "description": "A list your household shares. Leave it out for your own list."
           },
           "itemId": {
             "type": "string",
@@ -1299,7 +1303,7 @@
           "scaleFactor": {
             "type": "number",
             "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
-            "minimum": 0
+            "exclusiveMinimum": 0
           },
           "idempotencyKey": {
             "type": "string",
@@ -2268,7 +2272,7 @@
     {
       "name": "set_recipe_no_cover",
       "title": "Set recipe no cover",
-      "description": "Set an explicit no-cover state for a recipe after destructive no-cover confirmation.",
+      "description": "Put a recipe in its no-cover state, so it shows none on purpose. Send confirmNoCover as true yourself: the person's request is the go-ahead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2303,7 +2307,7 @@
     {
       "name": "archive_recipe_cover",
       "title": "Archive recipe cover",
-      "description": "Archive a Recipe Photo Studio cover. Archiving the active cover requires a replacement or explicit no-cover confirmation.",
+      "description": "Archive a Recipe Photo Studio cover. To archive the active cover, name a replacement, or send confirmNoCover as true to leave the recipe with none.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2424,7 +2428,7 @@
           "scaleFactor": {
             "type": "number",
             "description": "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.",
-            "minimum": 0,
+            "exclusiveMinimum": 0,
             "maximum": 50
           },
           "idempotencyKey": {
@@ -2522,7 +2526,7 @@
     {
       "name": "make_meal_plan_calendar_link",
       "title": "Make calendar link",
-      "description": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
+      "description": "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt wasn't null, tell them their old link has stopped, so any calendar that followed it needs this one.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2931,7 +2935,7 @@
     {
       "name": "remove_household_member",
       "title": "Remove from household",
-      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so ask first.",
+      "description": "Take someone out of a household the person owns, or, with the person's own userId, leave it. Coming back takes a new invite. When the last person leaves, the household is deleted with its lists and plan, so tell the person when that will happen.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2996,7 +3000,7 @@
     {
       "name": "delete_household_list",
       "title": "Delete shared list",
-      "description": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so ask first.",
+      "description": "Delete a household's shopping list and what is on it, for everyone in the household. Only the person who made it or an owner may. It can't be undone, so read it with get_shopping_list first, and tell the person what was on it.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3269,7 +3273,7 @@
     {
       "name": "change_username",
       "title": "Change username",
-      "description": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+      "description": "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
       "inputSchema": {
         "type": "object",
         "properties": {

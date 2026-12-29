@@ -125,7 +125,7 @@ describe("adding one shopping-list item", () => {
     });
     const write = vi.spyOn(db as unknown as { $executeRaw: () => Promise<number> }, "$executeRaw").mockResolvedValue(0);
 
-    await expect(addShoppingListItem(db, eggs(3))).rejects.toThrow("Shopping list item add kept losing to concurrent writes");
+    await expect(addShoppingListItem(db, eggs(3))).rejects.toThrow("The list kept changing while this was added, so it was not added. Try again.");
     expect(write).toHaveBeenCalledTimes(3);
   });
 });

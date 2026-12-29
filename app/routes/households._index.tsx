@@ -20,8 +20,8 @@ import {
   householdsRequest,
   listHouseholds,
 } from "~/domains/households-and-identity";
-import { formWriteToken, idForWriteToken } from "~/lib/d1-write-retry.server";
-import { useWriteToken } from "~/hooks/use-write-token";
+import { isFromSameForm, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
+import { useCreateFormToken } from "~/hooks/use-write-token";
 import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/lib/objectionable-terms";
 
 export function meta() {
@@ -50,11 +50,13 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (containsObjectionableContent(name)) {
     return data({ error: OBJECTIONABLE_CONTENT_MESSAGE }, { status: 400 });
   }
-  // Sent again after a lost answer, the same form opens the household the first one made.
-  const token = formWriteToken(form.get("token"));
-  const id = token ? await idForWriteToken("household", userId, token) : undefined;
-  const made = await createHousehold(store, { id, userId, name, now: new Date() });
+  // Sent again after a lost answer, the same form opens the household the first one made, or says it is there under the
+  // first name when the name has changed since.
+  const sent = await sentForm("household", userId, form, "token");
+  const made = await createHousehold(store, { ...sent, userId, name, now: new Date() });
   if (!made.ok) return data({ error: made.error }, { status: 400 });
+  const earlier = (await listHouseholds(store, userId)).find((household) => isFromSameForm(sent, household.id));
+  if (earlier && earlier.id !== sent.id) return savedEarlierAnswer(sent, { id: earlier.id, name: `“${earlier.name}”`, href: `/households/${earlier.id}` });
   return redirect(`/households/${made.value.id}`);
 }
 
@@ -65,7 +67,7 @@ function people(count: number): string {
 export default function HouseholdsIndex() {
   const { households, maxNameLength } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
-  const [token] = useWriteToken();
+  const token = useCreateFormToken(actionData);
 
   return (
     <CookbookPage>

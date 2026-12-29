@@ -16,7 +16,6 @@ import {
   buildMcpCanaryCleanupD1Args,
   buildMcpCanaryConnectionResourceD1Args,
   buildMcpCanaryLegacyRefreshInsertD1Args,
-  buildDisposableUserInsertD1Args,
   buildMcpCanaryUserLookupD1Args,
   buildUserCountD1Args,
   buildWorkerVersionRequestHeaders,
@@ -35,6 +34,7 @@ import {
   serializeSanitizedMcpCanaryReport,
   waitForWorkerChannelsReady,
 } from "./smoke-live-helpers.mjs";
+import { buildDisposableUserInsertD1Args } from "./smoke-disposable-user.mjs";
 
 const execFileAsync = promisify(execFile);
 // MCP-bound access tokens last 90 days (app/lib/oauth-server.server.ts OAUTH_MCP_ACCESS_TOKEN_TTL_SECONDS).

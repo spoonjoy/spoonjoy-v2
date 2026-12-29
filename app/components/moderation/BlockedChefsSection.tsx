@@ -1,4 +1,5 @@
 import { useFetcher } from "react-router";
+import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Button } from "~/components/ouro/button/button";
 import { Card } from "~/components/ouro/card/card";
 import { Link } from "~/components/ouro/link/link";
@@ -11,13 +12,14 @@ export interface BlockedChefRow {
 
 function BlockedChef({ chef }: { chef: BlockedChefRow }) {
   const fetcher = useFetcher();
+  const sendToModeration = useFormElsewhere(fetcher, "routes/moderation");
   return (
     <li className="flex items-center justify-between gap-3 py-3">
       <Link href={`/users/${chef.username}`}>@{chef.username}</Link>
-      <fetcher.Form method="post" action="/moderation">
+      <fetcher.Form method="post" action="/moderation" onSubmit={sendToModeration.onSubmit}>
         <input type="hidden" name="intent" value="unblock" />
         <input type="hidden" name="chefId" value={chef.id} />
-        <Button type="submit" variant="outline" tone="secondary" disabled={fetcher.state !== "idle"}>
+        <Button type="submit" variant="outline" tone="secondary" loading={sendToModeration.loading || fetcher.state !== "idle"} loadingLabel="Unblocking">
           Unblock
         </Button>
       </fetcher.Form>

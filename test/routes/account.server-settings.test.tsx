@@ -118,6 +118,46 @@ describe("/account/server", () => {
     expect(await serverInviteStatus(db, token)).toBe("revoked");
   });
 
+  it("leaves one invite link that works, the one it shows, when the same press is sent again after a lost answer", async () => {
+    const admin = await chef();
+    const make = async (token: string) => new URL(answer(await post(admin.cookie, { intent: "invite", token })).body.link!).searchParams.get("invite")!;
+    const lost = await make("pressed-once");
+    const shown = await make("pressed-once");
+    expect(await serverInviteStatus(db, shown)).toBe("valid");
+    expect(await serverInviteStatus(db, lost)).toBe("unknown");
+    expect(((await load(admin.cookie)) as { invites: unknown[] }).invites).toHaveLength(1);
+    // Another press makes another link, and leaves the one shown before working.
+    await make("pressed-again");
+    expect(await serverInviteStatus(db, shown)).toBe("valid");
+    expect(((await load(admin.cookie)) as { invites: unknown[] }).invites).toHaveLength(2);
+  });
+
+  it("sends a press again with the token it had, and a new press with a new one", async () => {
+    const replies: Array<Record<string, unknown> | null> = [
+      null,
+      { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc" },
+      null,
+      null,
+      { intent: "backup", success: true, made: { name: "b", rows: 1, photos: 0 } },
+    ];
+    const submitted = renderPage(
+      { signups: { mode: "invite", setBy: "default" }, invites: [], ai: NO_AI, backups: { schedule: null, keep: 7, backups: [] } },
+      () => (replies.shift() ?? null) as Record<string, unknown>,
+    );
+    for (const name of ["Make an invite link", "Back up now"]) {
+      for (let press = 1; press <= 3; press += 1) {
+        const before = submitted.length;
+        await userEvent.click(await screen.findByRole("button", { name }));
+        await waitFor(() => expect(submitted).toHaveLength(before + 1));
+        await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+      }
+      const [first, again, next] = submitted.splice(0).map((form) => form.get("token"));
+      expect(first).toMatch(/^[\w-]{36}$/);
+      expect(again).toBe(first);
+      expect(next).not.toBe(first);
+    }
+  });
+
   it("shows the switch and a fresh invite link to copy", async () => {
     const Stub = createTestRoutesStub([
       {
@@ -206,7 +246,7 @@ describe("/account/server", () => {
     await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
     await screen.findByRole("button", { name: "Revoke" });
     await expect.poll(() => submitted.map((form) => Object.fromEntries(form))).toEqual([
-      { intent: "invite" },
+      { intent: "invite", token: expect.any(String) },
       { intent: "revoke", inviteId: "invite-1" },
     ]);
   });
@@ -263,10 +303,13 @@ describe("/account/server", () => {
         restored: { rows: 312, photos: 5, createdAt: "2026-11-23T10:00:00.000Z", savedFirst: "spoonjoy-before-restore-2026-11-23T11-00-00Z.tar.gz" },
       });
       await post(admin.cookie, { intent: "restore" }, env);
+      // The server around the Worker recognises a press sent again by its key.
+      await post(admin.cookie, { intent: "backup", token: "pressed-once" }, env);
       expect(calls).toEqual([
         "POST http://self-host/backups",
         `POST http://self-host/backups/${NAME}/restore`,
         "POST http://self-host/backups//restore",
+        "POST http://self-host/backups?key=pressed-once",
       ]);
     });
 
@@ -337,7 +380,18 @@ describe("/account/server", () => {
       expect(await screen.findByRole("status")).toHaveTextContent("Backed up 312 rows and 5 photos.");
       await userEvent.click(screen.getByRole("button", { name: "Back up now" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("A backup or restore is already running.");
-      expect(submitted.map((form) => Object.fromEntries(form))).toEqual([{ intent: "backup" }, { intent: "backup" }]);
+      expect(submitted.map((form) => Object.fromEntries(form))).toEqual([
+        { intent: "backup", token: expect.any(String) },
+        { intent: "backup", token: expect.any(String) },
+      ]);
+    });
+
+    it("says when the backup was made if an earlier send of the same press made it", async () => {
+      renderBackups(listing, () => ({ intent: "backup", success: true, made: { name: NAME, rows: 312, photos: 5, madeAt: "2026-12-27T08:00:00.000Z" } }));
+      await userEvent.click(await screen.findByRole("button", { name: "Back up now" }));
+      const status = await screen.findByRole("status");
+      expect(status).toHaveTextContent(/^This press already backed up 312 rows and 5 photos, on Dec 27, 2026.+\. Press again for a newer backup\.$/);
+      expect(status.querySelector("time")).toHaveAttribute("dateTime", "2026-12-27T08:00:00.000Z");
     });
 
     it("asks before restoring a backup, then says it's done and what it saved first", async () => {

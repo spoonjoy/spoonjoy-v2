@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
+import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Button } from "~/components/ouro/button/button";
 import { Dialog } from "~/components/ouro/dialog/dialog";
 import { RadioGroup } from "~/components/ouro/radio-group/radio-group";
@@ -39,7 +40,11 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const fetcher = useFetcher<ActionAnswer>();
-  const busy = fetcher.state !== "idle";
+  const report = useFormElsewhere(fetcher, "routes/moderation");
+  const block = useFormElsewhere(fetcher, "routes/moderation");
+  const sending = fetcher.formData?.get("intent");
+  const reporting = report.loading || sending === "report";
+  const blocking = block.loading || sending === "block";
   const answer = fetcher.state === "idle" ? fetcher.data : undefined;
   const failure = answer && answer.success === false ? answer.error ?? "Spoonjoy didn't record that and sent back no reason. Try again." : null;
 
@@ -60,7 +65,7 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
         Report
       </Button>
       <Dialog open={open} onOpenChange={setOpen} size="md" title={`Report ${targetLabel}`}>
-        <fetcher.Form method="post" action="/moderation" className="grid gap-4">
+        <fetcher.Form method="post" action="/moderation" onSubmit={report.onSubmit} className="grid gap-4">
           <input type="hidden" name="intent" value="report" />
           <input type="hidden" name="targetType" value={targetType} />
           <input type="hidden" name="targetId" value={targetId} />
@@ -75,18 +80,18 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
           <TextArea name="details" label="Anything else (optional)" rows={3} />
           {failure ? <Text role="alert" tone="destructive" size="sm">{failure}</Text> : null}
           <div className="flex justify-end">
-            <Button type="submit" disabled={busy || !reason}>Send report</Button>
+            <Button type="submit" loading={reporting} loadingLabel="Sending report" disabled={blocking || !reason}>Send report</Button>
           </div>
         </fetcher.Form>
         <Separator className="my-5" />
-        <fetcher.Form method="post" action="/moderation" className="grid gap-3">
+        <fetcher.Form method="post" action="/moderation" onSubmit={block.onSubmit} className="grid gap-3">
           <input type="hidden" name="intent" value="block" />
           <input type="hidden" name="chefId" value={chefId} />
           <Text tone="muted" size="sm">
             Blocking @{chefUsername} hides their recipes, cookbooks, cooks and profile from you, and stops their notifications. You can unblock them in Settings.
           </Text>
           <div className="flex justify-end">
-            <Button type="submit" variant="outline" tone="destructive" disabled={busy}>Block @{chefUsername}</Button>
+            <Button type="submit" variant="outline" tone="destructive" loading={blocking} loadingLabel="Blocking" disabled={reporting}>Block @{chefUsername}</Button>
           </div>
         </fetcher.Form>
       </Dialog>

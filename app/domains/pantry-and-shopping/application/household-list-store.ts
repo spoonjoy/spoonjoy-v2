@@ -1,6 +1,7 @@
 // The port the household list use cases store through. adapters/d1-household-list-store.server.ts is the D1 adapter.
 
 import type { HouseholdRole } from "~/domains/households-and-identity";
+import type { IdRange } from "~/lib/d1-write.server";
 import type { HouseholdListInFull, HouseholdListItem, HouseholdListSummary } from "../model/household-list";
 
 export interface HouseholdListStore {
@@ -16,8 +17,8 @@ export interface HouseholdListStore {
   list(householdId: string, listId: string): Promise<{ id: string; name: string; createdById: string | null } | null>;
   /** In the order they were added. */
   items(listId: string): Promise<HouseholdListItem[]>;
-  /** Adds the list; an id that is there already changes nothing. */
-  insertList(row: { id: string; householdId: string; name: string; createdById: string; now: Date }): Promise<void>;
+  /** Adds the list; when its id, or one in the range `sameForm`, is there already, it changes nothing. */
+  insertList(row: { id: string; sameForm?: IdRange | null; householdId: string; name: string; createdById: string; now: Date }): Promise<void>;
   /** Adds the item at the end of the list; an id the list has already changes nothing. */
   insertItem(row: { id: string; listId: string; text: string; addedById: string; now: Date }): Promise<void>;
   setChecked(listId: string, itemId: string, checked: boolean, now: Date): Promise<void>;

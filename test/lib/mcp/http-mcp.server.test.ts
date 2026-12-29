@@ -23,6 +23,7 @@ import { CLAUDE_MCP_REDIRECT_URI } from "~/lib/oauth-server.server";
 import { getLocalDb } from "~/lib/db.server";
 import { cleanupDatabase } from "../../helpers/cleanup";
 import { createTestRecipe } from "../../utils";
+import { expectConsoleError } from "../../warning-policy";
 
 const CUTOVER_INSERT_TRIGGER = "SavedRecipe_cutover_block_membership_insert";
 const CUTOVER_DELETE_TRIGGER = "SavedRecipe_cutover_block_membership_delete";
@@ -202,6 +203,7 @@ describe("handleMcpHttpRequest", () => {
   afterEach(async () => {
     await dropMembershipCutoverTriggers(db);
     await cleanupDatabase();
+    vi.restoreAllMocks();
   });
 
   it("rejects non-POST with 405", async () => {
@@ -222,6 +224,38 @@ describe("handleMcpHttpRequest", () => {
   async function mintToken(): Promise<string> {
     return (await mintCredential()).token;
   }
+
+  it("preserves the actionable username refusal over HTTP", async () => {
+    const token = (await mintCredential({ scopes: ["account:write"] })).token;
+    const response = await handleMcpHttpRequest({
+      request: rpcRequest(init(12, "tools/call", { name: "change_username", arguments: { username: "!" } }), bearer(token)),
+      db,
+    });
+    expect(await response.json()).toMatchObject({
+      id: 12,
+      error: { code: -32602, message: expect.stringMatching(/Nothing changed.*ask the person/) },
+    });
+  });
+
+  it("preserves the exact taken-username refusal over HTTP", async () => {
+    const taken = await mintCredential({ scopes: ["account:write"] });
+    const username = `taken_${faker.string.alphanumeric(12).toLowerCase()}`;
+    await db.user.update({ where: { id: taken.user.id }, data: { username } });
+    const caller = await mintCredential({ scopes: ["account:write"] });
+    const response = await handleMcpHttpRequest({
+      request: rpcRequest(init(13, "tools/call", {
+        name: "change_username", arguments: { username },
+      }), bearer(caller.token)),
+      db,
+    });
+    expect(await response.json()).toMatchObject({
+      id: 13,
+      error: {
+        code: -32602,
+        message: `The username ${username} is taken. Nothing changed. Fix: ask the person for another.`,
+      },
+    });
+  });
 
   async function mintCredential(options: Parameters<typeof createApiCredential>[3] = {}) {
     const user = await db.user.create({ data: { email: uniqueEmail(), username: faker.internet.username() } });
@@ -378,6 +412,7 @@ describe("handleMcpHttpRequest", () => {
 
     it("reports a public read that fails to PostHog as an anonymous caller's", async () => {
       vi.spyOn(spoonjoyTools, "callSpoonjoyMcpTool").mockRejectedValueOnce(new Error("search broke"));
+      expectConsoleError("An MCP request threw something Spoonjoy didn't expect", new Error("search broke"));
       const waitUntil = vi.fn();
       const response = await handleMcpHttpRequest({
         request: rpcRequest(init(23, "tools/call", { name: "search_recipes", arguments: { query: "soup" } })),
@@ -589,6 +624,7 @@ describe("handleMcpHttpRequest", () => {
   ] as const)("answers a transient D1 error in %s as retryable only when a second call is safe", async (_case, name, args, retryable) => {
     const principal = await mintCredential({ scopes: ["shopping_list:read", "shopping_list:write"] });
     vi.spyOn(spoonjoyTools, "callSpoonjoyMcpTool").mockRejectedValueOnce(new Error("D1_ERROR: Network connection lost."));
+    if (!retryable) expectConsoleError("An MCP request threw something Spoonjoy didn't expect", new Error("D1_ERROR: Network connection lost."));
 
     try {
       const response = await handleMcpHttpRequest({
@@ -632,6 +668,7 @@ describe("handleMcpHttpRequest", () => {
   ] as const)("asks the client to try again, with no sign-in challenge, when looking up %s fails", async (_case, model, method, key) => {
     const token = await mintOAuthToken({ oauthResource: null });
     const failure = new Error("D1_ERROR: Network connection lost.");
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", failure);
     const table = db[model] as unknown as Record<string, (args: { where: object }) => Promise<unknown>>;
     const lookUp = table[method]!;
     vi.spyOn(table, method).mockImplementation((args) => key in args.where ? Promise.reject(failure) : lookUp(args));
@@ -1168,6 +1205,9 @@ describe("handleMcpHttpRequest", () => {
       forbidden: [parseSecret, "tools/call", "get_recipe"],
     });
 
+    const failure = new Error("database internal detail");
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", failure);
+    vi.spyOn(spoonjoyTools, "callSpoonjoyMcpTool").mockRejectedValueOnce(failure);
     const unknownToolSecret = "raw-unknown-tool-secret";
     const unknownToolResponse = await handleMcpHttpRequest({
       request: rpcRequest(init(52, "tools/call", {
@@ -1180,7 +1220,8 @@ describe("handleMcpHttpRequest", () => {
     });
     expect(unknownToolResponse.status).toBe(200);
     const unknownToolBody = await unknownToolResponse.json() as { error: { code: number; message: string } };
-    expect(unknownToolBody.error.code).toBe(-32602);
+    expect(unknownToolBody.error.code).toBe(-32603);
+    expect(unknownToolBody.error.message).toBe("Spoonjoy hit a problem it didn't expect and may not have finished. Check whether the change happened before trying again.");
     expect(captureException).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: true, key: "ph_test" }),
       expect.objectContaining({
@@ -1195,7 +1236,7 @@ describe("handleMcpHttpRequest", () => {
       errorCode: "jsonrpc_error",
       authMode: "bearer",
       jsonRpcMethod: "tools/call",
-      jsonRpcErrorCode: -32602,
+      jsonRpcErrorCode: -32603,
       forbidden: [
         personal.token,
         personal.credential.tokenPrefix,
@@ -1231,11 +1272,10 @@ describe("handleMcpHttpRequest", () => {
     expect(jsonRpcErrorCode({ error: { code: -32000 } })).toBe(-32000);
   });
 
-  // A tools/call with an unknown operation name throws from the API layer →
-  // handleJsonRpcMessage catches it and routes through `onError` before
-  // collapsing to a JSON-RPC failure. These tests cover each branch of the
-  // PostHog capture path wired through `onError`.
+  // An unexpected dispatch failure reaches the error logger and optional PostHog sink.
   function badToolCall(token: string) {
+    vi.spyOn(spoonjoyTools, "callSpoonjoyMcpTool").mockRejectedValueOnce(new Error("database detail"));
+    expectConsoleError("An MCP request threw something Spoonjoy didn't expect", new Error("database detail"));
     return rpcRequest(
       init(8, "tools/call", { name: "no_such_op", arguments: {} }),
       bearer(token),
@@ -1246,8 +1286,8 @@ describe("handleMcpHttpRequest", () => {
     const response = await handleMcpHttpRequest({ request: badToolCall(await mintToken()), db });
     expect(response.status).toBe(200);
     const body = await response.json() as { error: { code: number; message: string } };
-    expect(body.error.code).toBe(-32602);
-    expect(body.error.message).toMatch(/no_such_op/);
+    expect(body.error.code).toBe(-32603);
+    expect(body.error.message).toBe("Spoonjoy hit a problem it didn't expect and may not have finished. Check whether the change happened before trying again.");
   });
 
   it("skips PostHog capture when cloudflareEnv is missing but waitUntil is set", async () => {
@@ -1302,7 +1342,7 @@ describe("handleMcpHttpRequest", () => {
           status: 200,
           error_code: "jsonrpc_error",
           jsonrpc_method: "tools/call",
-          jsonrpc_error_code: -32602,
+          jsonrpc_error_code: -32603,
         }),
       }),
     );

@@ -18,6 +18,8 @@
 // id, so it survives the steps being reordered; the index is the fallback for sessions saved
 // before the id existed and for clients that send only the index.
 
+import { newBrowserId } from "~/lib/browser-id";
+
 export interface CookProgressValue {
   activeStepIndex: number;
   /** The current step's id; null in progress saved before steps were kept by id. */
@@ -500,7 +502,7 @@ export function createCookSessionClient(
   options: { fetch?: typeof fetch; mutationId?: () => string } = {},
 ): CookSessionClient {
   const send = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
-  const mutationId = options.mutationId ?? (() => crypto.randomUUID());
+  const mutationId = options.mutationId ?? newBrowserId;
   const path = `/api/cook-sessions/${encodeURIComponent(recipeId)}`;
 
   async function call(url: string, init: RequestInit): Promise<CookSyncResult> {

@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { neverStill } from "../helpers/changing-household";
+import { writesAtOnce } from "../helpers/flaky-d1";
 import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlite";
 import HouseholdsIndex, { action as indexAction, loader as indexLoader, meta as indexMeta } from "~/routes/households._index";
 import HouseholdPage, { action as householdAction, loader as householdLoader, meta as householdMeta } from "~/routes/households.$id";
@@ -21,10 +22,11 @@ function addUser(id: string) {
     .run(id, `${id}@example.com`, `${id}_cooks`);
 }
 
-type RouteArgs = { request: Request; params: Record<string, string>; context: { cloudflare: { env: unknown } } };
+type Ctx = { waitUntil(promise: Promise<unknown>): void };
+type RouteArgs = { request: Request; params: Record<string, string>; context: { cloudflare: { env: unknown; ctx?: Ctx } } };
 type Answer = { type?: string; data?: unknown; init?: { status?: number } } & Record<string, unknown>;
 
-async function call(fn: (args: never) => Promise<unknown>, path: string, user: string | null, fields?: Record<string, string>, env = baseEnv) {
+async function call(fn: (args: never) => Promise<unknown>, path: string, user: string | null, fields?: Record<string, string>, env = baseEnv, ctx?: Ctx) {
   const headers: Record<string, string> = {};
   if (user) headers.Cookie = cookies[user]!;
   const init: Record<string, unknown> = { headers };
@@ -38,7 +40,7 @@ async function call(fn: (args: never) => Promise<unknown>, path: string, user: s
     [...path.matchAll(/\/(households|join)\/([^/?]+)/g)].map((m) => [m[1] === "join" ? "token" : "id", m[2]]),
   );
   try {
-    const args: RouteArgs = { request: request as unknown as Request, params, context: { cloudflare: { env } } };
+    const args: RouteArgs = { request: request as unknown as Request, params, context: { cloudflare: { env, ctx } } };
     return (await fn(args as never)) as Answer | Response;
   } catch (thrown) {
     if (thrown instanceof Response) return thrown;
@@ -110,6 +112,38 @@ describe("/households", () => {
     expect(await send("form-opened-once")).toBe(first);
     expect(await send("form-opened-again")).not.toBe(first);
     expect(payload(await call(indexLoader, "/households", "ann")).households).toHaveLength(2);
+  });
+
+  it("says what the first send saved when the name changed before sending again, and makes no second household", async () => {
+    const send = (name: string) => call(indexAction, "/households", "ann", { intent: "create", name, token: "form-opened-once" });
+    const place = ((await send("Home")) as Response).headers.get("Location");
+    const again = await send("The Lee kitchen");
+    expect(statusOf(again)).toBe(409);
+    expect(payload(again).savedEarlier).toEqual({ message: "“Home” was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.", href: place });
+    expect(payload(await call(indexLoader, "/households", "ann")).households.map((household: { name: string }) => household.name)).toEqual(["Home"]);
+  });
+
+  it("makes one household when the form is sent twice at once with different names, and says so to the later one", async () => {
+    const env = { DB: writesAtOnce(database.binding, /INSERT INTO "Household"/) };
+    const answers = await Promise.all(["Home", "The Lee kitchen"].map((name) =>
+      call(indexAction, "/households", "ann", { intent: "create", name, token: "form-opened-once" }, env)));
+    const { households } = payload(await call(indexLoader, "/households", "ann"));
+    expect(households).toHaveLength(1);
+    const opened = answers.find((answer) => answer instanceof Response) as Response;
+    expect(opened.headers.get("Location")).toBe(`/households/${households[0].id}`);
+    expect(payload(answers.find((answer) => !(answer instanceof Response))).savedEarlier).toMatchObject({
+      message: expect.stringContaining(`“${households[0].name}” was saved`), href: `/households/${households[0].id}`,
+    });
+  });
+
+  it("makes a new household from the same form once its cook has left the first", async () => {
+    const send = async (name: string) =>
+      ((await call(indexAction, "/households", "ann", { intent: "create", name, token: "form-opened-once" })) as Response).headers.get("Location");
+    const first = await send("Home");
+    database.sqlite.prepare(`DELETE FROM "HouseholdMember" WHERE "userId" = 'ann'`).run();
+    const second = await send("The Lee kitchen");
+    expect(second).not.toBe(first);
+    expect(payload(await call(indexLoader, "/households", "ann")).households).toMatchObject([{ name: "The Lee kitchen" }]);
   });
 
   it("creates a household and lists it with its owner's role", async () => {
@@ -230,6 +264,94 @@ describe("/households/:id", () => {
     await call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "cal@example.com" }, mail);
     expect(sent[0]!.text).toContain("/join/");
     expect(sent[0]!.text).not.toContain("ndroid");
+  });
+
+  it("leaves one invite link that works, the one it shows, when Copy invite link is sent again after a lost answer", async () => {
+    const id = await makeHousehold();
+    const copy = async (role: string, token: string) =>
+      new URL(payload(await call(householdAction, `/households/${id}`, "ann", { intent: "invite", role, token })).inviteUrl).pathname;
+    const lost = await copy("member", "opened-once");
+    // They picked another role before pressing again: the link shown is for that one.
+    const shown = await copy("viewer", "opened-once");
+    expect(statusOf(await call(joinAction, lost, "ben", {}))).toBe(400);
+    expect(((await call(joinAction, shown, "ben", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
+    expect(database.sqlite.prepare(`SELECT "role" FROM "HouseholdMember" WHERE "userId" = 'ben'`).all()).toEqual([{ role: "viewer" }]);
+    expect(database.sqlite.prepare(`SELECT "usesLeft" FROM "HouseholdInvite"`).all()).toEqual([{ usesLeft: 0 }]);
+    // Another press makes another invite.
+    await copy("member", "opened-again");
+    expect(database.sqlite.prepare(`SELECT "id" FROM "HouseholdInvite"`).all()).toHaveLength(2);
+  });
+
+  it("mails an address once when Send invite is sent again after a lost answer, and says it has it already", async () => {
+    const sent: Array<{ to: string; text: string }> = [];
+    const refuse = { next: false };
+    const mail = {
+      ...baseEnv,
+      SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app",
+      EMAIL: { send: async (message: { to: string; text: string }) => {
+        if (refuse.next) { refuse.next = false; throw new Error("refused"); }
+        sent.push(message);
+      } },
+    };
+    const id = await makeHousehold();
+    const send = (email: string, role = "member", token = "opened-once") =>
+      call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email, role, token }, mail);
+    const waiting = async () => payload(await call(householdLoader, `/households/${id}`, "ann", undefined, mail)).household.emailInvites
+      .map((invite: { email: string; roleLabel: string }) => `${invite.email} ${invite.roleLabel}`).sort();
+
+    expect(payload(await send("cal@example.com"))).toEqual({ invitedEmail: "cal@example.com" });
+    // The role picked last is the one the mailed link gives.
+    expect(payload(await send(" Cal@Example.com", "viewer"))).toEqual({ invitedEmail: "cal@example.com", sentBefore: true });
+    expect(sent.map(({ to }) => to)).toEqual(["cal@example.com"]);
+    expect(await waiting()).toEqual(["cal@example.com View-only"]);
+
+    // Another address is another invite.
+    await send("dee@example.com");
+    expect(sent.map(({ to }) => to)).toEqual(["cal@example.com", "dee@example.com"]);
+    expect(await waiting()).toEqual(["cal@example.com View-only", "dee@example.com Member"]);
+
+    // One the mail service refused was turned off, so sending again mails it.
+    refuse.next = true;
+    expect(statusOf(await send("eve@example.com"))).toBe(503);
+    expect(payload(await send("eve@example.com"))).toEqual({ invitedEmail: "eve@example.com" });
+    const token = /\/join\/([A-Za-z0-9_-]+)/.exec(sent[2]!.text)![1]!;
+    expect(payload(await call(joinLoader, `/join/${token}`, "cal")).invite.status).toBe("usable");
+  });
+
+  it("mails no second invite when Send invite is sent again after the person joined, but mails a new one", async () => {
+    const sent: Array<{ to: string; text: string }> = [];
+    const mail = { ...baseEnv, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app", EMAIL: { send: async (message: { to: string; text: string }) => { sent.push(message); } } };
+    const id = await makeHousehold();
+    const send = async (token: string) =>
+      payload(await call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "cal@example.com", role: "member", token }, mail));
+    await send("opened-once");
+    const [link] = /\/join\/[A-Za-z0-9_-]+/.exec(sent[0]!.text)!;
+    expect(((await call(joinAction, link, "cal", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
+
+    expect(await send("opened-once")).toEqual({ invitedEmail: "cal@example.com", sentBefore: true });
+    expect(sent).toHaveLength(1);
+    expect(database.sqlite.prepare(`SELECT "usesLeft" FROM "HouseholdInvite"`).all()).toEqual([{ usesLeft: 0 }]);
+
+    expect(await send("opened-again")).toEqual({ invitedEmail: "cal@example.com" });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("finishes mailing an invite when the browser hangs up first, and says to a second send only that it has it", async () => {
+    let deliver!: () => void;
+    const mail = { ...baseEnv, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app", EMAIL: { send: () => new Promise<void>((resolve) => { deliver = resolve; }) } };
+    const kept: Promise<unknown>[] = [];
+    const id = await makeHousehold();
+    const answer = call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "cal@example.com", token: "opened-once" }, mail, {
+      waitUntil: (promise) => { kept.push(promise); },
+    });
+    await vi.waitFor(() => expect(deliver).toBeTypeOf("function"));
+    expect(kept).toHaveLength(1);
+    // The mail may still be refused, so this answer doesn't say it was sent.
+    expect(payload(await call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "cal@example.com", token: "opened-once" }, mail)))
+      .toEqual({ invitedEmail: "cal@example.com", sentBefore: true });
+    deliver();
+    await expect(kept[0]).resolves.toEqual({ ok: true, value: { to: "cal@example.com" } });
+    expect(payload(await answer)).toEqual({ invitedEmail: "cal@example.com" });
   });
 
   it("cancels an email invite for its owner, so its link stops working; anyone else is refused with 403", async () => {
@@ -631,7 +753,7 @@ describe("/households/:id", () => {
             submitted.push(fields);
             return fields.intent === "invite"
               ? { inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }
-              : { invitedEmail: "cal@example.com" };
+              : { invitedEmail: fields.email!, ...(fields.email === "dee@example.com" ? { sentBefore: true } : {}) };
           },
         },
       ]);
@@ -658,7 +780,7 @@ describe("/households/:id", () => {
     await userEvent.selectOptions(within(form).getByLabelText("They join as"), "viewer");
     await userEvent.click(send);
     expect(await screen.findByText("Invite sent to cal@example.com.")).toBeTruthy();
-    expect(submitted).toEqual([{ role: "viewer", email: "cal@example.com", intent: "email-invite" }]);
+    expect(submitted).toEqual([{ role: "viewer", email: "cal@example.com", intent: "email-invite", token: expect.any(String) }]);
     expect((within(form).getByLabelText(/Email address/) as HTMLInputElement).value).toBe("");
 
     // Copying a link afterwards leaves a newly typed address where it is.
@@ -666,6 +788,11 @@ describe("/households/:id", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Copy invite link" }));
     expect(await screen.findByDisplayValue("https://spoonjoy.app/join/tok")).toBeTruthy();
     expect((within(form).getByLabelText(/Email address/) as HTMLInputElement).value).toBe("dee@example.com");
+
+    // An invite an earlier send made may still be on its way to the mail service, so the page doesn't say it was sent.
+    await userEvent.click(send);
+    expect(await screen.findByText("Your invite to dee@example.com was already made, so this didn't send another.")).toBeTruthy();
+    expect(screen.queryByText(/Invite sent to/)).toBeNull();
   });
 
   it("lists invites waiting to join under their heading, each with a way to cancel it", async () => {

@@ -1,3 +1,4 @@
+import { redirect } from "react-router";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -546,7 +547,8 @@ describe("Users $identifier Route", () => {
             cookbooks: [],
           }),
         },
-        { path: "/logout", action: () => null, Component: () => <p>Signed out</p> },
+        { path: "/logout", action: () => redirect("/login") },
+        { path: "/login", Component: () => <p>Signed out</p> },
       ]);
 
       render(<Stub initialEntries={["/users/chef-logout"]} />);

@@ -1,7 +1,7 @@
 import { redirect, type ActionFunctionArgs, type AppLoadContext } from "react-router";
 import { requireUserId } from "~/lib/session.server";
 import { getRequestDb } from "~/lib/route-platform.server";
-import { requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
+import { d1ReadBatch, requestD1, type D1ReadDatabase } from "~/lib/d1-read.server";
 import {
   forkRecipe,
   forkRecipeOnD1,
@@ -65,20 +65,29 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
   // The fork dialog sends a token made when it opened, so a double submit or a resubmitted form
   // makes one fork, and the repeat is sent to it. A post without one forks every time, as before.
   const formData = await request.formData().catch(() => null);
-  const token = formWriteToken(formData?.get("forkToken"));
-  // The fork's id comes from the token too, so even after its key is gone (a write that failed
-  // ambiguously releases it) a resubmit finds the fork the first one made instead of a second.
-  const recipeId = token ? await idForWriteToken(`fork:${sourceRecipeId}`, viewerId, token) : undefined;
+  let token = formWriteToken(formData?.get("forkToken"));
+  let recipeId: string | undefined;
 
   // With a D1 binding the fork, its duplicate-submit key and its reads all run on D1, so a fork
   // never builds a Prisma client in the request (only the background notification does).
   const d1 = requestD1(context);
   let prismaClient: ReturnType<typeof getRequestDb> | undefined;
   const prisma = () => (prismaClient ??= getRequestDb(context));
+  const deletedSince = async (id: string) => d1
+    ? (await d1ReadBatch(d1, [[`SELECT "id" FROM "Recipe" WHERE "id" = ? AND "deletedAt" IS NOT NULL`, id]]))[0]!.length > 0
+    : Boolean(await (await prisma()).recipe.findFirst({ where: { id, deletedAt: { not: null } }, select: { id: true } }));
   const fork = d1
     ? () => forkOnD1AndNotify(d1, context, viewerId, sourceRecipeId, recipeId)
     : async () => forkAndNotify(await prisma(), context, viewerId, sourceRecipeId, recipeId);
   try {
+    // The fork's id comes from the token too, so even after its key is gone (a write that failed
+    // ambiguously releases it) a resubmit finds the fork the first one made instead of a second.
+    // A fork deleted since is not coming back, so its id stands in for the token and makes a new one.
+    while (token) {
+      recipeId = await idForWriteToken(`fork:${sourceRecipeId}`, viewerId, token);
+      if (!await deletedSince(recipeId)) break;
+      token = recipeId;
+    }
     if (token) {
       const { value } = await runDedupedRecipeWrite({
         ...(d1 ? { d1 } : { db: await prisma() }),

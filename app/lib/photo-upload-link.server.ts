@@ -16,6 +16,7 @@
 // An upload that is someone else's, expired, already used, not uploaded yet or never existed gets
 // one refusal, so an uploadId can't be used to learn anything about another account.
 
+import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
 import type { PrismaClient } from "@prisma/client";
 import { ApiAuthError } from "~/lib/api-auth.server";
 import { retryD1Write } from "~/lib/d1-write-retry.server";
@@ -123,7 +124,7 @@ export async function startPhotoUpload(
   db: PrismaClient,
   input: { ownerId: string; baseUrl: string; secret: string; bucket?: R2Bucket; now?: Date },
 ): Promise<StartedPhotoUpload> {
-  if (!input.bucket) throw new ApiAuthError("Photo upload links require the PHOTOS bucket.", 503);
+  if (!input.bucket) throw new SpoonjoyRefusal("Photo upload links require the PHOTOS bucket.", 503);
   const now = input.now ?? new Date();
   await pruneExpiredPhotoUploads(db, input.bucket, now);
 
@@ -286,7 +287,7 @@ export async function spendPhotoUpload<T>(
   const now = input.now ?? new Date();
   const refused = new ApiAuthError(PHOTO_UPLOAD_REFUSAL, 404);
   if (!UPLOAD_ID_PATTERN.test(input.uploadId)) throw refused;
-  if (!input.bucket) throw new ApiAuthError("Image uploads require the PHOTOS bucket.", 503);
+  if (!input.bucket) throw new SpoonjoyRefusal("Image uploads require the PHOTOS bucket.", 503);
   if (!(await transition(db, { id: input.uploadId, ownerId: input.ownerId }, "uploaded", "consuming", now))) throw refused;
 
   const key = photoUploadPendingKey(input.ownerId, input.uploadId);

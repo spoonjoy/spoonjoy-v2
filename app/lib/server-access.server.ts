@@ -167,19 +167,28 @@ export interface ServerInviteRow {
   expiresAt: Date;
 }
 
+/**
+ * Makes an invite and answers its token, which is shown once and never stored. A caller that may send the same press
+ * twice gives the invite's `id`: the second answer carries a new token for the same invite, and the first one, which
+ * nobody saw, stops working.
+ */
 export async function createServerInvite(
   db: Database,
   createdById: string,
   now = new Date(),
+  id: string = crypto.randomUUID(),
 ): Promise<{ token: string; invite: ServerInviteRow }> {
   const token = newServerInviteToken();
-  const invite = await db.serverInvite.create({
-    data: {
-      tokenHash: await hashServerInviteToken(token),
-      createdById,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + SERVER_INVITE_LIFETIME_MS),
-    },
+  const made = {
+    tokenHash: await hashServerInviteToken(token),
+    createdById,
+    createdAt: now,
+    expiresAt: new Date(now.getTime() + SERVER_INVITE_LIFETIME_MS),
+  };
+  const invite = await db.serverInvite.upsert({
+    where: { id },
+    create: { id, ...made },
+    update: { ...made, usedAt: null, usedById: null, revokedAt: null },
     select: { id: true, createdAt: true, expiresAt: true },
   });
   return { token, invite };

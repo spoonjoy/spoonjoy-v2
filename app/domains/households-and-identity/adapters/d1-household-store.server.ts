@@ -67,15 +67,23 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
   };
 
   return {
-    async insertHousehold({ id, name, ownerId, now }) {
+    async insertHousehold({ id, sameForm, name, ownerId, now }) {
       const at = d1Timestamp(now);
       await d1WriteBatch(db, [
         // The owner goes in only with a new household: someone who has left theirs isn't put back by a late resend.
-        [`INSERT INTO "Household" ("id", "name", "createdById", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?) ON CONFLICT ("id") DO NOTHING`, id, name, ownerId, at, at],
+        // One the owner has left doesn't stop a new one from the same form.
+        [
+          `INSERT INTO "Household" ("id", "name", "createdById", "createdAt", "updatedAt")
+           SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS
+             (SELECT 1 FROM "HouseholdMember" WHERE "userId" = ? AND "householdId" >= ? AND "householdId" < ?)
+           ON CONFLICT ("id") DO NOTHING`,
+          id, name, ownerId, at, at, ownerId, sameForm?.gte ?? null, sameForm?.lt ?? null,
+        ],
         [
           `INSERT INTO "HouseholdMember" ("householdId", "userId", "role", "joinedAt")
-           SELECT ?, ?, 'owner', ? WHERE NOT EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = ?)`,
-          id, ownerId, at, id,
+           SELECT h."id", ?, 'owner', ? FROM "Household" h
+           WHERE h."id" = ? AND NOT EXISTS (SELECT 1 FROM "HouseholdMember" WHERE "householdId" = h."id")`,
+          ownerId, at, id,
         ],
       ]);
     },
@@ -129,19 +137,28 @@ export function d1HouseholdStore(db: D1ReadDatabase): HouseholdStore {
     },
 
     async insertInvite(value, { createdById, tokenHash, now }) {
-      await write(
-        `INSERT INTO "HouseholdInvite" ("id", "householdId", "createdById", "tokenHash", "role", "usesLeft", "email", "expiresAt", "createdAt")
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        value.id,
-        value.householdId,
-        createdById,
-        tokenHash,
-        value.role,
-        value.usesLeft,
-        value.email,
-        d1Timestamp(value.expiresAt),
-        d1Timestamp(now),
-      );
+      const [written] = await d1WriteBatch(db, [
+        [
+          `INSERT INTO "HouseholdInvite" ("id", "householdId", "createdById", "tokenHash", "role", "usesLeft", "email", "expiresAt", "createdAt")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT ("id") DO UPDATE SET
+             "tokenHash" = excluded."tokenHash", "usesLeft" = excluded."usesLeft", "expiresAt" = excluded."expiresAt",
+             "createdAt" = excluded."createdAt", "revokedAt" = NULL
+           WHERE excluded."email" IS NULL OR "revokedAt" IS NOT NULL
+             OR ("HouseholdInvite"."usesLeft" > 0 AND "HouseholdInvite"."expiresAt" <= excluded."createdAt")`,
+          value.id,
+          value.householdId,
+          createdById,
+          tokenHash,
+          value.role,
+          value.usesLeft,
+          value.email,
+          d1Timestamp(value.expiresAt),
+          d1Timestamp(now),
+        ],
+        [`UPDATE "HouseholdInvite" SET "role" = ? WHERE "id" = ?`, value.role, value.id],
+      ]);
+      return written.changes !== 0;
     },
 
     async join({ inviteId, householdId, userId, role, now }) {
