@@ -2487,6 +2487,8 @@ describe("Recipes $id Steps $stepId Edit Route", () => {
               unit: { name: "tsp" },
               ingredientRef: { name: "salt" },
             },
+            { id: "ing-3", quantity: 5, unit: { name: "whole" }, ingredientRef: { name: "whole cloves" } },
+            { id: "ing-4", quantity: 3, unit: { name: "whole" }, ingredientRef: { name: "eggs" } },
           ],
         },
       };
@@ -2502,6 +2504,10 @@ describe("Recipes $id Steps $stepId Edit Route", () => {
       render(<Stub initialEntries={["/recipes/recipe-1/steps/step-1/edit"]} />);
 
       const ingredients = await screen.findByRole("list", { name: "Ingredients" });
+      // The name already says "whole", so the amount doesn't say it again.
+      expect(within(ingredients).getByText("whole cloves")).toBeInTheDocument();
+      expect(within(ingredients).getByText("5")).toBeInTheDocument();
+      expect(within(ingredients).getByText("3 whole")).toBeInTheDocument();
       expect(within(ingredients).getByText("flour")).toBeInTheDocument();
       expect(within(ingredients).getByText("2 cups")).toBeInTheDocument();
       expect(within(ingredients).getByText("salt")).toBeInTheDocument();

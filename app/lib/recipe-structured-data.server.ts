@@ -1,4 +1,4 @@
-import { formatQuantity, ingredientLine, judgedAmount } from "~/domains/food-knowledge";
+import { formatQuantity, ingredientLine, judgedAmount, unitBesideName } from "~/domains/food-knowledge";
 
 export type RecipeJsonLdIngredient = {
   quantity: number;
@@ -30,7 +30,7 @@ export function formatIngredientLine(ingredient: RecipeJsonLdIngredient): string
   if (judgedAmount({ unit, name }) !== null) return ingredientLine("", { unit, name });
   return [
     formatQuantity(ingredient.quantity),
-    unit ?? "",
+    unitBesideName(unit, name),
     name,
   ]
     .map((part) => part.trim())
