@@ -347,8 +347,8 @@ test.describe("Households", () => {
     await page.getByRole("button", { name: "Leave household", exact: true }).focus();
     await page.keyboard.press("Enter");
     const leaving = page.getByRole("alertdialog", { name: `Leave and delete ${name}?`, exact: true });
-    await expect(leaving).toContainText("Groceries, 1 item.");
-    await expect(leaving).toContainText("Dinner, Soup night.");
+    // What a screen reader says when the box opens.
+    await expect(leaving).toHaveAccessibleDescription(/leaving deletes it for good\..*Groceries, 1 item\..*Dinner, Soup night\..*Your own lists, meal plan and recipes stay\./);
     await expect(leaving.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await expectAccessible();
     await attachScreenshot(testInfo, page, "leave-household-confirmation-390");
