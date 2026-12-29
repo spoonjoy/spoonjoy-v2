@@ -20,7 +20,6 @@ import {
   buildMcpCanaryIssueBody,
   buildMcpCanaryLegacyRefreshInsertD1Args,
   buildMcpCanaryStepSummary,
-  buildDisposableUserInsertD1Args,
   buildMcpCanaryUserLookupD1Args,
   buildMcpOAuthAuditSummary,
   buildMcpOAuthInvariantAuditD1Args,
@@ -58,6 +57,7 @@ import {
   waitForWorkerChannelsReady,
   waitForWorkerVersionReady,
 } from "../../scripts/smoke-live-helpers.mjs";
+import { buildDisposableUserInsertD1Args } from "../../scripts/smoke-disposable-user.mjs";
 import { createReleaseCommandRunner } from "../../scripts/deploy-production-canary";
 
 const CANDIDATE_VERSION = "22222222-2222-4222-8222-222222222222";

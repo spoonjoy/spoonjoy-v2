@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -23,13 +23,13 @@ const checkNames = [
 ];
 const dirs: string[] = [];
 
-function runReporter(outDir: string, extraArgs: string[] = []) {
+function runReporter(outDir: string, extraArgs: string[] = [], cwd = process.cwd()) {
   return spawnSync(process.execPath, [
     "scripts/report-mcp-oauth-canary.mjs",
     "--artifact-dir", outDir,
     "--require-release-evidence",
     ...extraArgs,
-  ], { cwd: process.cwd(), encoding: "utf8" });
+  ], { cwd, encoding: "utf8", env: { ...process.env, NODE_PATH: "" } });
 }
 
 function writeRelease(outDir: string) {
@@ -100,6 +100,24 @@ describe("MCP OAuth canary reporter", () => {
 
     const result = runReporter(outDir);
 
+    expect(result.status).toBe(0);
+    expect(readFileSync(path.join(outDir, "mcp-oauth-canary-summary.md"), "utf8")).toContain("Status: **success**");
+  });
+
+  // Production Deploy's report-canary job checks out the repository and installs nothing, so an npm
+  // package anywhere in what the reporter loads stops it. This repository's node_modules hides that.
+  it("runs from a checkout with no packages installed", () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), "spoonjoy-canary-checkout-"));
+    dirs.push(checkout);
+    cpSync("scripts", path.join(checkout, "scripts"), { recursive: true });
+    const outDir = path.join(checkout, "mcp-oauth-canary-artifacts");
+    mkdirSync(outDir);
+    writeRelease(outDir);
+    writeValidCanary(outDir);
+
+    const result = runReporter(outDir, [], checkout);
+
+    expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     expect(readFileSync(path.join(outDir, "mcp-oauth-canary-summary.md"), "utf8")).toContain("Status: **success**");
   });

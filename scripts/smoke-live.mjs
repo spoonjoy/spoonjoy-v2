@@ -16,7 +16,6 @@ import {
 } from './smoke-image-cover-live.mjs'
 import {
   buildCleanupD1Args,
-  buildDisposableUserInsertD1Args,
   buildQaR2DeleteArgs,
   buildQaR2GetArgs,
   buildSmokeReport,
@@ -28,6 +27,7 @@ import {
   runOAuthNavigationCanary,
   shouldRunAppleOAuthCheck,
 } from './smoke-live-helpers.mjs'
+import { buildDisposableUserInsertD1Args } from './smoke-disposable-user.mjs'
 import { runAppleOAuthNavigationCheck } from './smoke-live-oauth.mjs'
 import { createSmokeLiveRuntime } from './smoke-live-runtime.mjs'
 
