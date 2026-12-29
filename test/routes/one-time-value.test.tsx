@@ -306,15 +306,18 @@ describe("a new token", () => {
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
   });
 
-  it.each([["lists it still", true], ["no longer lists it", false]])("stays off the screen after a revoke whose answer is lost, until the page loads again and %s", async (_case, listed) => {
+  it.each([["lists it still", true], ["no longer lists it", false]])("stays off the screen after a revoke whose answer is lost, until the page has loaded by itself and %s", async (_case, listed) => {
     const { user, answer, load, send } = await showToken();
     answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const reload = hold();
+    const loads = load.mock.calls.length;
+    load.mockImplementation(() => reload.promise.then(() => accountPage(listed ? [CREDENTIAL] : [])));
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
     await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Revoke Moving my kitchen" })).toBeEnabled());
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
     expect(screen.queryByText("sj_shown_once")).toBeNull();
-    load.mockResolvedValue(accountPage(listed ? [CREDENTIAL] : []));
-    await send({ intent: "updateUserInfo" });
+    await reload.end();
     if (listed) expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
     else await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke Moving my kitchen" })).toBeNull());
     expect(screen.queryAllByText("sj_shown_once")).toHaveLength(listed ? 1 : 0);
