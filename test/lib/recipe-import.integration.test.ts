@@ -227,7 +227,7 @@ describe("recipe-import integration", () => {
     await expect(importRecipeFromUrl(
       { url: "https://example.com/r", chefId: chef.id },
       { db, env: { OPENAI_API_KEY: "made-up-import-key" }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
-    )).rejects.toMatchObject({ code: "llm-failed", status: 502, message: expect.stringContaining("unavailable or could not read it") });
+    )).rejects.toMatchObject({ code: "llm-failed", status: 502, message: expect.stringContaining("unavailable or gave no usable answer") });
     expect(await db.recipe.count({ where: { chefId: chef.id } })).toBe(0);
   });
 
@@ -264,9 +264,9 @@ describe("recipe-import integration", () => {
   });
 
   it.each([
-    [200, "unavailable or could not read it"],
+    [200, "unavailable or gave no usable answer"],
     [401, "rejected OPENAI_API_KEY"],
-    [503, "unavailable or could not read it"],
+    [503, "unavailable or gave no usable answer"],
   ])("explains itself when the page needs AI and a %i answer never finishes", async (status, message) => {
     endlessAi(status);
     await expect(importPage("no-jsonld-rich-html.html", { OPENAI_API_KEY: "made-up-import-key" }))
@@ -328,7 +328,7 @@ describe("recipe-import integration", () => {
       { db, env: { OPENAI_API_KEY: key }, fetchImpl: vi.fn(async () => streamingResponse(fixture)) as typeof fetch },
     )).rejects.toMatchObject({
       code: "llm-failed", status: 502,
-      message: "This import needs AI to read the recipe, but the AI service is unavailable or could not read it. Try again later, or enter the recipe manually.",
+      message: "This import needs AI to read the recipe, but the AI service is unavailable or gave no usable answer. Try again later, or enter the recipe manually.",
     });
     expect(await db.recipe.count({ where: { chefId: chef.id } })).toBe(0);
   });
