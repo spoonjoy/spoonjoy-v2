@@ -289,7 +289,8 @@ function CodeStep({ email, oauthError, answer }: { email: string; oauthError: st
   return (
     <AuthPage {...LEAD} formTitle="Check your email">
       <div className="w-full max-w-sm">
-        <OAuthError error={oauthError} className="mt-4" />
+        {/* Why a provider sign-in failed, until the person does something here. */}
+        <OAuthError error={answer ? undefined : oauthError} className="mt-4" />
         <Text tone="muted" className="mt-4">
           We sent a code to {email}. {claim("It works for 15 minutes.", { source: { file: "app/domains/households-and-identity/model/sign-up-code.ts" }, verify: [{ fileLine: "app/domains/households-and-identity/model/sign-up-code.ts", pattern: "^export const SIGN_UP_CODE_TTL_MS = 15 \\* 60 \\* 1000;$" }] })}
         </Text>
