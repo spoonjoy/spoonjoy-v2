@@ -143,7 +143,7 @@ export async function action(args: Route.ActionArgs) {
       const sent = formWriteToken(form.get("token"));
       const { token, invite } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
       const origin = env?.SPOONJOY_BASE_URL && URL.canParse(env.SPOONJOY_BASE_URL) ? new URL(env.SPOONJOY_BASE_URL).origin : new URL(request.url).origin;
-      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite), page: await pageAfterSave(() => loader(args)) });
+      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite), page: await pageAfterSave(() => loader(args), args) });
     }
     case "ai": {
       const provider = String(form.get("provider")) as AiProvider;
