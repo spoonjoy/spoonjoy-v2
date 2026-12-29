@@ -50,7 +50,7 @@ import { claim } from "~/lib/ouro/claims";
 import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
-import { useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
+import { isNewToThem, useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 const INVITE_ROLE_OPTIONS = [
   { value: "member", label: "Member: adds to the shared lists" },
@@ -101,8 +101,6 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 type InviteMade = { inviteUrl: string; inviteId: string; invitedAs: string; inviteDays: number; viewerId: string };
 const inviteLinkIn = ({ inviteId, inviteUrl, viewerId }: InviteMade): OneTimeValue => ({ id: inviteId, label: "Invite link", value: inviteUrl, account: viewerId });
 type PageData = Awaited<ReturnType<typeof loader>>;
-/** The new links that have gone to the clipboard by themselves. */
-const copiedOnce = new WeakSet<InviteMade>();
 
 export function clientAction(args: Route.ClientActionArgs) {
   return saveOnOneTimePage<InviteMade, PageData>(args, {
@@ -209,10 +207,9 @@ export default function HouseholdPage() {
   const answered = useActionData<typeof action>();
   // A link is made apart from the page's other forms, so none of them can drop the answer that brings it.
   const linkFetcher = useFetcher<typeof action>({ key: `invite-link-${household.id}` });
-  // An answer goes once the page has loaded again for a later one, or the other form has its own, so the page never says
-  // two saves' outcomes at once.
-  const actionData = useCurrentAnswer(answered, navigation.state !== "idle", linkFetcher.data);
-  const linkRefusal = useCurrentAnswer(linkFetcher.data, linkFetcher.state !== "idle", answered);
+  // An answer goes once another save has ended, so the page never says two saves' outcomes at once.
+  const actionData = useCurrentAnswer(answered, navigation.state !== "idle");
+  const linkRefusal = useCurrentAnswer(linkFetcher.data, linkFetcher.state !== "idle");
   const linkAnswer = linkFetcher.data ?? answered;
   const invite = useOneTimeAnswer((linkAnswer && "inviteUrl" in linkAnswer ? linkAnswer : undefined) as InviteMade | undefined, inviteLinkIn, linkInviteIds);
   const error = actionData && "error" in actionData ? actionData.error : null;
@@ -240,9 +237,8 @@ export default function HouseholdPage() {
   // A new invite link goes straight to the clipboard where the browser allows it; the field below shows it either way.
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   useEffect(() => {
-    // Once: the page can come back with it after an error page, when they may have copied something else.
-    if (!invite || copiedOnce.has(invite)) return;
-    copiedOnce.add(invite);
+    // Only while it is new to them: after the error page showed it, they may have copied something else.
+    if (!invite || !isNewToThem(invite)) return;
     navigator.clipboard?.writeText(invite.inviteUrl).then(
       () => setCopiedLink(invite.inviteUrl),
       () => setCopiedLink(null),

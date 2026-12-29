@@ -46,7 +46,7 @@ import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
-import { useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
+import { useLatestAnswer, useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -121,6 +121,8 @@ export function clientAction(args: Route.ClientActionArgs) {
       if (intent === "revokeApiCredential") return String(form.get("credentialId"));
       return intent === "signOutEverywhere" || (intent === "changePassword" && form.has("revokeConnections")) ? "all" : undefined;
     },
+    // A busy database may have saved it, and a token that isn't there was revoked before.
+    changedNothing: ({ error }) => Boolean(error) && error !== "temporarily_unavailable" && error !== "credential_not_found",
   });
 }
 
@@ -185,23 +187,26 @@ export default function AccountSettings() {
     }
   >();
   useSectionFocus(SETTINGS_SECTIONS);
-  const actionData = useActionData<AccountSettingsActionResult>();
-  const [initialActionData] = useState(actionData);
-  const userInfoAnswer = useIntentAnswer(actionData, USER_INFO_INTENTS);
+  // Each form's answer shows until another save ends, so the page says one outcome at a time.
+  const answered = useActionData<AccountSettingsActionResult>();
+  const actionData = useLatestAnswer(answered);
+  const [openedWith] = useState(answered);
+  const initialActionData = useLatestAnswer(openedWith);
+  const userInfoAnswer = useLatestAnswer(useIntentAnswer(answered, USER_INFO_INTENTS));
   const passwordFetcher = useFetcher<AccountSettingsActionResult>();
   const tokenFetcher = useFetcher<AccountSettingsActionResult>();
   // Without JavaScript the form posts as a page, so its answer arrives as the page's action data.
   // A new token's secret stays while a later request is lost.
-  const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (actionData?.intent === "createApiToken" ? actionData : undefined);
+  const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (answered?.intent === "createApiToken" ? answered : undefined);
   const tokenFormToken = useAnswerWriteToken(tokenFetcher.data, tokenFetcher.data?.success === true);
-  const tokenRefusal = useCurrentAnswer(tokenAnswer, tokenFetcher.state !== "idle", actionData, passwordFetcher.data);
+  const tokenRefusal = useCurrentAnswer(tokenAnswer, tokenFetcher.state !== "idle");
   const [lastMade, setLastMade] = useState("none");
   const madeId = tokenFetcher.data?.token?.id;
   if (madeId && madeId !== lastMade) setLastMade(madeId);
-  const [passwordBaseline, setPasswordBaseline] = useState(initialActionData);
-  const passwordAnswer = passwordFetcher.data;
-  const passwordData = passwordAnswer ?? passwordBaseline;
-  const deleteAnswer = useIntentAnswer(actionData, DELETE_INTENTS);
+  const [passwordBaseline, setPasswordBaseline] = useState(openedWith);
+  const passwordAnswer = useLatestAnswer(passwordFetcher.data);
+  const passwordData = useLatestAnswer(passwordFetcher.data ?? passwordBaseline);
+  const deleteAnswer = useLatestAnswer(useIntentAnswer(answered, DELETE_INTENTS));
   // Remove password posts through the password fetcher too, so its success shows in the Password
   // section like Set password's, and its refusals show inside its confirmation.
   const removePasswordRefusal = passwordData?.intent === "removePassword" && passwordData.success === false ? passwordData : undefined;

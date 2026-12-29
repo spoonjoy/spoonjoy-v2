@@ -68,8 +68,12 @@ describe("the meal plan's calendar link", () => {
     cookie = await signIn(chefId);
   });
 
+  // The page asks whose account the tab is; here the server can't say.
+  beforeEach(() => void vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 }))));
+
   afterEach(async () => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
     await cleanupDatabase();
@@ -294,6 +298,7 @@ describe("the meal plan's calendar link", () => {
       expect(screen.getByRole("textbox", { name: "Calendar link" })).toHaveValue(link);
       await actInReact(() => page.router.navigate("/plan"));
       expect(within(await sheet()).getByRole("textbox", { name: "Calendar link" })).toHaveValue(link);
+      expect(within(await sheet()).getByRole("status")).toHaveTextContent("Copy your calendar link now: Spoonjoy shows it only this once.");
     });
 
     it("shows a meal planned since the page loaded, on the plan kept with a new link", async () => {
@@ -338,18 +343,19 @@ describe("the meal plan's calendar link", () => {
     });
 
     it.each([
-      // Without an answer, the link may be off, so it isn't offered. Refused, it surely works.
-      ["gets no answer", async () => { throw new TypeError("Failed to fetch"); }, false],
-      ["finds the database busy", async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 }), true],
-    ])("still offers to turn the link off when turning it off after that failed load %s", async (_, refuse, shown) => {
+      // Either way it may be off by now, so the sheet doesn't offer it.
+      ["gets no answer", async () => { throw new TypeError("Failed to fetch"); }],
+      ["finds the database busy", async () => data({ intent: "revoke-feed-link", error: D1_WRITE_UNAVAILABLE_MESSAGE }, { status: 503 })],
+    ])("still offers to turn the link off when turning it off after that failed load %s", async (_, refuse) => {
       const user = userEvent.setup();
       const { serverAction, settled } = await makeLinkWithFailedReload(user, "Make a calendar link");
       serverAction.mockImplementationOnce(refuse);
       await user.click(within(await sheet()).getByRole("button", { name: "Turn off link" }));
       await waitFor(() => expect(serverAction).toHaveBeenCalledTimes(2));
       await settled();
-      if (shown) expect(await within(await sheet()).findByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
-      else expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
+      expect(await within(await sheet()).findByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
+      expect(within(await sheet()).queryByRole("textbox", { name: "Calendar link" })).toBeNull();
+      expect(within(await sheet()).queryByText(/Made your calendar link/)).toBeNull();
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
       expect(within(await sheet()).queryByRole("button", { name: "Make a calendar link" })).toBeNull();
       expect(await db.calendarFeed.count()).toBe(1);
