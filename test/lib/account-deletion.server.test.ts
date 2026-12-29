@@ -173,6 +173,9 @@ beforeEach(() => {
 describe("deleteAccount", () => {
   it("removes the account and everything only it used, and keeps what other cooks built on", async () => {
     arrangeKitchen();
+    for (const id of ["ada", "grace"]) {
+      run(`INSERT INTO "SignUpCode" ("id", "email", "username", "hashedPassword", "codeHash", "expiresAt") VALUES (?, ?, ?, 'hash', 'code', ?)`, `${id}-sign-up`, `${id}@example.com`, id, NOW.toISOString());
+    }
 
     const result = await deleteAccount(database.binding as never, "ada", { now: NOW });
 
@@ -214,6 +217,8 @@ describe("deleteAccount", () => {
     expect(ids("OAuthGrant")).toEqual(["grace-grant"]);
     expect(ids("OAuthRefreshToken")).toEqual(["grace-refresh-0", "grace-refresh-1"]);
     expect(ids("OAuthAuthCode")).toEqual(["grace-code"]);
+    // A sign-up code Ada used can't make the account again.
+    expect(ids("SignUpCode")).toEqual(["grace-sign-up"]);
     expect(ids("OAuthTokenIssuance")).toEqual(["grace-issuance-0", "grace-issuance-1"]);
     expect(all(`SELECT "refreshTokenId" FROM "OAuthRefreshLineage" ORDER BY 1`)).toEqual([
       { refreshTokenId: "grace-refresh-0" },
