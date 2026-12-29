@@ -67,6 +67,8 @@ export async function signUp(kind = "computer") {
   await cook.page.getByRole("button", { name: "Sign up", exact: true }).click(); await cook.page.waitForURL((u) => !u.pathname.startsWith("/signup")); await ready(cook.page);
   const t = await call(null, "POST", "/auth/password/native", { emailOrUsername: cook.username, password: cook.password });
   cook.token = t.data?.access_token; if (!cook.token) say("no bearer", t.status, t.error);
+  const made = await cook.page.context().request.post(`${BASE}/api/v1/tokens`, { headers: { Origin: BASE }, data: { name: "agent", scopes: ["kitchen:read", "kitchen:write", "shopping_list:read", "shopping_list:write", "recipes:read", "cookbooks:read"] } }).then((r) => r.json()).catch((e) => ({ e: String(e) }));
+  cook.mcpToken = made.data?.token; if (!cook.mcpToken) say("no agent token", made);
   return cook;
 }
 export async function logIn(page, cook, password = cook.password) {

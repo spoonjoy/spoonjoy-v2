@@ -14,18 +14,18 @@ jobs:
       max-parallel: 2
       matrix:
         include:
+          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost }
+          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost }
+          - { fix: import, tag: 2026.12.28-e3e4c39, host: localhost }
+          - { fix: import, tag: 2026.12.29-82b0432, host: localhost }
+          - { fix: import, tag: 2026.12.29-3a2f7b9, host: localhost }
           - { fix: plan, tag: 2026.12.28-e3e4c39, host: localhost }
           - { fix: plan, tag: 2026.12.29-82b0432, host: localhost }
           - { fix: plan, tag: 2026.12.29-3a2f7b9, host: localhost }
           - { fix: visibility, tag: 2026.12.29-48b225d, host: localhost }
           - { fix: visibility, tag: 2026.12.29-d09dd2c, host: localhost }
           - { fix: visibility, tag: 2026.12.29-3a2f7b9, host: localhost }
-          - { fix: import, tag: 2026.12.28-e3e4c39, host: localhost }
-          - { fix: import, tag: 2026.12.29-82b0432, host: localhost }
-          - { fix: import, tag: 2026.12.29-3a2f7b9, host: localhost }
-          - { fix: lost, tag: 2026.12.29-30c355f, host: localhost }
           - { fix: lost, tag: 2026.12.29-f6f2363, host: localhost }
-          - { fix: lost, tag: 2026.12.29-3a2f7b9, host: localhost }
           - { fix: lost, tag: 2026.12.29-30c355f, host: kitchen.test }
           - { fix: lost, tag: 2026.12.29-3a2f7b9, host: kitchen.test }
     env:
@@ -47,12 +47,13 @@ jobs:
           docker run -d --name mail --network host axllent/mailpit:latest
       - name: Start Spoonjoy
         run: |
-          EXTRA=()
-          if [ "${{ matrix.fix }}" = import ]; then EXTRA=(--add-host api.openai.com:127.0.0.1 -e OPENAI_API_KEY=fake -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -v "$PWD/see/tls:/tls:ro"); fi
-          docker run -d --name sj --network host -v sjdata:/data -e SPOONJOY_BASE_URL="http://$SEE_HOST:9090" -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off \
+          EXTRA=(--network host)
+          if [ "${{ matrix.fix }}" = import ]; then EXTRA=(-p 127.0.0.1:8080:8080 --add-host api.openai.com:host-gateway -e OPENAI_API_KEY=fake -e NODE_EXTRA_CA_CERTS=/tls/cert.pem -v "$PWD/see/tls:/tls:ro"); fi
+          docker run -d --name sj -v sjdata:/data -e SPOONJOY_BASE_URL="http://$SEE_HOST:9090" -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off \
             -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=2000 -e SPOONJOY_RATE_LIMIT_API_IP_RATE_LIMITER=9000 -e SPOONJOY_RATE_LIMIT_API_TOKEN_RATE_LIMITER=9000 \
             -e SPOONJOY_SMTP_HOST=127.0.0.1 -e SPOONJOY_SMTP_PORT=1025 -e SPOONJOY_SMTP_SECURITY=none -e SPOONJOY_EMAIL_FROM=kitchen@example.com "${EXTRA[@]}" "$IMAGE"
           for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8080/api/v1/health && break; sleep 2; done
+          sudo ss -ltnp | grep -E ':(443|8080|8025) ' || true
           docker inspect sj --format '{{.Image}} {{index .Config.Labels "org.opencontainers.image.version"}}'
       - name: Try it
         continue-on-error: true

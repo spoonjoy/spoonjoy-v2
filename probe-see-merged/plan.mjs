@@ -11,7 +11,7 @@ const answer = (page) => page.locator("main [role=status], main [role=alert]").a
 for (const kind of ["computer", "phone"]) for (const where of ["own", "household"]) {
   const cook = await signUp(kind); const page = cook.page; let q = "", path = `/plan`, list, mate = cook, hid;
   if (where === "household") {
-    const made = await api(cook, "POST", "/households", { name: words("Kitchen") }); hid = made.data.household?.id; const l = await api(cook, "POST", `/households/${hid}/lists`, { name: "Groceries" }); list = l.data.list?.id ?? l.data.id;
+    const made = await api(cook, "POST", "/households", { name: words("Kitchen") }); hid = made.data.household?.id; const l = await api(cook, "POST", `/households/${hid}/lists`, { name: "Groceries" }); list = l.data.listId;
     if (!list) say("list answer", l);
     mate = await signUp("computer"); const inv = await api(cook, "POST", `/households/${hid}/invites`, {}); const j = await api(mate, "POST", "/household-invites/accept", { inviteUrl: inv.data.invite?.url ?? inv.data.invite?.inviteUrl ?? inv.data.url }); if (j.status >= 300) say("join", inv.data, j);
     q = `?household=${hid}`; path = `/households/${hid}/plan`;
