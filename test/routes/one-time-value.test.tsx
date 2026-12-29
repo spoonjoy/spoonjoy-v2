@@ -900,7 +900,7 @@ describe("the account a page and its values belong to", () => {
     render(<RouterProvider router={router} />);
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
     act(() => hearAccount("u2", began));
-    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
   });
 
   it.each([["lists it", "/", ["v1"], "sj_shown_once"], ["leaves it out", "/", [], "nothing"], ["is another page's", "/other", [], "sj_shown_once"]])("follows a page that loaded and %s, whatever is on screen", async (_case, path, listed, shown) => {
