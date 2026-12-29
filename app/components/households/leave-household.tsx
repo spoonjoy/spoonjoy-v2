@@ -48,7 +48,7 @@ export function LeaveHousehold({ departure, changed, onChangedClose }: { departu
   const confirmProps = (goes: HouseholdDeparture, isChanged: boolean) => ({
     title: `Leave and delete ${goes.name}?`,
     description: <WhatGoes departure={goes} changed={isChanged} />,
-    confirmLabel: "Leave and delete",
+    confirmLabel: "Leave and delete household",
     tone: "destructive" as const,
     onConfirm: () => void submit({ intent: "leave", departureVersion: goes.version }, { method: "post" }),
   });

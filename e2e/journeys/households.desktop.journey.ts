@@ -334,6 +334,43 @@ test.describe("Households", () => {
     await openFromKitchen(page, testInfo, { name, householdPath, width: 1280, height: 720, shot: "kitchen-cook-together-desktop" });
     await openFromKitchen(page, testInfo, { name, householdPath, width: 390, height: 844, shot: "kitchen-cook-together-390" });
     await attachScreenshot(testInfo, page, "household-from-kitchen-390");
+
+    // Alone now, leaving also deletes the shared list and every planned meal, even beyond the next four weeks.
+    // The meal further ahead is planned from today, so it stays a coming meal whenever this runs.
+    const ahead = new Date(Date.now() + 42 * 24 * 60 * 60 * 1000);
+    const planned = await page.request.post(`${householdPath}/plan`, {
+      form: { intent: "add-note", date: ahead.toISOString().slice(0, 10), mealType: "dinner", title: "Soup night" },
+    });
+    expect(planned.ok()).toBe(true);
+    await page.goto(householdPath);
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Leave household", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    const leaving = page.getByRole("alertdialog", { name: `Leave and delete ${name}?`, exact: true });
+    await expect(leaving).toContainText("Groceries, 1 item.");
+    await expect(leaving).toContainText("Dinner, Soup night.");
+    await expect(leaving.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await expectAccessible();
+    await attachScreenshot(testInfo, page, "leave-household-confirmation-390");
+    await page.keyboard.press("Escape");
+    await expect(leaving).toBeHidden();
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+    });
+    await page.goto(`${householdPath}/lists`);
+    await expect(page.getByRole("link", { name: /Groceries/ })).toBeVisible();
+    await page.goto(householdPath);
+    await waitForHydration(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("button", { name: "Leave household", exact: true }).click();
+    await expect(leaving).toBeVisible();
+    await expectAccessible();
+    await attachScreenshot(testInfo, page, "leave-household-confirmation-desktop");
+    await leaving.getByRole("button", { name: "Leave and delete household", exact: true }).click();
+    await expect(page).toHaveURL(pathUrl("/households"));
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
+    });
   });
 
   test("an owner emails an invite from the one invite form, sees it wait after a reload, and cancels it @mutates", async ({
