@@ -240,6 +240,7 @@ const recipeInclude = {
   },
 } satisfies Prisma.RecipeInclude;
 
+/** The recipe an import saved under `recipeId` before its answer was lost. What it was read from wasn't kept. */
 export async function recoverImportedRecipe(db: PrismaClient, chefId: string, recipeId: string) {
   const recipe = await db.recipe.findFirst({ where: { id: recipeId, chefId }, include: recipeInclude });
   if (!recipe) return null;

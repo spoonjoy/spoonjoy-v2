@@ -116,6 +116,11 @@ describe("retried imports and forks", () => {
       return reservation.record.id;
     }
 
+    async function saveRecipe(options: { recipeId?: string }, title = "Imported stew") {
+      const recipe = await db.recipe.create({ data: { id: options.recipeId, title, chefId: principal.id } });
+      return { recipeId: recipe.id, recipe, confidence: "high" as const, source: "json-ld" as const, existingRecipeId: null, coverPending: false };
+    }
+
     it("runs an unanswered import again after ten minutes", async () => {
       const id = await unansweredImport(10 * 60_000 + 1_000);
       const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementation(async (options) => {
@@ -218,43 +223,67 @@ describe("retried imports and forks", () => {
       await db.apiIdempotencyKey.updateMany({ data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
       const retry = await importIt();
       finishFirst();
-      expect(await first).toBeInstanceOf(Error);
+      expect(await first).toMatchObject({ recipeId: retry.recipeId });
       expect((await importIt()).recipeId).toBe(retry.recipeId);
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 
-    it("keeps the same recipe id after an uncertain database failure", async () => {
+    it("answers a recent import that saved its recipe but not its answer", async () => {
+      const id = await unansweredImport(1_000);
+      await saveRecipe({ recipeId: id });
+      const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl");
+      expect(await importIt()).toMatchObject({ recipeId: id, mutation: { replayed: true } });
+      expect(await importIt()).toMatchObject({ recipeId: id, mutation: { replayed: true } });
+      expect(importSpy).not.toHaveBeenCalled();
+    });
+
+    it("imports again at once, under the same recipe id, after the database was briefly unavailable", async () => {
       const importSpy = vi.spyOn(recipeImport, "importRecipeFromUrl")
         .mockRejectedValueOnce(new D1WriteUnavailableError("import", new Error("lost answer")))
-        .mockImplementationOnce(async (options) => {
-          const recipe = await db.recipe.create({ data: { id: options.recipeId, title: "Imported stew", chefId: principal.id } });
-          return { recipeId: recipe.id, recipe, confidence: "high", source: "json-ld", existingRecipeId: null, coverPending: false };
-        });
+        .mockImplementationOnce((options) => saveRecipe(options));
       await expect(importIt()).rejects.toBeInstanceOf(D1WriteUnavailableError);
       const row = await db.apiIdempotencyKey.findFirstOrThrow();
-      await db.apiIdempotencyKey.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
       expect((await importIt()).recipeId).toBe(row.id);
       expect(importSpy).toHaveBeenCalledTimes(2);
     });
 
-    it("keeps a saved recipe's reservation when the import fails before answering", async () => {
-      vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementationOnce(async (options) => {
-        await db.recipe.create({ data: { id: options.recipeId, title: "Already imported", chefId: principal.id } });
-        throw new Error("answer lost");
-      });
-      await expect(importIt()).rejects.toThrow("answer lost");
-      const row = await db.apiIdempotencyKey.findFirstOrThrow();
-      await db.apiIdempotencyKey.update({ where: { id: row.id }, data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
-      expect((await importIt()).recipeId).toBe(row.id);
+    it("imports again at once after a failure that saved nothing", async () => {
+      vi.spyOn(recipeImport, "importRecipeFromUrl")
+        .mockRejectedValueOnce(new Error("page unavailable"))
+        .mockImplementationOnce((options) => saveRecipe(options));
+      await expect(importIt()).rejects.toThrow("page unavailable");
+      expect(await importIt()).toMatchObject({ mutation: { replayed: false } });
       expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 
-    it("keeps the key when it cannot check whether a failed import saved", async () => {
-      vi.spyOn(recipeImport, "importRecipeFromUrl").mockRejectedValueOnce(new Error("import failed"));
-      vi.spyOn(db.recipe, "findFirst").mockRejectedValueOnce(new Error("database unavailable"));
-      await expect(importIt()).rejects.toThrow("import failed");
-      expect(await db.apiIdempotencyKey.count()).toBe(1);
-      await expect(importIt()).rejects.toMatchObject({ status: 409, message: expect.stringContaining("in progress") });
+    it("answers with the saved recipe when the import fails after saving it", async () => {
+      vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementationOnce(async (options) => {
+        await saveRecipe(options);
+        throw new Error("answer lost");
+      });
+      const answer = await importIt();
+      expect(answer).toMatchObject({ mutation: { replayed: false } });
+      expect(await importIt()).toMatchObject({ recipeId: answer.recipeId, mutation: { replayed: true } });
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
+    });
+
+    it.each([
+      ["a failed import", async () => {
+        vi.spyOn(recipeImport, "importRecipeFromUrl")
+          .mockRejectedValueOnce(new Error("lost"))
+          .mockImplementationOnce((options) => saveRecipe(options));
+      }],
+      ["a stopped import", async () => {
+        await unansweredImport(11 * 60_000);
+        vi.spyOn(recipeImport, "importRecipeFromUrl").mockImplementationOnce((options) => saveRecipe(options));
+      }],
+    ])("lets the next resend import at once when what %s saved couldn't be checked", async (_name, arrange) => {
+      await arrange();
+      vi.spyOn(recipeImport, "recoverImportedRecipe").mockRejectedValueOnce(new Error("lost"));
+      await expect(importIt()).rejects.toThrow("lost");
+      const row = await db.apiIdempotencyKey.findFirstOrThrow();
+      expect((await importIt()).recipeId).toBe(row.id);
+      expect(await db.recipe.count({ where: { chefId: principal.id } })).toBe(1);
     });
 
     it("makes one recipe for a retried import, and imports again once that recipe is deleted", async () => {
