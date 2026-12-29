@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { isRouteErrorResponse, useFetchers, useLoaderData, useLocation, useNavigation, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router";
 import { checkAccount, notingWhenItBegan, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
@@ -23,7 +23,8 @@ export function usePageForOneTimeResult(): void {
   useShowsOneTimeValue();
   const page = pageOf(useLocation());
   const shown = useLoaderData<unknown>();
-  useEffect(() => {
+  // A layout effect, so the page can be kept from the moment it is on screen, before anybody can press anything.
+  useLayoutEffect(() => {
     const mine = { page, shown };
     shownPage = mine;
     return () => {

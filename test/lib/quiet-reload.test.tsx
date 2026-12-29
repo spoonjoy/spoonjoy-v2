@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse, createMemoryRouter, redirect, useFetcher, useLoaderData, useRevalidator, useSubmit } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "~/components/ouro/toast/toaster";
@@ -70,9 +71,25 @@ describe("a quiet reload", () => {
     async function made(request = new Request(pageUrl)) {
       openPage();
       await screen.findByRole("heading", { name: "Soup" });
-      await act(async () => {});
       keepOneTimeResult(request, result, saved);
     }
+
+    it("keeps the page for a save as early as it can be on screen", async () => {
+      // A child's effect runs before its page's own, and after the page is drawn.
+      function SavesAtOnce() {
+        useEffect(() => keepOneTimeResult(new Request(pageUrl), result, saved), []);
+        return null;
+      }
+      function Page() {
+        usePageForOneTimeResult();
+        return <><h1>{useLoaderData<{ dish: string }>().dish}</h1><SavesAtOnce /></>;
+      }
+      render(<RouterProvider router={createMemoryRouter([{ path: "/page", Component: Page, loader: () => ({ dish: "Soup" }), hydrateFallbackElement: <p>Loading</p> }], { initialEntries: ["/page?week=1"] })} />);
+      await screen.findByRole("heading", { name: "Soup" });
+      const args = { request: new Request(pageUrl), serverLoader: vi.fn().mockRejectedValue(new Error("Unexpected Server Error")) };
+      await act(async () => {});
+      await expect(keepPageWhenReloadFails(args)).resolves.toEqual({ dish: "Soup", linkMade: true });
+    });
 
     it.each([
       new Error("Unexpected Server Error"),
