@@ -1,0 +1,72 @@
+name: Probe 1628, see three fixes working
+on:
+  push:
+    branches: [probe/see-1628]
+permissions:
+  contents: read
+jobs:
+  monitor:
+    name: monitor ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: before, ref: 9061a3a93 }
+          - { label: after, ref: a8e4906fa }
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: '22' }
+      - name: Run the monitor's code
+        env: { REF: '${{ matrix.ref }}', LABEL: '${{ matrix.label }}' }
+        run: |
+          mkdir -p /tmp/code /tmp/see
+          git archive "$REF" workers/uptime-monitor | tar -x -C /tmp/code
+          cp probe-1628/monitor.mjs /tmp/see/ && cd /tmp/see && npm init -y > /dev/null && npm i wrangler@4.90.0 > /dev/null
+          node monitor.mjs /tmp/code "$LABEL" 2>&1 | tee out.txt
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  see:
+    name: ${{ matrix.label }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: before, tag: 2026.12.28-9061a3a, n: 1 }
+          - { label: before, tag: 2026.12.28-9061a3a, n: 2 }
+          - { label: after, tag: 2026.12.28-a8e4906, n: 1 }
+          - { label: after, tag: 2026.12.28-a8e4906, n: 2 }
+          - { label: live, n: 1 }
+    env:
+      LABEL: ${{ matrix.label }}
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: '22' }
+      - name: Get Playwright and the copy to try
+        run: |
+          mkdir -p /tmp/see && cp probe-1628/* /tmp/see/ && cd /tmp/see && npm init -y > /dev/null && npm i playwright@1.65.0 http_ece@1.2.1 > /dev/null
+          npx playwright install --with-deps chromium webkit > /dev/null
+          if [ -n "$TAG" ]; then
+            docker run -d --name sj --network host -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off -e SPOONJOY_RATE_LIMIT_AUTH_IP_RATE_LIMITER=2000 -e SPOONJOY_RATE_LIMIT_API_IP_RATE_LIMITER=5000 "ghcr.io/spoonjoy/spoonjoy:$TAG"
+            docker inspect sj --format '{{.Image}} {{index .Config.Labels "org.opencontainers.image.version"}}'
+          fi
+      - name: Try it
+        continue-on-error: true
+        working-directory: /tmp/see
+        run: |
+          B=https://spoonjoy.app
+          if [ -n "$TAG" ]; then B=http://localhost:8080; timeout 90 bash -c "until curl -sf $B/api/v1/health > /dev/null; do sleep 2; done"; fi
+          node see.mjs $B "$LABEL" 2>&1 | tee out.txt
+          if [ -n "$TAG" ]; then docker logs sj 2>&1 | grep -i -E "push|notif|error" | tail -30; fi
+          { echo '```'; tail -c 900000 out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p shots; cp out.txt shots/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with: { name: 'see-${{ strategy.job-index }}-${{ matrix.label }}', path: /tmp/see/shots, retention-days: 5 }
