@@ -81,6 +81,17 @@ describe("signing up on a hosted server", () => {
     expect(await load(cookie)).toEqual({ oauthProviders: [] });
   });
 
+  it("signs in the person who sends the sign-up form again once their account is made, and mails no code", async () => {
+    const cookie = await askForCode();
+    await post({ step: "code", code: await mailedCode() }, { cookie });
+    await db.emailOutbox.deleteMany({});
+    const again = (await post(DETAILS)) as Response;
+    expect(again.status).toBe(302);
+    expect(again.headers.get("Location")).toBe("/");
+    expect(await db.user.count()).toBe(1);
+    expect(await db.emailOutbox.count()).toBe(0);
+  });
+
   it("returns to the assistant's consent screen once the code is typed", async () => {
     const query = "?redirectTo=%2Foauth%2Fauthorize%3Fclient_id%3Dx";
     const cookie = await askForCode({ query });
