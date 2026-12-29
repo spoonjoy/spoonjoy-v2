@@ -103,8 +103,7 @@ export type ServerSettingsActionData =
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as ServerSettingsActionData | null;
-  const invite = made?.success && made.invite;
+  const invite = (answer as { invite?: ReturnType<typeof inviteRow> } | null)?.invite;
   if (invite) {
     // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
     keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
@@ -276,8 +275,10 @@ function InviteRow({ invite }: { invite: Awaited<ReturnType<typeof loader>>["inv
 
 function Invites({ invites }: { invites: Awaited<ReturnType<typeof loader>>["invites"] }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
-  const link = fetcher.data?.success && fetcher.data.intent === "invite" ? fetcher.data.link : null;
-  const token = useAnswerWriteToken(fetcher.data, Boolean(link));
+  const made = fetcher.data?.success ? fetcher.data : null;
+  const token = useAnswerWriteToken(fetcher.data, Boolean(made));
+  // A new link shows only while it still works: revoked or used, it leaves the list and goes from here too.
+  const link = made && invites.some(({ id }) => id === made.invite!.id) ? made.link! : null;
   return (
     <section className="mt-10" aria-labelledby="server-invites" data-testid="server-invites">
       <SectionHeader id="server-invites" title="Invite links" level={2} />

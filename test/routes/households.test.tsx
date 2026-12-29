@@ -92,8 +92,10 @@ describe("households for everyone", () => {
     const id = await makeHousehold();
     const path = `/households/${id}`;
     const pageLoader = vi.fn(() => call(householdLoader, path, "ann"));
+    // The root loads once: in an outage, loading it again would show the error page too.
+    const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
     const router = createMemoryRouter([{
-      path: "/", Component: Outlet, loader: () => null, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
       children: [{
         path: "households/:id", Component: HouseholdPage,
         loader: ({ request }) => ("clientLoader" in householdRoute
@@ -113,6 +115,7 @@ describe("households for everyone", () => {
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
     expect((await screen.findByRole("textbox", { name: "Invite link" }) as HTMLInputElement).value).toContain("/join/");
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    expect(rootLoader).toHaveBeenCalledTimes(1);
     const name = screen.getByRole("textbox", { name: /household name/i });
     await user.clear(name);
     await user.type(name, "A new name");
