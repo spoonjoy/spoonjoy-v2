@@ -269,6 +269,27 @@ describe("the meal plan's calendar link", () => {
       expect(within(await sheet()).getByRole("button", { name: "Turn off link" })).toBeInTheDocument();
     });
 
+    it("can turn the link off while making another gets no answer", async () => {
+      const user = userEvent.setup();
+      const page = await renderWithClient();
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a calendar link" }));
+      await within(await sheet()).findByRole("textbox", { name: "Calendar link" });
+      await page.settled();
+      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
+      await user.click(await screen.findByRole("button", { name: "Add to calendar" }));
+      let end = () => {};
+      const never = new Promise<void>((resolve) => { end = resolve; });
+      page.serverAction.mockImplementationOnce(async () => { await never; return data(null); });
+      await user.click(within(await sheet()).getByRole("button", { name: "Make a new link" }));
+      const off = within(await sheet()).getByRole("button", { name: "Turn off link" });
+      expect(off).toBeEnabled();
+      await user.click(off);
+      expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
+      expect(await db.calendarFeed.count()).toBe(0);
+      await actInReact(async () => end());
+    });
+
     it("waits for the link to be turned off before making another, and shows the new one though the plan can't load again", async () => {
       const user = userEvent.setup();
       const page = await renderWithClient();

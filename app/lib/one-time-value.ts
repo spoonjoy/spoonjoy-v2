@@ -64,7 +64,7 @@ const revokesOf = (value: Kept) => revokes.filter(({ id, answeredAt }) => (id ==
 export function hearAccount(id: string | null, at = oneTimeClock()): void {
   if (at < account.at) return;
   account = { id, at };
-  if (kept?.account && kept.account !== id) set(null);
+  if (kept?.account) set(kept.account === id ? { ...kept } : null);
 }
 
 export const ACCOUNT_CHECK_MS = 2_000;
@@ -72,8 +72,13 @@ export const ACCOUNT_CHECK_MS = 2_000;
 let savesUnderWay = 0;
 /** When the last save got its answer, or lost it. */
 let lastSaveSettled = 0;
+/** When the server last said nobody is signed in, though a save may have been why. */
+let doubtedAt = 0;
 
-/** Sends a save, noting that it is under way: it can give the tab a new session, so an older one counts for nothing. */
+/** Whether a value may be on screen: no save may have ended it, and the tab is surely still its account's. */
+const mayShow = (value: Kept) => revokesOf(value).length === 0 && !(value.account && doubtedAt > account.at);
+
+/** Sends a save, noting that it is under way: it can give the tab a new session, and the old one is refused from then on. */
 export async function notingSave<T>(send: () => Promise<T>): Promise<T> {
   savesUnderWay += 1;
   try {
@@ -88,6 +93,9 @@ export async function notingSave<T>(send: () => Promise<T>): Promise<T> {
  * Asks the server whose account this tab is, while a value is kept or, with `anyway`, about to be: most answers don't
  * say, and another tab can have signed out or in as somebody else. No answer, or not soon, says nothing about the
  * account, so the value stays.
+ *
+ * A save under way can be why the tab looks signed out: a password change replaces its session. The value is then off the
+ * screen until the server names its account again, and each save asks once it has settled.
  */
 export async function checkAccount(anyway = false): Promise<void> {
   if (!anyway && !kept?.account) return;
@@ -95,8 +103,11 @@ export async function checkAccount(anyway = false): Promise<void> {
   try {
     const me = await fetch("/api/v1/me", { signal: AbortSignal.timeout(ACCOUNT_CHECK_MS) });
     if (me.status === 401) {
-      // Signed out, unless a save meanwhile replaced the session this asked with. That save asks again itself.
-      if (savesUnderWay === 0 && lastSaveSettled < asked) hearAccount(null, asked);
+      if (savesUnderWay === 0 && lastSaveSettled < asked) return hearAccount(null, asked);
+      if (asked < account.at) return;
+      doubtedAt = Math.max(doubtedAt, asked);
+      set(kept && { ...kept });
+      if (savesUnderWay === 0) await checkAccount(anyway);
     } else if (me.ok) hearAccount(((await me.json()) as { data: { id: string } }).data.id, asked);
   } catch {
     // Offline, too slow, or the server is down.
@@ -163,7 +174,7 @@ export function forgetOneTimeValue(): void {
 
 /** Whether a value made at `path` is waiting to be shown, as when that page comes back after an error page. */
 export function hasOneTimeValue(path: string): boolean {
-  return kept?.path === path && revokesOf(kept).length === 0;
+  return kept?.path === path && mayShow(kept);
 }
 
 const seen = new WeakSet<object>();
@@ -211,7 +222,7 @@ export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
     return () => events.forEach((event) => window.removeEventListener(event, back));
   }, []);
   const value = useKept();
-  return shows && value && revokesOf(value).length === 0 ? value : null;
+  return shows && value && mayShow(value) ? value : null;
 }
 
 /**
@@ -227,7 +238,7 @@ export function useOneTimeAnswer<T extends object>(answer: T | undefined, valueO
   }, [own, pathname, valueOf]);
 
   if (!now) return own;
-  return revokesOf(now).length === 0 ? (now.answer as T) : undefined;
+  return mayShow(now) ? (now.answer as T) : undefined;
 }
 
 /**
