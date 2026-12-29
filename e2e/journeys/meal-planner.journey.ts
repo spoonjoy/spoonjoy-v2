@@ -120,6 +120,7 @@ async function calendarLinkAfterFailedReload(
 test.describe("Meal planner", () => {
   test.use({ storageState: scratchStorageStateForProject(9) });
 
+  // ROADMAP: not something new: calendar links shipped already; this keeps one when the plan fails to load again.
   test("the new link and Copy link survive a 500 after creation @mutates", async ({ page, request, verifyAfterReload, expectConsoleError }, testInfo) => {
     const turnedOff = await calendarLinkAfterFailedReload({ page, request, verifyAfterReload, expectConsoleError }, testInfo);
     await verifyAfterReload(turnedOff);
