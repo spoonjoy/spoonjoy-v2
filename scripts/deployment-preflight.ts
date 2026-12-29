@@ -201,6 +201,7 @@ const EXPECTED_PRODUCTION_DEPLOY_STEP_NAMES = [
   "Validate release source",
   "Setup Node.js",
   "Activate pnpm",
+  "Use Node's own headers",
   "Install dependencies",
   "Generate Prisma client",
   "Install Playwright Chromium",
@@ -475,6 +476,12 @@ const CI_INVOCATION_VALIDATION_COMMAND =
   `${WARNING_GATE_COMMAND_PREFIX}node scripts/workflow-security.mjs validate-ci-invocation`;
 const CI_DISPOSABLE_CLEANUP_COMMAND =
   `${WARNING_GATE_COMMAND_PREFIX}pnpm run cleanup:local:apply`;
+// Points node-gyp at the headers setup-node installed, before each install that compiles a native
+// dependency, so no install downloads them from nodejs.org.
+const NODE_HEADERS_STEP = Object.freeze({
+  name: "Use Node's own headers",
+  uses: "./.github/actions/node-headers",
+});
 function actionStepSignature(action: string): string {
   return `action:${action}`;
 }
@@ -544,6 +551,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
+    actionStepSignature(NODE_HEADERS_STEP.uses),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature('test "${{ needs.coverage-parts.result }}" = "success"'),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
@@ -581,6 +589,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
+    actionStepSignature(NODE_HEADERS_STEP.uses),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature("pnpm run verify:clean:migrations"),
@@ -599,6 +608,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
+    actionStepSignature(NODE_HEADERS_STEP.uses),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature("pnpm run verify:clean:migrations"),
@@ -625,6 +635,7 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
+    actionStepSignature(NODE_HEADERS_STEP.uses),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature("pnpm run verify:clean:test:workers:coverage"),
   ]],
@@ -893,6 +904,8 @@ function parsedCiWorkflowIsCanonical(workflow: string): boolean {
             typeof step.name !== "string" ||
             !exactWorkflowRecord(withValues, contract.container ? CONTAINER_SETUP_NODE_WITH : { "node-version": "22" })
           ) return false;
+        } else if (step.uses === NODE_HEADERS_STEP.uses) {
+          if (!exactWorkflowRecord(step, NODE_HEADERS_STEP)) return false;
         } else if (step.uses === PINNED_SETUP_PYTHON_ACTION) {
           if (
             !exactObjectKeys(step, ["name", "uses", "with"]) ||
@@ -1072,6 +1085,7 @@ const PRODUCTION_DEPLOY_STEPS: readonly Record<string, unknown>[] = [
     name: "Activate pnpm",
     run: `corepack enable\ncorepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate\n`,
   },
+  NODE_HEADERS_STEP,
   { name: "Install dependencies", run: "pnpm install --frozen-lockfile" },
   { name: "Generate Prisma client", run: "pnpm prisma:generate" },
   { name: "Install Playwright Chromium", run: "pnpm exec playwright install --with-deps chromium" },
@@ -1191,7 +1205,7 @@ function productionDeployStepsAreCanonical(
     !runHasExecutableFragment(validation.run, PRODUCTION_VALIDATION_COMMAND)
   ) return false;
 
-  const artifact = steps[10];
+  const artifact = steps[11];
   if (
     !exactObjectKeys(artifact, ["name", "if", "env", "run"]) ||
     artifact.if !== "always()" ||
@@ -1208,7 +1222,7 @@ function productionDeployStepsAreCanonical(
 
   return steps.every((step, index) => (
     index === 2 ||
-    index === 10 ||
+    index === 11 ||
     JSON.stringify(step) === JSON.stringify(PRODUCTION_DEPLOY_STEPS[index])
   ));
 }

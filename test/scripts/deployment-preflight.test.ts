@@ -2325,6 +2325,7 @@ describe("deployment preflight", () => {
       '            test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"',
       "            true",
     ],
+    ["Node's own headers before the install", "      - name: Use Node's own headers\n        uses: ./.github/actions/node-headers\n", ""],
     ["immutable action references", CHECKOUT_ACTION, "actions/checkout@v6"],
   ])("requires %s", (_name, expected, replacement) => {
     const inputs = validInputs();
@@ -4087,6 +4088,22 @@ describe("deployment preflight", () => {
   ])("refuses e2e in %s", (_case, expected, replacement) => {
     const inputs = validInputs();
     inputs.ciWorkflow = replaceRequired(inputs.ciWorkflow, expected, replacement);
+
+    expect(validateDeploymentConfig(inputs).errors.map((entry) => entry.name)).toContain("CI workflow");
+  });
+
+  it.each([
+    ["missing", ""],
+    ["given another name", "      - name: Something else\n        uses: ./.github/actions/node-headers\n"],
+    ["allowed to fail", "      - name: Use Node's own headers\n        uses: ./.github/actions/node-headers\n        continue-on-error: true\n"],
+  ])("refuses the step that uses Node's own headers when it is %s", (_case, replacement) => {
+    const inputs = validInputs();
+    expect(validateDeploymentConfig(inputs).errors.map((entry) => entry.name)).not.toContain("CI workflow");
+    inputs.ciWorkflow = replaceRequired(
+      inputs.ciWorkflow,
+      "      - name: Use Node's own headers\n        uses: ./.github/actions/node-headers\n",
+      replacement,
+    );
 
     expect(validateDeploymentConfig(inputs).errors.map((entry) => entry.name)).toContain("CI workflow");
   });

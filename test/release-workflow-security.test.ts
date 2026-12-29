@@ -142,6 +142,7 @@ describe("production release provenance", () => {
       "Validate release source",
       "Setup Node.js",
       "Activate pnpm",
+      "Use Node's own headers",
       "Install dependencies",
       "Generate Prisma client",
       "Install Playwright Chromium",
