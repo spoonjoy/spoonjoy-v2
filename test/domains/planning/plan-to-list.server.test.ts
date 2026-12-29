@@ -197,6 +197,18 @@ describe("adding planned meals to the shopping list", () => {
     expect(await addPlannedMealsToList(store, list, scope, { from: "2026-11-24", to: "2026-11-24" })).toMatchObject({ meals: 0, missing: 1 });
   });
 
+  it("counts a meal whose recipe went with its cook's account as missing, unless it was on the list by then", async () => {
+    const { rice, soup, scope } = await cookWithRecipes();
+    await addEntry(store, scope, "mon", { kind: "recipe", date: "2026-11-23", mealType: "dinner", recipeId: rice.id });
+    await addPlannedMealsToList(store, list, scope, week);
+    await addEntry(store, scope, "tue", { kind: "recipe", date: "2026-11-24", mealType: "dinner", recipeId: soup.id });
+    await db.planEntry.updateMany({ data: { recipeId: null } });
+
+    expect(await addPlannedMealsToList(store, list, scope, week)).toEqual({ meals: 0, missing: 1, planned: 1, gone: 0 });
+    await removeEntry(store, scope, "tue");
+    expect(await addPlannedMealsToList(store, list, scope, week, ["mon"])).toEqual({ meals: 0, missing: 0, planned: 1, gone: 0 });
+  });
+
   it("refuses a range backwards or longer than a week", async () => {
     const { scope } = await cookWithRecipes();
     await expect(addPlannedMealsToList(store, list, scope, { from: "2026-11-25", to: "2026-11-24" })).rejects.toThrow("from");

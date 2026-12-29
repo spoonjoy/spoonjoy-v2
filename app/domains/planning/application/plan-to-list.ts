@@ -4,7 +4,7 @@
 // or on another device as well. The list writes its ingredients and those records together, so neither is there without
 // the other, and two people shopping for one week at the same moment add each meal once.
 import { addDays, type LocalDate } from "../model/local-date";
-import { scaleToList, type PlanEntry } from "../model/plan-entry";
+import { isOnList, scaleToList, type PlanEntry } from "../model/plan-entry";
 import type { PlanScope, PlanSettings, PlanStore } from "./plan";
 
 /** A planned meal that still needs `scale` of its recipe on the list, which takes it from being listed at `from` to `to`. */
@@ -14,8 +14,8 @@ export type MealToList = { entryId: string; recipeId: string; scale: number; fro
 export type MealsListed = { meals: number; missing: number };
 
 /**
- * `planned` is how many meals with a recipe the days hold, and `gone` how many of the meals the cook was shown they no
- * longer do. `missing` also counts a meal the cook was shown that is still planned but whose recipe is gone for good.
+ * `planned` is how many meals the days hold that have a recipe or are on the list already, and `gone` how many of the
+ * meals the cook was shown they no longer do. `missing` also counts a meal whose recipe went with its cook's account.
  */
 export type DaysListed = MealsListed & { planned: number; gone: number };
 
@@ -50,13 +50,11 @@ export async function addPlannedMealsToList(store: PlanStore, list: ShoppingList
       return scale > 0 ? [{ entryId: meal.id, recipeId: meal.recipeId as string, scale, from: meal.listedScale, to: meal.scaleFactor }] : [];
     });
   });
-  const now = new Map(meals.map((meal) => [meal.id, meal]));
-  const seen = [...new Set(shown)];
+  const now = new Set(meals.map((meal) => meal.id));
   return {
     meals: listed.meals,
-    // The page shows only meals with a recipe, so one without has lost it since: its cook deleted their account.
-    missing: listed.missing + seen.filter((id) => now.get(id)?.recipeId === null).length,
-    planned: meals.filter((meal) => meal.recipeId !== null).length,
-    gone: seen.filter((id) => !now.has(id)).length,
+    missing: listed.missing + meals.filter((meal) => meal.kind === "recipe" && meal.recipeId === null && !isOnList(meal)).length,
+    planned: meals.filter((meal) => meal.recipeId !== null || isOnList(meal)).length,
+    gone: [...new Set(shown)].filter((id) => !now.has(id)).length,
   };
 }
