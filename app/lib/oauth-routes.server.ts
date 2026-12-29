@@ -915,7 +915,7 @@ function redirectBackWithError(params: AuthorizeRequestParams, code: string, iss
  * Answer a faulty request from a registered app at one of its registered addresses. Anyone can
  * register any https address, so sending people straight on would let a spoonjoy.app link land
  * wherever its writer likes (RFC 9700 section 4.11.2). The address decides, never the app's name:
- * - Spoonjoy's own callback is no other site, so its app gets the error at once, signed in or not;
+ * - Spoonjoy's own callback, spoonjoy.app's on every server, gets the error at once, signed in or not;
  * - anywhere else, the person signs in first;
  * - then Claude's callback gets the error, and any other address is shown for the person to choose.
  */
