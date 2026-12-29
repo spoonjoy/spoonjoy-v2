@@ -379,6 +379,7 @@ test.describe("Recipe create and edit", () => {
     });
   });
 
+  // ROADMAP: not something new: checks a fix
   test("a new recipe whose save answers 500 can be sent again without a duplicate @mutates", async ({
     page,
     verifyAfterReload,
