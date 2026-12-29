@@ -91,7 +91,7 @@ export function clientAction(args: Route.ClientActionArgs) {
 }
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+  return keepPageWhenReloadFails<PageData>(args, ({ feedMadeAt }) => (feedMadeAt ? [feedMadeAt] : []));
 }
 
 export async function action(args: Route.ActionArgs) {

@@ -1,9 +1,13 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, data, Outlet, RouterProvider, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import { createMemoryRouter, data, Outlet, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RouteErrorContent } from "~/components/errors/route-error";
-import { hearAccount, keepOneTimeValue, oneTimeClock, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { useCurrentAnswer } from "~/hooks/use-current-answer";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { hearAccount, keepOneTimeValue, notingWhenItBegan, oneTimeClock, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
+import * as serverRoute from "~/routes/account.server-settings";
 import * as accountRoute from "~/routes/account.settings";
 import * as householdRoute from "~/routes/households.$id";
 
@@ -14,7 +18,16 @@ vi.mock("~/lib/webauthn-client", async (original) => ({
   registerPasskey: async () => ({ ok: true }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** The server's answer when the tab asks whose account it is: `nobody` when signed out, `down` when it can't say. */
+function tabIs(who: string) {
+  const status = { nobody: 401, down: 503 }[who] ?? 200;
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(status === 200 ? { data: { id: who } } : {}, { status })));
+}
 
 const outage = () => new ErrorResponse(500, "Internal Server Error", null);
 
@@ -266,6 +279,58 @@ describe("a new token", () => {
     await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
   });
 
+  describe.each([["the same account", "u1", 1], ["another account", "u2", 0], ["nobody", "nobody", 0], ["an account the server can't name", "down", 1]])("in a tab that is now %s's", (_case, who, shown) => {
+    it.each([400, 401, 503])("after a save refused with %s", async (status) => {
+      const { answer, send } = await showToken();
+      tabIs(who);
+      answer.mockResolvedValue(data({ success: false, message: "Not now." }, { status }));
+      await send({ intent: "updateUserInfo" });
+      await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown));
+      expect(fetch).toHaveBeenCalledWith("/api/v1/me", expect.anything());
+    });
+
+    it.each([
+      ["a save whose reload fails", async ({ load, send }: Awaited<ReturnType<typeof showToken>>) => { load.mockRejectedValue(outage()); await send({ intent: "updateUserInfo" }); }],
+      ["a save that fails", async ({ answer, send }: Awaited<ReturnType<typeof showToken>>) => { answer.mockRejectedValue(outage()); await send({ intent: "updateUserInfo" }); }],
+      ["a load that fails", async ({ load, router }: Awaited<ReturnType<typeof showToken>>) => { load.mockRejectedValue(outage()); await act(() => router.navigate("/account/settings")); }],
+    ])("on the error page after %s", async (_name, fail) => {
+      const page = await showToken();
+      tabIs(who);
+      await fail(page);
+      expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+      expect(screen.queryAllByRole("textbox", { name: "Token" })).toHaveLength(shown);
+    });
+  });
+
+  it("leaves what is typed for the next one, however its revoke ends, and only a new token empties the form", async () => {
+    const { user, answer, load } = await showToken();
+    const name = () => screen.getByRole("textbox", { name: "Name" });
+    await user.type(name(), "Laptop");
+    answer.mockResolvedValueOnce(data({ success: false, message: "Not now." }, { status: 503 }));
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+    expect(name()).toHaveValue("Laptop");
+    load.mockResolvedValue(accountPage());
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
+    expect(name()).toHaveValue("Laptop");
+    answer.mockResolvedValueOnce({ ...TOKEN(), token: { id: "cred2", name: "Laptop", secret: "sj_second" }, credential: { ...CREDENTIAL, id: "cred2" } });
+    load.mockResolvedValue(accountPage([{ ...CREDENTIAL, id: "cred2" }]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Make token" })).toBeEnabled());
+    await makeToken(user);
+    expect(await screen.findByText("sj_second")).toBeInTheDocument();
+    expect(name()).toHaveValue("");
+  });
+
+  it("doesn't leave the reason no token was made beside a later save's outcome", async () => {
+    const { user, answer, send } = await openAccount();
+    answer.mockResolvedValueOnce(data({ success: false, intent: "createApiToken", message: "Try again soon." }, { status: 503 }));
+    await makeToken(user);
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    await send({ intent: "updateUserInfo" });
+    await waitFor(() => expect(screen.queryByText("Try again soon.")).toBeNull());
+  });
+
   it("isn't kept when another account signed in while its answer was on the way", async () => {
     const { user, answer, load, send } = await openAccount();
     const made = hold();
@@ -380,6 +445,51 @@ describe("a new household invite link", () => {
     expect(screen.queryByRole("textbox", { name: "Invite link" })).toBeNull();
   });
 
+  it("goes when a refused save was sent as another account", async () => {
+    const { user, answer, load, send } = await openHousehold();
+    load.mockResolvedValue(householdPage(["i1"]));
+    answer.mockImplementationOnce(async () => INVITE());
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    expect(await screen.findByRole("textbox", { name: "Invite link" })).toHaveValue(LINK);
+    tabIs("cy");
+    answer.mockResolvedValue(data({ error: "You aren't in this household." }, { status: 403 }));
+    await send({ intent: "rename", name: "Ours" });
+    expect(await screen.findByText("You aren't in this household.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Invite link" })).toBeNull();
+  });
+
+  it("goes to the clipboard by itself once, not again when the page comes back after an error", async () => {
+    const { user, answer, load, send } = await openHousehold();
+    const copied = vi.spyOn(navigator.clipboard, "writeText");
+    load.mockResolvedValue(householdPage(["i1"]));
+    answer.mockImplementationOnce(async () => INVITE());
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    expect(await screen.findByRole("textbox", { name: "Invite link" })).toHaveValue(LINK);
+    await waitFor(() => expect(copied).toHaveBeenCalledTimes(1));
+    load.mockRejectedValueOnce(outage());
+    await send({ intent: "role", targetId: "ben", role: "member" });
+    expect(await screen.findByText("Your new invite link is ready")).toBeInTheDocument();
+    await send({ intent: "role", targetId: "ben", role: "member" });
+    expect(await screen.findByRole("button", { name: "Copy invite link" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Invite link" })).toHaveValue(LINK);
+    expect(copied).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows only the latest refusal", async () => {
+    const { user, answer, send } = await openHousehold();
+    answer.mockResolvedValueOnce(data({ error: "Only an owner can invite people." }, { status: 403 }));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    expect(await screen.findByText("Only an owner can invite people.")).toBeInTheDocument();
+    answer.mockResolvedValueOnce(data({ error: "Give it a name." }, { status: 400 }));
+    await send({ intent: "rename", name: "" });
+    expect(await screen.findByText("Give it a name.")).toBeInTheDocument();
+    expect(screen.queryByText("Only an owner can invite people.")).toBeNull();
+    answer.mockResolvedValueOnce(data({ error: "Only an owner can invite people." }, { status: 403 }));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    expect(await screen.findByText("Only an owner can invite people.")).toBeInTheDocument();
+    expect(screen.queryByText("Give it a name.")).toBeNull();
+  });
+
   it("doesn't leave an earlier refusal beside a later save's outcome", async () => {
     const { user, answer, load, send } = await openHousehold();
     answer.mockImplementationOnce(async () => data({ error: "Only an owner can invite people." }, { status: 403 }));
@@ -389,6 +499,78 @@ describe("a new household invite link", () => {
     load.mockResolvedValue(householdPage());
     await send({ intent: "role", targetId: "ben", role: "member" });
     await waitFor(() => expect(screen.queryByText("Only an owner can invite people.")).toBeNull());
+  });
+});
+
+describe("a new server invite link, when a backup is restored", () => {
+  const LINK = "https://home.example/signup?invite=once";
+  const invite = { id: "i1", createdAt: "2026-12-01T00:00:00.000Z", expiresAt: "2026-12-15T00:00:00.000Z" };
+  const page = (invites: unknown[] = []) => ({ viewerId: "u1", signups: { mode: "invite", setBy: "admin" }, invites, ai: { provider: "off", setBy: "admin" }, backups: null });
+  // Text on the settings page, a field on the error page.
+  const field = () => [...screen.queryAllByText(LINK), ...screen.queryAllByDisplayValue(LINK)];
+  async function restore(answered: () => Promise<unknown>, reload: () => Promise<unknown>) {
+    const opened = await openPage(serverRoute, "/account/server-settings", "account/server-settings", page());
+    opened.answer.mockResolvedValueOnce({ intent: "invite", success: true, link: LINK, invite, viewerId: "u1" });
+    opened.load.mockResolvedValueOnce(page([invite]));
+    await opened.user.click(screen.getByRole("button", { name: /invite link/i }));
+    await waitFor(() => expect(opened.load).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(field()).toHaveLength(1));
+    opened.answer.mockImplementationOnce(answered);
+    opened.load.mockImplementation(reload);
+    await opened.send({ intent: "restore", name: "monday" });
+    return opened;
+  }
+  const saved = async () => ({ intent: "restore", success: true });
+
+  it("isn't on the error page when the reload fails", async () => {
+    await restore(saved, async () => { throw outage(); });
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(field()).toHaveLength(0);
+  });
+
+  it.each([["has it", [invite], 1], ["doesn't", [], 0]])("shows after it only if the page still lists it: the backup %s", async (_case, invites, shown) => {
+    await restore(saved, async () => page(invites));
+    await waitFor(() => expect(field()).toHaveLength(shown));
+  });
+
+  it("stays when the restore is refused", async () => {
+    await restore(async () => data({ intent: "restore", success: false, error: "No such backup." }, { status: 404 }), async () => page([invite]));
+    await waitFor(() => expect(field()).toHaveLength(1));
+  });
+
+  it("stays away when the restore's answer is lost, until a load lists it", async () => {
+    const { router } = await restore(async () => { throw new TypeError("Failed to fetch"); }, async () => page([invite]));
+    await waitFor(() => expect(field()).toHaveLength(0));
+    await act(() => router.navigate("/account/server-settings"));
+    await waitFor(() => expect(field()).toHaveLength(1));
+  });
+});
+
+describe("a save's answer beside the page's data", () => {
+  it("outlasts data asked for before the save, and goes with data asked for after it", async () => {
+    const load = vi.fn(async (): Promise<object> => ({ link: "on" }));
+    function Page() {
+      const { link } = useLoaderData<{ link: string }>();
+      const fetcher = useFetcher<{ said: string }>();
+      const reload = useQuietReload();
+      return <><p>{`${link}, ${useCurrentAnswer(fetcher.data, fetcher.state !== "idle")?.said ?? "nothing said"}`}</p><button type="button" onClick={() => void fetcher.submit({}, { method: "post" })}>Turn off</button><button type="button" onClick={() => void reload()}>Reload</button></>;
+    }
+    const router = createMemoryRouter([{
+      path: "/", Component: Page, shouldRevalidate: ({ formMethod }) => !formMethod,
+      loader: ({ request }) => keepPageWhenReloadFails({ request, serverLoader: load }),
+      action: (args) => saveOnOneTimePage({ ...args, serverAction: async () => ({ said: "turned off" }) }, { valueIn: () => undefined, saved: (_answer, shown) => shown }),
+    }], { hydrationData: { loaderData: { 0: { link: "on" } } } });
+    render(<RouterProvider router={router} />);
+    const old = hold();
+    load.mockImplementationOnce(() => old.promise.then(() => ({ link: "on still" })));
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await userEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByText("on, turned off")).toBeInTheDocument();
+    await old.end();
+    expect(await screen.findByText("on still, turned off")).toBeInTheDocument();
+    load.mockResolvedValue({ link: "off" });
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(await screen.findByText("off, nothing said")).toBeInTheDocument();
   });
 });
 
@@ -417,6 +599,23 @@ describe("the account a page and its values belong to", () => {
     render(<RouterProvider router={router} />);
     act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
     act(() => hearAccount("u2", began));
+    expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
+  });
+
+  it.each([["lists it", "/", ["v1"], "sj_shown_once"], ["leaves it out", "/", [], "nothing"], ["is another page's", "/other", [], "sj_shown_once"]])("follows a page that loaded and %s, whatever is on screen", async (_case, path, listed, shown) => {
+    render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
+    act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
+    await act(async () => void (await notingWhenItBegan(async () => ({}), path, () => listed)));
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
+
+  it("takes no word on what works from a page that was asked for before the value was made", async () => {
+    render(<RouterProvider router={createMemoryRouter([{ path: "/", Component: Page }])} />);
+    const loading = hold();
+    const page = notingWhenItBegan(() => loading.promise.then(() => ({})), "/", () => []);
+    act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
+    await loading.end();
+    await act(async () => void (await page));
     expect(screen.getByText("sj_shown_once")).toBeInTheDocument();
   });
 });
