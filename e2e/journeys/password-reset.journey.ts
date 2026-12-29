@@ -89,7 +89,7 @@ test.describe("Password reset", () => {
     await testInfo.attach("password-reset-done", { body: await page.getByRole("main").screenshot(), contentType: "image/png" });
 
     // The new password signs in, and the account is still signed in after a reload.
-    await page.getByRole("link", { name: "Log in", exact: true }).click();
+    await page.getByRole("main").getByRole("link", { name: "Log in", exact: true }).click();
     await waitForHydration(page);
     await page.getByLabel(requiredLabel("Username or email"), { exact: true }).fill(account.username);
     await fillSecret(page.getByLabel(requiredLabel("Password"), { exact: true }), newPassword);

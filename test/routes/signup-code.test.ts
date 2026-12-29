@@ -80,6 +80,17 @@ describe("signing up on a hosted server", () => {
     expect(await db.serverSetting.count()).toBe(0);
   });
 
+  it("still says why a provider sign-in failed while the code is waiting", async () => {
+    const cookie = await askForCode();
+    expect(await load(cookie, "?redirectTo=%2Fshopping-list&oauthError=access_denied"))
+      .toEqual({ oauthProviders: [], codeSentTo: EMAIL, oauthError: "access_denied" });
+  });
+
+  it("forgets a provider sign-in that failed before the code was asked for, and keeps the destination", async () => {
+    const response = (await post(DETAILS, { query: "?redirectTo=%2Fshopping-list&oauthError=access_denied" })) as Response;
+    expect(response.headers.get("Location")).toBe("/signup?redirectTo=%2Fshopping-list");
+  });
+
   it("signs in the person who sends the code again after a lost answer", async () => {
     const cookie = await askForCode();
     const code = await mailedCode();

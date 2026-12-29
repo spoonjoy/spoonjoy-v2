@@ -37,20 +37,14 @@ interface OAuthButtonProps {
    * to the account-creation gate, and a refusal comes back to the same invite page.
    */
   invite?: string
-  failurePage?: '/login' | '/signup'
 }
 
-export function OAuthButton({ provider, className, redirectTo, label = providerStyles[provider].label, invite, failurePage = '/login' }: OAuthButtonProps) {
+export function OAuthButton({ provider, className, redirectTo, label = providerStyles[provider].label, invite }: OAuthButtonProps) {
   const params = new URLSearchParams()
   if (redirectTo) params.set('redirectTo', redirectTo)
   if (invite) {
     params.set('invite', invite)
-  }
-  if (invite || (redirectTo && failurePage === '/signup')) {
-    const failureParams = new URLSearchParams()
-    if (invite) failureParams.set('invite', invite)
-    if (redirectTo) failureParams.set('redirectTo', redirectTo)
-    params.set('failureRedirect', `${invite ? '/signup' : failurePage}?${failureParams}`)
+    params.set('failureRedirect', `/signup?${new URLSearchParams({ invite })}`)
   }
   const query = params.toString()
   const href = query ? `/auth/${provider}?${query}` : `/auth/${provider}`
@@ -74,10 +68,9 @@ interface OAuthButtonGroupProps {
   oidcLabel?: string
   /** A self-hosted server's invite link this sign-up came from (OAuthButton). */
   invite?: string
-  failurePage?: '/login' | '/signup'
 }
 
-export function OAuthButtonGroup({ providers = ['google', 'github', 'apple'], className, redirectTo, oidcLabel, invite, failurePage }: OAuthButtonGroupProps) {
+export function OAuthButtonGroup({ providers = ['google', 'github', 'apple'], className, redirectTo, oidcLabel, invite }: OAuthButtonGroupProps) {
   if (providers.length === 0) return null
 
   return (
@@ -89,7 +82,6 @@ export function OAuthButtonGroup({ providers = ['google', 'github', 'apple'], cl
           redirectTo={redirectTo}
           label={provider === 'oidc' ? oidcLabel : undefined}
           invite={invite}
-          failurePage={failurePage}
         />
       ))}
     </div>

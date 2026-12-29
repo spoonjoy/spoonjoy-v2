@@ -131,6 +131,11 @@ describe("MobileNav signed out", () => {
     renderAt("/", false);
     expect(tabNames()).toEqual(["Home", "Recipes", "Log in", "Search"]);
     expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
+  });
+
+  it.each(["/forgot-password?", "/reset-password?token=t&"])("keeps the page a chef was going to on Log in at %s", (page) => {
+    renderAt(`${page}redirectTo=%2Fshopping-list`, false);
+    expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
     expect(screen.getByRole("link", { name: "Recipes" })).toHaveAttribute("href", "/recipes");
     expect(currentTab()).toEqual(["Home"]);
   });
