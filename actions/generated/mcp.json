@@ -1,5 +1,5 @@
 {
-  "generator": "ouro-actions 0.15.0",
+  "generator": "ouro-actions 1.17.17",
   "set": "spoonjoy",
   "tools": [
     {
@@ -204,6 +204,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Stop a token from working."
       }
     },
     {
@@ -476,7 +479,8 @@
                       },
                       "quantity": {
                         "type": "number",
-                        "description": "How much, as a number."
+                        "description": "How much, as a number above 0.",
+                        "exclusiveMinimum": 0
                       },
                       "unit": {
                         "type": "string",
@@ -602,7 +606,8 @@
                     "number",
                     "null"
                   ],
-                  "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it."
+                  "description": "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.",
+                  "exclusiveMinimum": 0
                 },
                 "ingredients": {
                   "type": "array",
@@ -617,7 +622,8 @@
                       },
                       "quantity": {
                         "type": "number",
-                        "description": "How much, as a number."
+                        "description": "How much, as a number above 0.",
+                        "exclusiveMinimum": 0
                       },
                       "unit": {
                         "type": "string",
@@ -680,7 +686,8 @@
                     "number",
                     "null"
                   ],
-                  "description": "How long the step takes, in minutes, or null to clear it."
+                  "description": "How long the step takes, in minutes, or null to clear it.",
+                  "exclusiveMinimum": 0
                 },
                 "outputStepNums": {
                   "type": "array",
@@ -734,6 +741,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete one of your recipes."
       }
     },
     {
@@ -969,6 +979,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Move every recipe from one tag, category or tool to another, then delete the first."
       }
     },
     {
@@ -1007,6 +1020,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete one of your tags, categories or tools. Its recipes are kept."
       }
     },
     {
@@ -1086,7 +1102,7 @@
           "quantity": {
             "type": "number",
             "description": "How many or how much, as a number above 0. Leave it out when it doesn't matter.",
-            "minimum": 0
+            "exclusiveMinimum": 0
           },
           "listId": {
             "type": "string",
@@ -1299,7 +1315,7 @@
           "scaleFactor": {
             "type": "number",
             "description": "Multiply recipe quantities by this number, above 0. Defaults to 1; 2 doubles them.",
-            "minimum": 0
+            "exclusiveMinimum": 0
           },
           "idempotencyKey": {
             "type": "string",
@@ -1557,6 +1573,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete one of your cookbooks. Its recipes are kept."
       }
     },
     {
@@ -1837,6 +1856,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Delete a cook you logged."
       }
     },
     {
@@ -2424,7 +2446,7 @@
           "scaleFactor": {
             "type": "number",
             "description": "Optional. Multiplies the recipe's servings for this meal only, above 0 and up to 50. Defaults to 1.",
-            "minimum": 0,
+            "exclusiveMinimum": 0,
             "maximum": 50
           },
           "idempotencyKey": {
@@ -3292,6 +3314,9 @@
         "destructiveHint": true,
         "openWorldHint": true,
         "idempotentHint": true
+      },
+      "_meta": {
+        "ouro.bot/confirm": "Change the name other chefs see and your profile's address."
       }
     },
     {

@@ -42,6 +42,7 @@ describe("WebMCP tools from Spoonjoy's declared actions", () => {
     const { context, tools } = fakeContext();
     registerShoppingListWebMcpTools(context, deps(new Response("{}")));
     expect(tools.map(({ execute, ...tool }) => tool)).toEqual([declaredWebMcpTool("add_shopping_list_item")]);
+    expect(tools[0]).toHaveProperty("inputSchema.properties.quantity.exclusiveMinimum", 0);
     expect(Object.keys(webmcp.refusals)).toContain("approve_agent_connection");
     expect(tools.map((tool) => tool.name)).not.toContain("approve_agent_connection");
   });
