@@ -366,9 +366,10 @@ test.describe("Cookbooks", () => {
   // ROADMAP: not something new: a hidden cookbook was already hidden; its page now says so
   test("a cookbook the user reported says they hid it, and a missing one says Page not found @mutates", async ({ page, verifyAfterReload, expectAccessible, expectConsoleError }, testInfo) => {
     const hidden = page.getByRole("heading", { level: 1, name: "You've hidden this cookbook.", exact: true });
-    // Both pages answer 404: the hidden one when it opens and when it reloads, the missing one once.
+    // Both pages answer 404: the hidden one when it opens and when it reloads (which WebKit may not log again), the
+    // missing one once.
     expectConsoleError(/404/, { url: /\/cookbooks\/qa-kitchen-cookbook-soups/ });
-    expectConsoleError(/404/, { url: /\/cookbooks\/qa-kitchen-cookbook-soups/ });
+    expectConsoleError(/404/, { url: /\/cookbooks\/qa-kitchen-cookbook-soups/, optional: true });
     expectConsoleError(/404/, { url: /\/cookbooks\/no-such-cookbook/ });
 
     // The site has no Report button for a cookbook yet, so this sends what the apps' report does.
@@ -380,7 +381,7 @@ test.describe("Cookbooks", () => {
     await page.goto("/cookbooks/qa-kitchen-cookbook-soups");
     await waitForHydration(page);
     await expect(hidden).toBeVisible();
-    await expect(page.getByRole("main")).toContainText("You can unblock chefs in Settings.");
+    await expect(page.getByRole("main")).toContainText("If you only blocked its chef, unblock them in Settings to see it again.");
     await expectAccessible();
     await testInfo.attach("cookbook-hidden", { body: await page.screenshot(), contentType: "image/png" });
     await verifyAfterReload(async () => {
