@@ -286,8 +286,11 @@ describe("the meal plan's calendar link", () => {
       expect(off).toBeEnabled();
       await user.click(off);
       expect(await within(await sheet()).findByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
-      expect(await db.calendarFeed.count()).toBe(0);
+      await page.settled();
       await actInReact(async () => end());
+      await page.settled();
+      expect(within(await sheet()).getByRole("button", { name: "Make a calendar link" })).toBeInTheDocument();
+      expect(await db.calendarFeed.count()).toBe(0);
     });
 
     it("waits for the link to be turned off before making another, and shows the new one though the plan can't load again", async () => {
