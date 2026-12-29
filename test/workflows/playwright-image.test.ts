@@ -99,9 +99,8 @@ describe("Playwright's image for every browser job", () => {
     }
   });
 
-  // The image has no make or C++ compiler, which better-sqlite3's build needs (only the unit
-  // tests use it), so install scripts are off; the root postinstall's prisma generate runs as its
-  // own step after the install.
+  // pnpm-workspace.yaml allows no package's install script, and the root postinstall's prisma generate
+  // runs as its own step after the install.
   it.each(BROWSER_JOBS)("installs %s %s's packages without install scripts, then generates the Prisma client", (file, name) => {
     const runs = (job(file, name).steps ?? []).map((step) => step.run ?? "");
     const installs = runs.map((run, index) => [run, index] as const).filter(([run]) => /\bpnpm install\b/.test(run));
