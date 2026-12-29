@@ -76,15 +76,15 @@ export async function logIn(page, cook, password = cook.password) {
   await page.getByRole("button", { name: /^Log in$/ }).click();
 }
 // Straight to the server, past the proxy.
+const again = (send, what) => send().catch((e) => { if (e.cause?.message !== "other side closed") throw e; say("   the server had closed the connection; sent once more", what); return send(); });
 export async function call(token, method, path, body, signal) {
-  const send = () => fetch(`http://127.0.0.1:8080/api/v1${path}`, { method, signal, headers: { host: `${HOST}:9090`, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
-  const r = await send().catch((e) => { if (e.cause?.message !== "other side closed") throw e; say("   the server had closed the connection; sent once more", method, path); return send(); });
+  const r = await again(() => fetch(`http://127.0.0.1:8080/api/v1${path}`, { method, signal, headers: { host: `${HOST}:9090`, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body && JSON.stringify(body) }), `${method} ${path}`);
   const j = await r.json().catch(() => null); return { status: r.status, data: j?.data, error: j?.error?.code, message: j?.error?.message, headers: r.headers };
 }
 export const api = (cook, method, path, body) => call(cook?.token, method, path, method === "GET" ? undefined : { clientMutationId: randomUUID(), ...body });
 let id = 0;
 export async function mcp(cook, name, args = {}) {
-  const r = await fetch("http://127.0.0.1:8080/mcp", { method: "POST", headers: { Authorization: `Bearer ${cook.mcpToken ?? cook.token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: name === "tools/list" ? name : "tools/call", params: name === "tools/list" ? {} : { name, arguments: args } }) });
+  const r = await again(() => fetch("http://127.0.0.1:8080/mcp", { method: "POST", headers: { Authorization: `Bearer ${cook.mcpToken ?? cook.token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: name === "tools/list" ? name : "tools/call", params: name === "tools/list" ? {} : { name, arguments: args } }) }), name);
   const t = await r.text(); const line = t.startsWith("{") ? t : (t.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5);
   try { return JSON.parse(line); } catch { return { status: r.status, text: t.slice(0, 300) }; }
 }
