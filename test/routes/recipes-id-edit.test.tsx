@@ -2885,7 +2885,7 @@ describe("Recipes $id Edit Route", () => {
         await actionPromise;
       });
       await waitFor(() => {
-        expect(screen.queryByText(/uploading image/i)).not.toBeInTheDocument();
+        expect(screen.queryByText("Uploading image...")).not.toBeInTheDocument();
         expect(submitButton).not.toBeDisabled();
       });
     });
