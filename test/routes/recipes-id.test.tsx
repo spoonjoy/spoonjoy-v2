@@ -4858,6 +4858,66 @@ describe("Recipes $id Route", () => {
       expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain("Styling cover");
     });
 
+    it("sends a lost photo or direction with the same token after Manage covers is closed and opened again", async () => {
+      const user = userEvent.setup();
+      const sent: Array<[unknown, unknown]> = [];
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: RecipeDetail,
+        loader: () => ({
+          recipe: { id: "recipe-1", title: "Lost Photo Recipe", description: null, servings: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+          isOwner: true,
+          coverHistory: [],
+        }),
+        // What the page is given after a lost answer (keepPageWhenLost).
+        action: async ({ request }) => {
+          const form = await request.formData();
+          sent.push([form.get("intent"), form.get("coverToken")]);
+          return routerData(null, { status: 503 });
+        },
+      }]);
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      const sendBoth = async () => {
+        await user.click(await recipeMenuItem("Manage covers"));
+        const dialog = await screen.findByRole("dialog", { name: "Manage covers" });
+        // As the system picker does: HX's file field writes the input's files itself, which user-event's upload forbids.
+        const input = within(dialog).getByLabelText("Recipe photo") as HTMLInputElement;
+        const picked = new DataTransfer();
+        picked.items.add(new File(["x"], "pasta.png", { type: "image/png" }));
+        input.files = picked.files;
+        fireEvent.change(input);
+        const before = sent.length;
+        await user.click(within(dialog).getByRole("button", { name: "Save Spoon + cover" }));
+        await waitFor(() => expect(sent).toHaveLength(before + 1));
+        await user.click(within(dialog).getByRole("button", { name: "Generate placeholder cover" }));
+        await waitFor(() => expect(sent).toHaveLength(before + 2));
+      };
+
+      await sendBoth();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Manage covers" })).not.toBeInTheDocument());
+      await sendBoth();
+
+      expect(sent.map(([intent]) => intent)).toEqual(["createFirstPhotoCover", "generateRecipeCoverPlaceholder", "createFirstPhotoCover", "generateRecipeCoverPlaceholder"]);
+      expect(sent[0][1]).toEqual(expect.stringMatching(/^[\w-]{8,}$/));
+      expect(sent[2]).toEqual(sent[0]);
+      expect(sent[3]).toEqual(sent[1]);
+    });
+
+    it("opens Manage covers from the link to a cover saved earlier", async () => {
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: RecipeDetail,
+        loader: () => ({
+          recipe: { id: "recipe-1", title: "Saved Cover Recipe", description: null, servings: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+          isOwner: true,
+          coverHistory: [],
+        }),
+      }]);
+      render(<Stub initialEntries={["/recipes/recipe-1?cover=c1"]} />);
+      expect(await screen.findByRole("dialog", { name: "Manage covers" })).toBeInTheDocument();
+    });
+
     it("keeps the recipe and an open Delete dialog when a look for the finished cover fails (#1616)", async () => {
       let look = () => {};
       const setIntervalSpy = vi.spyOn(globalThis, "setInterval").mockImplementation((callback: TimerHandler, ms) => {

@@ -3,7 +3,6 @@ import { Form } from "react-router";
 import { Button } from "~/components/ouro/button/button";
 import { ChoiceCard, type ChoiceCardItem } from "~/components/ouro/choice-card/choice-card";
 import { TextField } from "~/components/ouro/text-field/text-field";
-import { useActionWriteToken } from "~/hooks/use-write-token";
 import { normalizeRequiredCoverProvenanceLabel } from "~/components/recipe/CoverProvenanceBadge";
 
 export type RecipeCoverHistoryVariant = {
@@ -78,9 +77,6 @@ function createdDateLabel(value: string) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-/** The cover jobs this panel starts; each resubmit of one makes one cover and one job. */
-const COVER_JOB_INTENTS = ["generateRecipeCoverPlaceholder", "regenerateRecipeCover", "createCoverFromSpoon"] as const;
-
 const NO_COVER = "none";
 
 /** The choice's value for one variant of one cover. */
@@ -139,12 +135,13 @@ function ActiveCoverChoice({ covers }: { covers: RecipeCoverHistoryItem[] }) {
 
 export function RecipeCoverHistory({
   covers,
+  coverToken,
   spoonImages = [],
 }: {
   covers: RecipeCoverHistoryItem[];
+  coverToken: string;
   spoonImages?: RecipeCoverSpoonImage[];
 }) {
-  const coverToken = useActionWriteToken(COVER_JOB_INTENTS);
   // Remounts the choice when the saved cover changes, so it starts from what is now current.
   const currentKey = covers
     .filter((cover) => cover.isActive)

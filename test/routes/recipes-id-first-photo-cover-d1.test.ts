@@ -10,8 +10,9 @@ import { createUser } from "~/lib/auth.server";
 import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
-import { flakyD1, type FlakyOutcome } from "../helpers/flaky-d1";
-import { idForWriteToken } from "~/lib/d1-write-retry.server";
+import { flakyD1, writesAtOnce, type FlakyOutcome } from "../helpers/flaky-d1";
+import { idForWriteToken, sentForm } from "~/lib/d1-write-retry.server";
+import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 
 const platform = vi.hoisted(() => ({ getRequestDb: vi.fn() }));
 vi.mock("~/lib/route-platform.server", async (importOriginal) => ({
@@ -210,8 +211,13 @@ describe("the first photo as the recipe's cover on a D1 binding", () => {
 
     await expect(status(post({}))).resolves.toBe(400);
     await expect(status(post({ photo: photo(), cookedAt: "2026-07-14T19:30" }))).resolves.toBe(400);
-    await expect(status(post({ photo: photo("a.gif", GIF_BYTES, "image/gif"), postAsSpoon: "false" }))).resolves.toBe(400);
-    await expect(status(post({ photo: photo("a.gif", GIF_BYTES, "image/gif"), postAsSpoon: "true" }))).resolves.toBe(400);
+    // A photo it can't take is refused as data, so the form keeps the words sent with it.
+    for (const postAsSpoon of ["false", "true"]) {
+      await expect(post({ photo: photo("a.gif", GIF_BYTES, "image/gif"), postAsSpoon })).resolves.toMatchObject({
+        init: { status: 400 },
+        data: { intent: "createFirstPhotoCover", error: expect.any(String) },
+      });
+    }
 
     expect(bucket.put).not.toHaveBeenCalled();
     await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(0);
@@ -240,9 +246,14 @@ describe("the first photo as the recipe's cover on a D1 binding", () => {
     const TOKEN = "first-photo-token-1";
     type Unavailable = { data: Record<string, unknown>; init: { status: number } };
 
-    async function tokenIds(token = TOKEN) {
+    /** The ids of the cover and the cook that a post of `fields` makes. */
+    async function tokenIds(fields: Record<string, string | File>) {
       const kind = `cover:${recipeId}:createFirstPhotoCover:`;
-      return { coverId: await idForWriteToken(kind, ownerId, token), spoonId: await idForWriteToken(`${kind}:spoon`, ownerId, token) };
+      const form = new FormData();
+      form.append("intent", "createFirstPhotoCover");
+      for (const [key, value] of Object.entries(fields)) form.append(key, value);
+      const { id } = await sentForm(kind, ownerId, form, "coverToken");
+      return { coverId: id, spoonId: await idForWriteToken(`${kind}:spoon`, ownerId, id) };
     }
 
     it("posts one cook and one cover when a resubmit follows a 503 whose last try committed late, and drops the resubmit's photo", async () => {
@@ -258,7 +269,7 @@ describe("the first photo as the recipe's cover on a D1 binding", () => {
 
       const answer = await post(fields(), { binding: flaky.binding });
 
-      const { coverId, spoonId } = await tokenIds();
+      const { coverId, spoonId } = await tokenIds(fields());
       expect(answer).toEqual({ success: true, intent: "createFirstPhotoCover", spoon: { id: spoonId }, coverId });
       await expect(db.recipeCover.findMany({ where: { recipeId }, select: { id: true } })).resolves.toEqual([{ id: coverId }]);
       const spoons = await db.recipeSpoon.findMany({ where: { recipeId }, select: { id: true, photoUrl: true } });
@@ -279,7 +290,7 @@ describe("the first photo as the recipe's cover on a D1 binding", () => {
       const fields = () => ({ photo: photo(), postAsSpoon: "false", generateEditorial: "true", coverToken: TOKEN });
 
       const first = await post(fields());
-      const { coverId } = await tokenIds();
+      const { coverId } = await tokenIds(fields());
       // The first job marks its start before the resubmit arrives.
       await db.recipeCover.update({ where: { id: coverId }, data: { generationStartedAt: new Date() } });
       const second = await post(fields());
@@ -293,20 +304,71 @@ describe("the first photo as the recipe's cover on a D1 binding", () => {
     });
 
     it("starts the editorial job on a resubmit whose first request never started it", async () => {
-      const { coverId, spoonId } = await tokenIds();
+      const fields = () => ({ photo: photo(), postAsSpoon: "true", coverToken: TOKEN });
+      const { coverId, spoonId } = await tokenIds(fields());
       await db.recipeSpoon.create({ data: { id: spoonId, chefId: ownerId, recipeId, photoUrl: "/photos/spoons/first.png" } });
       await db.recipeCover.create({
         data: { id: coverId, recipeId, imageUrl: "/photos/spoons/first.png", sourceType: "spoon", sourceSpoonId: spoonId, status: "processing", generationStatus: "processing" },
       });
 
-      const answer = await post({ photo: photo(), postAsSpoon: "true", coverToken: TOKEN });
+      const answer = await post(fields());
 
       expect(answer).toEqual({ success: true, intent: "createFirstPhotoCover", spoon: { id: spoonId }, coverId });
       expect(bucket.put).not.toHaveBeenCalled();
       expect(background).toHaveLength(1);
-      // A resubmit that turns editorial art off starts no job.
-      await post({ photo: photo(), postAsSpoon: "true", generateEditorial: "false", coverToken: TOKEN });
+    });
+
+    it.each<[string, Record<string, string | File>]>([
+      ["note", { note: "Better the second time" }],
+      ["photo", { photo: photo("retake.png", new Uint8Array([...PNG_BYTES, 1, 2])) }],
+      ["editorial direction", { promptAddition: "brighter" }],
+    ])("says the first photo was saved when it is sent again with another %s, and writes nothing", async (_label, change) => {
+      const fields = { photo: photo(), postAsSpoon: "true", note: "First note", coverToken: TOKEN };
+      const first = await post(fields);
+
+      const second = await post({ ...fields, ...change }) as unknown as Unavailable;
+
+      expect(second.init.status).toBe(409);
+      expect(second.data).toMatchObject({
+        intent: "createFirstPhotoCover",
+        savedEarlier: {
+          message: "This photo was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.",
+          href: `/recipes/${recipeId}?cover=${first.coverId as string}`,
+        },
+      });
+      expect(second.data).not.toHaveProperty("success");
+      await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(1);
+      await expect(db.recipeSpoon.findMany({ where: { recipeId }, select: { note: true } })).resolves.toEqual([{ note: "First note" }]);
+      expect(bucket.put).toHaveBeenCalledTimes(1);
       expect(background).toHaveLength(1);
+
+      // The form then takes a new token, so sending it once more saves what it says now.
+      await expect(post({ ...fields, ...change, coverToken: "first-photo-token-2" })).resolves.toMatchObject({ success: true });
+      await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(2);
+      await expect(db.recipeSpoon.count({ where: { recipeId } })).resolves.toBe(2);
+    });
+
+    it("saves one of two sends that say different things at once, and removes the other's photo", async () => {
+      const binding = writesAtOnce(d1.binding, /INSERT INTO "RecipeCover"/);
+      const fields = { photo: photo(), postAsSpoon: "true", coverToken: TOKEN };
+
+      const answers = await Promise.all([post({ ...fields, note: "One" }, { binding }), post({ ...fields, note: "Two" }, { binding })]);
+
+      expect(answers.filter((answer) => answer.success)).toHaveLength(1);
+      expect(answers.filter((answer) => (answer as unknown as Unavailable).init?.status === 409)).toHaveLength(1);
+      await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(1);
+      await expect(db.recipeSpoon.count({ where: { recipeId } })).resolves.toBe(1);
+      expect(bucket.delete.mock.calls.length).toBeGreaterThan(0);
+    });
+
+    it("answers a note refused for its wording to the form, and stores nothing", async () => {
+      const answer = await post({ photo: photo(), postAsSpoon: "true", note: "burnt porn", coverToken: TOKEN }) as unknown as Unavailable;
+
+      expect(answer.init.status).toBe(400);
+      expect(answer.data).toEqual({ intent: "createFirstPhotoCover", error: OBJECTIONABLE_CONTENT_MESSAGE });
+      expect(bucket.put).not.toHaveBeenCalled();
+      await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(0);
+      await expect(db.recipeSpoon.count({ where: { recipeId } })).resolves.toBe(0);
     });
 
     it("keeps the photo and answers a 503 when every try fails with a token", async () => {

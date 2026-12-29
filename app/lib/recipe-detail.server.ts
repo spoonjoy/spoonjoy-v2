@@ -17,7 +17,7 @@ import {
   isOwnDeletedRecipeOnD1,
   removeRecipeFromCookbookOnD1,
 } from "~/lib/recipe-detail-d1-actions.server";
-import { d1Timestamp, d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
+import { d1Guard, d1Timestamp, d1WriteBatch, isD1GuardFailure, noRowInRange } from "~/lib/d1-write.server";
 import {
   cookbooksForRecipeTouchStatement,
   recipeActiveGuard,
@@ -49,7 +49,13 @@ import {
 } from "~/lib/recipe-spoon.server";
 import { scheduleSpoonCoverStylization } from "~/lib/spoon-cover-stylization.server";
 import { createSpoonOnD1, spoonInsertStatement } from "~/lib/recipe-spoon-d1.server";
-import { coverRegenerationStatement, readOwnedRecipeForCoverJobOnD1 } from "~/lib/recipe-cover-jobs-d1.server";
+import {
+  coverRegenerationStatement,
+  readOwnedRecipeForCoverJobOnD1,
+  regenerationRecord,
+  regenerationRecordQuery,
+  regenerationRecordStatement,
+} from "~/lib/recipe-cover-jobs-d1.server";
 import { scheduleAiPlaceholderCover, type SchedulePlaceholderInput } from "~/lib/ai-placeholder-cover.server";
 import { getUserId, requireUserId } from "~/lib/session.server";
 import { hidesContent, withoutHidden } from "~/lib/moderation.server";
@@ -96,7 +102,15 @@ import {
 import { FOOD_IMAGE_SIZE_MESSAGE, FOOD_IMAGE_TYPE_MESSAGE } from "~/lib/recipe-image";
 import { sanitizeImagePromptAddition } from "~/lib/image-gen.server";
 import { productActivationPendingWebResponse } from "~/lib/saved-recipe-cutover.server";
-import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
+import {
+  d1UnavailableWebResponse,
+  idForWriteToken,
+  isD1Unavailable,
+  retryD1Write,
+  savedEarlierAnswer,
+  sentForm,
+  type SentForm,
+} from "~/lib/d1-write-retry.server";
 import { readableRecipeWhere } from "~/domains/kitchen";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 
@@ -122,10 +136,10 @@ function spoonErrorToResponse(error: unknown): never {
   throw error;
 }
 
-/** A cook refused for what it says, answered to the dialog so it stays open with the words and photo. */
-function refusedSpoonAnswer(error: unknown) {
+/** A cook or photo refused for what it holds, answered to its form so the words and photo stay. */
+function refusedSpoonAnswer<Intent extends "createSpoon" | "createFirstPhotoCover">(error: unknown, intent: Intent) {
   if (error instanceof SpoonValidationError) {
-    return data({ intent: "createSpoon", error: error.message }, { status: 400 });
+    return data({ intent, error: error.message }, { status: 400 });
   }
   return spoonErrorToResponse(error);
 }
@@ -264,15 +278,23 @@ async function runOrQueueSpoonCoverStylization(
   await scheduleSpoonCoverStylization(input);
 }
 
+/** The placeholder job, marking its start as a stylization job does, so a resubmit while it runs doesn't pay for a second image. */
+async function startAiPlaceholderCover(input: SchedulePlaceholderInput): Promise<void> {
+  const generationStartedAt = new Date();
+  await retryD1Write({ scope: "cover.start_placeholder.prisma" }, () =>
+    input.db.recipeCover.updateMany({ where: { id: input.coverId }, data: { generationStartedAt } }));
+  await scheduleAiPlaceholderCover(input);
+}
+
 async function runOrQueueAiPlaceholderCover(
   input: SchedulePlaceholderInput,
   waitUntil?: (promise: Promise<unknown>) => void,
 ): Promise<void> {
   if (waitUntil) {
-    waitUntil(deferBackgroundTask(() => scheduleAiPlaceholderCover(input)));
+    waitUntil(deferBackgroundTask(() => startAiPlaceholderCover(input)));
     return;
   }
-  await scheduleAiPlaceholderCover(input);
+  await startAiPlaceholderCover(input);
 }
 
 /** What the recipe page's not-found screen is told about a recipe it cannot show. */
@@ -526,7 +548,7 @@ async function handleCreateSpoonOnD1(
     logged = await logCook(`spoon:${recipeId}`);
     while (logged.result.replayed === "deleted") logged = await logCook(`spoon:${logged.result.spoon.id}`);
   } catch (error) {
-    return refusedSpoonAnswer(error);
+    return refusedSpoonAnswer(error, "createSpoon");
   }
   const { sent, result } = logged;
   if (result.replayed === "changed") {
@@ -611,7 +633,7 @@ async function handleCreateSpoon(
   try {
     result = await createSpoon(database, { chefId: userId, recipeId, photoFile, note, nextTime, cookedAt }, { bucket });
   } catch (error) {
-    return refusedSpoonAnswer(error);
+    return refusedSpoonAnswer(error, "createSpoon");
   }
 
   // Notify the recipe owner when someone else cooks their recipe.
@@ -775,7 +797,7 @@ async function validateAndStoreDirectRecipePhoto(
     },
   });
   if (photoError) {
-    throw new Response(photoError, { status: 400 });
+    throw new SpoonValidationError(photoError);
   }
   return storeImage({
     bucket: input.bucket,
@@ -866,15 +888,16 @@ async function handleCreateFirstPhotoCover(
   const cookedAt = parseOptionalCookedAt(formData.get("cookedAt"));
   const promptAddition = sanitizeImagePromptAddition(optionalFormText(formData, "promptAddition"));
   const { bucket, env, waitUntil } = getCloudflareCtx(context);
-  const ids = await coverJobIds(formData, { userId, recipeId, intent: "createFirstPhotoCover" });
+  const { sent, spoonId } = await coverJobIds(formData, { userId, recipeId, intent: "createFirstPhotoCover" });
   // A resubmit of a first photo that was saved answers as the first did, without storing the
   // photo or writing again; it starts the editorial job only if the first request never did.
-  const replayed = ids.replayable ? await readReplayedCoverJob(database, recipeId, ids.coverId) : null;
+  const replayed = await readReplayedCoverJob(database, recipeId, sent);
+  if (replayed?.changed) return changedCoverJobAnswer(sent, replayed, { recipeId, intent: "createFirstPhotoCover", name: "This photo" });
   if (replayed) {
     if (generateEditorial && replayed.jobPending) {
       await runOrQueueSpoonCoverStylization(
         firstPhotoStylization({
-          database, userId, recipeId, coverId: ids.coverId, photoUrl: replayed.imageUrl, recipeTitle: recipe.title,
+          database, userId, recipeId, coverId: replayed.coverId, photoUrl: replayed.imageUrl, recipeTitle: recipe.title,
           env, bucket, sourceType: replayed.sourceSpoonId ? "spoon" : "chef-upload", promptAddition, activateWhenReady,
         }),
         waitUntil,
@@ -884,7 +907,7 @@ async function handleCreateFirstPhotoCover(
       success: true,
       intent: "createFirstPhotoCover",
       spoon: replayed.sourceSpoonId ? { id: replayed.sourceSpoonId } : null,
-      coverId: ids.coverId,
+      coverId: replayed.coverId,
     };
   }
   let photoUrl: string | null = null;
@@ -896,7 +919,7 @@ async function handleCreateFirstPhotoCover(
       const spoonResult = await createSpoon(
         database,
         {
-          id: ids.spoonId,
+          id: spoonId,
           chefId: userId,
           recipeId,
           photoFile,
@@ -905,7 +928,7 @@ async function handleCreateFirstPhotoCover(
           cookedAt,
         },
         { bucket },
-      ).catch(spoonErrorToResponse);
+      );
       photoUrl = spoonResult.spoon.photoUrl;
       sourceSpoonId = spoonResult.spoon.id;
     } else {
@@ -922,7 +945,7 @@ async function handleCreateFirstPhotoCover(
 
     const sourceType = sourceSpoonId ? "spoon" : "chef-upload";
     const cover = await createCover(database, {
-      id: ids.coverId,
+      id: sent.id,
       recipeId,
       imageUrl: photoUrl,
       sourceType,
@@ -967,7 +990,7 @@ async function handleCreateFirstPhotoCover(
       spoonId: sourceSpoonId,
       photoUrl,
     });
-    throw error;
+    return refusedSpoonAnswer(error, "createFirstPhotoCover");
   }
 }
 
@@ -999,35 +1022,37 @@ type RecipeDetailD1Answer =
 
 type CoverJobIntent = "createCoverFromSpoon" | "generateRecipeCoverPlaceholder" | "regenerateRecipeCover";
 /**
- * The ids a cover job's form token stands for. The same submission always names the same cover
- * (and, for a first photo posted as a cook, the same cook), so a resubmit after a 503 or a lost
- * answer finds what the first one wrote instead of adding a second cover and starting a second
- * job. The kind names the recipe, the job and its target, so one form's token never names a
- * cover another job made. Without a token, each submission gets fresh ids, as before.
+ * What a cover job's form writes (`sentForm`), and the cook's id for a first photo posted as a cook. The same submission
+ * always names the same cover, so a resubmit after a 503 or a lost answer finds what the first one wrote instead of adding
+ * a second cover and starting a second job, and one whose photo or words changed since is told so. The kind names the
+ * recipe, the job and its target, so one form's token never names a cover another job made. Without a token, each
+ * submission gets fresh ids.
  */
 async function coverJobIds(
   formData: FormData,
   input: { userId: string; recipeId: string; intent: string; target?: string },
-): Promise<{ coverId: string; spoonId: string; replayable: boolean }> {
-  const token = formWriteToken(formData.get("coverToken"));
-  if (!token) return { coverId: crypto.randomUUID(), spoonId: crypto.randomUUID(), replayable: false };
+): Promise<{ sent: SentForm; spoonId: string }> {
   const kind = `cover:${input.recipeId}:${input.intent}:${input.target ?? ""}`;
-  return {
-    coverId: await idForWriteToken(kind, input.userId, token),
-    spoonId: await idForWriteToken(`${kind}:spoon`, input.userId, token),
-    replayable: true,
-  };
+  const sent = await sentForm(kind, input.userId, formData, "coverToken");
+  return { sent, spoonId: await idForWriteToken(`${kind}:spoon`, input.userId, sent.id) };
 }
 
-/** A cover an earlier submission of the same cover job wrote. */
+/** A cover job an earlier submission of the same form wrote. */
 type ReplayedCoverJob = {
+  /** The id the earlier submission wrote under: the cover's, or a regeneration's own record (`regenerationRecordStatement`). */
+  id: string;
+  coverId: string;
+  /** The form says something else now than when it was saved. */
+  changed: boolean;
   imageUrl: string;
   sourceSpoonId: string | null;
   /** The cover still waits for a job that never started (the earlier request answered a 503). */
   jobPending: boolean;
 };
 
-function replayedCoverJob(cover: {
+function replayedCoverJob(sent: SentForm, cover: {
+  id: string;
+  coverId: string;
   imageUrl: string;
   sourceSpoonId: string | null;
   generationStatus: string;
@@ -1035,64 +1060,92 @@ function replayedCoverJob(cover: {
   archivedAt: unknown;
 }): ReplayedCoverJob {
   return {
+    id: cover.id,
+    coverId: cover.coverId,
+    changed: cover.id !== sent.id,
     imageUrl: cover.imageUrl,
     sourceSpoonId: cover.sourceSpoonId,
-    // A stylization job marks its start; a cover still processing without that mark (and every
-    // placeholder still processing) has no job that finished it, so the replay starts one.
+    // A job marks its start; a cover still processing without that mark has none, so the replay starts one.
     jobPending: cover.generationStatus === "processing" && cover.generationStartedAt == null && cover.archivedAt == null,
   };
 }
 
-async function readReplayedCoverJobOnD1(
-  d1: D1ReadDatabase,
-  recipeId: string,
-  coverId: string,
-): Promise<ReplayedCoverJob | null> {
-  const [[row]] = await d1ReadBatch(d1, [[
-    `SELECT "imageUrl", "sourceSpoonId", "generationStatus", "generationStartedAt", "archivedAt" FROM "RecipeCover"
-     WHERE "id" = ? AND "recipeId" = ?`,
-    coverId,
-    recipeId,
-  ]]);
-  return row
-    ? replayedCoverJob(row as Parameters<typeof replayedCoverJob>[0])
-    : null;
+/**
+ * The answer to a cover job sent again with another photo or other words than the ones its first send saved. Its link
+ * opens Manage covers, where the saved cover is.
+ */
+function changedCoverJobAnswer<Intent extends CoverJobIntent | "createFirstPhotoCover">(
+  sent: SentForm,
+  { id, coverId }: ReplayedCoverJob,
+  { recipeId, intent, name }: { recipeId: string; intent: Intent; name: string },
+) {
+  // The query makes the browser load the recipe, with the cover, even from the recipe's own page.
+  return savedEarlierAnswer(sent, { id, name, href: `/recipes/${recipeId}?cover=${coverId}` }, { intent });
 }
 
 /**
- * Writes a cover job's batch. When it fails because an earlier submission of the same job wrote
- * the cover first (its late commit landing between this request's check and its write), answers
- * that cover as a replay instead of failing.
+ * What an earlier submission of the form wrote, or null. `regenerates` is the cover a regeneration starts from, whose
+ * in-place regenerations are found by their record.
+ */
+async function readReplayedCoverJobOnD1(
+  d1: D1ReadDatabase,
+  recipeId: string,
+  sent: SentForm,
+  regenerates?: string,
+): Promise<ReplayedCoverJob | null> {
+  if (!sent.sameForm) return null;
+  const { gte, lt } = sent.sameForm;
+  const queries: D1Query[] = [[
+    `SELECT "id", "id" AS "coverId", "imageUrl", "sourceSpoonId", "generationStatus", "generationStartedAt", "archivedAt"
+     FROM "RecipeCover" WHERE "id" >= ? AND "id" < ? AND "recipeId" = ?`,
+    gte,
+    lt,
+    recipeId,
+  ]];
+  if (regenerates) queries.push(regenerationRecordQuery(regenerates, sent.sameForm));
+  const [row] = (await d1ReadBatch(d1, queries)).flat();
+  return row ? replayedCoverJob(sent, row as Parameters<typeof replayedCoverJob>[1]) : null;
+}
+
+/**
+ * Writes a cover job's batch, unless a submission of the same form already wrote one. When one lands first (its late commit
+ * falling between this request's check and its write), answers that one as a replay instead of failing.
  */
 async function writeCoverJobOnD1(
   d1: D1ReadDatabase,
-  input: { recipeId: string; coverId: string; replayable: boolean; statements: D1Query[]; scope: string; createsCover: boolean },
+  input: { recipeId: string; sent: SentForm; statements: D1Query[]; scope: string; inPlace?: string },
 ): Promise<ReplayedCoverJob | null> {
+  const { recipeId, sent, inPlace } = input;
+  const guard = sent.sameForm ? [d1Guard(...noRowInRange(inPlace ? "ApiIdempotencyKey" : "RecipeCover", sent.sameForm))] : [];
   try {
-    await writeExistingRecipeOnD1(d1, input.recipeId, input.statements, {
+    await writeExistingRecipeOnD1(d1, recipeId, [...guard, ...input.statements], {
       scope: input.scope,
-      createdCoverId: input.createsCover ? input.coverId : undefined,
+      committedWhen: inPlace
+        ? sent.sameForm ? [`SELECT 1 AS "recorded" FROM "ApiIdempotencyKey" WHERE "id" = ?`, sent.id] : undefined
+        : [`SELECT 1 AS "created" FROM "RecipeCover" WHERE "id" = ?`, sent.id],
     });
     return null;
   } catch (error) {
-    const replayed = input.replayable && input.createsCover && !isD1Unavailable(error)
-      ? await readReplayedCoverJobOnD1(d1, input.recipeId, input.coverId)
-      : null;
+    const replayed = isD1Unavailable(error) ? null : await readReplayedCoverJobOnD1(d1, recipeId, sent, inPlace);
     if (replayed) return replayed;
     throw error;
   }
 }
 
+/** `readReplayedCoverJobOnD1` through Prisma. */
 async function readReplayedCoverJob(
   database: Awaited<ReturnType<typeof getRequestDb>>,
   recipeId: string,
-  coverId: string,
+  sent: SentForm,
+  regenerates?: RecipeCover,
 ): Promise<ReplayedCoverJob | null> {
-  const cover = await database.recipeCover.findFirst({
-    where: { id: coverId, recipeId },
-    select: { imageUrl: true, sourceSpoonId: true, generationStatus: true, generationStartedAt: true, archivedAt: true },
-  });
-  return cover ? replayedCoverJob(cover) : null;
+  if (!sent.sameForm) return null;
+  const cover = await database.recipeCover.findFirst({ where: { id: sent.sameForm, recipeId } });
+  if (cover) return replayedCoverJob(sent, { ...cover, coverId: cover.id });
+  const record = regenerates && await database.apiIdempotencyKey.findFirst({ where: { id: sent.sameForm } });
+  if (!record) return null;
+  const started = regenerates.generationStartedAt?.getTime() !== record.createdAt.getTime();
+  return replayedCoverJob(sent, { ...regenerates, id: record.id, coverId: regenerates.id, generationStartedAt: started || null });
 }
 
 /**
@@ -1124,24 +1177,31 @@ async function handleCreateFirstPhotoCoverOnD1(
   const cookedAt = parseOptionalCookedAt(formData.get("cookedAt"));
   const promptAddition = sanitizeImagePromptAddition(optionalFormText(formData, "promptAddition"));
   const { bucket, env, waitUntil } = getCloudflareCtx(context);
-  const ids = await coverJobIds(formData, { userId, recipeId, intent: "createFirstPhotoCover" });
+  const { sent, spoonId } = await coverJobIds(formData, { userId, recipeId, intent: "createFirstPhotoCover" });
   // A resubmit of a first photo that was saved answers as the first did, without storing the
   // photo or writing again; it starts the editorial job only if the first request never did.
-  let replayed = ids.replayable ? await readReplayedCoverJobOnD1(d1, recipeId, ids.coverId) : null;
-  const coverId = ids.coverId;
+  let replayed = await readReplayedCoverJobOnD1(d1, recipeId, sent);
+  const changedAnswer = (earlier: ReplayedCoverJob) =>
+    changedCoverJobAnswer(sent, earlier, { recipeId, intent: "createFirstPhotoCover", name: "This photo" });
+  if (replayed?.changed) return changedAnswer(replayed);
+  const coverId = sent.id;
   let photoUrl: string;
   let sourceSpoonId: string | null;
   if (replayed) {
     photoUrl = replayed.imageUrl;
     sourceSpoonId = replayed.sourceSpoonId;
   } else {
-    const spoon = postAsSpoon
-      ? await prepareSpoonContent({ chefId: userId, recipeId, photoFile, note, nextTime, cookedAt }, { bucket })
-        .catch(spoonErrorToResponse)
-      : null;
-    // prepareSpoonContent stores the photo file it is given, so a posted cook always has a photo URL.
-    photoUrl = spoon ? spoon.photoUrl! : await validateAndStoreDirectRecipePhoto(photoFile, { bucket, userId, recipeId });
-    sourceSpoonId = spoon ? ids.spoonId : null;
+    let spoon: Awaited<ReturnType<typeof prepareSpoonContent>> | null;
+    try {
+      spoon = postAsSpoon
+        ? await prepareSpoonContent({ chefId: userId, recipeId, photoFile, note, nextTime, cookedAt }, { bucket })
+        : null;
+      // prepareSpoonContent stores the photo file it is given, so a posted cook always has a photo URL.
+      photoUrl = spoon ? spoon.photoUrl! : await validateAndStoreDirectRecipePhoto(photoFile, { bucket, userId, recipeId });
+    } catch (error) {
+      return refusedSpoonAnswer(error, "createFirstPhotoCover");
+    }
+    sourceSpoonId = spoon ? spoonId : null;
     const now = new Date();
     const writes: D1Query[] = [];
     if (spoon && sourceSpoonId) {
@@ -1174,7 +1234,7 @@ async function handleCreateFirstPhotoCoverOnD1(
     const storedPhotoUrl = photoUrl;
     try {
       replayed = await writeCoverJobOnD1(d1, {
-        recipeId, coverId, replayable: ids.replayable, statements: writes, scope: "cover.create_first_photo", createsCover: true,
+        recipeId, sent, statements: writes, scope: "cover.create_first_photo",
       });
     } catch (error) {
       // When the database was unavailable, a try may still have committed with the photo in it,
@@ -1185,6 +1245,7 @@ async function handleCreateFirstPhotoCoverOnD1(
     if (replayed) {
       // An earlier submission's cover landed first: this request's copy of the photo is unused.
       await deleteStoredImage({ bucket, imageUrl: storedPhotoUrl }).catch(() => false);
+      if (replayed.changed) return changedAnswer(replayed);
       photoUrl = replayed.imageUrl;
       sourceSpoonId = replayed.sourceSpoonId;
     }
@@ -1246,7 +1307,7 @@ async function handleCoverJobOnD1(
   recipeId: string,
   formData: FormData,
   context: AppLoadContext,
-): Promise<{ success: true; intent: CoverJobIntent; coverId: string }> {
+) {
   const spoonId = intent === "createCoverFromSpoon" ? formId(formData, "spoonId") : undefined;
   const coverId = intent === "regenerateRecipeCover" ? formId(formData, "coverId") : undefined;
   const { recipe, spoon, cover } = await readOwnedRecipeForCoverJobOnD1(d1, { recipeId, userId, spoonId, coverId });
@@ -1259,20 +1320,18 @@ async function handleCoverJobOnD1(
   const { bucket, env, waitUntil } = getCloudflareCtx(context);
   const later = backgroundWithRequestDb(context, waitUntil);
   const now = new Date();
+  const changedAnswer = (sent: SentForm, earlier: ReplayedCoverJob) =>
+    changedCoverJobAnswer(sent, earlier, { recipeId, intent, name: "This cover" });
 
   if (intent === "createCoverFromSpoon") {
     if (!spoonId) throw new Response("spoonId is required", { status: 400 });
     if (!spoon) throw new Response("Spoon photo not found", { status: 404 });
-    const ids = await coverJobIds(formData, { userId, recipeId, intent, target: spoon.id });
-    const newCoverId = ids.coverId;
-    const replayed = ids.replayable ? await readReplayedCoverJobOnD1(d1, recipeId, newCoverId) : null;
-    if (replayed && !replayed.jobPending) return { success: true, intent, coverId: newCoverId };
-    const raced = replayed ? null : await writeCoverJobOnD1(d1, {
+    const { sent } = await coverJobIds(formData, { userId, recipeId, intent, target: spoon.id });
+    const newCoverId = sent.id;
+    const replayed = await readReplayedCoverJobOnD1(d1, recipeId, sent) ?? await writeCoverJobOnD1(d1, {
       recipeId,
-      coverId: newCoverId,
-      replayable: ids.replayable,
+      sent,
       scope: "cover.create_from_spoon",
-      createsCover: true,
       statements: [
         coverInsertStatement(
           {
@@ -1291,7 +1350,8 @@ async function handleCoverJobOnD1(
         ),
       ],
     });
-    if (raced && !raced.jobPending) return { success: true, intent, coverId: newCoverId };
+    if (replayed?.changed) return changedAnswer(sent, replayed);
+    if (replayed && !replayed.jobPending) return { success: true, intent, coverId: newCoverId };
     await later((database) =>
       scheduleSpoonCoverStylization({
         db: database,
@@ -1312,16 +1372,12 @@ async function handleCoverJobOnD1(
   }
 
   if (intent === "generateRecipeCoverPlaceholder") {
-    const ids = await coverJobIds(formData, { userId, recipeId, intent });
-    const newCoverId = ids.coverId;
-    const replayed = ids.replayable ? await readReplayedCoverJobOnD1(d1, recipeId, newCoverId) : null;
-    if (replayed && !replayed.jobPending) return { success: true, intent, coverId: newCoverId };
-    const raced = replayed ? null : await writeCoverJobOnD1(d1, {
+    const { sent } = await coverJobIds(formData, { userId, recipeId, intent });
+    const newCoverId = sent.id;
+    const replayed = await readReplayedCoverJobOnD1(d1, recipeId, sent) ?? await writeCoverJobOnD1(d1, {
       recipeId,
-      coverId: newCoverId,
-      replayable: ids.replayable,
+      sent,
       scope: "cover.create_placeholder",
-      createsCover: true,
       statements: [
         coverInsertStatement(
           {
@@ -1340,9 +1396,10 @@ async function handleCoverJobOnD1(
         ),
       ],
     });
-    if (raced && !raced.jobPending) return { success: true, intent, coverId: newCoverId };
+    if (replayed?.changed) return changedAnswer(sent, replayed);
+    if (replayed && !replayed.jobPending) return { success: true, intent, coverId: newCoverId };
     await later((database) =>
-      scheduleAiPlaceholderCover({
+      startAiPlaceholderCover({
         db: database,
         userId,
         recipeId,
@@ -1366,29 +1423,28 @@ async function handleCoverJobOnD1(
   }
   const rawPhotoUrl = cover.sourceImageUrl || cover.imageUrl;
   if (!rawPhotoUrl.trim()) throw new Response("Cover has no source image", { status: 400 });
-  const ids = await coverJobIds(formData, { userId, recipeId, intent, target: cover.id });
-  const regeneration = coverRegenerationStatement(cover, { createdById: userId, rawPhotoUrl, promptAddition, childCoverId: ids.coverId }, now);
-  // A child cover a resubmit already made is answered as made; regenerating in place sets fixed values.
-  const replayed = ids.replayable && regeneration.parentCoverId
-    ? await readReplayedCoverJobOnD1(d1, recipeId, regeneration.coverId)
-    : null;
-  if (replayed && !replayed.jobPending) return { success: true, intent, coverId: regeneration.coverId };
-  // A child cover is checked by its id.
-  const raced = replayed ? null : await writeCoverJobOnD1(d1, {
+  const { sent } = await coverJobIds(formData, { userId, recipeId, intent, target: cover.id });
+  const regeneration = coverRegenerationStatement(cover, { createdById: userId, rawPhotoUrl, promptAddition, childCoverId: sent.id }, now);
+  const inPlace = regeneration.parentCoverId ? undefined : cover.id;
+  const replayed = await readReplayedCoverJobOnD1(d1, recipeId, sent, cover.id) ?? await writeCoverJobOnD1(d1, {
     recipeId,
-    coverId: regeneration.coverId,
-    replayable: ids.replayable,
-    statements: [regeneration.statement],
+    sent,
+    statements: inPlace && sent.sameForm
+      ? [regeneration.statement, regenerationRecordStatement({ id: sent.id, userId }, now)]
+      : [regeneration.statement],
     scope: "cover.regenerate",
-    createsCover: regeneration.parentCoverId !== undefined,
+    inPlace,
   });
-  if (raced && !raced.jobPending) return { success: true, intent, coverId: regeneration.coverId };
+  if (replayed?.changed) return changedAnswer(sent, replayed);
+  // A cover regenerated in place may have its styled image by now, so the earlier submission says which cover it was.
+  const regeneratedId = replayed?.coverId ?? regeneration.coverId;
+  if (replayed && !replayed.jobPending) return { success: true, intent, coverId: regeneratedId };
   await later((database) =>
     scheduleSpoonCoverStylization({
       db: database,
       userId,
       recipeId,
-      coverId: regeneration.coverId,
+      coverId: regeneratedId,
       rawPhotoUrl,
       recipeTitle: recipe.title,
       env,
@@ -1401,7 +1457,7 @@ async function handleCoverJobOnD1(
       activationGuard,
     }),
   );
-  return { success: true, intent, coverId: regeneration.coverId };
+  return { success: true, intent, coverId: regeneratedId };
 }
 
 function activeCoverChoice(formData: FormData, recipeId: string) {
@@ -1807,11 +1863,12 @@ async function handleRecipeDetailIntent(
       throw new Response("Spoon photo not found", { status: 404 });
     }
     const { bucket, env, waitUntil } = getCloudflareCtx(context);
-    const ids = await coverJobIds(formData, { userId, recipeId: id, intent, target: spoon.id });
-    const replayed = ids.replayable ? await readReplayedCoverJob(database, id, ids.coverId) : null;
-    if (replayed && !replayed.jobPending) return { success: true, intent: "createCoverFromSpoon", coverId: ids.coverId };
-    const cover = replayed ? { id: ids.coverId } : await createCover(database, {
-      id: ids.coverId,
+    const { sent } = await coverJobIds(formData, { userId, recipeId: id, intent, target: spoon.id });
+    const replayed = await readReplayedCoverJob(database, id, sent);
+    if (replayed?.changed) return changedCoverJobAnswer(sent, replayed, { recipeId: id, intent, name: "This cover" });
+    if (replayed && !replayed.jobPending) return { success: true, intent: "createCoverFromSpoon", coverId: sent.id };
+    const cover = replayed ? { id: sent.id } : await createCover(database, {
+      id: sent.id,
       recipeId: id,
       imageUrl: spoon.photoUrl,
       sourceType: "spoon",
@@ -1852,13 +1909,14 @@ async function handleRecipeDetailIntent(
     const activateWhenReady = formData.get("activateWhenReady") === "true";
     const promptAddition = sanitizeImagePromptAddition(optionalFormText(formData, "promptAddition"));
     const { bucket, env, waitUntil } = getCloudflareCtx(context);
-    const ids = await coverJobIds(formData, { userId, recipeId: id, intent });
-    const replayed = ids.replayable ? await readReplayedCoverJob(database, id, ids.coverId) : null;
+    const { sent } = await coverJobIds(formData, { userId, recipeId: id, intent });
+    const replayed = await readReplayedCoverJob(database, id, sent);
+    if (replayed?.changed) return changedCoverJobAnswer(sent, replayed, { recipeId: id, intent, name: "This cover" });
     if (replayed && !replayed.jobPending) {
-      return { success: true, intent: "generateRecipeCoverPlaceholder", coverId: ids.coverId };
+      return { success: true, intent: "generateRecipeCoverPlaceholder", coverId: sent.id };
     }
-    const cover = replayed ? { id: ids.coverId } : await createCover(database, {
-      id: ids.coverId,
+    const cover = replayed ? { id: sent.id } : await createCover(database, {
+      id: sent.id,
       recipeId: id,
       imageUrl: "",
       sourceType: "ai-placeholder",
@@ -1915,13 +1973,17 @@ async function handleRecipeDetailIntent(
       throw new Response("Cover has no source image", { status: 400 });
     }
     const { bucket, env, waitUntil } = getCloudflareCtx(context);
-    const ids = await coverJobIds(formData, { userId, recipeId: id, intent, target: cover.id });
-    // A child cover a resubmit already made is answered as made; regenerating in place sets fixed values.
-    const replayed = ids.replayable && cover.stylizedImageUrl ? await readReplayedCoverJob(database, id, ids.coverId) : null;
-    if (replayed && !replayed.jobPending) return { success: true, intent: "regenerateRecipeCover", coverId: ids.coverId };
+    const { sent } = await coverJobIds(formData, { userId, recipeId: id, intent, target: cover.id });
+    const replayed = await readReplayedCoverJob(database, id, sent, cover);
+    if (replayed?.changed) return changedCoverJobAnswer(sent, replayed, { recipeId: id, intent, name: "This cover" });
+    if (replayed && !replayed.jobPending) return { success: true, intent: "regenerateRecipeCover", coverId: replayed.coverId };
+    const startedAt = new Date();
     const regeneration = replayed
-      ? { coverId: ids.coverId, parentCoverId: cover.id }
-      : await startRecipeCoverRegeneration(database, cover, { createdById: userId, rawPhotoUrl, promptAddition, childCoverId: ids.coverId });
+      ? { coverId: replayed.coverId, parentCoverId: cover.stylizedImageUrl ? cover.id : undefined }
+      : await startRecipeCoverRegeneration(database, cover, { createdById: userId, rawPhotoUrl, promptAddition, childCoverId: sent.id, startedAt });
+    if (!replayed && sent.sameForm && !regeneration.parentCoverId) {
+      await database.apiIdempotencyKey.create({ data: regenerationRecord({ id: sent.id, userId }, startedAt) });
+    }
     await runOrQueueSpoonCoverStylization(
       {
         db: database,
@@ -1992,10 +2054,9 @@ async function handleRecipeDetailIntent(
  */
 interface ExistingRecipeWriteRetry {
   scope: string;
-  createdCoverId?: string;
   /**
-   * For a write the recipe guard stops once it has committed (a delete): a read that returns a
-   * row only when the earlier try committed, such as the recipe deleted at this request's time.
+   * A read that returns a row only when the earlier try committed, such as the cover it made or
+   * the recipe deleted at this request's time.
    */
   committedWhen?: D1Query;
 }
@@ -2037,21 +2098,11 @@ async function writeExistingRecipeOnD1(
     await d1WriteBatch(d1, [recipeActiveGuard(recipeId), ...statements]);
     return true as const;
   };
-  const createdCoverId = retry.createdCoverId;
   const committedWhen = retry.committedWhen;
   try {
     await retryD1Write({
       scope: retry.scope,
-      applied: createdCoverId
-        ? async () => {
-          const [rows] = await d1ReadBatch(d1, [[
-            `SELECT 1 AS "created" FROM "RecipeCover" WHERE "id" = ? AND "recipeId" = ?`,
-            createdCoverId,
-            recipeId,
-          ]]);
-          return rows.length > 0 ? (true as const) : null;
-        }
-        : committedWhen
+      applied: committedWhen
         ? async () => {
           const [rows] = await d1ReadBatch(d1, [committedWhen]);
           return rows.length > 0 ? (true as const) : null;

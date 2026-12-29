@@ -167,7 +167,7 @@ export async function createCoverOnce(db: PrismaClient, input: CreateCoverInput 
 export async function startRecipeCoverRegeneration(
   db: PrismaClient,
   cover: Pick<RecipeCover, "id" | "recipeId" | "imageUrl" | "stylizedImageUrl" | "sourceImageUrl" | "sourceType" | "sourceSpoonId">,
-  input: { createdById: string; rawPhotoUrl: string; promptAddition: string | null; childCoverId?: string },
+  input: { createdById: string; rawPhotoUrl: string; promptAddition: string | null; childCoverId?: string; startedAt?: Date },
 ): Promise<{ coverId: string; parentCoverId: string | undefined }> {
   if (cover.stylizedImageUrl) {
     const child = await createCoverOnce(db, {
@@ -186,7 +186,7 @@ export async function startRecipeCoverRegeneration(
     return { coverId: child.id, parentCoverId: cover.id };
   }
   // Sets fixed values (the start time is taken once), so it runs again after a transient D1 error.
-  const generationStartedAt = new Date();
+  const generationStartedAt = input.startedAt ?? new Date();
   await retryD1Write({ scope: "cover.regenerate_in_place.prisma" }, () => db.recipeCover.update({
     where: { id: cover.id },
     data: {

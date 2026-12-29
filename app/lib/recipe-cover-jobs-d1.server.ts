@@ -4,7 +4,8 @@
 // batch and hands the stylization or placeholder job to the background, which builds its own
 // Prisma client when it starts.
 import { d1NullableDateTime, d1ReadBatch, type D1Query, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
-import { d1Timestamp } from "~/lib/d1-write.server";
+import { IDEMPOTENCY_TTL_MS } from "~/lib/api-idempotency.server";
+import { d1Timestamp, type IdRange } from "~/lib/d1-write.server";
 import { coverInsertStatement, type RecipeCoverSourceType } from "~/lib/recipe-cover.server";
 
 export interface RecipeForCoverJob {
@@ -149,4 +150,56 @@ export function coverRegenerationStatement(
       cover.id,
     ],
   };
+}
+
+/**
+ * A cover regenerated in place gets no new row, so nothing in it says which form asked. This record, among the write-once
+ * keys (d1-write-once.server.ts) and swept with them, does: its id is the form's, and its time is the start time the
+ * regeneration set. The job sets a later start when it begins, so equal times mean it never began.
+ */
+export function regenerationRecord({ id, userId }: { id: string; userId: string }, now: Date) {
+  const operation = "cover.regenerate";
+  return {
+    id,
+    userId,
+    clientKey: `chef:${userId}`,
+    key: `${operation}:${id}`,
+    operation,
+    requestHash: id,
+    expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** `regenerationRecord` as a statement for the regeneration's batch. */
+export function regenerationRecordStatement(input: { id: string; userId: string }, now: Date): D1Query {
+  const record = regenerationRecord(input, now);
+  return [
+    `INSERT INTO "ApiIdempotencyKey" ("id", "userId", "clientKey", "key", "operation", "requestHash", "expiresAt", "createdAt", "updatedAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    record.id,
+    record.userId,
+    record.clientKey,
+    record.key,
+    record.operation,
+    record.requestHash,
+    d1Timestamp(record.expiresAt),
+    d1Timestamp(now),
+    d1Timestamp(now),
+  ];
+}
+
+/** The cover with what `sameForm` recorded about regenerating it, its start time null while the job never began. */
+export function regenerationRecordQuery(coverId: string, sameForm: IdRange): D1Query {
+  return [
+    `SELECT record."id" AS "id", cover."id" AS "coverId", cover."imageUrl" AS "imageUrl", cover."sourceSpoonId" AS "sourceSpoonId",
+       cover."generationStatus" AS "generationStatus", cover."archivedAt" AS "archivedAt",
+       NULLIF(cover."generationStartedAt", record."createdAt") AS "generationStartedAt"
+     FROM "ApiIdempotencyKey" record JOIN "RecipeCover" cover ON cover."id" = ?
+     WHERE record."id" >= ? AND record."id" < ?`,
+    coverId,
+    sameForm.gte,
+    sameForm.lt,
+  ];
 }

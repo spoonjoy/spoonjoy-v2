@@ -2,8 +2,15 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestRoutesStub } from "../../utils";
-import { RecipePhotoStudio } from "~/components/recipe/RecipePhotoStudio";
+import { useActionWriteToken } from "~/hooks/use-write-token";
+import { RecipePhotoStudio as PhotoStudio } from "~/components/recipe/RecipePhotoStudio";
+import { PHOTO_STUDIO_INTENTS } from "~/lib/recipe-cover-intents";
 import { withTimeZone } from "../../helpers/timezone";
+
+/** The form with the token the recipe page keeps for it. */
+function RecipePhotoStudio(props: Omit<React.ComponentProps<typeof PhotoStudio>, "coverToken">) {
+  return <PhotoStudio {...props} coverToken={useActionWriteToken(PHOTO_STUDIO_INTENTS)} />;
+}
 
 // HX FileField writes the files it keeps back into its input, which user-event's upload stub
 // does not allow, so choose the file the way the system picker does: set the input's files and
@@ -127,7 +134,8 @@ describe("RecipePhotoStudio", () => {
     const answers = [
       { intent: "createFirstPhotoCover", error: "We could not save that just now.", retryable: true },
       { success: true, intent: "createFirstPhotoCover", spoon: null, coverId: "c1" },
-      { success: true, intent: "createFirstPhotoCover", spoon: null, coverId: "c2" },
+      { intent: "createFirstPhotoCover", savedEarlier: { message: "This photo was saved.", href: "/recipes/r1?cover=c2" } },
+      { success: true, intent: "createFirstPhotoCover", spoon: null, coverId: "c3" },
     ];
     const Stub = createTestRoutesStub([
       {
@@ -144,7 +152,7 @@ describe("RecipePhotoStudio", () => {
     render(<Stub initialEntries={["/recipes/r1"]} />);
 
     chooseFile(await screen.findByLabelText("Recipe photo"), makeFile("pasta.png", "image/png"));
-    for (let submitted = 1; submitted <= 3; submitted += 1) {
+    for (let submitted = 1; submitted <= 4; submitted += 1) {
       await user.click(await screen.findByRole("button", { name: "Save Spoon + cover" }));
       await waitFor(() => expect(tokens).toHaveLength(submitted));
     }
@@ -153,6 +161,30 @@ describe("RecipePhotoStudio", () => {
     // The failed save keeps its token, so the resubmit is the same write; the saved one renews it.
     expect(tokens[1]).toBe(tokens[0]);
     expect(tokens[2]).not.toBe(tokens[1]);
+    // Told that an earlier send was saved, the person sends a new one.
+    expect(tokens[3]).not.toBe(tokens[2]);
+  });
+
+  it("shows why the photo's note was refused, and keeps the photo and the words", async () => {
+    const user = userEvent.setup();
+    const Stub = createTestRoutesStub([
+      {
+        path: "/recipes/r1",
+        Component: () => <RecipePhotoStudio recipeTitle="Weeknight pasta" hasActiveCover={false} />,
+        action: async () => ({ intent: "createFirstPhotoCover", error: "That note can't be posted." }),
+      },
+    ]);
+    render(<Stub initialEntries={["/recipes/r1"]} />);
+    chooseFile(await screen.findByLabelText("Recipe photo"), makeFile("pasta.png", "image/png"));
+    await user.click(screen.getByRole("button", { name: "Optional Spoon details" }));
+    await user.type(screen.getByLabelText("Note"), "A rude word");
+
+    await user.click(screen.getByRole("button", { name: "Save Spoon + cover" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("That note can't be posted.");
+    expect(screen.getByLabelText("Note")).toHaveValue("A rude word");
+    expect(screen.getByText("pasta.png")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Spoon + cover" })).toBeEnabled();
   });
 
   it("can be sent again when the answer comes before the form can show it saving", async () => {

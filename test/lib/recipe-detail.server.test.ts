@@ -6,7 +6,8 @@ import { sessionStorage } from "~/lib/session.server";
 import { loadRecipeDetail, handleRecipeDetailAction } from "~/lib/recipe-detail.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1 } from "../helpers/sqlite-d1";
-import { idForWriteToken } from "~/lib/d1-write-retry.server";
+import { idForWriteToken, sentForm } from "~/lib/d1-write-retry.server";
+import { OBJECTIONABLE_CONTENT_MESSAGE } from "~/lib/objectionable-terms";
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const GIF_BYTES = new Uint8Array([0x47, 0x49, 0x46, 0x38, 1, 2, 3]);
@@ -367,7 +368,7 @@ describe("handleRecipeDetailAction cover generation actions", () => {
       request: await makeAuthedPostRequest(chef.id, recipe.id, gif) as unknown as Request,
       params: { id: recipe.id },
       context: { cloudflare: { env: null } } as any,
-    })).rejects.toMatchObject({ status: 400 });
+    })).resolves.toMatchObject({ init: { status: 400 }, data: { intent: "createFirstPhotoCover", error: expect.any(String) } });
   });
 
   it("rejects first-photo Spoon preservation when the saved Spoon has no photo URL", async () => {
@@ -617,15 +618,29 @@ describe("handleRecipeDetailAction cover jobs with a form's cover token, without
     return { chef, recipe };
   }
 
-  function tokenCoverId(recipeId: string, chefId: string, intent: string, target = "") {
-    return idForWriteToken(`cover:${recipeId}:${intent}:${target}`, chefId, TOKEN);
+  /** The id of the cover that a post of `fields` makes. */
+  async function tokenCoverId(recipeId: string, chefId: string, fields: Record<string, string | File>, target = "") {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
+    return (await sentForm(`cover:${recipeId}:${fields.intent as string}:${target}`, chefId, form, "coverToken")).id;
+  }
+
+  /** The answer to a job sent again with other words than the ones its first send saved. */
+  function savedEarlier(intent: string, recipeId: string, coverId: string) {
+    return {
+      result: {
+        init: { status: 409 },
+        data: { intent, savedEarlier: { href: `/recipes/${recipeId}?cover=${coverId}` } },
+      },
+      jobs: 0,
+    };
   }
 
   it("makes one cover from a cook's photo per token, and restarts its job only while it never started", async () => {
     const { chef, recipe } = await chefAndRecipe();
     const spoon = await db.recipeSpoon.create({ data: { recipeId: recipe.id, chefId: chef.id, photoUrl: "/photos/spoons/t.jpg" } });
     const fields = { intent: "createCoverFromSpoon", spoonId: spoon.id, coverToken: TOKEN };
-    const coverId = await tokenCoverId(recipe.id, chef.id, "createCoverFromSpoon", spoon.id);
+    const coverId = await tokenCoverId(recipe.id, chef.id, fields, spoon.id);
 
     const first = await postJob(chef.id, recipe.id, fields);
     expect(first).toEqual({ result: { success: true, intent: "createCoverFromSpoon", coverId }, jobs: 1 });
@@ -634,20 +649,27 @@ describe("handleRecipeDetailAction cover jobs with a form's cover token, without
     await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 1 });
     await db.recipeCover.update({ where: { id: coverId }, data: { generationStartedAt: new Date() } });
     await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 0 });
+    await expect(postJob(chef.id, recipe.id, { ...fields, promptAddition: "blue light" }))
+      .resolves.toMatchObject(savedEarlier("createCoverFromSpoon", recipe.id, coverId));
     await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
   });
 
-  it("makes one AI placeholder cover per token, and restarts its job only while it is still processing", async () => {
+  it("makes one AI placeholder cover per token, and restarts its job only while it never started", async () => {
     const { chef, recipe } = await chefAndRecipe();
     const fields = { intent: "generateRecipeCoverPlaceholder", coverToken: TOKEN };
-    const coverId = await tokenCoverId(recipe.id, chef.id, "generateRecipeCoverPlaceholder");
+    const coverId = await tokenCoverId(recipe.id, chef.id, fields);
 
     const first = await postJob(chef.id, recipe.id, fields);
     expect(first).toEqual({ result: { success: true, intent: "generateRecipeCoverPlaceholder", coverId }, jobs: 1 });
-    await db.recipeCover.update({ where: { id: coverId }, data: { status: "processing", generationStatus: "processing" } });
+    await db.recipeCover.update({ where: { id: coverId }, data: { status: "processing", generationStatus: "processing", generationStartedAt: null } });
     await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 1 });
+    // The job marks its start, so a resubmit while it runs starts no second one.
+    await db.recipeCover.update({ where: { id: coverId }, data: { status: "processing", generationStatus: "processing" } });
+    await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 0 });
     await db.recipeCover.update({ where: { id: coverId }, data: { status: "ready", generationStatus: "succeeded" } });
     await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 0 });
+    await expect(postJob(chef.id, recipe.id, { ...fields, promptAddition: "blue light" }))
+      .resolves.toMatchObject(savedEarlier("generateRecipeCoverPlaceholder", recipe.id, coverId));
     await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
   });
 
@@ -657,7 +679,7 @@ describe("handleRecipeDetailAction cover jobs with a form's cover token, without
       data: { recipeId: recipe.id, imageUrl: "/s.jpg", stylizedImageUrl: "/st.jpg", sourceType: "spoon", status: "ready" },
     });
     const fields = { intent: "regenerateRecipeCover", coverId: stylized.id, coverToken: TOKEN };
-    const childId = await tokenCoverId(recipe.id, chef.id, "regenerateRecipeCover", stylized.id);
+    const childId = await tokenCoverId(recipe.id, chef.id, fields, stylized.id);
 
     const first = await postJob(chef.id, recipe.id, fields);
     expect(first).toEqual({ result: { success: true, intent: "regenerateRecipeCover", coverId: childId }, jobs: 1 });
@@ -666,26 +688,38 @@ describe("handleRecipeDetailAction cover jobs with a form's cover token, without
     await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 1 });
     await db.recipeCover.update({ where: { id: childId }, data: { generationStartedAt: new Date() } });
     await expect(postJob(chef.id, recipe.id, fields)).resolves.toEqual({ result: first.result, jobs: 0 });
+    await expect(postJob(chef.id, recipe.id, { ...fields, promptAddition: "blue light" }))
+      .resolves.toMatchObject(savedEarlier("regenerateRecipeCover", recipe.id, childId));
     await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(2);
 
     const plain = await db.recipeCover.create({ data: { recipeId: recipe.id, imageUrl: "/p.jpg", sourceType: "chef-upload", status: "failed" } });
-    await expect(postJob(chef.id, recipe.id, { intent: "regenerateRecipeCover", coverId: plain.id, coverToken: TOKEN }))
-      .resolves.toEqual({ result: { success: true, intent: "regenerateRecipeCover", coverId: plain.id }, jobs: 1 });
+    const inPlace = { intent: "regenerateRecipeCover", coverId: plain.id, coverToken: TOKEN };
+    const answer = { success: true, intent: "regenerateRecipeCover", coverId: plain.id };
+    await expect(postJob(chef.id, recipe.id, inPlace)).resolves.toEqual({ result: answer, jobs: 1 });
+    await expect(postJob(chef.id, recipe.id, inPlace)).resolves.toEqual({ result: answer, jobs: 0 });
+    await expect(postJob(chef.id, recipe.id, { ...inPlace, promptAddition: "blue light" }))
+      .resolves.toMatchObject(savedEarlier("regenerateRecipeCover", recipe.id, plain.id));
+    // A job that never marked its start still has the regeneration's own start time, so a resubmit starts it.
+    const { createdAt } = await db.apiIdempotencyKey.findFirstOrThrow({ where: { userId: chef.id, operation: "cover.regenerate" } });
+    await db.recipeCover.update({
+      where: { id: plain.id }, data: { status: "processing", generationStatus: "processing", generationStartedAt: createdAt },
+    });
+    await expect(postJob(chef.id, recipe.id, inPlace)).resolves.toEqual({ result: answer, jobs: 1 });
     await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(3);
   });
 
   it("posts one first-photo cook and cover per token, starting the editorial job only while it never started", async () => {
     const { chef, recipe } = await chefAndRecipe();
-    const kind = `cover:${recipe.id}:createFirstPhotoCover:`;
-    const coverId = await idForWriteToken(kind, chef.id, TOKEN);
-    const spoonId = await idForWriteToken(`${kind}:spoon`, chef.id, TOKEN);
     const fields = () => ({ intent: "createFirstPhotoCover", photo: photoFile("token.png"), postAsSpoon: "true", coverToken: TOKEN });
+    const coverId = await tokenCoverId(recipe.id, chef.id, fields());
+    const spoonId = await idForWriteToken(`cover:${recipe.id}:createFirstPhotoCover::spoon`, chef.id, coverId);
 
     const first = await postJob(chef.id, recipe.id, fields());
     expect(first).toEqual({ result: { success: true, intent: "createFirstPhotoCover", spoon: { id: spoonId }, coverId }, jobs: 1 });
     await db.recipeCover.update({ where: { id: coverId }, data: { status: "processing", generationStatus: "processing", generationStartedAt: null } });
     await expect(postJob(chef.id, recipe.id, fields())).resolves.toEqual({ result: first.result, jobs: 1 });
-    await expect(postJob(chef.id, recipe.id, { ...fields(), generateEditorial: "false" })).resolves.toEqual({ result: first.result, jobs: 0 });
+    await expect(postJob(chef.id, recipe.id, { ...fields(), note: "Changed since" }))
+      .resolves.toMatchObject(savedEarlier("createFirstPhotoCover", recipe.id, coverId));
     await db.recipeCover.update({ where: { id: coverId }, data: { generationStartedAt: new Date() } });
     await expect(postJob(chef.id, recipe.id, fields())).resolves.toEqual({ result: first.result, jobs: 0 });
     await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
@@ -697,12 +731,27 @@ describe("handleRecipeDetailAction cover jobs with a form's cover token, without
     await expect(postJob(chef.id, recipe.id, { ...direct, photo: photoFile("direct.png") })).resolves.toEqual(directFirst);
     expect(directFirst.result).toMatchObject({ spoon: null });
     // A direct photo's editorial job that never started is started by its resubmit.
+    const styled = { ...direct, generateEditorial: "true", coverToken: "prisma-styled-token" };
+    const styledFirst = await postJob(chef.id, recipe.id, styled);
     await db.recipeCover.update({
-      where: { id: (directFirst.result as { coverId: string }).coverId },
+      where: { id: (styledFirst.result as { coverId: string }).coverId },
       data: { status: "processing", generationStatus: "processing", generationStartedAt: null },
     });
-    await expect(postJob(chef.id, recipe.id, { ...direct, photo: photoFile("direct.png"), generateEditorial: "true" }))
-      .resolves.toEqual({ result: directFirst.result, jobs: 1 });
+    await expect(postJob(chef.id, recipe.id, { ...styled, photo: photoFile("direct.png") }))
+      .resolves.toEqual({ result: styledFirst.result, jobs: 1 });
+  });
+
+  it("answers a first photo refused for its note's wording to the form, and writes nothing", async () => {
+    const { chef, recipe } = await chefAndRecipe();
+
+    await expect(postJob(chef.id, recipe.id, {
+      intent: "createFirstPhotoCover", photo: photoFile("refused.png"), postAsSpoon: "true", note: "burnt porn", coverToken: TOKEN,
+    })).resolves.toMatchObject({
+      result: { init: { status: 400 }, data: { intent: "createFirstPhotoCover", error: OBJECTIONABLE_CONTENT_MESSAGE } },
+      jobs: 0,
+    });
+    await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(0);
+    await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(0);
   });
 });
 

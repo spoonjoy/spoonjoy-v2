@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Form, useLocation, useNavigation, useSubmit } from "react-router";
+import { Form as RouterForm, useActionData, useLocation, useNavigation, useSubmit } from "react-router";
 import { ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { Button } from "~/components/ouro/button/button";
 import { Checkbox } from "~/components/ouro/checkbox/checkbox";
 import { Field } from "~/components/ouro/field/field";
 import { FileField } from "~/components/ouro/file-field/file-field";
 import { FieldControl } from "~/components/ouro/field/field-parts";
+import { Form } from "~/components/ouro/form/form";
 import { TextArea } from "~/components/ouro/text-field/text-area";
 import { TextField } from "~/components/ouro/text-field/text-field";
-import { useActionWriteToken } from "~/hooks/use-write-token";
+import { useFormMessage } from "~/hooks/use-form-errors";
 import { localDateTimeToIso } from "~/lib/cooked-at";
 import {
   FOOD_IMAGE_ACCEPT,
@@ -16,13 +17,14 @@ import {
   FOOD_IMAGE_TYPE_MESSAGE,
   IMAGE_MAX_FILE_SIZE,
 } from "~/lib/recipe-image";
+import { PHOTO_STUDIO_INTENTS } from "~/lib/recipe-cover-intents";
 import { claim } from "~/lib/ouro/claims";
-
-const PHOTO_STUDIO_INTENTS = ["createFirstPhotoCover"] as const;
 
 export interface RecipePhotoStudioProps {
   recipeTitle: string;
   hasActiveCover: boolean;
+  /** The same photo sent again (after a 503 or a lost answer) carries the same token, so it makes one cover. */
+  coverToken: string;
   activeCoverProcessing?: {
     coverId: string;
     activeVariant: "image" | "stylized";
@@ -35,14 +37,18 @@ export interface RecipePhotoStudioProps {
 export function RecipePhotoStudio({
   recipeTitle,
   hasActiveCover,
+  coverToken,
   activeCoverProcessing = null,
 }: RecipePhotoStudioProps) {
   const submitInFlightRef = useRef(false);
   const navigation = useNavigation();
   const { key: locationKey } = useLocation();
   const submit = useSubmit();
-  // The same photo submitted again (after a 503 or a lost answer) makes one cover, not two.
-  const coverToken = useActionWriteToken(PHOTO_STUDIO_INTENTS);
+  const answer = useActionData() as { intent?: unknown; error?: unknown } | null | undefined;
+  // An answer from before this form opened is about photo and words it no longer holds.
+  const [answerAtOpen] = useState(answer);
+  const refused = answer !== answerAtOpen && answer?.intent === PHOTO_STUDIO_INTENTS[0] && typeof answer.error === "string";
+  const errors = useFormMessage(refused ? String(answer.error) : undefined, answer);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [postAsSpoon, setPostAsSpoon] = useState(true);
   const [generateEditorial, setGenerateEditorial] = useState(true);
@@ -154,7 +160,9 @@ export function RecipePhotoStudio({
       <Form
         method="post"
         encType="multipart/form-data"
-        className="mt-4 space-y-4"
+        errors={errors}
+        render={<RouterForm />}
+        className="mt-4 gap-4"
         data-testid="recipe-photo-studio-form"
         onSubmit={handleSubmit}
       >

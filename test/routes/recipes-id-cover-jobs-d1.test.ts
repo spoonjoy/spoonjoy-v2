@@ -13,7 +13,7 @@ import { coverRegenerationStatement, readOwnedRecipeForCoverJobOnD1 } from "~/li
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { flakyD1, type FlakyOutcome } from "../helpers/flaky-d1";
-import { idForWriteToken } from "~/lib/d1-write-retry.server";
+import { sentForm } from "~/lib/d1-write-retry.server";
 
 const platform = vi.hoisted(() => ({ getRequestDb: vi.fn() }));
 vi.mock("~/lib/route-platform.server", async (importOriginal) => ({
@@ -258,8 +258,11 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
       }],
     ];
 
-    async function tokenCoverId(intent: string, target: string, token = TOKEN) {
-      return idForWriteToken(`cover:${recipeId}:${intent}:${target}`, ownerId, token);
+    /** The id of the cover that a post of `form` with a token makes. */
+    async function tokenCoverId(form: Record<string, string>, target: string, token = TOKEN) {
+      const sent = new FormData();
+      for (const [key, value] of Object.entries({ ...form, coverToken: token })) sent.append(key, value);
+      return (await sentForm(`cover:${recipeId}:${form.intent}:${target}`, ownerId, sent, "coverToken")).id;
     }
 
     async function newCovers(before: Array<{ id: string }>) {
@@ -280,7 +283,7 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
       // The late try lands just before the resubmit's write, so the resubmit finds the cover taken.
       const answer = await post({ ...form, coverToken: TOKEN }, { binding: flaky.binding });
 
-      const coverId = await tokenCoverId(form.intent, target);
+      const coverId = await tokenCoverId(form, target);
       expect(answer).toEqual({ success: true, intent: form.intent, coverId });
       await expect(newCovers(before)).resolves.toEqual([{ id: coverId }]);
       // The first request answered a 503 before starting its job, so the resubmit starts it.
@@ -296,7 +299,7 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
       await db.recipeCover.update({ where: { id: first.coverId as string }, data: { generationStartedAt: new Date() } });
       const second = await post({ ...form, coverToken: TOKEN });
 
-      const coverId = await tokenCoverId(form.intent, target);
+      const coverId = await tokenCoverId(form, target);
       expect(first).toEqual({ success: true, intent: form.intent, coverId });
       expect(second).toEqual(first);
       await expect(newCovers(before)).resolves.toEqual([{ id: coverId }]);
@@ -312,7 +315,7 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
       ];
       for (const state of states) {
         const token = `cover-token-${state.label}`;
-        const id = await tokenCoverId("generateRecipeCoverPlaceholder", "", token);
+        const id = await tokenCoverId({ intent: "generateRecipeCoverPlaceholder" }, "", token);
         await db.recipeCover.create({ data: { id, recipeId, imageUrl: "", sourceType: "ai-placeholder", ...state.data } });
         const jobsBefore = background.length;
 
@@ -326,7 +329,7 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
 
     it.each(tokenJobs)("answers %s that an earlier submission's late write made between this request's check and its write", async (_label, job) => {
       const { form, target } = await job();
-      const coverId = await tokenCoverId(form.intent, target);
+      const coverId = await tokenCoverId(form, target);
       const landing = {
         ...d1.binding,
         prepare: (sql: string) => d1.binding.prepare(sql),
@@ -352,7 +355,7 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
 
     it.each(tokenJobs)("starts the job on a resubmit of %s whose first request never started it", async (_label, job) => {
       const { form, target } = await job();
-      const coverId = await tokenCoverId(form.intent, target);
+      const coverId = await tokenCoverId(form, target);
       await db.recipeCover.create({
         data: { id: coverId, recipeId, imageUrl: "/waiting.jpg", sourceType: "spoon", status: "processing", generationStatus: "processing" },
       });
@@ -393,15 +396,81 @@ describe("the recipe owner's cover jobs on a D1 binding", () => {
       await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(0);
     });
 
-    it("regenerates a plain cover in place with a token, as without one", async () => {
-      const plain = await db.recipeCover.create({ data: { recipeId, imageUrl: "/plain.jpg", sourceType: "chef-upload", status: "failed" } });
+    it.each(tokenJobs)("says %s was saved when it is sent again with another direction, and starts no job", async (_label, job) => {
+      const { form } = await job();
+      const first = await post({ ...form, promptAddition: "golden light", coverToken: TOKEN });
+      const count = await db.recipeCover.count({ where: { recipeId } });
 
-      await expect(post({ intent: "regenerateRecipeCover", coverId: plain.id, coverToken: TOKEN }))
-        .resolves.toEqual({ success: true, intent: "regenerateRecipeCover", coverId: plain.id });
-      await expect(post({ intent: "regenerateRecipeCover", coverId: plain.id, coverToken: TOKEN }))
-        .resolves.toEqual({ success: true, intent: "regenerateRecipeCover", coverId: plain.id });
-      await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(1);
-      expect(background).toHaveLength(2);
+      const second = await post({ ...form, promptAddition: "blue light", coverToken: TOKEN }) as unknown as Unavailable;
+
+      expect(second.init.status).toBe(409);
+      expect(second.data).toMatchObject({
+        intent: form.intent,
+        savedEarlier: {
+          message: "This cover was saved the first time you sent this. What you changed since then isn't in it. Sending this again makes a new one.",
+          href: `/recipes/${recipeId}?cover=${first.coverId as string}`,
+        },
+      });
+      await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(count);
+      expect(background).toHaveLength(1);
+    });
+
+    describe("regenerating a plain cover in place", () => {
+      const regenerate = (coverId: string, promptAddition: string, options: Parameters<typeof post>[1] = {}) =>
+        post({ intent: "regenerateRecipeCover", coverId, promptAddition, coverToken: TOKEN }, options);
+      const plainCover = () => db.recipeCover.create({ data: { recipeId, imageUrl: "/plain.jpg", sourceType: "chef-upload", status: "failed" } });
+
+      it("starts one job when it is sent again unchanged, while the first runs and after it finished", async () => {
+        const plain = await plainCover();
+        const first = await regenerate(plain.id, "golden light");
+        expect(first).toEqual({ success: true, intent: "regenerateRecipeCover", coverId: plain.id });
+        await db.recipeCover.update({ where: { id: plain.id }, data: { generationStartedAt: new Date(Date.now() + 5) } });
+        await expect(regenerate(plain.id, "golden light")).resolves.toEqual(first);
+        await db.recipeCover.update({
+          where: { id: plain.id }, data: { stylizedImageUrl: "/styled.jpg", status: "ready", generationStatus: "succeeded" },
+        });
+        await expect(regenerate(plain.id, "golden light")).resolves.toEqual(first);
+
+        await expect(db.recipeCover.count({ where: { recipeId } })).resolves.toBe(1);
+        expect(background).toHaveLength(1);
+      });
+
+      it("says it was saved when it is sent again with another direction, and keeps the first direction", async () => {
+        const plain = await plainCover();
+        await regenerate(plain.id, "golden light");
+
+        const second = await regenerate(plain.id, "blue light") as unknown as Unavailable;
+
+        expect(second.init.status).toBe(409);
+        expect(second.data).toMatchObject({ savedEarlier: { href: `/recipes/${recipeId}?cover=${plain.id}` } });
+        await expect(db.recipeCover.findUniqueOrThrow({ where: { id: plain.id } })).resolves.toMatchObject({ promptAddition: "golden light" });
+        expect(background).toHaveLength(1);
+      });
+
+      it.each<FlakyOutcome>(["lost", "lost-answer", "late"])("starts one job when D1's connection drops (%s)", async (outcome) => {
+        const plain = await plainCover();
+        const flaky = flakyD1(d1.binding);
+        flaky.failNext(/UPDATE "RecipeCover"/, outcome);
+
+        await expect(regenerate(plain.id, "golden light", { binding: flaky.binding }))
+          .resolves.toEqual({ success: true, intent: "regenerateRecipeCover", coverId: plain.id });
+
+        expect(flaky.failures()).toBe(1);
+        expect(background).toHaveLength(1);
+      });
+
+      it("starts the job on a resubmit after a 503 whose last try committed late", async () => {
+        const plain = await plainCover();
+        const flaky = flakyD1(d1.binding);
+        flaky.failNext(/UPDATE "RecipeCover"/, "lost", "lost", "lost", "late");
+        const unavailable = await regenerate(plain.id, "golden light", { binding: flaky.binding }) as unknown as Unavailable;
+        expect(unavailable.init.status).toBe(503);
+        expect(background).toHaveLength(0);
+
+        await expect(regenerate(plain.id, "golden light", { binding: flaky.binding })).resolves.toMatchObject({ success: true });
+
+        expect(background).toHaveLength(1);
+      });
     });
 
     it("makes a new cover for each submission without a token, as before", async () => {

@@ -38,16 +38,17 @@ export function useCreateFormToken(answer: unknown): string {
 }
 
 /**
- * A write token for forms that post to the route's action, renewed when the action answers
- * success for one of `intents`. A resubmit of the same submission (after a 503 or a lost answer)
- * keeps the token; the next real submission gets a new one.
+ * A write token for forms that post to the route's action, renewed when the action answers success for one of
+ * `intents`, or says what an earlier send of it saved (`savedEarlierAnswer`). A resubmit of the same submission
+ * (after a 503 or a lost answer) keeps the token; the next real submission gets a new one.
  */
 export function useActionWriteToken(intents: readonly string[]): string {
   const [token, renew] = useWriteToken();
-  const actionData = useActionData() as { success?: unknown; intent?: unknown } | undefined;
+  const actionData = useActionData() as { success?: unknown; intent?: unknown; savedEarlier?: unknown } | undefined;
   const intentList = intents.join("\n");
   useEffect(() => {
-    if (actionData?.success === true && intentList.split("\n").includes(String(actionData.intent))) renew();
+    const landed = actionData?.success === true || actionData?.savedEarlier;
+    if (landed && intentList.split("\n").includes(String(actionData?.intent))) renew();
   }, [actionData, intentList, renew]);
   return token;
 }

@@ -66,7 +66,8 @@ import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync"
 import { endTimerCook, forgetTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
-import { useAnswerWriteToken, useWriteToken } from "~/hooks/use-write-token";
+import { COVER_JOB_INTENTS, PHOTO_STUDIO_INTENTS } from "~/lib/recipe-cover-intents";
+import { useActionWriteToken, useAnswerWriteToken, useWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
@@ -430,6 +431,9 @@ function RecipeDetail() {
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSpoonDialogOpen, setIsSpoonDialogOpen] = useState(false);
+  // Kept here so closing Manage covers after a lost answer keeps them: the same photo or direction sent again makes one cover.
+  const photoCoverToken = useActionWriteToken(PHOTO_STUDIO_INTENTS);
+  const coverJobToken = useActionWriteToken(COVER_JOB_INTENTS);
   // A cook the server could not save shows its message in the open dialog, which keeps the input.
   // Keep the response itself: a display projection must never manufacture acceptance.
   const [spoonAnswer, setSpoonAnswer] = useState<{ error?: unknown }>();
@@ -439,6 +443,13 @@ function RecipeDetail() {
     setIsSpoonDialogOpen(true);
   }, []);
   const [isCoversDialogOpen, setIsCoversDialogOpen] = useState(false);
+  // The link to a cover saved earlier (changedCoverJobAnswer) opens where covers are shown, a frame after the page,
+  // since a dialog that mounts open skips its opening.
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has("cover")) return;
+    const frame = requestAnimationFrame(() => setIsCoversDialogOpen(true));
+    return () => cancelAnimationFrame(frame);
+  }, [location.search]);
   const [isVariationDialogOpen, setIsVariationDialogOpen] = useState(false);
   const [newCookbookTitle, setNewCookbookTitle] = useState("");
   // The create's error belongs on the cookbook name field.
@@ -811,10 +822,11 @@ function RecipeDetail() {
             <div id="recipe-owner-maintenance" className="space-y-6" data-testid="recipe-owner-tools">
               <RecipePhotoStudio
                 recipeTitle={recipe.title}
+                coverToken={photoCoverToken}
                 hasActiveCover={Boolean(coverImageUrl ?? recipeCoverImageUrl)}
                 activeCoverProcessing={activeCoverProcessing}
               />
-              <RecipeCoverHistory covers={coverHistory} spoonImages={spoonImages} />
+              <RecipeCoverHistory coverToken={coverJobToken} covers={coverHistory} spoonImages={spoonImages} />
             </div>
           </OuroDialog>
           <ForkRecipeDialog

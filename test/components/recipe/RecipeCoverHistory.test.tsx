@@ -2,10 +2,17 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { createTestRoutesStub } from "../../utils";
+import { useActionWriteToken } from "~/hooks/use-write-token";
 import {
-  RecipeCoverHistory,
+  RecipeCoverHistory as CoverHistory,
   type RecipeCoverHistoryItem,
 } from "~/components/recipe/RecipeCoverHistory";
+import { COVER_JOB_INTENTS } from "~/lib/recipe-cover-intents";
+
+/** The history with the token the recipe page keeps for it. */
+function RecipeCoverHistory(props: Omit<React.ComponentProps<typeof CoverHistory>, "coverToken">) {
+  return <CoverHistory {...props} coverToken={useActionWriteToken(COVER_JOB_INTENTS)} />;
+}
 
 const legacyChefPhotoLabel = ["Chef", "photo"].join(" ");
 const legacySpoonjoyCookbookLabel = ["Spoonjoy", "cookbook"].join(" ");
