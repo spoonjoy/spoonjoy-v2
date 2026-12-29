@@ -2,6 +2,7 @@ import { useActionData, useSubmit } from "react-router";
 import { ImageField } from "~/components/ouro/image-field/image-field";
 import { resolveChefAvatarUrl } from "~/lib/chef-avatar";
 import type { AccountSettingsActionResult } from "~/lib/account-settings.server";
+import { useLatestAnswer } from "~/lib/one-time-value";
 import { IMAGE_MAX_FILE_SIZE, PROFILE_IMAGE_ACCEPT } from "~/lib/recipe-image";
 import { claim } from "~/lib/ouro/claims";
 
@@ -30,7 +31,8 @@ export function ProfilePhotoField({ photoUrl }: { photoUrl: string | null }) {
   };
 
   // Only this field's own upload errors belong here; the page banner shows every other form's.
-  const error = actionData?.intent === "uploadPhoto" && actionData.error ? actionData.message : undefined;
+  const latest = useLatestAnswer(actionData);
+  const error = latest?.intent === "uploadPhoto" && latest.error ? latest.message : undefined;
 
   return (
     <ImageField

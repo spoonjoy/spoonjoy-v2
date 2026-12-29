@@ -8,7 +8,7 @@ import { useLocation, useRouteLoaderData } from "react-router";
 export type OneTimeValue = { id: string; label: string; value: string; account?: string };
 type Kept = OneTimeValue & { path: string; answer: object; sent: number; madeAt: number };
 /** A save that ends one value, or every value when it has no `id`. `answeredAt` is Infinity until its answer comes. */
-type Revoke = { id?: string; sentAt: number; answeredAt: number };
+type Revoke = { id?: string; answeredAt: number };
 
 let kept: Kept | null = null;
 let revokes: Revoke[] = [];
@@ -22,28 +22,39 @@ const keptBefore = new WeakSet<object>();
 let clock = 0;
 const loadBegan = new WeakMap<object, number>();
 const answeredAt = new WeakMap<object, number>();
+/** When the last save ended: saved, refused, or without an answer. */
+let lastSaveEnded = 0;
 
 export const oneTimeClock = () => ++clock;
 
-/** Notes that a save's answer came, so a page can tell it from older data and older answers. */
-export function noteAnswer(answer: object): void {
-  answeredAt.set(answer, oneTimeClock());
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((listener) => listener());
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** Notes that a save ended, with its answer if it got one, so a page can tell it from older data and older answers. */
+export function noteAnswer(answer?: unknown): void {
+  lastSaveEnded = oneTimeClock();
+  if (Object(answer) === answer) answeredAt.set(answer as object, lastSaveEnded);
+  tell();
+}
+
+/** A save's answer until another save on the page ends, however that ends, so a page never says two saves' outcomes at once. */
+export function useLatestAnswer<T>(answer: T): T | undefined {
+  const last = useSyncExternalStore(subscribe, () => lastSaveEnded, () => 0);
+  // The page opened with this one (without JavaScript), so nothing noted it.
+  if (Object(answer) === answer && !answeredAt.has(answer as object)) answeredAt.set(answer as object, last);
+  return (answeredAt.get(answer as object) ?? 0) < last ? undefined : answer;
 }
 
 /** Whether `page` was asked for before the save behind `answer` was answered, so it may not show that save. */
 export const isOlderPage = (page: object, answer: unknown) => (loadBegan.get(page) ?? Infinity) < (answeredAt.get(answer as object) ?? 0);
 
-/** Whether `other` came after `answer`. */
-export const cameAfter = (other: unknown, answer: unknown) => (answeredAt.get(other as object) ?? 0) > (answeredAt.get(answer as object) ?? 0);
-
-const listeners = new Set<() => void>();
 function set(next: Kept | null) {
   kept = next;
-  listeners.forEach((listener) => listener());
-}
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
+  tell();
 }
 
 const revokesOf = (value: Kept) => revokes.filter(({ id, answeredAt }) => (id === undefined ? value.sent < answeredAt : id === value.id));
@@ -74,6 +85,13 @@ export async function checkAccount(): Promise<void> {
 }
 
 const heardRoots = new WeakSet<object>();
+/** When the app's own data was last asked for again, until it is drawn. */
+let rootAsked: number | null = null;
+
+/** Notes that the app's own data is being asked for again. */
+export function noteRootAsked(): void {
+  rootAsked = oneTimeClock();
+}
 
 /** For the app and its error page: notes whose account each load of the root was. */
 export function useAccountInTab(): void {
@@ -82,7 +100,8 @@ export function useAccountInTab(): void {
   useLayoutEffect(() => {
     if (!root || heardRoots.has(root)) return;
     heardRoots.add(root);
-    hearAccount(root.userId);
+    hearAccount(root.userId, rootAsked ?? undefined);
+    rootAsked = null;
   }, [root]);
 }
 
@@ -103,19 +122,18 @@ export function keepOneTimeValue(path: string, answer: object, value: OneTimeVal
 }
 
 /**
- * Takes a value off the screen while a save that ends it is under way: the one named `id`, or whichever there is. Call
- * what it returns with how the save ended. Refused, the value comes back. Saved, it is gone. When its answer is lost, or
- * the save raced the one that made the value, only a page load that began later and still lists it brings it back.
+ * Takes a value off the screen from the press of a save that may end it: the one named `id`, or whichever there is. Call
+ * what it returns once the save ended. The value comes back at once only when the save surely changed nothing. Otherwise
+ * only a page load that began later and still lists it brings it back, whatever the answer said.
  */
-export function revokeOneTimeValue(id?: string): (ended: "refused" | "saved" | "lost") => void {
-  const revoke: Revoke = { id, sentAt: oneTimeClock(), answeredAt: Infinity };
+export function revokeOneTimeValue(id?: string): (changedNothing: boolean) => void {
+  const revoke: Revoke = { id, answeredAt: Infinity };
   revokes.push(revoke);
   set(kept && { ...kept });
-  return (ended) => {
-    if (ended === "refused") revokes = revokes.filter((other) => other !== revoke);
+  return (changedNothing) => {
+    if (changedNothing) revokes = revokes.filter((other) => other !== revoke);
     revoke.answeredAt = oneTimeClock();
-    const gone = ended === "saved" && kept && revokesOf(kept).includes(revoke) && kept.madeAt < revoke.sentAt;
-    set(gone || !kept ? null : { ...kept });
+    set(kept && { ...kept });
   };
 }
 
@@ -127,6 +145,20 @@ export function forgetOneTimeValue(): void {
 /** Whether a value made at `path` is waiting to be shown, as when that page comes back after an error page. */
 export function hasOneTimeValue(path: string): boolean {
   return kept?.path === path && revokesOf(kept).length === 0;
+}
+
+const seen = new WeakSet<object>();
+
+/** Notes that the person has the value on screen, on the error page. */
+export function noteSeen(): void {
+  if (kept) seen.add(kept.answer);
+}
+
+/** Whether the value `answer` brought is new to the person. It says yes once. */
+export function isNewToThem(answer: object): boolean {
+  const fresh = !seen.has(answer);
+  seen.add(answer);
+  return fresh;
 }
 
 function useKept(): Kept | null {
@@ -152,6 +184,13 @@ export function useShowsOneTimeValue(shows = true): OneTimeValue | null {
       });
     };
   }, [pathname, shows]);
+  // Another tab can sign out, or in as somebody else: this one asks as soon as the person is back in it.
+  useEffect(() => {
+    const back = () => void checkAccount();
+    const events = ["focus", "pageshow", "visibilitychange"];
+    events.forEach((event) => window.addEventListener(event, back));
+    return () => events.forEach((event) => window.removeEventListener(event, back));
+  }, []);
   const value = useKept();
   return shows && value && revokesOf(value).length === 0 ? value : null;
 }

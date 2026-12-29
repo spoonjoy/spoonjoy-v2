@@ -465,12 +465,12 @@ describe("/account/server", () => {
       const admin = await chef(env);
       expect(answer(await post(admin.cookie, { intent: "backup" }, env))).toEqual({
         status: 409,
-        body: { intent: "backup", success: false, error: "A backup or restore is already running." },
+        body: { intent: "backup", success: false, error: "A backup or restore is already running.", unchanged: true },
       });
       const thrown = { ...selfHosted, SELF_HOST: { fetch: async () => { throw new Error("binding gone"); } } } as never as Record<string, string>;
       expect(answer(await post(admin.cookie, { intent: "restore", name: NAME }, thrown))).toEqual({
         status: 500,
-        body: { intent: "restore", success: false, error: "binding gone" },
+        body: { intent: "restore", success: false, error: "binding gone", unchanged: false },
       });
       expect(answer(await post(admin.cookie, { intent: "backup" }))).toEqual({
         status: 404,

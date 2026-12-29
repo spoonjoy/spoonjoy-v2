@@ -1,22 +1,29 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, data, Outlet, RouterProvider, useFetcher, useLoaderData, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouteErrorContent } from "~/components/errors/route-error";
 import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
-import { hearAccount, keepOneTimeValue, notingWhenItBegan, oneTimeClock, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { hearAccount, keepOneTimeValue, noteRootAsked, notingWhenItBegan, oneTimeClock, useAccountInTab, useShowsOneTimeValue } from "~/lib/one-time-value";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
 import * as serverRoute from "~/routes/account.server-settings";
 import * as accountRoute from "~/routes/account.settings";
 import * as householdRoute from "~/routes/households.$id";
+import { clientAction as moderationAction } from "~/routes/moderation";
 
 // jsdom has no passkeys, so adding one is answered here; the page's part, loading itself again, is real.
 vi.mock("~/lib/webauthn-client", async (original) => ({
   ...(await original<typeof import("~/lib/webauthn-client")>()),
   browserSupportsPasskeys: () => true,
-  registerPasskey: async () => ({ ok: true }),
+  registerPasskey: () => addPasskey(),
 }));
+const addPasskey = vi.hoisted(() => vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string }> => ({ ok: true })));
+// Notifications are on in this browser, so their switches work.
+vi.mock("~/lib/push-client", async (original) => ({ ...(await original<typeof import("~/lib/push-client")>()), isPushSupported: () => ({ supported: true }) }));
+
+// Most tests say nothing about the account, and the server can't either.
+beforeEach(() => tabIs("down"));
 
 afterEach(() => {
   cleanup();
@@ -69,19 +76,23 @@ async function openPage(route: RouteModule, path: string, pattern: string, first
           return status === 200 ? answered : data(answered, { status });
         },
       },
+      { id: "routes/moderation", path: "moderation", action: ({ request }) => moderationAction({ request, serverAction: () => answer("unblock") } as never) as never },
       { path: "elsewhere", element: <p>Elsewhere</p> },
     ],
   }], { initialEntries: [path], hydrationData: { loaderData: { page: first } } });
   render(<RouterProvider router={router} />);
-  const send = (fields: Record<string, string>) => act(() => router.navigate(path, { formMethod: "post", formData: Object.entries(fields).reduce((form, [name, value]) => (form.set(name, value), form), new FormData()) }));
-  return { user: userEvent.setup(), load, answer, router, send };
+  const go = (fields: Record<string, string>) => router.navigate(path, { formMethod: "post", formData: Object.entries(fields).reduce((form, [name, value]) => (form.set(name, value), form), new FormData()) });
+  const send = (fields: Record<string, string>) => act(() => go(fields));
+  /** Sends without waiting for the answer. */
+  const start = (fields: Record<string, string>) => act(async () => void go(fields));
+  return { user: userEvent.setup(), load, answer, router, send, start };
 }
 
 const CREDENTIAL = { id: "cred1", name: "Moving my kitchen", tokenPrefix: "sj_new", scopes: ["kitchen:read"], createdAt: "2026-06-01T00:00:00.000Z", lastUsedAt: null, expiresAt: null };
 const accountPage = (apiCredentials: unknown[] = [], viewerId = "u1") => ({
-  viewerId,
+  viewerId, blockedChefs: [{ id: "c9", username: "noisy" }],
   user: { id: viewerId, email: "cook@example.com", username: "cook", hasPassword: true, oauthAccounts: [], photoUrl: null, passkeys: [], apiCredentials },
-  notifications: { pushSubscribed: false },
+  notifications: { pushSubscribed: true },
 });
 const TOKEN = () => ({
   success: true, intent: "createApiToken", message: "Ready",
@@ -209,14 +220,74 @@ describe("a new token", () => {
     return page;
   }
 
-  it("is off the screen while it is being revoked, and back when that is refused", async () => {
-    const { user, answer } = await showToken();
-    const revoked = hold();
-    answer.mockImplementationOnce(() => revoked.promise.then(() => data({ success: false, message: "Try again soon." }, { status: 503 })));
-    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+  const DISCONNECT = { intent: "changePassword", revokeConnections: "on" };
+
+  it("is off the screen while a password change that disconnects it is under way, and back at once when that is refused", async () => {
+    const { answer, load, start } = await showToken();
+    const changed = hold();
+    answer.mockImplementationOnce(() => changed.promise.then(() => ({ success: false, error: "invalid_current_password", message: "Your current password is incorrect" })));
+    load.mockImplementation(() => hold().promise);
+    await start(DISCONNECT);
     await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
-    await revoked.end();
+    await changed.end();
     expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the database is busy, after it may have been saved", { success: false, error: "temporarily_unavailable", message: "Try again soon." }, 503],
+    ["it was revoked before, in another tab", { success: false, error: "credential_not_found", message: "Already revoked." }, 200],
+  ])("stays off the screen, and off the error page, when it is revoked and %s", async (_case, refusal, status) => {
+    const { user, answer, load, send } = await showToken();
+    answer.mockResolvedValueOnce(data(refusal, { status }));
+    if (status === 200) load.mockRejectedValue(outage());
+    await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+    if (status === 200) expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    else expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    load.mockResolvedValue(accountPage(status === 200 ? [] : [CREDENTIAL]));
+    await send({ intent: "updateUserInfo" });
+    expect(await screen.findByRole("button", { name: "Make token" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(status === 200 ? 0 : 1));
+  });
+
+  it("comes back after a password change that turned out to be made before, and so disconnected nothing", async () => {
+    const { answer, send } = await showToken();
+    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Your password was already changed to this one." });
+    await send(DISCONNECT);
+    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+  });
+
+  it.each(["focus", "pageshow", "visibilitychange"])("goes when the person comes back to the tab (%s) and it is another account's", async (event) => {
+    await showToken();
+    tabIs("u2");
+    act(() => void window.dispatchEvent(new Event(event)));
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
+  });
+
+  it("goes when a passkey is refused because the tab is signed out", async () => {
+    const { user } = await showToken();
+    tabIs("nobody");
+    addPasskey.mockResolvedValueOnce({ ok: false, error: "Please sign in." });
+    await user.click(screen.getByRole("button", { name: "Add a passkey" }));
+    expect(await screen.findByText("Please sign in.")).toBeInTheDocument();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+  });
+
+  it("goes when a notification switch is refused because the tab is signed out", async () => {
+    const { user } = await showToken();
+    tabIs("nobody");
+    await user.click(screen.getAllByRole("switch")[0]!);
+    await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
+  });
+
+  it("isn't on the error page when unblocking a chef fails in a tab that is another account's by now", async () => {
+    const { user, answer } = await showToken();
+    tabIs("u2");
+    answer.mockRejectedValueOnce(outage());
+    await user.click(screen.getByRole("button", { name: "Unblock" }));
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
   });
 
   it.each([["lists it still", true], ["no longer lists it", false]])("stays off the screen after a revoke whose answer is lost, until the page loads again and %s", async (_case, listed) => {
@@ -308,7 +379,7 @@ describe("a new token", () => {
     await user.type(name(), "Laptop");
     answer.mockResolvedValueOnce(data({ success: false, message: "Not now." }, { status: 503 }));
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
-    expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
+    expect(await screen.findByText("Not now.")).toBeInTheDocument();
     expect(name()).toHaveValue("Laptop");
     load.mockResolvedValue(accountPage());
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
@@ -328,6 +399,37 @@ describe("a new token", () => {
     await makeToken(user);
     expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
     await send({ intent: "updateUserInfo" });
+    await waitFor(() => expect(screen.queryByText("Try again soon.")).toBeNull());
+  });
+
+  it("shows without an earlier save's outcome, and neither does a refusal to make another", async () => {
+    const { user, answer, load, send } = await openAccount();
+    const revokedOld = async () => {
+      answer.mockResolvedValueOnce({ success: true, intent: "revokeApiCredential", message: "API credential revoked" });
+      await send({ intent: "revokeApiCredential", credentialId: "old" });
+      expect(await screen.findByText("API credential revoked")).toBeInTheDocument();
+    };
+    await revokedOld();
+    answer.mockResolvedValueOnce(data({ success: false, intent: "createApiToken", message: "Try again soon." }, { status: 503 }));
+    await makeToken(user);
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    expect(screen.queryByText("API credential revoked")).toBeNull();
+    await revokedOld();
+    expect(screen.queryByText("Try again soon.")).toBeNull();
+    answer.mockImplementationOnce(async () => TOKEN());
+    load.mockResolvedValue(accountPage([CREDENTIAL]));
+    await makeToken(user);
+    expect(await screen.findByText("Moving my kitchen is ready")).toBeInTheDocument();
+    expect(screen.queryByText("API credential revoked")).toBeNull();
+  });
+
+  it("doesn't leave the reason no token was made beside a next try that got no answer", async () => {
+    const { user, answer } = await openAccount();
+    answer.mockResolvedValueOnce(data({ success: false, intent: "createApiToken", message: "Try again soon." }, { status: 503 }));
+    await makeToken(user);
+    expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await makeToken(user);
     await waitFor(() => expect(screen.queryByText("Try again soon.")).toBeNull());
   });
 
@@ -475,6 +577,48 @@ describe("a new household invite link", () => {
     expect(copied).toHaveBeenCalledTimes(1);
   });
 
+  it("doesn't go to the clipboard by itself once the error page has shown it", async () => {
+    const { user, answer, load, router, start } = await openHousehold();
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockClear();
+    const reload = hold();
+    const made = hold();
+    answer.mockImplementation(async (intent) => (intent === "invite" ? made.promise.then(INVITE) : { done: "role" }));
+    load.mockImplementationOnce(() => reload.promise);
+    await start({ intent: "role", targetId: "ben", role: "member" });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    load.mockImplementation(async () => { throw outage(); });
+    await reload.fail();
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    await made.end();
+    expect(await screen.findByText("Your new invite link is ready")).toBeInTheDocument();
+    load.mockImplementation(async () => householdPage(["i1"]));
+    await act(() => router.navigate("/households/h1"));
+    expect(await screen.findByRole("button", { name: "Copy invite link" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Invite link" })).toHaveValue(LINK);
+    expect(copied).not.toHaveBeenCalled();
+  });
+
+  it("doesn't bring back a refusal another one replaced, when a later save gets no answer", async () => {
+    const { user, answer, send } = await openHousehold();
+    answer.mockResolvedValueOnce(data({ error: "Only an owner can invite people." }, { status: 403 }));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    expect(await screen.findByText("Only an owner can invite people.")).toBeInTheDocument();
+    answer.mockResolvedValueOnce(data({ error: "Give it a name." }, { status: 400 }));
+    await send({ intent: "rename", name: "" });
+    expect(await screen.findByText("Give it a name.")).toBeInTheDocument();
+    answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await send({ intent: "rename", name: "Ours" });
+    await waitFor(() => expect(screen.queryByText("Give it a name.")).toBeNull());
+    expect(screen.queryByText("Only an owner can invite people.")).toBeNull();
+    answer.mockResolvedValueOnce(data({ error: "Give it a name." }, { status: 400 }));
+    await send({ intent: "rename", name: "" });
+    expect(await screen.findByText("Give it a name.")).toBeInTheDocument();
+    answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    await waitFor(() => expect(screen.queryByText("Give it a name.")).toBeNull());
+  });
+
   it("shows only the latest refusal", async () => {
     const { user, answer, send } = await openHousehold();
     answer.mockResolvedValueOnce(data({ error: "Only an owner can invite people." }, { status: 403 }));
@@ -534,12 +678,15 @@ describe("a new server invite link, when a backup is restored", () => {
   });
 
   it("stays when the restore is refused", async () => {
-    await restore(async () => data({ intent: "restore", success: false, error: "No such backup." }, { status: 404 }), async () => page([invite]));
+    await restore(async () => data({ intent: "restore", success: false, error: "No such backup.", unchanged: true }, { status: 404 }), async () => page([invite]));
     await waitFor(() => expect(field()).toHaveLength(1));
   });
 
-  it("stays away when the restore's answer is lost, until a load lists it", async () => {
-    const { router } = await restore(async () => { throw new TypeError("Failed to fetch"); }, async () => page([invite]));
+  it.each([
+    ["its answer is lost", async () => { throw new TypeError("Failed to fetch"); }],
+    ["it fails halfway", async () => data({ intent: "restore", success: false, error: "A photo is missing.", unchanged: false }, { status: 500 })],
+  ])("stays away when %s, until a load lists it", async (_case, answered) => {
+    const { router } = await restore(answered, async () => page([invite]));
     await waitFor(() => expect(field()).toHaveLength(0));
     await act(() => router.navigate("/account/server-settings"));
     await waitFor(() => expect(field()).toHaveLength(1));
@@ -591,6 +738,23 @@ describe("the account a page and its values belong to", () => {
     who = userId;
     await act(() => router.navigate("/"));
     expect(await screen.findByText(shown)).toBeInTheDocument();
+  });
+
+  it("takes no word from the app's own load when another account was heard after it began", async () => {
+    const root = hold();
+    let first = true;
+    const loader = () => (first ? { userId: "u1" } : root.promise.then(() => ({ userId: "u1" })));
+    const router = createMemoryRouter([{ id: "root", path: "/", loader, shouldRevalidate: () => { noteRootAsked(); return true; }, hydrateFallbackElement: <p>Loading</p>, Component: Page }]);
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText("nothing")).toBeInTheDocument();
+    act(() => keepOneTimeValue("/", {}, value, oneTimeClock()));
+    first = false;
+    await act(async () => void router.revalidate());
+    const asked = oneTimeClock();
+    await root.end();
+    await waitFor(() => expect(router.state.revalidation).toBe("idle"));
+    act(() => hearAccount("u2", asked));
+    expect(screen.getByText("nothing")).toBeInTheDocument();
   });
 
   it("takes no word from a load that began before the last one heard", () => {

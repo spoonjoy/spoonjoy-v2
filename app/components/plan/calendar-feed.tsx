@@ -33,7 +33,8 @@ function FeedForm({ fetcher, intent, children }: FeedFormProps) {
 /** What the last make or turn-off did, or "" when there is nothing to say. */
 function feedResult(answer: PlanActionAnswer, freshUrl: string | null) {
   if (freshUrl) {
-    const made = answer?.replaced ? "Made a new calendar link; the old one no longer works." : "Made your calendar link.";
+    if (answer?.intent !== MAKE || !answer.feedUrl) return "Copy your calendar link now: Spoonjoy shows it only this once.";
+    const made = answer.replaced ? "Made a new calendar link; the old one no longer works." : "Made your calendar link.";
     return `${made} Copy it now: Spoonjoy shows it only this once.`;
   }
   if (answer?.intent !== REVOKE || answer.revoked === undefined) return "";
@@ -91,7 +92,7 @@ export function CalendarFeed({ madeAt, answer: pageAnswer }: CalendarFeedProps) 
         {/* The link is a secret: analytics never records a click or an address inside this sheet. */}
         <div className="ph-no-capture grid gap-4">
           {/* One status line, there from the sheet's start, so a screen reader hears each change to it; empty, it takes no room. */}
-          <Text role="status" className="empty:-mb-4">{feedResult(made ?? answer, freshUrl)}</Text>
+          <Text role="status" className="empty:-mb-4">{feedResult(answer, freshUrl)}</Text>
           {error ? <Text role="alert" tone="destructive">{error}</Text> : null}
           {freshUrl ? (
             <>

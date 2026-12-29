@@ -28,6 +28,7 @@ import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-se
 import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { useLatestAnswer } from "~/lib/one-time-value";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -135,7 +136,8 @@ export async function action(args: Route.ActionArgs) {
 export default function PlanPage() {
   usePageForOneTimeResult();
   const { week, weekNamed, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
-  const answer = useActionData<PlanActionAnswer>();
+  // Shown until another save ends, so the page says one outcome at a time.
+  const answer = useLatestAnswer(useActionData<PlanActionAnswer>());
   const { planned, left } = weekToList(week);
   const today = usePlanToday(week);
 
