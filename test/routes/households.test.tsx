@@ -16,6 +16,7 @@ import { migratedSqliteD1, type MigratedSqlite } from "../helpers/migrated-sqlit
 import HouseholdsIndex, { action as indexAction, loader as indexLoader, meta as indexMeta } from "~/routes/households._index";
 import HouseholdPage, { action as householdAction, loader as householdLoader, meta as householdMeta } from "~/routes/households.$id";
 import JoinPage, { action as joinAction, loader as joinLoader, meta as joinMeta } from "~/routes/join.$token";
+import { hashInviteToken } from "~/domains/households-and-identity/application/households.server";
 
 let database: MigratedSqlite;
 let baseEnv: Record<string, unknown>;
@@ -280,6 +281,45 @@ describe("/households/:id", () => {
     expect(seen.household.myRole).toBe("viewer");
     expect(seen.household.canInvite).toBe(false);
     expect(seen.household.members.map((m: { username: string }) => m.username)).toEqual(["ann_cooks", "ben_cooks"]);
+  });
+
+  it("opens the household for everyone already in it, whatever the invite, and keeps the invite for the person it is for", async () => {
+    const sent: Array<{ text: string }> = [];
+    const mail = { ...baseEnv, SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app", EMAIL: { send: async (message: { text: string }) => { sent.push(message); } } };
+    addUser("dee");
+    cookies.dee = (await createUserSessionCookie("dee", { DB: database.binding } as Parameters<typeof createUserSessionCookie>[1])).split(";")[0]!;
+    const id = await makeHousehold();
+    const used = await makeInvite(id);
+    await call(joinAction, `/join/${used}`, "ben", {});
+    await call(joinAction, `/join/${await makeInvite(id, "viewer")}`, "cal", {});
+    const roles = () => database.sqlite.prepare(`SELECT "userId", "role" FROM "HouseholdMember" WHERE "householdId" = ? ORDER BY "userId"`).all(id);
+    const before = roles();
+    expect(before).toEqual([{ userId: "ann", role: "owner" }, { userId: "ben", role: "member" }, { userId: "cal", role: "viewer" }]);
+
+    await call(householdAction, `/households/${id}`, "ann", { intent: "email-invite", email: "dee@example.com", role: "member" }, mail);
+    const mailed = /\/join\/([A-Za-z0-9_-]+)/.exec(sent[0]!.text)![1]!;
+    const [asMember, asViewer, expired, turnedOff] = [await makeInvite(id), await makeInvite(id, "viewer"), await makeInvite(id), await makeInvite(id)];
+    for (const [token, column] of [[expired, "expiresAt"], [turnedOff, "revokedAt"]] as const) {
+      database.sqlite.prepare(`UPDATE "HouseholdInvite" SET "${column}" = ? WHERE "tokenHash" = ?`).run("2020-01-01T00:00:00.000Z", await hashInviteToken(token));
+    }
+    const invites = () => database.sqlite.prepare(`SELECT "id", "usesLeft" FROM "HouseholdInvite" ORDER BY "id"`).all();
+    const uses = invites();
+
+    for (const [kind, token] of Object.entries({ asMember, asViewer, mailed, used, expired, turnedOff })) {
+      for (const user of ["ann", "ben", "cal"]) {
+        const opened = await call(joinLoader, `/join/${token}`, user);
+        expect(opened, `${kind} opened by ${user}`).toBeInstanceOf(Response);
+        expect((opened as Response).headers.get("Location"), `${kind} opened by ${user}`).toBe(`/households/${id}`);
+      }
+    }
+    expect(roles()).toEqual(before);
+    expect(invites()).toEqual(uses);
+
+    // Nobody else is sent there, and the invite still works for the person it was made for.
+    expect(payload(await call(joinLoader, `/join/${expired}`, "dee")).invite.status).toBe("expired");
+    expect(payload(await call(joinLoader, `/join/${mailed}`, "dee"))).toStrictEqual({ invite: { householdName: "The Lee kitchen", role: "member", status: "usable" } });
+    expect(((await call(joinAction, `/join/${mailed}`, "dee", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
+    expect(roles()).toEqual([...before, { userId: "dee", role: "member" }]);
   });
 
   it("emails an invite that only the address it went to can use, and lists it until it is used", async () => {

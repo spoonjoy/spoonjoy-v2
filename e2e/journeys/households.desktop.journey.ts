@@ -147,6 +147,13 @@ test.describe("Households", () => {
       await expect(joinerPage.getByRole("button", { name: "Copy invite link", exact: true })).toHaveCount(0);
       await attachScreenshot(testInfo, joinerPage, "joiner-household");
 
+      // Opening the link again takes someone who is in already to the household: the joiner, and the owner who made it.
+      for (const member of [joinerPage, page]) {
+        await member.goto(new URL(inviteUrl).pathname);
+        await expect(member).toHaveURL(pathUrl(householdPath));
+        await expect(member.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+      }
+
       // The owner sees them too, after a reload.
       await verifyAfterReload(async () => {
         await expect(people(page).getByText(joiner.username, { exact: true })).toBeVisible();

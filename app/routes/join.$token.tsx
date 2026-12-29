@@ -16,7 +16,10 @@ export function meta() {
 
 export async function loader({ request, context, params }: Route.LoaderArgs) {
   const { userId, store } = await householdsRequest(request, context);
-  return { invite: await previewInvite(store, params.token, new Date(), userId) };
+  const invite = await previewInvite(store, params.token, new Date(), userId);
+  // Already in the household, whatever became of the invite: there is nothing to join, so open it.
+  if (invite?.householdId) throw redirect(`/households/${invite.householdId}`);
+  return { invite };
 }
 
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
