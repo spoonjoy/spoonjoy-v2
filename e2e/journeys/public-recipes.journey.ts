@@ -4,7 +4,7 @@
 // more" is there; nothing asserts counts or positions beyond that.
 import { test, expect } from "./support/journey";
 import { expectNoHydrationErrors } from "./support/hydration";
-import { seededRecipeLink, waitForHydration } from "./support/navigation";
+import { pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
 import { PAGER_OLDEST_RECIPE } from "../../scripts/seed-qa-kitchen.mjs";
 
 const MAX_PAGES = 40;
@@ -59,6 +59,16 @@ test.describe("Public recipes", () => {
     // The first screen: the switch on List and the first lines under it.
     await views.scrollIntoViewIfNeeded();
     await testInfo.attach("recipes-list-view", { body: await page.screenshot(), contentType: "image/png" });
+  });
+
+  // Forking is only a button on the recipe page, so its address opened as a link shows the recipe
+  // (it answered a bare 400 before).
+  test("a fork address opened as a link shows the recipe", async ({ page }) => {
+    await page.goto(`/recipes/${PAGER_OLDEST_RECIPE.id}/fork`);
+    await expect(page).toHaveURL(pathUrl(`/recipes/${PAGER_OLDEST_RECIPE.id}`));
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { level: 1, name: PAGER_OLDEST_RECIPE.title, exact: true })).toBeVisible();
+    await expectNoHydrationErrors(page);
   });
 
   test("following the next-page links reaches the oldest seeded recipe", async ({ page }) => {

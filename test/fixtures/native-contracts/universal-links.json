@@ -1,0 +1,22 @@
+{
+  "$comment": "The spoonjoy.app pages whose links open in the app, from spoonjoy-v2 app/lib/web-route-manifest.server.ts. A part that starts with a colon stands for any value. Every other page stays in the browser.",
+  "pages": [
+    "/",
+    "/account/settings",
+    "/chefs",
+    "/cookbooks",
+    "/cookbooks/:id",
+    "/my-recipes",
+    "/oauth/callback",
+    "/recipes",
+    "/recipes/:id",
+    "/recipes/:id/edit",
+    "/recipes/new",
+    "/saved-recipes",
+    "/search",
+    "/shopping-list",
+    "/users/:identifier",
+    "/users/:identifier/fellow-chefs",
+    "/users/:identifier/kitchen-visitors"
+  ]
+}
