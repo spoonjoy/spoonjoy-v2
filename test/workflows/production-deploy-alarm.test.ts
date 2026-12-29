@@ -22,6 +22,12 @@ const PASSED = ["release-target=success", "deploy=success", "report-canary=succe
 const DEPLOY_FAILED = ["release-target=success", "deploy=failure", "report-canary=failure"];
 const REPORT_FAILED = ["release-target=success", "deploy=success", "report-canary=failure"];
 
+/** GitHub's record of a job, from "name=conclusion", or "name=conclusion unstarted" for one with no steps. */
+function job(line: string) {
+  const [, name, conclusion, unstarted] = /^(.+)=(\w+)( unstarted)?$/.exec(line)!;
+  return { name, conclusion, steps: unstarted ? [] : [{ name: "Set up job" }] };
+}
+
 // Runs the report step with a fake gh that answers the run's jobs and the open issues by title, and
 // returns the calls that change an issue. Its
 // label call fails, which must not stop the alarm. `jobs: null` is GitHub refusing to list them.
@@ -36,7 +42,7 @@ if [ "$1 $2" = "label create" ]; then exit 1; fi
 if [ "$1" = "api" ]; then
   if [ "$2" != "repos/spoonjoy/spoonjoy-v2/actions/runs/123/attempts/2/jobs?per_page=100" ]; then echo "unexpected $2" >&2; exit 1; fi
   if [ "$FAKE_JOBS" = "refused" ]; then echo "HTTP 403" >&2; exit 1; fi
-  printf '%s\\n' "$FAKE_JOBS"; exit 0
+  printf '%s' "$FAKE_JOBS" | jq -r "$4"; exit 0
 fi
 if [ "$1 $2" = "issue list" ]; then
   case "$*" in
@@ -59,7 +65,7 @@ printf '%s\\n' "$*" >> "${log}"
       RUN_ID: "123",
       RUN_ATTEMPT: "2",
       HEAD_SHA: "abc1234",
-      FAKE_JOBS: jobs === null ? "refused" : jobs.join("\n"),
+      FAKE_JOBS: jobs === null ? "refused" : JSON.stringify({ jobs: jobs.map(job) }),
       FAKE_DEPLOY_ISSUE: open[DEPLOY_TITLE] ?? "",
       FAKE_LATER_ISSUE: open[LATER_TITLE] ?? "",
     },
@@ -84,7 +90,11 @@ describe("Production Deploy alarm", () => {
     expect(report.container).toBeUndefined();
     expect(report.steps).toHaveLength(1);
     expect(report.steps[0].uses).toBeUndefined();
-    expect(report.steps[0].env.DEPLOY_RESULT).toBe("${{ github.event.workflow_run.conclusion }}");
+    expect(report.steps[0].env).toMatchObject({
+      DEPLOY_RESULT: "${{ github.event.workflow_run.conclusion }}",
+      RUN_ID: "${{ github.event.workflow_run.id }}",
+      RUN_ATTEMPT: "${{ github.event.workflow_run.run_attempt }}",
+    });
   });
 
   it("says main may not be reaching production when the deploy job failed", () => {
@@ -151,6 +161,8 @@ describe("Production Deploy alarm", () => {
     const open = { [DEPLOY_TITLE]: "42", [LATER_TITLE]: "43" };
     expect(runReport({ result: "skipped", open })).toEqual([]);
     expect(runReport({ result: "cancelled", jobs: [], open })).toEqual([]);
+    expect(runReport({ result: "cancelled", jobs: ["release-target=success", "deploy=cancelled unstarted"], open })).toEqual([]);
+    expect(runReport({ result: "cancelled", jobs: ["release-target=cancelled", "deploy=skipped", "report-canary=skipped"], open })).toEqual([]);
     expect(runReport({ result: "cancelled", jobs: null, open })).toEqual([]);
   });
 

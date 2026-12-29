@@ -51,8 +51,8 @@ jobs:
           deploy="$(printf '%s\n' "$jobs" | sed -n 's/^deploy=//p')"
           canary="$(printf '%s\n' "$jobs" | sed -n 's/^report-canary=//p')"
           failed="$(printf '%s\n' "$jobs" | grep -Ev '=(success|skipped|neutral)$' | sed -E 's/^(.*)=(.*)$/\1 (\2)/' | paste -sd, - | sed 's/,/, /g')"
-          if [ "$DEPLOY_RESULT" = "cancelled" ] && { [ -z "$deploy" ] || [ -z "$failed" ]; }; then
-            echo "Production Deploy was cancelled with no failed job to report; the main-red issues stay as they are."
+          if [ "$DEPLOY_RESULT" = "cancelled" ] && { [ -z "$deploy" ] || [ "$deploy" = "skipped" ] || [ -z "$failed" ]; }; then
+            echo "Production Deploy was cancelled before its deploy began, or with no failed job; the main-red issues stay as they are."
             exit 0
           fi
 
