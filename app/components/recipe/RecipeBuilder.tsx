@@ -180,6 +180,7 @@ export function RecipeBuilder({
   const savedImageUrl = clearImage ? null : recipe?.coverImageUrl || null
 
   const isSaveDisabled = isDisabled || !title.trim()
+  const savingLabel = imageFile ? 'Uploading image' : 'Saving recipe'
 
   return (
     <div className="space-y-8">
@@ -251,8 +252,9 @@ export function RecipeBuilder({
             <RecipeVisibilityField value={visibility} onChange={setVisibility} disabled={isDisabled} />
           ) : null}
           {loading ? (
-            <p role="status" className="font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">
-              {imageFile ? 'Uploading image...' : 'Saving recipe...'}
+            // No live region of its own: the Save button says the same words to a screen reader.
+            <p className="font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">
+              {savingLabel}...
             </p>
           ) : null}
         </Form>
@@ -302,7 +304,7 @@ export function RecipeBuilder({
           // `loading`, not `disabled`, while saving: a natively disabled button drops keyboard focus, so after a
           // lost answer Enter would go nowhere. HX keeps the focus and ignores presses until the save ends.
           loading={loading}
-          loadingLabel={recipe ? 'Saving recipe' : 'Creating recipe'}
+          loadingLabel={savingLabel}
           disabled={disabled}
           aria-disabled={isSaveDisabled || undefined}
           className={isSaveDisabled && !isDisabled ? 'opacity-50' : undefined}

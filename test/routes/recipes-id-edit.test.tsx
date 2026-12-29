@@ -20,6 +20,14 @@ import { oversizedMultipartUpload } from "../helpers/oversized-upload";
 import { RECIPE_IMAGE_SIZE_MESSAGE } from "~/lib/recipe-image";
 import { faker } from "@faker-js/faker";
 
+/** What Ouro's shared region has said to a screen reader. */
+const announced = () => [...document.querySelectorAll("[data-ouro-announcer]")].map((region) => region.textContent).filter(Boolean);
+const clearAnnounced = () => {
+  for (const region of document.querySelectorAll("[data-ouro-announcer]")) region.remove();
+};
+/** Longer than the shared region waits before it speaks. */
+const afterAnnouncements = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+
 // Helper to extract data from React Router's data() response
 function extractResponseData(response: any): { data: any; status: number } {
   if (response && typeof response === "object" && response.type === "DataWithResponseInit") {
@@ -2534,6 +2542,44 @@ describe("Recipes $id Edit Route", () => {
       expect(await screen.findByText("Cannot delete this step because another step uses it.")).toBeInTheDocument();
     });
 
+    it("does not call a step's delete a save while it runs", async () => {
+      const user = userEvent.setup();
+      clearAnnounced();
+      let finishDelete!: () => void;
+      const held = new Promise<void>((resolve) => {
+        finishDelete = resolve;
+      });
+      const step = { id: "step-1", stepNum: 1, stepTitle: "Chop", description: "Chop the onion", ingredients: [] };
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id/edit",
+          Component: EditRecipe,
+          loader: () => ({
+            recipe: { id: "recipe-1", title: "Test Recipe", description: null, servings: null, coverImageUrl: "", steps: [step] },
+            formattedSteps: [step],
+          }),
+          action: async () => {
+            await held;
+            return { success: true };
+          },
+        },
+      ]);
+      render(<Stub initialEntries={["/recipes/recipe-1/edit"]} />);
+
+      await user.click(await screen.findByRole("button", { name: "Delete" }));
+      await user.click(await screen.findByRole("button", { name: "Confirm" }));
+      const save = await screen.findByRole("button", { name: "Save recipe" });
+      await waitFor(() => expect(save).toBeDisabled());
+      await afterAnnouncements();
+
+      expect(save).not.toHaveAttribute("aria-busy", "true");
+      expect(screen.queryByText(/saving recipe/i)).not.toBeInTheDocument();
+      expect(announced()).toEqual([]);
+
+      await act(async () => finishDelete());
+      await waitFor(() => expect(save).not.toHaveAttribute("disabled"));
+    });
+
     it("submits the recipe when Save Recipe is clicked", async () => {
       const user = userEvent.setup();
       let submittedData: any = null;
@@ -2829,7 +2875,9 @@ describe("Recipes $id Edit Route", () => {
       await waitFor(() => {
         expect(actionCalls).toBe(1);
       });
-      expect(screen.getByText(/uploading image/i)).toHaveAttribute("role", "status");
+      // Shown on the page and said once, by the button: no second live region repeats it.
+      expect(screen.getByText("Uploading image...")).not.toHaveAttribute("role");
+      await waitFor(() => expect(announced()).toEqual(["Uploading image"]));
       expect(submitButton).toBeDisabled();
 
       await act(async () => {
