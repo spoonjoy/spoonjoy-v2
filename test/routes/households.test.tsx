@@ -1,8 +1,11 @@
 import { contactFragment } from "get-the-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import * as householdRoute from "~/routes/households.$id";
+import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { neverStill } from "../helpers/changing-household";
@@ -85,6 +88,37 @@ afterEach(() => {
 });
 
 describe("households for everyone", () => {
+  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
+    const id = await makeHousehold();
+    const path = `/households/${id}`;
+    const pageLoader = vi.fn(() => call(householdLoader, path, "ann"));
+    const router = createMemoryRouter([{
+      path: "/", Component: Outlet, loader: () => null, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      children: [{
+        path: "households/:id", Component: HouseholdPage,
+        loader: ({ request }) => ("clientLoader" in householdRoute
+          ? (householdRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+          : pageLoader()),
+        action: ({ request }) => householdRoute.clientAction({
+          request,
+          serverAction: async () => payload(await call(householdAction, path, "ann", Object.fromEntries(await request.formData()) as Record<string, string>)),
+        } as never),
+      }],
+    }], { initialEntries: [path] });
+    const user = userEvent.setup();
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading", { name: "The Lee kitchen" });
+    pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("textbox", { name: "Invite link" })).toHaveValue(expect.stringContaining("/join/"));
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    const name = screen.getByRole("textbox", { name: /household name/i });
+    await user.clear(name);
+    await user.type(name, "A new name");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
   it("opens /households for any signed-in cook, with no flag set", async () => {
     expect(payload(await call(indexLoader, "/households", "ann", undefined, { DB: database.binding }))).toHaveProperty("households");
   });

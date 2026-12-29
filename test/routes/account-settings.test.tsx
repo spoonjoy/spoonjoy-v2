@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import * as accountRoute from "~/routes/account.settings";
+import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
@@ -1930,6 +1933,71 @@ describe("Account Settings Route", () => {
   });
 
   describe("component - API and app access", () => {
+    async function renderWithFailedTokenReload() {
+      let cookie = (await createUserSessionCookie(testUserId)).split(";")[0]!;
+      const pageLoader = vi.fn(() => loader({
+        request: new UndiciRequest("http://localhost:3000/account/settings", { headers: { Cookie: cookie } }),
+        context: { cloudflare: { env: null } }, params: {},
+      } as never));
+      const router = createMemoryRouter([{
+        path: "/", Component: Outlet, loader: () => null, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+        children: [{
+          path: "account/settings", Component: AccountSettings,
+          loader: ({ request }) => ("clientLoader" in accountRoute
+            ? (accountRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+            : pageLoader()),
+          action: ({ request }) => accountRoute.clientAction({
+            request,
+            serverAction: async () => {
+              const fields = new URLSearchParams(await request.formData() as never);
+              const result = await action({
+                request: new UndiciRequest("http://localhost:3000/account/settings", {
+                  method: "POST", headers: { Cookie: cookie }, body: fields,
+                }),
+                context: { cloudflare: { env: null } }, params: {},
+              } as never);
+              if ("data" in result) {
+                const setCookie = new Headers(result.init?.headers).get("Set-Cookie");
+                if (setCookie) cookie = setCookie.split(";")[0]!;
+                return result.data;
+              }
+              return result;
+            },
+          } as never),
+        }],
+      }], { initialEntries: ["/account/settings"] });
+      const user = userEvent.setup();
+      render(<RouterProvider router={router} />);
+      await screen.findByTestId("make-api-token");
+      pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("button", { name: "Copy token" })).toBeInTheDocument();
+      return { user, pageLoader };
+    }
+
+    it("keeps a new token after a failed reload and removes it when revoked", async () => {
+      const { user } = await renderWithFailedTokenReload();
+      await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+      await screen.findByText(/^No active/);
+      expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument();
+    });
+
+    it("removes a token shown after a failed reload when signing out everywhere", async () => {
+      const { user } = await renderWithFailedTokenReload();
+      await user.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+      await user.click(screen.getByRole("button", { name: "Confirm sign out everywhere" }));
+      await screen.findByText(/^No active/);
+      expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument();
+    });
+
+    it("still shows an ordinary save's failed reload after making a token", async () => {
+      const { user, pageLoader } = await renderWithFailedTokenReload();
+      pageLoader.mockRejectedValueOnce(new Error("Unexpected Server Error"));
+      await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+      expect(await screen.findByText("Error page")).toBeInTheDocument();
+    });
+
     const MOVE_TOKEN = {
       id: "cred_move",
       name: "Moving my kitchen",
