@@ -125,7 +125,7 @@ describe("search.server", () => {
     for (const query of ["cloves", "whole cloves"]) {
       expect(await searchSpoonjoy(db, { query, scope: "recipes" }), query).toMatchObject([{ id: recipe.id }]);
     }
-    const [{ body }] = await db.$queryRaw<Array<{ body: string }>>`SELECT "body" FROM "SearchDocument" WHERE "type" = 'recipe'`;
+    const [{ body }] = await db.$queryRaw<Array<{ body: string }>>`SELECT "body" FROM "SearchDocument" WHERE "entityType" = 'recipe'`;
     expect(body).toContain("1 whole cloves");
     expect(body).toContain("1 whole eggs");
   });
