@@ -62,11 +62,13 @@ beforeEach(() => {
   });
   vi.stubGlobal("IntersectionObserver", class {
     private readonly watched: (string | null)[] = [];
-    constructor(deliver: (entries: { isIntersecting: boolean }[]) => void) {
+    constructor(deliver: (entries: { isIntersecting: boolean }[]) => void, private readonly options: IntersectionObserverInit) {
       arrive = () => deliver([{ isIntersecting: false }, { isIntersecting: true }]);
       leave = () => deliver([{ isIntersecting: false }]);
     }
     observe(element: Element) {
+      // Each control is watched for passing the end too, by a watch that starts with this one.
+      if (this.options.rootMargin!.startsWith("-100%")) return;
       if (!this.watched.length) watches.push(this.watched);
       this.watched.push(element.textContent);
     }
@@ -347,9 +349,11 @@ describe("the lost-request message and the control that was pressed", () => {
     it("gives room but leaves the scrolling to a person who has scrolled since, however often the layout moves", async () => {
       const { body } = await loseNoteAboveKeyboard();
       body.scrollTop = 40;
+      tops["Add note"] = 790;
       await closeKeyboard(body);
       expect(hasRoom(body)).toBe(true);
       body.scrollTop = 0;
+      tops["Add note"] = 830;
       act(() => { window.dispatchEvent(new Event("resize")); });
       expect(scrollInside).not.toHaveBeenCalled();
     });
@@ -358,8 +362,9 @@ describe("the lost-request message and the control that was pressed", () => {
       const { body } = await loseNoteAboveKeyboard(40);
       vi.spyOn(body, "scrollHeight", "get").mockReturnValue(420);
       body.scrollTop = 20;
+      tops["Add note"] = 850;
       await closeKeyboard(body);
-      expect(scrollInside.mock.calls).toEqual([[{ top: 106, behavior: "instant" }]]);
+      expect(scrollInside.mock.calls).toEqual([[{ top: 126, behavior: "instant" }]]);
     });
 
     it("stops measuring, and takes the room back, when the toaster goes", async () => {
@@ -642,10 +647,64 @@ describe("the lost-request message and the control that was pressed", () => {
     act(arrive);
     expect(scrolls()).toEqual([106, 76]);
 
-    vi.stubGlobal("scrollY", 40);
+    // A pixel at a time.
+    for (const scrollY of [1, 2]) {
+      vi.stubGlobal("scrollY", scrollY);
+      tops["Save name"] -= 1;
+      fireEvent.scroll(window);
+    }
     tops["Save name"] = 800;
     act(arrive);
     expect(scrolls()).toEqual([106, 76]);
+  });
+
+  it("still scrolls after the browser has scrolled by itself, to keep what shows in place when the page above it grew", async () => {
+    tops = { "Save name": 600 };
+    await openPage(lost);
+    fireEvent.click(button("Save name"));
+    await message();
+    vi.stubGlobal("scrollY", 500);
+    fireEvent.scroll(window);
+    tops["Save name"] = 830;
+    act(arrive);
+    expect(scrolls()).toEqual([106]);
+  });
+
+  describe("past the window's bottom", () => {
+    async function loseAt(top: number) {
+      tops = { "Save name": top };
+      await openPage(lost);
+      fireEvent.click(button("Save name"));
+      await message();
+    }
+
+    it("brings back a button the page moves there from above the message in one go", async () => {
+      await loseAt(600);
+      tops["Save name"] = 1300;
+      act(arrive);
+      expect(scrolls()).toEqual([576]);
+      expect(tops["Save name"] + 44).toBe(768);
+    });
+
+    it("leaves it there when it was there to begin with, as when Enter in a field sends the form, until it comes under the message", async () => {
+      await loseAt(1300);
+      act(arrive);
+      expect(scrolls()).toEqual([]);
+      tops["Save name"] = 830;
+      act(arrive);
+      expect(scrolls()).toEqual([106]);
+    });
+
+    it("leaves it there once the person has pressed something else, whose result it would take off the screen", async () => {
+      await loseAt(600);
+      fireEvent.click(button("Delete list"));
+      tops["Save name"] = 1300;
+      act(arrive);
+      expect(scrolls()).toEqual([]);
+      tops["Save name"] = 830;
+      act(arrive);
+      expect(scrolls()).toEqual([106]);
+    });
   });
 
   it("starts a new watch only for a change in what it watches or where the message rests", async () => {

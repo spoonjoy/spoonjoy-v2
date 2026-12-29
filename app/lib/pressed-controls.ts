@@ -26,6 +26,8 @@ export type Press = readonly [Element, ...Element[]];
 const GAP = 8;
 /** How far each older toast sticks out above the one in front of it, in rem: HX's Toaster's `--peek`. */
 const PEEK = 0.75;
+/** An IntersectionObserver's rootMargin for everything below its root. */
+const PAST_THE_END = "-100% 0px 1000000px 0px";
 
 let pressed: readonly Press[] = [];
 // Each lost request's presses, as pressedControls gave them.
@@ -108,16 +110,28 @@ function layoutOf(element: HTMLElement): Box {
   return { left, top, right: left + element.offsetWidth, bottom: top + element.offsetHeight };
 }
 
-type Place = { scroller: Window | HTMLElement; at: number };
+/** Where a press's control was left: what scrolls it, how far that was scrolled, and how far down what scrolls it is. */
+type Place = { scroller: Window | HTMLElement; at: number; down: number };
 
 const scrolledTo = (scroller: Window | HTMLElement) => (scroller instanceof HTMLElement ? scroller.scrollTop : scroller.scrollY);
 
-/** Whether the person has scrolled away from where this was left. A scroller that got shorter moves up to its new end by itself. */
-function hasScrolledFrom({ scroller, at }: Place): boolean {
-  const now = scrolledTo(scroller);
-  const { scrollHeight, clientHeight } = scroller instanceof HTMLElement ? scroller : document.documentElement;
-  const atEnd = now >= scrollHeight - clientHeight - 1;
-  return Math.abs(now - at) > 1 && !(now < at && atEnd);
+function placeOf(press: Press): Place {
+  const control = controlOf(press);
+  const scroller = scrollerOf(control) ?? window;
+  const at = scrolledTo(scroller);
+  const top = scroller instanceof HTMLElement ? scroller.getBoundingClientRect().top : 0;
+  return { scroller, at, down: control.getBoundingClientRect().top - top + at };
+}
+
+/**
+ * Whether the person scrolled between these. The browser scrolls by itself too: a scroller that got shorter moves up to
+ * its new end, and one whose content above the window changed size follows it (scroll anchoring), which leaves the
+ * control further down or up in what scrolls it.
+ */
+function hasScrolled(from: Place, to: Place): boolean {
+  const { scrollHeight, clientHeight } = to.scroller instanceof HTMLElement ? to.scroller : document.documentElement;
+  const atEnd = to.at >= scrollHeight - clientHeight - 1;
+  return Math.abs(to.at - from.at) > 1 && Math.abs(to.down - from.down) <= 1 && !(to.at < from.at && atEnd);
 }
 
 /** Where the message is to a sheet or dialog's body as it is drawn now, which its opening, closing or a drag can have moved from its place. */
@@ -132,13 +146,18 @@ const isSame = (a: readonly Element[], b: readonly Element[]) => a.length === b.
 
 const overlap = (a: Box, b: Box) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-/** How far to scroll so that the message covers none of `controls`, which start at `start` in the window: 0 when it covers none now. */
-function scrollNeeded(controls: readonly Element[], message: Box, start: number): number {
-  const boxes = controls.map((control) => control.getBoundingClientRect()).sort((a, b) => a.bottom - b.bottom);
+/**
+ * How far to scroll so that the message covers none of `controls`, and none of `followed` is past `end`, the bottom of
+ * what scrolls them, which starts at `start` in the window: 0 when that is so now.
+ */
+function scrollNeeded(controls: readonly Element[], message: Box, { top: start, bottom: end }: Pick<Box, "top" | "bottom">, followed: ReadonlySet<Element>): number {
+  const boxes = controls.map((control) => ({ box: control.getBoundingClientRect(), follow: followed.has(control) })).sort((a, b) => a.box.bottom - b.box.bottom);
   let by = 0;
   // From the highest down: scrolling for one can bring the next one under the message.
-  for (const { left, right, top, bottom } of boxes) {
-    const covered = overlap({ left, right, top: top - by, bottom: bottom - by }, message);
+  for (const { box: { left, right, top, bottom }, follow } of boxes) {
+    // Down to wherever it ends, for one the page has moved past the end.
+    const reach = follow && bottom - by > end ? { ...message, bottom: Infinity } : message;
+    const covered = overlap({ left, right, top: top - by, bottom: bottom - by }, reach);
     // What is left of a swapped control can be taller than the window: its top stays on screen.
     if (covered) by = Math.max(by, Math.min(bottom + GAP - message.top, top - start));
   }
@@ -156,10 +175,12 @@ function unmark() {
  * whichever holds the control scrolls if the message covers it. For a control neither can scroll, the toasts rise
  * instead. A confirm box the message is over is centred in what is above the message, and nothing behind it counts until
  * it has gone. This measures again when the layout moves, such as when a phone's keyboard closes and its sheet drops, or
- * when anything on the page puts a control under the message, and scrolls again only if the person hasn't. What opened a
- * dialog counts once the dialog has gone. Several saves can be lost at once and one message speaks for them all, so these
- * join the ones already kept. A page may swap a control for another while it saves, or once it is pressed, so for one
- * that is gone it is the closest thing around it still there.
+ * when anything on the page puts a control under the message, and scrolls again only if the person hasn't. A control the
+ * page moves from in sight to past the window's bottom is brought back, unless the person has pressed something else
+ * since: what that opened would leave the screen. What opened a dialog counts once the dialog has gone. Several saves
+ * can be lost at once and one message speaks for them all, so these join the ones already kept. A page may swap a
+ * control for another while it saves, or once it is pressed, so for one that is gone it is the closest thing around it
+ * still there.
  */
 export function keepInReach(presses: readonly Press[], messageId: string) {
   stopKeeping();
@@ -168,6 +189,9 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
   let behind = 0;
   // Where each press's scroller was left, or null once the person has scrolled it.
   let left = new Map<Press, Place | null>();
+  // Presses whose control was in sight when last measured.
+  let inSight = new Set<Press>();
+  const pressedThen = pressed;
   // Presses measured before the layout last moved.
   const unmeasured = new Set<Press>();
   // What `arrivals` watches, and the part of the window it watches for them.
@@ -179,31 +203,54 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     page.takeRecords();
     return rest;
   };
-  /** Measures again when one of these comes under the message, whatever moved it. */
+  /** Finds what the person has scrolled since this last looked. Often, so that the page moving a control and a person scrolling it are seen apart. */
+  const noticeScrolling = () => {
+    for (const [press, from] of left) {
+      if (!from) continue;
+      if (!press.some(isOnPage)) {
+        left.delete(press);
+        continue;
+      }
+      const to = placeOf(press);
+      // A pixel at a time adds up.
+      if (Math.abs(to.at - from.at) <= 1) to.at = from.at;
+      left.set(press, hasScrolled(from, to) ? null : to);
+    }
+  };
+  /** Measures again when one of these comes under the message or past the end of what scrolls it, whatever moved it. */
   const watch = (controls: readonly Element[], rest: Box) => {
     const { clientWidth, clientHeight } = document.documentElement;
     const rootMargin = [-rest.top, rest.right - clientWidth, rest.bottom - clientHeight, -rest.left].map((side) => `${side}px`).join(" ");
     // A new watch reports what is under the message already, which would start another for good.
     if (rootMargin === place && isSame(controls, watched)) return;
     [watched, place] = [controls, rootMargin];
-    arrivals.disconnect();
-    // The root is named because rootMargin otherwise counts from the outermost window, not a frame's own.
-    // Beside the message with nothing under it still counts as meeting it, so a hundredth has to be.
-    arrivals = new IntersectionObserver((entries) => { if (entries.some(({ isIntersecting }) => isIntersecting)) onMove(); }, { root: document, rootMargin, threshold: 0.01 });
-    for (const control of controls) arrivals.observe(control);
+    stopWatching();
+    const arrive = (entries: readonly IntersectionObserverEntry[]) => { if (entries.some(({ isIntersecting }) => isIntersecting)) onMove(); };
+    arrivals = controls.flatMap((control) => {
+      const scroller = scrollerOf(control);
+      // The root is named because rootMargin otherwise counts from the outermost window, not a frame's own.
+      // Beside the message with nothing under it still counts as meeting it, so a hundredth has to be.
+      const under = new IntersectionObserver(arrive, { root: document, rootMargin, threshold: 0.01 });
+      const past = new IntersectionObserver(arrive, { root: scroller instanceof HTMLElement ? scroller : document, rootMargin: PAST_THE_END, threshold: 0.01 });
+      under.observe(control);
+      past.observe(control);
+      return [under, past];
+    });
   };
   const settle = (moved: boolean) => {
     const message = document.querySelector<HTMLElement>(`[data-ouro-toast-id="${messageId}"]`);
     if (message !== shown) {
       shown = message;
       left = new Map();
+      inSight = new Set();
       size.disconnect();
-      arrivals.disconnect();
+      stopWatching();
       watched = [];
       unmark();
       if (message) size.observe(message);
     }
     if (!message) return;
+    noticeScrolling();
     // The last press with anything still on the page: the one in the dialog, then the one that opened it.
     const current = kept.flatMap((group) => group.filter((press) => press.some(isOnPage)).slice(-1));
     // The phone's menu keeps its sheet on the page, hidden, while it is closed.
@@ -227,8 +274,6 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
     if (!due.length && !scrollers.length && !boxes.length && toastsBehind(message) === behind) return;
     for (const press of due) unmeasured.delete(press);
     behind = toastsBehind(message);
-    // Before the room below makes a scroller longer.
-    for (const [press, place] of left) if (place && hasScrolledFrom(place)) left.set(press, null);
 
     const rest = measureRest(message);
     const root = document.documentElement;
@@ -251,18 +296,25 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
       const controls = here.map(controlOf);
       if (!scroller) {
         for (const control of controls) control.setAttribute(KEEP_CLEAR_ATTRIBUTE, "");
-        for (const press of here) left.set(press, { scroller: window, at: window.scrollY });
         continue;
       }
-      const by = scroller instanceof HTMLElement ? scrollNeeded(controls, asDrawnIn(scroller, rest), scroller.getBoundingClientRect().top) : scrollNeeded(controls, rest, 0);
+      const followed = new Set(pressed === pressedThen ? here.filter((press) => inSight.has(press)).map(controlOf) : []);
+      const inside = scroller instanceof HTMLElement ? scroller.getBoundingClientRect() : { top: 0, bottom: root.clientHeight };
+      const by = scrollNeeded(controls, scroller instanceof HTMLElement ? asDrawnIn(scroller, rest) : rest, inside, followed);
       if (by) scroller.scrollBy({ top: by, behavior: "instant" });
-      for (const press of here) left.set(press, { scroller, at: scrolledTo(scroller) });
+      for (const press of here) {
+        if (controlOf(press).getBoundingClientRect().bottom <= inside.bottom) inSight.add(press);
+        else inSight.delete(press);
+      }
     }
+    // The scrolling above isn't the person's, for any of them.
+    for (const press of new Set([...left.keys(), ...unscrolled])) if (left.get(press) !== null) left.set(press, placeOf(press));
   };
   const onMove = () => settle(true);
   // The message grows when the window narrows.
   const size = new ResizeObserver(onMove);
-  let arrivals = new IntersectionObserver(onMove);
+  let arrivals: IntersectionObserver[] = [];
+  const stopWatching = () => { for (const watch of arrivals) watch.disconnect(); };
   // The toaster draws the message later, and draws a new one when the last was still leaving.
   const page = new MutationObserver((changes) => {
     const moved = changes.some(({ type, target }) => type === "attributes" && (target as Element).matches(SHEET_VIEWPORT));
@@ -270,11 +322,14 @@ export function keepInReach(presses: readonly Press[], messageId: string) {
   });
   page.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "hidden", TOASTER_MOVED] });
   window.addEventListener("resize", onMove);
+  // Scrolling inside a sheet or dialog doesn't bubble.
+  window.addEventListener("scroll", noticeScrolling, true);
   stopKeeping = () => {
     page.disconnect();
     size.disconnect();
-    arrivals.disconnect();
+    stopWatching();
     window.removeEventListener("resize", onMove);
+    window.removeEventListener("scroll", noticeScrolling, true);
   };
   settle(false);
 }

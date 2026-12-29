@@ -33,7 +33,7 @@ function EditPage() {
   useEffect(() => { stopSaving = () => setSaving(false); }, []);
   return (
     <>
-      <div style={{ height: 1000 }} />
+      <div data-testid="above" style={{ height: 1000 }} />
       <RecipeBuilder recipe={recipe} loading={saving} onSave={() => { setSaving(true); void submit({}, { method: "post" }); }} />
       <div style={{ height: 1000 }} />
       <MobileNavToaster isAuthenticated />
@@ -101,12 +101,14 @@ it.each(PLACES)("keeps Save recipe clear of the message once \"Saving recipe...\
   await expect.poll(takesPress).toBe(true);
 });
 
+const MOVABLE = PLACES.filter(([, , , fromBottom]) => fromBottom > 0);
+
 /** Moves the button down this far, with nothing added to the page, taken off it or resized. */
 function moveDown(by: number) {
   Object.assign(save().parentElement!.style, { position: "relative", top: `${by}px` });
 }
 
-it.each(PLACES.filter(([, , , fromBottom]) => fromBottom > 0))("keeps it clear when only its place changes while the message shows, on %s, %i by %i, %i from its bottom", async (_, across, down, fromBottom) => {
+it.each(MOVABLE)("keeps it clear when only its place changes while the message shows, on %s, %i by %i, %i from its bottom", async (_, across, down, fromBottom) => {
   await showPage(across, down, fromBottom);
   await act(async () => save().click());
   await act(async () => { loseAnswer(); stopSaving(); });
@@ -117,6 +119,38 @@ it.each(PLACES.filter(([, , , fromBottom]) => fromBottom > 0))("keeps it clear w
   expect(clearBy).toBeGreaterThanOrEqual(0);
 
   moveDown(clearBy + 30);
+  expect(covered()).toBeGreaterThan(0);
+  await expect.poll(covered).toBe(0);
+  expect(takesPress()).toBe(true);
+});
+
+it.each(MOVABLE)("brings it back when one change moves it from above the message to past the window's bottom, on %s, %i by %i, %i from its bottom", async (_, across, down, fromBottom) => {
+  await showPage(across, down, fromBottom);
+  await act(async () => save().click());
+  await act(async () => { loseAnswer(); stopSaving(); });
+  await messageSettled();
+  await expect.poll(takesPress).toBe(true);
+
+  moveDown(300);
+  expect(save().getBoundingClientRect().top).toBeGreaterThan(down);
+  await expect.poll(takesPress).toBe(true);
+  expect(covered()).toBe(0);
+});
+
+it.each(MOVABLE)("keeps it clear after the page above the window has grown, which the browser scrolls for by itself, on %s, %i by %i, %i from its bottom", async (_, across, down, fromBottom) => {
+  await showPage(across, down, fromBottom);
+  await act(async () => save().click());
+  await act(async () => { loseAnswer(); stopSaving(); });
+  await messageSettled();
+  await expect.poll(takesPress).toBe(true);
+
+  const { scrollY } = window;
+  find('[data-testid="above"]').style.height = "1200px";
+  await expect.poll(() => window.scrollY).toBeGreaterThan(scrollY + 100);
+  await expect.poll(takesPress).toBe(true);
+  await frame();
+  await frame();
+  moveDown(message().getBoundingClientRect().top - save().getBoundingClientRect().bottom + 30);
   expect(covered()).toBeGreaterThan(0);
   await expect.poll(covered).toBe(0);
   expect(takesPress()).toBe(true);
