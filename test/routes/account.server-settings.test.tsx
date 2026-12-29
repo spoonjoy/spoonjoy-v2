@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import * as serverRoute from "~/routes/account.server-settings";
+import { shouldRevalidate } from "~/root";
 import { db } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { gateAccountCreation, serverInviteStatus, signupMode } from "~/lib/server-access.server";
@@ -73,6 +76,33 @@ afterEach(async () => {
 });
 
 describe("/account/server", () => {
+  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
+    const admin = await chef();
+    const pageLoader = vi.fn(() => load(admin.cookie));
+    const router = createMemoryRouter([{
+      path: "/", Component: Outlet, loader: () => null, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      children: [{
+        path: "account/server", Component: ServerSettings,
+        loader: ({ request }) => ("clientLoader" in serverRoute
+          ? (serverRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+          : pageLoader()),
+        action: ({ request }) => serverRoute.clientAction({
+          request,
+          serverAction: async () => answer(await post(admin.cookie, Object.fromEntries(await request.formData()) as Record<string, string>)).body,
+        } as never),
+      }],
+    }], { initialEntries: ["/account/server"] });
+    const user = userEvent.setup();
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading", { name: "This server" });
+    pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("server-invite-link")).toHaveTextContent("/signup?invite=");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
   it("is not indexed", () => {
     expect(meta({} as never)).toEqual([{ title: "Server settings - Spoonjoy" }, { name: "robots", content: "noindex" }]);
   });
