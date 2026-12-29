@@ -606,6 +606,63 @@ test.describe("Recipe create and edit", () => {
   });
 
   // ROADMAP: not something new: checks a fix
+  test("a cover photo changed after its answer was lost says the first was saved, and saves a second only when pressed again @mutates", async ({
+    page,
+    isMobile,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const suffix = `${testInfo.project.name} ${Date.now().toString(36)}`;
+    const first = `Journey first photo ${suffix}`;
+    const second = `Journey second photo ${suffix}`;
+    const notifications = page.getByRole("region", { name: "Notifications" });
+    const lostMessage = notifications.getByRole("alertdialog", { name: /^No answer from Spoonjoy/ });
+    const savedMessage = notifications.getByRole("dialog", { name: /^This photo was saved the first time you sent this\./ });
+    const dialog = page.getByRole("dialog", { name: "Manage covers" });
+    const noteField = dialog.getByLabel("Note", { exact: true });
+    const save = dialog.getByRole("button", { name: "Save Spoon photo", exact: true });
+    const savedCovers = dialog.getByRole("group", { name: "Saved covers" }).getByRole("article");
+    const cook = (note: string) => page.getByRole("listitem").filter({ hasText: note });
+    const recipeRequest = (url: URL) => /\/recipes\/[^/]+\.data$/.test(url.pathname);
+    await createToastRecipe(page, `Journey Changed Photo ${suffix}`);
+    await waitForHydration(page);
+
+    await chooseRecipeAction(page, "Manage covers");
+    await dialog.getByRole("checkbox", { name: "Make a styled cover" }).uncheck();
+    await dialog.getByLabel("Recipe photo").setInputFiles({ name: "toast.png", mimeType: "image/png", buffer: RECIPE_CARD_PNG });
+    await dialog.getByRole("button", { name: "Optional Spoon details" }).click();
+    await noteField.fill(first);
+    expectConsoleError(/^Failed to load resource: (?!the server responded)/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+    expectConsoleError(/^Failed to load resource: the server responded with a status of 409/, { url: /\/recipes\/[^/]+\.data/, optional: true });
+    await page.route(recipeRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch({ maxRedirects: 0 });
+      await route.abort("connectionreset");
+    });
+    await save.click();
+    await expect(lostMessage).toBeVisible();
+    await page.unroute(recipeRequest);
+
+    await noteField.fill(second);
+    await pressInPlace(page, save, isMobile);
+    await expect(savedMessage).toBeVisible();
+    await expect(noteField).toHaveValue(second);
+    await expect(save).toBeEnabled();
+    await expectClear(savedMessage, save);
+    await testInfo.attach("saved-earlier-photo-message", { body: await page.screenshot(), contentType: "image/png" });
+
+    await pressInPlace(page, save, isMobile);
+    await expect(savedMessage).toHaveCount(0);
+    await expect(savedCovers).toHaveCount(2);
+    await verifyAfterReload(async () => {
+      await expect(cook(first)).toHaveCount(1);
+      await expect(cook(second)).toHaveCount(1);
+      await chooseRecipeAction(page, "Manage covers");
+      await expect(savedCovers).toHaveCount(2);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
   test("deleting a recipe with the connection off keeps its page, and deleting it again removes it @mutates", async ({
     page,
     verifyAfterReload,
