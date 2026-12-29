@@ -308,8 +308,9 @@ export function ingredientLine(amount: string, ingredient: { unit?: string | nul
  * The unit to show beside a food's name where units are shown as stored: none for a "whole" the
  * name already says, so 5 "whole" of "whole cloves" reads "5 whole cloves".
  */
-export function unitBesideName(unit: string, name: string): string {
-  return unit.toLowerCase() === 'whole' && /^whole\b/i.test(name) ? '' : unit
+export function unitBesideName(unit: string | null | undefined, name: string): string {
+  const shown = unit?.trim() ?? ''
+  return shown.toLowerCase() === 'whole' && /^whole\b/i.test(name.trim()) ? '' : shown
 }
 
 /**

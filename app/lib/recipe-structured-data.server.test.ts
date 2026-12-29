@@ -40,6 +40,18 @@ describe("formatIngredientLine", () => {
     ).toBe("2 eggs");
   });
 
+  it('says "whole" once for a food whose own name starts with it', () => {
+    const ingredients = [
+      { quantity: 5, unit: { name: "whole" }, ingredientRef: { name: "whole cloves" } },
+      { quantity: 2, unit: { name: "whole" }, ingredientRef: { name: "whole wheat tortillas" } },
+    ];
+    const lines = ["5 whole cloves", "2 whole wheat tortillas"];
+    expect(ingredients.map(formatIngredientLine)).toEqual(lines);
+    expect(
+      buildRecipeJsonLd({ ...baseRecipe, steps: [{ ...baseStep, ingredients }] }, { canonicalUrl: "https://spoonjoy.app/recipes/r1", imageUrl: null })?.recipeIngredient,
+    ).toEqual(lines);
+  });
+
   it("handles a missing unit and ref", () => {
     expect(
       formatIngredientLine({ quantity: 1, unit: null, ingredientRef: null }),
