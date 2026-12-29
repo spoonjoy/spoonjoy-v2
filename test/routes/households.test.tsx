@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
 import * as householdRoute from "~/routes/households.$id";
 import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
@@ -108,7 +108,7 @@ describe("households for everyone", () => {
     const user = userEvent.setup();
     render(<RouterProvider router={router} />);
     await screen.findByRole("heading", { name: "The Lee kitchen" });
-    pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+    pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Copy invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
     expect((await screen.findByRole("textbox", { name: "Invite link" }) as HTMLInputElement).value).toContain("/join/");

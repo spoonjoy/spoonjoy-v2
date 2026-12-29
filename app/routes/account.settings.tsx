@@ -101,7 +101,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 }
 
 export async function clientAction(args: Route.ClientActionArgs) {
-  const answer = await keepPageWhenLost(args);
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
   const made = answer as AccountSettingsActionResult;
   const credential = made?.success && made.intent === "createApiToken" && made.token && made.credential;
   if (credential) {

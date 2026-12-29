@@ -96,7 +96,7 @@ export type ServerSettingsActionData =
   | { intent: string; success: false; error: string };
 
 export async function clientAction(args: Route.ClientActionArgs) {
-  const answer = await keepPageWhenLost(args);
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
   const made = answer as ServerSettingsActionData | null;
   if (made?.success && made.intent === "invite" && made.link) {
     keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => shown);
