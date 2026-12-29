@@ -97,7 +97,7 @@ export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {
-  // Every signed-in page asks this first, so a silent database is said here, whatever the page.
+  // Signing in opens a page that asks this first, so a silent database is said here instead of leaving them waiting.
   const userId = await getUserId(request, context.cloudflare?.env).catch((error: unknown) => {
     throw d1UnavailablePageError(error, D1_NO_ANSWER_MESSAGE) ?? error;
   });

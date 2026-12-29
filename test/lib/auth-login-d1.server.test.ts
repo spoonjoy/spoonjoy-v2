@@ -122,6 +122,27 @@ describe("password login on a D1 binding", () => {
     expect(getRequestDb).not.toHaveBeenCalled();
   });
 
+  it("doesn't hold up a sign-in that worked for the note of when it happened", async () => {
+    const username = `chef_${faker.string.alphanumeric(8)}`;
+    await createUser(db, faker.internet.email(), username, "testPassword123");
+    const { action } = await import("~/routes/login");
+    const form = new UndiciFormData();
+    form.append("identifier", username);
+    form.append("password", "testPassword123");
+    const silent = { bind: () => ({ run: () => new Promise(() => {}) }) };
+    const binding = { batch: d1.binding.batch.bind(d1.binding), prepare: (sql: string) => (sql.startsWith("UPDATE") ? silent : d1.binding.prepare(sql)) };
+    const waitUntil = vi.fn();
+
+    const response = await action({
+      request: new UndiciRequest("http://localhost:3000/login", { method: "POST", body: form }),
+      context: { cloudflare: { env: { DB: binding }, ctx: { waitUntil } } },
+      params: {},
+    } as never);
+
+    expect((response as Response).status).toBe(302);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+  });
+
   it("says so on the page, and signs no one in, when the database is overloaded or gives no answer", async () => {
     const { action } = await import("~/routes/login");
     const { D1NoAnswerError } = await import("~/lib/d1-transient-retry.server");
@@ -141,7 +162,7 @@ describe("password login on a D1 binding", () => {
       const answer = await login(failure);
       expect(answer).toMatchObject({
         init: { status: 503 },
-        data: { errors: { general: "You're not signed in yet. Spoonjoy's database isn't answering right now. Try again in a moment." } },
+        data: { errors: { general: "Spoonjoy's database isn't answering, so we couldn't sign you in. Try again in a moment." } },
       });
       expect(JSON.stringify(answer)).not.toContain("__session");
     }

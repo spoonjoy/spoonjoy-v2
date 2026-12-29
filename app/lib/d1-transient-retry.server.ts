@@ -160,10 +160,12 @@ export const DEFAULT_D1_MAX_READ_REISSUES = 2;
  */
 export const D1_ANSWER_WITHIN_MS = 10_000;
 
-/** D1 gave no answer in the time allowed. The statement may still run. */
+const NO_ANSWER = "D1_ERROR: no answer in the time allowed";
+
+/** D1 gave no answer in the time allowed. The statement may still run. Known by its message, all that Prisma passes on. */
 export class D1NoAnswerError extends Error {
   constructor() {
-    super("D1 gave no answer in the time allowed");
+    super(NO_ANSWER);
     this.name = "D1NoAnswerError";
   }
 }
@@ -182,11 +184,11 @@ const TRANSIENT_KINDS: ReadonlyArray<[RegExp, D1TransientKind]> = [
   [/Cannot resolve D1 DB due to transient issue on remote node/i, "remote_node_unresolved"],
   [/D1_ERROR: internal error\b/i, "internal_error"],
   [/D1 DB is overloaded/i, "overloaded"],
+  [new RegExp(NO_ANSWER), "no_answer"],
 ];
 
 /** The transient D1 error this is, or null when it is any other error. */
 export function d1TransientKind(error: unknown): D1TransientKind | null {
-  if (error instanceof D1NoAnswerError) return "no_answer";
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   for (const [pattern, kind] of TRANSIENT_KINDS) {
     if (pattern.test(message)) return kind;
@@ -386,7 +388,8 @@ async function withRetry<T>(
     } catch (error) {
       const kind = d1TransientKind(error);
       if (!kind) throw error;
-      const willRetry = attempt <= delays.length && mayRetry(kind, operation, idempotent);
+      const inTime = deadline === null || Date.now() + delays[attempt - 1] < deadline;
+      const willRetry = attempt <= delays.length && inTime && mayRetry(kind, operation, idempotent);
       try {
         options.onTransientError?.({ event: "d1_transient_error", operation, call, attempt, willRetry, kind });
       } catch {

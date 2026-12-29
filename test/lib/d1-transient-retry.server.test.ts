@@ -98,6 +98,8 @@ describe("d1TransientKind", () => {
     expect(d1TransientKind("D1_ERROR: Network connection lost.")).toBe("network_connection_lost");
     expect(d1TransientKind(OVERLOADED)).toBe("overloaded");
     expect(d1TransientKind(new D1NoAnswerError())).toBe("no_answer");
+    // Prisma's D1 adapter passes on only the message, inside its own error.
+    expect(d1TransientKind(new Error(`Invalid \`prisma.user.findUnique()\` invocation: ${new D1NoAnswerError().message}`))).toBe("no_answer");
     expect(d1TransientKind(UNIQUE)).toBeNull();
     expect(d1TransientKind({ message: "Network connection lost" })).toBeNull();
     expect(d1TransientKind(undefined)).toBeNull();
@@ -747,6 +749,17 @@ describe("D1 reads that stall without failing", () => {
       sent[0].resolve({ meta: { changes: 1 } });
       await vi.advanceTimersByTimeAsync(0);
       expect(ended).toHaveBeenCalledWith({ meta: { changes: 1 } });
+    });
+
+    it("doesn't start another try that would only run out of time", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const { db, sent } = stallingD1();
+      const read = withD1TransientRetry(db, { answerWithinMs: 1_000, delaysMs: [600], readReissueMs: 0 }).prepare("SELECT 1 FROM T").first();
+      const ended = expect(read).rejects.toBe(NETWORK_LOST);
+      await vi.advanceTimersByTimeAsync(500);
+      sent[0].reject(NETWORK_LOST);
+      await ended;
+      expect(sent).toHaveLength(1);
     });
 
     it("counts every try and the wait between them, and leaves no timer behind an answer", async () => {
