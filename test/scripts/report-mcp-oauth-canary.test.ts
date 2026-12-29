@@ -122,6 +122,33 @@ describe("MCP OAuth canary reporter", () => {
     expect(readFileSync(path.join(outDir, "mcp-oauth-canary-summary.md"), "utf8")).toContain("Status: **success**");
   });
 
+  // Production Deploy run 52469246484: the canary timed out signing in, the release rolled back, and the issue named
+  // only the rollback, not the timeout that caused it.
+  it.each([
+    ["the canary's own failure", 'page.waitForResponse: Timeout 20000ms exceeded while waiting for event "response"'],
+    ["the release's failure when the canary has none", undefined],
+  ])("reports %s when the release was not promoted", (_label, canaryFailure) => {
+    const outDir = mkdtempSync(path.join(tmpdir(), "spoonjoy-canary-report-"));
+    dirs.push(outDir);
+    writeFileSync(path.join(outDir, "production-release.json"), JSON.stringify({
+      status: "rolled_back",
+      phase: "canary",
+      sourceSha,
+      candidateVersionId: workerVersionId,
+    }));
+    writeValidCanary(outDir, canaryFailure === undefined ? {} : {
+      checks: [{ name: checkNames[0], elapsedMs: 1 }],
+      failure: { message: canaryFailure },
+    });
+
+    const result = runReporter(outDir);
+
+    expect(result.status).toBe(1);
+    const expected = canaryFailure ?? "Production release did not prove a promoted complete deployment.";
+    expect(readFileSync(path.join(outDir, "mcp-oauth-canary-summary.md"), "utf8")).toContain(`## Failure\n${expected}\n`);
+    expect(JSON.parse(readFileSync(path.join(outDir, "mcp-oauth-canary-results.json"), "utf8")).failure.message).toBe(expected);
+  });
+
   it.each([
     ["missing", undefined],
     ["malformed", "{"],

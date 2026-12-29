@@ -24,7 +24,8 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, mealsShown, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
-import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
+import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { keepPageWhenLost } from "~/lib/lost-request";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -77,7 +78,13 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
+  const made = answer as PlanActionAnswer;
+  const feedMadeAt = made?.feedMadeAt;
+  if (made?.feedUrl && feedMadeAt) keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({ ...shown, feedMadeAt }));
+  return answer;
+}
 
 export function clientLoader(args: Route.ClientLoaderArgs) {
   return keepPageWhenReloadFails(args);
@@ -93,10 +100,11 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "make-feed-link") {
       const links = prismaFeedLinkStore(db);
       const replaced = (await feedLinkMadeAt(store, links, userId)) !== null;
+      const madeAt = new Date();
       // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
-      const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId));
+      const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId, madeAt));
       const origin = resolveIssuerOrigin(request.url, getCloudflareEnv(context)?.SPOONJOY_BASE_URL);
-      return data({ intent, feedUrl: feedLinkUrl(origin, token), replaced });
+      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced });
     }
     if (intent === "revoke-feed-link") {
       const revoked = await retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(store, prismaFeedLinkStore(db), userId));
@@ -120,6 +128,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function PlanPage() {
+  usePageForOneTimeResult();
   const { week, weekNamed, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
   const answer = useActionData<PlanActionAnswer>();
   const { planned, left } = weekToList(week);

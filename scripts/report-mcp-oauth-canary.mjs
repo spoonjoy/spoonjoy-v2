@@ -218,9 +218,10 @@ async function main() {
       : { ok: false, error: releaseEvidence.error };
     effectiveStatus = validation.ok ? "success" : "failure";
     if (!validation.ok) {
+      // A canary that failed is why the release rolled back, so its own failure stays the one reported.
       report = {
         ...report,
-        failure: { message: validation.error },
+        failure: report.failure?.message ? report.failure : { message: validation.error },
       };
       process.exitCode = 1;
     }
