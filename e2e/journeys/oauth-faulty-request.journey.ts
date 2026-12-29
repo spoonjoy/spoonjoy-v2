@@ -56,8 +56,11 @@ test.describe("A faulty connection request, signed out", () => {
     await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
 
     const main = page.getByRole("main");
+    const problem = main.getByRole("heading", { level: 1, name: "Connection problem", exact: true });
+    // Wait for the sign-in to land here first: a reload before then would cut it off.
+    await expect(problem).toBeVisible();
     await verifyAfterReload(async () => {
-      await expect(main.getByRole("heading", { level: 1, name: "Connection problem", exact: true })).toBeVisible();
+      await expect(problem).toBeVisible();
       await expect(main.getByRole("alert")).toContainText("https://recipe-robot.example");
     });
     await expectAccessible();
@@ -96,6 +99,6 @@ test.describe("A faulty connection request, signed in", () => {
     const elsewhere = new URLSearchParams(query);
     elsewhere.set("redirect_uri", "https://somewhere-else.example/callback");
     await page.goto(`/oauth/authorize?${elsewhere}`);
-    await expect(page.getByRole("alert")).toHaveText("The redirect URI is not registered for this client.");
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("The redirect URI is not registered for this client.");
   });
 });
