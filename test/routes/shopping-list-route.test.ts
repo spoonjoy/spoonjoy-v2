@@ -3224,6 +3224,15 @@ describe("Shopping List Route", () => {
     });
 
     it.each([
+      ["6 whole granny smith apples", "6", "granny smith apples"],
+      ["1 whole egg", "1", "egg"],
+      ["a dozen whole eggs", "12", "eggs"],
+      ["a dozen whole", "12", "whole"],
+    ])('does not repeat a counting "whole" in the name: %j', (text, quantity, ingredientName) => {
+      expect(parseShoppingItemFallback(text)).toMatchObject({ quantity, unitName: "whole", ingredientName, isAmbiguous: false });
+    });
+
+    it.each([
       ["1 bell pepper", "1", "whole", "bell pepper"],
       ["1 red onion", "1", "whole", "red onion"],
       ["1 green chile", "1", "whole", "green chile"],
@@ -3233,6 +3242,7 @@ describe("Shopping List Route", () => {
       ["2 Tbsp. olive oil", "2", "Tbsp", "olive oil"],
       ["1 can of chickpeas", "1", "can", "chickpeas"],
       ["4 sweet potatoes", "4", "whole", "sweet potatoes"],
+      ["2 whole wheat tortillas", "2", "whole", "whole wheat tortillas"],
     ])("keeps a word that isn't a unit in the name: %j", (text, quantity, unitName, ingredientName) => {
       expect(parseShoppingItemFallback(text)).toMatchObject({ quantity, unitName, ingredientName, isAmbiguous: false });
     });

@@ -9,13 +9,31 @@ import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 // - fractions, mixed numbers and unicode fractions become decimals, a range keeps its lower
 //   number, and approximate words ("about", "~") and list bullets are dropped;
 // - units become singular standard abbreviations, size words ("large") are units, and a line
-//   with no unit word gets "whole"; "of" after a unit is dropped. Measured units are every name in
-//   the unit table that converts amounts (app/domains/food-knowledge/model/units.ts), so a unit
-//   Spoonjoy can convert is one the parser reads, quarts and fluid ounces included;
+//   with no unit word gets "whole", once: "1 whole egg" is 1 / whole / egg, while a "whole" that
+//   names the food stays ("2 whole wheat tortillas", "whole milk"); "of" after a unit is dropped.
+//   Measured units are every name in the unit table that converts amounts
+//   (app/domains/food-knowledge/model/units.ts), so a unit Spoonjoy can convert is one the parser
+//   reads, quarts and fluid ounces included;
 // - a line with no quantity is quantity 1 ("pinch of salt", "salt");
 // - a line with no ingredient name ("2 cups") is skipped.
 
 export const WHOLE_UNIT = 'whole'
+
+/** The words that make "whole" part of a food's name: whole wheat, whole milk, whole grain. */
+const WHOLE_FOOD_WORDS = new Set(['wheat', 'grain', 'meal', 'milk', 'rye', 'spelt', 'oat', 'kernel', 'berry'])
+
+const withoutCommas = (word: string) => word.replace(/^,+|,+$/g, '').toLowerCase()
+
+/**
+ * The words after an amount, without a leading "whole" that only counts the food, since the line
+ * is saved with "whole" as its unit: "whole egg" is "egg", and "whole wheat tortillas" is unchanged.
+ */
+export function withoutCountingWhole(words: string[]): string[] {
+  const [first, second] = words
+  if (first === undefined || withoutCommas(first) !== WHOLE_UNIT) return words
+  if (second !== undefined && WHOLE_FOOD_WORDS.has(withoutCommas(second))) return words
+  return words.slice(1)
+}
 
 const UNICODE_FRACTIONS: Record<string, number> = {
   '½': 0.5,
@@ -200,12 +218,15 @@ export function parseIngredientLine(line: string): ParsedIngredient | null {
   }
 
   let unit = WHOLE_UNIT
-  const tokens = rest.split(/\s+/).filter(Boolean)
+  let tokens = rest.split(/\s+/).filter(Boolean)
   const found = leadingUnit(tokens)
   if (found) {
     unit = found[0]
     tokens.splice(0, found[1])
     if (tokens[0]?.toLowerCase() === 'of') tokens.shift()
+  } else if (read) {
+    // With no amount, "whole" describes the food: "whole peppercorns" aren't ground ones.
+    tokens = withoutCountingWhole(tokens)
   }
 
   const ingredientName = tokens.join(' ').trim()
