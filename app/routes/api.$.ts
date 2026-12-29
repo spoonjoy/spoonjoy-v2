@@ -372,11 +372,14 @@ async function handleApiRequest({ request, context, params }: Route.LoaderArgs |
       throw new ApiAuthError("OAuth access token is bound to a protected resource and cannot call legacy /api routes.", 403);
     }
 
-    const data = await callSpoonjoyApiOperation(
+    // Held as MCP's callTool holds it: a caller who disconnects must not leave an idempotencyKey taken and unanswered.
+    const call = callSpoonjoyApiOperation(
       dispatch.operation,
       dispatch.args,
       buildSpoonjoyApiContext({ db, principal, cloudflareEnv: cfEnv ?? null, waitUntil, request }),
     );
+    waitUntil?.(call.catch(() => undefined));
+    const data = await call;
     const response = apiJson(
       { ok: true, data },
       200,

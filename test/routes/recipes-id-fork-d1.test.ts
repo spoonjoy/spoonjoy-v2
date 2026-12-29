@@ -58,7 +58,7 @@ describe("recipes.$id.fork action on a D1 binding", () => {
     await cleanupDatabase();
   });
 
-  async function fork(userId: string, options: { token?: string; id?: string; scheduled?: Promise<unknown>[]; binding?: unknown } = {}) {
+  async function fork(userId: string, options: { token?: string; id?: string; scheduled?: Promise<unknown>[]; binding?: unknown; push?: boolean } = {}) {
     const body = new UndiciFormData();
     if (options.token) body.append("forkToken", options.token);
     const id = options.id ?? recipeId;
@@ -71,7 +71,7 @@ describe("recipes.$id.fork action on a D1 binding", () => {
       params: { id },
       context: {
         cloudflare: {
-          env: { ...VAPID_ENV, DB: options.binding === undefined ? d1.binding : options.binding },
+          env: { ...(options.push === false ? {} : VAPID_ENV), DB: options.binding === undefined ? d1.binding : options.binding },
           ...(options.scheduled ? { ctx: { waitUntil: (p: Promise<unknown>) => options.scheduled!.push(p) } } : {}),
         },
       } as never,
@@ -119,14 +119,15 @@ describe("recipes.$id.fork action on a D1 binding", () => {
 
   it("finishes a fork whose browser went away, so the next submit is sent to it", async () => {
     const scheduled: Promise<unknown>[] = [];
-    // Nothing reads the first answer: only the work Cloudflare was asked to keep is waited for.
-    void fork(forkerId, { token: "fork-token-gone", scheduled });
-    await vi.waitFor(() => expect(scheduled.length).toBeGreaterThan(0));
+    // Nothing reads the first answer: only the work Cloudflare was asked to keep is waited for. With push off, the
+    // source chef's notification isn't among it, so that work can only be the fork.
+    void fork(forkerId, { token: "fork-token-gone", scheduled, push: false });
+    await vi.waitFor(() => expect(scheduled).toHaveLength(1));
     await scheduled[0];
 
     expect(await db.apiIdempotencyKey.count({ where: { userId: forkerId, responseStatus: 200 } })).toBe(1);
     const [made] = await db.recipe.findMany({ where: { chefId: forkerId, sourceRecipeId: recipeId } });
-    const again = await fork(forkerId, { token: "fork-token-gone", scheduled });
+    const again = await fork(forkerId, { token: "fork-token-gone", scheduled, push: false });
     expect(again.headers.get("Location")).toBe(`/recipes/${made!.id}`);
     await Promise.all(scheduled);
   });
