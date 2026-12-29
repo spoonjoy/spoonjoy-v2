@@ -79,7 +79,7 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
     viewerId: userId,
     // The invite links that still work, so the page takes down a new one once somebody used it or turned it off.
     linkInviteIds: usable.filter((invite) => !invite.email).map(({ id }) => id),
-    departure: household.members.length === 1 ? ((await leavingDeletes(request, context, params.id, userId))?.departure ?? null) : null,
+    departure: (await leavingDeletes(request, context, params.id, userId))?.departure ?? null,
     household: {
       id: household.id,
       name: household.name,
