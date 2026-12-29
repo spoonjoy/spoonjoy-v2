@@ -44,8 +44,11 @@ export const OAUTH_START_MS = 10 * 60 * 1000;
 const REMEMBERED_SECONDS = 60 * 60 * 24 * 30;
 /** The most a browser keeps of one cookie. */
 const COOKIE_CHARACTERS = 4096;
-/** The most all remembered starts may add to a request: room for two of the longest. */
-const ALL_STARTS_CHARACTERS = 2 * COOKIE_CHARACTERS;
+/**
+ * The most a browser's whole Cookie header may hold once a start is remembered. A proxy in front of a self-hosted server
+ * can refuse a header line over 8,192 characters, on every page, so this leaves room for what later requests add.
+ */
+export const COOKIE_HEADER_CHARACTERS = 7000;
 const CALLBACK_PATHS: Record<OAuthProvider, string> = {
   apple: "/auth/apple/callback",
   github: "/auth/github/callback",
@@ -82,7 +85,7 @@ async function rememberedStarts(request: Request, prefix: string, env?: SessionE
   const pairs = header.split(";").map((pair) => pair.trim()).filter((pair) => pair.startsWith(prefix));
   const starts = await Promise.all(pairs.map(async (pair) => {
     const name = pair.slice(0, pair.indexOf("="));
-    return { name, size: pair.length, start: (await startCookie(name, request, env).parse(header)) as StoredStart | null };
+    return { name, size: pair.length + "; ".length, start: (await startCookie(name, request, env).parse(header)) as StoredStart | null };
   }));
   return starts.filter((found): found is FoundStart & { size: number } => Boolean(found.start)).sort((a, b) => b.start.startedAt! - a.start.startedAt!);
 }
@@ -340,10 +343,12 @@ export async function redirectToProvider(
 ): Promise<Response> {
   const cookie = await commitOAuthStartSession(request, provider, data, env);
   const response = redirectTo(authorizationUrl.toString(), { "Set-Cookie": cookie });
-  let size = cookie.length;
-  for (const other of await rememberedStarts(request, `${SHARED_COOKIE}_`, env)) {
+  const others = await rememberedStarts(request, `${SHARED_COOKIE}_`, env);
+  const everythingElse = (request.headers.get("Cookie") ?? "").length - others.reduce((sum, { size }) => sum + size, 0);
+  let size = cookie.length + everythingElse;
+  for (const other of others) {
     size += other.size;
-    if (size > ALL_STARTS_CHARACTERS) response.headers.append("Set-Cookie", await forgetCookie(other.name, request, env));
+    if (size > COOKIE_HEADER_CHARACTERS) response.headers.append("Set-Cookie", await forgetCookie(other.name, request, env));
   }
   return response;
 }
