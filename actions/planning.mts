@@ -75,7 +75,7 @@ export const makeMealPlanCalendarLink = defineAction({
   consent: "write",
   label: "Make calendar link",
   description: "Make a private link that shows your meal plan in a calendar app.",
-  agent: "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt isn't null, ask before replacing it.",
+  agent: "Make the private address a calendar app follows to show the person's meal plan. The answer's link has url, and webcalUrl, which opens their calendar app. Anyone who has the address can read the plan, so give it only to the person, and tell them it is shown this once. A plan has one link: making another stops the one before, and the calendars that follow it. When get_meal_plan's calendarLinkMadeAt wasn't null, tell them their old link has stopped, so any calendar that followed it needs this one.",
   input: { ownerEmail },
   output: {},
   destructive: true,
