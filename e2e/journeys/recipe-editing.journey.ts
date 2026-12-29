@@ -379,6 +379,7 @@ test.describe("Recipe create and edit", () => {
     });
   });
 
+  // ROADMAP: not something new: checks a fix
   test("Enter again after a lost answer saves, on New recipe and Edit recipe @mutates", async ({
     page,
     verifyAfterReload,
