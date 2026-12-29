@@ -46,6 +46,7 @@ import { OBJECTIONABLE_CONTENT_MESSAGE, containsObjectionableContent } from "~/l
 import { cloudflarePlatform, type CloudflarePlatformEnv } from "~/domains/platform/index.server";
 import { canSendAccountEmail } from "~/lib/transactional-email.server";
 import { claim } from "~/lib/ouro/claims";
+import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { keepPageWhenLost } from "~/lib/lost-request";
 
@@ -91,10 +92,12 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
   };
 }
 
+type PageData = Awaited<ReturnType<typeof loader>>;
+
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as { inviteUrl?: string } | null;
-  if (made?.inviteUrl) keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => shown);
+  const made = answer as { inviteUrl?: string; page?: PageData } | null;
+  if (made?.inviteUrl) keepOneTimeResult<PageData>(args.request, answer, (shown) => made.page ?? shown);
   return answer;
 }
 
@@ -102,7 +105,8 @@ export function clientLoader(args: Route.ClientLoaderArgs) {
   return keepPageWhenReloadFails(args);
 }
 
-export async function action({ request, context, params }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  const { request, context, params } = args;
   const { userId, store } = await householdsRequest(request, context);
   const form = await request.formData();
   const intent = form.get("intent");
@@ -119,6 +123,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       inviteUrl: new URL(`/join/${made.value.token}`, request.url).href,
       invitedAs: made.value.invite.role === "viewer" ? "view-only" : "as a member",
       inviteDays: DEFAULT_INVITE_DAYS,
+      page: await pageAfterSave(() => loader(args)),
     };
   }
   if (intent === "email-invite") {

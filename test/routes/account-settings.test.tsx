@@ -1938,7 +1938,7 @@ describe("Account Settings Route", () => {
   });
 
   describe("component - API and app access", () => {
-    async function renderWithFailedTokenReload() {
+    async function renderWithFailedTokenReload({ pageRead = true, before = async () => {} } = {}) {
       // The root loads once until the token shows: in an outage, loading it again would show the error page too.
       const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
       let cookie = (await createUserSessionCookie(testUserId)).split(";")[0]!;
@@ -1966,7 +1966,7 @@ describe("Account Settings Route", () => {
               if ("data" in result) {
                 const setCookie = new Headers(result.init?.headers).get("Set-Cookie");
                 if (setCookie) cookie = setCookie.split(";")[0]!;
-                return result.data;
+                return pageRead ? result.data : { ...result.data, page: undefined };
               }
               return result;
             },
@@ -1976,6 +1976,7 @@ describe("Account Settings Route", () => {
       const user = userEvent.setup();
       render(<RouterProvider router={router} />);
       await screen.findByTestId("make-api-token");
+      await before();
       pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
       await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
       await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
@@ -1986,11 +1987,25 @@ describe("Account Settings Route", () => {
       return { user, pageLoader };
     }
 
-    it("keeps a new token after a failed reload, above the ones there were, and removes it when revoked", async () => {
+    it("doesn't list a token revoked since the page loaded, on the page kept with a new one", async () => {
+      const older = await db.apiCredential.create({
+        data: { userId: testUserId, name: "Older program", tokenHash: "older-hash", tokenPrefix: "sj_older", scopes: "kitchen:read" },
+      });
+      await renderWithFailedTokenReload({
+        before: async () => {
+          expect(screen.getByRole("button", { name: "Revoke Older program" })).toBeInTheDocument();
+          await db.apiCredential.update({ where: { id: older.id }, data: { revokedAt: new Date() } });
+        },
+      });
+      expect(screen.getByRole("button", { name: "Revoke Moving my kitchen" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Revoke Older program" })).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])("keeps a new token after a failed reload, above the ones there were, and removes it when revoked (page read with the answer: %s)", async (pageRead) => {
       await db.apiCredential.create({
         data: { userId: testUserId, name: "Older program", tokenHash: "older-hash", tokenPrefix: "sj_older", scopes: "kitchen:read", createdAt: new Date("2026-01-01T00:00:00Z") },
       });
-      const { user } = await renderWithFailedTokenReload();
+      const { user } = await renderWithFailedTokenReload({ pageRead });
       expect(screen.getAllByRole("button", { name: /^Revoke (Moving my kitchen|Older program)$/ }).map((button) => button.getAttribute("aria-label")))
         .toEqual(["Revoke Moving my kitchen", "Revoke Older program"]);
       await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));

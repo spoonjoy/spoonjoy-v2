@@ -28,17 +28,20 @@ async function signIn(userId: string) {
   return (await sessionStorage.commitSession(session)).split(";")[0];
 }
 
+const PLAN = "/plan?week=2026-11-25";
+
+// The browser's time zone comes too, as from a cook who has been here before: without it the page loads itself again
+// as it opens, on a computer that isn't on UTC, and a test takes that for the reload after its action.
+const cookies = () => `${cookie}; ${timeZoneCookie(new Intl.DateTimeFormat().resolvedOptions().timeZone).split(";")[0]}`;
+
 function post(fields: Record<string, string>) {
   const form = new UndiciFormData();
   for (const [key, value] of Object.entries(fields)) form.append(key, value);
-  return new UndiciRequest("http://localhost:3000/plan", { method: "POST", headers: { Cookie: cookie }, body: form }) as unknown as Request;
+  return new UndiciRequest(`http://localhost:3000${PLAN}`, { method: "POST", headers: { Cookie: cookies() }, body: form }) as unknown as Request;
 }
 
-function load(path = "/plan?week=2026-11-25") {
-  // The browser's time zone comes too, as from a cook who has been here before: without it the page loads itself again
-  // as it opens, on a computer that isn't on UTC, and a test takes that for the reload after its action.
-  const zone = timeZoneCookie(new Intl.DateTimeFormat().resolvedOptions().timeZone).split(";")[0];
-  const request = new UndiciRequest(`http://localhost:3000${path}`, { headers: { Cookie: `${cookie}; ${zone}` } }) as unknown as Request;
+function load(path = PLAN) {
+  const request = new UndiciRequest(`http://localhost:3000${path}`, { headers: { Cookie: cookies() } }) as unknown as Request;
   return loader({ request, context: context(), params: {} } as never);
 }
 
@@ -73,7 +76,7 @@ describe("the meal plan's calendar link", () => {
       expect((await load()).feedMadeAt).toBeNull();
       const made = await act({ intent: "make-feed-link" });
       expect(made.status).toBe(200);
-      expect(made.data).toEqual({ intent: "make-feed-link", feedUrl: expect.stringMatching(/^http:\/\/localhost:3000\/calendar\/[A-Za-z0-9_-]{43}\.ics$/), feedMadeAt: NOW.toISOString(), replaced: false });
+      expect(made.data).toEqual({ intent: "make-feed-link", feedUrl: expect.stringMatching(/^http:\/\/localhost:3000\/calendar\/[A-Za-z0-9_-]{43}\.ics$/), feedMadeAt: NOW.toISOString(), replaced: false, page: await load() });
       expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(made.data.feedUrl))).toMatchObject({ ownerId: chefId });
       expect((await load()).feedMadeAt).toBe(NOW.toISOString());
     });
@@ -176,8 +179,9 @@ describe("the meal plan's calendar link", () => {
       return { pageLoader, rootLoader, serverAction, settled };
     }
 
-    async function makeLinkWithFailedReload(user: ReturnType<typeof userEvent.setup>, button: string) {
+    async function makeLinkWithFailedReload(user: ReturnType<typeof userEvent.setup>, button: string, before?: (page: Awaited<ReturnType<typeof renderWithClient>>) => Promise<void>) {
       const page = await renderWithClient();
+      await before?.(page);
       await user.click(screen.getByRole("button", { name: "Add to calendar" }));
       page.pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
       page.rootLoader.mockImplementation(() => { throw new Error("Unexpected Server Error"); });
@@ -201,6 +205,27 @@ describe("the meal plan's calendar link", () => {
       // This exception belongs to making the once-only link, not to turning it off or another save.
       await user.click(within(dialog).getByRole("button", { name: "Turn off link" }));
       expect(await screen.findByText("Error page")).toBeInTheDocument();
+    });
+
+    it("shows a meal planned since the page loaded, on the plan kept with a new link", async () => {
+      await makeLinkWithFailedReload(userEvent.setup(), "Make a calendar link", async () => {
+        expect(screen.queryByText("Soup from the freezer")).toBeNull();
+        await act({ intent: "add-note", date: "2026-11-26", mealType: "lunch", title: "Soup from the freezer" });
+      });
+      // The sheet is over the plan, so the plan is hidden from assistive technology.
+      expect(screen.getByText("Soup from the freezer")).toBeInTheDocument();
+    });
+
+    it("keeps the new link, and when it was made, when the server couldn't read the plan for its answer", async () => {
+      const user = userEvent.setup();
+      await makeLinkWithFailedReload(user, "Make a calendar link", async ({ serverAction }) => {
+        serverAction.mockImplementationOnce(async (request) => data({ ...(await act(Object.fromEntries(await request.formData()) as Record<string, string>)).data, page: undefined }));
+      });
+      expect(within(await sheet()).getByRole("textbox", { name: "Calendar link" })).toBeInTheDocument();
+      await user.click(within(await sheet()).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.click(screen.getByRole("button", { name: "Add to calendar" }));
+      expect(within(await sheet()).getByText(/You made your link on/)).toHaveTextContent("Dec 16, 2026");
     });
 
     it.each([["a first link", false], ["a link in place of an older one", true]])("says when the link was made on opening the sheet again after that failed load, for %s", async (_, older) => {

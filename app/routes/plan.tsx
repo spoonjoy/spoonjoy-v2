@@ -24,6 +24,7 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, mealsShown, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
+import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { keepPageWhenLost } from "~/lib/lost-request";
 import { usePlanToday } from "~/hooks/use-plan-today";
@@ -78,11 +79,13 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
+type PageData = Awaited<ReturnType<typeof loader>>;
+
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const made = answer as PlanActionAnswer;
+  const made = answer as (PlanActionAnswer & { page?: PageData }) | null;
   const feedMadeAt = made?.feedMadeAt;
-  if (made?.feedUrl && feedMadeAt) keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({ ...shown, feedMadeAt }));
+  if (made?.feedUrl && feedMadeAt) keepOneTimeResult<PageData>(args.request, answer, (shown) => made.page ?? ({ ...shown, feedMadeAt }));
   return answer;
 }
 
@@ -90,7 +93,8 @@ export function clientLoader(args: Route.ClientLoaderArgs) {
   return keepPageWhenReloadFails(args);
 }
 
-export async function action({ request, context }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  const { request, context } = args;
   const userId = await plannerUser(request, context);
   const fields = planFieldsOf(await request.formData());
   const intent = fields.intent ?? "";
@@ -104,7 +108,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
       const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId, madeAt));
       const origin = resolveIssuerOrigin(request.url, getCloudflareEnv(context)?.SPOONJOY_BASE_URL);
-      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced });
+      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced, page: await pageAfterSave(() => loader(args)) });
     }
     if (intent === "revoke-feed-link") {
       const revoked = await retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(store, prismaFeedLinkStore(db), userId));
