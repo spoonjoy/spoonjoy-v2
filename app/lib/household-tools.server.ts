@@ -117,16 +117,22 @@ export async function setRole(caller: HouseholdCaller, householdId: string, targ
   return household(caller, householdId);
 }
 
-/** Takes someone out, or leaves when it is the caller: then there is no household left to show them. */
+/**
+ * Takes someone out, or leaves when it is the caller: then there is no household left to show them. When that deletes
+ * the household, `deleted` is what it was, because nothing can read it afterwards.
+ */
 export async function removeMember(caller: HouseholdCaller, householdId: string, targetId: string) {
   const { userId } = caller;
   const store = d1HouseholdStore(caller.d1);
   if (targetId === userId) {
+    const { name, shoppingLists } = await household(caller, householdId);
     allowed(await leave(store, { householdId, userId }));
-    return null;
+    // Asked after leaving: someone may have joined or left since the person's agent last looked.
+    const others = await store.members(householdId);
+    return { household: null, deleted: others.length === 0 ? { name, shoppingLists } : null };
   }
   allowed(await removeFromHousehold(store, { householdId, userId, targetId }));
-  return household(caller, householdId);
+  return { household: await household(caller, householdId), deleted: null };
 }
 
 /** The shared list `listId`, with who is asking: not found unless it is in a household of theirs. */

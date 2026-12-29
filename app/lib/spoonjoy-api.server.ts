@@ -4069,7 +4069,7 @@ const householdWriteTools = [
   householdWrite("set_household_role", "kitchen:write", async (caller, args) => ({ household: await setRole(caller, requiredString(args, "householdId"), requiredString(args, "userId"), args.role) })),
   householdWrite("remove_household_member", "kitchen:write", async (caller, args) => {
     const left = await removeMember(caller, requiredString(args, "householdId"), requiredString(args, "userId"));
-    return { removed: true, household: left };
+    return { removed: true, ...left };
   }),
   householdWrite("create_household_list", "shopping_list:write", async (caller, args) => ({ shoppingList: await makeSharedList(caller, requiredString(args, "householdId"), args.name) })),
   householdWrite("delete_household_list", "shopping_list:write", async (caller, args) => {

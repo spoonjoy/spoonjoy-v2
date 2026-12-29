@@ -132,6 +132,9 @@ function makePngFile(name = "recipe-photo.png"): File {
   return new File([VALID_PNG_BYTES], name, { type: "image/png" });
 }
 
+// The work an action left running for the Worker to finish. Clean-up must not delete the recipe under it.
+const backgroundWork = (waitUntil: ReturnType<typeof vi.fn>) => Promise.all(waitUntil.mock.calls.map(([work]) => work));
+
 describe("Recipes $id Route", () => {
   let testUserId: string;
   let otherUserId: string;
@@ -1635,6 +1638,7 @@ describe("Recipes $id Route", () => {
         coverMode: "manual",
       });
       expect(waitUntil).toHaveBeenCalledTimes(1);
+      await backgroundWork(waitUntil);
     });
 
     it("rejects cover activation from non-owners", async () => {
@@ -1751,6 +1755,7 @@ describe("Recipes $id Route", () => {
         coverMode: "manual",
       });
       expect(waitUntil).toHaveBeenCalledTimes(1);
+      await backgroundWork(waitUntil);
     });
 
     it("generates an AI placeholder cover candidate from web Photo Studio controls", async () => {
@@ -1816,6 +1821,7 @@ describe("Recipes $id Route", () => {
         coverMode: "manual",
       });
       expect(waitUntil).toHaveBeenCalledTimes(1);
+      await backgroundWork(waitUntil);
     });
 
     it("runs AI placeholder generation synchronously when waitUntil is unavailable", async () => {
@@ -1957,6 +1963,7 @@ describe("Recipes $id Route", () => {
         coverMode: "manual",
       });
       expect(waitUntil).toHaveBeenCalledTimes(1);
+      await backgroundWork(waitUntil);
     });
 
     it("requires a cover id before regenerating a cover", async () => {
@@ -2058,6 +2065,7 @@ describe("Recipes $id Route", () => {
           sourceImageUrl: "/photos/source.jpg",
         });
       expect(waitUntil).toHaveBeenCalledTimes(1);
+      await backgroundWork(waitUntil);
     });
 
     it("rejects regeneration for archived covers", async () => {
