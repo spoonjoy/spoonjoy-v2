@@ -100,6 +100,11 @@ describe("/account/server", () => {
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
     expect(await screen.findByTestId("server-invite-link")).toHaveTextContent("/signup?invite=");
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    const working = await screen.findByRole("list", { name: "Invite links that still work" });
+    expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(2));
     await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
     expect(await screen.findByText("Error page")).toBeInTheDocument();
   });

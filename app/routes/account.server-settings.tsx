@@ -85,21 +85,32 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const invites = await listServerInvites(db);
   return {
     signups: await signupMode(db, env),
-    invites: invites.map((invite) => ({ id: invite.id, createdAt: invite.createdAt.toISOString(), expiresAt: invite.expiresAt.toISOString() })),
+    invites: invites.map(inviteRow),
     ai: await serverAi(db, env),
     backups: await loadBackups(context, request, userId),
   };
 }
 
+const inviteRow = ({ id, createdAt, expiresAt }: { id: string; createdAt: Date; expiresAt: Date }) => ({
+  id,
+  createdAt: createdAt.toISOString(),
+  expiresAt: expiresAt.toISOString(),
+});
+
 export type ServerSettingsActionData =
-  | { intent: string; success: true; link?: string; made?: BackupMade; restored?: BackupRestored }
+  | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; made?: BackupMade; restored?: BackupRestored }
   | { intent: string; success: false; error: string };
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
   const made = answer as ServerSettingsActionData | null;
-  if (made?.success && made.intent === "invite" && made.link) {
-    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => shown);
+  const invite = made?.success && made.invite;
+  if (invite) {
+    // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
+    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
+      ...shown,
+      invites: [invite, ...shown.invites.filter(({ id }) => id !== invite.id)],
+    }));
   }
   return answer;
 }
@@ -126,9 +137,9 @@ export async function action({ request, context }: Route.ActionArgs) {
     }
     case "invite": {
       const sent = formWriteToken(form.get("token"));
-      const { token } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
+      const { token, invite } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
       const origin = env?.SPOONJOY_BASE_URL && URL.canParse(env.SPOONJOY_BASE_URL) ? new URL(env.SPOONJOY_BASE_URL).origin : new URL(request.url).origin;
-      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}` });
+      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite) });
     }
     case "ai": {
       const provider = String(form.get("provider")) as AiProvider;
