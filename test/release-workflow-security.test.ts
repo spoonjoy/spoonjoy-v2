@@ -125,7 +125,7 @@ describe("production release provenance", () => {
     const setup = stepNames.indexOf("Setup Node.js");
     const deploy = stepNames.indexOf("Deploy staged release to Cloudflare Workers");
     const record = stepNames.indexOf("Record release source");
-    expect([checkout, validation, setup, deploy, record]).toEqual([0, 2, 3, 9, 10]);
+    expect([checkout, validation, setup, deploy, record]).toEqual([0, 2, 3, 8, 9]);
   });
 
   it("freezes the deploy step inventory and security-sensitive shell bodies", () => {
@@ -141,7 +141,6 @@ describe("production release provenance", () => {
       "Validate release source",
       "Setup Node.js",
       "Activate pnpm",
-      "Use Node's own headers",
       "Install dependencies",
       "Generate Prisma client",
       "Install Playwright Chromium",

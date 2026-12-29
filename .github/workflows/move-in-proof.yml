@@ -93,9 +93,6 @@ jobs:
           corepack enable
           corepack prepare pnpm@10.28.1 --activate
 
-      - name: Use Node's own headers
-        run: echo "npm_config_nodedir=$(node -p 'path.resolve(process.execPath, "../..")')" >> "$GITHUB_ENV"
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -145,9 +142,6 @@ jobs:
         run: |
           corepack enable
           corepack prepare pnpm@10.28.1 --activate
-
-      - name: Use Node's own headers
-        run: echo "npm_config_nodedir=$(node -p 'path.resolve(process.execPath, "../..")')" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

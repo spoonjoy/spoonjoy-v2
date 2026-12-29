@@ -201,7 +201,6 @@ const EXPECTED_PRODUCTION_DEPLOY_STEP_NAMES = [
   "Validate release source",
   "Setup Node.js",
   "Activate pnpm",
-  "Use Node's own headers",
   "Install dependencies",
   "Generate Prisma client",
   "Install Playwright Chromium",
@@ -476,13 +475,6 @@ const CI_INVOCATION_VALIDATION_COMMAND =
   `${WARNING_GATE_COMMAND_PREFIX}node scripts/workflow-security.mjs validate-ci-invocation`;
 const CI_DISPOSABLE_CLEANUP_COMMAND =
   `${WARNING_GATE_COMMAND_PREFIX}pnpm run cleanup:local:apply`;
-// Points node-gyp at the headers that came with Node, before each install that compiles a native
-// dependency, so no install downloads them from nodejs.org. It is one inline line, not a script or a
-// local action, so these lists hold all of it and it works on any commit a deploy checks out.
-const NODE_HEADERS_STEP = Object.freeze({
-  name: "Use Node's own headers",
-  run: `echo "npm_config_nodedir=$(node -p 'path.resolve(process.execPath, "../..")')" >> "$GITHUB_ENV"`,
-});
 function actionStepSignature(action: string): string {
   return `action:${action}`;
 }
@@ -552,7 +544,6 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature('test "${{ needs.coverage-parts.result }}" = "success"'),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
@@ -590,7 +581,6 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature("pnpm run verify:clean:migrations"),
@@ -609,7 +599,6 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm prisma:generate`),
     commandStepSignature("pnpm run verify:clean:migrations"),
@@ -636,7 +625,6 @@ const CI_STEP_SIGNATURES_BY_JOB = new Map<string, readonly string[]>([
       `${WARNING_GATE_COMMAND_PREFIX}corepack enable`,
       `${WARNING_GATE_COMMAND_PREFIX}corepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate`,
     ),
-    commandStepSignature(NODE_HEADERS_STEP.run),
     commandStepSignature(`${WARNING_GATE_COMMAND_PREFIX}pnpm install --frozen-lockfile`),
     commandStepSignature("pnpm run verify:clean:test:workers:coverage"),
   ]],
@@ -1084,7 +1072,6 @@ const PRODUCTION_DEPLOY_STEPS: readonly Record<string, unknown>[] = [
     name: "Activate pnpm",
     run: `corepack enable\ncorepack prepare ${REQUIRED_PNPM_PACKAGE_MANAGER} --activate\n`,
   },
-  NODE_HEADERS_STEP,
   { name: "Install dependencies", run: "pnpm install --frozen-lockfile" },
   { name: "Generate Prisma client", run: "pnpm prisma:generate" },
   { name: "Install Playwright Chromium", run: "pnpm exec playwright install --with-deps chromium" },
@@ -1204,7 +1191,7 @@ function productionDeployStepsAreCanonical(
     !runHasExecutableFragment(validation.run, PRODUCTION_VALIDATION_COMMAND)
   ) return false;
 
-  const artifact = steps[11];
+  const artifact = steps[10];
   if (
     !exactObjectKeys(artifact, ["name", "if", "env", "run"]) ||
     artifact.if !== "always()" ||
@@ -1221,7 +1208,7 @@ function productionDeployStepsAreCanonical(
 
   return steps.every((step, index) => (
     index === 2 ||
-    index === 11 ||
+    index === 10 ||
     JSON.stringify(step) === JSON.stringify(PRODUCTION_DEPLOY_STEPS[index])
   ));
 }
