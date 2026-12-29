@@ -259,6 +259,7 @@ describe("recipe-import integration", () => {
   it.each([200, 401, 503])("saves complete JSON-LD when the AI starts a %i answer and never finishes", async (status) => {
     endlessAi(status);
     const result = await importPage("nyt-style-jsonld.html", { OPENAI_API_KEY: "made-up-import-key" });
+    expect(fetch).toHaveBeenCalled();
     expect(await db.ingredient.count({ where: { recipeId: result.recipeId! } })).toBe(3);
   });
 
