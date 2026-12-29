@@ -3082,7 +3082,7 @@ describe("Recipes $id Route", () => {
           },
         },
       ]);
-      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
       await screen.findByRole("heading", { name: "Toggle Cookbook Recipe" });
       await openSaveModalFromHeader();
       await screen.findByRole("dialog", { name: "Save to cookbook" });
