@@ -6,7 +6,7 @@ import { Text } from "~/components/ouro/text/text";
 import { Button } from "~/components/ouro/button/button";
 import { OneTimeValueNote } from "~/components/errors/one-time-value-note";
 import { isNetworkFailure } from "~/lib/network-failure";
-import { noteSeen, useAccountInTab, useOneTimeValueInDoubt, useShowsOneTimeValue } from "~/lib/one-time-value";
+import { noteSeen, useAccountInTab, useMayHaveEnded, useShowsOneTimeValue } from "~/lib/one-time-value";
 
 // The words for a route error: what happened, in plain language, by status.
 export function routeErrorCopy(error: unknown): { status: number; title: string; message: string } {
@@ -39,9 +39,8 @@ export function RouteErrorContent({ error }: { error: unknown }) {
   useAccountInTab();
   // A page that is gone, or closed to this person, such as when they are signed out, shows nothing it held.
   const oneTimeValue = useShowsOneTimeValue(![401, 403, 404, 410].includes(status));
-  // A save may have ended it, and the page that could say is the one that didn't load. Whose account the tab is can be in
-  // doubt too (Infinity), but nothing has tried to end the value then.
-  const inDoubt = Number.isFinite(useOneTimeValueInDoubt());
+  // The page that could say whether it did is the one that didn't load.
+  const inDoubt = useMayHaveEnded();
   useEffect(() => {
     if (oneTimeValue) noteSeen(oneTimeValue);
   }, [oneTimeValue]);

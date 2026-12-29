@@ -314,6 +314,23 @@ describe("the meal plan's calendar link", () => {
         expect(await db.calendarFeed.count()).toBe(0);
       });
 
+      it("shows the new one when it was made after the old one was turned off, though its answer came before Turn off's", async () => {
+        const [turnedOff, told] = [held(), held()];
+        const page = await makeAnother(async (save) => { await turnedOff.until; return save(); });
+        const answer = page.serverAction.getMockImplementation()!;
+        page.serverAction.mockImplementationOnce(async (request) => { const off = await answer(request); await told.until; return off; });
+        await page.turnOff();
+        await waitFor(async () => expect(await db.calendarFeed.count()).toBe(0));
+        await turnedOff.end();
+        await waitFor(async () => expect(await db.calendarFeed.count()).toBe(1));
+        await waitFor(() => expect(within(screen.getByRole("dialog")).getByText(/is checking whether/)).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByRole("button", { name: /^Make a/ })).not.toHaveAttribute("aria-busy", "true"));
+        expect(link()).toBeNull();
+        await told.end();
+        await waitFor(() => expect(link()).not.toBeNull());
+        expect(await planForFeedToken(prismaFeedLinkStore(db), tokenOf(link()!.value))).toMatchObject({ ownerId: chefId });
+      });
+
       it("never shows the new one, when it was made first and its answer comes after", async () => {
         const { until, end } = held();
         const page = await makeAnother(async (save) => { const answer = await save(); await until; return answer; });
@@ -456,11 +473,35 @@ describe("the meal plan's calendar link", () => {
           await actInReact(async () => fail());
           await waitFor(() => expect(page.router.state.revalidation).toBe("idle"));
           await actInReact(() => page.router.navigate("/"));
+          const rootLoads = page.rootLoader.mock.calls.length;
           await actInReact(async () => void (await vi.advanceTimersByTimeAsync(SETTLE_AGAIN_MS * 100)));
           expect(page.pageLoader).toHaveBeenCalledTimes(loads);
+          expect(page.rootLoader).toHaveBeenCalledTimes(rootLoads);
         } finally {
           vi.useRealTimers();
         }
+      });
+
+      it("is said to be in doubt on the error page while turning it off has no answer yet", async () => {
+        const user = userEvent.setup();
+        const page = await renderWithClient();
+        await press(user, "Add to calendar");
+        await press(user, "Make a calendar link");
+        await waitFor(() => expect(field()).not.toBeNull());
+        await page.settled();
+        let answer = () => {};
+        const ending = new Promise<void>((resolve) => { answer = resolve; });
+        page.serverAction.mockImplementationOnce(async () => { await ending; return data(null, { status: 503 }); });
+        await press(user, "Turn off link");
+        await waitFor(() => expect(field()).toBeNull());
+        page.serverAction.mockImplementationOnce(async () => data({ intent: "add-note" }));
+        page.pageLoader.mockRejectedValue(new Error("Unexpected Server Error"));
+        const formData = new FormData();
+        formData.set("intent", "add-note");
+        await actInReact(() => page.router.navigate("/plan", { formMethod: "post", formData }));
+        expect(await screen.findByText(/hasn't confirmed whether your new link/)).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/plan");
+        await actInReact(async () => answer());
       });
 
       it("doesn't say it is checking a link that is surely off, while the plan loads", async () => {
