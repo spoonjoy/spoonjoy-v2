@@ -175,6 +175,8 @@ describe("a new token", () => {
       await waitFor(() => expect(screen.queryByText("sj_shown_once")).toBeNull());
     });
     expect(screen.queryByRole("textbox", { name: "Token" })).toBeNull();
+    // It surely ended, so nothing says it may still work.
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
   });
 
   it("leaves the page when a later load no longer lists it, as when it was revoked in another tab", async () => {
@@ -267,14 +269,15 @@ describe("a new token", () => {
   });
 
   it.each([
-    ["sends them to sign in", () => redirect("/elsewhere"), "nobody", 0],
+    ["sends them to sign in", () => redirect("/elsewhere"), "down", 1],
+    // Signed out, the tab is nobody's, so the token is gone for good.
+    ["finds them signed out", () => redirect("/elsewhere"), "nobody", 0],
     ["is refused", () => { throw new ErrorResponse(403, "Refused", ""); }, "u1", 1],
   ])("keeps the person on the page, able to send a lost save again, when the load that settles it %s", async (_case, refuse, who, shown) => {
     const { answer, load, send, router } = await showToken();
-    tabIs(who);
     answer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const loads = load.mock.calls.length;
-    load.mockImplementation(async () => { throw refuse(); });
+    load.mockImplementation(async () => { tabIs(who); throw refuse(); });
     await send(DISCONNECT);
     await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(loads));
     await waitFor(() => expect(router.state.revalidation).toBe("idle"));
@@ -284,16 +287,19 @@ describe("a new token", () => {
     load.mockResolvedValue(accountPage([CREDENTIAL]));
     await send({ intent: "updateUserInfo" });
     await waitFor(() => expect(router.state.navigation.state).toBe("idle"));
-    // Signed out, the tab is nobody's, so the token is gone for good.
     await waitFor(() => expect(screen.queryAllByText("sj_shown_once")).toHaveLength(shown));
   });
 
   it("is reached by trying again from the error page, when a revoke and the loads after it failed", async () => {
-    const { user, answer, load, send } = await showToken();
+    const { user, answer, load, send, router } = await showToken();
     answer.mockResolvedValueOnce(data({ success: false, error: "temporarily_unavailable", message: "Try again soon." }, { status: 503 }));
+    const loads = load.mock.calls.length;
     load.mockRejectedValue(outage());
     await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
     expect(await screen.findByText("Try again soon.")).toBeInTheDocument();
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(loads + 1));
+    await waitFor(() => expect(router.state.revalidation).toBe("idle"));
+    await act(async () => {});
     await send({ intent: "updateUserInfo" });
     expect(await screen.findByText(/hasn't confirmed whether your new link or token still works/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go home" })).toBeInTheDocument();
@@ -304,9 +310,22 @@ describe("a new token", () => {
     expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
   });
 
+  it.each([
+    ["it was changed and disconnected everything", {}, 0],
+    ["it was changed before, which disconnected nothing now", { alreadyChanged: true }, 1],
+  ])("is only said to be in doubt on the error page after a password change when it is: %s", async (_case, more, doubted) => {
+    const { answer, load, send } = await showToken();
+    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Changed.", ...more });
+    load.mockRejectedValue(outage());
+    await send(DISCONNECT);
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(screen.queryByText("sj_shown_once")).toBeNull();
+    expect(screen.queryAllByText(/hasn't confirmed/)).toHaveLength(doubted);
+  });
+
   it("comes back after a password change that turned out to be made before, and so disconnected nothing", async () => {
     const { answer, send } = await showToken();
-    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Your password was already changed to this one." });
+    answer.mockResolvedValueOnce({ success: true, intent: "changePassword", message: "Your password was already changed to this one.", alreadyChanged: true });
     await send(DISCONNECT);
     expect(await screen.findByText("sj_shown_once")).toBeInTheDocument();
   });
@@ -883,6 +902,16 @@ describe("a new server invite link, when a backup is restored", () => {
     tabIs("u2");
     await act(async () => void window.dispatchEvent(new Event("focus")));
     await waitFor(() => expect(field()).toHaveLength(0));
+  });
+
+  it("is gone for good once it is revoked, though the page doesn't load again", async () => {
+    const { answer, load, send } = await invited();
+    answer.mockResolvedValueOnce({ intent: "revoke", success: true });
+    load.mockRejectedValue(outage());
+    await send({ intent: "revoke", inviteId: "i1" });
+    expect(await screen.findByRole("link", { name: "Go home" })).toBeInTheDocument();
+    expect(field()).toHaveLength(0);
+    expect(screen.queryByText(/hasn't confirmed/)).toBeNull();
   });
 
   it("isn't on the error page when the reload fails", async () => {

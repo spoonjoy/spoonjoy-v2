@@ -156,17 +156,21 @@ export function keepOneTimeValue(path: string, answer: object, value: OneTimeVal
 
 /**
  * Takes a value of the page at `path` off the screen from the press of a save that may end it: the one named `id`, or
- * whichever there is. Call what it returns once the save ended. The value comes back at once only when the save surely changed nothing. Otherwise
- * only a page load that began after the save's answer, at `at`, and still lists it brings it back, whatever the answer said.
+ * whichever there is. Call what it returns once the save ended. The value comes back at once only when the save surely
+ * changed nothing, and is gone for good when it surely `ended` what there was at the press. Otherwise only a page load that
+ * began after the save's answer, at `at`, and still lists it brings it back.
  */
-export function revokeOneTimeValue(path: string, id?: string): (changedNothing: boolean, at: number) => void {
+export function revokeOneTimeValue(path: string, id?: string): (changedNothing: boolean, at: number, ended?: boolean) => void {
+  const pressed = oneTimeClock();
   const revoke: Revoke = { path, id, answeredAt: Infinity };
   revokes.push(revoke);
   set(kept && { ...kept });
-  return (changedNothing, at) => {
+  return (changedNothing, at, ended = false) => {
     if (changedNothing) revokes = revokes.filter((other) => other !== revoke);
     revoke.answeredAt = at;
-    set(kept && { ...kept });
+    // One that came after the press may have been made after the save, and still work.
+    const gone = ended && kept !== null && kept.madeAt < pressed && revokesOf(kept).includes(revoke);
+    set(gone ? null : kept && { ...kept });
   };
 }
 

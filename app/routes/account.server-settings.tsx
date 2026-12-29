@@ -106,7 +106,7 @@ export type ServerSettingsActionData =
   | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; viewerId?: string; page?: PageData; made?: BackupMade; restored?: BackupRestored }
   | { intent: string; success: false; error: string; unchanged?: boolean };
 
-type InviteMade = { unchanged?: boolean; link?: string; invite?: ReturnType<typeof inviteRow>; viewerId?: string };
+type InviteMade = { intent?: string; success?: boolean; unchanged?: boolean; link?: string; invite?: ReturnType<typeof inviteRow>; viewerId?: string };
 const inviteLinkIn = ({ link, invite, viewerId }: InviteMade): OneTimeValue => ({ id: invite!.id, label: "Invite link", value: link!, account: viewerId });
 
 export function clientAction(args: Route.ClientActionArgs) {
@@ -121,6 +121,8 @@ export function clientAction(args: Route.ClientActionArgs) {
       return intent === "revoke" ? String(form.get("inviteId")) : undefined;
     },
     changedNothing: ({ unchanged }) => Boolean(unchanged),
+    // A restore may have brought the invite back.
+    ended: ({ intent, success }) => intent === "revoke" && Boolean(success),
   });
 }
 

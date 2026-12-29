@@ -88,6 +88,7 @@ export function clientAction(args: Route.ClientActionArgs) {
     valueIn: (answer) => (answer.feedUrl ? calendarLinkIn(answer) : undefined),
     saved: ({ feedMadeAt }, shown) => ({ ...shown, feedMadeAt: feedMadeAt! }),
     ends: (form) => (form.get("intent") === "revoke-feed-link" ? "all" : undefined),
+    ended: ({ revoked }) => revoked !== undefined,
   });
 }
 

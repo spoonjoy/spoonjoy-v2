@@ -39,8 +39,9 @@ export function RouteErrorContent({ error }: { error: unknown }) {
   useAccountInTab();
   // A page that is gone, or closed to this person, such as when they are signed out, shows nothing it held.
   const oneTimeValue = useShowsOneTimeValue(![401, 403, 404, 410].includes(status));
-  // A save may have ended it, and the page that could say is the one that didn't load.
-  const inDoubt = useOneTimeValueInDoubt() !== null;
+  // A save may have ended it, and the page that could say is the one that didn't load. Whose account the tab is can be in
+  // doubt too (Infinity), but nothing has tried to end the value then.
+  const inDoubt = Number.isFinite(useOneTimeValueInDoubt());
   useEffect(() => {
     if (oneTimeValue) noteSeen(oneTimeValue);
   }, [oneTimeValue]);
