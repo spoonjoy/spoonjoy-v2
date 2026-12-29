@@ -292,6 +292,45 @@ describe("oauth-route.server", () => {
     }
   });
 
+  describe("after the 10 minutes a sign-in has", () => {
+    afterEach(() => void vi.useRealTimers());
+    const returning = (provider: string, cookie: string) => new Request(`https://spoonjoy.app/auth/${provider}/callback`, { headers: { Cookie: cookieHeader(cookie) } });
+
+    it.each(["google", "github", "apple", "oidc"] as const)("still knows the page a %s sign-in was for, but can't be finished", async (provider) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T08:00:00Z") });
+      const start = new Request(`https://spoonjoy.app/auth/${provider}?redirectTo=/shopping-list`);
+      const data = { ...resolveOAuthStartSessionData(start, "state", { codeVerifier: "verifier", nonce: "nonce" }), linkingUserId: "u1", linkingSessionVersion: 2 };
+      const cookie = await commitOAuthStartSession(start, provider, data);
+
+      vi.setSystemTime(new Date("2026-12-29T08:10:00Z"));
+      expect(await readOAuthStartSession(returning(provider, cookie), provider)).toMatchObject({ state: "state", codeVerifier: "verifier" });
+
+      vi.setSystemTime(new Date("2026-12-30T08:00:00Z"));
+      const read = await readOAuthStartSession(returning(provider, cookie), provider);
+      expect(read).toEqual({ state: "", redirectTo: "/shopping-list", failureRedirect: "/login?redirectTo=%2Fshopping-list", linking: false });
+      expect(isValidOAuthState(read!.state, "state")).toBe(false);
+      expect(isValidOAuthState(read!.state, "")).toBe(false);
+    });
+
+    it("makes way for a new start, but one that can still finish stays", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T08:00:00Z") });
+      const long = (letter: string) => `/oauth/authorize?state=${letter.repeat(2000)}`;
+      const begin = async (provider: "google" | "github" | "apple", target: string, cookie?: string) => {
+        const start = new Request(`https://spoonjoy.app/auth/${provider}?${new URLSearchParams({ redirectTo: target })}`, cookie ? { headers: { Cookie: cookieHeader(cookie) } } : {});
+        return commitOAuthStartSession(start, provider, resolveOAuthStartSessionData(start, "state"));
+      };
+      const first = await begin("google", long("a"));
+
+      vi.setSystemTime(new Date("2026-12-29T09:00:00Z"));
+      const second = await begin("github", long("b"), first);
+      expect(await readOAuthStartSession(returning("google", second), "google")).toBeNull();
+      expect(await readOAuthStartSession(returning("github", second), "github")).toMatchObject({ redirectTo: long("b") });
+
+      const third = await begin("apple", "/recipes", second);
+      expect(await readOAuthStartSession(returning("github", third), "github")).toMatchObject({ state: "state", redirectTo: long("b") });
+    });
+  });
+
   it("ignores cross-origin and malformed referers", () => {
     const crossOrigin = new Request("https://spoonjoy.app/auth/google", {
       headers: { Referer: "https://evil.example/signup" },
@@ -558,7 +597,7 @@ describe("oauth-route.server", () => {
     });
 
     expect(cookie).toContain("__oauth=");
-    expect(cookie).toContain("Max-Age=600");
+    expect(cookie).toContain("Max-Age=2592000");
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
