@@ -1,6 +1,6 @@
 import { Card } from "~/components/ouro/card/card";
 import type { Route } from "./+types/account.settings";
-import { useLoaderData, useActionData, useRevalidator, useFetcher, Form as RouterForm } from "react-router";
+import { data, useLoaderData, useActionData, useRevalidator, useFetcher, Form as RouterForm } from "react-router";
 import { useState, useEffect, useMemo } from "react";
 import {
   handleAccountSettingsAction,
@@ -42,6 +42,7 @@ import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisib
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
 import { remainingSignInMethods } from "~/lib/sign-in-methods";
+import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { keepPageWhenLost } from "~/lib/lost-request";
 
@@ -100,12 +101,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   };
 }
 
+type PageData = Awaited<ReturnType<typeof loader>>;
+
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const credential = (answer as AccountSettingsActionResult | null)?.credential;
-  if (credential) {
+  const made = answer as (AccountSettingsActionResult & { page?: PageData }) | null;
+  if (made?.credential) {
+    const { credential, page } = made;
     // Newest first, as the page lists them. One press sent twice makes one token.
-    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
+    keepOneTimeResult<PageData>(args.request, answer, (shown) => page ?? ({
       ...shown,
       user: { ...shown.user, apiCredentials: [credential, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential.id)] },
     }));
@@ -117,8 +121,12 @@ export function clientLoader(args: Route.ClientLoaderArgs) {
   return keepPageWhenReloadFails(args);
 }
 
-export async function action({ request, context }: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
-  return handleAccountSettingsAction({ request, context });
+export async function action(args: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
+  const { request, context } = args;
+  const answer = await handleAccountSettingsAction({ request, context });
+  // A new token's answer holds its secret, which shows once.
+  if (!("data" in answer) || !answer.data.token) return answer;
+  return data({ ...answer.data, page: await pageAfterSave(() => loader(args)) }, answer.init!);
 }
 
 const OAUTH_PROVIDERS = ["google", "github", "apple"] as const;

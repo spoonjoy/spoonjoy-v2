@@ -76,7 +76,7 @@ afterEach(async () => {
 });
 
 describe("/account/server", () => {
-  async function openPage() {
+  async function openPage(answered = (body: ActionBody) => body) {
     const admin = await chef();
     const pageLoader = vi.fn(() => load(admin.cookie));
     // The root loads once: in an outage, loading it again would show the error page too.
@@ -90,7 +90,7 @@ describe("/account/server", () => {
           : pageLoader()),
         action: ({ request }) => serverRoute.clientAction({
           request,
-          serverAction: async () => answer(await post(admin.cookie, Object.fromEntries(await request.formData()) as Record<string, string>)).body,
+          serverAction: async () => answered(answer(await post(admin.cookie, Object.fromEntries(await request.formData()) as Record<string, string>)).body),
         } as never),
       }],
     }], { initialEntries: ["/account/server"] });
@@ -100,8 +100,11 @@ describe("/account/server", () => {
     return { user, pageLoader, rootLoader };
   }
 
-  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
-    const { user, pageLoader, rootLoader } = await openPage();
+  it.each([
+    ["with the page as it is now", (body: ActionBody) => body],
+    ["without the page, which the server couldn't read", (body: ActionBody) => ({ ...body, page: undefined })],
+  ])("keeps a new invite and copy button when its reload fails, but not another save, answered %s", async (_case, answered) => {
+    const { user, pageLoader, rootLoader } = await openPage(answered);
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Make an invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
@@ -154,7 +157,7 @@ describe("/account/server", () => {
     expect(screen.getByRole("heading", { name: "This server" })).toBeInTheDocument();
   });
 
-  it("shows a new invite's link without the settings from before another save, when the page can't load again after both", async () => {
+  it("shows a new invite's link and an earlier save's settings, when the page can't load again after both", async () => {
     const { user, pageLoader } = await openPage();
     expect(screen.getByText("Invite only")).toBeInTheDocument();
     // The first save's reload is still running when the invite is made.
@@ -165,9 +168,10 @@ describe("/account/server", () => {
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Make an invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
-    const link = await waitFor(() => screen.queryByRole("textbox", { name: "Invite link" }) ?? screen.getByTestId("server-invite-link"));
-    expect((link as HTMLInputElement).value ?? link.textContent).toContain("/signup?invite=");
+    await waitFor(() => expect(screen.getByTestId("server-signups-mode")).toHaveTextContent("Open"));
     expect(screen.queryByText("Invite only")).not.toBeInTheDocument();
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent("/signup?invite=");
+    expect(within(screen.getByTestId("server-invites")).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
   });
 
   it("is not indexed", () => {

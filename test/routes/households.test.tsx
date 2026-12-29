@@ -88,8 +88,9 @@ afterEach(() => {
 });
 
 describe("households for everyone", () => {
-  it("keeps a new invite and copy button when its reload fails, but not another save", async () => {
+  it.each(["The Lee kitchen", "Renamed in another tab"])("keeps a new invite and copy button when its reload fails, but not another save, for %s", async (current) => {
     const id = await makeHousehold();
+    const renamed = current !== "The Lee kitchen";
     const path = `/households/${id}`;
     const pageLoader = vi.fn(() => call(householdLoader, path, "ann"));
     // The root loads once: in an outage, loading it again would show the error page too.
@@ -103,18 +104,24 @@ describe("households for everyone", () => {
           : pageLoader()),
         action: ({ request }) => householdRoute.clientAction({
           request,
-          serverAction: async () => payload(await call(householdAction, path, "ann", Object.fromEntries(await request.formData()) as Record<string, string>)),
+          serverAction: async () => {
+            const answered = payload(await call(householdAction, path, "ann", Object.fromEntries(await request.formData()) as Record<string, string>));
+            // Not renamed: the server couldn't read the page, so its answer comes without it.
+            return renamed ? answered : { ...answered, page: undefined };
+          },
         } as never),
       }],
     }], { initialEntries: [path] });
     const user = userEvent.setup();
     render(<RouterProvider router={router} />);
     await screen.findByRole("heading", { name: "The Lee kitchen" });
+    if (renamed) await call(householdAction, path, "ann", { intent: "rename", name: current });
     pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
     await user.click(screen.getByRole("button", { name: "Copy invite link" }));
     await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
     expect((await screen.findByRole("textbox", { name: "Invite link" }) as HTMLInputElement).value).toContain("/join/");
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: current })).toBeInTheDocument();
     expect(rootLoader).toHaveBeenCalledTimes(1);
     const name = screen.getByRole("textbox", { name: /household name/i });
     await user.clear(name);

@@ -29,6 +29,7 @@ import {
 import { AI_PROVIDERS, serverAi, setServerAi, type AiProvider } from "~/lib/server-ai.server";
 import { ServerBackupError, serverBackups, type BackupMade, type BackupRestored, type ServerBackup, type ServerBackups } from "~/lib/self-host-backups.server";
 import { claim } from "~/lib/ouro/claims";
+import { pageAfterSave } from "~/lib/page-after-save.server";
 import { keepOneTimeResult, keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
 import { keepPageWhenLost } from "~/lib/lost-request";
 
@@ -97,16 +98,19 @@ const inviteRow = ({ id, createdAt, expiresAt }: { id: string; createdAt: Date; 
   expiresAt: expiresAt.toISOString(),
 });
 
+type PageData = Awaited<ReturnType<typeof loader>>;
+
 export type ServerSettingsActionData =
-  | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; made?: BackupMade; restored?: BackupRestored }
+  | { intent: string; success: true; link?: string; invite?: ReturnType<typeof inviteRow>; page?: PageData; made?: BackupMade; restored?: BackupRestored }
   | { intent: string; success: false; error: string };
 
 export async function clientAction(args: Route.ClientActionArgs) {
   const answer = await keepPageWhenLost(args as Parameters<typeof keepPageWhenLost>[0]);
-  const invite = (answer as { invite?: ReturnType<typeof inviteRow> } | null)?.invite;
-  if (invite) {
+  const made = answer as { invite?: ReturnType<typeof inviteRow>; page?: PageData } | null;
+  if (made?.invite) {
+    const { invite, page } = made;
     // The new link is in the list too, so it can be revoked there. One press sent twice makes one invite.
-    keepOneTimeResult<Awaited<ReturnType<typeof loader>>>(args.request, answer, (shown) => ({
+    keepOneTimeResult<PageData>(args.request, answer, (shown) => page ?? ({
       ...shown,
       invites: [invite, ...shown.invites.filter(({ id }) => id !== invite.id)],
     }));
@@ -118,7 +122,8 @@ export function clientLoader(args: Route.ClientLoaderArgs) {
   return keepPageWhenReloadFails(args);
 }
 
-export async function action({ request, context }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  const { request, context } = args;
   const { env, userId, db } = await requireAdmin(request, context);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
@@ -138,7 +143,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       const sent = formWriteToken(form.get("token"));
       const { token, invite } = await createServerInvite(db, userId, new Date(), sent ? await idForWriteToken("server-invite", userId, sent) : undefined);
       const origin = env?.SPOONJOY_BASE_URL && URL.canParse(env.SPOONJOY_BASE_URL) ? new URL(env.SPOONJOY_BASE_URL).origin : new URL(request.url).origin;
-      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite) });
+      return data<ServerSettingsActionData>({ intent, success: true, link: `${origin}/signup?invite=${token}`, invite: inviteRow(invite), page: await pageAfterSave(() => loader(args)) });
     }
     case "ai": {
       const provider = String(form.get("provider")) as AiProvider;
