@@ -247,7 +247,9 @@ describe("a recipe whose save fails before the page can show it saving", () => {
     if (left === "before") await act(async () => fail());
     await waitFor(() => expect(finished).toBe(true));
     expect(screen.getByRole("heading", { name: "My recipes" })).toBeInTheDocument();
-    expect(screen.queryByText(/isn't confirmed as saved/i)).not.toBeInTheDocument();
+    // Whatever its words: no message about that save, in the page or over it.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("keeps saying a save isn't confirmed while the ingredient box reads what was typed", async () => {
