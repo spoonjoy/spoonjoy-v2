@@ -17,6 +17,7 @@ import {
 } from "~/lib/recipe-d1-edits.server";
 import { isD1GuardFailure } from "~/lib/d1-write.server";
 import { revalidateUnlessIngredientParse } from "~/lib/ingredient-parse-revalidation";
+import { unitBesideName } from "~/domains/food-knowledge";
 import { requireUserId } from "~/lib/session.server";
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
@@ -833,7 +834,7 @@ export default function EditStep() {
                   key={ingredient.id}
                   size="sm"
                   title={ingredient.ingredientRef.name}
-                  description={`${ingredient.quantity} ${ingredient.unit.name}`}
+                  description={`${ingredient.quantity} ${unitBesideName(ingredient.unit.name, ingredient.ingredientRef.name)}`.trim()}
                   actions={
                     <Button
                       type="button"

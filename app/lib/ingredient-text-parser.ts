@@ -24,7 +24,7 @@ export const WHOLE_UNIT = 'whole'
  * Foods whose own name starts with "whole": whole wheat, whole milk, whole bean coffee. "Whole
  * cloves" are the spice, unless the line goes on to say garlic.
  */
-const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|beans?|kernels?|berry|peeled\s+(?:\S+\s+)?tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
+const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|beans?|kernels?|berry|cranberry|peeled\s+(?:\S+\s+)*tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
 
 /**
  * What follows an amount, without a leading "whole" that only counts the food, since "whole" is

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { UNIT_NAMES, foodNutritionFor, formatAmount, ingredientLine, resolveUnit } from '~/domains/food-knowledge'
+import { UNIT_NAMES, foodNutritionFor, formatAmount, ingredientLine, resolveUnit, unitBesideName } from '~/domains/food-knowledge'
 import { MEASURED_UNIT_WRITTEN, parseIngredientLine, parseIngredientText } from '~/lib/ingredient-text-parser'
 
 // The same cases as the native editor's IngredientTextParserTests (spoonjoy-apple), so the web
@@ -99,12 +99,13 @@ describe('rule-based ingredient text parser', () => {
 
   it.each([
     'whole wheat tortillas', 'Whole Grains rolls', 'whole bean coffee', 'whole fat yogurts', 'whole milk ricotta',
-    'whole peeled tomato', 'whole peeled plum tomatoes', 'whole cloves', 'whole cloves, crushed',
+    'whole peeled tomato', 'whole peeled San Marzano tomatoes', 'whole cranberry sauce', 'whole cloves', 'whole cloves, crushed',
   ])('keeps "whole" where it is part of the food: 5 %s', (food) => {
     const read = parsed(`5 ${food}`)!
     expect(read).toEqual({ quantity: 5, unit: 'whole', ingredientName: food })
-    // What a cook reads: the word once, and "5 whole cloves" never looks like garlic.
+    // What a cook reads, on a recipe and where units are shown as stored: the word once, and "5 whole cloves" never looks like garlic.
     expect(ingredientLine(formatAmount(read.quantity, read.unit), { unit: read.unit, name: read.ingredientName })).toBe(`5 ${food}`)
+    expect(unitBesideName(read.unit, read.ingredientName)).toBe('')
   })
 
   it('keeps "whole" after another unit, and where no amount makes it a count', () => {

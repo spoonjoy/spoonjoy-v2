@@ -98,6 +98,14 @@ describe("a planned recipe on a household shopping list", () => {
     expect(items().map((item) => (item as { text: string }).text)).toContain("pepper, to taste");
   });
 
+  it('says "whole" once for a food whose own name starts with it', async () => {
+    run(`INSERT OR IGNORE INTO "IngredientRef" ("id", "name") VALUES ('i-cloves', 'whole cloves')`);
+    run(`INSERT INTO "Ingredient" ("id", "recipeId", "stepNum", "quantity", "unitId", "ingredientRefId")
+      VALUES ('g7', 'r-stew', 2, 5, (SELECT "id" FROM "Unit" WHERE "name" = 'whole'), (SELECT "id" FROM "IngredientRef" WHERE "name" = 'whole cloves'))`);
+    await shop(["r-stew", 2]);
+    expect(items().map((item) => (item as { text: string }).text)).toEqual(["Milk", "3 cup rice", "2 whole onion", "salt", "10 whole cloves"]);
+  });
+
   it("adds nothing for a recipe the cook can't read, or one that's gone, and doesn't record it as listed", async () => {
     run(`UPDATE "Recipe" SET "deletedAt" = CURRENT_TIMESTAMP WHERE "id" = 'r-stew'`);
     expect(await shop(["r-pie", 1], ["r-missing", 1], ["r-stew", 1])).toEqual({ meals: 0, missing: 3 });
