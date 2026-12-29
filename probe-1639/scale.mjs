@@ -53,7 +53,7 @@ try {
   const g = "grams", w = "whole";
   const id = await made(token, "Scale check", [{ description: "Mix.", ingredients: [{ name: "flour", quantity: 200, unit: g }, { name: "eggs", quantity: 3, unit: w }] }, { description: "Dust.", ingredients: [{ name: "flour", quantity: 50, unit: g }, { name: "milk", quantity: 0.25, unit: "cup" }] }]);
   const other = await made(theirs, "Friend's scale check", [{ description: "Boil.", ingredients: [{ name: "rice", quantity: 150, unit: g }] }]);
-  const clear = async () => { const r = await tool(token, "clear_shopping_list"); if (no(r)) throw new Error(`not cleared: ${r.text}`); const left = await list(token); if (left) throw new Error(`still listed: ${left}`); };
+  const clear = async () => { const r = await tool(token, "clear_shopping_list", { items: "all" }); if (no(r)) throw new Error(`not cleared: ${r.text}`); const left = await list(token); if (left) throw new Error(`still listed: ${left}`); };
   const want = (n) => `eggs ${3 * n} whole; flour ${250 * n} grams; milk ${0.25 * n} cup`;
   for (const n of [2, 0.5, 1.5, 1, 10, undefined]) { await clear(); const r = await add(token, { recipeId: id, ...(n === undefined ? {} : { scaleFactor: n }) }); const saw = await list(token); check(`scale ${n ?? "left out"}`, !no(r) && saw === want(n ?? 1), no(r) ? `REFUSED ${r.text}` : saw); }
   if (agent) { await clear(); const r = await add(agent, { recipeId: id, scaleFactor: 2 }); const saw = await list(token); check("scale 2 as a connected agent (OAuth)", !no(r) && saw === want(2), no(r) ? `REFUSED ${r.text}` : saw); }
