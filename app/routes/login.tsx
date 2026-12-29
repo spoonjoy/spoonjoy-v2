@@ -1,6 +1,6 @@
 import type { Route } from "./+types/login";
 import { useRef } from "react";
-import { Form as RouterForm, redirect, data, useActionData, useLoaderData } from "react-router";
+import { Form as RouterForm, redirectDocument, data, useActionData, useLoaderData } from "react-router";
 import { getRequestDb } from "~/lib/route-platform.server";
 import { authenticateUserByEmailOrUsername, authenticateUserByEmailOrUsernameOnD1, lookupUserIdByEmailOrUsername } from "~/lib/auth.server";
 import { authTelemetryFromContext } from "~/lib/auth-telemetry.server";
@@ -60,12 +60,14 @@ export function meta({}: Route.MetaArgs) {
 // Loader - redirect if already logged in, handle OAuth errors
 export async function loader({ request, context }: Route.LoaderArgs) {
   const userId = await getUserId(request, context.cloudflare?.env);
+  const url = new URL(request.url);
   if (userId) {
-    throw redirect("/");
+    // Somebody who signed in elsewhere meanwhile gets the page they came for. An app's authorization page needs a
+    // document load.
+    throw redirectDocument(sanitizeSessionRedirect(url.searchParams.get("redirectTo"), "/"));
   }
 
   // Check for OAuth error in URL search params
-  const url = new URL(request.url);
   const oauthError = url.searchParams.get("oauthError");
   const oauthProviders = getConfiguredOAuthProviders(getOAuthEnv(context));
   const oidcLabel = getOidcButtonLabel(getOAuthEnv(context));

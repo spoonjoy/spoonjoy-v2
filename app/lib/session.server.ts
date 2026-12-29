@@ -35,7 +35,6 @@ export interface SessionIdentity {
 }
 
 const storageCache = new Map<string, ReturnType<typeof createSessionStorageForSecret>>();
-const oauthStorageCache = new Map<string, ReturnType<typeof createOAuthSessionStorageForSecret>>();
 type CookieSessionStorage = ReturnType<typeof createSessionStorageForSecret>;
 
 /** Test-only: reset the once-per-process warning latch. */
@@ -153,20 +152,6 @@ function createSessionStorageForSecret(secret: string, secure: boolean) {
   });
 }
 
-function createOAuthSessionStorageForSecret(secret: string) {
-  return createCookieSessionStorage({
-    cookie: createCookie("__oauth", {
-      secrets: [secret],
-      sameSite: "none",
-      path: "/",
-      httpOnly: true,
-      secure: true,
-      // How long the way back is remembered. The sign-in itself has 10 minutes (OAUTH_START_MS, oauth-route.server.ts).
-      maxAge: 60 * 60 * 24 * 30,
-    }),
-  });
-}
-
 function sessionStorageForEnv(env?: SessionEnv | null, request?: Request | null) {
   const secret = resolveSessionSecret(env, request);
   const secure = shouldUseSecureSessionCookie(env, request);
@@ -176,16 +161,6 @@ function sessionStorageForEnv(env?: SessionEnv | null, request?: Request | null)
 
   const storage = createSessionStorageForSecret(secret, secure);
   storageCache.set(key, storage);
-  return storage;
-}
-
-function oauthSessionStorageForEnv(env?: SessionEnv | null) {
-  const secret = resolveSessionSecret(env);
-  const cached = oauthStorageCache.get(secret);
-  if (cached) return cached;
-
-  const storage = createOAuthSessionStorageForSecret(secret);
-  oauthStorageCache.set(secret, storage);
   return storage;
 }
 
@@ -200,7 +175,6 @@ function lazyCookieSessionStorage(getStorage: () => CookieSessionStorage): Cooki
 // Default storage exports remain for tests and local helpers. They are lazy so
 // the production Worker can import this module before request-scoped env exists.
 export const sessionStorage = lazyCookieSessionStorage(() => sessionStorageForEnv());
-export const oauthSessionStorage = lazyCookieSessionStorage(() => oauthSessionStorageForEnv());
 
 // Helper to get session from request
 export async function getSession(request: Request, env?: SessionEnv | null) {
@@ -447,8 +421,4 @@ export async function destroyUserSession(
       Location: sanitizeSessionRedirect(redirectTo),
     },
   });
-}
-
-export function getOAuthSessionStorage(env?: SessionEnv | null) {
-  return oauthSessionStorageForEnv(env);
 }

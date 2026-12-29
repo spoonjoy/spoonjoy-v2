@@ -62,7 +62,7 @@ describe("Apple OAuth routes", () => {
 
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toContain("appleid.apple.com");
-    expect(response.headers.get("Set-Cookie")).toContain("__oauth=");
+    expect(response.headers.get("Set-Cookie")).toContain("__oauth_apple_");
     expect(response.headers.get("Set-Cookie")).toContain("SameSite=None");
     expect(mocks.createAppleAuthorizationURL).toHaveBeenCalledWith(
       {
@@ -699,7 +699,7 @@ describe("Apple OAuth routes", () => {
 
     expect(response.headers.get("Location")).toBe("/login?redirectTo=%2Fshopping-list&oauthError=apple_email_unavailable");
     const setCookie = response.headers.get("Set-Cookie") ?? "";
-    expect(setCookie).toContain("__oauth=");
+    expect(setCookie).toContain("__oauth_apple_state=");
     expect(setCookie).toContain("__apple_pending=");
     await expect(db.pendingAppleLink.count({ where: { appleSub: appleUser.id, consumedAt: null } })).resolves.toBe(1);
   });
@@ -756,7 +756,7 @@ describe("Apple OAuth routes", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("/cookbooks");
     expect(response.headers.get("Set-Cookie")).toContain("__session=");
-    expect(response.headers.get("Set-Cookie")).toContain("__oauth=");
+    expect(response.headers.get("Set-Cookie")).toContain("__oauth_apple_state=");
     await expect(sessionSignInMethod(response)).resolves.toBe("apple");
     expect(mocks.handleAppleOAuthCallback).toHaveBeenCalledWith({
       db: { source: "db" },

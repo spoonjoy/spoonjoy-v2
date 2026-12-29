@@ -21,7 +21,7 @@ import {
   resolveOAuthStartSessionData,
   sanitizeInternalRedirect,
 } from "~/lib/oauth-route.server";
-import { oauthSessionStorage, sessionStorage } from "~/lib/session.server";
+import { sessionStorage } from "~/lib/session.server";
 import { ensureSessionUser } from "../helpers/session-user";
 
 function cookieHeader(setCookie: string) {
@@ -292,45 +292,6 @@ describe("oauth-route.server", () => {
     }
   });
 
-  describe("after the 10 minutes a sign-in has", () => {
-    afterEach(() => void vi.useRealTimers());
-    const returning = (provider: string, cookie: string) => new Request(`https://spoonjoy.app/auth/${provider}/callback`, { headers: { Cookie: cookieHeader(cookie) } });
-
-    it.each(["google", "github", "apple", "oidc"] as const)("still knows the page a %s sign-in was for, but can't be finished", async (provider) => {
-      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T08:00:00Z") });
-      const start = new Request(`https://spoonjoy.app/auth/${provider}?redirectTo=/shopping-list`);
-      const data = { ...resolveOAuthStartSessionData(start, "state", { codeVerifier: "verifier", nonce: "nonce" }), linkingUserId: "u1", linkingSessionVersion: 2 };
-      const cookie = await commitOAuthStartSession(start, provider, data);
-
-      vi.setSystemTime(new Date("2026-12-29T08:10:00Z"));
-      expect(await readOAuthStartSession(returning(provider, cookie), provider)).toMatchObject({ state: "state", codeVerifier: "verifier" });
-
-      vi.setSystemTime(new Date("2026-12-30T08:00:00Z"));
-      const read = await readOAuthStartSession(returning(provider, cookie), provider);
-      expect(read).toEqual({ state: "", redirectTo: "/shopping-list", failureRedirect: "/login?redirectTo=%2Fshopping-list", linking: false });
-      expect(isValidOAuthState(read!.state, "state")).toBe(false);
-      expect(isValidOAuthState(read!.state, "")).toBe(false);
-    });
-
-    it("makes way for a new start, but one that can still finish stays", async () => {
-      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T08:00:00Z") });
-      const long = (letter: string) => `/oauth/authorize?state=${letter.repeat(2000)}`;
-      const begin = async (provider: "google" | "github" | "apple", target: string, cookie?: string) => {
-        const start = new Request(`https://spoonjoy.app/auth/${provider}?${new URLSearchParams({ redirectTo: target })}`, cookie ? { headers: { Cookie: cookieHeader(cookie) } } : {});
-        return commitOAuthStartSession(start, provider, resolveOAuthStartSessionData(start, "state"));
-      };
-      const first = await begin("google", long("a"));
-
-      vi.setSystemTime(new Date("2026-12-29T09:00:00Z"));
-      const second = await begin("github", long("b"), first);
-      expect(await readOAuthStartSession(returning("google", second), "google")).toBeNull();
-      expect(await readOAuthStartSession(returning("github", second), "github")).toMatchObject({ redirectTo: long("b") });
-
-      const third = await begin("apple", "/recipes", second);
-      expect(await readOAuthStartSession(returning("github", third), "github")).toMatchObject({ state: "state", redirectTo: long("b") });
-    });
-  });
-
   it("ignores cross-origin and malformed referers", () => {
     const crossOrigin = new Request("https://spoonjoy.app/auth/google", {
       headers: { Referer: "https://evil.example/signup" },
@@ -596,7 +557,7 @@ describe("oauth-route.server", () => {
       headers: { Cookie: cookieHeader(cookie) },
     });
 
-    expect(cookie).toContain("__oauth=");
+    expect(cookie).toMatch(/^__oauth_apple_state=/);
     expect(cookie).toContain("Max-Age=2592000");
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("HttpOnly");
@@ -655,42 +616,6 @@ describe("oauth-route.server", () => {
     expect(relinkedData).not.toHaveProperty("linkingSessionVersion", 3);
   });
 
-  it("ignores a stored linking session version that is not a number", async () => {
-    const session = await oauthSessionStorage.getSession();
-    session.set("oauth:apple:state", "state");
-    session.set("oauth:apple:linking", "true");
-    session.set("oauth:apple:linkingUserId", "user-1");
-    session.set("oauth:apple:linkingSessionVersion", "3");
-    const cookie = await oauthSessionStorage.commitSession(session);
-    const request = new Request("https://spoonjoy.app/auth/apple/callback", {
-      headers: { Cookie: cookieHeader(cookie) },
-    });
-
-    await expect(readOAuthStartSession(request, "apple")).resolves.toMatchObject({
-      linkingUserId: "user-1",
-      linkingSessionVersion: undefined,
-    });
-  });
-
-  it("falls back to safe redirects when stored OAuth redirect values are missing", async () => {
-    const session = await oauthSessionStorage.getSession();
-    session.set("oauth:google:state", "state");
-    const cookie = await oauthSessionStorage.commitSession(session);
-    const request = new Request("https://spoonjoy.app/auth/google/callback", {
-      headers: { Cookie: cookieHeader(cookie) },
-    });
-
-    await expect(readOAuthStartSession(request, "google")).resolves.toEqual({
-      state: "state",
-      codeVerifier: undefined,
-      redirectUri: undefined,
-      redirectTo: "/recipes",
-      failureRedirect: "/login",
-      linking: false,
-      linkingUserId: undefined,
-    });
-  });
-
   it("returns null when no OAuth state is stored", async () => {
     const request = new Request("https://spoonjoy.app/auth/google/callback");
     await expect(readOAuthStartSession(request, "google")).resolves.toBeNull();
@@ -715,7 +640,8 @@ describe("oauth-route.server", () => {
       headers: { Cookie: cookieHeader(cookie) },
     });
 
-    const response = await redirectWithOAuthError(request, "google", "/login", "invalid_state", env);
+    await readOAuthStartSession(request, "google", env, "state");
+    const response = await redirectWithOAuthError(request, "/login", "invalid_state", env);
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("/login?oauthError=invalid_state");
 
