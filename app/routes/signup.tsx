@@ -142,7 +142,7 @@ async function codeStep(step: string, formData: FormData, { request, context }: 
     }
     const finished = await finishSignUp(database, env, secret, formData.get("code"));
     if (!finished.ok) return refused(finished.problem);
-    const response = await signIn(finished.userId, request, env);
+    const response = await signIn(finished.userId, request, env, finished.sessionVersion);
     response.headers.append("Set-Cookie", await signUpCookie(env, request).serialize("", { maxAge: 0 }));
     return response;
   } catch (error) {
