@@ -3417,13 +3417,13 @@ describe("Recipes $id Route", () => {
         await screen.findByRole("heading", { name: "First Soup" });
       };
       const messages = () => Array.from(document.querySelectorAll("[data-slot='toaster-title']"), (title) => title.textContent);
-      const ADD_UNCONFIRMED = "Spoonjoy couldn't confirm that First Soup was added to your list. Add it again: it won't be added twice.";
-      const SAVE_UNCONFIRMED = "Spoonjoy couldn't confirm the change to First Soup in your Saved recipes. Open the recipe to check.";
+      const ADD_UNCONFIRMED = "Spoonjoy's server answered with an error, so First Soup may not be on your list. Add it again: it won't be added twice.";
+      const SAVE_UNCONFIRMED = "Spoonjoy's server sent an error or no answer, so your change to First Soup in Saved recipes may not have been kept. Open the recipe to check.";
 
       it.each([
         ["a missing recipe", () => new Response("Recipe not found", { status: 404 })],
         ["a server error", () => new Error("boom")],
-      ])("says an add that ended in %s after they left wasn't confirmed", async (_, error) => {
+      ])("says an add that ended in %s after they left may not be in", async (_, error) => {
         await openRecipe();
         await add();
         await leave();
@@ -3439,7 +3439,7 @@ describe("Recipes $id Route", () => {
       it.each([
         ["a server error", new Error("boom")],
         ["a lost connection", new TypeError("Failed to fetch")],
-      ])("says a Saved change that ended in %s after they left wasn't confirmed", async (_, error) => {
+      ])("says a Saved change that ended in %s after they left may not be in", async (_, error) => {
         await openRecipe();
         await openSaveModalFromHeader();
         await userEvent.click(await screen.findByRole("button", { name: "Saved recipes" }));

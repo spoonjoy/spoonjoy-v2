@@ -482,7 +482,7 @@ function RecipeDetail() {
       toast.dismiss(write);
       tellWhenAnswered(form, (answer) => {
         if (answer?.success !== true) {
-          tellFailure(answer, write, `Spoonjoy couldn't confirm that ${recipe.title} was added to your list. Add it again: it won't be added twice.`);
+          tellFailure(answer, write, `Spoonjoy's server answered with an error, so ${recipe.title} may not be on your list. Add it again: it won't be added twice.`);
           return;
         }
         finishWrite(write);
@@ -858,7 +858,7 @@ function RecipeDetail() {
                     const change = `change Saved for ${recipe.id}`;
                     toast.dismiss(change);
                     tellWhenAnswered(form, (answer) => {
-                      if (answer?.success !== true) tellFailure(answer, change, `Spoonjoy couldn't confirm the change to ${recipe.title} in your Saved recipes. Open the recipe to check.`);
+                      if (answer?.success !== true) tellFailure(answer, change, `Spoonjoy's server sent an error or no answer, so your change to ${recipe.title} in Saved recipes may not have been kept. Open the recipe to check.`);
                     });
                     void saveFetcher.submit(form, { method: "post" });
                   }}
