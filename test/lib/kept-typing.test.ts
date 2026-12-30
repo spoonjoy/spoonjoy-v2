@@ -12,6 +12,12 @@ type AnyField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 const NOTE = `<form method="post" action="/plan"><input type="hidden" name="date" value="2027-03-01"><input type="hidden" name="entryToken" value="t1"><input name="note"></form>`;
 
+// happy-dom lacks this property, which browsers read from the attribute.
+Object.defineProperty(HTMLOptionElement.prototype, "defaultSelected", {
+  configurable: true,
+  get(this: HTMLOptionElement) { return this.hasAttribute("selected"); },
+});
+
 let stop = () => {};
 
 /** Shows a page and starts keeping its typing, as opening it does. */
@@ -439,7 +445,8 @@ describe("text that is finished with while the page still shows it", () => {
 describe("another tab", () => {
   /** What this tab tells the others the server took while `act` runs. */
   async function told(act: () => void | Promise<void>): Promise<string[]> {
-    const set = vi.spyOn(Storage.prototype, "setItem");
+    // Not on Storage.prototype: happy-dom gives localStorage its own copy of the method when it is first used.
+    const set = vi.spyOn(localStorage, "setItem");
     await act();
     return set.mock.calls.filter(([key]) => key === "spoonjoy-typing:taken").map(([, value]) => value);
   }
