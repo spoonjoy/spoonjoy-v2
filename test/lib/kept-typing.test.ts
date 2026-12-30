@@ -1,6 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dropState, keepSent, keepTyping, keptState, noteState, sendTyping, setRouterBusy, typingChanged, typingTaken, typingUsed } from "~/lib/kept-typing";
+import { bringBackState, dropState, keepSent, keepTyping, noteState, sendTyping, setRouterBusy, typingChanged, typingTaken, typingUsed } from "~/lib/kept-typing";
+
+function keptState(name: string, start: string): string | undefined {
+  let kept: string | undefined;
+  bringBackState(name, start, (text) => { kept = text; });
+  return kept;
+}
 
 type AnyField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 

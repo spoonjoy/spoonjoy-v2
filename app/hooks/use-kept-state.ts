@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { dropState, keptState, noteState } from "~/lib/kept-typing";
+import { bringBackState, dropState, noteState } from "~/lib/kept-typing";
 
 /** What stands for "nothing" in storage: `undefined` has no JSON. */
 const asText = (value: unknown) => JSON.stringify(value) ?? "";
@@ -16,8 +16,7 @@ export function useKeptState<T>(name: string, initial: T): [T, Dispatch<SetState
   // After the first draw, which has to match the server's.
   useEffect(() => {
     const path = window.location.pathname;
-    const kept = keptState(name, start);
-    if (kept !== undefined) setValue(JSON.parse(kept) as T);
+    bringBackState(name, start, (text) => setValue(JSON.parse(text) as T));
     return () => dropState(path, name);
   }, [name, start]);
 

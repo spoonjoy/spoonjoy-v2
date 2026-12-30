@@ -432,13 +432,13 @@ export function keepTyping(userId: string | null): () => void {
 
 const stateKey = (name: string) => `state ${name}`;
 
-/** What was kept for a part of the page that isn't a field, when the page still starts from the same value. */
-export function keptState(name: string, start: string): string | undefined {
+/** Gives back what was kept for a part of the page that isn't a field, when the page still starts from the same value. */
+export function bringBackState(name: string, start: string, giveBack: (text: string) => void): void {
   const path = window.location.pathname;
   const kept = readPage(path)?.[stateKey(name)];
-  if (!kept?.from.includes(start)) return undefined;
+  if (!kept?.from.includes(start)) return;
   if (!states.has(name)) states.set(name, draft(path, stateKey(name), start, kept));
-  return kept.text;
+  giveBack(kept.text);
 }
 
 export function noteState(path: string, name: string, start: string, text: string): void {
