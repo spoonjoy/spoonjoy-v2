@@ -10,6 +10,7 @@ import {
   useFetcher,
   useLoaderData,
   useLocation,
+  useNavigation,
   useParams,
   useRouteError,
   useSubmit,
@@ -63,11 +64,11 @@ import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync"
 import { endTimerCook, forgetTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
-import { useWriteToken } from "~/hooks/use-write-token";
+import { finishWrite, unfinishedWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
-import { tellSenderOutcome, tellWhenAnswered } from "~/domains/community-and-federation";
+import { tellSenderOutcome, tellWhenAnswered, type ModerationAnswer } from "~/domains/community-and-federation";
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {
   return loadRecipeDetail({ request, params, context });
@@ -338,9 +339,18 @@ function RecipeDetail() {
     toggle.focus();
     setCookbookToFocus(null);
   }, []);
-  // One add per tap that succeeds: a tap after a 503, or a double tap, carries the same token and
-  // adds the ingredients once; a success makes a fresh token for the next add.
-  const [addToListToken, renewAddToListToken] = useWriteToken();
+  // The recipe that will be on screen when a later answer comes, or null once the person is leaving.
+  const shownRecipeId = useRef<string | null>(null);
+  const isLeaving = useNavigation().state !== "idle";
+  useEffect(() => {
+    shownRecipeId.current = isLeaving ? null : recipe.id;
+    return () => { shownRecipeId.current = null; };
+  }, [isLeaving, recipe.id]);
+  // With no answer to read, the page they are on becomes the error page, so only someone who left needs a message.
+  const tellFailure = useCallback((answer: ModerationAnswer | undefined, id: string, unconfirmed: string) => {
+    if (typeof answer?.error === "string") toast(answer.error, { tone: "destructive" });
+    else if (shownRecipeId.current === null) toast(unconfirmed, { id, tone: "destructive", duration: Infinity });
+  }, []);
   const lastHandledLoggedSpoonId = useRef<string | null>(null);
   const nutritionOn = useFlag("nutrition");
   const ingredientCount = recipe.steps.reduce((count, step) => count + step.ingredients.length, 0);
@@ -464,15 +474,21 @@ function RecipeDetail() {
       form.set("intent", "addFromRecipe");
       form.set("recipeId", recipe.id);
       form.set("scaleFactor", String(scaleFactor));
-      form.set("writeToken", addToListToken);
+      // One add per tap that succeeds: a tap after a failure, or a double tap, carries the same token and adds the
+      // ingredients once, even if the person left the page in between.
+      const write = `add ${recipe.id} to the list`;
+      form.set("writeToken", unfinishedWriteToken(write));
+      // Trying again takes away what was said about the last try.
+      toast.dismiss(write);
       tellWhenAnswered(form, (answer) => {
-        if (answer?.retryable && typeof answer.error === "string") {
-          toast(answer.error, { tone: "destructive" });
-        } else if (answer?.success === true) {
-          renewAddToListToken();
-          setIsAlreadyInList(true);
-          toast(`${ingredientCount} items added at ${scaleFactor}x`, { tone: "success" });
+        if (answer?.success !== true) {
+          tellFailure(answer, write, `Spoonjoy couldn't confirm that ${recipe.title} was added to your list. Add it again: it won't be added twice.`);
+          return;
         }
+        finishWrite(write);
+        // Another recipe may be on this page by now.
+        if (shownRecipeId.current === recipe.id) setIsAlreadyInList(true);
+        toast(`${ingredientCount} items added at ${scaleFactor}x`, { tone: "success" });
       });
       void addToListFetcher.submit(form, { method: "post", action: "/shopping-list" });
     });
@@ -485,7 +501,7 @@ function RecipeDetail() {
         scale_factor: scaleFactor,
       });
     }
-  }, [addToListFetcher, sendElsewhere, recipe.id, scaleFactor, addToListToken, ingredientCount, renewAddToListToken, posthog, isAuthenticated, loginRedirect]);
+  }, [addToListFetcher, sendElsewhere, recipe.id, recipe.title, scaleFactor, ingredientCount, tellFailure, posthog, isAuthenticated, loginRedirect]);
 
   const handleEnterCookMode = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -839,8 +855,10 @@ function RecipeDetail() {
                   onPressedChange={(pressed) => {
                     const form = new FormData();
                     form.set("intent", pressed ? "saveRecipe" : "unsaveRecipe");
+                    const change = `change Saved for ${recipe.id}`;
+                    toast.dismiss(change);
                     tellWhenAnswered(form, (answer) => {
-                      if (typeof answer?.error === "string") toast(answer.error, { tone: "destructive" });
+                      if (answer?.success !== true) tellFailure(answer, change, `Spoonjoy couldn't confirm the change to ${recipe.title} in your Saved recipes. Open the recipe to check.`);
                     });
                     void saveFetcher.submit(form, { method: "post" });
                   }}
