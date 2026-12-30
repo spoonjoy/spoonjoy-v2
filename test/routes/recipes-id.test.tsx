@@ -3418,7 +3418,7 @@ describe("Recipes $id Route", () => {
       };
       const messages = () => Array.from(document.querySelectorAll("[data-slot='toaster-title']"), (title) => title.textContent);
       const ADD_UNCONFIRMED = "Spoonjoy's server answered with an error, so First Soup may not be on your list. Add it again: it won't be added twice.";
-      const SAVE_UNCONFIRMED = "Spoonjoy's server sent an error or no answer, so your change to First Soup in Saved recipes may not have been kept. Open the recipe to check.";
+      const SAVE_UNCONFIRMED = "Spoonjoy's server answered with an error, or its answer was lost, so your change to First Soup in Saved recipes may not have been kept. Open the recipe to check.";
 
       it.each([
         ["a missing recipe", () => new Response("Recipe not found", { status: 404 })],
