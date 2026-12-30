@@ -2036,10 +2036,11 @@ const schemas = {
   }),
   HouseholdInvitePreviewData: objectSchema(["invite"], {
     invite: objectSchema(["status", "householdName", "role", "householdId"], {
-      status: { type: "string", enum: ["usable", "expired", "used", "revoked"], description: "revoked: an owner turned it off. usable: it still works, though one mailed to an address lets in only that address's account." },
+      status: { type: "string", enum: ["usable", "expired", "used", "revoked"], description: "revoked: an owner turned it off. usable: it still works, though one made for an address lets in only that address's account (forDifferentAddress)." },
       householdName: { type: ["string", "null"], description: "Null when the invite can't be used, unless the caller is in the household." },
       role: { anyOf: [householdInviteRoleSchema, { type: "null" }], description: "What the invite lets someone join as. Null when householdName is." },
       householdId: { type: ["string", "null"], description: "Set only when the caller is in the household already, whatever the status." },
+      forDifferentAddress: { type: "boolean", const: true, description: "Present only when a usable invite was made for an address that isn't the caller's, so they can't join with it. The address is never given." },
     }),
   }),
   JoinHouseholdData: objectSchema(["joined", "household", "mutation"], {

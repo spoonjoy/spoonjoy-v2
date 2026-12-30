@@ -228,12 +228,20 @@ describe("API v1 households", () => {
       }
     });
 
-    it("reads an invite mailed to someone else as usable, as the join page does, and joining with it is refused", async () => {
-      const { owner, home } = await sharedHome();
+    it("says an invite is for a different address, without giving the address, only to someone it can't let in", async () => {
+      const { owner, guest, id, home } = await sharedHome();
       const stranger = await signedIn();
-      const { data: { invite } } = await owner.write("POST", `${home}/invites`);
-      await db.householdInvite.update({ where: { id: invite.id }, data: { email: "invited@example.test" } });
-      expect((await stranger.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { status: "usable", householdName: "Home", role: "member", householdId: null } });
+      const invited = await signedIn();
+      const { email } = await db.user.findUniqueOrThrow({ where: { id: invited.cook.id } });
+      const { data: { invite } } = await owner.write("POST", `${home}/invites`, { email });
+      const usable = { status: "usable", householdName: "Home", role: "member", householdId: null };
+      const seen = await stranger.raw("POST", look, { inviteUrl: invite.url });
+      expect(seen.data).toEqual({ invite: { ...usable, forDifferentAddress: true } });
+      expect(JSON.stringify(seen)).not.toContain(email);
+      const seenByInvited = await invited.raw("POST", look, { inviteUrl: invite.url });
+      expect(seenByInvited.data).toEqual({ invite: usable });
+      expect(JSON.stringify(seenByInvited)).not.toContain(email);
+      expect((await guest.raw("POST", look, { inviteUrl: invite.url })).data).toEqual({ invite: { ...usable, householdId: id } });
       expect(await stranger.write("POST", "household-invites/accept", { inviteUrl: invite.url })).toMatchObject({ status: 400, error: { message: "This invite is for a different email address." } });
     });
 

@@ -237,15 +237,18 @@ const noInviteUrl = () => refused("validation_error", "inviteUrl must be the inv
 
 export const HOUSEHOLD_INVITE_PREVIEW_FIELDS = ["inviteUrl"] as const;
 
-/** What an invite joins, without using it. As on the join page, one that can't be used doesn't say whose it was. */
+/**
+ * What an invite joins, without using it. As on the join page, one that can't be used doesn't say whose it was, and one
+ * for a different address says so without giving the address.
+ */
 export async function previewHouseholdInvite(caller: HouseholdApiCaller, body: Body) {
   const token = inviteToken(body);
   if (token === null) return noInviteUrl();
   const invite = await previewInvite(stores(caller).households, token, new Date(), caller.userId);
   if (!invite) return refused("validation_error", UNKNOWN_INVITE);
-  const { status, householdName, role, householdId = null } = invite;
+  const { status, householdName, role, householdId = null, emailMismatch } = invite;
   const shown = status === "usable" || householdId !== null;
-  return { ok: true as const, data: { invite: { status, householdName: shown ? householdName : null, role: shown ? role : null, householdId } } };
+  return { ok: true as const, data: { invite: { status, householdName: shown ? householdName : null, role: shown ? role : null, householdId, ...(emailMismatch ? { forDifferentAddress: true as const } : {}) } } };
 }
 
 export const HOUSEHOLD_ACCEPT_FIELDS = ["clientMutationId", "inviteUrl"] as const;
