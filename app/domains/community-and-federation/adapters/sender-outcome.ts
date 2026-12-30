@@ -9,14 +9,16 @@ type Tell = (answer: ModerationAnswer | undefined) => void;
 
 const waiting = new Map<string, Tell>();
 
-/** Names what a form asks for, such as blocking one chef. Two can be on their way at once, from different pages. */
-export function moderationRequest(form: FormData): string {
-  return ["intent", "targetType", "targetId", "chefId"].map((name) => String(form.get(name) ?? "")).join(" ");
-}
+let sends = 0;
 
-/** Call as a report or block is sent: `tell` runs once, when it is answered, even if the page that sent it has gone. */
-export function tellWhenAnswered(request: string, tell: Tell): void {
-  waiting.set(request, tell);
+/**
+ * Call as a report or block is sent: `tell` runs once, when it is answered, even if the page that sent it has gone.
+ * It numbers the send in the form's hidden `sendId`, because the same block can be on its way twice.
+ */
+export function tellWhenAnswered(form: HTMLFormElement, tell: Tell): void {
+  const id = String(++sends);
+  (form.elements.namedItem("sendId") as HTMLInputElement).value = id;
+  waiting.set(id, tell);
 }
 
 /**
@@ -32,9 +34,9 @@ export async function tellSenderOutcome(args: ClientActionFunctionArgs): Promise
   } finally {
     // keepPageWhenLost has already said that a lost request got no answer, which it returns as a 503.
     const lost = typeof answer === "object" && answer !== null && "init" in answer;
-    const request = moderationRequest(await form);
-    const tell = waiting.get(request);
-    waiting.delete(request);
+    const id = String((await form).get("sendId"));
+    const tell = waiting.get(id);
+    waiting.delete(id);
     if (!lost) tell?.(answer as ModerationAnswer | undefined);
   }
 }

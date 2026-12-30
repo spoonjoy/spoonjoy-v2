@@ -26,6 +26,7 @@ test("blocking a chef says it worked, and their page says why it is hidden @muta
 });
 
 test("someone who leaves before the answer still hears that the chef was blocked @mutates", async ({ page, isMobile, expectConsoleError, verifyAfterReload }, testInfo) => {
+  // ROADMAP: not something new: checks a fix
   expectConsoleError(/404/, { url: /\/users\/qa_kitchen_newbie/ });
   expectConsoleError(/404/, { url: /\/users\/qa_kitchen_newbie/, optional: true });
 
