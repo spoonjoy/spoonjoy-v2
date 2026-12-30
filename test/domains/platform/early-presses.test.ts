@@ -46,13 +46,13 @@ describe("early presses", () => {
     expect(heard).toEqual(["report", "report"]);
   });
 
-  it("gives presses back in order, one for a button pressed again and each one of a stepper's", () => {
+  it("gives presses back in order, the last one of a button pressed again and each one of a stepper's", () => {
     serve('<button type="button" id="save"></button><button type="button" id="more" data-ouro-part="increment"></button><i role="switch" id="unit"></i>');
     const heard = listen();
     for (const id of ["more", "save", "more", "save", "unit"]) get(`#${id}`).click();
     replayEarlyPresses();
     vi.runAllTimers();
-    expect(heard).toEqual(["more", "save", "more", "unit"]);
+    expect(heard).toEqual(["more", "more", "save", "unit"]);
   });
 
   it("keeps a press's mousedown from React until the page is ready", () => {
@@ -67,13 +67,63 @@ describe("early presses", () => {
     expect(heard).toEqual(["text", "menu"]);
   });
 
-  it("leaves a checkbox as it was until the press is given back, even with its input hidden from screen readers", () => {
-    serve('<label id="label"><input type="checkbox" id="done" aria-hidden="true"></label>');
-    get("#done").click();
-    expect(get<HTMLInputElement>("#done").checked).toBe(false);
+  it("ends on the choice pressed last, after a change of mind and back", () => {
+    serve('<button role="radio" id="need"></button><button role="radio" id="basket"></button>');
+    const heard = listen();
+    for (const id of ["need", "basket", "need"]) get(`#${id}`).click();
     replayEarlyPresses();
     vi.runAllTimers();
-    expect(get<HTMLInputElement>("#done").checked).toBe(true);
+    expect(heard).toEqual(["basket", "need"]);
+  });
+
+  it("lets the browser turn its own checkboxes and radios at once, and tells React once it listens", () => {
+    serve('<label id="label"><input type="checkbox" id="done"></label><input type="radio" name="from" id="file" checked><input type="radio" name="from" id="other">');
+    const heard = listen();
+    get("#label").click();
+    get("#other").click();
+    const states = () => ["done", "file", "other"].map((id) => get<HTMLInputElement>(`#${id}`).checked);
+    expect(states()).toEqual([true, false, true]);
+    expect(heard).not.toContain("done");
+    const changed = listen("change");
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(changed).toEqual(["done", "other"]);
+    expect(states()).toEqual([true, false, true]);
+  });
+
+  it("gives a finger's press back whole, and a stepper's or a key's as a click alone", () => {
+    serve('<button type="button" id="tapped"></button><button type="button" id="more" data-ouro-part="increment"></button><button type="button" id="keyed"></button>');
+    for (const id of ["tapped", "more"]) {
+      get(`#${id}`).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+      get(`#${id}`).click();
+    }
+    get("#keyed").click();
+    const heard: string[] = [];
+    const page = get("#tapped").parentElement!.appendChild(document.createElement("div"));
+    page.append(get("#tapped"), get("#more"), get("#keyed"));
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      page.addEventListener(type, (event) => heard.push(`${(event.target as HTMLElement).id} ${type} ${(event as PointerEvent).pointerType ?? ""}`.trim()));
+    }
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard.map((line) => line.replace(/ mouse$/, ""))).toEqual([
+      "tapped pointerdown touch", "tapped mousedown", "tapped pointerup touch", "tapped mouseup", "tapped click", "more click", "keyed click",
+    ]);
+  });
+
+  it("sends the form on Enter in a checkbox that is a button, and leaves the box as it is", () => {
+    serve('<form><button type="button" role="checkbox" id="box"></button><button id="send"></button></form><button type="button" role="checkbox" id="alone"></button><button type="button" id="plain"></button>');
+    get("form").addEventListener("submit", (event) => event.preventDefault());
+    const enter = (id: string, key = "Enter") => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      get(`#${id}`).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect([enter("box"), enter("alone"), enter("plain"), enter("box", " ")]).toEqual([true, true, false, false]);
+    const heard = listen();
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toEqual(["send"]);
   });
 
   it("leaves links, disclosures, form sends and plain text to the browser", () => {
