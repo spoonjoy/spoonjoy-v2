@@ -20,7 +20,7 @@ vi.mock("~/lib/env.server", async (importOriginal) => ({
 import { createUser } from "~/lib/auth.server";
 import { db } from "~/lib/db.server";
 import { handleAppleCallback, handleGitHubCallback, handleGoogleCallback, handleOidcCallback } from "~/lib/oauth-callback-route.server";
-import { assertCanStartOAuthLinking, COOKIE_HEADER_CHARACTERS, generateOAuthState, OAUTH_START_MS, redirectToProvider, resolveOAuthStartSessionData, type OAuthProvider } from "~/lib/oauth-route.server";
+import { assertCanStartOAuthLinking, commitOAuthStartSession, COOKIE_HEADER_CHARACTERS, generateOAuthState, OAUTH_START_MS, redirectToProvider, resolveOAuthStartSessionData, type OAuthProvider } from "~/lib/oauth-route.server";
 import { createUserSession, getUserId } from "~/lib/session.server";
 import { loader as appleReturnedByLink } from "~/routes/auth.apple.callback";
 import { cleanupDatabase } from "../helpers/cleanup";
@@ -179,6 +179,23 @@ describe("two tabs", () => {
 
 describe("a long address", () => {
   const long = (letter: string, length = 2_000) => `/oauth/authorize?state=${letter.repeat(length)}`;
+
+  it("makes the same decision for the same address across random states", async () => {
+    const request = new Request("https://spoonjoy.app/auth/github");
+    const destination = long("b", 2_626 - "/oauth/authorize?state=".length);
+    const destinations = new Set<string>();
+    for (let i = 0; i < 1_000; i++) {
+      const state = generateOAuthState();
+      const data = resolveOAuthStartSessionData(request, state, { codeVerifier: "v".repeat(43), nonce: "n".repeat(43) });
+      data.redirectTo = destination;
+      data.redirectUri = "https://spoonjoy.app/auth/github/callback";
+      const line = await commitOAuthStartSession(request, "github", data, env);
+      const name = line.slice(0, line.indexOf("="));
+      const stored = await createCookie(name, { secrets: [env.SESSION_SECRET] }).parse(line);
+      destinations.add(stored.redirectTo);
+    }
+    expect(destinations.size).toBe(1);
+  }, 30_000);
 
   it.each(PROVIDERS)("as long as could ever start %s still can, beside another", async (provider) => {
     const browser = new Browser();
