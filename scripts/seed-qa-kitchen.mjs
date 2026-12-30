@@ -372,9 +372,28 @@ export function buildScratchInvalidationSql() {
   return `UPDATE "User" SET hashedPassword = NULL, salt = NULL, sessionVersion = sessionVersion + 1 WHERE email LIKE 'codex-e2e-s%';`;
 }
 
+// The chef's one cook, on the friend's Saffron Risotto. The parity capture hides it, because the Apple app's parity
+// kitchen has no cooks, and puts it back for the journeys that need it (.github/workflows/journeys.yml, "Run test
+// suite"). A deleted cook is one every list already leaves out, so nothing else about the kitchen changes.
+export const RISOTTO_COOK = Object.freeze({ id: "qa-kitchen-spoon-risotto", note: "Great with extra parmesan" });
+
+export function buildRisottoCookSql(place) {
+  return `UPDATE RecipeSpoon SET deletedAt = ${place === "out" ? "CURRENT_TIMESTAMP" : "NULL"} WHERE id = ${sqlString(RISOTTO_COOK.id)};`;
+}
+
+/**
+ * `count` times one second apart, the last one `now`, in the form Prisma stores. Lists sort by these times, so rows
+ * seeded with them keep one order in every run; CURRENT_TIMESTAMP gave them all the same second, or two.
+ */
+function secondsUpTo(now, count) {
+  return Array.from({ length: count }, (_, index) =>
+    new Date(now - (count - 1 - index) * 1_000).toISOString().replace("Z", "+00:00"));
+}
+
 export function buildKitchenResetSql({ passwords, hash, now = Date.now }) {
   const statements = [];
-  const sessionVersion = personaSessionVersion(now());
+  const seededAt = now();
+  const sessionVersion = personaSessionVersion(seededAt);
   const personaIds = sqlIdList(KITCHEN_USER_IDS);
 
   // 1. Detach forks that point at ANY recipe owned by a kitchen persona. Match by
@@ -449,12 +468,14 @@ export function buildKitchenResetSql({ passwords, hash, now = Date.now }) {
     );
   }
 
-  // 7. Recipes, steps, step output uses, and ingredients.
-  for (const [key, recipe] of Object.entries(KITCHEN.recipes)) {
+  // 7. Recipes, steps, step output uses, and ingredients. Each recipe is a second newer than the one before it.
+  const recipeTimes = secondsUpTo(seededAt, Object.keys(KITCHEN.recipes).length);
+  for (const [index, [key, recipe]] of Object.entries(KITCHEN.recipes).entries()) {
+    const at = sqlString(recipeTimes[index]);
     const content = RECIPE_CONTENT[key];
     const chefId = KITCHEN[recipe.chef].id;
     statements.push(
-      `INSERT INTO Recipe (id, title, description, servings, chefId, deletedAt, sourceRecipeId, sourceUrl, activeCoverId, activeCoverVariant, coverMode, createdAt, updatedAt) VALUES (${sqlString(recipe.id)}, ${sqlString(recipe.title)}, NULL, ${recipe.servings ? sqlString(recipe.servings) : "NULL"}, ${sqlString(chefId)}, NULL, NULL, NULL, NULL, NULL, ${sqlString("auto")}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+      `INSERT INTO Recipe (id, title, description, servings, chefId, deletedAt, sourceRecipeId, sourceUrl, activeCoverId, activeCoverVariant, coverMode, createdAt, updatedAt) VALUES (${sqlString(recipe.id)}, ${sqlString(recipe.title)}, NULL, ${recipe.servings ? sqlString(recipe.servings) : "NULL"}, ${sqlString(chefId)}, NULL, NULL, NULL, NULL, NULL, ${sqlString("auto")}, ${at}, ${at});`,
     );
 
     if (recipe.cover) {
@@ -487,10 +508,12 @@ export function buildKitchenResetSql({ passwords, hash, now = Date.now }) {
   }
 
   // 8. Cookbooks and memberships (both cookbooks are chef's; chef adds friend's Saffron
-  // Risotto to Weeknight Dinners).
-  for (const [, cookbook] of Object.entries(KITCHEN.cookbooks)) {
+  // Risotto to Weeknight Dinners). Each cookbook is a second older than the one before it.
+  const cookbookTimes = secondsUpTo(seededAt, Object.keys(KITCHEN.cookbooks).length).reverse();
+  for (const [index, cookbook] of Object.values(KITCHEN.cookbooks).entries()) {
+    const at = sqlString(cookbookTimes[index]);
     statements.push(
-      `INSERT INTO Cookbook (id, title, authorId, createdAt, updatedAt) VALUES (${sqlString(cookbook.id)}, ${sqlString(cookbook.title)}, ${sqlString(KITCHEN.chef.id)}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+      `INSERT INTO Cookbook (id, title, authorId, createdAt, updatedAt) VALUES (${sqlString(cookbook.id)}, ${sqlString(cookbook.title)}, ${sqlString(KITCHEN.chef.id)}, ${at}, ${at});`,
     );
   }
   for (const entry of COOKBOOK_ENTRIES) {
@@ -522,7 +545,7 @@ export function buildKitchenResetSql({ passwords, hash, now = Date.now }) {
 
   // 10. Chef's one RecipeSpoon, on friend's Saffron Risotto — so friend is a fellow chef.
   statements.push(
-    `INSERT INTO RecipeSpoon (id, chefId, recipeId, note, createdAt, updatedAt) VALUES (${sqlString("qa-kitchen-spoon-risotto")}, ${sqlString(KITCHEN.chef.id)}, ${sqlString(KITCHEN.recipes.risotto.id)}, ${sqlString("Great with extra parmesan")}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
+    `INSERT INTO RecipeSpoon (id, chefId, recipeId, note, createdAt, updatedAt) VALUES (${sqlString(RISOTTO_COOK.id)}, ${sqlString(KITCHEN.chef.id)}, ${sqlString(KITCHEN.recipes.risotto.id)}, ${sqlString(RISOTTO_COOK.note)}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`,
   );
 
   return statements.join("\n");
@@ -542,8 +565,14 @@ export function parseSeedKitchenArgs(argv) {
       throw new Error("--credentials-out requires a path value.");
     }
   }
+  const risottoCookIndex = argv.indexOf("--risotto-cook");
+  const risottoCook = risottoCookIndex === -1 ? undefined : argv[risottoCookIndex + 1];
+  if (risottoCookIndex !== -1 && risottoCook !== "out" && risottoCook !== "back") {
+    throw new Error("--risotto-cook requires `out` or `back`.");
+  }
   return {
     targetEnv,
+    risottoCook,
     dryRun: argv.includes("--dry-run"),
     credentialsOut,
     rotate: argv.includes("--rotate"),
@@ -587,6 +616,12 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   } = deps;
 
   const options = parseSeedKitchenArgs(argv);
+  if (options.risottoCook) {
+    execFile("pnpm", ["exec", "wrangler", "d1", "execute", "DB", "--remote", "--env", "qa", "--command", buildRisottoCookSql(options.risottoCook)], {
+      stdio: "inherit",
+    });
+    return;
+  }
   const passwords = generatePasswords();
   // --rotate invalidates every existing scratch user in place instead of minting a new batch,
   // so a rotation never leaves a fresh, never-yet-invalidated scratch password in the database
