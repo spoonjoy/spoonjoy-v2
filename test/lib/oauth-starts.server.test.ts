@@ -181,21 +181,22 @@ describe("a long address", () => {
   const long = (letter: string, length = 2_000) => `/oauth/authorize?state=${letter.repeat(length)}`;
   const longest = { apple: 2_575, github: 2_574, google: 2_574, oidc: 2_576 };
 
-  it("makes the same decision for the same address across random states", async () => {
-    const request = new Request("https://spoonjoy.app/auth/github");
+  // 2,626 characters fitted with most random states and not with others, so signing in with these two sometimes ended on /recipes.
+  it.each(["github", "google"] as const)("that only some random states left room for never comes back from %s", async (provider) => {
+    const request = new Request(`https://spoonjoy.app/auth/${provider}`);
     const destination = long("b", 2_626 - "/oauth/authorize?state=".length);
     const destinations = new Set<string>();
     for (let i = 0; i < 1_000; i++) {
       const state = generateOAuthState();
       const data = resolveOAuthStartSessionData(request, state, { codeVerifier: "v".repeat(43), nonce: "n".repeat(43) });
       data.redirectTo = destination;
-      data.redirectUri = "https://spoonjoy.app/auth/github/callback";
-      const line = await commitOAuthStartSession(request, "github", data, env);
+      data.redirectUri = `https://spoonjoy.app/auth/${provider}/callback`;
+      const line = await commitOAuthStartSession(request, provider, data, env);
       const name = line.slice(0, line.indexOf("="));
       const stored = await createCookie(name, { secrets: [env.SESSION_SECRET] }).parse(line);
       destinations.add(stored.redirectTo);
     }
-    expect(destinations.size).toBe(1);
+    expect([...destinations]).toEqual(["/recipes"]);
   }, 30_000);
 
   it.each(PROVIDERS)("the longest address guaranteed to fit starts %s beside another", async (provider) => {
@@ -260,7 +261,7 @@ describe("a long address", () => {
     expect(await three.cancel()).toBe(login(long("c"), "access_denied"));
   });
 
-  it.each([["short", 20], ["ordinary", 40], ["long", 2_000], ["the longest", 2_600]])("%s, however many starts are left unfinished, leaves room in the Cookie header for the rest", async (_name, length) => {
+  it.each([["short", 20], ["ordinary", 40], ["long", 2_000], ["the longest", longest.github - "/oauth/authorize?state=".length]])("%s, however many starts are left unfinished, leaves room in the Cookie header for the rest", async (_name, length) => {
     const ana = await createUser(db, "ana@example.com", "ana_links", "testPassword123");
     const browser = new Browser();
     await browser.signIn(ana.id);
