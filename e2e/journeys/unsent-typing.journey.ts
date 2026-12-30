@@ -63,6 +63,22 @@ test("an unsent change to a step's saved description comes back", async ({ page 
   await testInfo.attach("unsent-step", { body: await again.screenshot(), contentType: "image/png" });
 });
 
+// ROADMAP: not something new: keeps words typed while a page is still starting
+test("a change typed into a saved description before the page is ready stays", async ({ page }) => {
+  const description = page.getByRole("textbox", { name: "Description", exact: true });
+  let letCodeLoad = () => {};
+  const held = new Promise<void>((resolve) => { letCodeLoad = resolve; });
+  await page.route("**/assets/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/recipes/qa-kitchen-recipe-risotto/steps/qa-kitchen-recipe-risotto-step-1/edit", { waitUntil: "commit" });
+  await description.fill("Steep saffron before the page is ready.");
+  letCodeLoad();
+  await waitForHydration(page);
+  await expect(description).toHaveValue("Steep saffron before the page is ready.");
+});
+
 // ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
 test("a note for one day comes back on that day only", async ({ page }, testInfo) => {
   const path = "/plan?week=2027-03-01";
