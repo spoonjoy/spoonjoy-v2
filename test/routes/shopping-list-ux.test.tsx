@@ -309,6 +309,7 @@ describe("shopping list UX updates", () => {
     render(<Stub initialEntries={["/shopping-list"]} />);
 
     expect(await screen.findByText("chicken thigh")).toBeInTheDocument();
+    expect(screen.getByTestId("shopping-list-checklist-board").closest(".sj-page-frame")).toHaveAttribute("data-layout", "shopping-sources");
     expect(screen.getByTestId("shopping-list-page-header")).not.toHaveClass("lg:max-w-[40rem]");
     expect(screen.getByTestId("shopping-list-checklist-board")).toHaveClass("lg:max-w-[40rem]");
   });

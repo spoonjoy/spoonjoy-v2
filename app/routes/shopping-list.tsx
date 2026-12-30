@@ -344,7 +344,7 @@ export default function ShoppingList() {
   };
 
   return (
-    <CookbookPage>
+    <CookbookPage frameLayout={displayItems.length > 0 ? "shopping-sources" : undefined}>
       <div className="mx-auto max-w-4xl">
         <header className="pb-6" data-testid="shopping-list-page-header">
           <div className="flex min-h-11 items-center justify-between gap-4 font-sj-ui text-sm font-bold">

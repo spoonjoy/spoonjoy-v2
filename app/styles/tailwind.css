@@ -624,7 +624,7 @@ body:has(#cook) .sj-site-footer {
 }
 
 @media (min-width: 1024px) {
-  :root:not([data-fold="vertical"]) .sj-page-frame:has(> .sj-shopping-sources) {
+  :root:not([data-fold="vertical"]) .sj-page-frame[data-layout="shopping-sources"] {
     display: grid;
     grid-template-columns: minmax(0, 40rem) minmax(0, 20rem);
     /* A pane taller than the header and the list grows the list's row, never the header's. */
@@ -635,13 +635,13 @@ body:has(#cook) .sj-site-footer {
   }
 
   /* Auto margins would shrink a grid item to its content and centre it (as fold.css notes). */
-  :root:not([data-fold="vertical"]) .sj-page-frame:has(> .sj-shopping-sources) > :first-child {
+  :root:not([data-fold="vertical"]) .sj-page-frame[data-layout="shopping-sources"] > :first-child {
     grid-column: 1;
     grid-row: 1;
     margin-inline: 0;
   }
 
-  :root:not([data-fold="vertical"]) .sj-page-frame:has(> .sj-shopping-sources) > [data-testid="shopping-list-checklist-board"] {
+  :root:not([data-fold="vertical"]) .sj-page-frame[data-layout="shopping-sources"] > [data-testid="shopping-list-checklist-board"] {
     grid-column: 1;
     grid-row: 2;
     margin-inline: 0;
