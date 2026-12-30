@@ -2903,12 +2903,15 @@ describe("Recipes $id Route", () => {
             savedInCookbookIds: [],
             isSaved: saved,
           }),
-          action: async ({ request }) => {
-            const intent = (await request.formData()).get("intent") as string | null;
-            intents.push(intent);
-            if ("success" in answer) saved = intent === "saveRecipe";
-            return answer;
-          },
+          action: (args) => clientAction({
+            ...args,
+            serverAction: async () => {
+              const intent = (await args.request.formData()).get("intent") as string | null;
+              intents.push(intent);
+              if ("success" in answer) saved = intent === "saveRecipe";
+              return answer;
+            },
+          } as never) as never,
         },
       ]);
 

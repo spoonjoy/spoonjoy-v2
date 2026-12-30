@@ -183,7 +183,7 @@
   "app/routes/recipes.$id.tsx": {
     "react(only-export-components)": 1,
     "react(purity)": 1,
-    "react(set-state-in-effect)": 5,
+    "react(set-state-in-effect)": 4,
     "react-hooks(exhaustive-deps)": 1
   },
   "app/routes/recipes._index.tsx": {

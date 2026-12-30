@@ -67,7 +67,7 @@ import { useWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
-import { tellWhenAnswered } from "~/domains/community-and-federation";
+import { tellSenderOutcome, tellWhenAnswered } from "~/domains/community-and-federation";
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {
   return loadRecipeDetail({ request, params, context });
@@ -126,7 +126,8 @@ export async function action({ request, params, context }: Route.ActionArgs) {
   return handleRecipeDetailAction({ request, params, context });
 }
 
-export async function clientAction({ request, params, serverAction }: Route.ClientActionArgs) {
+export async function clientAction(args: Route.ClientActionArgs) {
+  const { request, params, serverAction } = args;
   const formData = await request.clone().formData();
   const confirmDeletion = (result: unknown) => {
     // Both delete implementations redirect here only after the delete/tombstone commit. A
@@ -143,7 +144,7 @@ export async function clientAction({ request, params, serverAction }: Route.Clie
     }
   };
   try {
-    const result = await serverAction();
+    const result = formData.has("sendId") ? await tellSenderOutcome(args, serverAction) : await serverAction();
     confirmDeletion(result);
     return result;
   } catch (error) {
@@ -317,10 +318,6 @@ function RecipeDetail() {
   const saveFetcher = useFetcher<typeof action>();
   const savingIntent = saveFetcher.formData?.get("intent");
   const isSaved = savingIntent ? savingIntent === "saveRecipe" : loaderData.isSaved === true;
-  useEffect(() => {
-    const result = saveFetcher.data as { error?: unknown } | undefined;
-    if (typeof result?.error === "string") toast(result.error, { tone: "destructive" });
-  }, [saveFetcher.data]);
 
   // Track which cookbooks this recipe is saved in (optimistic UI)
   const [savedCookbookIds, setSavedCookbookIds] = useState<Set<string>>(
@@ -840,7 +837,12 @@ function RecipeDetail() {
                   variant="outline"
                   pressed={isSaved}
                   onPressedChange={(pressed) => {
-                    void saveFetcher.submit({ intent: pressed ? "saveRecipe" : "unsaveRecipe" }, { method: "post" });
+                    const form = new FormData();
+                    form.set("intent", pressed ? "saveRecipe" : "unsaveRecipe");
+                    tellWhenAnswered(form, (answer) => {
+                      if (typeof answer?.error === "string") toast(answer.error, { tone: "destructive" });
+                    });
+                    void saveFetcher.submit(form, { method: "post" });
                   }}
                   className="w-full justify-start"
                   data-testid="save-recipe-toggle"

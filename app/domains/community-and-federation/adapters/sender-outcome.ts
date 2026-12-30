@@ -1,4 +1,3 @@
-import type { ClientActionFunctionArgs } from "react-router";
 import { keepPageWhenLost } from "~/lib/lost-request";
 
 /** What the server said to a report or a block. */
@@ -26,7 +25,7 @@ export function tellWhenAnswered(form: HTMLFormElement | FormData, tell: Tell): 
  * The clientAction reports and blocks post to: `keepPageWhenLost`, then the sender's `tell`. It runs here because a
  * component can be off the page before it sees its answer: the person left, or what they hid went with the reload.
  */
-export async function tellSenderOutcome(args: ClientActionFunctionArgs, send?: () => Promise<unknown>): Promise<unknown> {
+export async function tellSenderOutcome(args: { request: Request; serverAction: () => Promise<unknown> }, send?: () => Promise<unknown>): Promise<unknown> {
   const form = args.request.clone().formData();
   let answer: unknown;
   try {
