@@ -21,8 +21,7 @@
     "react(only-export-components)": 1
   },
   "app/components/moderation/ReportOrBlockButton.tsx": {
-    "react(only-export-components)": 1,
-    "react(set-state-in-effect)": 1
+    "react(only-export-components)": 1
   },
   "app/components/motion/lazy-motion.tsx": {
     "react(only-export-components)": 1

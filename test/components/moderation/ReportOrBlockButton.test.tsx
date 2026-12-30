@@ -1,13 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { Link, useRouteError } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestRoutesStub } from "../../utils";
 import { ReportOrBlockButton } from "~/components/moderation/ReportOrBlockButton";
+import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
+import { clientAction } from "~/routes/moderation";
 
-const toast = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
 vi.mock("~/lib/ouro/toast", () => ({ toast }));
 
-function renderButton(act: (fields: Record<string, FormDataEntryValue>) => Promise<unknown>) {
+beforeEach(() => toast.mockClear());
+afterEach(cleanup);
+
+/** The moderation page's action as the browser runs it, over what the server answers. */
+const moderation = (answer: (fields: Record<string, FormDataEntryValue>) => Promise<unknown>) => ({
+  path: "/moderation",
+  action: ({ request, params }: { request: Request; params: object }) =>
+    clientAction({ request, params, serverAction: async () => answer(Object.fromEntries(await request.formData())) } as never) as never,
+});
+
+function renderButton(answer: (fields: Record<string, FormDataEntryValue>) => Promise<unknown>) {
   const Stub = createTestRoutesStub([
     {
       path: "/recipes/r1",
@@ -15,7 +29,7 @@ function renderButton(act: (fields: Record<string, FormDataEntryValue>) => Promi
         <ReportOrBlockButton targetType="recipe" targetId="r1" chefId="c1" chefUsername="loud_chef" targetLabel="this recipe" triggerTestId="report" />
       ),
     },
-    { path: "/moderation", action: async ({ request }: { request: Request }) => act(Object.fromEntries(await request.formData())) },
+    moderation(answer),
   ]);
   render(<Stub initialEntries={["/recipes/r1"]} />);
 }
@@ -23,8 +37,8 @@ function renderButton(act: (fields: Record<string, FormDataEntryValue>) => Promi
 describe("ReportOrBlockButton", () => {
   it("reports the content with a reason and details, then thanks the chef", async () => {
     const user = userEvent.setup();
-    const act = vi.fn(async () => ({ intent: "report", success: true }));
-    renderButton(act);
+    const answer = vi.fn(async () => ({ intent: "report", success: true }));
+    renderButton(answer);
 
     await user.click(await screen.findByTestId("report"));
     expect(await screen.findByRole("dialog", { name: "Report this recipe" })).toBeInTheDocument();
@@ -35,7 +49,7 @@ describe("ReportOrBlockButton", () => {
     await user.click(send);
 
     await waitFor(() =>
-      expect(act).toHaveBeenCalledWith({ intent: "report", targetType: "recipe", targetId: "r1", reason: "spam", details: "ads" }),
+      expect(answer).toHaveBeenCalledWith({ intent: "report", targetType: "recipe", targetId: "r1", reason: "spam", details: "ads" }),
     );
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Thanks\./), { tone: "success" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -43,26 +57,151 @@ describe("ReportOrBlockButton", () => {
 
   it("blocks the chef", async () => {
     const user = userEvent.setup();
-    const act = vi.fn(async () => ({ intent: "block", success: true }));
-    renderButton(act);
+    const answer = vi.fn(async () => ({ intent: "block", success: true }));
+    renderButton(answer);
 
     await user.click(await screen.findByRole("button", { name: "Report" }));
     await user.click(await screen.findByRole("button", { name: "Block @loud_chef" }));
-    await waitFor(() => expect(act).toHaveBeenCalledWith({ intent: "block", chefId: "c1" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith({ intent: "block", chefId: "c1" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining("You blocked @loud_chef"), { tone: "success" }));
   });
 
   it("shows the server's error, or a generic one", async () => {
     const user = userEvent.setup();
-    const act = vi.fn()
+    const answer = vi.fn()
       .mockResolvedValueOnce({ intent: "block", success: false, error: "You can't block yourself." })
       .mockResolvedValueOnce({ intent: "block", success: false });
-    renderButton(act);
+    renderButton(answer);
 
     await user.click(await screen.findByRole("button", { name: "Report" }));
     await user.click(await screen.findByRole("button", { name: "Block @loud_chef" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You can't block yourself.");
     await user.click(screen.getByRole("button", { name: "Block @loud_chef" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Spoonjoy didn't record that and sent back no reason. Try again."));
+  });
+});
+
+// The person can leave before the answer, or what they hid can go with the page's reload. They still hear, once (#1774).
+describe("how a report or block ended, when its button may be gone", () => {
+  const THANKS = expect.stringMatching(/^Thanks\./);
+
+  function Page() {
+    return (
+      <>
+        <ReportOrBlockButton targetType="recipe" targetId="r1" chefId="c1" chefUsername="loud_chef" targetLabel="this recipe" />
+        <Link to="/elsewhere">Leave</Link>
+      </>
+    );
+  }
+
+  /** Opens the page and sends, with the server's answer held back until `answer` or `fail`. */
+  async function send(what: "report" | "block") {
+    const user = userEvent.setup();
+    let settle!: { resolve: (answer: unknown) => void; reject: (error: unknown) => void };
+    const server = vi.fn(() => new Promise<unknown>((resolve, reject) => { settle = { resolve, reject }; }));
+    const Stub = createTestRoutesStub([
+      { path: "/", Component: Page, ErrorBoundary: () => <p>{`Error page: ${(useRouteError() as Error).message}`}</p> },
+      { path: "/elsewhere", Component: () => <p>Another page</p> },
+      moderation(server),
+    ]);
+    render(<Stub initialEntries={["/"]} />);
+    await user.click(await screen.findByRole("button", { name: "Report" }));
+    await user.click(await screen.findByRole("radio", { name: "Spam" }));
+    await user.click(screen.getByRole("button", { name: what === "report" ? "Send report" : "Block @loud_chef" }));
+    await waitFor(() => expect(server).toHaveBeenCalledTimes(1));
+    const close = async () => {
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    return {
+      close,
+      leave: async () => {
+        await close();
+        await user.click(screen.getByRole("link", { name: "Leave" }));
+        await screen.findByText("Another page");
+      },
+      answer: (answer: object) => act(async () => settle.resolve(answer)),
+      fail: (error: unknown) => act(async () => settle.reject(error)),
+    };
+  }
+
+  it("thanks someone who left the page before their report was answered", async () => {
+    const sent = await send("report");
+    await sent.leave();
+    expect(toast).not.toHaveBeenCalled();
+    await sent.answer({ intent: "report", success: true });
+    expect(toast.mock.calls).toEqual([[THANKS, { tone: "success" }]]);
+    expect(screen.getByText("Another page")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["report", "Your report didn't go through.", "That content no longer exists"],
+    ["block", "Blocking @loud_chef didn't work.", "That chef doesn't exist"],
+  ] as const)("says a %s was refused, and why, to someone who left the page", async (what, title, error) => {
+    const sent = await send(what);
+    await sent.leave();
+    await sent.answer({ intent: what, success: false, error });
+    expect(toast.mock.calls).toEqual([[title, { tone: "destructive", description: error, duration: Infinity }]]);
+  });
+
+  it("says a report was refused to someone who closed the dialog and stayed", async () => {
+    const sent = await send("report");
+    await sent.close();
+    await sent.answer({ intent: "report", success: false, error: "That content no longer exists" });
+    expect(toast.mock.calls).toEqual([["Your report didn't go through.", expect.objectContaining({ description: "That content no longer exists" })]]);
+  });
+
+  it("leaves a refusal to the dialog while that is open", async () => {
+    const sent = await send("block");
+    await sent.answer({ intent: "block", success: false, error: "That chef doesn't exist" });
+    expect(screen.getByRole("alert")).toHaveTextContent("That chef doesn't exist");
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("says once that a report got no answer", async () => {
+    const sent = await send("report");
+    await sent.leave();
+    await sent.fail(new TypeError("Failed to fetch"));
+    expect(toast.mock.calls).toEqual([[NETWORK_FAILURE_MESSAGE, expect.objectContaining({ tone: "destructive" })]]);
+  });
+
+  it("says a report failed at the server to someone who left the page", async () => {
+    const sent = await send("report");
+    await sent.leave();
+    await sent.fail(new Error("the server broke"));
+    expect(toast.mock.calls).toEqual([["Your report didn't go through.", expect.objectContaining({ description: expect.stringContaining("no reason") })]]);
+    expect(screen.getByText("Another page")).toBeInTheDocument();
+  });
+
+  it("leaves a failure at the server to the error page while they are on it", async () => {
+    const sent = await send("report");
+    await sent.fail(new Error("the server broke"));
+    expect(await screen.findByText("Error page: the server broke")).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("thanks them once when the answer and the page without the button arrive together", async () => {
+    const user = userEvent.setup();
+    let hide!: () => void;
+    function HidingPage() {
+      const [hidden, setHidden] = useState(false);
+      hide = () => setHidden(true);
+      return hidden ? <p>You've hidden this recipe.</p> : <Page />;
+    }
+    const { path, action } = moderation(async () => ({ intent: "report", success: true }));
+    const Stub = createTestRoutesStub([
+      { path: "/", Component: HidingPage },
+      { path, action: async (args) => {
+        const answer = await action(args);
+        act(hide);
+        return answer;
+      } },
+    ]);
+    render(<Stub initialEntries={["/"]} />);
+    await user.click(await screen.findByRole("button", { name: "Report" }));
+    await user.click(await screen.findByRole("radio", { name: "Spam" }));
+    await user.click(screen.getByRole("button", { name: "Send report" }));
+    expect(await screen.findByText("You've hidden this recipe.")).toBeInTheDocument();
+    expect(toast.mock.calls).toEqual([[THANKS, { tone: "success" }]]);
   });
 });
