@@ -25,7 +25,7 @@ test("blocking a chef says it worked, and their page says why it is hidden @muta
   });
 });
 
-test("someone who leaves before the answer still hears that the chef was blocked @mutates", async ({ page, isMobile, expectConsoleError, verifyAfterReload }) => {
+test("someone who leaves before the answer still hears that the chef was blocked @mutates", async ({ page, isMobile, expectConsoleError, verifyAfterReload }, testInfo) => {
   expectConsoleError(/404/, { url: /\/users\/qa_kitchen_newbie/ });
   expectConsoleError(/404/, { url: /\/users\/qa_kitchen_newbie/, optional: true });
 
@@ -58,6 +58,7 @@ test("someone who leaves before the answer still hears that the chef was blocked
   release();
   await expect(said).toHaveCount(1);
   await expect(said).toBeVisible();
+  await testInfo.attach("blocked-after-leaving", { body: await page.screenshot({ animations: "disabled" }), contentType: "image/png" });
   await page.unroute(sending);
 
   await page.goto("/users/qa_kitchen_newbie");
