@@ -21,12 +21,12 @@ export function KeepTyping({ userId }: { userId: string | null }) {
   useEffect(() => setRouterBusy(busy), [busy]);
 
   useEffect(() => {
-    const typed = new Set<HTMLFormElement>();
+    const typed = new Set<Element>();
     const noteForm = (event: Event) => {
-      const form = event.target instanceof Element ? event.target.closest("form") : null;
-      if (form?.method === "post") typed.add(form);
+      const form = event.target instanceof Element ? event.target.closest('form[method="post" i], [data-keep-typing="on"]') : null;
+      if (form) typed.add(form);
     };
-    const forgetForm = (event: Event) => typed.delete(event.target as HTMLFormElement);
+    const forgetForm = (event: Event) => typed.delete(event.target as Element);
     const offerReload = (event: Event) => {
       if (![...typed].some((form) => form.isConnected)) return;
       event.preventDefault();

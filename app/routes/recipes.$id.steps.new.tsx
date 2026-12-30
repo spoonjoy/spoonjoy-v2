@@ -129,6 +129,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
           stepNum: { lt: nextStepNum },
         },
         select: {
+          id: true,
           stepNum: true,
           stepTitle: true,
         },

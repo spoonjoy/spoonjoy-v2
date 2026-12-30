@@ -10,6 +10,8 @@ const PREFIX = "spoonjoy-typing:";
 const OWNER_KEY = `${PREFIX}owner`;
 const KEEP_FOR_MS = 7 * 24 * 60 * 60_000;
 const KEEP_ATTRIBUTE = "data-keep-typing";
+/** On a part of the page that can move or go, such as a recipe step: its id, so its text never lands in another. */
+const PART_ATTRIBUTE = "data-typing-part";
 const SETTLE_AFTER_MS = 1000;
 const FIELDS = "input, textarea, select";
 const INPUT_TYPES = new Set(["text", "url", "email", "tel", "number", "date", "time", "datetime-local"]);
@@ -29,12 +31,23 @@ interface Typed extends Kept {
   key: string;
   /** On its way to the server, so not in storage: a page closed now must not offer to send it twice. */
   sent: boolean;
+  lastSent?: string | undefined;
+  /** Text that is finished with while the page still shows it. It isn't kept again until it is changed. */
+  done?: string | undefined;
 }
 
 let account: string | null = null;
+/** Whose typing this page last held, signed out or not. */
+let lastAccount: string | null = null;
 let routerBusy = false;
 const fields = new Map<Field, Typed>();
 const states = new Map<string, Typed>();
+/** Sent, and the router hasn't finished with it. */
+const waiting = new Set<Typed>();
+/** Fields tracked since the page loaded, so one drawn again isn't taken for one the server filled in. */
+const seen = new Set<string>();
+
+const nameIn = ({ path, key }: Pick<Typed, "path" | "key">) => `${path} ${key}`;
 
 const pageKey = (path: string) => `${PREFIX}user:${encodeURIComponent(account ?? "")}:${path}`;
 
@@ -48,10 +61,11 @@ function storing<T>(call: () => T): T | undefined {
 }
 
 function readPage(path: string): Record<string, Kept> | undefined {
-  return storing(() => {
-    const saved = account === null ? null : localStorage.getItem(pageKey(path));
-    return saved === null ? undefined : (JSON.parse(saved) as { kept: Record<string, Kept> }).kept;
-  });
+  return storing(() => (account === null ? undefined : keptIn(localStorage.getItem(pageKey(path)))));
+}
+
+function keptIn(saved: string | null): Record<string, Kept> | undefined {
+  return saved === null ? undefined : (JSON.parse(saved) as { kept: Record<string, Kept> }).kept;
 }
 
 function change(path: string, edit: (kept: Record<string, Kept>) => void): void {
@@ -70,7 +84,7 @@ function forget({ path, key }: Pick<Typed, "path" | "key">): void {
 }
 
 function store(typed: Typed): void {
-  if (typed.text === typed.from[0]) forget(typed);
+  if (typed.text === typed.from[0] || typed.text === typed.done) forget(typed);
   else change(typed.path, (kept) => { kept[typed.key] = { from: typed.from, text: typed.text }; });
 }
 
@@ -106,7 +120,8 @@ function keyOf(field: Field, among: Field[]): string {
       (input): input is HTMLInputElement => input instanceof HTMLInputElement && input.type === "hidden" && SUBJECT.test(input.name),
     );
     return JSON.stringify([
-      other.form?.getAttribute("action") ?? "",
+      (other.form?.getAttribute("action") ?? "").split("?")[0],
+      other.closest(`[${PART_ATTRIBUTE}]`)?.getAttribute(PART_ATTRIBUTE) ?? "",
       ...about.map((input) => `${input.name}=${input.value}`),
       other.name || other.labels?.[0]?.textContent || other.getAttribute("aria-label") || "",
     ]);
@@ -132,12 +147,14 @@ function type(field: Field, text: string): void {
 function track(field: Field, typed: Omit<Typed, "path" | "sent">): Typed {
   const tracked = { ...typed, path: window.location.pathname, sent: false };
   fields.set(field, tracked);
+  seen.add(nameIn(tracked));
   return tracked;
 }
 
 /** Puts kept text back in the fields the page shows now: a dialog's fields only appear once it opens. */
 function putBack(): void {
-  const page = readPage(window.location.pathname);
+  const path = window.location.pathname;
+  const page = readPage(path);
   if (!page) return;
   const shown = keptFields();
   for (const field of shown) {
@@ -146,6 +163,11 @@ function putBack(): void {
     const kept = page[key];
     if (!kept) continue;
     const { text } = kept;
+    // Saved since, perhaps elsewhere: kept any longer, it would come back over what is saved next.
+    if (startOf(field) === text && !seen.has(nameIn({ path, key }))) {
+      forget({ path, key });
+      continue;
+    }
     // A time that starts at "now" is different each time the form opens.
     const startsAtNow = field.type === "datetime-local";
     if (field.value !== text && !startsAtNow && !kept.from.includes(field.value)) continue;
@@ -162,12 +184,19 @@ function noteTyping(event: Event): void {
   noteField(field as Field);
 }
 
-function noteField(field: Field): void {
-  const typed = fields.get(field) ?? track(field, { key: keyOf(field, keptFields()), from: [startOf(field)], text: "" });
+function noteField(field: Field, start = startOf(field)): void {
+  const typed = fields.get(field) ?? track(field, { key: keyOf(field, keptFields()), from: [start], text: "" });
   typed.text = field.value;
+  if (typed.text !== typed.done) typed.done = undefined;
+  waiting.delete(typed);
   // Typed again after it was sent: this is new.
   typed.sent = false;
   store(typed);
+}
+
+/** For a field that changes without a typing event, such as a number's + and −, once the page shows the change. */
+export function typingChanged(field: Field, start: string): void {
+  if (fields.has(field) || field.value !== start) noteField(field, start);
 }
 
 const errorShown = () => document.querySelector("[data-route-error]") !== null;
@@ -178,9 +207,9 @@ function letGo(): void {
   if (gone.length === 0) return;
   for (const [field] of gone) fields.delete(field);
   putBack();
-  const live = new Set([...fields.values()].map(({ path, key }) => `${path} ${key}`));
+  const live = new Set([...fields.values()].map(nameIn));
   for (const [, typed] of gone) {
-    if (live.has(`${typed.path} ${typed.key}`)) continue;
+    if (live.has(nameIn(typed))) continue;
     // An error page took the form's place: nobody threw the text away.
     if (errorShown() && typed.path === window.location.pathname) store(typed);
     else forget(typed);
@@ -191,6 +220,12 @@ function letGo(): void {
 function forgetReplaced(): void {
   for (const [field, typed] of fields) {
     if (typed.sent || field.value === typed.text) continue;
+    // A number written another way: 1.50 becomes 1.5 when its field is left.
+    if (field.value !== "" && Number(field.value) === Number(typed.text)) {
+      typed.text = field.value;
+      store(typed);
+      continue;
+    }
     fields.delete(field);
     forget(typed);
   }
@@ -218,6 +253,8 @@ export function sendTyping(form?: HTMLFormElement): void {
   const sent = [...[...fields].filter(([field]) => !form || field.form === form).map(([, typed]) => typed), ...states.values()];
   for (const typed of sent) {
     typed.sent = true;
+    typed.lastSent = typed.text;
+    waiting.add(typed);
     if (!typed.from.includes(typed.text)) typed.from = [...typed.from, typed.text];
     forget(typed);
   }
@@ -228,13 +265,41 @@ export function sendTyping(form?: HTMLFormElement): void {
 /** Lets go of a field whose text was used, such as ingredients once they are read. */
 export function typingUsed(field: Field): void {
   const typed = fields.get(field);
-  if (!typed) return;
-  fields.delete(field);
-  forget(typed);
+  if (typed) finish(typed);
+}
+
+function finish(typed: Typed): void {
+  typed.done = typed.text;
+  store(typed);
+}
+
+/** A form gets a new write token once the server took what it sent, even when the form stays filled in. */
+function noteNewToken(input: Node): void {
+  if (!(input instanceof HTMLInputElement) || input.type !== "hidden" || !/token$/i.test(input.name)) return;
+  for (const [field, typed] of fields) if (field.form === input.form && typed.text === typed.lastSent) finish(typed);
+}
+
+/** Another tab sent this same text or threw it away, so this one mustn't bring it back. */
+function noteOtherTab({ key, oldValue, newValue }: StorageEvent): void {
+  storing(() => {
+    for (const typed of [...fields.values(), ...states.values()]) {
+      if (key !== pageKey(typed.path) || keptIn(newValue)?.[typed.key]) continue;
+      if (keptIn(oldValue)?.[typed.key]?.text === typed.text) typed.done = typed.text;
+    }
+  });
 }
 
 export function setRouterBusy(busy: boolean): void {
   routerBusy = busy;
+  if (busy) {
+    // The page's code can take over a second to arrive before a send starts, and by then the text was kept again.
+    for (const typed of waiting) {
+      typed.sent = true;
+      forget(typed);
+    }
+    return;
+  }
+  waiting.clear();
   settle();
 }
 
@@ -242,26 +307,40 @@ export function setRouterBusy(busy: boolean): void {
 export function keepTyping(userId: string | null): () => void {
   account = userId;
   clearOld();
+  if (userId !== lastAccount) states.clear();
   if (userId === null) return () => {};
+  const othersTyping = lastAccount !== null && lastAccount !== userId;
+  lastAccount = userId;
 
   const onSubmit = (event: Event) => { if (isPost(event.target as HTMLFormElement)) sendTyping(event.target as HTMLFormElement); };
   const onReset = (event: Event) => {
-    for (const [field] of fields) if (field.form === event.target) typingUsed(field);
+    for (const [field, typed] of fields) {
+      if (field.form !== event.target) continue;
+      fields.delete(field);
+      forget(typed);
+    }
   };
   const onHide = () => { letGo(); forgetReplaced(); };
-  const observer = new MutationObserver(() => { letGo(); putBack(); });
+  const observer = new MutationObserver((changes) => {
+    const values = changes.filter(({ type: kind }) => kind === "attributes");
+    for (const { target } of values) noteNewToken(target);
+    if (values.length === changes.length) return;
+    letGo();
+    putBack();
+  });
 
   putBack();
   // Typed before the page was ready to listen.
-  for (const field of keptFields()) if (!fields.has(field) && field.value !== startOf(field)) noteField(field);
+  if (!othersTyping) for (const field of keptFields()) if (!fields.has(field) && field.value !== startOf(field)) noteField(field);
 
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["value"] });
   document.addEventListener("input", noteTyping, true);
   document.addEventListener("change", noteTyping, true);
   document.addEventListener("submit", onSubmit, true);
   document.addEventListener("reset", onReset, true);
   document.addEventListener("visibilitychange", onHide);
   window.addEventListener("pagehide", onHide);
+  window.addEventListener("storage", noteOtherTab);
   return () => {
     observer.disconnect();
     document.removeEventListener("input", noteTyping, true);
@@ -270,6 +349,7 @@ export function keepTyping(userId: string | null): () => void {
     document.removeEventListener("reset", onReset, true);
     document.removeEventListener("visibilitychange", onHide);
     window.removeEventListener("pagehide", onHide);
+    window.removeEventListener("storage", noteOtherTab);
     // The app's own error page took over: what was sent may not have arrived.
     keepSent();
     fields.clear();
@@ -288,6 +368,8 @@ export function noteState(path: string, name: string, start: string, text: strin
   const typed = states.get(name) ?? { path, key: stateKey(name), from: [start], text, sent: false };
   states.set(name, typed);
   typed.text = text;
+  if (text !== typed.done) typed.done = undefined;
+  waiting.delete(typed);
   typed.sent = false;
   store(typed);
 }

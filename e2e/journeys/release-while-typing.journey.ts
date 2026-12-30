@@ -48,7 +48,7 @@ test("a report typed before a release is still there after it, and after the rel
   await expect(details).toHaveValue(TYPED);
 });
 
-test("without that offer, the page reloads by itself and the typed text is gone", async ({ page, expectConsoleError }) => {
+test("without that offer, the page reloads by itself and closes the report", async ({ page, expectConsoleError }) => {
   await page.addInitScript(() => window.addEventListener("spoonjoy:reload-needed", (event) => event.stopImmediatePropagation()));
   const { report } = await reportAfterARelease(page, expectConsoleError);
   await expect(report).toBeHidden();

@@ -15,11 +15,13 @@ async function closeAndOpenAgain(page: Page, path: string): Promise<Page> {
     asked.push(dialog.type());
     void dialog.accept();
   });
+  // Opened first, because WebKit's browser goes with its last tab.
+  const next = await page.context().newPage();
   const closed = page.waitForEvent("close");
   await page.close({ runBeforeUnload: true });
   await closed;
   expect(asked, "boxes the browser opened").toEqual([]);
-  return open(await page.context().newPage(), path);
+  return open(next, path);
 }
 
 async function open(page: Page, path: string): Promise<Page> {
@@ -46,6 +48,7 @@ test("a recipe half written comes back after its tab is closed, until Cancel", a
   await again.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(again).not.toHaveURL(/\/recipes\/new/);
   await open(again, "/recipes/new");
+  await expect(again.getByRole("button", { name: "Add Step" })).toBeEnabled();
   await expect(title(again)).toHaveValue("");
   await expect(instructions(again)).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dropState, keepSent, keepTyping, keptState, noteState, sendTyping, setRouterBusy, typingUsed } from "~/lib/kept-typing";
+import { dropState, keepSent, keepTyping, keptState, noteState, sendTyping, setRouterBusy, typingChanged, typingUsed } from "~/lib/kept-typing";
 
 type AnyField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -87,6 +87,43 @@ describe("typing kept across a closed page", () => {
     expect(field("bio").value).toBe("Chef");
     open(bio("Cook"));
     expect(field("bio").value).toBe("Cook and baker");
+  });
+
+  it("forgets text the page now starts from, so it never comes back over a later save", () => {
+    const bio = (text: string) => `<form method="post"><input name="motto" value="${text}"></form>`;
+    localStorage.setItem("spoonjoy-typing:user:ana:/plan", JSON.stringify({
+      at: Date.now(),
+      kept: { [`${JSON.stringify(["", "", "motto"])}#0`]: { from: ["Cook"], text: "Baker" } },
+    }));
+    open(bio("Baker"));
+    expect(stored()).toBeNull();
+  });
+
+  it("follows a part of the page that moved, and goes with one that was removed", () => {
+    const step = (id: string) => `<article data-typing-part="${id}" data-keep-typing="on"><textarea aria-label="Ingredients" id="${id}"></textarea></article>`;
+    const text = (id: string) => (document.getElementById(id) as HTMLTextAreaElement).value;
+    open(step("a") + step("b"));
+    (document.getElementById("b") as HTMLTextAreaElement).value = "2 eggs";
+    document.getElementById("b")!.dispatchEvent(new Event("input", { bubbles: true }));
+    open(step("b") + step("a"));
+    expect([text("a"), text("b")]).toEqual(["", "2 eggs"]);
+    open(step("a"));
+    expect(text("a")).toBe("");
+  });
+
+  it("keeps a number changed by its buttons, and written another way when its field is left", () => {
+    const page = NOTE.replace('name="note"', 'name="scale" value="1"');
+    open(page);
+    typingChanged(field("scale"), "1");
+    expect(stored()).toBeNull();
+    field("scale").value = "1.25";
+    typingChanged(field("scale"), "1");
+    expect(stored()).toContain('"1.25"');
+    write("scale", "1.50");
+    field("scale").value = "1.5";
+    window.dispatchEvent(new Event("pagehide"));
+    open(page);
+    expect(field("scale").value).toBe("1.5");
   });
 
   it("forgets text put back to how it started", () => {
@@ -213,6 +250,17 @@ describe("signing out", () => {
     dropState("/plan", "steps");
   });
 
+  it("leaves nothing for the next account, not even what the page still shows", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    noteState("/plan", "steps", "[]", "[1]");
+    stop();
+    keepTyping(null)();
+    stop = keepTyping("ben");
+    keepSent();
+    expect(stored("/plan", "ben")).toBeNull();
+  });
+
   it("in another tab stops this one writing it back", () => {
     open(NOTE);
     write("note", "Eat out");
@@ -250,6 +298,24 @@ describe("sending", () => {
     submit();
     vi.advanceTimersByTime(1000);
     expect(stored()).toContain("Eat out");
+  });
+
+  it("takes it out again when the send starts late", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    vi.advanceTimersByTime(1000);
+    setRouterBusy(true);
+    expect(stored()).toBeNull();
+    setRouterBusy(false);
+    expect(stored()).toContain("Eat out");
+  });
+
+  it("finds the form again when its address gained a query", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    open(NOTE.replace("/plan", "/plan?week=2027-03-01"));
+    expect(field("note").value).toBe("Eat out");
   });
 
   it("forgets it when the form emptied itself after the answer", () => {
@@ -302,6 +368,78 @@ describe("sending", () => {
   });
 });
 
+describe("text that is finished with while the page still shows it", () => {
+  const renewToken = async () => {
+    document.querySelector('[name="entryToken"]')!.setAttribute("value", "t2");
+    await redrawn();
+  };
+
+  it("isn't kept once the form has a new write token, until it is changed", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(true);
+    setRouterBusy(false);
+    expect(stored()).toContain("Eat out");
+    await renewToken();
+    keepSent();
+    expect(stored()).toBeNull();
+    write("note", "Eat out again");
+    expect(stored()).toContain("Eat out again");
+  });
+
+  it("is still kept when it changed since, or something else on the page did", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    write("note", "Eat in");
+    await renewToken();
+    document.querySelector('[name="date"]')!.setAttribute("value", "2027-03-01");
+    field("note").setAttribute("value", "");
+    await redrawn();
+    expect(stored()).toContain("Eat in");
+  });
+
+  it("isn't kept by leaving a box whose text was used", () => {
+    open(NOTE);
+    write("note", "2 eggs");
+    typingUsed(field("note"));
+    field("note").dispatchEvent(new Event("change", { bubbles: true }));
+    expect(stored()).toBeNull();
+  });
+});
+
+describe("another tab", () => {
+  const PAGE = "spoonjoy-typing:user:ana:/plan";
+  const changedElsewhere = (oldValue: string | null, newValue: string | null, key = PAGE) =>
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue }));
+
+  it("that sent this text stops this one bringing it back", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    noteState("/plan", "steps", "[]", "[1]");
+    const before = stored();
+    localStorage.removeItem(PAGE);
+    changedElsewhere(before, null);
+    keepSent();
+    expect(stored()).toBeNull();
+    noteState("/plan", "steps", "[]", "[1,2]");
+    expect(stored()).toContain("[1,2]");
+    dropState("/elsewhere", "steps");
+  });
+
+  it("that is on another page, still has it, or sent something else leaves this one's alone", () => {
+    open(NOTE);
+    write("note", "Eat in");
+    const mine = stored()!;
+    changedElsewhere(mine, null, "spoonjoy-typing:user:ana:/recipes");
+    changedElsewhere(mine, mine);
+    changedElsewhere(mine.replace("Eat in", "Eat out"), null);
+    keepSent();
+    expect(stored()).toContain("Eat in");
+  });
+});
+
 describe("throwing it away", () => {
   it("happens when the field leaves the page: Cancel, or a closed dialog", async () => {
     open(NOTE);
@@ -325,6 +463,14 @@ describe("throwing it away", () => {
     document.body.innerHTML = NOTE;
     await redrawn();
     expect(field("note").value).toBe("Eat out");
+    expect(stored()).toContain("Eat out");
+  });
+
+  it("doesn't happen when the form is drawn again with the text in it", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    document.body.innerHTML = NOTE.replace('name="note"', 'name="note" value="Eat out"');
+    await redrawn();
     expect(stored()).toContain("Eat out");
   });
 

@@ -20,6 +20,7 @@ import { revalidateUnlessIngredientParse } from "~/lib/ingredient-parse-revalida
 import { unitBesideName } from "~/domains/food-knowledge";
 import { requireUserId } from "~/lib/session.server";
 import { useEffect, useMemo, useState } from "react";
+import { useKeptState } from "~/hooks/use-kept-state";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { Button } from "~/components/ouro/button/button";
 import { Alert } from "~/components/ouro/alert/alert";
@@ -613,10 +614,10 @@ export default function EditStep() {
   const [initialActionData] = useState(actionData);
   const updateFetcher = useFetcher<ActionData>();
   const updateData = updateFetcher.data ?? initialActionData;
-  const [showIngredientForm, setShowIngredientForm] = useState(false);
+  const [showIngredientForm, setShowIngredientForm] = useKeptState("adding ingredients", false);
   const [ingredientToRemove, setIngredientToRemove] = useState<string | null>(null);
-  const [ingredientInputMode, setIngredientInputMode] = useState<IngredientInputMode>('ai');
-  const [parsedIngredients, setParsedIngredients] = useState<ParsedIngredient[]>([]);
+  const [ingredientInputMode, setIngredientInputMode] = useKeptState<IngredientInputMode>("ingredient input", 'ai');
+  const [parsedIngredients, setParsedIngredients] = useKeptState<ParsedIngredient[]>("read ingredients", []);
   const submit = useSubmit();
   const addAllFetcher = useFetcher<ActionData>();
   const [searchParams, setSearchParams] = useSearchParams();
