@@ -333,7 +333,9 @@ describe("the meal plan's calendar link", () => {
 
       it("never shows the new one, when it was made first and its answer comes after", async () => {
         const { until, end } = held();
-        const page = await makeAnother(async (save) => { const answer = await save(); await until; return answer; });
+        let saved = false;
+        const page = await makeAnother(async (save) => { const answer = await save(); saved = true; await until; return answer; });
+        await waitFor(() => expect(saved).toBe(true));
         await page.turnOff();
         await page.off();
         expect(await db.calendarFeed.count()).toBe(0);
