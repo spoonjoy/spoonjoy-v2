@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import {
+  afterUniqueRace,
   D1_WRITE_UNAVAILABLE_CODE,
   D1_WRITE_UNAVAILABLE_MESSAGE,
   d1UnavailableWebResponse,
@@ -315,5 +316,31 @@ describe("idForWriteToken", () => {
       idForWriteToken("spoon:recipe-1", "chef-1", "token-abcdeg"),
     ]);
     expect(new Set([id, ...others]).size).toBe(4);
+  });
+});
+
+describe("afterUniqueRace", () => {
+  const taken = (target: unknown) => Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target } });
+  const keys = [["id"], ["authorId", "title"]];
+
+  it("answers the row the other request made, whichever of the keys collided", async () => {
+    await expect(afterUniqueRace(taken(["id"]), keys, async () => "row")).resolves.toBe("row");
+    await expect(afterUniqueRace(taken(["title", "authorId"]), keys, async () => "row")).resolves.toBe("row");
+  });
+
+  it.each([
+    ["another failure", new Error("disk full")],
+    ["another Prisma failure on the same key", Object.assign(taken(["id"]), { code: "P2003" })],
+    ["a key the caller did not name", taken(["email"])],
+    ["part of a named key", taken(["title"])],
+  ])("throws %s as it was, without looking for a row", async (_case, error) => {
+    const find = vi.fn(async () => "row");
+    await expect(afterUniqueRace(error, keys, find)).rejects.toBe(error);
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it("throws the collision as it was when the row is gone again", async () => {
+    const error = taken(["id"]);
+    await expect(afterUniqueRace(error, keys, async () => null)).rejects.toBe(error);
   });
 });

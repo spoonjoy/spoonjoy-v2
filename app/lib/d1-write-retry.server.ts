@@ -157,6 +157,22 @@ export async function retryD1Write<T>(options: D1WriteRetryOptions<T>, write: ()
   }
 }
 
+/**
+ * What a create that lost a race answers: another request made the same row between this one's look and its write, so
+ * the row is found and used. `fields` lists the unique keys that may collide. Any other failure, or a row that still
+ * can't be found, is thrown as it was.
+ */
+export async function afterUniqueRace<T>(error: unknown, fields: readonly string[][], find: () => Promise<T | null>): Promise<T> {
+  const { code, meta } = error as { code?: unknown; meta?: { target?: unknown } };
+  const target = meta?.target;
+  const matches = Array.isArray(target)
+    && fields.some((expected) => target.length === expected.length && expected.every((field) => target.includes(field)));
+  if (code !== "P2002" || !matches) throw error;
+  const found = await find();
+  if (found === null) throw error;
+  return found;
+}
+
 const WRITE_TOKEN = /^[\w-]{8,100}$/;
 
 /** A form's write token (made when the form opened), or null when it sent none or a malformed one. */
