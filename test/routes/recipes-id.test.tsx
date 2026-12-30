@@ -3191,11 +3191,14 @@ describe("Recipes $id Route", () => {
         },
         {
           path: "/shopping-list",
-          action: async ({ request }) => {
-            const formData = await request.formData();
-            submittedScaleFactor = formData.get("scaleFactor")?.toString() ?? null;
-            return { success: true };
-          },
+          action: (args) => shoppingListClientAction({
+            ...args,
+            serverAction: async () => {
+              const formData = await args.request.formData();
+              submittedScaleFactor = formData.get("scaleFactor")?.toString() ?? null;
+              return { success: true };
+            },
+          } as never) as never,
           Component: () => null,
         },
       ]);
@@ -3251,10 +3254,13 @@ describe("Recipes $id Route", () => {
         { path: "/recipes/:id", Component: RecipeDetail, loader: () => mockData },
         {
           path: "/shopping-list",
-          action: async ({ request }) => {
-            tokens.push((await request.formData()).get("writeToken")?.toString() ?? "");
-            return answers[tokens.length - 1];
-          },
+          action: (args) => shoppingListClientAction({
+            ...args,
+            serverAction: async () => {
+              tokens.push((await args.request.formData()).get("writeToken")?.toString() ?? "");
+              return answers[tokens.length - 1];
+            },
+          } as never) as never,
           Component: () => null,
         },
       ]);

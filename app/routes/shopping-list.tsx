@@ -12,6 +12,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLoaderData, Form, useSubmit, useFetchers, useActionData, useLocation, type ShouldRevalidateFunctionArgs } from "react-router";
 import { revalidateUnlessNetworkFailure, submitOrReportLostRequest } from "~/lib/network-failure";
+import { tellSenderOutcome } from "~/domains/community-and-federation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
 import { useResendLostSubmission } from "~/hooks/use-resend-lost-submission";
 import { controls } from "../../actions/generated/web";
@@ -77,14 +78,16 @@ const IDEMPOTENT_INTENTS = new Set(["clearAll", "clearCompleted"]);
 
 // A submission that got no answer shows a message where the cook acted, instead of the error page
 // (spoonjoy-v2#771: a reset Clear all replaced the list with "That's on our side").
-export async function clientAction({ request, serverAction }: Route.ClientActionArgs) {
+export async function clientAction(args: Route.ClientActionArgs) {
+  const { request, serverAction } = args;
   const formData = await request.clone().formData();
   const intent = formData.get("intent");
   const name = typeof intent === "string" ? intent : null;
   const resend = name !== null && IDEMPOTENT_INTENTS.has(name)
     ? Object.fromEntries([...formData].filter((entry): entry is [string, string] => typeof entry[1] === "string"))
     : null;
-  return submitOrReportLostRequest(serverAction, { intent: name, resend });
+  const send = () => submitOrReportLostRequest(serverAction, { intent: name, resend });
+  return formData.has("sendId") ? tellSenderOutcome(args, send) : send();
 }
 
 export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
