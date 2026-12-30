@@ -1,7 +1,7 @@
 import { chromium, webkit, devices } from "playwright";
 import { randomBytes, createECDH, randomUUID } from "node:crypto";
 import ece from "http_ece";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 export const [base, label = "run"] = process.argv.slice(2);
 const live = base.includes("spoonjoy.app");
 const say = (...parts) => console.log(parts.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" "));
@@ -17,7 +17,14 @@ async function signUp(name, options = {}, kind = "webkit") {
   const page = await context.newPage(); page.setDefaultTimeout(20000);
   const token = randomBytes(5).toString("hex");
   const cook = { name, username: `codex_e2e_v_${token}`, password: `Pw-${randomBytes(15).toString("hex")}`, context, page };
-  if (live) await new Promise((r) => setTimeout(r, 6000)); // under the site's 20 sign-ups a minute
+  if (live) { // an account made as docs/deployment.md says, because sign-up there mails a code
+    await new Promise((r) => setTimeout(r, 6000));
+    Object.assign(cook, JSON.parse(readFileSync(process.env.ACCOUNTS, "utf8"))[cooks.length]);
+    await page.goto(`${base}/login`); await ready(page);
+    await page.locator('input[name="identifier"]').fill(cook.email); await page.locator('input[name="password"]').fill(cook.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click(); await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+    cooks.push(cook); await ready(page); return cook;
+  }
   await page.goto(`${base}/signup`); await ready(page);
   await page.locator('input[name="email"]').fill(`codex-e2e-v-${token}@example.com`);
   await page.locator('input[name="username"]').fill(cook.username);
@@ -29,7 +36,7 @@ async function signUp(name, options = {}, kind = "webkit") {
 }
 async function api(cook, method, path, body) {
   const answer = await cook.page.evaluate(async ([m, p, b]) => {
-    const r = await fetch(`/api/v1${p}`, { method: m, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientMutationId: crypto.randomUUID?.() ?? String(Math.random()), ...b }) });
+    const r = await fetch(`/api/v1${p}`, { method: m, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p === "/tokens" ? b : { clientMutationId: crypto.randomUUID?.() ?? String(Math.random()), ...b }) });
     return { status: r.status, json: await r.json().catch(() => null) };
   }, [method, path, body ?? {}]);
   if (answer.status >= 300) throw new Error(`${method} ${path}: ${answer.status} ${JSON.stringify(answer.json?.error)}`);

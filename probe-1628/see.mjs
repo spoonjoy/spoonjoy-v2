@@ -83,6 +83,14 @@ async function run() {
   await book("saver", "Weeknights"); await book("saver", "Sundays"); await book("phone", "Pocket"); await book("ben", "Mine");
   const page = P.saver.page;
 
+  await step("Ben turns the cookbook switch off on the page, and it stays off", [], async () => {
+    const b = P.ben.page; await b.goto(`${base}/account/settings`); await ready(b);
+    const sw = b.getByRole("switch", { name: /cookbook/i }).first(); const show = async (when) => say("  switch", when, await sw.getAttribute("aria-checked"));
+    const saved = () => b.waitForResponse((r) => r.url().includes("/api/push/preferences"));
+    await show("at first"); let w = saved(); await sw.click(); await w; await b.reload(); await ready(b); await show("after pressing and a reload");
+    await pick(await openSave(page, R.salad), "Sundays"); await wait(8000);
+    await b.bringToFront(); w = saved(); await sw.click(); await w; await b.reload(); await ready(b); await show("after pressing again and a reload");
+  });
   await step("control: saver cooks Ben's recipe", BEN, () => api(P.saver, "POST", `/recipes/${R.stew}/spoons`, { note: "Good." }));
   const first = await step("REPORTED saves to a cookbook they already have", BEN, async () => {
     await pick(await openSave(page, R.stew), "Weeknights"); await inCookbook("saver", R.stew, "Weeknights");
