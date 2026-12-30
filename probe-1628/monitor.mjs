@@ -7,7 +7,7 @@ const require = createRequire(here.resolve("wrangler/package.json"));
 const { Miniflare, Response } = require("miniflare"); const { buildSync } = require("esbuild");
 const [dir, label] = process.argv.slice(2);
 const say = (...p) => console.log(p.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
-const script = buildSync({ entryPoints: [`${dir}/workers/uptime-monitor/index.ts`], bundle: true, format: "esm", write: false }).outputFiles[0].text;
+const script = buildSync({ stdin: { contents: `export { default } from "./index.ts"`, resolveDir: `${dir}/workers/uptime-monitor` }, bundle: true, format: "esm", write: false }).outputFiles[0].text;
 const vars = JSON.parse(readFileSync(`${dir}/workers/uptime-monitor/wrangler.json`, "utf8")).vars;
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
