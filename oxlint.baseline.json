@@ -315,9 +315,6 @@
   "test/hooks/use-back-navigation.test.tsx": {
     "react(globals)": 1
   },
-  "test/hooks/use-unsaved-form-guard.test.tsx": {
-    "react(jsx-key)": 3
-  },
   "test/hooks/useIngredientParser.test.tsx": {
     "eslint(no-unused-vars)": 1
   },

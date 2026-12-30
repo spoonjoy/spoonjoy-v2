@@ -609,23 +609,19 @@ describe('StepList', () => {
       expect(onChange).toHaveBeenCalledTimes(1)
     })
 
-    it('newly added step receives focus on its instructions textarea', async () => {
-      const onChange = vi.fn()
-      // Start with no steps, use 'new-' prefix
-      const Wrapper = createTestWrapper({ steps: [], onChange, recipeId: 'new-recipe-1' })
-      const { rerender } = render(<Wrapper initialEntries={['/recipes/new-recipe-1/edit']} />)
+    it('gives the focus to the instructions of a step just added, and to none that was already there', async () => {
+      const Wrapper = createRoutesStub([{
+        path: '/recipes/:id/edit',
+        Component: () => {
+          const [steps, setSteps] = useState<StepData[]>([createTestStep({ id: 'step-1' })])
+          return <StepList steps={steps} recipeId="new-recipe-1" onChange={setSteps} />
+        },
+      }])
+      render(<Wrapper initialEntries={['/recipes/new-recipe-1/edit']} />)
+      expect(within(stepCard(1)).getByLabelText(/instructions/i)).not.toHaveFocus()
 
-      // Click add step
       await userEvent.click(screen.getByRole('button', { name: /add step/i }))
-
-      // Simulate parent re-rendering with the new step
-      const newStep = onChange.mock.calls[0][0][0]
-      const WrapperWithStep = createTestWrapper({ steps: [newStep], onChange, recipeId: 'new-recipe-1' })
-      rerender(<WrapperWithStep initialEntries={['/recipes/new-recipe-1/edit']} />)
-
-      // The new step's instructions textarea should receive focus
-      const instructionsTextarea = within(stepCard(1)).getByLabelText(/instructions/i)
-      expect(instructionsTextarea).toHaveFocus()
+      expect(within(stepCard(2)).getByLabelText(/instructions/i)).toHaveFocus()
     })
 
     it('Add Step button is keyboard accessible (no tabindex=-1)', () => {
