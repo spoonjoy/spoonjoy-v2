@@ -84,6 +84,28 @@ describe("MCP create_recipe on D1", () => {
 describe("MCP create_cookbook", () => {
   const cookbooks = () => db.cookbook.findMany({ where: { authorId: principal.id } });
 
+  it("answers an overlapping resend without creating a second cookbook", async () => {
+    const create = db.cookbook.create.bind(db.cookbook);
+    let release!: () => void;
+    const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+    let arrivals = 0;
+    vi.spyOn(db.cookbook, "create").mockImplementation(async (args) => {
+      if (++arrivals === 2) release();
+      await bothCreating;
+      return create(args);
+    });
+    const args = { title: "Weeknights", idempotencyKey: "cookbook-race" };
+    const answers = await Promise.allSettled([call("create_cookbook", args), call("create_cookbook", args)]);
+
+    expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
+    expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+      reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
+    });
+    expect(await cookbooks()).toHaveLength(1);
+    const repeat = await call("create_cookbook", args);
+    expect(repeat).toMatchObject({ created: true, mutation: { replayed: true } });
+  });
+
   it.each(OUTCOMES)("creates the cookbook once when the write is %s", async (outcome) => {
     flaky.failNext("cookbook", "create", outcome);
 
@@ -144,6 +166,72 @@ describe("MCP create_cookbook", () => {
 
 describe("MCP shopping list writes", () => {
   const items = () => db.shoppingListItem.findMany({ where: { shoppingList: { authorId: principal.id } } });
+
+  it.each(["shoppingList", "ingredientRef", "unit"] as const)(
+    "adds once when two sends race to create the %s",
+    async (model) => {
+      if (model !== "shoppingList") await db.shoppingList.create({ data: { authorId: principal.id } });
+      if (model === "unit") await db.ingredientRef.create({ data: { name: "limes" } });
+      let release!: () => void;
+      const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+      let arrivals = 0;
+      const wait = async () => {
+        if (++arrivals === 2) release();
+        await bothCreating;
+      };
+      if (model === "shoppingList") {
+        const create = db.shoppingList.create.bind(db.shoppingList);
+        vi.spyOn(db.shoppingList, "create").mockImplementation(async (args) => { await wait(); return create(args); });
+      } else if (model === "ingredientRef") {
+        const create = db.ingredientRef.create.bind(db.ingredientRef);
+        vi.spyOn(db.ingredientRef, "create").mockImplementation(async (args) => { await wait(); return create(args); });
+      } else {
+        const create = db.unit.create.bind(db.unit);
+        vi.spyOn(db.unit, "create").mockImplementation(async (args) => { await wait(); return create(args); });
+      }
+
+      const args = { name: "Limes", quantity: 2, unit: "whole", idempotencyKey: "shopping-race" };
+      await Promise.all([call("add_shopping_list_item", args, d1.binding), call("add_shopping_list_item", args, d1.binding)]);
+
+      expect(await items()).toMatchObject([{ quantity: 2 }]);
+    },
+  );
+
+  it.each([
+    new Error("another database failure"),
+    { code: "P2002", meta: { target: ["id"] } },
+    { code: "P2002", meta: { target: ["authorId"] } },
+  ])("preserves an unrelated or unconfirmed list creation failure", async (failure) => {
+    vi.spyOn(db.shoppingList, "create").mockRejectedValue(failure);
+    await expect(call("add_shopping_list_item", { name: "Limes", idempotencyKey: "shopping-failure" }, d1.binding))
+      .rejects.toBe(failure);
+    expect(await items()).toEqual([]);
+  });
+
+  describe("MCP plan_meal", () => {
+    it("answers overlapping keyed sends on the Prisma path without adding a second meal", async () => {
+      await db.mealPlan.create({ data: { ownerId: principal.id } });
+      const create = db.planEntry.create.bind(db.planEntry);
+      let release!: () => void;
+      const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+      let arrivals = 0;
+      vi.spyOn(db.planEntry, "create").mockImplementation(async (args) => {
+        if (++arrivals === 2) release();
+        await bothCreating;
+        return create(args);
+      });
+      const args = { date: "2026-11-25", mealType: "dinner", title: "Soup", idempotencyKey: "meal-race" };
+      const answers = await Promise.allSettled([call("plan_meal", args), call("plan_meal", args)]);
+
+      expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
+      expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+        reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
+      });
+      expect(await db.planEntry.count()).toBe(1);
+      const repeat = await call("plan_meal", args);
+      expect(repeat.meal.title).toBe("Soup");
+    });
+  });
 
   it.each([
     ["shoppingList", "the list"],

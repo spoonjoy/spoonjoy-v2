@@ -1037,6 +1037,18 @@ function optionalWriteKey(value: unknown): string | null {
   return key;
 }
 
+async function afterUniqueRace<T>(error: unknown, fields: readonly string[][], find: () => Promise<T | null>): Promise<T> {
+  const candidate = error as { code?: unknown; meta?: { target?: unknown } } | null;
+  const target = candidate?.meta?.target;
+  const matches = fields.some((expected) => Array.isArray(target)
+    ? target.length === expected.length && expected.every((field) => target.includes(field))
+    : expected.length === 1 && target === expected[0]);
+  if (candidate?.code !== "P2002" || !matches) throw error;
+  const found = await find();
+  if (found === null) throw error;
+  return found;
+}
+
 async function getOrCreateUnit(db: Database, name: string) {
   const normalized = normalizeName(name);
   const existing = await db.unit.findUnique({ where: { name: normalized } });
@@ -1045,7 +1057,7 @@ async function getOrCreateUnit(db: Database, name: string) {
   return retryD1Write(
     { scope: "unit.create.mcp", applied: () => db.unit.findUnique({ where: { name: normalized } }) },
     () => db.unit.create({ data: { name: normalized } }),
-  );
+  ).catch((error: unknown) => afterUniqueRace(error, [["name"]], () => db.unit.findUnique({ where: { name: normalized } })));
 }
 
 async function getOrCreateIngredientRef(db: Database, name: string) {
@@ -1056,7 +1068,7 @@ async function getOrCreateIngredientRef(db: Database, name: string) {
   return retryD1Write(
     { scope: "ingredient_ref.create.mcp", applied: () => db.ingredientRef.findUnique({ where: { name: normalized } }) },
     () => db.ingredientRef.create({ data: { name: normalized } }),
-  );
+  ).catch((error: unknown) => afterUniqueRace(error, [["name"]], () => db.ingredientRef.findUnique({ where: { name: normalized } })));
 }
 
 function formatRecipe(recipe: RecipeWithDetails) {
@@ -1389,7 +1401,7 @@ async function getOrCreateShoppingList(db: Database, ownerId: string) {
   return retryD1Write(
     { scope: "shopping_list.create.mcp", applied: () => db.shoppingList.findUnique({ where: { authorId: ownerId } }) },
     () => db.shoppingList.create({ data: { authorId: ownerId } }),
-  );
+  ).catch((error: unknown) => afterUniqueRace(error, [["authorId"]], () => db.shoppingList.findUnique({ where: { authorId: ownerId } })));
 }
 
 async function reloadShoppingList(db: Database, shoppingListId: string): Promise<ShoppingListWithItems> {
@@ -3533,7 +3545,11 @@ const createCookbookTool: SpoonjoyApiOperation = {
                 applied: () => context.db.cookbook.findFirst({ where: { id: cookbookId, authorId: owner.id } }),
               },
               () => context.db.cookbook.create({ data: { id: cookbookId, authorId: owner.id, title } }),
-            )).id,
+            ).catch(async (error: unknown) => {
+              if (!idempotencyKey) throw error;
+              await afterUniqueRace(error, [["id"], ["authorId", "title"]], () => context.db.cookbook.findFirst({ where: { id: cookbookId, authorId: owner.id } }));
+              throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
+            })).id,
           ),
         };
 
@@ -4439,7 +4455,14 @@ const planMealTool: SpoonjoyApiOperation = {
     };
     const store = planStoreOn(d1Binding(context.env?.DB), context.db);
     const scope = await planScopeOf(args, context, owner.id, "edit-shared");
-    const planned = await retryD1Write({ scope: "plan_entry.add.mcp" }, () => addEntry(store, scope, entryId, input));
+    const planned = await retryD1Write({ scope: "plan_entry.add.mcp" }, () => addEntry(store, scope, entryId, input))
+      .catch(async (error: unknown) => {
+        if (!key) throw error;
+        await afterUniqueRace(error, [["id"]], () => "household" in scope
+          ? context.db.householdPlanEntry.findFirst({ where: { id: entryId, householdPlan: { householdId: scope.household } }, select: { id: true } })
+          : context.db.planEntry.findFirst({ where: { id: entryId, mealPlan: { ownerId: owner.id } }, select: { id: true } }));
+        throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
+      });
     if (!planned.ok) throw new ApiAuthError(planned.error, 400);
     return json({ meal: formatPlannedMeal(planned.value) });
   },
@@ -4556,6 +4579,10 @@ const createSpoonTool: SpoonjoyApiOperation = {
           note: optionalString(args.note) ?? null,
           nextTime: optionalString(args.nextTime) ?? null,
           cookedAt,
+        }).catch(async (error: unknown) => {
+          if (!spoonId) throw error;
+          await afterUniqueRace(error, [["id"]], () => context.db.recipeSpoon.findFirst({ where: { id: spoonId, chefId: principal.id } }));
+          throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
         });
 
     // Notify the recipe owner when someone else cooks their recipe. A replay already notified.
