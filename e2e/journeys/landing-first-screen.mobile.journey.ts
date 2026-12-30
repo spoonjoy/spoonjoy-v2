@@ -293,74 +293,52 @@ async function firstScreen(browser: Browser, testInfo: TestInfo, device: Phone, 
   return { placements, shape: shape!, strip };
 }
 
-async function everyActionOnFirstScreen(browser: Browser, testInfo: TestInfo, phones: Phone[], scheme: Scheme): Promise<void> {
-  const results: Array<{ phone: string; placements: Placement[]; shape: HeroShape; strip: Strip | null }> = [];
-  try {
-    for (const device of phones) {
-      const { placements, shape, strip } = await firstScreen(browser, testInfo, device, scheme);
-      results.push({ phone: device.name, placements, shape, strip });
-      expect.soft(strip === null, `${device.name}, ${scheme}: the Cooking now strip shows only with a recipe in progress`).toBe(!device.cookingNow);
-      expect.soft(strip?.backTo ?? [], `${device.name}, ${scheme}: what covers Back to Lemon Herb Rice once scrolled into view`).toEqual([]);
-      const linkTop = strip?.topFromLink ?? 0;
-      expect.soft(linkTop, `${device.name}, ${scheme}: opened at /#cooking-now, the strip's top is on screen`).toBeGreaterThanOrEqual(0);
-      expect.soft(linkTop, `${device.name}, ${scheme}: opened at /#cooking-now, the strip's top is on screen`).toBeLessThan(shape.viewportHeight);
-      const hero = `${device.name}, ${scheme}: the hero (${JSON.stringify(shape)})`;
-      if (device.hero === "compact") {
-        expect.soft(shape.headlinePx, `${hero} has the compact 32px headline`).toBe(32);
-        expect.soft(shape.description, `${hero} shows only the description's first clause`).not.toContain(REST_OF_DESCRIPTION);
-      } else if (device.hero === "sideways" || device.hero === "low sideways") {
-        expect.soft(shape.headlinePx, `${hero} has the ${device.hero === "sideways" ? "compact 32px" : "low 24px"} headline`).toBe(device.hero === "sideways" ? 32 : 24);
-        expect.soft(shape.description, `${hero} shows only the description's first clause`).not.toContain(REST_OF_DESCRIPTION);
-        expect.soft(shape.heroBottom, `${hero}: the hero reaches the foot of the screen`).toBeGreaterThanOrEqual(shape.viewportHeight - 1);
-        const tops = placements.map(({ box }) => Math.round(box.top));
-        expect.soft(new Set(tops).size, `${hero}: the actions share one row (tops ${tops.join(", ")})`).toBe(1);
-      } else {
-        expect.soft(shape.headlinePx, `${hero} has a headline of 36px or more`).toBeGreaterThanOrEqual(36);
-        expect.soft(shape.description, `${hero} shows the whole description`).toContain(REST_OF_DESCRIPTION);
-        // 70% of the screen, up to 56rem: the page's short content then ends near the screen's foot.
-        expect.soft(shape.heroHeight, `${hero} fills 70% of the screen`).toBeGreaterThanOrEqual(Math.min(0.7 * shape.viewportHeight, 896) - 1);
-      }
-      for (const { action, box, usableBottom, viewportWidth, covered, label, fallbackFont } of placements) {
-        const where = `${device.name}, ${scheme}: "${action}" (top ${box.top}, bottom ${box.bottom}, usable to ${usableBottom})`;
-        expect.soft(box.top, `${where} starts on screen`).toBeGreaterThanOrEqual(0);
-        expect.soft(box.bottom, `${where} ends above the bottom safe area`).toBeLessThanOrEqual(usableBottom);
-        expect.soft(box.left, `${where} starts inside the left edge`).toBeGreaterThanOrEqual(0);
-        expect.soft(box.right, `${where} ends inside the right edge`).toBeLessThanOrEqual(viewportWidth);
-        expect.soft(covered, `${where}: what covers it`).toEqual([]);
-        expect.soft(label.left, `${where}: its label starts inside its border (at ${label.innerLeft})`).toBeGreaterThanOrEqual(label.innerLeft);
-        expect.soft(label.right, `${where}: its label ends inside its border (at ${label.innerRight})`).toBeLessThanOrEqual(label.innerRight);
-        expect.soft(fallbackFont, `${where}: text measured in a fallback font`).toEqual([]);
-      }
-    }
-  } finally {
-    await testInfo.attach(`landing-first-screen-${scheme}.json`, { body: JSON.stringify(results, null, 2), contentType: "application/json" });
+async function everyActionOnFirstScreen(browser: Browser, testInfo: TestInfo, device: Phone, scheme: Scheme): Promise<void> {
+  const { placements, shape, strip } = await firstScreen(browser, testInfo, device, scheme);
+  await testInfo.attach(`landing-first-screen-${scheme}.json`, { body: JSON.stringify({ phone: device.name, placements, shape, strip }, null, 2), contentType: "application/json" });
+  expect.soft(strip === null, `${device.name}, ${scheme}: the Cooking now strip shows only with a recipe in progress`).toBe(!device.cookingNow);
+  expect.soft(strip?.backTo ?? [], `${device.name}, ${scheme}: what covers Back to Lemon Herb Rice once scrolled into view`).toEqual([]);
+  const linkTop = strip?.topFromLink ?? 0;
+  expect.soft(linkTop, `${device.name}, ${scheme}: opened at /#cooking-now, the strip's top is on screen`).toBeGreaterThanOrEqual(0);
+  expect.soft(linkTop, `${device.name}, ${scheme}: opened at /#cooking-now, the strip's top is on screen`).toBeLessThan(shape.viewportHeight);
+  const hero = `${device.name}, ${scheme}: the hero (${JSON.stringify(shape)})`;
+  if (device.hero === "compact") {
+    expect.soft(shape.headlinePx, `${hero} has the compact 32px headline`).toBe(32);
+    expect.soft(shape.description, `${hero} shows only the description's first clause`).not.toContain(REST_OF_DESCRIPTION);
+  } else if (device.hero === "sideways" || device.hero === "low sideways") {
+    expect.soft(shape.headlinePx, `${hero} has the ${device.hero === "sideways" ? "compact 32px" : "low 24px"} headline`).toBe(device.hero === "sideways" ? 32 : 24);
+    expect.soft(shape.description, `${hero} shows only the description's first clause`).not.toContain(REST_OF_DESCRIPTION);
+    expect.soft(shape.heroBottom, `${hero}: the hero reaches the foot of the screen`).toBeGreaterThanOrEqual(shape.viewportHeight - 1);
+    const tops = placements.map(({ box }) => Math.round(box.top));
+    expect.soft(new Set(tops).size, `${hero}: the actions share one row (tops ${tops.join(", ")})`).toBe(1);
+  } else {
+    expect.soft(shape.headlinePx, `${hero} has a headline of 36px or more`).toBeGreaterThanOrEqual(36);
+    expect.soft(shape.description, `${hero} shows the whole description`).toContain(REST_OF_DESCRIPTION);
+    // 70% of the screen, up to 56rem: the page's short content then ends near the screen's foot.
+    expect.soft(shape.heroHeight, `${hero} fills 70% of the screen`).toBeGreaterThanOrEqual(Math.min(0.7 * shape.viewportHeight, 896) - 1);
+  }
+  for (const { action, box, usableBottom, viewportWidth, covered, label, fallbackFont } of placements) {
+    const where = `${device.name}, ${scheme}: "${action}" (top ${box.top}, bottom ${box.bottom}, usable to ${usableBottom})`;
+    expect.soft(box.top, `${where} starts on screen`).toBeGreaterThanOrEqual(0);
+    expect.soft(box.bottom, `${where} ends above the bottom safe area`).toBeLessThanOrEqual(usableBottom);
+    expect.soft(box.left, `${where} starts inside the left edge`).toBeGreaterThanOrEqual(0);
+    expect.soft(box.right, `${where} ends inside the right edge`).toBeLessThanOrEqual(viewportWidth);
+    expect.soft(covered, `${where}: what covers it`).toEqual([]);
+    expect.soft(label.left, `${where}: its label starts inside its border (at ${label.innerLeft})`).toBeGreaterThanOrEqual(label.innerLeft);
+    expect.soft(label.right, `${where}: its label ends inside its border (at ${label.innerRight})`).toBeLessThanOrEqual(label.innerRight);
+    expect.soft(fallbackFont, `${where}: text measured in a fallback font`).toEqual([]);
   }
 }
 
 test.describe("Signed-out landing hero on a phone's or tablet's first screen", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("every hero action is on screen and uncovered at page load in the light theme", async ({ browser }, testInfo) => {
-    await everyActionOnFirstScreen(browser, testInfo, UPRIGHT, "light");
-  });
-
-  test("every hero action is on screen and uncovered at page load in the dark theme", async ({ browser }, testInfo) => {
-    await everyActionOnFirstScreen(browser, testInfo, UPRIGHT, "dark");
-  });
-
-  test("every hero action is on screen and uncovered at page load on a phone held sideways in the light theme", async ({ browser }, testInfo) => {
-    await everyActionOnFirstScreen(browser, testInfo, SIDEWAYS, "light");
-  });
-
-  test("every hero action is on screen and uncovered at page load on a phone held sideways in the dark theme", async ({ browser }, testInfo) => {
-    await everyActionOnFirstScreen(browser, testInfo, SIDEWAYS, "dark");
-  });
-
-  test("every hero action is on screen and uncovered with a recipe in progress in the light theme", async ({ browser }, testInfo) => {
-    await everyActionOnFirstScreen(browser, testInfo, COOKING, "light");
-  });
-
-  test("every hero action is on screen and uncovered with a recipe in progress in the dark theme", async ({ browser }, testInfo) => {
-    await everyActionOnFirstScreen(browser, testInfo, COOKING, "dark");
-  });
+  // One test per device: loading them all in one test ran out of its minute on a slow machine.
+  for (const scheme of ["light", "dark"] as const) {
+    for (const device of [...UPRIGHT, ...SIDEWAYS, ...COOKING]) {
+      test(`every hero action is on screen and uncovered on ${device.name} in the ${scheme} theme`, async ({ browser }, testInfo) => {
+        await everyActionOnFirstScreen(browser, testInfo, device, scheme);
+      });
+    }
+  }
 });
