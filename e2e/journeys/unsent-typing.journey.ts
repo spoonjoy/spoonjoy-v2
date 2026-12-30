@@ -3,7 +3,7 @@
 // Nothing is sent, so the seeded friend's own kitchen stays as it was.
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/journey";
-import { waitForHydration } from "./support/app-ready";
+import { waitForHydration, waitForHydrationOnLoad } from "./support/app-ready";
 import { personaStorageStatePath } from "./support/personas";
 
 test.use({ storageState: personaStorageStatePath("friend") });
@@ -15,7 +15,9 @@ async function closeAndOpenAgain(page: Page, path: string): Promise<Page> {
   expect(letsGo, "the page closes without a box").toBe(true);
   const context = page.context();
   await page.close();
-  return open(await context.newPage(), path);
+  const again = await context.newPage();
+  waitForHydrationOnLoad(again);
+  return open(again, path);
 }
 
 async function open(page: Page, path: string): Promise<Page> {
