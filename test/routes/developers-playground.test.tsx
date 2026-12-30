@@ -743,7 +743,7 @@ describe("/developers/playground", () => {
 
   describe("when the operation is out of sight above the list", () => {
     const cookbook = /Read one public cookbook/i;
-    const profile = /Read the authenticated account profile/i;
+    const token = /Create a bearer credential/i;
     const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
     async function renderScrolledToList() {
@@ -786,11 +786,11 @@ describe("/developers/playground", () => {
     it("goes there on a tap right after the arrow keys", async () => {
       await renderScrolledToList();
       fireEvent.keyDown(screen.getByRole("radio", { name: cookbook }), { key: "ArrowDown" });
-      const card = screen.getByRole("radio", { name: profile });
+      const card = screen.getByRole("radio", { name: token });
       fireEvent.pointerDown(card);
       fireEvent.click(card);
       await nextFrame();
-      expect(screen.getByRole("heading", { level: 2, name: profile })).toHaveFocus();
+      expect(screen.getByRole("heading", { level: 2, name: token })).toHaveFocus();
     });
 
     it("goes there when the card already chosen is tapped again", async () => {

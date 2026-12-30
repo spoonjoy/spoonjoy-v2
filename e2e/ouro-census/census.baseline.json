@@ -5817,6 +5817,10 @@
           "count": 1
         },
         {
+          "identity": "button \"Back to operations\" [button/root] in main",
+          "count": 1
+        },
+        {
           "identity": "button \"Copy Browser extension ingredient sync sample\" [code-block/copy] in main",
           "count": 1
         },
@@ -5862,6 +5866,10 @@
         },
         {
           "identity": "button \"Cursor policy\" [collapsible/trigger] in main",
+          "count": 1
+        },
+        {
+          "identity": "button \"Go to this operation\" [button/root] in region \"Operations\"",
           "count": 1
         },
         {
