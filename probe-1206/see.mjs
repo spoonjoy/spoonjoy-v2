@@ -14,7 +14,7 @@ http.createServer((q, s) => {
 }).listen(8090);
 mkdirSync("/tmp/see/shots", { recursive: true });
 const b = await chromium.launch(), c = await b.newContext({ serviceWorkers: "block", reducedMotion: "reduce", viewport: { width: 1440, height: 900 }, colorScheme: "dark" }), p = await c.newPage(); await enter(p, base);
-const api = (path, method, body) => p.evaluate(async ([path, method, body]) => { const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientMutationId: crypto.randomUUID(), ...body }) }); return { status: r.status, body: await r.json() }; }, [path, method, body]);
+const api = (path, method, body) => p.evaluate(async ([path, method, body]) => { const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(method === "PATCH" ? body : { clientMutationId: crypto.randomUUID(), ...body }) }); return { status: r.status, body: await r.json() }; }, [path, method, body]);
 const step = (n) => ({ stepTitle: `Part ${n}`, description: "Simmer it gently until it is done, stirring now and then.", ingredients: [{ quantity: 2, unit: "cup", name: `rice ${n}` }, { quantity: 1, unit: "whole", name: `lemon ${n}` }] });
 const make = async (title, steps) => { const r = await api("/api/v1/recipes", "POST", { title, servings: "4", steps }); const id = r.body.data?.recipe?.id; if (!id) throw new Error(`no recipe: ${JSON.stringify(r).slice(0, 400)}`); return id; };
 const rice = await make("Moving rice", [1, 2, 3].map(step)), bare = await make("Nothing yet", []);
