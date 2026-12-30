@@ -708,27 +708,31 @@ export default function DeveloperPlayground() {
   if (selected.idempotency) operationPolicies.push(["Idempotency", selected.idempotency]);
 
   useEffect(() => {
-    if (focusSelectedOperation.current) showSelectedOperation();
-    else if (showPickedOperation.current) showOperationAboveList();
+    if (!focusSelectedOperation.current) return;
     focusSelectedOperation.current = false;
-    showPickedOperation.current = false;
+    showSelectedOperation();
   }, [selected.id]);
 
   // Arrow keys pick each card they pass, so those picks leave the page and the focus where they are.
   useEffect(() => {
     const list = operationListRef.current!;
+    // Safari focuses a card's radio after its click, so the jump waits a frame to keep the focus it moves.
+    let jump = showPickedOperation.current ? requestAnimationFrame(showOperationAboveList) : 0;
+    showPickedOperation.current = false;
     const noteInput = (event: Event) => {
       browsingWithArrows.current = event.type === "keydown" && (event as KeyboardEvent).key.startsWith("Arrow");
     };
     // The chosen card reports no change when it is picked again.
     const noteClick = (event: Event) => {
-      if ((event.target as HTMLInputElement).value === selected.id) showOperationAboveList();
+      const target = event.target as HTMLInputElement;
+      if (target.type === "radio" && target.value === selected.id) jump = requestAnimationFrame(showOperationAboveList);
     };
     list.addEventListener("keydown", noteInput);
     list.addEventListener("keyup", noteInput);
     list.addEventListener("pointerdown", noteInput);
     list.addEventListener("click", noteClick);
     return () => {
+      cancelAnimationFrame(jump);
       list.removeEventListener("keydown", noteInput);
       list.removeEventListener("keyup", noteInput);
       list.removeEventListener("pointerdown", noteInput);

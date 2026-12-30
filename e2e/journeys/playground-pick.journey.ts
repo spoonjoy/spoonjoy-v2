@@ -29,6 +29,7 @@ test.describe("Picking an operation in the API playground", () => {
       // Tapping the card already chosen goes there again.
       await profileCard.click();
       await expect(profileHeading).toBeInViewport({ ratio: 1 });
+      await expect(profileHeading).toBeFocused();
       await back.click();
       await expect(profile).toBeFocused();
 
