@@ -16,7 +16,7 @@ import { usePostHog } from "~/lib/use-posthog";
 import { noteRootAsked, useAccountInTab } from "~/lib/one-time-value";
 import { D1_NO_ANSWER_MESSAGE, d1UnavailablePageError } from "~/lib/d1-write-retry.server";
 import { getUserId } from "~/lib/session.server";
-import { flagsFor } from "~/domains/platform";
+import { EARLY_PRESSES_BOOTSTRAP, flagsFor } from "~/domains/platform";
 import { touchLastSeen } from "~/lib/account-activity.server";
 import { NonceContext } from "~/lib/nonce";
 import { FOLD_BOOTSTRAP } from "~/lib/fold";
@@ -239,6 +239,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         {/* First in body, after every stylesheet: Safari keeps a person's focus on a page opened at a place on it
             (/recipes/x#steps) as later stylesheets load (Ouro UI's fragmentFocusScript). */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: fragmentFocusScript() }} />
+        {/* Before anything that can be pressed: holds a press made before React is ready, and useHydratedMark gives it back. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: `(${EARLY_PRESSES_BOOTSTRAP})(window);` }} />
         <ColorSchemeProvider storageKey={THEME_STORAGE_KEY}>
           {/* Ouro UI's links and link buttons navigate through React Router. */}
           <OuroProvider linkComponent={OuroRouterLink} portalContainer={popups}>

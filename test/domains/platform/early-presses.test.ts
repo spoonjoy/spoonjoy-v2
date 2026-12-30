@@ -1,0 +1,121 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EARLY_PRESSES_BOOTSTRAP, replayEarlyPresses } from "~/domains/platform";
+
+/** Puts the server's page up with the inline script running, before React. */
+function serve(html: string): void {
+  document.body.innerHTML = html;
+  new Function("w", `(${EARLY_PRESSES_BOOTSTRAP})(w);`)(window);
+}
+
+const get = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+
+/** What React would hear, on the document, once it listens. */
+function listen(type = "click"): string[] {
+  const heard: string[] = [];
+  const note = (event: Event) => heard.push((event.target as HTMLElement).id);
+  document.addEventListener(type, note, true);
+  stops.push(() => document.removeEventListener(type, note, true));
+  return heard;
+}
+
+let stops: (() => void)[] = [];
+
+describe("early presses", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  afterEach(() => {
+    window.sjEarlyPresses?.stop();
+    delete window.sjEarlyPresses;
+    for (const stop of stops) stop();
+    stops = [];
+    document.body.innerHTML = "";
+    vi.useRealTimers();
+  });
+
+  it("holds a press on a button and gives it back once, from the icon inside it too", () => {
+    serve('<button type="button" id="report"><span id="icon"></span></button>');
+    const heard = listen();
+    get("#icon").click();
+    expect(heard).toEqual([]);
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toEqual(["report"]);
+    replayEarlyPresses();
+    get("#report").click();
+    vi.runAllTimers();
+    expect(heard).toEqual(["report", "report"]);
+  });
+
+  it("gives presses back in order, one for a button pressed again and each one of a stepper's", () => {
+    serve('<button type="button" id="save"></button><button type="button" id="more" data-ouro-part="increment"></button><i role="switch" id="unit"></i>');
+    const heard = listen();
+    for (const id of ["more", "save", "more", "save", "unit"]) get(`#${id}`).click();
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toEqual(["more", "save", "more", "unit"]);
+  });
+
+  it("keeps a press's mousedown from React until the page is ready", () => {
+    serve('<button type="button" id="menu"></button><p id="text"></p>');
+    const heard = listen("mousedown");
+    const down = () => new MouseEvent("mousedown", { bubbles: true });
+    get("#menu").dispatchEvent(down());
+    get("#text").dispatchEvent(down());
+    expect(heard).toEqual(["text"]);
+    replayEarlyPresses();
+    get("#menu").dispatchEvent(down());
+    expect(heard).toEqual(["text", "menu"]);
+  });
+
+  it("leaves a checkbox as it was until the press is given back, even with its input hidden from screen readers", () => {
+    serve('<label id="label"><input type="checkbox" id="done" aria-hidden="true"></label>');
+    get("#done").click();
+    expect(get<HTMLInputElement>("#done").checked).toBe(false);
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(get<HTMLInputElement>("#done").checked).toBe(true);
+  });
+
+  it("leaves links, disclosures, form sends and plain text to the browser", () => {
+    serve('<a href="#cook" id="cook"></a><details><summary id="more"></summary></details><form method="post"><button id="send"></button></form><p id="text"></p>');
+    get("form").addEventListener("submit", (event) => event.preventDefault());
+    const heard = listen();
+    for (const id of ["cook", "more", "send", "text"]) get(`#${id}`).click();
+    expect(heard).toEqual(["cook", "more", "send", "text"]);
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toHaveLength(4);
+  });
+
+  it("holds the send of a form only React can send", () => {
+    serve('<form><button id="send"></button></form><button id="alone"></button>');
+    const sent = vi.fn((event: Event) => event.preventDefault());
+    get("form").addEventListener("submit", sent);
+    const heard = listen();
+    get("#send").click();
+    get("#alone").click();
+    expect(heard).toEqual([]);
+    expect(sent).not.toHaveBeenCalled();
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toEqual(["send", "alone"]);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it("drops a press on something an earlier press covered or took away", () => {
+    serve('<main><button type="button" id="open"></button><button type="button" id="behind"></button></main><button type="button" id="gone"></button><button type="button" id="last"></button>');
+    get("#open").addEventListener("click", () => {
+      get("main").setAttribute("aria-hidden", "true");
+      get("#gone").remove();
+    });
+    for (const id of ["open", "behind", "gone", "last"]) get(`#${id}`).click();
+    const heard = listen();
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toEqual(["open", "last"]);
+  });
+
+  it("does nothing on a page without the script", () => {
+    expect(() => replayEarlyPresses()).not.toThrow();
+  });
+});
