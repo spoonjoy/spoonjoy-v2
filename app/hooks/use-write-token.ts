@@ -33,6 +33,23 @@ export function useWriteToken(): [token: string, renew: () => void] {
   return [token, renew];
 }
 
+const unfinishedWrites = new Map<string, string>();
+
+/**
+ * The write token for `name`, such as one recipe's add to the list, kept until `finishWrite` says that write is in. It
+ * outlives the page, so someone who left before the answer, came back and sent it again is still recognised.
+ */
+export function unfinishedWriteToken(name: string): string {
+  const token = unfinishedWrites.get(name) ?? newBrowserId();
+  unfinishedWrites.set(name, token);
+  return token;
+}
+
+/** Call once `name`'s write is in: the next one is a new write. */
+export function finishWrite(name: string): void {
+  unfinishedWrites.delete(name);
+}
+
 /**
  * A write token for a form whose answers the page reads itself, such as a fetcher's. `landed` says whether `answer`
  * means the write is in: the next submission is then a new write. A lost answer (`null`) or a refusal keeps the token,

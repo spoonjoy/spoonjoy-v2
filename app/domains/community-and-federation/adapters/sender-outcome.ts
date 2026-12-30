@@ -37,6 +37,7 @@ export async function tellSenderOutcome(args: { request: Request; serverAction: 
     const id = String((await form).get("sendId"));
     const tell = waiting.get(id);
     waiting.delete(id);
-    if (send || !lost) tell?.(answer as ModerationAnswer | undefined);
+    // Sent again before this one was answered: only the later send has an outcome to tell.
+    if (!args.request.signal.aborted && (send || !lost)) tell?.(answer as ModerationAnswer | undefined);
   }
 }

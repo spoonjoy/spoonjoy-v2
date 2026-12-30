@@ -39,6 +39,7 @@ import RecipeDetail from "~/routes/recipes.$id";
 import { clientAction as shoppingListClientAction } from "~/routes/shopping-list";
 import RecipesLayout, * as recipesLayoutRoute from "~/routes/recipes";
 import { shouldRevalidate as rootShouldRevalidate } from "~/root";
+import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { HISTORY_TRAIL_KEY } from "~/hooks/use-back-navigation";
 import { syncedCookProgressStorageKey, writeSyncedCookCache } from "~/lib/cook-session-sync";
 import { createUser } from "~/lib/auth.server";
@@ -3367,6 +3368,131 @@ describe("Recipes $id Route", () => {
       await screen.findByText("Another page");
       await act(async () => answer(result));
       expect(await screen.findAllByText(message, { selector: "[data-slot='toaster-title']" })).toHaveLength(1);
+    });
+
+    describe("a send that is still on its way", () => {
+      type Send = { form: Record<string, FormDataEntryValue>; answer: (result: object) => void; fail: (error: unknown) => void };
+      let sends: Send[];
+
+      // The recipe page with links away from it, on a server that answers only when the test says so.
+      async function openRecipe() {
+        sends = [];
+        const held = (args: { request: Request }) => async () => {
+          const form = Object.fromEntries(await args.request.formData());
+          return new Promise<object>((answer, fail) => sends.push({ form, answer, fail }));
+        };
+        const Stub = createTestRoutesStub([
+          {
+            path: "/recipes/:id",
+            Component: () => <><RecipeDetail /><Link to="/elsewhere">Leave</Link><Link to="/recipes/recipe-2">Next recipe</Link></>,
+            ErrorBoundary: RecipeDetailErrorBoundary,
+            loader: ({ params }) => ({
+              recipe: {
+                id: params.id, title: params.id === "recipe-2" ? "Second Soup" : "First Soup", description: null, servings: null, coverImageUrl: null,
+                chef: { id: "user-2", username: "friend" },
+                steps: [{ id: "step-1", stepNum: 1, stepTitle: null, description: "prep",
+                  ingredients: [{ id: "ing-1", quantity: 1, unit: { name: "cup" }, ingredientRef: { name: "flour" } }], usingSteps: [] }],
+              },
+              isOwner: false, cookbooks: [], savedInCookbookIds: [], isSaved: false,
+            }),
+            action: (args) => clientAction({ ...args, serverAction: held(args) } as never) as never,
+          },
+          { path: "/elsewhere", Component: () => <Link to="/recipes/recipe-1">Back to the recipe</Link> },
+          { path: "/shopping-list", action: (args) => shoppingListClientAction({ ...args, serverAction: held(args) } as never) as never },
+        ]);
+        render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+        await screen.findByRole("heading", { name: "First Soup" });
+      }
+      const add = async () => {
+        const before = sends.length;
+        await userEvent.click(screen.getByTestId("recipe-header-list-action"));
+        await waitFor(() => expect(sends).toHaveLength(before + 1));
+      };
+      const leave = async () => {
+        await userEvent.click(screen.getByRole("link", { name: "Leave" }));
+        await screen.findByRole("link", { name: "Back to the recipe" });
+      };
+      const comeBack = async () => {
+        await userEvent.click(screen.getByRole("link", { name: "Back to the recipe" }));
+        await screen.findByRole("heading", { name: "First Soup" });
+      };
+      const messages = () => Array.from(document.querySelectorAll("[data-slot='toaster-title']"), (title) => title.textContent);
+      const ADD_UNCONFIRMED = "Spoonjoy couldn't confirm that First Soup was added to your list. Add it again: it won't be added twice.";
+      const SAVE_UNCONFIRMED = "Spoonjoy couldn't confirm the change to First Soup in your Saved recipes. Open the recipe to check.";
+
+      it.each([
+        ["a missing recipe", () => new Response("Recipe not found", { status: 404 })],
+        ["a server error", () => new Error("boom")],
+      ])("says an add that ended in %s after they left wasn't confirmed", async (_, error) => {
+        await openRecipe();
+        await add();
+        await leave();
+        await act(async () => sends[0].fail(error()));
+        await waitFor(() => expect(messages()).toEqual([ADD_UNCONFIRMED]));
+        // It stays until they add it again.
+        await comeBack();
+        await add();
+        await act(async () => sends[1].answer({ success: true, intent: "addFromRecipe" }));
+        await waitFor(() => expect(messages()).toEqual(["1 items added at 1x"]));
+      });
+
+      it.each([
+        ["a server error", new Error("boom")],
+        ["a lost connection", new TypeError("Failed to fetch")],
+      ])("says a Saved change that ended in %s after they left wasn't confirmed", async (_, error) => {
+        await openRecipe();
+        await openSaveModalFromHeader();
+        await userEvent.click(await screen.findByRole("button", { name: "Saved recipes" }));
+        await waitFor(() => expect(sends).toHaveLength(1));
+        await closeSaveModal(userEvent.setup());
+        await leave();
+        await act(async () => sends[0].fail(error));
+        await waitFor(() => expect(messages()).toEqual([SAVE_UNCONFIRMED]));
+      });
+
+      it("leaves a failure without an answer to the error page while they stay", async () => {
+        await openRecipe();
+        await add();
+        await act(async () => sends[0].fail(new Response("Recipe not found", { status: 404 })));
+        expect(await screen.findByRole("heading", { level: 1, name: "We can't find this recipe." })).toBeInTheDocument();
+        expect(messages()).toEqual([]);
+      });
+
+      it("tells a double tap once, when the later send is answered", async () => {
+        await openRecipe();
+        await add();
+        await add();
+        expect(sends[1].form.writeToken).toBe(sends[0].form.writeToken);
+        await act(async () => sends[0].fail(new Error("dropped")));
+        await act(async () => sends[1].answer({ success: true, intent: "addFromRecipe" }));
+        await waitFor(() => expect(messages()).toEqual(["1 items added at 1x"]));
+      });
+
+      it("sends an add again as the same one after leaving and coming back, until it is in", async () => {
+        await openRecipe();
+        await add();
+        await leave();
+        await act(async () => sends[0].fail(new TypeError("Failed to fetch")));
+        await waitFor(() => expect(messages()).toEqual([NETWORK_FAILURE_MESSAGE]));
+        await comeBack();
+        await add();
+        expect(sends[1].form.writeToken).toBe(sends[0].form.writeToken);
+        await act(async () => sends[1].answer({ success: true, intent: "addFromRecipe" }));
+        await screen.findByText("1 items added at 1x", { selector: "[data-slot='toaster-title']" });
+        await add();
+        expect(sends[2].form.writeToken).not.toBe(sends[0].form.writeToken);
+        await act(async () => sends[2].answer({ success: true, intent: "addFromRecipe" }));
+      });
+
+      it("doesn't mark the next recipe as in the list when the last one's add is answered", async () => {
+        await openRecipe();
+        await add();
+        await userEvent.click(screen.getByRole("link", { name: "Next recipe" }));
+        await screen.findByRole("heading", { name: "Second Soup" });
+        await act(async () => sends[0].answer({ success: true, intent: "addFromRecipe" }));
+        await waitFor(() => expect(messages()).toEqual(["1 items added at 1x"]));
+        expect(screen.getByTestId("recipe-header-list-action")).toHaveAttribute("aria-pressed", "false");
+      });
     });
 
     it("redirects guest recipe mutations to login from the header actions", async () => {
