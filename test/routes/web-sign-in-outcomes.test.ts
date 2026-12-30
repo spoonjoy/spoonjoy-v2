@@ -26,8 +26,12 @@ import { cleanupDatabase } from "../helpers/cleanup";
 
 const RATE_LIMITED = { limit: async () => ({ success: false }) };
 
+// Login answers before the account's sign-in record is written, so a test waits for it as the Worker does.
+const background: Promise<unknown>[] = [];
+const finishBackground = () => Promise.all(background.splice(0));
+
 function telemetryArgs(request: Request, env: Record<string, unknown> = {}) {
-  const waitUntil = vi.fn();
+  const waitUntil = (task: Promise<unknown>) => background.push(task);
   return { request, params: {}, context: { cloudflare: { env: { POSTHOG_KEY: "ph_test", ...env }, ctx: { waitUntil } } } } as never;
 }
 
@@ -68,6 +72,7 @@ describe("web sign-in outcomes", () => {
   });
 
   afterEach(async () => {
+    await finishBackground();
     await cleanupDatabase();
   });
 
@@ -83,6 +88,7 @@ describe("web sign-in outcomes", () => {
           properties: expect.objectContaining({ method: "password", platform: "web", new_account: false }),
         },
       ]);
+      await finishBackground();
       const activity = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { lastSignInAt: true, lastSignInMethod: true } });
       expect(activity.lastSignInMethod).toBe("password");
       expect(activity.lastSignInAt).not.toBeNull();
