@@ -91,24 +91,29 @@ describe("early presses", () => {
     expect(states()).toEqual([true, false, true]);
   });
 
-  it("gives a finger's press back whole, and a stepper's or a key's as a click alone", () => {
-    serve('<button type="button" id="tapped"></button><button type="button" id="more" data-ouro-part="increment"></button><button type="button" id="keyed"></button>');
-    for (const id of ["tapped", "more"]) {
-      get(`#${id}`).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
-      get(`#${id}`).click();
-    }
-    get("#keyed").click();
-    const heard: string[] = [];
-    const page = get("#tapped").parentElement!.appendChild(document.createElement("div"));
-    page.append(get("#tapped"), get("#more"), get("#keyed"));
-    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
-      page.addEventListener(type, (event) => heard.push(`${(event.target as HTMLElement).id} ${type} ${(event as PointerEvent).pointerType ?? ""}`.trim()));
-    }
+  it("tells React only the last choice of a group, after the choices it depends on", () => {
+    serve('<input type="radio" name="app" id="mealie" checked><input type="radio" name="app" id="spoonjoy"><input type="radio" name="from" id="backup">');
+    for (const id of ["spoonjoy", "backup", "mealie"]) get(`#${id}`).click();
+    const changed = listen("change");
     replayEarlyPresses();
     vi.runAllTimers();
-    expect(heard.map((line) => line.replace(/ mouse$/, ""))).toEqual([
-      "tapped pointerdown touch", "tapped mousedown", "tapped pointerup touch", "tapped mouseup", "tapped click", "more click", "keyed click",
-    ]);
+    expect(changed).toEqual(["backup", "mealie"]);
+  });
+
+  it("holds a form's send button back while a change in that form is still to be made", () => {
+    serve('<form method="post" id="form"><button type="button" role="checkbox" id="box"></button><button id="send"></button></form><form method="post"><input type="checkbox" id="own"><button id="other"></button></form>');
+    const sent: string[] = [];
+    for (const form of document.querySelectorAll("form")) form.addEventListener("submit", (event) => { event.preventDefault(); sent.push(form.id || "other"); });
+    get("#box").click();
+    get("#own").click();
+    get("#send").click();
+    get("#other").click();
+    expect(sent).toEqual(["other"]);
+    const heard = listen();
+    replayEarlyPresses();
+    vi.runAllTimers();
+    expect(heard).toEqual(["box", "own", "send"]);
+    expect(sent).toEqual(["other", "form"]);
   });
 
   it("sends the form on Enter in a checkbox that is a button, and leaves the box as it is", () => {
