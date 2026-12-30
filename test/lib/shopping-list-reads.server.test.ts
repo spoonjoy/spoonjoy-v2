@@ -6,6 +6,7 @@ import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
 import { readShoppingListFromD1, readShoppingListWithPrisma } from "~/lib/shopping-list-reads.server";
+import { clearShoppingListOf } from "~/lib/shopping-list.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { flakyD1, type FlakyOutcome } from "../helpers/flaky-d1";
@@ -52,6 +53,34 @@ async function seedList() {
   const cover = await db.recipeCover.create({ data: { recipeId: pie.id, imageUrl: "/photos/recipes/pie.jpg", sourceType: "upload" } });
   await db.recipe.update({ where: { id: pie.id }, data: { activeCoverId: cover.id } });
   return { user, other, pie, zucchini, refs: { apple, basil, carrot } };
+}
+
+async function withConcurrentMissingListLookups<T>(userId: string, operation: () => Promise<T>): Promise<T> {
+  const findUnique = db.shoppingList.findUnique.bind(db.shoppingList);
+  let arrived = 0;
+  let release!: () => void;
+  const bothLookedUp = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const spy = vi.spyOn(db.shoppingList, "findUnique").mockImplementation((async (
+    args: Parameters<typeof db.shoppingList.findUnique>[0],
+  ) => {
+    const found = await findUnique(args);
+    if (args?.where?.authorId === userId && found === null && arrived < 2) {
+      arrived += 1;
+      if (arrived === 2) release();
+      await bothLookedUp;
+    }
+    return found;
+  }) as typeof db.shoppingList.findUnique);
+
+  try {
+    const result = await operation();
+    expect(arrived).toBe(2);
+    return result;
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 describe("shopping list page reads", () => {
@@ -127,6 +156,44 @@ describe("shopping list page reads", () => {
       shoppingList: { authorId: viaPrisma.id, items: [] },
       recipes: [],
     });
+  });
+
+  it("returns one list to concurrent first Prisma page reads", async () => {
+    const user = await db.user.create({ data: createTestUser() });
+
+    const reads = await withConcurrentMissingListLookups(user.id, () => Promise.all([
+      readShoppingListWithPrisma(db, user.id),
+      readShoppingListWithPrisma(db, user.id),
+    ]));
+
+    expect(reads[0].shoppingList.id).toBe(reads[1].shoppingList.id);
+    await expect(db.shoppingList.count({ where: { authorId: user.id } })).resolves.toBe(1);
+  });
+
+  it("uses the same list when concurrent first Prisma writes race", async () => {
+    const user = await db.user.create({ data: createTestUser() });
+    const listIds: string[] = [];
+    const updateMany = db.shoppingListItem.updateMany.bind(db.shoppingListItem);
+    const spy = vi.spyOn(db.shoppingListItem, "updateMany").mockImplementation((async (
+      args: Parameters<typeof db.shoppingListItem.updateMany>[0],
+    ) => {
+      const shoppingListId = args.where.shoppingListId;
+      if (typeof shoppingListId === "string") listIds.push(shoppingListId);
+      return updateMany(args);
+    }) as typeof db.shoppingListItem.updateMany);
+
+    try {
+      await withConcurrentMissingListLookups(user.id, () => Promise.all([
+        clearShoppingListOf(null, db, user.id, "all"),
+        clearShoppingListOf(null, db, user.id, "all"),
+      ]));
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(listIds).toHaveLength(2);
+    expect(new Set(listIds).size).toBe(1);
+    await expect(db.shoppingList.count({ where: { authorId: user.id } })).resolves.toBe(1);
   });
 
   it("keeps the list a concurrent first visit created", async () => {
