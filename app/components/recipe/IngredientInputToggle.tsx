@@ -21,7 +21,7 @@ export interface IngredientInputToggleProps {
 /**
  * Reads mode from localStorage, returning null on error or invalid value
  */
-function readStoredMode(key: string): IngredientInputMode | null {
+export function readStoredMode(key = DEFAULT_STORAGE_KEY): IngredientInputMode | null {
   try {
     const stored = localStorage.getItem(key)
     if (stored === 'ai' || stored === 'manual') {
@@ -36,7 +36,7 @@ function readStoredMode(key: string): IngredientInputMode | null {
 /**
  * Writes mode to localStorage, silently failing on error
  */
-function writeStoredMode(key: string, mode: IngredientInputMode): void {
+export function writeStoredMode(mode: IngredientInputMode, key = DEFAULT_STORAGE_KEY): void {
   try {
     localStorage.setItem(key, mode)
   } catch {
@@ -87,7 +87,7 @@ export function IngredientInputToggle({
 
       if (!isControlled) {
         setInternalMode(newMode)
-        writeStoredMode(storageKey, newMode)
+        writeStoredMode(newMode, storageKey)
       }
 
       onChange(newMode)

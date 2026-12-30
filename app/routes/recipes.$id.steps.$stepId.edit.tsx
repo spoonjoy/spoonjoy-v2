@@ -55,7 +55,7 @@ import {
   STEP_TITLE_MAX_LENGTH,
   STEP_DESCRIPTION_MAX_LENGTH,
 } from "~/lib/validation";
-import { IngredientInputToggle, type IngredientInputMode } from "~/components/recipe/IngredientInputToggle";
+import { IngredientInputToggle, readStoredMode, writeStoredMode, type IngredientInputMode } from "~/components/recipe/IngredientInputToggle";
 import { ManualIngredientInput } from "~/components/recipe/ManualIngredientInput";
 import { IngredientParseInput } from "~/components/recipe/IngredientParseInput";
 import { ParsedIngredientList } from "~/components/recipe/ParsedIngredientList";
@@ -669,7 +669,14 @@ export default function EditStep() {
   // Ingredient input mode handlers
   const parsedListShown = showIngredientForm && ingredientInputMode !== "manual" && parsedIngredients.length > 0;
 
+  const toggleIngredientForm = () => {
+    if (!showIngredientForm) setIngredientInputMode(readStoredMode() ?? "ai");
+    setShowIngredientForm(!showIngredientForm);
+  };
+
   const handleModeChange = (mode: IngredientInputMode) => {
+    // The switch also reports the mode it opens with, which nobody chose just now.
+    if (mode !== ingredientInputMode) writeStoredMode(mode);
     setIngredientInputMode(mode);
   };
 
@@ -714,7 +721,7 @@ export default function EditStep() {
     if (addAllFetcher.state === "idle" && addAllFetcher.data?.success) {
       setParsedIngredients([]);
     }
-  }, [addAllFetcher.state, addAllFetcher.data]);
+  }, [addAllFetcher.state, addAllFetcher.data, setParsedIngredients]);
 
   return (
     <CookbookPage>
@@ -780,7 +787,7 @@ export default function EditStep() {
         <Card as="section" headingLevel={2} stackBelow="sm" className="my-4"
           title="Ingredients"
           action={
-            <Button onClick={() => setShowIngredientForm(!showIngredientForm)}>
+            <Button onClick={toggleIngredientForm}>
               {showIngredientForm ? "Cancel" : "+ Add ingredient"}
             </Button>
           }
@@ -799,7 +806,7 @@ export default function EditStep() {
           {showIngredientForm && (
             <div className="mb-4 border-y border-[var(--sj-border)] py-5">
               {/* Toggle between AI and Manual modes */}
-              <IngredientInputToggle onChange={handleModeChange} />
+              <IngredientInputToggle mode={ingredientInputMode} onChange={handleModeChange} />
 
               {/* Conditional rendering based on mode */}
               {ingredientInputMode === "manual" ? (

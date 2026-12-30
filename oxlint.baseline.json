@@ -174,9 +174,6 @@
   "app/routes/recipes.$id.edit.tsx": {
     "react(set-state-in-effect)": 1
   },
-  "app/routes/recipes.$id.steps.$stepId.edit.tsx": {
-    "react(set-state-in-effect)": 1
-  },
   "app/routes/recipes.$id.steps.new.tsx": {
     "eslint(no-unused-vars)": 2
   },

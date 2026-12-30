@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dropState, keepSent, keepTyping, keptState, noteState, sendTyping, setRouterBusy, typingChanged, typingUsed } from "~/lib/kept-typing";
+import { dropState, keepSent, keepTyping, keptState, noteState, sendTyping, setRouterBusy, typingChanged, typingTaken, typingUsed } from "~/lib/kept-typing";
 
 type AnyField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
@@ -311,6 +311,17 @@ describe("sending", () => {
     expect(stored()).toContain("Eat out");
   });
 
+  it("takes it out when the send starts after another request ended", () => {
+    open(NOTE);
+    setRouterBusy(true);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(false);
+    expect(stored()).toContain("Eat out");
+    setRouterBusy(true);
+    expect(stored()).toBeNull();
+  });
+
   it("finds the form again when its address gained a query", () => {
     open(NOTE);
     write("note", "Eat out");
@@ -369,34 +380,33 @@ describe("sending", () => {
 });
 
 describe("text that is finished with while the page still shows it", () => {
-  const renewToken = async () => {
-    document.querySelector('[name="entryToken"]')!.setAttribute("value", "t2");
-    await redrawn();
-  };
-
-  it("isn't kept once the form has a new write token, until it is changed", async () => {
-    open(NOTE);
+  it("isn't kept once the server took it, until it is changed or sent again", () => {
+    open(`${NOTE}<div data-keep-typing="on"><input name="loose"></div>`);
+    write("loose", "No form");
     write("note", "Eat out");
     submit();
     setRouterBusy(true);
     setRouterBusy(false);
     expect(stored()).toContain("Eat out");
-    await renewToken();
+    typingTaken("another form's");
+    expect(stored()).toContain("Eat out");
+    typingTaken("t1");
     keepSent();
-    expect(stored()).toBeNull();
+    expect(stored()).not.toContain("Eat out");
+    submit();
+    keepSent();
+    expect(stored()).toContain("Eat out");
+    typingTaken("t1");
     write("note", "Eat out again");
     expect(stored()).toContain("Eat out again");
   });
 
-  it("is still kept when it changed since, or something else on the page did", async () => {
+  it("is still kept when it changed after it was sent", () => {
     open(NOTE);
     write("note", "Eat out");
     submit();
     write("note", "Eat in");
-    await renewToken();
-    document.querySelector('[name="date"]')!.setAttribute("value", "2027-03-01");
-    field("note").setAttribute("value", "");
-    await redrawn();
+    typingTaken("t1");
     expect(stored()).toContain("Eat in");
   });
 
@@ -410,33 +420,83 @@ describe("text that is finished with while the page still shows it", () => {
 });
 
 describe("another tab", () => {
-  const PAGE = "spoonjoy-typing:user:ana:/plan";
-  const changedElsewhere = (oldValue: string | null, newValue: string | null, key = PAGE) =>
-    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue }));
+  /** What this tab tells the others the server took while `act` runs. */
+  async function told(act: () => void | Promise<void>): Promise<string[]> {
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    await act();
+    return set.mock.calls.filter(([key]) => key === "spoonjoy-typing:taken").map(([, value]) => value);
+  }
+  const hear = (newValue: string | null, key = "spoonjoy-typing:taken") => window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
 
-  it("that sent this text stops this one bringing it back", () => {
+  it("hears that text was taken, so it doesn't bring it back", async () => {
+    // It opened with "Eat out" from the other tab, wrote more, and sent it.
     open(NOTE);
     write("note", "Eat out");
-    noteState("/plan", "steps", "[]", "[1]");
-    const before = stored();
-    localStorage.removeItem(PAGE);
-    changedElsewhere(before, null);
-    keepSent();
-    expect(stored()).toBeNull();
-    noteState("/plan", "steps", "[]", "[1,2]");
-    expect(stored()).toContain("[1,2]");
-    dropState("/elsewhere", "steps");
+    open(NOTE);
+    write("note", "Eat out tonight");
+    submit();
+    const [taken] = await told(async () => {
+      document.body.innerHTML = "";
+      await redrawn();
+    });
+
+    for (const [text, stays] of [["Eat out", false], ["Eat out tonight", false], ["Eat in", true]] as const) {
+      open(NOTE);
+      write("note", text);
+      hear(taken!);
+      keepSent();
+      expect(stored()?.includes(text) ?? false, text).toBe(stays);
+      localStorage.clear();
+    }
   });
 
-  it("that is on another page, still has it, or sent something else leaves this one's alone", () => {
+  it("hears it about a part of the page that isn't a field", async () => {
     open(NOTE);
-    write("note", "Eat in");
-    const mine = stored()!;
-    changedElsewhere(mine, null, "spoonjoy-typing:user:ana:/recipes");
-    changedElsewhere(mine, mine);
-    changedElsewhere(mine.replace("Eat in", "Eat out"), null);
+    noteState("/plan", "steps", "[]", "[1]");
+    const [taken] = await told(() => {
+      sendTyping();
+      window.history.replaceState(null, "", "/recipes/new-one");
+      dropState("/plan", "steps");
+    });
+    open(NOTE);
+    noteState("/plan", "steps", "[]", "[1]");
+    noteState("/plan", "other", "[]", "[1]");
+    hear(taken!);
+    expect(keptState("steps", "[]")).toBeUndefined();
+    expect(keptState("other", "[]")).toBe("[1]");
+    dropState("/elsewhere", "steps");
+    dropState("/elsewhere", "other");
+  });
+
+  it("leaves this one's text alone when it is about another page, or says nothing of it", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    const [taken] = await told(() => { submit(); typingTaken("t1"); });
+    open(NOTE, { path: "/other-plan" });
+    write("note", "Eat out");
+    hear(taken!);
+    hear(null);
+    hear("{}", "spoonjoy-theme");
+    expect(stored("/other-plan")).toContain("Eat out");
+  });
+
+  it("that threw the text away doesn't lose it here, where it still shows", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    expect(await told(() => {
+      localStorage.removeItem("spoonjoy-typing:user:ana:/plan");
+      window.dispatchEvent(new Event("pagehide"));
+    })).toEqual([]);
+    expect(stored()).toContain("Eat out");
+  });
+
+  it("that wrote more keeps its newer text when this one closes", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    localStorage.setItem("spoonjoy-typing:user:ana:/plan", stored()!.replace("Eat out", "Eat out tonight"));
+    window.dispatchEvent(new Event("pagehide"));
     keepSent();
-    expect(stored()).toContain("Eat in");
+    expect(stored()).toContain("Eat out tonight");
   });
 });
 

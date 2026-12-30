@@ -8,6 +8,8 @@
 
 const PREFIX = "spoonjoy-typing:";
 const OWNER_KEY = `${PREFIX}owner`;
+/** Set for a moment to tell the other tabs that the server took some text. */
+const TAKEN_KEY = `${PREFIX}taken`;
 const KEEP_FOR_MS = 7 * 24 * 60 * 60_000;
 const KEEP_ATTRIBUTE = "data-keep-typing";
 /** On a part of the page that can move or go, such as a recipe step: its id, so its text never lands in another. */
@@ -29,6 +31,8 @@ interface Kept {
 interface Typed extends Kept {
   path: string;
   key: string;
+  /** The text this page started from: another tab may still show it once a longer one was sent. */
+  first: string;
   /** On its way to the server, so not in storage: a page closed now must not offer to send it twice. */
   sent: boolean;
   lastSent?: string | undefined;
@@ -42,8 +46,8 @@ let lastAccount: string | null = null;
 let routerBusy = false;
 const fields = new Map<Field, Typed>();
 const states = new Map<string, Typed>();
-/** Sent, and the router hasn't finished with it. */
-const waiting = new Set<Typed>();
+/** Sent, and the router hasn't finished with it: whether it has been busy since. */
+const waiting = new Map<Typed, boolean>();
 /** Fields tracked since the page loaded, so one drawn again isn't taken for one the server filled in. */
 const seen = new Set<string>();
 
@@ -84,8 +88,15 @@ function forget({ path, key }: Pick<Typed, "path" | "key">): void {
 }
 
 function store(typed: Typed): void {
-  if (typed.text === typed.from[0] || typed.text === typed.done) forget(typed);
+  // What another tab still needs may be kept under the same name, so this one leaves it alone.
+  if (typed.text === typed.done) return;
+  if (typed.text === typed.from[0]) forget(typed);
   else change(typed.path, (kept) => { kept[typed.key] = { from: typed.from, text: typed.text }; });
+}
+
+/** Keeps the text again, unless another tab has kept a newer one since. */
+function storeMissing(typed: Typed): void {
+  if (!readPage(typed.path)?.[typed.key]) store(typed);
 }
 
 /** Clears what other accounts left in this browser, everything once signed out, and what is over a week old. */
@@ -144,8 +155,8 @@ function type(field: Field, text: string): void {
   field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 }
 
-function track(field: Field, typed: Omit<Typed, "path" | "sent">): Typed {
-  const tracked = { ...typed, path: window.location.pathname, sent: false };
+function track(field: Field, typed: Omit<Typed, "path" | "sent" | "first">): Typed {
+  const tracked = { ...typed, path: window.location.pathname, first: typed.text, sent: false };
   fields.set(field, tracked);
   seen.add(nameIn(tracked));
   return tracked;
@@ -212,8 +223,14 @@ function letGo(): void {
     if (live.has(nameIn(typed))) continue;
     // An error page took the form's place: nobody threw the text away.
     if (errorShown() && typed.path === window.location.pathname) store(typed);
-    else forget(typed);
+    else leave(typed);
   }
+}
+
+/** Forgets text whose part of the page is gone. Gone unchanged after it was sent, it was taken. */
+function leave(typed: Typed): void {
+  if (typed.text === typed.lastSent) take(typed);
+  else forget(typed);
 }
 
 /** Forgets text the page itself cleared or changed, such as a box emptied once its text was used. */
@@ -235,7 +252,7 @@ function forgetReplaced(): void {
 export function keepSent(): void {
   for (const typed of [...fields.values(), ...states.values()]) {
     typed.sent = false;
-    store(typed);
+    storeMissing(typed);
   }
 }
 
@@ -254,7 +271,9 @@ export function sendTyping(form?: HTMLFormElement): void {
   for (const typed of sent) {
     typed.sent = true;
     typed.lastSent = typed.text;
-    waiting.add(typed);
+    // The same text sent once more, such as a second "Eggs", is unsent again until it is taken.
+    typed.done = undefined;
+    waiting.set(typed, false);
     if (!typed.from.includes(typed.text)) typed.from = [...typed.from, typed.text];
     forget(typed);
   }
@@ -270,36 +289,57 @@ export function typingUsed(field: Field): void {
 
 function finish(typed: Typed): void {
   typed.done = typed.text;
-  store(typed);
+  forget(typed);
 }
 
-/** A form gets a new write token once the server took what it sent, even when the form stays filled in. */
-function noteNewToken(input: Node): void {
-  if (!(input instanceof HTMLInputElement) || input.type !== "hidden" || !/token$/i.test(input.name)) return;
-  for (const [field, typed] of fields) if (field.form === input.form && typed.text === typed.lastSent) finish(typed);
-}
-
-/** Another tab sent this same text or threw it away, so this one mustn't bring it back. */
-function noteOtherTab({ key, oldValue, newValue }: StorageEvent): void {
+/** Finishes with text the server took, here and in the other tabs that show it. */
+function take(typed: Typed): void {
+  finish(typed);
+  const taken: Taken = { page: pageKey(typed.path), key: typed.key, texts: [typed.first, typed.text] };
   storing(() => {
-    for (const typed of [...fields.values(), ...states.values()]) {
-      if (key !== pageKey(typed.path) || keptIn(newValue)?.[typed.key]) continue;
-      if (keptIn(oldValue)?.[typed.key]?.text === typed.text) typed.done = typed.text;
-    }
+    localStorage.setItem(TAKEN_KEY, JSON.stringify(taken));
+    localStorage.removeItem(TAKEN_KEY);
   });
+}
+
+interface Taken {
+  page: string;
+  key: string;
+  texts: string[];
+}
+
+/** The server took what the form with this write token sent, even when the form stays filled in. */
+export function typingTaken(token: string): void {
+  for (const [field, typed] of fields) {
+    const theirs = [...(field.form?.elements ?? [])].some(
+      (input) => input instanceof HTMLInputElement && input.type === "hidden" && input.value === token,
+    );
+    if (theirs && typed.text === typed.lastSent) take(typed);
+  }
+}
+
+/** The server took this text from another tab, so this one mustn't bring it back. */
+function noteOtherTab({ key, newValue }: StorageEvent): void {
+  if (key !== TAKEN_KEY || newValue === null) return;
+  const taken = JSON.parse(newValue) as Taken;
+  for (const typed of [...fields.values(), ...states.values()]) {
+    if (pageKey(typed.path) === taken.page && typed.key === taken.key && taken.texts.includes(typed.text)) finish(typed);
+  }
 }
 
 export function setRouterBusy(busy: boolean): void {
   routerBusy = busy;
   if (busy) {
     // The page's code can take over a second to arrive before a send starts, and by then the text was kept again.
-    for (const typed of waiting) {
+    for (const typed of waiting.keys()) {
+      waiting.set(typed, true);
       typed.sent = true;
       forget(typed);
     }
     return;
   }
-  waiting.clear();
+  // Another request ending says nothing about a send that is still to start.
+  for (const [typed, started] of waiting) if (started) waiting.delete(typed);
   settle();
 }
 
@@ -320,11 +360,13 @@ export function keepTyping(userId: string | null): () => void {
       forget(typed);
     }
   };
-  const onHide = () => { letGo(); forgetReplaced(); };
-  const observer = new MutationObserver((changes) => {
-    const values = changes.filter(({ type: kind }) => kind === "attributes");
-    for (const { target } of values) noteNewToken(target);
-    if (values.length === changes.length) return;
+  const onHide = () => {
+    letGo();
+    forgetReplaced();
+    // Another tab threw this away, but here it still shows.
+    for (const typed of [...fields.values(), ...states.values()]) if (!typed.sent) storeMissing(typed);
+  };
+  const observer = new MutationObserver(() => {
     letGo();
     putBack();
   });
@@ -333,7 +375,7 @@ export function keepTyping(userId: string | null): () => void {
   // Typed before the page was ready to listen.
   if (!othersTyping) for (const field of keptFields()) if (!fields.has(field) && field.value !== startOf(field)) noteField(field);
 
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["value"] });
+  observer.observe(document.body, { childList: true, subtree: true });
   document.addEventListener("input", noteTyping, true);
   document.addEventListener("change", noteTyping, true);
   document.addEventListener("submit", onSubmit, true);
@@ -365,7 +407,7 @@ export function keptState(name: string, start: string): string | undefined {
 }
 
 export function noteState(path: string, name: string, start: string, text: string): void {
-  const typed = states.get(name) ?? { path, key: stateKey(name), from: [start], text, sent: false };
+  const typed = states.get(name) ?? { path, key: stateKey(name), from: [start], text, first: text, sent: false };
   states.set(name, typed);
   typed.text = text;
   if (text !== typed.done) typed.done = undefined;
@@ -380,5 +422,5 @@ export function dropState(path: string, name: string): void {
   states.delete(name);
   if (!typed) return;
   if (path === window.location.pathname) store(typed);
-  else forget(typed);
+  else leave(typed);
 }

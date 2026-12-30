@@ -1,5 +1,5 @@
 // What somebody typed and hasn't sent is there when they open the page again after closing it, and the browser asks
-// nothing on the way out. Closed the way a tab is, so its "Leave page?" box would show here if a page asked for one.
+// nothing on the way out.
 // Nothing is sent, so the seeded friend's own kitchen stays as it was.
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/journey";
@@ -8,20 +8,14 @@ import { personaStorageStatePath } from "./support/personas";
 
 test.use({ storageState: personaStorageStatePath("friend") });
 
-/** Closes the tab and opens the page in a new one, failing if the browser asked before it closed. */
+/** Closes the tab and opens the page in a new one, failing if the page would have the browser ask first. */
 async function closeAndOpenAgain(page: Page, path: string): Promise<Page> {
-  const asked: string[] = [];
-  page.on("dialog", (dialog) => {
-    asked.push(dialog.type());
-    void dialog.accept();
-  });
-  // Opened first, because WebKit's browser goes with its last tab.
-  const next = await page.context().newPage();
-  const closed = page.waitForEvent("close");
-  await page.close({ runBeforeUnload: true });
-  await closed;
-  expect(asked, "boxes the browser opened").toEqual([]);
-  return open(next, path);
+  // Asked of the page itself: closing with the browser's own box allowed leaves WebKit's next tab unable to load.
+  const letsGo = await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(letsGo, "the page closes without a box").toBe(true);
+  const context = page.context();
+  await page.close();
+  return open(await context.newPage(), path);
 }
 
 async function open(page: Page, path: string): Promise<Page> {

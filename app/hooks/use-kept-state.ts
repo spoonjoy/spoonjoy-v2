@@ -10,23 +10,23 @@ const asText = (value: unknown) => JSON.stringify(value) ?? "";
  */
 export function useKeptState<T>(name: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const [value, setValue] = useState(initial);
-  const start = useRef(asText(initial));
-  const shown = useRef(start.current);
+  const [start] = useState(() => asText(initial));
+  const shown = useRef(start);
 
   // After the first draw, which has to match the server's.
   useEffect(() => {
     const path = window.location.pathname;
-    const kept = keptState(name, start.current);
+    const kept = keptState(name, start);
     if (kept !== undefined) setValue(JSON.parse(kept) as T);
     return () => dropState(path, name);
-  }, [name]);
+  }, [name, start]);
 
   useEffect(() => {
     const text = asText(value);
     if (text === shown.current) return;
     shown.current = text;
-    noteState(window.location.pathname, name, start.current, text);
-  }, [name, value]);
+    noteState(window.location.pathname, name, start, text);
+  }, [name, start, value]);
 
   return [value, setValue];
 }
