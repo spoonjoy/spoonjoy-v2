@@ -1,6 +1,6 @@
 export const COMPOSED_VERSION = "1";
 
-// Vendored from ourostack/ouro-ui-core v1.17.24: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, joined into one file by scripts/core-bundle.mts
+// Vendored from ourostack/ouro-ui-core v1.18.3: src/composed.mts, src/mcp-app.mts, src/a2ui.mts, src/fluid.mts, joined into one file by scripts/core-bundle.mts
 // with the imports between them taken out. Never edit it: run `node scripts/core-bundle.mts --update <tag>`.
 
 // COMPOSED_VERSION above is the version of Ouro's composed-UI tree. (No comment goes before the first statement:
@@ -2330,6 +2330,9 @@ export interface CompiledFluid {
  * or every problem with its path in the program, and nothing that can run. ViewButton joins the catalog (`fluidCatalog`).
  */
 export function compileFluid(cat: Catalog, program: unknown): { fluid: CompiledFluid } | { problems: FluidProblem[] } {
+  if (!isObj(cat) || typeof cat.catalogId !== "string" || !isObj(cat.components) || !isObj(cat.actions)) {
+    return { problems: [{ path: "/catalog", message: "Expected a loaded catalog. Fix: pass the A2UI catalog JSON through loadCatalog before compileFluid." }] };
+  }
   const catalogProblems = agentCatalogProblems(cat);
   if (catalogProblems.length) return { problems: catalogProblems };
   const shape = 'A program is { "fluid": 1, "start": view, "views": { view: [blocks] }, "state"?: { name: { type: start } }, "on"?: { event: [steps] } }.';

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 import { Spinner, type SpinnerProps } from "~/components/ouro/spinner/spinner";
 import { act } from "~/lib/ouro/testing/act";
-import { expectHiddenSpinner } from "~/lib/ouro/testing/hidden-spinner";
+import { expectHiddenSpinner, expectReducedSpinnerPulse } from "~/lib/ouro/testing/hidden-spinner";
 
 const roots: Root[] = [];
 let mounted: Element[] = [];
@@ -94,12 +94,11 @@ describe("Spinner", () => {
     }
   });
 
-  it("spins, and holds still instead with reduced motion", async () => {
+  it("spins, and pulses without turning with reduced motion", async () => {
     const icon = (await render(<Spinner />)).querySelector("svg")!;
     expect(getComputedStyle(icon).animationName).toBe("ouro-spin");
     await commands.emulateMedia({ reducedMotion: "reduce" });
-    // WebKit hasn't always applied the emulated media by the next statement (#3518): poll instead of reading once.
-    await expect.poll(() => getComputedStyle(icon).animationName).toBe("none");
+    await expectReducedSpinnerPulse(icon);
   });
 
   it("passes attributes through and keeps layout classes", async () => {
