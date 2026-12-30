@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFetcher } from "react-router";
+import { tellWhenAnswered, type ModerationAnswer } from "~/domains/community-and-federation";
 import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Button } from "~/components/ouro/button/button";
 import { Dialog } from "~/components/ouro/dialog/dialog";
@@ -30,7 +31,7 @@ export interface ReportOrBlockButtonProps {
   triggerTestId?: string;
 }
 
-type ActionAnswer = { intent?: string; success?: boolean; error?: string };
+const NO_REASON = "Spoonjoy didn't record that and sent back no reason. Try again.";
 
 /**
  * One "Report" control: a dialog to report the content to Spoonjoy's moderators, and to block its
@@ -39,27 +40,42 @@ type ActionAnswer = { intent?: string; success?: boolean; error?: string };
 export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername, targetLabel, triggerTestId }: ReportOrBlockButtonProps) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const fetcher = useFetcher<ActionAnswer>();
-  const report = useFormElsewhere(fetcher, "routes/moderation");
-  const block = useFormElsewhere(fetcher, "routes/moderation");
+  const fetcher = useFetcher<ModerationAnswer>();
+  // Whether the dialog, or just the page, is there to show an answer that comes later.
+  const showing = useRef<"dialog" | "page" | "nothing">("nothing");
+  useEffect(() => {
+    showing.current = open ? "dialog" : "page";
+    return () => { showing.current = "nothing"; };
+  }, [open]);
+
+  // Said as the answer comes, not by this component: it can be off the page by then (tellSenderOutcome).
+  const tell = (intent: "report" | "block") => (answer: ModerationAnswer | undefined) => {
+    if (answer?.success === true) {
+      setOpen(false);
+      toast(
+        intent === "block"
+          ? `You blocked @${chefUsername}. You won't see their recipes, cookbooks or cooks.`
+          : "Thanks. Spoonjoy reviews every report within 24 hours, and you won't see this again.",
+        { tone: "success" },
+      );
+      return;
+    }
+    // An open dialog shows a refusal beside what they sent. With no answer to read, the page they are on becomes the error page.
+    if (showing.current === "dialog" || (!answer && showing.current === "page")) return;
+    toast(intent === "block" ? `Blocking @${chefUsername} didn't work.` : "Your report didn't go through.", {
+      tone: "destructive",
+      description: answer?.error ?? NO_REASON,
+      duration: Infinity,
+    });
+  };
+  const report = useFormElsewhere(fetcher, "routes/moderation", () => tellWhenAnswered(tell("report")));
+  const block = useFormElsewhere(fetcher, "routes/moderation", () => tellWhenAnswered(tell("block")));
   const sending = fetcher.formData?.get("intent");
   const reporting = report.loading || sending === "report";
   const blocking = block.loading || sending === "block";
-  // Read the answer while the page is still reloading: a report or block hides the content, so the reload
-  // can replace the page, and this button with it, before the fetcher is idle.
+  // Read the answer while the page is still reloading, so a refusal shows at once.
   const answer = fetcher.state === "submitting" ? undefined : fetcher.data;
-  const failure = answer && answer.success === false ? answer.error ?? "Spoonjoy didn't record that and sent back no reason. Try again." : null;
-
-  useEffect(() => {
-    if (answer?.success !== true) return;
-    setOpen(false);
-    toast(
-      answer.intent === "block"
-        ? `You blocked @${chefUsername}. You won't see their recipes, cookbooks or cooks.`
-        : "Thanks. Spoonjoy reviews every report within 24 hours, and you won't see this again.",
-      { tone: "success" },
-    );
-  }, [answer, chefUsername]);
+  const failure = answer?.success === false ? answer.error ?? NO_REASON : null;
 
   return (
     <>
