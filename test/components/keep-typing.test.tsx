@@ -101,6 +101,17 @@ describe("KeepTyping", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it("offers the reload while a page that sends its own form holds typing", () => {
+    open();
+    const builder = document.createElement("form");
+    builder.dataset.keepTyping = "on";
+    builder.innerHTML = '<input name="title">';
+    document.body.append(builder);
+    fireEvent.input(builder.querySelector("input")!, { target: { value: "Stew" } });
+    expect(mayReload()).toBe(false);
+    builder.remove();
+  });
+
   it("offers the reload instead while a form holds typing, sent or not, and keeps it across that reload", async () => {
     open();
     fireEvent.change(note(), { target: { value: "Eat out" } });

@@ -6,6 +6,7 @@ import { Form as RouterForm, useNavigation } from "react-router";
 import { MEAL_TYPES, addDays, errorsFor, isOnList, type PlanActionAnswer, type PlanDay, type PlanEntry, type PlanWeek } from "~/domains/planning";
 import { useFormErrors } from "~/hooks/use-form-errors";
 import { useWriteToken } from "~/hooks/use-write-token";
+import { typingChanged } from "~/lib/kept-typing";
 import { Button } from "~/components/ouro/button/button";
 import { Form } from "~/components/ouro/form/form";
 import { Item } from "~/components/ouro/item/item";
@@ -189,7 +190,7 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
           <input type="hidden" name="date" value={date} />
           {mealType}
           <NativeSelect label="Recipe" name="recipeId" defaultValue={chosenRecipeId ?? undefined} options={recipes.map((recipe) => ({ value: recipe.id, label: recipe.title }))} />
-          <NumberField label="Scale" name="scaleFactor" readOnly={saving} defaultValue={1} min={0.25} max={50} step={0.25} description="1 cooks the recipe as written; 2 doubles it." />
+          <ScaleField readOnly={saving} />
           <Button type="submit" loading={saving} loadingLabel="Adding to plan">Add to plan</Button>
         </Form>
       ) : (
@@ -199,6 +200,14 @@ function AddForms({ adding, onChange, onAdded, recipes, chosenRecipeId, answer }
       )}
     </div>
   );
+}
+
+function ScaleField({ readOnly }: { readOnly: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [scale, setScale] = useState<number | null>(1);
+  // Its + and − change it without a typing event.
+  useEffect(() => typingChanged(input.current!, "1"), [scale]);
+  return <NumberField ref={input} label="Scale" name="scaleFactor" readOnly={readOnly} defaultValue={1} onValueChange={setScale} min={0.25} max={50} step={0.25} description="1 cooks the recipe as written; 2 doubles it." />;
 }
 
 function count(n: number, noun: string) {
