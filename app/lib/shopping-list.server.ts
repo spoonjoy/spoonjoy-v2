@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient, ShoppingListItem } from "@prisma/client";
-import { d1UnavailablePageError, d1UnavailableWebResponse, formWriteToken } from "~/lib/d1-write-retry.server";
+import { afterUniqueRace, d1UnavailablePageError, d1UnavailableWebResponse, formWriteToken } from "~/lib/d1-write-retry.server";
 import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
 import type { AppLoadContext } from "react-router";
 import { data } from "react-router";
@@ -373,14 +373,14 @@ async function d1ShoppingListWrites(d1: D1ReadDatabase, userId: string): Promise
 }
 
 async function prismaShoppingListWrites(database: PrismaClient, userId: string): Promise<ShoppingListWrites> {
-  let shoppingList = await database.shoppingList.findUnique({
+  const findShoppingList = () => database.shoppingList.findUnique({
     where: { authorId: userId },
   });
+  let shoppingList = await findShoppingList();
 
   if (!shoppingList) {
-    shoppingList = await database.shoppingList.create({
-      data: { authorId: userId },
-    });
+    shoppingList = await database.shoppingList.create({ data: { authorId: userId } })
+      .catch((error: unknown) => afterUniqueRace(error, [["authorId"]], findShoppingList));
   }
   const shoppingListId = shoppingList.id;
 

@@ -9,7 +9,7 @@ import {
   type ColumnSpec,
 } from "~/lib/d1-models.server";
 import { d1Timestamp, d1WriteBatch } from "~/lib/d1-write.server";
-import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { afterUniqueRace, retryD1Write } from "~/lib/d1-write-retry.server";
 import { getRecipeCoverDisplay, type RecipeIdentity } from "~/lib/recipe-cover.server";
 import type { RecipeIngredientRef } from "~/lib/shopping-recipe-sources";
 
@@ -57,7 +57,7 @@ const SHOPPING_LIST_ITEM_COLUMNS: ColumnSpec<ShoppingListItem> = {
 };
 
 export async function readShoppingListWithPrisma(db: PrismaClient, userId: string): Promise<ShoppingListPageReads> {
-  let shoppingList = await db.shoppingList.findUnique({
+  const findShoppingList = () => db.shoppingList.findUnique({
     where: { authorId: userId },
     include: {
       items: {
@@ -67,11 +67,20 @@ export async function readShoppingListWithPrisma(db: PrismaClient, userId: strin
       },
     },
   });
+  let shoppingList = await findShoppingList();
 
   if (!shoppingList) {
-    shoppingList = await db.shoppingList.create({
-      data: { authorId: userId },
-      include: { items: { include: { unit: true, ingredientRef: true } } },
+    await db.shoppingList.create({ data: { authorId: userId } })
+      .catch((error: unknown) => afterUniqueRace(error, [["authorId"]], findShoppingList));
+    shoppingList = await db.shoppingList.findUniqueOrThrow({
+      where: { authorId: userId },
+      include: {
+        items: {
+          where: { deletedAt: null },
+          include: { unit: true, ingredientRef: true },
+          orderBy: [{ sortIndex: "asc" }, { ingredientRef: { name: "asc" } }],
+        },
+      },
     });
   }
 
