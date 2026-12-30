@@ -445,6 +445,10 @@ describe("another tab", () => {
     document.body.innerHTML = "";
     await redrawn();
   });
+  const justGo = () => told(async () => {
+    document.body.innerHTML = "";
+    await redrawn();
+  });
   const inStorage = () => localStorage.getItem("spoonjoy-typing:user:ana:/plan")!;
 
   it("that carried on with this one's draft and sent it finishes with it here", async () => {
@@ -487,12 +491,37 @@ describe("another tab", () => {
     write("note", "Eat out");
     const { kept } = JSON.parse(inStorage()) as { kept: Record<string, { id: string; at: number }> };
     const [[key, { id, at }]] = Object.entries(kept) as [[string, { id: string; at: number }]];
-    const taken = { page: "spoonjoy-typing:user:ana:/plan", key, id, text: "Eat out tonight" };
+    const taken = { page: "spoonjoy-typing:user:ana:/plan", key, id, text: "Eat out tonight", at: at + 1 };
     hear(JSON.stringify({ ...taken, id: "another draft", base: at }));
     hear(JSON.stringify({ ...taken, base: at - 1 }));
     expect(stored()).toContain("Eat out");
     hear(JSON.stringify({ ...taken, base: at }));
     expect(stored()).toBeNull();
+  });
+
+  it("that sent an older text leaves the newer one here, even after this tab was reloaded", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    const kept = inStorage();
+    const [taken] = await sendAndGo();
+    localStorage.setItem("spoonjoy-typing:user:ana:/plan", kept);
+    open(NOTE);
+    write("note", "Eat out tonight");
+    open(NOTE);
+    hear(taken!);
+    keepSent();
+    expect(stored()).toContain("Eat out tonight");
+  });
+
+  it("hears of a send that only started once another request had long ended", async () => {
+    open(NOTE);
+    setRouterBusy(true);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(false);
+    vi.advanceTimersByTime(2000);
+    setRouterBusy(true);
+    expect(await justGo()).toHaveLength(1);
   });
 
   it("hears of a form that emptied itself once it was sent, the second time after a refusal", async () => {
@@ -515,10 +544,7 @@ describe("another tab", () => {
     setRouterBusy(true);
     setRouterBusy(false);
     vi.advanceTimersByTime(1000);
-    expect(await told(async () => {
-      document.body.innerHTML = "";
-      await redrawn();
-    })).toEqual([]);
+    expect(await justGo()).toEqual([]);
   });
 
   it("with an older draft doesn't stand in the way of this one's, sent and refused", () => {

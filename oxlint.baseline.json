@@ -77,9 +77,6 @@
     "react(set-state-in-effect)": 3,
     "react-hooks(exhaustive-deps)": 1
   },
-  "app/hooks/use-write-token.ts": {
-    "react(set-state-in-effect)": 1
-  },
   "app/hooks/useIngredientParser.ts": {
     "react(set-state-in-effect)": 1
   },

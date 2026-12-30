@@ -316,7 +316,7 @@ function finish(typed: Typed): void {
 /** Finishes with text the server took, here and in the other tabs that show it. */
 function take(typed: Typed): void {
   finish(typed);
-  const taken: Taken = { page: pageKey(typed.path), key: typed.key, id: typed.id, text: typed.text, base: typed.base };
+  const taken: Taken = { page: pageKey(typed.path), key: typed.key, id: typed.id, text: typed.text, at: typed.at, base: typed.base };
   storing(() => {
     localStorage.setItem(TAKEN_KEY, JSON.stringify(taken));
     localStorage.removeItem(TAKEN_KEY);
@@ -328,6 +328,7 @@ interface Taken {
   key: string;
   id: string;
   text: string;
+  at: number;
   base: number;
 }
 
@@ -347,7 +348,7 @@ function noteOtherTab({ key, newValue }: StorageEvent): void {
   const taken = JSON.parse(newValue) as Taken;
   for (const typed of tracked()) {
     if (pageKey(typed.path) !== taken.page || typed.key !== taken.key) continue;
-    const olderCopy = typed.id === taken.id && (typed.at === typed.base || typed.at <= taken.base);
+    const olderCopy = typed.id === taken.id && typed.at <= (typed.at === typed.base ? taken.at : taken.base);
     if (olderCopy || typed.text === taken.text) finish(typed);
   }
 }
@@ -359,6 +360,7 @@ export function setRouterBusy(busy: boolean): void {
     for (const typed of waiting.keys()) {
       waiting.set(typed, true);
       typed.sent = true;
+      typed.lastSent = typed.text;
       forget(typed);
     }
     return;
