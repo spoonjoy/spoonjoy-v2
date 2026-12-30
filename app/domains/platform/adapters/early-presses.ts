@@ -13,8 +13,6 @@
 
 interface EarlyPress {
   control: HTMLElement;
-  /** "mouse", "touch" or "pen", or "" for a press from the keyboard or a screen reader. */
-  pointer: string;
   /** What the browser made of a radio or checkbox of its own. */
   checked?: boolean;
 }
@@ -31,44 +29,44 @@ declare global {
  */
 export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   var held = [];
-  var pointer = "";
   var parts = ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend"];
   var choices = 'input[type="checkbox"],input[type="radio"]';
   var controls = 'a[href],summary,button,input[type="button"],input[type="submit"],[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="tab"],' + choices;
   var counts = '[data-ouro-part="increment"],[data-ouro-part="decrement"]';
+  // A change the page hasn't made yet: sending the form now would send it without that change.
+  var unmade = function (form) {
+    return held.some(function (one) { return one.checked === undefined && form.contains(one.control); });
+  };
   var waiting = function (event) {
     var control = event.target.closest && event.target.closest(controls);
     if (!control || control.matches("a[href],summary")) return null;
-    if (control.type === "submit" && control.form && control.form.hasAttribute("method")) return null;
+    if (control.type === "submit" && control.form && control.form.hasAttribute("method") && !unmade(control.form)) return null;
     return control;
   };
   var part = function (event) {
-    if (event.type === "pointerdown") pointer = event.pointerType;
     if (waiting(event)) event.stopImmediatePropagation();
   };
   var press = function (event) {
     var control = waiting(event);
-    var by = pointer;
-    pointer = "";
     if (!control) return;
     event.stopImmediatePropagation();
     // Nothing seems to happen, so people press again: only a stepper means each press. Of the others the last one
     // counts, so somebody who changes their mind and back ends on what they pressed last.
-    if (control.matches(counts)) {
-      by = "";
-    } else {
-      for (var i = held.length - 1; i >= 0; i--) if (held[i].control === control) held.splice(i, 1);
+    var again = function (one) {
+      return one === control || (control.type === "radio" && one.type === "radio" && one.name === control.name && one.form === control.form);
+    };
+    if (!control.matches(counts)) {
+      for (var i = held.length - 1; i >= 0; i--) if (again(held[i].control)) held.splice(i, 1);
     }
     if (control.matches(choices)) {
-      held.push({ control: control, pointer: by, checked: control.checked });
+      held.push({ control: control, checked: control.checked });
     } else {
       event.preventDefault();
-      held.push({ control: control, pointer: by });
+      held.push({ control: control });
     }
   };
   // A checkbox that is a button: Enter sends its form, and only Space turns it.
   var key = function (event) {
-    pointer = "";
     var box = event.key === "Enter" && event.target.closest && event.target.closest('button[role="checkbox"]');
     if (!box) return;
     event.preventDefault();
@@ -88,21 +86,6 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   };
 }`;
 
-/**
- * A press without a pointer is a click alone, and so is a stepper's: it would count the parts of a press as well.
- * Any other is the whole press, as a finger or a mouse makes it: a menu opens on its mousedown, and a dialog that a
- * finger opened keeps the phone's keyboard down.
- */
-function pressAgain(control: HTMLElement, pointerType: string): void {
-  if (!pointerType) return control.click();
-  const init = { bubbles: true, cancelable: true, composed: true, detail: 1 };
-  control.dispatchEvent(new PointerEvent("pointerdown", { ...init, pointerType, isPrimary: true }));
-  control.dispatchEvent(new MouseEvent("mousedown", init));
-  control.dispatchEvent(new PointerEvent("pointerup", { ...init, pointerType, isPrimary: true }));
-  control.dispatchEvent(new MouseEvent("mouseup", init));
-  control.dispatchEvent(new MouseEvent("click", init));
-}
-
 /** Call once React has taken the page over. Each press gets a turn of its own, so the page can answer the one before. */
 export function replayEarlyPresses(): void {
   const early = window.sjEarlyPresses;
@@ -112,15 +95,11 @@ export function replayEarlyPresses(): void {
   const next = () => {
     const press = early.held.shift();
     if (!press) return;
-    const { control, pointer, checked } = press;
-    if (checked !== undefined) {
-      // The browser has made this choice already; making it again from the other side is what tells React.
-      (control as HTMLInputElement).checked = !checked;
-      control.click();
-    } else if (control.isConnected && !control.parentElement?.closest('[inert],[aria-hidden="true"]')) {
-      // Otherwise it is gone from the page, or behind a dialog that an earlier press opened: a finger couldn't reach it either.
-      pressAgain(control, pointer);
-    }
+    const { control, checked } = press;
+    // The browser has made a radio's or checkbox's change already; making it again from the other side tells React.
+    if (checked !== undefined) (control as HTMLInputElement).checked = !checked;
+    // Skipped: a button gone from the page, or behind a dialog that an earlier press opened. A finger couldn't reach it.
+    if (checked !== undefined || (control.isConnected && !control.parentElement?.closest('[inert],[aria-hidden="true"]'))) control.click();
     setTimeout(next);
   };
   setTimeout(next);

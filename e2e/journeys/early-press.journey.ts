@@ -66,11 +66,22 @@ test("Share, pressed before the page is ready, shares once it is", async ({ page
   await expect(page).toHaveTitle("Asked to share");
 });
 
-test("a choice, made before the page is ready, shows at once and still holds once it is", async ({ page }) => {
+test("a choice, made before the page is ready, holds once it is and brings its fields", async ({ page }) => {
   const ready = await openUnready(page, "/move-in");
   await page.getByText("From a backup", { exact: true }).click();
   await expect(page.getByRole("radio", { name: "From a backup", exact: true })).toBeChecked();
   await ready();
+  await expect(page.getByRole("radio", { name: "From a backup", exact: true })).toBeChecked();
+  await expect(page.getByRole("textbox", { name: "Server address" })).toHaveCount(0);
+});
+
+test("a choice that comes and goes with another keeps what was chosen last", async ({ page }) => {
+  const ready = await openUnready(page, "/move-in");
+  await page.getByText("Another Spoonjoy", { exact: true }).click();
+  await page.getByText("From a backup", { exact: true }).click();
+  await page.getByText("Mealie", { exact: true }).click();
+  await ready();
+  await expect(page.getByRole("radio", { name: "Mealie", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "From a backup", exact: true })).toBeChecked();
   await expect(page.getByRole("textbox", { name: "Server address" })).toHaveCount(0);
 });
