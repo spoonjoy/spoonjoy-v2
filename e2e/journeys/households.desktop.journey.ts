@@ -456,7 +456,7 @@ test.describe("Households", () => {
     // 555-01xx numbers are set aside for made-up people, and nothing here sends the text.
     const form = page.getByRole("form", { name: "Invite someone" });
     await form.getByLabel("Phone or email").fill("+1 (415) 555-0123");
-    await form.getByRole("button", { name: "Send invite", exact: true }).click();
+    await form.getByRole("button", { name: "Write the text", exact: true }).click();
     const text = page.getByRole("link", { name: "Text it to +14155550123", exact: true });
     await expect(text).toBeVisible();
     await expectAccessible({ label: "Household page with a text to send" });

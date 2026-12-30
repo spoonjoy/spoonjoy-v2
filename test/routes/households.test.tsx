@@ -916,9 +916,13 @@ describe("/households/:id", () => {
     ]);
     render(<Stub initialEntries={["/households/h1"]} />);
     await userEvent.type(await screen.findByLabelText("Phone or email"), "(415) 555-0123");
-    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
-    const href = (await screen.findByRole("link", { name: "Text it to +14155550123" })).getAttribute("href")!;
+    await userEvent.click(screen.getByRole("button", { name: "Write the text" }));
+    const link = await screen.findByRole("link", { name: "Text it to +14155550123" });
+    // The number stays on this device: the server never gets it, and analytics skips the button that shows it.
     expect(submitted.map(({ intent }) => intent)).toEqual(["invite"]);
+    expect(submitted[0]).not.toHaveProperty("email");
+    expect(link.className).toContain("ph-no-capture");
+    const href = link.getAttribute("href")!;
     expect(href).toMatch(/^sms:\+14155550123\?&body=/);
     const words = decodeURIComponent(href.split("&body=")[1]!);
     expect(words).toBe(

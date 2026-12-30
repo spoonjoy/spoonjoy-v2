@@ -235,16 +235,17 @@ export default function HouseholdPage() {
   const error = actionData && "error" in actionData ? actionData.error : null;
   const linkError = linkRefusal && "error" in linkRefusal ? linkRefusal.error : null;
   const linkToken = useAnswerWriteToken(linkFetcher.data, Boolean(linkFetcher.data && "inviteUrl" in linkFetcher.data));
-  // An invite to a phone number is an invite link that the inviter texts from their own phone.
+  // An invite to a phone number is an invite link that the inviter texts from their own phone. The button that opens
+  // the text holds their number and the link, so analytics skips it (ph-no-capture).
   const [textTo, setTextTo] = useState<string | null>(null);
   function sendInvite(event: FormEvent<HTMLFormElement>) {
-    const contact = readContact(inviteEmail, household.country);
-    const number = contact?.includes("@") ? null : contact;
     const copying = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === "invite";
-    if (!copying && !number) return;
-    setTextTo(copying ? null : number);
+    if (!copying && !typedNumber) return;
+    setTextTo(copying ? null : typedNumber);
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
+    // The link is for anyone, so who it's meant for stays on this device.
+    fields.delete("email");
     fields.set("intent", "invite");
     fields.set("token", linkToken);
     void linkFetcher.submit(fields, { method: "post" });
@@ -255,6 +256,8 @@ export default function HouseholdPage() {
   const inviteToken = useAnswerWriteToken(answered, Boolean(sentTo));
   // The email address or phone number typed: Send invite needs one, and an emailed invite clears it.
   const [inviteEmail, setInviteEmail] = useState("");
+  const typedContact = readContact(inviteEmail, household.country);
+  const typedNumber = typedContact?.includes("@") ? null : typedContact;
   const [clearedFor, setClearedFor] = useState(answered);
   if (answered !== clearedFor) {
     setClearedFor(answered);
@@ -417,7 +420,7 @@ export default function HouseholdPage() {
                     value="email-invite"
                     disabledReason={inviteEmail.trim() ? undefined : "Enter their phone number or email first."}
                   >
-                    Send invite
+                    {typedNumber ? "Write the text" : "Send invite"}
                   </Button>
                 ) : null}
               </div>
@@ -430,7 +433,7 @@ export default function HouseholdPage() {
                   <CopyButton value={invite.inviteUrl} label="Copy link" />
                 </div>
                 {textTo && !linkError && linkFetcher.state === "idle" ? (
-                  <Button href={inviteText(textTo, household, invite.inviteUrl)} className="sm:self-start">
+                  <Button href={inviteText(textTo, household, invite.inviteUrl)} className="ph-no-capture sm:self-start">
                     Text it to {textTo}
                   </Button>
                 ) : null}
