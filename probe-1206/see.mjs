@@ -29,13 +29,14 @@ async function see(name, path, at, size = [1440, 900]) {
   console.log(`${name} [${last}] total ${s.reduce((n, x) => n + x.v, 0).toFixed(3)}`, JSON.stringify(box)); for (const x of s) console.log("    ", x.v, `${x.at}ms`, x.n.join(" | "));
 }
 const R = `/recipes/${rice}`, spread = 'class="sj-cookbook-spread', heading = 'data-testid="cook-mise-en-place"';
-for (const size of [[390, 844], [1440, 900]]) {
-  const w = size[0];
-  await layout({ miseEnPlace: true, stepAmounts: true }); await see(`${w} before the steps`, R, spread, size); await see(`${w} at step 1`, R, 'id="step-1"', size); await see(`${w} at the Steps heading`, R, ">Steps<", size); await see(`${w} at mise en place`, R, heading, size); await see(`${w} halfway through mise en place`, R, ">2 cups rice 2<", size);
-  await layout({ stepAmounts: false }); await see(`${w} no amounts, before the steps`, R, spread, size);
-  await layout({ stepAmounts: true, miseEnPlace: false }); await see(`${w} no mise en place, before the steps`, R, spread, size);
-  await see(`${w} no steps`, `/recipes/${bare}`, "No steps added yet", size);
-  await see(`${w} test kitchen, before the steps`, "/test-kitchen", spread, size);
-  await see(`${w} shopping list, before the recipes`, "/shopping-list", 'class="sj-shopping-sources', size); await see(`${w} shopping list, before the list`, "/shopping-list", 'data-testid="shopping-list-checklist-board"', size);
+for (const amounts of [true, false]) {
+  await layout({ miseEnPlace: true, stepAmounts: amounts }); marker = null;
+  for (const w of [951, 1200]) {
+    await p.setViewportSize({ width: w, height: 900 }); await p.goto(`http://localhost:8090${R}`, { waitUntil: "load" }); await p.waitForTimeout(1000);
+    const box = await p.evaluate((w) => { const h = document.documentElement; h.setAttribute("data-fold", "vertical"); h.style.setProperty("--sj-fold-start", `${w / 2}px`); h.style.setProperty("--sj-fold-end", `${w / 2}px`);
+      const r = (q) => { const e = document.querySelector(q)?.getBoundingClientRect(); return e && [e.x, e.y, e.width, e.height].map(Math.round).join(","); }; const m = [...document.querySelectorAll("#step-1 p")].map((e) => { const b = e.getBoundingClientRect(); return `${Math.round(b.x)}-${Math.round(b.right)} ${e.textContent.slice(0, 20)}`; });
+      return { fold: w / 2, steps: r("#steps"), first: r("#step-1"), text: m, sideways: h.scrollWidth - h.clientWidth }; }, w);
+    console.log(`fold ${w} amounts ${amounts}`, JSON.stringify(box)); await p.screenshot({ path: `/tmp/see/shots/fold-${w}-${amounts}.png`, fullPage: true });
+  }
 }
 await b.close(); process.exit(0);
