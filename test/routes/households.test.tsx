@@ -255,7 +255,24 @@ describe("/households", () => {
   });
 });
 
+// The whole last-person warning. Ouro's Text joined its last two words with a no-break space until v1.3.1476, which
+// writes an ordinary one, so either may stand before "working".
+const LAST_PERSON_WARNING = /^You’re the last person in The Lee kitchen, so leaving deletes it for good\. Nothing is on its shared lists \(Weekly shop\) or its meal plan\. Invites you’ve sent stop[ \u00a0]working\.$/;
+
 describe("/households/:id", () => {
+  it("reads the whole last-person warning with either space before its last word, and nothing else", () => {
+    const warning = (gap: string) => `You’re the last person in The Lee kitchen, so leaving deletes it for good. Nothing is on its shared lists (Weekly shop) or its meal plan. Invites you’ve sent stop${gap}working.`;
+    expect(warning("\u00a0")).toMatch(LAST_PERSON_WARNING);
+    expect(warning(" ")).toMatch(LAST_PERSON_WARNING);
+    expect(warning("  ")).not.toMatch(LAST_PERSON_WARNING);
+    expect(warning(" ").replace(" or its meal plan", "")).not.toMatch(LAST_PERSON_WARNING);
+    expect(`${warning(" ")} Leave anyway?`).not.toMatch(LAST_PERSON_WARNING);
+    // A button whose description points at nothing has none to read.
+    render(<button type="button" aria-describedby="no-such-warning">Leave household</button>);
+    const detached = screen.getByRole("button", { name: "Leave household" });
+    expect(() => expect(detached).toHaveAccessibleDescription(LAST_PERSON_WARNING)).toThrow();
+  });
+
   it("warns before one-press deletion of an empty household, including empty lists", async () => {
     const id = await makeHousehold();
     database.sqlite.prepare(`INSERT INTO "HouseholdList" ("id", "householdId", "name") VALUES ('empty', ?, 'Weekly shop')`).run(id);
@@ -267,8 +284,7 @@ describe("/households/:id", () => {
     ]);
     render(<Stub initialEntries={[`/households/${id}`]} />);
     const button = await screen.findByRole("button", { name: "Leave household" });
-    // Ouro's Text joins its last two words with a no-break space.
-    expect(button).toHaveAccessibleDescription("You’re the last person in The Lee kitchen, so leaving deletes it for good. Nothing is on its shared lists (Weekly shop) or its meal plan. Invites you’ve sent stop\u00a0working.");
+    expect(button).toHaveAccessibleDescription(LAST_PERSON_WARNING);
     await userEvent.click(button);
     await screen.findByText("All households");
     expect(database.sqlite.prepare(`SELECT * FROM "Household" WHERE "id" = ?`).get(id)).toBeUndefined();
