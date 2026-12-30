@@ -7,12 +7,14 @@
  */
 
 import { newBrowserId } from "~/lib/browser-id";
+import { TYPING_STORAGE_PREFIX as PREFIX } from "~/lib/client-storage-schema";
 
-const PREFIX = "spoonjoy-typing:";
 const OWNER_KEY = `${PREFIX}owner`;
 /** Set for a moment to tell the other tabs that the server took some text. */
 const TAKEN_KEY = `${PREFIX}taken`;
 const KEEP_FOR_MS = 7 * 24 * 60 * 60_000;
+/** Text without it, kept on an edit page, may be saved text taken for typing: put back, it would undo a later save. */
+const VERSION = 2;
 const KEEP_ATTRIBUTE = "data-keep-typing";
 /** On a part of the page that can move or go, such as a recipe step: its id, so its text never lands in another. */
 const PART_ATTRIBUTE = "data-typing-part";
@@ -59,6 +61,9 @@ const waiting = new Map<Typed, boolean>();
 /** Fields tracked since the page loaded, so one drawn again isn't taken for one the server filled in. */
 const seen = new Set<string>();
 
+/** What each text box started with. Ouro's text box empties the browser's own record of it once it is drawn. */
+const starts = new WeakMap<HTMLTextAreaElement, string>();
+
 const nameIn = ({ path, key }: Pick<Typed, "path" | "key">) => `${path} ${key}`;
 
 const pageKey = (path: string) => `${PREFIX}user:${encodeURIComponent(account ?? "")}:${path}`;
@@ -87,7 +92,7 @@ function change(path: string, edit: (kept: Record<string, Kept>) => void): void 
     const kept = readPage(path) ?? {};
     edit(kept);
     if (Object.keys(kept).length === 0) localStorage.removeItem(pageKey(path));
-    else localStorage.setItem(pageKey(path), JSON.stringify({ at: Date.now(), kept }));
+    else localStorage.setItem(pageKey(path), JSON.stringify({ at: Date.now(), v: VERSION, kept }));
   });
 }
 
@@ -126,8 +131,9 @@ function clearOld(): void {
     const own = pageKey("");
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(`${PREFIX}user:`)) continue;
-      const at = storing(() => (JSON.parse(localStorage.getItem(key)!) as { at: number }).at) ?? 0;
-      if (account === null || !key.startsWith(own) || Date.now() - at > KEEP_FOR_MS) localStorage.removeItem(key);
+      const { at = 0, v } = storing(() => JSON.parse(localStorage.getItem(key)!) as { at?: number; v?: number }) ?? {};
+      const untrusted = v !== VERSION && key.endsWith("/edit");
+      if (account === null || !key.startsWith(own) || untrusted || Date.now() - at > KEEP_FOR_MS) localStorage.removeItem(key);
     }
     if (account === null) localStorage.removeItem(OWNER_KEY);
     else localStorage.setItem(OWNER_KEY, account);
@@ -163,7 +169,13 @@ function keyOf(field: Field, among: Field[]): string {
   return `${name}#${same.indexOf(field)}`;
 }
 
+/** Remembers what text boxes start with, before anybody can type in them. */
+function noteStarts(startIn: (box: HTMLTextAreaElement) => string): void {
+  for (const box of document.querySelectorAll("textarea")) if (!starts.has(box)) starts.set(box, startIn(box));
+}
+
 function startOf(field: Field): string {
+  if (field instanceof HTMLTextAreaElement) return starts.get(field)!;
   if (!(field instanceof HTMLSelectElement)) return field.defaultValue;
   const options = [...field.options];
   return (options.find((option) => option.defaultSelected) ?? options[0])?.value ?? "";
@@ -189,6 +201,8 @@ function track(field: Field, typed: Typed): Typed {
 
 /** Puts kept text back in the fields the page shows now: a dialog's fields only appear once it opens. */
 function putBack(): void {
+  // Drawn since: nobody has typed in these yet.
+  noteStarts((box) => box.value);
   const path = window.location.pathname;
   const page = readPage(path);
   if (!page) return;
@@ -403,6 +417,8 @@ export function keepTyping(userId: string | null): () => void {
     putBack();
   });
 
+  // Somebody may have typed already, and these boxes still have the browser's record.
+  noteStarts((box) => box.defaultValue);
   putBack();
   // Typed before the page was ready to listen.
   if (!othersTyping) for (const field of keptFields()) if (!fields.has(field) && field.value !== startOf(field)) noteField(field);

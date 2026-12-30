@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Form, Outlet, createRoutesStub, useFetcher } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepTyping, RELOAD_NEEDED_EVENT } from "~/components/keep-typing";
+import { TextArea } from "~/components/ouro/text-field/text-area";
 import { useKeptState } from "~/hooks/use-kept-state";
 
 const toast = vi.hoisted(() => vi.fn());
@@ -66,6 +67,40 @@ describe("KeepTyping", () => {
     open();
     expect(note()).toHaveValue("Eat out");
     expect(screen.getByText("Heard: Eat out")).toBeInTheDocument();
+  });
+
+  describe("a description that was saved before, in Ouro's text box", () => {
+    const description = () => screen.getByLabelText<HTMLTextAreaElement>("Description");
+    const Routed = createRoutesStub([{ path: "/", Component: () => <KeepTyping userId="ana" /> }]);
+    /** Opens the page with the box there from the start, or in a part of the page that opens later. */
+    async function openSaved(saved: string, later: boolean) {
+      cleanup();
+      const Edit = () => {
+        const [shown, setShown] = useState(!later);
+        return (
+          <>
+            <button onClick={() => setShown(true)}>Edit</button>
+            {shown ? <form method="post"><TextArea label="Description" name="description" defaultValue={saved} /></form> : null}
+          </>
+        );
+      };
+      render(<><Routed /><Edit /></>);
+      if (later) await act(async () => { press("Edit"); });
+    }
+
+    it.each([["on the page", false], ["opened later", true]])("comes back with its unsent change, %s", async (_where, later) => {
+      await openSaved("Soft rice.", later);
+      fireEvent.change(description(), { target: { value: "Soft rice, with lemon." } });
+      await openSaved("Soft rice.", later);
+      expect(description()).toHaveValue("Soft rice, with lemon.");
+    });
+
+    it("stays as saved elsewhere since, even when it was emptied", async () => {
+      await openSaved("Soft rice.", false);
+      fireEvent.change(description(), { target: { value: "Soft rice, with lemon." } });
+      await openSaved("", false);
+      expect(description()).toHaveValue("");
+    });
   });
 
   it("puts back work that isn't in a field, unless it was undone", () => {

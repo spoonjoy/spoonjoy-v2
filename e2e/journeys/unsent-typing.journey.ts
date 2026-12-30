@@ -50,6 +50,26 @@ test("a recipe half written comes back after its tab is closed, until Cancel", a
 });
 
 // ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
+test("an unsent change to a saved recipe and to its step comes back", async ({ page }, testInfo) => {
+  const RISOTTO = "/recipes/qa-kitchen-recipe-risotto/edit";
+  const STEP = "/recipes/qa-kitchen-recipe-risotto/steps/qa-kitchen-recipe-risotto-step-1/edit";
+  const description = (tab: Page) => tab.getByRole("textbox", { name: "Description", exact: true });
+
+  await open(page, RISOTTO);
+  await expect(description(page)).not.toHaveValue("");
+  await description(page).fill("Creamy, with extra saffron.");
+  const again = await closeAndOpenAgain(page, RISOTTO);
+  await expect(description(again)).toHaveValue("Creamy, with extra saffron.");
+  await testInfo.attach("unsent-description", { body: await again.screenshot(), contentType: "image/png" });
+
+  await open(again, STEP);
+  await expect(description(again)).not.toHaveValue("");
+  await description(again).fill("Steep the saffron for ten minutes.");
+  const step = await closeAndOpenAgain(again, STEP);
+  await expect(description(step)).toHaveValue("Steep the saffron for ten minutes.");
+});
+
+// ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
 test("a note for one day comes back on that day only", async ({ page }, testInfo) => {
   const path = "/plan?week=2027-03-01";
   const noteFor = async (tab: Page, weekday: string, date: string) => {
