@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { data as routerData, Outlet, redirect, useLocation, useNavigate, useNavigationType, useRevalidator } from "react-router";
+import { data as routerData, Link, Outlet, redirect, useLocation, useNavigate, useNavigationType, useRevalidator } from "react-router";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { Toaster } from "~/components/ouro/toast/toaster";
@@ -36,6 +36,7 @@ import {
   writeCookProgress,
 } from "~/hooks/use-route-cook-controller";
 import RecipeDetail from "~/routes/recipes.$id";
+import { clientAction as shoppingListClientAction } from "~/routes/shopping-list";
 import RecipesLayout, * as recipesLayoutRoute from "~/routes/recipes";
 import { shouldRevalidate as rootShouldRevalidate } from "~/root";
 import { HISTORY_TRAIL_KEY } from "~/hooks/use-back-navigation";
@@ -3278,6 +3279,42 @@ describe("Recipes $id Route", () => {
       // The tap after the 503 is the same add; the tap after a success is a new one.
       expect(tokens[1]).toBe(tokens[0]);
       expect(tokens[2]).not.toBe(tokens[1]);
+    });
+
+    it.each([
+      [{ success: true, intent: "addFromRecipe" }, "1 items added at 1x"],
+      [{ retryable: true, error: "The list was not saved." }, "The list was not saved."],
+    ])("reports an add after leaving the recipe: %s", async (result, message) => {
+      let answer!: (result: object) => void;
+      const server = vi.fn(() => new Promise<object>((resolve) => { answer = resolve; }));
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id",
+          Component: () => <><RecipeDetail /><Link to="/elsewhere">Leave</Link></>,
+          loader: () => ({
+            recipe: {
+              id: "recipe-1", title: "Delayed Add", description: null, servings: null, coverImageUrl: null,
+              chef: { id: "user-1", username: "testchef" },
+              steps: [{ id: "step-1", stepNum: 1, stepTitle: null, description: "prep",
+                ingredients: [{ id: "ing-1", quantity: 1, unit: { name: "cup" }, ingredientRef: { name: "flour" } }], usingSteps: [] }],
+            },
+            isOwner: true, cookbooks: [], savedInCookbookIds: [],
+          }),
+        },
+        { path: "/elsewhere", Component: () => <p>Another page</p> },
+        {
+          path: "/shopping-list",
+          action: (args) => shoppingListClientAction({ ...args, serverAction: server } as never) as never,
+        },
+      ]);
+      const user = userEvent.setup();
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+      await user.click(await screen.findByTestId("recipe-header-list-action"));
+      await waitFor(() => expect(server).toHaveBeenCalledTimes(1));
+      await user.click(screen.getByRole("link", { name: "Leave" }));
+      await screen.findByText("Another page");
+      await act(async () => answer(result));
+      expect(await screen.findAllByText(message, { selector: "[data-slot='toaster-title']" })).toHaveLength(1);
     });
 
     it("redirects guest recipe mutations to login from the header actions", async () => {
