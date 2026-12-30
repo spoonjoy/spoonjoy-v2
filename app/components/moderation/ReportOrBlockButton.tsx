@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useFetcher } from "react-router";
-import { tellWhenAnswered, type ModerationAnswer } from "~/domains/community-and-federation";
+import { useFetcher, useNavigation } from "react-router";
+import { moderationRequest, tellWhenAnswered, type ModerationAnswer } from "~/domains/community-and-federation";
 import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Button } from "~/components/ouro/button/button";
 import { Dialog } from "~/components/ouro/dialog/dialog";
@@ -41,15 +41,18 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const fetcher = useFetcher<ModerationAnswer>();
-  // Whether the dialog, or just the page, is there to show an answer that comes later.
+  const leaving = useNavigation().state !== "idle";
+  // Whether the dialog, or just the page, will be there to show an answer that comes later.
   const showing = useRef<"dialog" | "page" | "nothing">("nothing");
   useEffect(() => {
-    showing.current = open ? "dialog" : "page";
+    showing.current = leaving ? "nothing" : open ? "dialog" : "page";
     return () => { showing.current = "nothing"; };
-  }, [open]);
+  }, [open, leaving]);
+  // A message already said the refusal, so the dialog doesn't say it again.
+  const [refusalSaid, setRefusalSaid] = useState(false);
 
   // Said as the answer comes, not by this component: it can be off the page by then (tellSenderOutcome).
-  const tell = (intent: "report" | "block") => (answer: ModerationAnswer | undefined) => {
+  const tell = (intent: "report" | "block", request: string) => (answer: ModerationAnswer | undefined) => {
     if (answer?.success === true) {
       setOpen(false);
       toast(
@@ -62,20 +65,29 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
     }
     // An open dialog shows a refusal beside what they sent. With no answer to read, the page they are on becomes the error page.
     if (showing.current === "dialog" || (!answer && showing.current === "page")) return;
+    setRefusalSaid(true);
     toast(intent === "block" ? `Blocking @${chefUsername} didn't work.` : "Your report didn't go through.", {
+      id: request,
       tone: "destructive",
       description: answer?.error ?? NO_REASON,
       duration: Infinity,
     });
   };
-  const report = useFormElsewhere(fetcher, "routes/moderation", () => tellWhenAnswered(tell("report")));
-  const block = useFormElsewhere(fetcher, "routes/moderation", () => tellWhenAnswered(tell("block")));
+  const onSend = (intent: "report" | "block") => (form: HTMLFormElement) => {
+    const request = moderationRequest(new FormData(form));
+    // Trying again takes away what was said about the last try.
+    toast.dismiss(request);
+    setRefusalSaid(false);
+    tellWhenAnswered(request, tell(intent, request));
+  };
+  const report = useFormElsewhere(fetcher, "routes/moderation", onSend("report"));
+  const block = useFormElsewhere(fetcher, "routes/moderation", onSend("block"));
   const sending = fetcher.formData?.get("intent");
   const reporting = report.loading || sending === "report";
   const blocking = block.loading || sending === "block";
   // Read the answer while the page is still reloading, so a refusal shows at once.
   const answer = fetcher.state === "submitting" ? undefined : fetcher.data;
-  const failure = answer?.success === false ? answer.error ?? NO_REASON : null;
+  const failure = answer?.success === false && !refusalSaid ? answer.error ?? NO_REASON : null;
 
   return (
     <>
