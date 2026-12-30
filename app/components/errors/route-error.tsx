@@ -46,8 +46,9 @@ export function RouteErrorContent({ error }: { error: unknown }) {
   }, [oneTimeValue]);
   const tryAgain = status === 503 || inDoubt;
   return (
+    // The mark tells ~/lib/kept-typing that nobody threw away what was typed on the page this replaced.
     <CookbookPage>
-      <PageHeader eyebrow="Spoonjoy" title={title} size="lg" divider description={message} />
+      <PageHeader eyebrow="Spoonjoy" title={title} size="lg" divider description={message} data-route-error="" />
       {oneTimeValue ? <OneTimeValueNote {...oneTimeValue} /> : null}
       {inDoubt ? <Text className="mt-6">Spoonjoy hasn't confirmed whether your new link or token still works. Try again before you leave this page, or you won't see it again.</Text> : null}
       <div className="mt-6 flex flex-wrap gap-3">

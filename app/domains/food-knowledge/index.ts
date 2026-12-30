@@ -9,6 +9,7 @@ export {
   judgedAmount,
   scaleQuantity,
   scaleServingsText,
+  unitBesideName,
   type FormatAmountOptions,
 } from "./model/quantity";
 export {

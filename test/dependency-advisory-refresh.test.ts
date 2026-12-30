@@ -68,7 +68,7 @@ describe("dependency advisory refresh contract", () => {
       "lodash": "4.18.1",
       "minimatch@3": "3.1.4",
       "minimatch@9": "9.0.7",
-      "minimatch@11": "11.0.10",
+      "minimatch@11": "11.0.25",
       "glob@13": "14.0.7",
       "glob@14": "14.0.7",
       "cross-spawn@7": "7.1.2",

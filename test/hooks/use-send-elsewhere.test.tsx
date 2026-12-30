@@ -7,6 +7,7 @@ import { LogOutButton } from "~/components/navigation/log-out-button";
 import { BlockedChefsSection } from "~/components/moderation/BlockedChefsSection";
 import { ReportOrBlockButton } from "~/components/moderation/ReportOrBlockButton";
 import { ForkRecipeButton } from "~/components/recipe/ForkRecipeButton";
+import { tellSenderOutcome } from "~/domains/community-and-federation";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
 import { toast } from "~/lib/ouro/toast";
@@ -46,9 +47,12 @@ function open(element: React.ReactNode, path: string, answer: () => unknown) {
     { path: "/", Component: () => <>{element}<Toaster /></> },
     { path: "/login", Component: () => <p>Signed out</p> },
     { path: "/recipes/copy", Component: () => <p>The copy</p> },
-    { path, action: async ({ request }: { request: Request }) => {
-      posted(Object.fromEntries(await request.formData()));
-      return answer();
+    { path, action: async (args) => {
+      const serverAction = async () => {
+        posted(Object.fromEntries(await args.request.formData()));
+        return answer();
+      };
+      return path === "/moderation" ? tellSenderOutcome({ ...args, serverAction } as never) : serverAction();
     } },
   ]);
   render(<Stub initialEntries={["/"]} />);

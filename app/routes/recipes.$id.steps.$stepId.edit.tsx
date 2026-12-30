@@ -17,8 +17,10 @@ import {
 } from "~/lib/recipe-d1-edits.server";
 import { isD1GuardFailure } from "~/lib/d1-write.server";
 import { revalidateUnlessIngredientParse } from "~/lib/ingredient-parse-revalidation";
+import { unitBesideName } from "~/domains/food-knowledge";
 import { requireUserId } from "~/lib/session.server";
 import { useEffect, useMemo, useState } from "react";
+import { useKeptState } from "~/hooks/use-kept-state";
 import { ConfirmDialog } from "~/components/ouro/dialog/confirm-dialog";
 import { Button } from "~/components/ouro/button/button";
 import { Alert } from "~/components/ouro/alert/alert";
@@ -54,6 +56,7 @@ import {
   STEP_DESCRIPTION_MAX_LENGTH,
 } from "~/lib/validation";
 import { IngredientInputToggle, type IngredientInputMode } from "~/components/recipe/IngredientInputToggle";
+import { readStoredMode, writeStoredMode } from "~/lib/ingredient-input-mode";
 import { ManualIngredientInput } from "~/components/recipe/ManualIngredientInput";
 import { IngredientParseInput } from "~/components/recipe/IngredientParseInput";
 import { ParsedIngredientList } from "~/components/recipe/ParsedIngredientList";
@@ -612,10 +615,10 @@ export default function EditStep() {
   const [initialActionData] = useState(actionData);
   const updateFetcher = useFetcher<ActionData>();
   const updateData = updateFetcher.data ?? initialActionData;
-  const [showIngredientForm, setShowIngredientForm] = useState(false);
+  const [showIngredientForm, setShowIngredientForm] = useKeptState("adding ingredients", false);
   const [ingredientToRemove, setIngredientToRemove] = useState<string | null>(null);
-  const [ingredientInputMode, setIngredientInputMode] = useState<IngredientInputMode>('ai');
-  const [parsedIngredients, setParsedIngredients] = useState<ParsedIngredient[]>([]);
+  const [ingredientInputMode, setIngredientInputMode] = useKeptState<IngredientInputMode>("ingredient input", 'ai');
+  const [parsedIngredients, setParsedIngredients] = useKeptState<ParsedIngredient[]>("read ingredients", []);
   const submit = useSubmit();
   const addAllFetcher = useFetcher<ActionData>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -667,7 +670,14 @@ export default function EditStep() {
   // Ingredient input mode handlers
   const parsedListShown = showIngredientForm && ingredientInputMode !== "manual" && parsedIngredients.length > 0;
 
+  const toggleIngredientForm = () => {
+    if (!showIngredientForm) setIngredientInputMode(readStoredMode() ?? "ai");
+    setShowIngredientForm(!showIngredientForm);
+  };
+
   const handleModeChange = (mode: IngredientInputMode) => {
+    // The switch also reports the mode it opens with, which nobody chose just now.
+    if (mode !== ingredientInputMode) writeStoredMode(mode);
     setIngredientInputMode(mode);
   };
 
@@ -712,7 +722,7 @@ export default function EditStep() {
     if (addAllFetcher.state === "idle" && addAllFetcher.data?.success) {
       setParsedIngredients([]);
     }
-  }, [addAllFetcher.state, addAllFetcher.data]);
+  }, [addAllFetcher.state, addAllFetcher.data, setParsedIngredients]);
 
   return (
     <CookbookPage>
@@ -778,7 +788,7 @@ export default function EditStep() {
         <Card as="section" headingLevel={2} stackBelow="sm" className="my-4"
           title="Ingredients"
           action={
-            <Button onClick={() => setShowIngredientForm(!showIngredientForm)}>
+            <Button onClick={toggleIngredientForm}>
               {showIngredientForm ? "Cancel" : "+ Add ingredient"}
             </Button>
           }
@@ -797,7 +807,7 @@ export default function EditStep() {
           {showIngredientForm && (
             <div className="mb-4 border-y border-[var(--sj-border)] py-5">
               {/* Toggle between AI and Manual modes */}
-              <IngredientInputToggle onChange={handleModeChange} />
+              <IngredientInputToggle mode={ingredientInputMode} onChange={handleModeChange} />
 
               {/* Conditional rendering based on mode */}
               {ingredientInputMode === "manual" ? (
@@ -833,7 +843,7 @@ export default function EditStep() {
                   key={ingredient.id}
                   size="sm"
                   title={ingredient.ingredientRef.name}
-                  description={`${ingredient.quantity} ${ingredient.unit.name}`}
+                  description={`${ingredient.quantity} ${unitBesideName(ingredient.unit.name, ingredient.ingredientRef.name)}`.trim()}
                   actions={
                     <Button
                       type="button"

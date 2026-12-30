@@ -243,7 +243,7 @@ function AiChoice({ ai }: { ai: Awaited<ReturnType<typeof loader>>["ai"] }) {
               ? "You turned AI off."
               : "With the key you saved here."}
       </Text>
-      <fetcher.Form method="post" className="mt-4 flex flex-col gap-4">
+      <fetcher.Form method="post" className="mt-4 flex flex-col gap-4" data-keep-typing="off">
         <input type="hidden" name="intent" value="ai" />
         <RadioGroup legend="Use" description="AI reads ingredients and imported recipes, and draws recipe covers." name="provider" options={AI_OPTIONS} value={provider} onValueChange={setProvider} />
         {provider === "off" ? null : (

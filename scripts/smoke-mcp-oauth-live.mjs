@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import {
+  assertResponseStatus,
   canaryRestartLine,
   OtherWorkerVersionError,
   requestFromCandidateWorker,
@@ -149,7 +150,7 @@ async function readProtectedResource(request, baseUrl, workerVersionId) {
     url: new URL("/.well-known/oauth-protected-resource/mcp", baseUrl).toString(),
     label: "MCP protected-resource metadata response",
   });
-  assert.equal(response.status(), 200, `protected-resource metadata failed with ${response.status()}`);
+  await assertResponseStatus(response, 200, "protected-resource metadata");
   const body = await responseJson(response, "MCP protected-resource metadata");
   assert.match(body.resource, /^https?:\/\/.+\/mcp$/);
   return body.resource;
@@ -163,7 +164,7 @@ async function assertAuthorizationServerMetadata(request, baseUrl, workerVersion
     url: new URL("/.well-known/oauth-authorization-server", baseUrl).toString(),
     label: "authorization-server metadata response",
   });
-  assert.equal(response.status(), 200, `authorization-server metadata failed with ${response.status()}`);
+  await assertResponseStatus(response, 200, "authorization-server metadata");
   const body = await responseJson(response, "authorization-server metadata");
   assert.equal(body.issuer, new URL(baseUrl).origin);
   assert.equal(body.authorization_response_iss_parameter_supported, true);
@@ -237,7 +238,7 @@ async function registerClaudeClient(request, baseUrl, workerVersionId) {
       },
     },
   });
-  assert.equal(response.status(), 201, `OAuth dynamic registration failed with ${response.status()}`);
+  await assertResponseStatus(response, 201, "OAuth dynamic registration");
   const body = await responseJson(response, "OAuth dynamic registration");
   assert.equal(body.client_name, "Claude");
   assert.equal(body.redirect_uris?.[0], CLAUDE_MCP_REDIRECT_URI);
@@ -322,7 +323,7 @@ async function exchangeCodeForTokens(request, { baseUrl, clientId, code, codeVer
       },
     },
   });
-  assert.equal(response.status(), 200, `authorization_code exchange failed with ${response.status()}`);
+  await assertResponseStatus(response, 200, "authorization_code exchange");
   const body = await responseJson(response, "authorization_code token exchange");
   assert.equal(body.token_type, "Bearer");
   assert.equal(body.scope, "kitchen:read kitchen:write");
@@ -347,7 +348,7 @@ async function refreshTokens(request, { baseUrl, clientId, refreshToken, workerV
       },
     },
   });
-  assert.equal(response.status(), 200, `refresh_token exchange failed with ${response.status()}`);
+  await assertResponseStatus(response, 200, "refresh_token exchange");
   const body = await responseJson(response, "refresh_token exchange");
   assert.equal(body.expires_in, MCP_ACCESS_TOKEN_TTL_SECONDS);
   assert.match(body.access_token, /^sj_/);
@@ -423,7 +424,7 @@ async function mcpRpc(request, {
       },
     },
   });
-  assert.equal(response.status(), 200, `MCP ${method} failed with ${response.status()}`);
+  await assertResponseStatus(response, 200, `MCP ${method}`);
   const body = await responseJson(response, `MCP ${method}`);
   assert.equal(body.error, undefined);
   return withVersion ? { result: body.result, version: response.headers()["x-spoonjoy-worker-version"] ?? null } : body.result;
@@ -528,7 +529,7 @@ async function expectDeclaredToolInventory(request, { baseUrl, accessToken, work
     url: new URL("/api/v1/health", baseUrl).toString(),
     label: "API health response",
   });
-  assert.equal(response.status(), 200, `API health failed with ${response.status()}`);
+  await assertResponseStatus(response, 200, "API health");
   const health = (await responseJson(response, "API health")).data ?? {};
   const healthVersion = health.deployment?.id ?? null;
   const inventory = listed.version !== null && listed.version === healthVersion

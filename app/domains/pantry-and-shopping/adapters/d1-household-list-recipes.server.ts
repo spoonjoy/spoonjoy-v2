@@ -2,7 +2,7 @@
 // are gathered first and each ingredient, scaled and combined with the same ingredient in the same unit across all of
 // them, becomes one line: "6 cup chicken stock". The caller checks that the cook may change the list; this reads each
 // recipe with the cook's own reading rights.
-import { formatQuantity, ingredientLine, judgedAmount } from "~/domains/food-knowledge";
+import { formatQuantity, ingredientLine, judgedAmount, unitBesideName } from "~/domains/food-knowledge";
 import { readableRecipeSqlForViewerId } from "~/domains/kitchen";
 import type { MealToList, ShoppingListPort } from "~/domains/planning";
 import { addMealsOnD1 } from "~/domains/planning/index.server";
@@ -31,7 +31,7 @@ function combine(lines: Map<string, Line>, rows: D1Row[], scaleFactor: number) {
 function text({ quantity, unit, ingredient }: Line): string {
   const line = judgedAmount({ unit, name: ingredient }) !== null
     ? ingredientLine("", { unit, name: ingredient })
-    : quantity > 0 ? `${formatQuantity(quantity)} ${unit} ${ingredient}` : ingredient;
+    : quantity > 0 ? [formatQuantity(quantity), unitBesideName(unit, ingredient), ingredient].filter(Boolean).join(" ") : ingredient;
   return line.slice(0, MAX_HOUSEHOLD_LIST_ITEM_LENGTH);
 }
 

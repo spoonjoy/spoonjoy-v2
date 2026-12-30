@@ -4,18 +4,35 @@ import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 // A deterministic, offline ingredient parser: the web editor's fallback when AI parsing is
 // unavailable, so typed ingredients are never dropped. It is a port of the native editor's
 // `IngredientTextParser` (spoonjoy-apple, Sources/SpoonjoyCore/Features/RecipeEditor), which
-// follows the rules of the AI parser's prompt, so web and native agree:
+// follows the rules of the AI parser's prompt, so web and native agree
+// (except on a "whole" that counts, which the native editor still repeats in the name):
 // - one ingredient per non-empty line; a comma inside a line stays in the name;
 // - fractions, mixed numbers and unicode fractions become decimals, a range keeps its lower
 //   number, and approximate words ("about", "~") and list bullets are dropped;
 // - units become singular standard abbreviations, size words ("large") are units, and a line
-//   with no unit word gets "whole"; "of" after a unit is dropped. Measured units are every name in
-//   the unit table that converts amounts (app/domains/food-knowledge/model/units.ts), so a unit
-//   Spoonjoy can convert is one the parser reads, quarts and fluid ounces included;
+//   with no unit word gets "whole", once: "1 whole egg" is 1 / whole / egg, while a "whole" that
+//   names the food stays ("2 whole wheat tortillas", "whole milk"); "of" after a unit is dropped.
+//   Measured units are every name in the unit table that converts amounts
+//   (app/domains/food-knowledge/model/units.ts), so a unit Spoonjoy can convert is one the parser
+//   reads, quarts and fluid ounces included;
 // - a line with no quantity is quantity 1 ("pinch of salt", "salt");
 // - a line with no ingredient name ("2 cups") is skipped.
 
 export const WHOLE_UNIT = 'whole'
+
+/**
+ * Foods whose own name starts with "whole": whole wheat, whole milk, whole bean coffee. "Whole
+ * cloves" are the spice, unless the line goes on to say garlic.
+ */
+const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|beans?|kernels?|berry|cranberry|peeled\s+(?:\S+\s+)*tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
+
+/**
+ * What follows an amount, without a leading "whole" that only counts the food, since "whole" is
+ * already the unit: "whole egg" is "egg", and "whole wheat tortillas" is unchanged.
+ */
+export function withoutCountingWhole(text: string): string {
+  return NAMED_WHOLE.test(text) ? text : text.replace(/^whole(?:[\s,]+|$)/i, '')
+}
 
 const UNICODE_FRACTIONS: Record<string, number> = {
   '½': 0.5,
@@ -196,7 +213,8 @@ export function parseIngredientLine(line: string): ParsedIngredient | null {
   const read = leadingQuantity(rest)
   if (read) {
     quantity = read[0]
-    rest = read[1]
+    // With no amount, "whole" describes the food: "whole peppercorns" aren't ground ones.
+    rest = withoutCountingWhole(read[1].trimStart())
   }
 
   let unit = WHOLE_UNIT

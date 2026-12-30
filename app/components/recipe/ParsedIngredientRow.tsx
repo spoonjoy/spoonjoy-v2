@@ -5,7 +5,7 @@ import { Field } from '~/components/ouro/field/field'
 import { FieldControl } from '~/components/ouro/field/field-parts'
 import { TextField } from '~/components/ouro/text-field/text-field'
 import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
-import { formatQuantity } from "~/domains/food-knowledge"
+import { formatQuantity, unitBesideName } from "~/domains/food-knowledge"
 
 interface ValidationErrors {
   quantity?: string
@@ -63,6 +63,7 @@ export function ParsedIngredientRow({
   const [editUnit, setEditUnit] = useState(ingredient.unit)
   const [editIngredientName, setEditIngredientName] = useState(ingredient.ingredientName)
   const [showValidation, setShowValidation] = useState(false)
+  const shownUnit = unitBesideName(ingredient.unit, ingredient.ingredientName)
 
   // Refs for focus management
   const quantityInputRef = useRef<HTMLInputElement>(null)
@@ -188,7 +189,7 @@ export function ParsedIngredientRow({
     <li className="flex items-center gap-2 py-2">
       <div className="flex-1 flex items-center gap-2 flex-wrap">
         <span className="font-medium">{formatQuantity(ingredient.quantity)}</span>
-        <span className="text-[var(--sj-ink-soft)]">{ingredient.unit}</span>
+        {shownUnit && <span className="text-[var(--sj-ink-soft)]">{shownUnit}</span>}
         <span>{ingredient.ingredientName}</span>
       </div>
       <div className="flex gap-1">

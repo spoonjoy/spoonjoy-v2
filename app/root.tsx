@@ -44,7 +44,7 @@ import { RouteErrorContent } from "~/components/errors/route-error";
 import { PhoneBrandBar } from "~/components/navigation/phone-brand-bar";
 import { useHistoryTrail } from "~/hooks/use-back-navigation";
 import { usePageChangeFocus } from "~/hooks/use-page-change-focus";
-import { useUnsavedFormGuard } from "~/hooks/use-unsaved-form-guard";
+import { KeepTyping } from "~/components/keep-typing";
 import { useCookingNow } from "~/hooks/use-cooking-now";
 import { SiteFooter } from "~/components/navigation/site-footer";
 import { AppNavbar } from "~/components/navigation/app-navbar";
@@ -147,10 +147,6 @@ export default function App() {
   // Say the page a link opened to a screen reader, and keep keyboard focus on it.
   usePageChangeFocus();
 
-  // Warn before a full page unload drops unsaved form input (reloads, and the reload after a
-  // route chunk fails to load across a release).
-  useUnsavedFormGuard();
-
   // Track page views on route changes
   useEffect(() => {
     if (posthog) {
@@ -175,6 +171,7 @@ export default function App() {
     <XrayProvider sourceSha={sourceSha}>
       <DockContextProvider>
         <RouteProgress active={navigation.state !== "idle"} />
+        <KeepTyping userId={userId} />
         {/* No isolation here or on <main>: popups render inside <main> and must stack over the top
             bar and the phone tab bar, which a stacking context around them would stop. */}
         <div className="sj-app-shell relative flex min-h-svh w-full flex-col">

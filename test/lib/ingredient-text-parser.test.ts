@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { UNIT_NAMES, resolveUnit } from '~/domains/food-knowledge'
+import { UNIT_NAMES, foodNutritionFor, formatAmount, ingredientLine, resolveUnit, unitBesideName } from '~/domains/food-knowledge'
 import { MEASURED_UNIT_WRITTEN, parseIngredientLine, parseIngredientText } from '~/lib/ingredient-text-parser'
 
 // The same cases as the native editor's IngredientTextParserTests (spoonjoy-apple), so the web
-// fallback and the native parser agree line for line.
+// fallback and the native parser agree line for line, except on a "whole" that counts, which the
+// native parser still repeats in the name.
 
 const parsed = (line: string) => parseIngredientLine(line)
 
@@ -75,6 +76,57 @@ describe('rule-based ingredient text parser', () => {
     expect(parsed('pinch of salt')).toEqual({ quantity: 1, unit: 'pinch', ingredientName: 'salt' })
     expect(parsed('2 cups Of rice')?.ingredientName).toBe('rice')
     expect(parsed('salt')).toEqual({ quantity: 1, unit: 'whole', ingredientName: 'salt' })
+  })
+
+  it('saves "whole" once when the line already counts with it', () => {
+    const cases: Array<[string, number, string, string]> = [
+      ['6 whole granny smith apples', 6, 'whole', 'granny smith apples'],
+      ['1 whole egg', 1, 'whole', 'egg'],
+      ['1 Whole chicken, about 4 lb', 1, 'whole', 'chicken, about 4 lb'],
+      ['2-3 whole, peeled shallots', 2, 'whole', 'peeled shallots'],
+      ['½ whole nutmeg', 0.5, 'whole', 'nutmeg'],
+      // A unit after "whole" is still the unit.
+      ['1 whole head of garlic', 1, 'head', 'garlic'],
+      ['3 whole large eggs', 3, 'large', 'eggs'],
+      ['2 whole cloves garlic', 2, 'clove', 'garlic'],
+      ['2 whole cloves of garlic, crushed', 2, 'clove', 'garlic, crushed'],
+    ]
+    for (const [line, quantity, unit, ingredientName] of cases) {
+      expect(parsed(line), line).toEqual({ quantity, unit, ingredientName })
+    }
+    expect(parsed('2 whole')).toBeNull()
+  })
+
+  it.each([
+    'whole wheat tortillas', 'Whole Grains rolls', 'whole bean coffee', 'whole fat yogurts', 'whole milk ricotta',
+    'whole peeled tomato', 'whole peeled San Marzano tomatoes', 'whole cranberry sauce', 'whole cloves', 'whole cloves, crushed',
+  ])('keeps "whole" where it is part of the food: 5 %s', (food) => {
+    const read = parsed(`5 ${food}`)!
+    expect(read).toEqual({ quantity: 5, unit: 'whole', ingredientName: food })
+    // What a cook reads, on a recipe and where units are shown as stored: the word once, and "5 whole cloves" never looks like garlic.
+    expect(ingredientLine(formatAmount(read.quantity, read.unit), { unit: read.unit, name: read.ingredientName })).toBe(`5 ${food}`)
+    expect(unitBesideName(read.unit, read.ingredientName)).toBe('')
+  })
+
+  it('keeps "whole" after another unit, and where no amount makes it a count', () => {
+    expect(parsed('1 cup whole milk')).toEqual({ quantity: 1, unit: 'cup', ingredientName: 'whole milk' })
+    expect(parsed('1 tsp whole peppercorns')).toEqual({ quantity: 1, unit: 'tsp', ingredientName: 'whole peppercorns' })
+    expect(parsed('whole peppercorns')).toEqual({ quantity: 1, unit: 'whole', ingredientName: 'whole peppercorns' })
+  })
+
+  it('finds the same nutrition for a food whose own name starts with "whole"', () => {
+    for (const food of ['whole milk', 'whole peeled tomato']) {
+      const expected = foodNutritionFor(food)
+      expect(expected, food).not.toBeNull()
+      expect(foodNutritionFor(parsed(`1 ${food}`)!.ingredientName), food).toBe(expected)
+    }
+  })
+
+  // "whole" is the only unit the reader adds by itself, so it is the only one it could repeat.
+  it('never leaves a counted or size unit word in the name as well', () => {
+    for (const unit of ['clove', 'pinch', 'dash', 'can', 'slice', 'piece', 'stick', 'bunch', 'sprig', 'head', 'package', 'small', 'medium', 'large']) {
+      expect(parsed(`1 ${unit} thing`), unit).toEqual({ quantity: 1, unit, ingredientName: 'thing' })
+    }
   })
 
   it('keeps prep notes and modifiers in the name', () => {

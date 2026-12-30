@@ -152,6 +152,13 @@ describe("household tools", () => {
     await expect(owner.call("remove_household_member", { householdId, userId: owner.user.id })).rejects.toMatchObject({ message: "Household not found", status: 404 });
   });
 
+  it('says "whole" once on a shared list for a food whose own name starts with it', async () => {
+    const { owner, householdId } = await sharedHome();
+    const { shoppingList } = await owner.call("create_household_list", { householdId, name: "Groceries" });
+    const cloves = { listId: shoppingList.id, name: "whole cloves", quantity: 5, unit: "whole" };
+    expect((await owner.call("add_shopping_list_item", cloves)).shoppingList.items).toMatchObject([{ text: "5 whole cloves" }]);
+  });
+
   it("keeps a shared list with the shopping-list tools, apart from the person's own list", async () => {
     const { owner, guest, householdId } = await sharedHome();
     const { shoppingList } = await owner.call("create_household_list", { householdId, name: "Groceries" });

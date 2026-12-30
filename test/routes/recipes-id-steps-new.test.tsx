@@ -283,8 +283,8 @@ describe("Recipes $id Steps New Route", () => {
 
       expect(result.nextStepNum).toBe(3);
       expect(result.availableSteps).toHaveLength(2);
-      expect(result.availableSteps[0]).toEqual({ stepNum: 1, stepTitle: "Prep" });
-      expect(result.availableSteps[1]).toEqual({ stepNum: 2, stepTitle: null });
+      expect(result.availableSteps[0]).toEqual({ id: expect.any(String), stepNum: 1, stepTitle: "Prep" });
+      expect(result.availableSteps[1]).toEqual({ id: expect.any(String), stepNum: 2, stepTitle: null });
     });
   });
 

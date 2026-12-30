@@ -1,14 +1,16 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Form, createMemoryRouter, RouterProvider, useActionData, useLoaderData } from "react-router";
+import userEvent from "@testing-library/user-event";
+import { data, Form, createMemoryRouter, redirect, RouterProvider, UNSAFE_ErrorResponseImpl, useActionData, useFetcher, useLoaderData, type ClientActionFunctionArgs } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "~/components/ouro/toast/toaster";
 import { savedEarlierAnswer } from "~/lib/d1-write-retry.server";
-import { keepPageWhenLost } from "~/lib/lost-request";
+import { keepPageWhenLost, keepPageWhenSaveFails } from "~/lib/lost-request";
 import { NETWORK_FAILURE_MESSAGE } from "~/lib/network-failure";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
 import { toast } from "~/lib/ouro/toast";
 import EditRecipe from "~/routes/recipes.$id.edit";
-import NewRecipe from "~/routes/recipes.new";
+import NewRecipe, { clientAction as newRecipeClientAction } from "~/routes/recipes.new";
 import { createTestRoutesStub } from "../utils";
 
 afterEach(() => {
@@ -96,7 +98,193 @@ describe("keepPageWhenLost", () => {
   });
 });
 
+describe("new recipe save recovery", () => {
+  const createUrl = "https://spoonjoy.app/new?recipe-create=1";
+  const unconfirmed = { errors: { general: "Not confirmed." } };
+  it.each([
+    ["redirect", redirect("/login")],
+    ["abort", new DOMException("Aborted", "AbortError")],
+  ])("leaves a thrown %s alone", async (_name, failure) => {
+    const request = new Request(createUrl, { method: "POST", body: new FormData() });
+    const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).rejects.toBe(failure);
+  });
+
+  it.each([
+    ["500", new UNSAFE_ErrorResponseImpl(500, "Internal Server Error", "bad gateway")],
+    ["403 from in front of the server", new UNSAFE_ErrorResponseImpl(403, "Forbidden", "blocked")],
+    ["404 from in front of the server", new UNSAFE_ErrorResponseImpl(404, "Not Found", "")],
+    ["429", new Response("Slow down", { status: 429 })],
+    ["error the server threw", new Error("Unexpected Server Error")],
+  ])("keeps the page for a save answered with a %s", async (_name, failure) => {
+    const request = new Request(createUrl, { method: "POST", body: new FormData() });
+    const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).resolves.toMatchObject({ data: unconfirmed, init: { status: 503 } });
+  });
+
+  it("does not recover a save the router already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const request = new Request(createUrl, { method: "POST", body: new FormData(), signal: controller.signal });
+    const failure = new Error("Unexpected Server Error");
+    const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).rejects.toBe(failure);
+  });
+
+  it("passes through a late success after the router aborts", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const request = new Request(createUrl, { method: "POST", body: new FormData(), signal: controller.signal });
+    const answer = { success: true };
+    const args = { request, serverAction: async () => answer } as unknown as ClientActionFunctionArgs;
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).resolves.toBe(answer);
+  });
+
+  it("preserves an answered 500 with its own form message", async () => {
+    const answer = data({ errors: { general: "Try a different image." } }, { status: 500 });
+    const request = new Request(createUrl, { method: "POST", body: new FormData() });
+    const args = { request, serverAction: async () => answer } as unknown as ClientActionFunctionArgs;
+    await expect(keepPageWhenSaveFails(args, unconfirmed)).resolves.toBe(answer);
+  });
+
+  it.each([createUrl, "https://spoonjoy.app/new"])("does not read or clone the form body before the server action (%s)", async (url) => {
+    const request = new Request(url, { method: "POST", body: new FormData() });
+    const clone = vi.spyOn(request, "clone").mockImplementation(() => { throw new Error("body must not be cloned"); });
+    const answer = data({ errors: { image: "Image is too large." } }, { status: 413 });
+    const serverAction = vi.fn(async () => answer);
+    await expect(newRecipeClientAction({ request, serverAction } as never)).resolves.toBe(answer);
+    expect(serverAction).toHaveBeenCalledOnce();
+    expect(clone).not.toHaveBeenCalled();
+    expect(request.bodyUsed).toBe(false);
+  });
+
+  it.each(["import", "parseIngredients"])("leaves a thrown 500 from %s alone, even with a create marker in the page URL", async (intent) => {
+    const form = new FormData();
+    form.set("intent", intent);
+    const request = new Request(createUrl, { method: "POST", body: form });
+    const failure = new Error("Unexpected Server Error");
+    const args = { request, serverAction: async () => { throw failure; } } as ClientActionFunctionArgs;
+    await expect(newRecipeClientAction(args as never)).rejects.toBe(failure);
+  });
+
+  it("leaves a one-time-value page's server error unchanged", async () => {
+    const request = new Request("https://spoonjoy.app/settings", { method: "POST", body: new FormData() });
+    const valueIn = vi.fn();
+    const failure = new Error("Unexpected Server Error");
+    const answer = saveOnOneTimePage(
+      { request, serverAction: async () => { throw failure; } },
+      { valueIn, saved: (_answer, page: object) => page },
+    );
+    await expect(answer).rejects.toBe(failure);
+    expect(valueIn).not.toHaveBeenCalled();
+  });
+});
+
 describe("a recipe whose save fails before the page can show it saving", () => {
+  const unconfirmedInForm = [/isn't confirmed as saved/i, { selector: '[data-slot="form-error"]' }] as const;
+
+  it.each([false, true])("keeps the new recipe and its create token after an unconfirmed 500 (changed: %s)", async (changed) => {
+    const user = userEvent.setup();
+    const tokens: string[] = [];
+    const Stub = createTestRoutesStub([{
+      path: "/recipes/new",
+      Component: NewRecipe,
+      loader: () => ({ visibilityDefault: "PRIVATE" }),
+      action: async ({ request, ...rest }) => {
+        tokens.push(String((await request.formData()).get("recipeToken")));
+        const serverAction = async () => {
+          if (tokens.length === 1) throw new Error("Unexpected Server Error");
+          return changed
+            ? savedEarlierAnswer({ id: "two", sameForm: null }, { id: "one", name: "“Sunday soups”", href: "/recipes/one/edit" }).data
+            : { errors: { title: "Check the title." } };
+        };
+        return newRecipeClientAction({ request, ...rest, serverAction } as never);
+      },
+    }]);
+    render(<><Stub initialEntries={["/recipes/new"]} /><Toaster /></>);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /description/i }), { target: { value: "For winter" } });
+    await user.click(screen.getByRole("button", { name: "Create recipe" }));
+
+    expect(await screen.findByText(...unconfirmedInForm)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Sunday soups");
+    expect(screen.getByRole("textbox", { name: /description/i })).toHaveValue("For winter");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create recipe" })).toBeEnabled());
+    if (changed) await user.clear(screen.getByRole("textbox", { name: "Title" }));
+    if (changed) await user.type(screen.getByRole("textbox", { name: "Title" }), "Summer soups");
+    await user.click(screen.getByRole("button", { name: "Create recipe" }));
+    await waitFor(() => expect(tokens).toHaveLength(2));
+    if (changed) expect(await screen.findByRole("button", { name: "Open it" })).toBeInTheDocument();
+    expect(tokens[0]).toMatch(/^[\w-]{8,}$/);
+    expect(tokens[1]).toBe(tokens[0]);
+  });
+
+  it.each(["before", "after"])("says nothing about kept words once the cook has left (%s the 500 came)", async (left) => {
+    const user = userEvent.setup();
+    let fail!: () => void;
+    const failed = new Promise<never>((_resolve, reject) => { fail = () => reject(new Error("Unexpected Server Error")); });
+    let finished = false;
+    const Stub = createTestRoutesStub([
+      {
+        path: "/recipes/new",
+        Component: NewRecipe,
+        loader: () => ({ visibilityDefault: "PRIVATE" }),
+        action: async (args) => {
+          const answer = await newRecipeClientAction({ ...args, serverAction: () => failed } as never);
+          finished = true;
+          return answer;
+        },
+      },
+      { path: "/recipes", Component: () => <h1>My recipes</h1> },
+    ]);
+    render(<><Stub initialEntries={["/recipes/new"]} /><Toaster /></>);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    await user.click(screen.getByRole("button", { name: "Create recipe" }));
+    if (left === "after") {
+      await act(async () => fail());
+      expect(await screen.findByText(...unconfirmedInForm)).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("link", { name: /back to recipes/i }));
+    expect(await screen.findByRole("heading", { name: "My recipes" })).toBeInTheDocument();
+    if (left === "before") await act(async () => fail());
+    await waitFor(() => expect(finished).toBe(true));
+    expect(screen.getByRole("heading", { name: "My recipes" })).toBeInTheDocument();
+    // Whatever its words: no message about that save, in the page or over it.
+    // (The Toaster's own live region is always there, and empty.)
+    for (const region of screen.queryAllByRole("alert")) expect(region).toBeEmptyDOMElement();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps saying a save isn't confirmed while the ingredient box reads what was typed", async () => {
+    const user = userEvent.setup();
+    let parses = 0;
+    const Parse = () => {
+      const fetcher = useFetcher();
+      return <button type="button" onClick={() => void fetcher.submit({ intent: "parseIngredients" }, { method: "post", action: "/recipes/new" })}>Read ingredients</button>;
+    };
+    const WithParse = createTestRoutesStub([{
+      path: "/recipes/new",
+      Component: (props) => <><NewRecipe {...props as never} /><Parse /></>,
+      loader: () => ({ visibilityDefault: "PRIVATE" }),
+      action: async (args) => {
+        const parse = (await args.request.clone().formData()).get("intent") === "parseIngredients";
+        const serverAction = async () => {
+          if (!parse) throw new Error("Unexpected Server Error");
+          parses += 1;
+          return { parsedIngredients: [] };
+        };
+        return newRecipeClientAction({ ...args, serverAction } as never);
+      },
+    }]);
+    render(<><WithParse initialEntries={["/recipes/new"]} /><Toaster /></>);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Sunday soups" } });
+    await user.click(screen.getByRole("button", { name: "Create recipe" }));
+    expect(await screen.findByText(...unconfirmedInForm)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Read ingredients" }));
+    await waitFor(() => expect(parses).toBe(1));
+    expect(screen.getByText(...unconfirmedInForm)).toBeInTheDocument();
+  });
+
   it.each([
     { page: "New recipe", path: "/recipes/new", Component: NewRecipe, save: "Create recipe" },
     { page: "Edit recipe", path: "/recipes/recipe-1/edit", Component: EditRecipe, save: "Save recipe" },

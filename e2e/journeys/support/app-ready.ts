@@ -482,12 +482,29 @@ export function dataRequestPattern(origin: string): RegExp {
 }
 
 /**
+ * Runs in the page: keeps each file a fetch submits until its answer arrives. A request that
+ * answerDataRequest is holding doesn't keep them itself, so when WebKit cleared its memory during
+ * the hold, a photo the page had handed over whole reached the server empty (#1781).
+ */
+function keepUploadedFiles(): void {
+  const send = window.fetch;
+  const kept = new Set<FormDataEntryValue[]>();
+  window.fetch = (input, init) => {
+    const sent = send.call(window, input, init);
+    if (!(init?.body instanceof FormData)) return sent;
+    const files = [...init.body.values()].filter((value) => value instanceof File);
+    kept.add(files);
+    return sent.finally(() => kept.delete(files));
+  };
+}
+
+/**
  * Makes every page.goto and page.reload on this page wait for hydration as well as the load, so a
  * journey's first tap reaches the app, and load once more after a reset connection
  * (loadAgainAfterTransportFailure), and routes the app's static files through answerStaticAsset and
  * its data requests through answerDataRequest, which turns off the browser's HTTP cache for this
- * page, and sends its request context's GETs again after a dropped connection (getAgainAfterReset),
- * and loads once more after Cloudflare's workers.dev placeholder (loadAgainAfterPlaceholder).
+ * page, keeps the files the page submits until they are answered (keepUploadedFiles), and sends its
+ * request context's GETs again after a dropped connection (getAgainAfterReset), and loads once more after Cloudflare's workers.dev placeholder (loadAgainAfterPlaceholder).
  * A load with waitUntil "commit" is not
  * waited on: it is how a journey types into the server's markup before hydration on purpose.
  * support/journey.ts applies this to the fixture's page; a journey that opens its own page applies
@@ -505,6 +522,7 @@ export function waitForHydrationOnLoad(page: Page): void {
         page.route(`${new URL(base).origin}/photos/samples/covers/**`, (route) => answerStaticAsset(route)),
         // A RegExp, like a glob, is handed to Playwright to match, so other requests are not paused.
         page.route(dataRequestPattern(new URL(base).origin), (route) => answerDataRequest(route)),
+        page.addInitScript(keepUploadedFiles),
       ])
     : Promise.resolve();
   // Awaited by the first load; a page closed before any load must not leave it unhandled.

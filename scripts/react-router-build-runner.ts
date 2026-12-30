@@ -2,12 +2,13 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
-import { filterViteBuildErrorOutput } from "./build-output-hygiene";
+import { filterViteBuildErrorOutput, prismaEngineBundleProblem } from "./build-output-hygiene";
 import {
   POSTHOG_CLIENT_BUILD_METADATA_PATH,
   bundledPostHogHostMatches,
   createPostHogBuildContract,
   readPostHogClientBundleSources,
+  readServerBundleSources,
   writePostHogBuildMetadata,
   type PostHogBuildContract,
 } from "./posthog-build-metadata";
@@ -68,6 +69,7 @@ export interface ReactRouterBuildDeps {
   ) => ReactRouterBuildChild;
   writeMetadata?: typeof writePostHogBuildMetadata;
   readBundleSources?: () => Promise<readonly string[]>;
+  readServerSources?: () => Promise<readonly string[]>;
   stdout?: Writable;
   stderr?: Writable;
 }
@@ -115,6 +117,8 @@ export async function runReactRouterBuild(deps: ReactRouterBuildDeps = {}): Prom
       `Client bundle PostHog host does not exactly match ${plan.contract.postHogHost}.`,
     );
   }
+  const prismaProblem = prismaEngineBundleProblem(await (deps.readServerSources ?? readServerBundleSources)());
+  if (prismaProblem) throw new Error(prismaProblem);
   await (deps.writeMetadata ?? writePostHogBuildMetadata)(
     POSTHOG_CLIENT_BUILD_METADATA_PATH,
     plan.contract,

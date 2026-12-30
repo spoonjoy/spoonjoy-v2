@@ -1,7 +1,7 @@
 // What the MCP tools do in the households a person is in: the people, the shopping lists they share, and the shared meal
 // plan's scope. The rules are the pages' own (~/domains/households-and-identity and ~/domains/pantry-and-shopping).
 import { SpoonjoyRefusal } from "~/lib/spoonjoy-refusal.server";
-import { formatQuantity } from "~/domains/food-knowledge";
+import { formatQuantity, unitBesideName } from "~/domains/food-knowledge";
 import {
   acceptInvite,
   can,
@@ -167,7 +167,7 @@ export async function addToSharedList(
   { name, quantity, unit, key }: { name: string; quantity: number | null; unit: string | undefined; key: string | null },
 ) {
   const { store, on } = await sharedList(caller, listId);
-  const text = [quantity === null ? null : formatQuantity(quantity), unit, name].filter(Boolean).join(" ");
+  const text = [quantity === null ? null : formatQuantity(quantity), unitBesideName(unit, name), name].filter(Boolean).join(" ");
   // A retry key names the item, so the same call sent again finds the one the first call added.
   const id = key === null ? undefined : await idForWriteToken("household-list-item", caller.userId, `${listId}:${key}`);
   allowed(await addHouseholdListItem(store, { ...on, id, text, now: new Date() }));

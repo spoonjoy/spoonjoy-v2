@@ -3,6 +3,18 @@ import { commands } from "vitest/browser";
 
 const frame = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
+/** Checks that a reduced-motion busy icon changes opacity without turning. */
+export async function expectReducedSpinnerPulse(icon: SVGElement): Promise<void> {
+  await expect.poll(() => getComputedStyle(icon).animationName).toBe("ouro-pulse");
+  const initialOpacity = Number(getComputedStyle(icon).opacity);
+  await expect.poll(() => {
+    const style = getComputedStyle(icon);
+    expect(style.transform).toBe("none");
+    expect(style.rotate).toBe("none");
+    return Math.abs(Number(style.opacity) - initialOpacity);
+  }).toBeGreaterThan(0.1);
+}
+
 /**
  * Checks a loading icon's hide/show cycle in full and reduced motion. `host` starts at opacity zero.
  * @claim "`host` starts at opacity zero." registry/ouro/components/ouro/spinner/spinner.test.tsx verify:testExists(registry/ouro/components/ouro/spinner/spinner.test.tsx::Spinner > pauses its loading animation while hidden and resumes when shown)
@@ -19,6 +31,7 @@ export async function expectHiddenSpinner(icon: SVGElement, host: HTMLElement): 
       await frame();
       const animated = getComputedStyle(icon).animationName !== "none";
       await expect.poll(running, { message: "shown" }).toBe(animated);
+      if (motion === "reduce") await expectReducedSpinnerPulse(icon);
       // When reduced motion already stops the animation (animation-name: none), hide/show transitions cannot start or pause it.
       if (!animated) continue;
       for (const property of ["display", "visibility", "opacity"] as const) {
