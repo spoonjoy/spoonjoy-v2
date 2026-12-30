@@ -15,7 +15,7 @@ http.createServer((q, s) => {
 mkdirSync("/tmp/see/shots", { recursive: true });
 const b = await chromium.launch(), c = await b.newContext({ serviceWorkers: "block", reducedMotion: "reduce", viewport: { width: 1440, height: 900 }, colorScheme: "dark" }), p = await c.newPage(); await enter(p, base);
 const api = (path, method, body) => p.evaluate(async ([path, method, body]) => { const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientMutationId: crypto.randomUUID(), ...body }) }); return { status: r.status, body: await r.json() }; }, [path, method, body]);
-const step = (n) => ({ stepTitle: `Part ${n}`, description: "Simmer it gently until it is done, stirring now and then.", ingredients: [{ quantity: 2, unit: "cup", ingredientName: `rice ${n}` }, { quantity: 1, unit: "whole", ingredientName: `lemon ${n}` }] });
+const step = (n) => ({ stepTitle: `Part ${n}`, description: "Simmer it gently until it is done, stirring now and then.", ingredients: [{ quantity: 2, unit: "cup", name: `rice ${n}` }, { quantity: 1, unit: "whole", name: `lemon ${n}` }] });
 const make = async (title, steps) => { const r = await api("/api/v1/recipes", "POST", { title, servings: "4", steps }); const id = r.body.data?.recipe?.id; if (!id) throw new Error(`no recipe: ${JSON.stringify(r).slice(0, 400)}`); return id; };
 const rice = await make("Moving rice", [1, 2, 3].map(step)), bare = await make("Nothing yet", []);
 const add = await api("/api/v1/shopping-list/add-from-recipe", "POST", { recipeId: rice }); console.log("add to list", add.status);
@@ -31,7 +31,7 @@ async function see(name, path, at, size = [1440, 900]) {
 const R = `/recipes/${rice}`, spread = 'class="sj-cookbook-spread', heading = 'data-testid="cook-mise-en-place"';
 for (const size of [[390, 844], [1440, 900]]) {
   const w = size[0];
-  await layout({ miseEnPlace: true, stepAmounts: true }); await see(`${w} before the steps`, R, spread, size); await see(`${w} at step 1`, R, 'id="step-1"', size); await see(`${w} at the Steps heading`, R, ">Steps<", size); await see(`${w} at mise en place`, R, heading, size);
+  await layout({ miseEnPlace: true, stepAmounts: true }); await see(`${w} before the steps`, R, spread, size); await see(`${w} at step 1`, R, 'id="step-1"', size); await see(`${w} at the Steps heading`, R, ">Steps<", size); await see(`${w} at mise en place`, R, heading, size); await see(`${w} halfway through mise en place`, R, ">2 cups rice 2<", size);
   await layout({ stepAmounts: false }); await see(`${w} no amounts, before the steps`, R, spread, size);
   await layout({ stepAmounts: true, miseEnPlace: false }); await see(`${w} no mise en place, before the steps`, R, spread, size);
   await see(`${w} no steps`, `/recipes/${bare}`, "No steps added yet", size);
