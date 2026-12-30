@@ -13,7 +13,7 @@ let env: Record<string, unknown>;
 
 const rows = () => database.sqlite.prepare(`SELECT "contact", "invite_code", "told_at" FROM "waitlist" ORDER BY "contact"`).all();
 
-function request(fields?: Record<string, string>, cookie?: string) {
+function request(fields?: Record<string, string>, cookie?: string, country?: string) {
   const headers: Record<string, string> = cookie ? { Cookie: cookie } : {};
   const init: Record<string, unknown> = { headers };
   if (fields) {
@@ -21,13 +21,13 @@ function request(fields?: Record<string, string>, cookie?: string) {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     init.body = new URLSearchParams(fields).toString();
   }
-  return new UndiciRequest("http://localhost:3000/android", init) as unknown as Request;
+  return Object.assign(new UndiciRequest("http://localhost:3000/android", init), country ? { cf: { country } } : {}) as unknown as Request;
 }
 
 const args = (req: Request, environment: unknown) => ({ request: req, params: {}, context: { cloudflare: { env: environment } } }) as never;
 
-async function submit(fields: Record<string, string>, environment: unknown = env) {
-  const answer = (await action(args(request(fields), environment))) as { type?: string; data?: unknown; init?: { status?: number } };
+async function submit(fields: Record<string, string>, environment: unknown = env, country?: string) {
+  const answer = (await action(args(request(fields, undefined, country), environment))) as { type?: string; data?: unknown; init?: { status?: number } };
   return answer?.type === "DataWithResponseInit" ? { status: answer.init?.status ?? 200, data: answer.data } : { status: 200, data: answer };
 }
 
@@ -54,44 +54,54 @@ describe("/android", () => {
 
   describe("joining", () => {
     it("lists an email address once, in one spelling, and answers the same the second time", async () => {
-      expect(await submit({ email: "  Cook@Example.com " })).toEqual({ status: 200, data: { joined: true, email: "cook@example.com" } });
-      expect(await submit({ email: "cook@example.com" })).toEqual({ status: 200, data: { joined: true, email: "cook@example.com" } });
+      expect(await submit({ contact: "  Cook@Example.com " })).toEqual({ status: 200, data: { joined: true, contact: "cook@example.com" } });
+      expect(await submit({ contact: "cook@example.com" })).toEqual({ status: 200, data: { joined: true, contact: "cook@example.com" } });
       expect(rows()).toEqual([{ contact: "cook@example.com", invite_code: null, told_at: null }]);
     });
 
-    it("takes no phone number, nothing that isn't an address, and no empty form", async () => {
-      const wrong = { status: 400, data: { errors: { email: "Enter an email address, like you@example.com" } } };
-      expect(await submit({ email: "+1 415 555 0123" })).toEqual(wrong);
-      expect(await submit({ email: "cook@" })).toEqual(wrong);
+    it("lists a phone number in one spelling, and reads one with no country code as American only from there", async () => {
+      expect(await submit({ contact: "+44 7700 900123" })).toEqual({ status: 200, data: { joined: true, contact: "+447700900123" } });
+      expect(await submit({ contact: "(415) 555-0123" }, env, "US")).toEqual({ status: 200, data: { joined: true, contact: "+14155550123" } });
+      expect((await submit({ contact: "(415) 555-0123" }, env, "GB")).status).toBe(400);
+      expect(rows()).toEqual([
+        { contact: "+14155550123", invite_code: null, told_at: null },
+        { contact: "+447700900123", invite_code: null, told_at: null },
+      ]);
+    });
+
+    it("takes nothing that is neither a number nor an address, and no empty form", async () => {
+      const wrong = { status: 400, data: { errors: { contact: "That doesn't look right. Check it, and start a phone number with its country code, like +44." } } };
+      expect(await submit({ contact: "+1 415 555" })).toEqual(wrong);
+      expect(await submit({ contact: "cook@" })).toEqual(wrong);
       expect(await submit({})).toEqual(wrong);
       expect(rows()).toEqual([]);
     });
 
     it("stops after too many attempts from one address, before reading the form", async () => {
       const limited = { ...env, API_IP_RATE_LIMITER: { limit: async () => ({ success: false }) } };
-      expect(await submit({ email: "cook@example.com" }, limited))
+      expect(await submit({ contact: "cook@example.com" }, limited))
         .toEqual({ status: 429, data: { errors: { general: "Too many attempts. Please wait a moment and try again." } } });
       expect(rows()).toEqual([]);
     });
 
     it("keeps no list on a self-hosted server, or where there is no database", async () => {
       const none = { status: 503, data: { errors: { general: "This server keeps no list. Join it on spoonjoy.app." } } };
-      expect(await submit({ email: "cook@example.com" }, { ...env, SPOONJOY_SELF_HOSTED: "true" })).toEqual(none);
-      expect(await submit({ email: "cook@example.com" }, null)).toEqual(none);
+      expect(await submit({ contact: "cook@example.com" }, { ...env, SPOONJOY_SELF_HOSTED: "true" })).toEqual(none);
+      expect(await submit({ contact: "cook@example.com" }, null)).toEqual(none);
       expect(rows()).toEqual([]);
     });
   });
 
   describe("opening the page", () => {
     it("tells a visitor nothing about any address", async () => {
-      await submit({ email: "cook@example.com" });
+      await submit({ contact: "cook@example.com" });
       expect(await loader(args(request(), env))).toEqual({ listHere: true, email: null, listed: false });
     });
 
     it("fills in a signed-in chef's address, and says so once they are listed", async () => {
       const cookie = await signedIn("ann", "Ann@Example.com");
       expect(await loader(args(request(undefined, cookie), env))).toEqual({ listHere: true, email: "ann@example.com", listed: false });
-      await submit({ email: "ann@example.com" });
+      await submit({ contact: "ann@example.com" });
       expect(await loader(args(request(undefined, cookie), env))).toEqual({ listHere: true, email: "ann@example.com", listed: true });
     });
 
@@ -114,13 +124,13 @@ describe("/android", () => {
       render(<Stub initialEntries={[at]} />);
     };
 
-    it("leads with the web app, then asks for an email and says what happens to it", async () => {
-      open({ listHere: true, email: null, listed: false }, { joined: true, email: "cook@example.com" });
+    it("leads with the web app, then asks for a phone number or email and says what happens to it", async () => {
+      open({ listHere: true, email: null, listed: false }, { joined: true, contact: "cook@example.com" });
       expect(await screen.findByRole("heading", { name: "No Android app yet", level: 1 })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Open Spoonjoy" })).toHaveAttribute("href", "/");
-      expect(screen.getByText(/One email, then we delete your address\./)).toBeInTheDocument();
+      expect(screen.getByText(/One message, then we delete your number or address\./)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
-      const field = screen.getByLabelText(requiredLabel("Email"));
+      const field = screen.getByLabelText(requiredLabel("Phone or email"));
       expect(field).toHaveValue("");
       await userEvent.type(field, "cook@example.com");
       await userEvent.click(screen.getByRole("button", { name: "Tell me when it's out" }));
@@ -131,16 +141,16 @@ describe("/android", () => {
     });
 
     it("shows the action's message on the field", async () => {
-      open({ listHere: true, email: null, listed: false }, { errors: { email: "Enter an email address, like you@example.com" } });
-      await userEvent.type(await screen.findByLabelText(requiredLabel("Email")), "x@y");
+      open({ listHere: true, email: null, listed: false }, { errors: { contact: "That doesn't look right. Check it, and start a phone number with its country code, like +44." } });
+      await userEvent.type(await screen.findByLabelText(requiredLabel("Phone or email")), "x@y");
       await userEvent.click(screen.getByRole("button", { name: "Tell me when it's out" }));
-      expect(await screen.findByText("Enter an email address, like you@example.com")).toBeInTheDocument();
+      expect(await screen.findByText("That doesn't look right. Check it, and start a phone number with its country code, like +44.")).toBeInTheDocument();
     });
 
     it("fills in the address that came after the link's #, says where it came from, and takes it out of the address", async () => {
       window.history.replaceState(null, "", `/android#${contactFragment("friend@example.com")}`);
       open({ listHere: true, email: null, listed: false });
-      const field = await screen.findByLabelText(requiredLabel("Email"));
+      const field = await screen.findByLabelText(requiredLabel("Phone or email"));
       expect(field).toHaveValue("friend@example.com");
       expect(screen.getByText("This came with your invite. Not yours? Change it. We only get it when you press the button.")).toBeInTheDocument();
       expect(window.location.hash).toBe("");
@@ -148,18 +158,27 @@ describe("/android", () => {
       expect(screen.queryByText(/This came with your invite/)).toBeNull();
     });
 
-    it("leaves the field empty for a phone number after the #, and still takes it out of the address", async () => {
+    it("fills in a phone number the same way, and says it will be texted", async () => {
       window.history.replaceState(null, "", `/android#${contactFragment("+14155550123")}`);
-      open({ listHere: true, email: null, listed: false });
-      expect(await screen.findByLabelText(requiredLabel("Email"))).toHaveValue("");
+      open({ listHere: true, email: null, listed: false }, { joined: true, contact: "+14155550123" });
+      expect(await screen.findByLabelText(requiredLabel("Phone or email"))).toHaveValue("+14155550123");
       expect(window.location.hash).toBe("");
+      expect(screen.getByText(/This came with your invite/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Tell me when it's out" }));
+      expect(await screen.findByText("We'll text +14155550123 once, when Spoonjoy is on Android. Then we delete your number.")).toBeInTheDocument();
+    });
+
+    it("leaves the field empty for an ordinary #link", async () => {
+      window.history.replaceState(null, "", "/android#how-it-works!");
+      open({ listHere: true, email: null, listed: false });
+      expect(await screen.findByLabelText(requiredLabel("Phone or email"))).toHaveValue("");
       expect(screen.queryByText(/This came with your invite/)).toBeNull();
     });
 
     it("keeps a signed-in chef's own address over the link's", async () => {
       window.history.replaceState(null, "", `/android#${contactFragment("friend@example.com")}`);
       open({ listHere: true, email: "ann@example.com", listed: false });
-      expect(await screen.findByLabelText(requiredLabel("Email"))).toHaveValue("ann@example.com");
+      expect(await screen.findByLabelText(requiredLabel("Phone or email"))).toHaveValue("ann@example.com");
       expect(screen.queryByText(/This came with your invite/)).toBeNull();
     });
 
