@@ -4,6 +4,7 @@
 // single successful write leaves and the answer is the one it would give; when every try is lost,
 // the tool gives up with D1WriteUnavailableError, which MCP answers as the retryable -32002.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Database from "better-sqlite3";
 import type { PrismaClient } from "@prisma/client";
 import type { ApiPrincipal } from "~/lib/api-auth.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
@@ -17,6 +18,7 @@ import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
 import { flakyD1, type FlakyOutcome } from "../helpers/flaky-d1";
 import { flakyPrisma, type FlakyPrisma } from "../helpers/flaky-prisma";
 import { createTestUser } from "../utils";
+import { expectConsoleError } from "../warning-policy";
 
 const OUTCOMES: FlakyOutcome[] = ["lost", "lost-answer", "late"];
 const GIVE_UP: FlakyOutcome[] = ["lost", "lost", "lost", "lost"];
@@ -119,7 +121,7 @@ describe("MCP create_cookbook", () => {
         await bothCreating;
         return create(args);
       });
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      expectConsoleError("Error in performIO: %O", new Database.SqliteError("UNIQUE constraint failed: RecipeSpoon.id", "SQLITE_CONSTRAINT_PRIMARYKEY"));
       try {
         const args = { recipeId: recipe.id, note: "Cooked", idempotencyKey: "d1-spoon-race" };
         const context = { db: d1db, principal, env: { DB: d1.binding } };

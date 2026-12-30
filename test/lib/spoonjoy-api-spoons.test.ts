@@ -2266,6 +2266,8 @@ describe("spoonjoy-api spoon operations", () => {
     });
 
     describe("with an idempotencyKey", () => {
+      afterEach(() => vi.restoreAllMocks());
+
       type Created = {
         spoon: { id: string; recipeId: string };
         isOriginCook: boolean;
@@ -2321,11 +2323,43 @@ describe("spoonjoy-api spoon operations", () => {
         await firstCreating;
         const answers = await Promise.allSettled([first, callSpoonjoyApiOperation("create_spoon", args, context)]);
 
-        expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
-        expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+        expect(answers[0].status).toBe("fulfilled");
+        const rejected = answers.find((answer) => answer.status === "rejected");
+        if (rejected) expect(rejected).toMatchObject({
           reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
         });
         await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+        await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      });
+
+      it("finishes the first send when the resend saves its cover first", async () => {
+        const { principal: chef } = await makeUser(db);
+        const recipe = await makeRecipe(db, chef.id);
+        const create = db.recipeCover.create.bind(db.recipeCover);
+        let started!: () => void;
+        const firstCreating = new Promise<void>((resolve) => { started = resolve; });
+        let release!: () => void;
+        const repeatSaved = new Promise<void>((resolve) => { release = resolve; });
+        let arrivals = 0;
+        vi.spyOn(db.recipeCover, "create").mockImplementation(async (args) => {
+          if (++arrivals === 1) {
+            started();
+            await repeatSaved;
+            return create(args);
+          }
+          const cover = await create(args);
+          release();
+          return cover;
+        });
+        const args = { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png", idempotencyKey: "cover-key-second" };
+        const context = { db, principal: chef };
+        const first = callSpoonjoyApiOperation("create_spoon", args, context) as Promise<Created>;
+        await firstCreating;
+        const repeat = await callSpoonjoyApiOperation("create_spoon", args, context) as Created;
+        const original = await first;
+
+        expect(original.cover?.id).toBe(repeat.cover?.id);
+        expect(original.mutation?.replayed).toBe(false);
         await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
       });
 
