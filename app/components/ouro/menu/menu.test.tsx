@@ -4,6 +4,7 @@ import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
+import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { Button } from "~/components/ouro/button/button";
 import { Tooltip } from "~/components/ouro/tooltip/tooltip";
 import {
@@ -231,6 +232,24 @@ describe("Menu dropdown", () => {
     expect(onClick).toHaveBeenCalledOnce();
     await expect.poll(menu).toBeNull();
     await expect.poll(() => document.activeElement).toBe(trigger());
+  });
+
+  it("ignores a held Space's repeats in a tab list, where Base UI clicks a button as Space goes down", async () => {
+    await render(
+      <BaseTabs.Root defaultValue="first">
+        <BaseTabs.List aria-label="Parts">
+          <BaseTabs.Tab value="first">First</BaseTabs.Tab>
+          <Menu trigger={<Button>Actions</Button>}>{basicItems}</Menu>
+        </BaseTabs.List>
+      </BaseTabs.Root>,
+    );
+    trigger().focus();
+    const space = (repeat: boolean) => act(async () => void trigger().dispatchEvent(new KeyboardEvent("keydown", { key: " ", repeat, bubbles: true, cancelable: true })));
+    await space(true);
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    await space(false);
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    await settled();
   });
 
   it("leaves focus with the action destination when the menu finishes closing", async () => {
@@ -988,6 +1007,27 @@ describe("Menu items", () => {
       [null, "true", "0"],
     ]);
     expect(around(parent!).map((guard) => guard.getAttribute("role"))).toEqual(["button", "button"]);
+  });
+
+  it("hides the focus guards around a menubar menu's items from VoiceOver's cursor, and Tab still stops on them", async () => {
+    await render(
+      <MenuBar aria-label="Recipe editor">
+        <Menu label="File">
+          <MenuItem>New recipe</MenuItem>
+        </Menu>
+      </MenuBar>,
+    );
+    document.querySelector<HTMLElement>('[role="menubar"] [role="menuitem"]')!.focus();
+    await userEvent.keyboard("{Enter}");
+    await settled();
+    await expect.poll(() => menus().length).toBe(1);
+    const around = [...menus()[0]!.parentElement!.children].filter((element) => element.hasAttribute("data-base-ui-focus-guard"));
+    expect(around).toHaveLength(2);
+    guardsAsOnApple();
+    await expect.poll(() => around.map((guard) => [guard.getAttribute("role"), guard.getAttribute("aria-hidden"), guard.getAttribute("tabindex")])).toEqual([
+      [null, "true", "0"],
+      [null, "true", "0"],
+    ]);
   });
 
   it("keeps a menubar's open menu out of the bar for screen readers, and a submenu in its menu", async () => {
