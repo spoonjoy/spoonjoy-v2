@@ -74,9 +74,13 @@ streamingTest.describe("The shopping list while its HTML arrives", () => {
         const afterHeader = await header.boundingBox();
         const afterBoard = await board.boundingBox();
         expect(afterHeader?.x).toBeCloseTo(beforeHeader!.x, 1);
+        expect(afterHeader?.y).toBeCloseTo(beforeHeader!.y, 1);
         expect(afterHeader?.width).toBeCloseTo(beforeHeader!.width, 1);
+        expect(afterHeader?.height).toBeCloseTo(beforeHeader!.height, 1);
         expect(afterBoard?.x).toBeCloseTo(beforeBoard!.x, 1);
+        expect(afterBoard?.y).toBeCloseTo(beforeBoard!.y, 1);
         expect(afterBoard?.width).toBeCloseTo(beforeBoard!.width, 1);
+        expect(afterBoard?.height).toBeCloseTo(beforeBoard!.height, 1);
       } finally {
         server.closeAllConnections();
         await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
