@@ -1227,6 +1227,8 @@ describe("/households/:id", () => {
     await userEvent.type(await screen.findByLabelText("Phone or email"), "(415) 555-0123");
     await userEvent.click(screen.getByRole("button", { name: "Write the text" }));
     const link = await screen.findByRole("link", { name: "Text it to +14155550123" });
+    // Written, so the field is ready for the next person and nothing is left to keep as unsent.
+    expect(screen.getByLabelText("Phone or email")).toHaveValue("");
     // The number stays on this device: the server never gets it, and analytics skips the button that shows it.
     expect(submitted.map(({ intent }) => intent)).toEqual(["invite"]);
     expect(submitted[0]).not.toHaveProperty("email");

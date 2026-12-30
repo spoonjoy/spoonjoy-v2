@@ -280,7 +280,7 @@ export default function HouseholdPage() {
   const sentTo = answered && "invitedEmail" in answered ? answered.invitedEmail : null;
   const sentBefore = Boolean(actionData && "sentBefore" in actionData && actionData.sentBefore);
   const inviteToken = useAnswerWriteToken(answered, Boolean(sentTo));
-  // The email address or phone number typed: Send invite needs one, and an emailed invite clears it.
+  // The email address or phone number typed: Send invite needs one, and a sent invite or a written text clears it.
   const [inviteEmail, setInviteEmail] = useState("");
   const typedContact = readContact(inviteEmail, household.country);
   const typedNumber = typedContact?.includes("@") ? null : typedContact;
@@ -288,6 +288,12 @@ export default function HouseholdPage() {
   if (answered !== clearedFor) {
     setClearedFor(answered);
     if (sentTo) setInviteEmail("");
+  }
+  const [clearedForLink, setClearedForLink] = useState(linkFetcher.data);
+  if (linkFetcher.data !== clearedForLink) {
+    setClearedForLink(linkFetcher.data);
+    // Unless they typed someone else while the link was being made.
+    if (linkFetcher.data && "inviteUrl" in linkFetcher.data && textTo && textTo === typedNumber) setInviteEmail("");
   }
   // A new invite link goes straight to the clipboard where the browser allows it; the field below shows it either way.
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
