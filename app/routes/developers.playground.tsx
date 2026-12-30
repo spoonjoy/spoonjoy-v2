@@ -667,7 +667,11 @@ export default function DeveloperPlayground() {
   const [response, setResponse] = useState<PlaygroundResponse | null>(null);
   const [isSending, setIsSending] = useState(false);
   const selectedHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const operationPanelRef = useRef<HTMLDivElement | null>(null);
+  const operationListRef = useRef<HTMLElement | null>(null);
+  const browsingWithArrows = useRef(false);
   const focusSelectedOperation = useRef(false);
+  const showPickedOperation = useRef(false);
   const wasAuthenticated = useRef(isAuthenticated);
   const viewedTelemetrySent = useRef(false);
 
@@ -704,9 +708,32 @@ export default function DeveloperPlayground() {
   if (selected.idempotency) operationPolicies.push(["Idempotency", selected.idempotency]);
 
   useEffect(() => {
-    if (!focusSelectedOperation.current) return;
+    if (focusSelectedOperation.current) showSelectedOperation();
+    else if (showPickedOperation.current) showOperationAboveList();
     focusSelectedOperation.current = false;
-    selectedHeadingRef.current?.focus();
+    showPickedOperation.current = false;
+  }, [selected.id]);
+
+  // Arrow keys pick each card they pass, so those picks leave the page and the focus where they are.
+  useEffect(() => {
+    const list = operationListRef.current!;
+    const noteInput = (event: Event) => {
+      browsingWithArrows.current = event.type === "keydown" && (event as KeyboardEvent).key.startsWith("Arrow");
+    };
+    // The chosen card reports no change when it is picked again.
+    const noteClick = (event: Event) => {
+      if ((event.target as HTMLInputElement).value === selected.id) showOperationAboveList();
+    };
+    list.addEventListener("keydown", noteInput);
+    list.addEventListener("keyup", noteInput);
+    list.addEventListener("pointerdown", noteInput);
+    list.addEventListener("click", noteClick);
+    return () => {
+      list.removeEventListener("keydown", noteInput);
+      list.removeEventListener("keyup", noteInput);
+      list.removeEventListener("pointerdown", noteInput);
+      list.removeEventListener("click", noteClick);
+    };
   }, [selected.id]);
 
   useEffect(() => {
@@ -736,11 +763,32 @@ export default function DeveloperPlayground() {
     return modes.includes(current) ? current : defaultAuthModeFor(operation, isAuthenticated);
   }
 
+  function showSelectedOperation() {
+    operationPanelRef.current!.scrollIntoView({ block: "start" });
+    selectedHeadingRef.current!.focus({ preventScroll: true });
+  }
+
+  // Beside the list, as on a wide screen, the operation needs no jump.
+  function showOperationAboveList() {
+    const listIsBelow = operationListRef.current!.getBoundingClientRect().top >= operationPanelRef.current!.getBoundingClientRect().bottom;
+    const heading = selectedHeadingRef.current!.getBoundingClientRect();
+    const headingOnScreen = heading.top >= 0 && heading.bottom <= window.innerHeight;
+    if (listIsBelow && !headingOnScreen) showSelectedOperation();
+  }
+
+  function returnToOperationList() {
+    const list = operationListRef.current!;
+    const target = list.querySelector<HTMLInputElement>("input:checked") ?? list.querySelector("input")!;
+    target.scrollIntoView({ block: "center" });
+    target.focus({ preventScroll: true });
+  }
+
   function selectOperation(id: string) {
     const operation = operations.find((candidate) => candidate.id === id)!;
     setSelectedId(id);
     setAuthMode((current) => nextAuthModeFor(operation, current));
     focusSelectedOperation.current = false;
+    showPickedOperation.current = !browsingWithArrows.current;
     setConfirmedRisk(false);
     setResponse(null);
     capturePlaygroundTelemetry(
@@ -1026,7 +1074,7 @@ export default function DeveloperPlayground() {
 
       <form onSubmit={sendRequest} className="grid min-w-0 gap-6 py-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="grid min-w-0 gap-5">
-          <div className="min-w-0 border border-[var(--sj-border-strong)] bg-[var(--sj-panel-solid)] p-5">
+          <div ref={operationPanelRef} className="min-w-0 border border-[var(--sj-border-strong)] bg-[var(--sj-panel-solid)] p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <Heading ref={selectedHeadingRef} tabIndex={-1} level={2} className="min-w-0 break-words">
@@ -1051,6 +1099,9 @@ export default function DeveloperPlayground() {
             <p className="mt-4 border-l-2 border-[var(--sj-brass)] pl-3 text-sm/6 text-[var(--sj-ink-soft)]">
               {selected.guide}
             </p>
+            <Button variant="outline" tone="secondary" className="mt-4 xl:hidden" onClick={returnToOperationList}>
+              Back to operations
+            </Button>
 
             {selected.acceptedOauthScopes.length || selected.grantableScopes.length || selected.personalTokenOnly || selected.selfRevokeException || operationPolicies.length ? (
               <div className="mt-5 grid gap-3 border-y border-[var(--sj-border)] py-5">
@@ -1386,7 +1437,7 @@ export default function DeveloperPlayground() {
           <ResponsePanel response={response} onClear={() => setResponse(null)} />
         </section>
 
-        <section aria-label="Operations" className="grid content-start gap-5 bg-muted p-4 xl:max-h-[46rem] xl:overflow-y-auto">
+        <section ref={operationListRef} aria-label="Operations" className="grid content-start gap-5 bg-muted p-4 xl:max-h-[46rem] xl:overflow-y-auto">
           <TextField
             label="Search operations"
             type="search"
@@ -1399,28 +1450,34 @@ export default function DeveloperPlayground() {
             <Empty title="No operations match this surface and search." />
           ) : null}
           {operationGroups.map((group) => (
-            <ChoiceCard
-              key={group.tag}
-              legend={group.tag}
-              columns={2}
-              value={group.operations.some((operation) => operation.id === selected.id) ? selected.id : ""}
-              onValueChange={(id) => selectOperation(id)}
-              items={group.operations.map((operation) => ({
-                value: operation.id,
-                label: operation.label,
-                description: (
-                  <span className="grid gap-2">
-                    {/* anywhere, not break-word: a long path must not widen the card under its check mark. */}
-                    <span className="font-mono text-xs/5 [overflow-wrap:anywhere]">{operation.path}</span>
-                    <span className="flex flex-wrap gap-2">
-                      <Badge tone={methodColor(operation.method)} variant="soft">{operation.method}</Badge>
-                      <Badge tone={riskColor(operation.risk)} variant="soft">{operation.risk}</Badge>
-                      {operation.credentialModes.map((mode) => <Badge key={mode} variant="soft">{mode}</Badge>)}
+            <div key={group.tag} className="grid gap-3">
+              <ChoiceCard
+                legend={group.tag}
+                columns={2}
+                value={group.operations.some((operation) => operation.id === selected.id) ? selected.id : ""}
+                onValueChange={(id) => selectOperation(id)}
+                items={group.operations.map((operation) => ({
+                  value: operation.id,
+                  label: operation.label,
+                  description: (
+                    <span className="grid gap-2">
+                      {/* anywhere, not break-word: a long path must not widen the card under its check mark. */}
+                      <span className="font-mono text-xs/5 [overflow-wrap:anywhere]">{operation.path}</span>
+                      <span className="flex flex-wrap gap-2">
+                        <Badge tone={methodColor(operation.method)} variant="soft">{operation.method}</Badge>
+                        <Badge tone={riskColor(operation.risk)} variant="soft">{operation.risk}</Badge>
+                        {operation.credentialModes.map((mode) => <Badge key={mode} variant="soft">{mode}</Badge>)}
+                      </span>
                     </span>
-                  </span>
-                ),
-              }))}
-            />
+                  ),
+                }))}
+              />
+              {group.operations.some((operation) => operation.id === selected.id) ? (
+                <Button variant="outline" tone="secondary" className="justify-self-start xl:hidden" onClick={showSelectedOperation}>
+                  Go to this operation
+                </Button>
+              ) : null}
+            </div>
           ))}
         </section>
       </form>

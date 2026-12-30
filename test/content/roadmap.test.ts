@@ -86,6 +86,7 @@ const notOnTheRoadmap: Record<string, string[]> = {
     "landing-first-screen.mobile.journey.ts",
     "landing-readability.journey.ts",
     "parity.desktop.journey.ts",
+    "playground-pick.journey.ts",
     "primary-button-dark.journey.ts",
     "release-while-typing.journey.ts",
     "round-trips.journey.ts",
