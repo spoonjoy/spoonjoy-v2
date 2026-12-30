@@ -742,7 +742,9 @@ describe("/developers/playground", () => {
   });
 
   describe("when the operation is out of sight above the list", () => {
-    const tokens = /^Create a personal access token/i;
+    const cookbook = /Read one public cookbook/i;
+    const profile = /Read the authenticated account profile/i;
+    const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
     async function renderScrolledToList() {
       await renderPlayground();
@@ -753,9 +755,10 @@ describe("/developers/playground", () => {
 
     it("takes a tap to the operation it opened, and back to the list from there", async () => {
       const scroll = await renderScrolledToList();
-      const card = screen.getByRole("radio", { name: tokens });
+      const card = screen.getByRole("radio", { name: cookbook });
       fireEvent.click(card);
-      const heading = screen.getByRole("heading", { level: 2, name: tokens });
+      await nextFrame();
+      const heading = screen.getByRole("heading", { level: 2, name: cookbook });
       expect(heading).toHaveFocus();
       expect(scroll.mock.contexts).toEqual([heading.closest(".p-5")]);
 
@@ -766,35 +769,48 @@ describe("/developers/playground", () => {
 
     it("leaves the page and the focus alone while arrow keys pick, until the person asks to go", async () => {
       const scroll = await renderScrolledToList();
-      const card = screen.getByRole("radio", { name: tokens });
+      const card = screen.getByRole("radio", { name: cookbook });
       card.focus();
       fireEvent.keyDown(card, { key: "ArrowDown" });
       fireEvent.click(card);
       fireEvent.keyUp(card, { key: "ArrowDown" });
+      await nextFrame();
       expect(card).toBeChecked();
       expect(card).toHaveFocus();
       expect(scroll).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole("button", { name: "Go to this operation" }));
-      expect(screen.getByRole("heading", { level: 2, name: tokens })).toHaveFocus();
+      expect(screen.getByRole("heading", { level: 2, name: cookbook })).toHaveFocus();
     });
 
-    it("goes there when the card already chosen is tapped again, even right after the arrow keys", async () => {
-      const scroll = await renderScrolledToList();
-      const card = screen.getByRole("radio", { name: tokens });
-      fireEvent.keyDown(card, { key: "ArrowDown" });
-      fireEvent.click(card);
-      expect(scroll).not.toHaveBeenCalled();
-
+    it("goes there on a tap right after the arrow keys", async () => {
+      await renderScrolledToList();
+      fireEvent.keyDown(screen.getByRole("radio", { name: cookbook }), { key: "ArrowDown" });
+      const card = screen.getByRole("radio", { name: profile });
       fireEvent.pointerDown(card);
       fireEvent.click(card);
-      expect(screen.getByRole("heading", { level: 2, name: tokens })).toHaveFocus();
+      await nextFrame();
+      expect(screen.getByRole("heading", { level: 2, name: profile })).toHaveFocus();
+    });
+
+    it("goes there when the card already chosen is tapped again", async () => {
+      const scroll = await renderScrolledToList();
+      const card = screen.getByRole("radio", { name: cookbook });
+      fireEvent.click(card);
+      await nextFrame();
+      card.focus();
+      scroll.mockClear();
+      fireEvent.click(card);
+      await nextFrame();
+      expect(scroll).toHaveBeenCalledOnce();
+      expect(screen.getByRole("heading", { level: 2, name: cookbook })).toHaveFocus();
     });
 
     it("stays put when the list sits beside the operation", async () => {
       const scroll = await renderScrolledToList();
       vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -12_000, 900, 13_000));
-      fireEvent.click(screen.getByRole("radio", { name: tokens }));
+      fireEvent.click(screen.getByRole("radio", { name: cookbook }));
+      await nextFrame();
       expect(scroll).not.toHaveBeenCalled();
     });
 
@@ -807,11 +823,12 @@ describe("/developers/playground", () => {
     });
   });
 
-  it("keeps the focus on a tapped card when its operation is already on screen", async () => {
+  it("keeps the page still when the tapped card's operation is already on screen", async () => {
     await renderPlayground();
     await screen.findByRole("heading", { name: "Spoonjoy API Playground" });
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
-    fireEvent.click(screen.getByRole("radio", { name: /^Create a personal access token/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /Read one public cookbook/i }));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(scroll).not.toHaveBeenCalled();
   });
 
