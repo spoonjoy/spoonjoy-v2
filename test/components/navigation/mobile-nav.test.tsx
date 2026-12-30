@@ -135,6 +135,12 @@ describe("MobileNav signed out", () => {
     expect(currentTab()).toEqual(["Home"]);
   });
 
+  it.each(["/forgot-password?", "/reset-password?token=t&"])("keeps the page a chef was going to on Log in at %s", (page) => {
+    renderAt(`${page}redirectTo=%2Fshopping-list`, false);
+    expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login?redirectTo=%2Fshopping-list");
+    expect(currentTab()).toEqual([]);
+  });
+
   it("stays out of the login and signup pages", () => {
     for (const path of ["/login", "/signup"]) {
       const { unmount } = renderAt(path, false);

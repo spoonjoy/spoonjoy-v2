@@ -9,7 +9,7 @@ import { firstCharacter } from "~/lib/ouro/first-character";
 import { forgetPicture, isPictureKnown, rememberPicture } from "~/lib/ouro/avatar-pictures";
 import { useDevWarnings } from "~/lib/ouro/use-dev-messages";
 import { Skeleton } from "~/components/ouro/skeleton/skeleton";
-import { groupChatWith } from "~/components/ouro/avatar/avatar-styles";
+import { groupChatWith, plainSizes, presenceMarks, presenceStates, presenceWords, type PresenceState } from "~/components/ouro/avatar/avatar-styles";
 
 /**
  * Avatar sizes: 24, 32, 40, 48, 64, 72 and 112px.
@@ -22,11 +22,25 @@ export type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl" | "2xl" | "3xl";
 /**
  * A person's presence, drawn as a dot with its own shape: a check (available), a solid
  * dot (busy), a bar (do not disturb), a clock (away), a ring with a cross (offline) and a
- * ring with an arrow (out of office), so it never relies on color alone. `"unknown"` is a face whose
+ * ring with an arrow (out of office), so it never relies on color alone. Someone out of office who can
+ * still be reached keeps the ring in their presence's own tone: with a check
+ * (`"available-out-of-office"`), empty (`"busy-out-of-office"`) or with a bar
+ * (`"do-not-disturb-out-of-office"`). Away or offline while out of office is `"out-of-office"`. `"unknown"` is a face whose
  * presence has not loaded: its dot is in the tree, not drawn, and the avatar is not cut away.
  * @claim "A person's presence, drawn as a dot" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > draws each state in its own shape and tone)
+ * @claim "Someone out of office who can" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > draws someone out of office but available, busy or not to be disturbed as a ring in that state's tone (%s))
  */
-export type AvatarPresence = "available" | "busy" | "away" | "do-not-disturb" | "offline" | "out-of-office" | "unknown";
+export type AvatarPresence =
+  | "available"
+  | "busy"
+  | "away"
+  | "do-not-disturb"
+  | "offline"
+  | "out-of-office"
+  | "available-out-of-office"
+  | "busy-out-of-office"
+  | "do-not-disturb-out-of-office"
+  | "unknown";
 
 /**
  * Avatar's shapes: a squircle for a person, a squircle with a second edge behind it for a team,
@@ -208,6 +222,10 @@ export interface AvatarPresenceProps {
    * own `--ouro-presence-<state>` custom property (and `-foreground` for the mark on a filled
    * dot), read before the named tone above, so a Teams-themed app can draw Away as amber without
    * changing every other use of the warning tone: `:root { --ouro-presence-away: #c19c00; }`.
+   * The combined out of office states read the same property as the state they combine with. To draw the same dots
+   * without React, `avatarPresenceGlyph(presence, size)` in `avatar-styles.ts` returns the SVG as a string.
+   * @claim "The combined out of office states read the same property" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > reads the state's own custom property for a combined out of office state)
+   * @claim "returns the SVG as a string" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > gives the same drawing without React, at every size)
    * @claim "The dot lies over the corner" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > keeps the initials in the middle with or without a dot, and the dot off them (%s))
    * @claim "The dot lies over the corner" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > keeps an icon and a picture in the middle with a dot, as without one)
    * @claim "Each state has its own shape" registry/ouro/components/ouro/avatar/avatar.test.tsx verify:testExists(registry/ouro/components/ouro/avatar/avatar.test.tsx::Avatar presence > draws each state in its own shape and tone)
@@ -313,7 +331,7 @@ const sizeNames = Object.keys(sizes).map((name) => `"${name}"`).join(", ");
 const squareEdgeClass =
   "[--ouro-edge-color:color-mix(in_oklab,var(--foreground)_20%,transparent)] dark:[--ouro-edge-color:color-mix(in_oklab,var(--foreground)_30%,transparent)] shadow-[0_0_0_1.4px_var(--ouro-avatar-ring,var(--background)),var(--ouro-edge-x,var(--ouro-edge))_calc(var(--ouro-edge)*-1)_0_0_var(--ouro-edge-color)] rtl:[--ouro-edge-x:calc(var(--ouro-edge)*-1)]";
 const agentTileClass =
-  "bg-white dark:bg-[color-mix(in_oklab,white_14%,var(--background))] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-black/7 after:content-[''] dark:after:border-white/12 forced-colors:after:border-[CanvasText]";
+  "bg-white dark:bg-[color-mix(in_oklab,white_14%,var(--background))] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:[corner-shape:inherit] after:border after:border-black/7 after:content-[''] dark:after:border-white/12";
 
 // The presence dot: its whole size, the ring (padding in the surface's color) and where its
 // center falls, near the circle's edge at the lower end corner.
@@ -350,8 +368,6 @@ const biteSizes = {
   "2xl": ["5.7px", "13.6px"],
   "3xl": ["8.9px", "21.1px"],
 } as const;
-// Below 40px the dot's marks are drawn bolder, so they still read on an 8 or 9px dot.
-const plainSizes: readonly AvatarSize[] = ["xs", "sm"];
 
 // Each hue tints the surface and colors the initials: ouro-base mixes each hue toward the theme's
 // background (--ouro-avatar-tint-*) and foreground (--ouro-avatar-ink-*) once, on the root and on .dark,
@@ -376,7 +392,7 @@ const agentKinds = ["as-person", "own"] as const;
 const agentWords = { "as-person": "agent acting as the person", own: "agent with its own identity" } as const;
 
 const colors = ["colorful", "brand", "neutral"] as const;
-const presences = ["available", "busy", "away", "do-not-disturb", "offline", "out-of-office", "unknown"] as const;
+const presences = [...presenceStates, "unknown"] as const;
 
 /** The group's size, which its avatars take. */
 const GroupSize = createContext<AvatarSize | undefined>(undefined);
@@ -491,6 +507,7 @@ function GroupSlice({ member, tint, quarter, singleMember }: { member: AvatarMem
   const [fill, ink] = memberTint ?? tint ?? hueOf(member.idForColor ?? member.name);
   return (
     <span
+      data-slot="avatar-slice"
       data-ouro-avatar-slice=""
       data-ouro-allow="near-miss"
       data-ouro-allow-why="The slices are one avatar cut apart by a hairline hole, so they sit closer than a gap by design."
@@ -508,7 +525,7 @@ function GroupSlice({ member, tint, quarter, singleMember }: { member: AvatarMem
         !loaded && !iconShown && "before:block before:whitespace-nowrap before:content-[attr(data-ouro-avatar-initials)] before:[text-box:trim-both_cap_alphabetic]",
       )}
     >
-      {loaded ? <img src={member.src} alt="" onError={onError} className="size-full object-cover" /> : iconShown ? icon : null}
+      {loaded ? <img data-slot="avatar-image" src={member.src} alt="" onError={onError} className="size-full object-cover" /> : iconShown ? icon : null}
     </span>
   );
 }
@@ -556,77 +573,21 @@ function avatarHint(token: string): string {
   return `remove "${token}"; Avatar colors its initials from the name, or pass color="neutral"`;
 }
 
-// Each state's dot reads its own --ouro-presence-* custom property before the general tone it
-// shipped with, so an app (a Teams-themed one, drawing Away as amber rather than Ouro's warning
-// orange) can re-point one state's color without changing every other use of that tone. Unset,
-// every dot draws exactly as it did before these existed.
-const available = "fill-(--ouro-presence-available,var(--success))";
-const availableInk = "stroke-(--ouro-presence-available-foreground,var(--success-foreground))";
-const busy = "fill-(--ouro-presence-busy,var(--destructive))";
-const busyInk = "fill-(--ouro-presence-busy-foreground,var(--destructive-foreground))";
-const away = "fill-(--ouro-presence-away,var(--warning))";
-const awayInk = "stroke-(--ouro-presence-away-foreground,var(--warning-foreground))";
-const offline = "stroke-(--ouro-presence-offline,var(--muted-foreground))";
-const outOfOffice = "stroke-(--ouro-presence-out-of-office,var(--primary))";
-
-// The dot's outline is the avatar's own squircle (corner-shape: superellipse(2), |x|^4 + |y|^4 = r^4 on this 16-unit viewBox),
-// drawn as four cubic Bézier quarters (0.9185r handles, within 0.03px of the exact curve at 11px) so every engine shows the same shape
-// and Linux WebKit's non-composited and composited rasterizers agree: a 48-vertex straight-line polygon switched rasterizers across layers (#6160).
-// r is 8 for the filled dot and 7 for the ring's centerline.
-const dotFill = "M16 8C16 15.35 15.35 16 8 16C0.65 16 0 15.35 0 8C0 0.65 0.65 0 8 0C15.35 0 16 0.65 16 8Z";
-const dotRing = "M15 8C15 14.43 14.43 15 8 15C1.57 15 1 14.43 1 8C1 1.57 1.57 1 8 1C14.43 1 15 1.57 15 8Z";
-
-/** The presence dot's glyph: a shape per state, so color is not the only cue. */
-function presenceGlyph(presence: AvatarPresence, plain: boolean): JSX.Element {
-  // Every state draws its mark at every size, not just from 40px up (ourostack/ouro-ui#3805 for
-  // available and away): a bare ring at 8 or 9px reads as an empty checkbox. At the 8 and 9px dot sizes, the mark's own stroke widens from 1.75 to 2.5 of this
-  // 16-unit viewBox's units so it still anti-aliases to a crisp, bold edge rather than fading, as
-  // measured on the actual 8px and 9px dots; 40px and up, where the thinner weight already reads
-  // clearly, keeps the original weight so its baseline stays unchanged. Do not disturb's bar is a
-  // filled rect rather than a stroke for the same reason, at every size, as it always was.
-  const line = { fill: "none", strokeWidth: plain ? 2.5 : 1.75, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+/** The presence dot's glyph, drawn from the marks in avatar-styles.ts. */
+function presenceGlyph(state: PresenceState, small: boolean): JSX.Element {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" className="block size-full">
-      {presence === "available" && (
-        <>
-          <path data-ouro-presence-shape="" d={dotFill} className={available} />
-          <path d="M4.75 8.25 7 10.5l4.25-4.5" {...line} className={availableInk} />
-        </>
-      )}
-      {presence === "busy" && <path data-ouro-presence-shape="" d={dotFill} className={busy} />}
-      {presence === "do-not-disturb" && (
-        <>
-          <path data-ouro-presence-shape="" d={dotFill} className={busy} />
-          <rect x="5" y="7" width="6" height="2" rx="1" className={busyInk} />
-        </>
-      )}
-      {presence === "away" && (
-        <>
-          <path data-ouro-presence-shape="" d={dotFill} className={away} />
-          <path d="M8 4.5v3.75l2.5 1.5" {...line} className={awayInk} />
-        </>
-      )}
-      {presence === "offline" && (
-        <>
-          <path data-ouro-presence-shape="" d={dotRing} {...line} strokeWidth={2} className={offline} />
-          <path d="m5.75 5.75 4.5 4.5m0-4.5-4.5 4.5" {...line} className={offline} />
-        </>
-      )}
-      {presence === "out-of-office" && (
-        <>
-          <path data-ouro-presence-shape="" d={dotRing} {...line} strokeWidth={2} className={outOfOffice} />
-          <path d="M11 8H5.25M7.5 5.5 5 8l2.5 2.5" {...line} className={outOfOffice} />
-        </>
-      )}
+    <svg data-slot="avatar-presence-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false" className="block size-full">
+      {presenceMarks(state, small).map(([Tag, attributes], index) => (
+        <Tag key={index} {...attributes} />
+      ))}
     </svg>
   );
 }
 
-const glyphStates = ["available", "busy", "do-not-disturb", "away", "offline", "out-of-office"] as const;
 // Drawn once, so mounting or updating an Avatar allocates neither a glyph component nor its SVG tree.
 const PRESENCE_GLYPHS = Object.fromEntries(
-  glyphStates.map((state) => [state, [presenceGlyph(state, false), presenceGlyph(state, true)] as const]),
-) as Record<(typeof glyphStates)[number], readonly [JSX.Element, JSX.Element]>;
+  presenceStates.map((state) => [state, [presenceGlyph(state, false), presenceGlyph(state, true)] as const]),
+) as Record<PresenceState, readonly [JSX.Element, JSX.Element]>;
 
 // Stryker disable next-line ArrayDeclaration: the slices are read only for a group, so what a non-group holds here is never drawn.
 const NO_SLICES: readonly never[] = [];
@@ -775,7 +736,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
           presence &&
             !presenceLabel && [
               "presenceLabel is missing, so screen readers hear no presence",
-              `<Avatar presence="${presence}" presenceLabel="${presence[0]!.toUpperCase()}${presence.slice(1).replaceAll("-", " ")}">`,
+              `<Avatar presence="${presence}" presenceLabel="${presence[0]!.toUpperCase()}${presenceWords(presence.slice(1))}">`,
             ],
           children !== undefined && ["Avatar takes name and initials, not children", '<Avatar name="Ana Lind" initials="AL" />'],
           fallback !== undefined && ["fallback is not a prop", '<Avatar name="Ana Lind" initials="AL" />'],
@@ -785,7 +746,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
   // A presence's words follow the name, so a screen reader hears "Ana Lind, Busy"; with
   // alt="" (the name written beside it) only the presence is read.
   const drawn = presence !== undefined && presence !== "unknown";
-  const spoken = presence ? presenceLabel || presence.replaceAll("-", " ") : "";
+  const spoken = presence ? presenceLabel || presenceWords(presence) : "";
   const groupWords = group ? membersLabel(members!.map((member) => member.name)) : "";
   const label = [alt ?? (nameLoading ? nameLoadingLabel : [name, groupWords].filter(Boolean).join(", ")), spoken, agent && agentWords[agent]].filter(Boolean).join(", ");
   // Two slices below 40px, three from 40px up: a quarter of a smaller avatar is too small to tell who it is.
@@ -799,6 +760,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
   const letters = image === "loaded" || group || shimmers || iconShown ? undefined : (initials ?? initialsOf(name));
   return (
     <span
+      data-slot="avatar"
       {...rest}
       style={drawn ? ({ "--ouro-bite-c": biteSizes[size][0], "--ouro-bite-r": biteSizes[size][1], ...style } as CSSProperties) : style}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
@@ -827,6 +789,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
       )}
     >
       <span
+        data-slot="avatar-surface"
         data-ouro-avatar-surface=""
         data-ouro-bite={drawn ? "" : undefined}
         // The initials are drawn by the surface's own ::before, from this attribute, not written as text, so a
@@ -849,7 +812,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
         )}
       >
         {image === "loaded" ? (
-          <img src={src} alt="" onError={onError} className="row-span-2 size-full object-cover" />
+          <img data-slot="avatar-image" src={src} alt="" onError={onError} className="row-span-2 size-full object-cover" />
         ) : group ? (
           slices.map((member, index) => (
             <GroupSlice
@@ -883,10 +846,11 @@ export function Avatar(props: AvatarProps): JSX.Element {
       )}
       {presence && (
         <span
+          data-slot="avatar-badge"
           data-ouro-avatar-presence=""
           className={cn("pointer-events-none absolute box-border flex", presenceBoxes[size], presenceBottoms[size], !drawn && "invisible")}
         >
-          {drawn && PRESENCE_GLYPHS[presence as (typeof glyphStates)[number]][plainSizes.includes(size) ? 1 : 0]}
+          {drawn && PRESENCE_GLYPHS[presence as PresenceState][plainSizes.includes(size) ? 1 : 0]}
         </span>
       )}
     </span>
@@ -949,6 +913,7 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
   // (--ouro-avatar-ring, else the page's background) keeps them apart.
   return (
     <div
+      data-slot="avatar-group"
       {...rest}
       role="group"
       aria-label={label}
@@ -958,14 +923,15 @@ export function AvatarGroup(props: AvatarGroupProps): JSX.Element {
       <GroupSize value={size}>{shown}</GroupSize>
       {more > 0 && (
         <span
+          data-slot="avatar-group-count"
           data-ouro-avatar-more=""
           className={cn(
             "relative box-border inline-flex shrink-0 items-center justify-center rounded-[44%] bg-muted font-medium leading-none text-foreground",
             sizes[size],
           )}
         >
-          <span aria-hidden="true" data-ouro-avatar-count={`+${more}`} className="before:content-[attr(data-ouro-avatar-count)]" />
-          <span className="sr-only">{moreLabel(more)}</span>
+          <span data-slot="avatar-group-count-value" aria-hidden="true" data-ouro-avatar-count={`+${more}`} className="before:content-[attr(data-ouro-avatar-count)]" />
+          <span data-slot="avatar-group-count-label" className="sr-only">{moreLabel(more)}</span>
         </span>
       )}
     </div>

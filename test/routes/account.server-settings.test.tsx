@@ -1,7 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, data, Outlet, RouterProvider, useRouteError, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import { RouteErrorContent } from "~/components/errors/route-error";
+import * as serverRoute from "~/routes/account.server-settings";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
+import { shouldRevalidate } from "~/root";
 import { db } from "~/lib/db.server";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { gateAccountCreation, serverInviteStatus, signupMode } from "~/lib/server-access.server";
@@ -72,7 +78,148 @@ afterEach(async () => {
   await cleanupDatabase();
 });
 
+function ErrorPage() {
+  return <><p>Error page</p><RouteErrorContent error={useRouteError()} /></>;
+}
+
 describe("/account/server", () => {
+  async function openPage(answered: (body: ActionBody) => unknown = (body) => body) {
+    const admin = await chef();
+    const pageLoader = vi.fn(() => load(admin.cookie));
+    // The root loads once: in an outage, loading it again would show the error page too.
+    const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
+    const router = createMemoryRouter([{
+      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <ErrorPage />,
+      children: [{
+        path: "account/server", Component: ServerSettings,
+        loader: ({ request }) => ("clientLoader" in serverRoute
+          ? (serverRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+          : pageLoader()),
+        action: ({ request }) => serverRoute.clientAction({
+          request,
+          serverAction: async () => answered(answer(await post(admin.cookie, Object.fromEntries(await request.formData()) as Record<string, string>)).body),
+        } as never),
+      }],
+    }], { initialEntries: ["/account/server"] });
+    const user = userEvent.setup();
+    render(<><RouterProvider router={router} /><Toaster /></>);
+    await screen.findByRole("heading", { name: "This server" });
+    return { user, pageLoader, rootLoader };
+  }
+
+  it.each([
+    ["with the page as it is now", (body: ActionBody) => body, 0],
+    ["without the page, which the server couldn't read", (body: ActionBody) => ({ ...body, page: undefined }), 1],
+  ])("keeps a new invite and copy button when its reload fails, but not another save, answered %s", async (_case, answered, notices) => {
+    const { user, pageLoader, rootLoader } = await openPage(answered);
+    pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("server-invite-link")).toHaveTextContent("/signup?invite=");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    const working = await screen.findByRole("list", { name: "Invite links that still work" });
+    expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(within(working).getAllByRole("button", { name: "Revoke" })).toHaveLength(2));
+    expect(rootLoader).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0).toBe(notices > 0));
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
+
+  it.each(["fails", "works"])("takes a new invite's link away once it is revoked, and only then, when the reload after making it %s", async (reload) => {
+    const { user, pageLoader, rootLoader } = await openPage();
+    rootLoader.mockReturnValue(null);
+    const rows = () => within(screen.getByTestId("server-invites")).queryAllByRole("button", { name: "Revoke" });
+    const make = async (count: number) => {
+      let endReload = () => {};
+      const held = new Promise<void>((resolve) => { endReload = resolve; });
+      const load = pageLoader.getMockImplementation()!;
+      pageLoader.mockImplementationOnce(async () => {
+        await held;
+        if (reload === "fails") throw new ErrorResponse(500, "Internal Server Error", null);
+        return load();
+      });
+      const reloads = pageLoader.mock.calls.length;
+      await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(reloads + 1));
+      // The link doesn't wait for the page to load again.
+      const link = (await screen.findByTestId("server-invite-link")).textContent;
+      expect(rows()).toHaveLength(count - 1);
+      endReload();
+      await waitFor(() => expect(rows()).toHaveLength(count));
+      expect(screen.getByTestId("server-invite-link")).toHaveTextContent(link!);
+      return link;
+    };
+    const first = await make(1);
+    const second = await make(2);
+    expect(second).not.toBe(first);
+    await user.click(rows()[1]!);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent(second!);
+    await user.click(rows()[0]!);
+    await waitFor(() => expect(rows()).toHaveLength(0));
+    expect(screen.queryByTestId("server-invite-link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "This server" })).toBeInTheDocument();
+  });
+
+  it("shows a new invite's link and an earlier save's settings, when the page can't load again after both", async () => {
+    const { user, pageLoader } = await openPage();
+    expect(screen.getByText("Invite only")).toBeInTheDocument();
+    // The first save's reload is still running when the invite is made.
+    pageLoader.mockReturnValueOnce(new Promise<never>(() => {}));
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    // Inside act(), as the Toaster may settle meanwhile.
+    await act(async () => expect(await signupMode(db, selfHosted)).toEqual({ mode: "open", setBy: "admin" }));
+    pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByTestId("server-signups-mode")).toHaveTextContent("Open"));
+    expect(screen.queryByText("Invite only")).not.toBeInTheDocument();
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent("/signup?invite=");
+    expect(within(screen.getByTestId("server-invites")).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+  });
+
+  it.each([
+    ["is refused", () => data({ intent: "signups", success: false, error: "Not now." }, { status: 409 })],
+    ["gets no answer", () => { throw new TypeError("Failed to fetch"); }],
+  ])("keeps a new invite's link when a save sent during its reload %s", async (_case, refuse) => {
+    const { user, pageLoader, rootLoader } = await openPage((body) => (body.intent === "signups" ? refuse() : body));
+    rootLoader.mockReturnValue(null);
+    pageLoader.mockImplementationOnce(() => new Promise(() => {}));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    const link = (await screen.findByTestId("server-invite-link")).textContent;
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open sign-ups" })).toBeEnabled());
+    expect(screen.getByTestId("server-invite-link")).toHaveTextContent(link!);
+  });
+
+  it("puts a new invite's link on the error page when an earlier save's reload fails, and not once it is revoked", async () => {
+    const { user, pageLoader, rootLoader } = await openPage();
+    rootLoader.mockReturnValue(null);
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    const link = (await screen.findByTestId("server-invite-link")).textContent;
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(screen.queryByTestId("server-invite-link")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument());
+
+    let failSave = (_error: unknown) => {};
+    pageLoader.mockImplementationOnce(() => new Promise((_resolve, reject) => { failSave = reject; }));
+    pageLoader.mockImplementationOnce(() => new Promise(() => {}));
+    const loads = pageLoader.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Open sign-ups" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(loads + 1));
+    await user.click(screen.getByRole("button", { name: "Make an invite link" }));
+    const second = (await screen.findByTestId("server-invite-link")).textContent;
+    expect(second).not.toBe(link);
+    await act(async () => failSave(new ErrorResponse(500, "Internal Server Error", null)));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Invite link" })).toHaveValue(second);
+  });
+
   it("is not indexed", () => {
     expect(meta({} as never)).toEqual([{ title: "Server settings - Spoonjoy" }, { name: "robots", content: "noindex" }]);
   });
@@ -83,7 +230,7 @@ describe("/account/server", () => {
     expect(((await load(other.cookie)) as Response).status).toBe(404);
     expect(((await post(other.cookie, { intent: "invite" })) as Response).status).toBe(404);
     expect(((await load(admin.cookie, {})) as Response).status).toBe(404);
-    expect(await load(admin.cookie)).toEqual({ signups: { mode: "invite", setBy: "default" }, invites: [], ai: NO_AI, backups: null });
+    expect(await load(admin.cookie)).toEqual({ signups: { mode: "invite", setBy: "default" }, invites: [], ai: NO_AI, backups: null, viewerId: expect.any(String) });
   });
 
   it("lets the admin open sign-ups and close them again", async () => {
@@ -109,6 +256,8 @@ describe("/account/server", () => {
     const made = answer(await post(admin.cookie, { intent: "invite" }));
     expect(made.status).toBe(200);
     expect(made.body.link).toMatch(/^https:\/\/kitchen\.example\.com\/signup\?invite=[A-Za-z0-9_-]{43}$/);
+    // The page keeps the link for this account only.
+    expect(made.body).toMatchObject({ viewerId: (await load(admin.cookie) as { viewerId: string }).viewerId });
     const token = new URL(made.body.link!).searchParams.get("invite")!;
     expect(await serverInviteStatus(db, token)).toBe("valid");
 
@@ -182,7 +331,7 @@ describe("/account/server", () => {
   });
 
   function renderPage(
-    loaderData: Awaited<ReturnType<typeof loader>>,
+    loaderData: Omit<Awaited<ReturnType<typeof loader>>, "viewerId">,
     reply: (form: FormData) => Record<string, unknown>,
     submitted: FormData[] = [],
   ) {
@@ -190,7 +339,7 @@ describe("/account/server", () => {
       {
         path: "/account/server",
         Component: ServerSettings,
-        loader: () => loaderData,
+        loader: () => ({ ...loaderData, viewerId: "admin" }),
         action: async ({ request }) => {
           const form = await request.formData();
           submitted.push(form);
@@ -236,7 +385,7 @@ describe("/account/server", () => {
         backups: null,
       },
       (form) => form.get("intent") === "invite"
-        ? { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc" }
+        ? { intent: "invite", success: true, link: "https://kitchen.example.com/signup?invite=abc", invite: { id: "invite-1" } }
         : { intent: "revoke", success: true },
     );
     await userEvent.click(await screen.findByRole("button", { name: "Make an invite link" }));
@@ -318,12 +467,12 @@ describe("/account/server", () => {
       const admin = await chef(env);
       expect(answer(await post(admin.cookie, { intent: "backup" }, env))).toEqual({
         status: 409,
-        body: { intent: "backup", success: false, error: "A backup or restore is already running." },
+        body: { intent: "backup", success: false, error: "A backup or restore is already running.", unchanged: true },
       });
       const thrown = { ...selfHosted, SELF_HOST: { fetch: async () => { throw new Error("binding gone"); } } } as never as Record<string, string>;
       expect(answer(await post(admin.cookie, { intent: "restore", name: NAME }, thrown))).toEqual({
         status: 500,
-        body: { intent: "restore", success: false, error: "binding gone" },
+        body: { intent: "restore", success: false, error: "binding gone", unchanged: false },
       });
       expect(answer(await post(admin.cookie, { intent: "backup" }))).toEqual({
         status: 404,

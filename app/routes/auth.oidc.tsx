@@ -6,10 +6,9 @@ import {
   appendOAuthError,
   assertCanStartOAuthLinking,
   buildOAuthCallbackUrl,
-  commitOAuthStartSession,
   generateOAuthState,
   getOAuthEnv,
-  redirectTo,
+  redirectToProvider,
   resolveOAuthStartSessionData,
 } from "~/lib/oauth-route.server";
 import { createOidcAuthorizationURL, generateOidcNonce } from "~/lib/oidc.server";
@@ -45,9 +44,7 @@ async function initiateOidcOAuth({ request, context }: Route.LoaderArgs | Route.
     return redirect(appendOAuthError(sessionData.failureRedirect, "provider_unavailable"));
   }
   sessionData.redirectUri = redirectUri;
-  const cookie = await commitOAuthStartSession(request, "oidc", sessionData, env);
-
-  return redirectTo(authorizationUrl.toString(), { "Set-Cookie": cookie });
+  return redirectToProvider(request, "oidc", authorizationUrl, sessionData, env);
 }
 
 export async function loader(args: Route.LoaderArgs) {

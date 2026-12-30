@@ -26,7 +26,6 @@ import { useFormErrors } from '~/hooks/use-form-errors'
 import { StepList } from './StepList'
 import { RecipeVisibilityField } from './RecipeVisibilityField'
 import type { RecipeVisibility } from '~/domains/kitchen'
-import { Loader2 } from 'lucide-react'
 import type { StepData } from './StepEditorCard'
 import {
   TITLE_MAX_LENGTH,
@@ -135,7 +134,7 @@ export function RecipeBuilder({
 
   const handleSave = () => {
     // Prevent save if disabled, loading, or no title
-    // Note: Button is only disabled when isDisabled=true, not when title is empty
+    // Note: the button ignores presses while loading, and is not disabled when the title is empty
     // When title is empty, button is visually dimmed but still clickable
     const title = titleRef.current!.value
     const description = descriptionRef.current!.value
@@ -181,6 +180,7 @@ export function RecipeBuilder({
   const savedImageUrl = clearImage ? null : recipe?.coverImageUrl || null
 
   const isSaveDisabled = isDisabled || !title.trim()
+  const savingLabel = imageFile ? 'Uploading image' : 'Saving recipe'
 
   return (
     <div className="space-y-8">
@@ -252,8 +252,9 @@ export function RecipeBuilder({
             <RecipeVisibilityField value={visibility} onChange={setVisibility} disabled={isDisabled} />
           ) : null}
           {loading ? (
-            <p role="status" className="font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">
-              {imageFile ? 'Uploading image...' : 'Saving recipe...'}
+            // No live region of its own: the Save button says the same words to a screen reader.
+            <p className="font-sj-ui text-sm font-semibold text-[var(--sj-ink)]">
+              {savingLabel}...
             </p>
           ) : null}
         </Form>
@@ -300,12 +301,14 @@ export function RecipeBuilder({
           type="button"
 
           onClick={handleSave}
-          disabled={isDisabled}
+          // `loading`, not `disabled`, while saving: a natively disabled button drops keyboard focus, so after a
+          // lost answer Enter would go nowhere. HX keeps the focus and ignores presses until the save ends.
+          loading={loading}
+          loadingLabel={savingLabel}
+          disabled={disabled}
           aria-disabled={isSaveDisabled || undefined}
-          aria-busy={loading ? 'true' : undefined}
           className={isSaveDisabled && !isDisabled ? 'opacity-50' : undefined}
         >
-          {loading && <Loader2 className="size-4 animate-spin" data-slot="icon" />}
           {recipe ? 'Save recipe' : 'Create recipe'}
         </Button>
       </div>

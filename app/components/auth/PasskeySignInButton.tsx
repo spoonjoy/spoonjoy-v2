@@ -13,7 +13,10 @@
  * server render and the first client render agree. The support check is
  * false on the server (no `window.PublicKeyCredential`) and true in a
  * capable browser — checking it during render would cause a hydration
- * mismatch. We render nothing until mounted + supported.
+ * mismatch. Until then the button is drawn invisibly, and it stays so where
+ * passkeys aren't supported: if it took up room only once it showed, the
+ * sign-in form, centred on a wide window, would move under a press that had
+ * already begun, and the browser would drop the click.
  */
 
 import { useEffect, useState, type RefObject } from "react";
@@ -49,8 +52,6 @@ export function PasskeySignInButton({
     setSupported(supportsPasskeys ?? browserSupportsPasskeys());
   }, [supportsPasskeys]);
 
-  if (!supported) return null;
-
   const go = (to: string) => (
     onNavigate ? onNavigate(to) : window.location.assign(to)
   );
@@ -75,7 +76,7 @@ export function PasskeySignInButton({
   }
 
   return (
-    <div className="space-y-2">
+    <div className={supported ? "space-y-2" : "invisible space-y-2"} aria-hidden={supported ? undefined : true}>
       <Button
         type="button"
         variant="outline" tone="secondary"

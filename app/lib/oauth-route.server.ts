@@ -1,5 +1,5 @@
 import type { AppLoadContext } from "react-router";
-import { redirect } from "react-router";
+import { createCookie, redirect } from "react-router";
 import { generateState } from "arctic";
 import { requestCanonicalOrigin } from "~/lib/canonical-host.server";
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
@@ -15,7 +15,7 @@ import {
   SPOONJOY_APPLE_OAUTH_REDIRECT_URI,
 } from "~/lib/oauth-server.server";
 import { getCloudflareEnv } from "~/lib/route-platform.server";
-import { getCurrentSessionIdentity, getOAuthSessionStorage, sanitizeSessionRedirect, type SessionEnv } from "~/lib/session.server";
+import { getCurrentSessionIdentity, sanitizeSessionRedirect, signedCookieSettings, type SessionEnv } from "~/lib/session.server";
 
 export type OAuthProvider = "google" | "github" | "apple" | "oidc";
 export type OAuthProviderHint = Extract<OAuthProvider, "google" | "github">;
@@ -38,7 +38,17 @@ export interface OAuthStartSessionData {
   inviteToken?: string;
 }
 
-const OAUTH_SESSION_PREFIX = "oauth";
+/** How long after its start a provider sign-in or link can finish. */
+export const OAUTH_START_MS = 10 * 60 * 1000;
+/** How long the browser remembers the page a start was for, so that a person who comes back later still gets it. */
+const REMEMBERED_SECONDS = 60 * 60 * 24 * 30;
+/** The most a browser keeps of one cookie. */
+const COOKIE_CHARACTERS = 4096;
+/**
+ * The most a browser's whole Cookie header may hold once a start is remembered. A proxy in front of a self-hosted server
+ * can refuse a header line over 8,192 characters, on every page, so this leaves room for what later requests add.
+ */
+export const COOKIE_HEADER_CHARACTERS = 7000;
 const CALLBACK_PATHS: Record<OAuthProvider, string> = {
   apple: "/auth/apple/callback",
   github: "/auth/github/callback",
@@ -46,8 +56,60 @@ const CALLBACK_PATHS: Record<OAuthProvider, string> = {
   oidc: "/auth/oidc/callback",
 };
 
-function oauthSessionKey(provider: OAuthProvider, key: keyof OAuthStartSessionData) {
-  return `${OAUTH_SESSION_PREFIX}:${provider}:${key}`;
+/**
+ * What a start's cookie holds. Each start has a cookie of its own, so tabs that sign in at the same time neither replace
+ * nor prolong each other's. The destination can be long, as an app's authorization request is, and the page a failure
+ * returns to carries it too: `failure` keeps it once.
+ */
+type StoredStart = Omit<OAuthStartSessionData, "failureRedirect"> & { failure: string; failureKeepsDestination: boolean; startedAt?: number };
+type FoundStart = { name: string; start: StoredStart };
+
+/** The one cookie all starts shared until each got its own. It lasts 10 minutes, so this can go once that is live. */
+const SHARED_COOKIE = "__oauth";
+const cookiePrefix = (provider: OAuthProvider) => `${SHARED_COOKIE}_${provider}_`;
+
+/** The start each callback request came back from, whose cookie goes when the callback answers. */
+const cameBackFrom = new WeakMap<Request, string>();
+
+function startCookie(name: string, request: Request, env?: SessionEnv | null) {
+  // Apple posts its callback from its own site, which only SameSite=None cookies survive.
+  return createCookie(name, { secrets: [signedCookieSettings(env, request).secret], sameSite: "none", path: "/", httpOnly: true, secure: true, maxAge: REMEMBERED_SECONDS });
+}
+
+const forgetCookie = (name: string, request: Request, env?: SessionEnv | null) =>
+  startCookie(name, request, env).serialize("", { maxAge: 0, expires: new Date(0) });
+
+/** The starts this browser remembers under a prefix, the latest first. */
+async function rememberedStarts(request: Request, prefix: string, env?: SessionEnv | null): Promise<(FoundStart & { size: number })[]> {
+  const header = request.headers.get("Cookie") ?? "";
+  const pairs = header.split(";").map((pair) => pair.trim()).filter((pair) => pair.startsWith(prefix));
+  const starts = await Promise.all(pairs.map(async (pair) => {
+    const name = pair.slice(0, pair.indexOf("="));
+    return { name, size: pair.length + "; ".length, start: (await startCookie(name, request, env).parse(header)) as StoredStart | null };
+  }));
+  return starts.filter((found): found is FoundStart & { size: number } => Boolean(found.start)).sort((a, b) => b.start.startedAt! - a.start.startedAt!);
+}
+
+async function sharedStart(request: Request, provider: OAuthProvider, env?: SessionEnv | null): Promise<FoundStart[]> {
+  const all = (await startCookie(SHARED_COOKIE, request, env).parse(request.headers.get("Cookie"))) as Record<string, unknown> | null;
+  const field = <T>(key: string) => all?.[`oauth:${provider}:${key}`] as T;
+  if (!field("state")) return [];
+  return [{
+    name: SHARED_COOKIE,
+    start: {
+      state: field("state"),
+      codeVerifier: field("codeVerifier"),
+      nonce: field("nonce"),
+      redirectUri: field("redirectUri"),
+      redirectTo: field("redirectTo"),
+      failure: field("failureRedirect"),
+      failureKeepsDestination: field("failureKeepsDestination") === "true",
+      linking: field("linking") === "true",
+      linkingUserId: field("linkingUserId"),
+      linkingSessionVersion: field("linkingSessionVersion"),
+      inviteToken: field("inviteToken"),
+    },
+  }];
 }
 
 export function generateOAuthState(): string {
@@ -187,6 +249,13 @@ function sameOriginReferer(request: Request): URL | null {
   }
 }
 
+/** The page a failed sign-in returns to, carrying the page the person came for, so signing in another way opens it. */
+function withDestination(failureRedirect: string, destination: string): string {
+  const url = new URL(failureRedirect, "http://spoonjoy.local");
+  url.searchParams.set("redirectTo", destination);
+  return `${url.pathname}${url.search}`;
+}
+
 export function resolveOAuthStartSessionData(
   request: Request,
   state: string,
@@ -196,12 +265,13 @@ export function resolveOAuthStartSessionData(
   const refererUrl = sameOriginReferer(request);
   const linking = url.searchParams.get("linking") === "true";
   const refererPath = refererUrl?.pathname;
-  const defaultFailureRedirect = refererPath === "/signup" ? "/signup" : "/login";
+  const failurePage = refererPath === "/signup" ? "/signup" : "/login";
   const defaultRedirectTo = linking ? "/account/settings" : "/recipes";
 
   const requestedRedirectTo =
     url.searchParams.get("redirectTo") ?? refererUrl?.searchParams.get("redirectTo");
-  const requestedFailureRedirect = url.searchParams.get("failureRedirect");
+  const safeRequestedRedirect = sanitizeInternalRedirect(requestedRedirectTo, "");
+  const failureRedirect = sanitizeInternalRedirect(url.searchParams.get("failureRedirect"), failurePage);
   const inviteToken = url.searchParams.get("invite")?.trim();
 
   return {
@@ -211,7 +281,7 @@ export function resolveOAuthStartSessionData(
     redirectTo: sanitizeInternalRedirect(requestedRedirectTo, defaultRedirectTo),
     failureRedirect: linking
       ? "/account/settings"
-      : sanitizeInternalRedirect(requestedFailureRedirect, defaultFailureRedirect),
+      : safeRequestedRedirect ? withDestination(failureRedirect, safeRequestedRedirect) : failureRedirect,
     linking,
     ...(inviteToken && !linking ? { inviteToken } : {}),
   };
@@ -234,99 +304,82 @@ export async function assertCanStartOAuthLinking(
   return redirect("/login?redirectTo=/account/settings&oauthError=login_required");
 }
 
+/** The page a failed start returns to, without the destination it carries when that is the start's own. */
+function splitFailure(failureRedirect: string, redirectTo: string): Pick<StoredStart, "failure" | "failureKeepsDestination"> {
+  const failure = new URL(failureRedirect, "http://spoonjoy.local");
+  if (failure.searchParams.get("redirectTo") !== redirectTo) return { failure: failureRedirect, failureKeepsDestination: false };
+  failure.searchParams.delete("redirectTo");
+  return { failure: `${failure.pathname}${failure.search}`, failureKeepsDestination: true };
+}
+
+/** The Set-Cookie value that remembers a start. */
 export async function commitOAuthStartSession(
   request: Request,
   provider: OAuthProvider,
   data: OAuthStartSessionData,
   env?: SessionEnv | null
 ): Promise<string> {
-  const storage = getOAuthSessionStorage(env);
-  const session = await storage.getSession(request.headers.get("Cookie"));
-
-  session.set(oauthSessionKey(provider, "state"), data.state);
-  session.set(oauthSessionKey(provider, "redirectTo"), data.redirectTo);
-  session.set(oauthSessionKey(provider, "failureRedirect"), data.failureRedirect);
-  session.set(oauthSessionKey(provider, "linking"), data.linking ? "true" : "false");
-
-  if (data.codeVerifier) {
-    session.set(oauthSessionKey(provider, "codeVerifier"), data.codeVerifier);
-  } else {
-    session.unset(oauthSessionKey(provider, "codeVerifier"));
-  }
-
-  if (data.nonce) {
-    session.set(oauthSessionKey(provider, "nonce"), data.nonce);
-  } else {
-    session.unset(oauthSessionKey(provider, "nonce"));
-  }
-
-  if (data.redirectUri) {
-    session.set(oauthSessionKey(provider, "redirectUri"), data.redirectUri);
-  } else {
-    session.unset(oauthSessionKey(provider, "redirectUri"));
-  }
-
-  if (data.inviteToken) {
-    session.set(oauthSessionKey(provider, "inviteToken"), data.inviteToken);
-  } else {
-    session.unset(oauthSessionKey(provider, "inviteToken"));
-  }
-
-  if (data.linkingUserId) {
-    session.set(oauthSessionKey(provider, "linkingUserId"), data.linkingUserId);
-  } else {
-    session.unset(oauthSessionKey(provider, "linkingUserId"));
-  }
-
-  if (data.linkingSessionVersion !== undefined) {
-    session.set(oauthSessionKey(provider, "linkingSessionVersion"), data.linkingSessionVersion);
-  } else {
-    session.unset(oauthSessionKey(provider, "linkingSessionVersion"));
-  }
-
-  return storage.commitSession(session);
+  const { failureRedirect, ...rest } = data;
+  const start: StoredStart = { ...rest, ...splitFailure(failureRedirect, data.redirectTo), startedAt: Date.now() };
+  const cookie = startCookie(`${cookiePrefix(provider)}${data.state.slice(0, 12)}`, request, env);
+  const home = data.linking ? "/account/settings" : "/recipes";
+  // Too long an address to keep doesn't stop the sign-in: it ends on the page a sign-in without one does.
+  const shorter = [
+    { ...start, redirectTo: home, failureKeepsDestination: false },
+    { ...start, redirectTo: home, failureKeepsDestination: false, failure: "/login", inviteToken: undefined },
+  ];
+  let value = await cookie.serialize(start);
+  for (const less of shorter) if (value.length > COOKIE_CHARACTERS) value = await cookie.serialize(less);
+  return value;
 }
 
+/** Sends the browser to the provider, remembering this start and as many of the latest others as there is room for. */
+export async function redirectToProvider(
+  request: Request,
+  provider: OAuthProvider,
+  authorizationUrl: URL,
+  data: OAuthStartSessionData,
+  env?: SessionEnv | null
+): Promise<Response> {
+  const cookie = await commitOAuthStartSession(request, provider, data, env);
+  const response = redirectTo(authorizationUrl.toString(), { "Set-Cookie": cookie });
+  const others = await rememberedStarts(request, `${SHARED_COOKIE}_`, env);
+  const everythingElse = (request.headers.get("Cookie") ?? "").length - others.reduce((sum, { size }) => sum + size, 0);
+  let size = cookie.length + everythingElse;
+  for (const other of others) {
+    size += other.size;
+    if (size > COOKIE_HEADER_CHARACTERS) response.headers.append("Set-Cookie", await forgetCookie(other.name, request, env));
+  }
+  return response;
+}
+
+/**
+ * The start a callback came back from: the one with the `state` the provider handed back, or the provider's latest when it
+ * handed back none.
+ */
 export async function readOAuthStartSession(
   request: Request,
   provider: OAuthProvider,
-  env?: SessionEnv | null
+  env?: SessionEnv | null,
+  state?: string | null
 ): Promise<OAuthStartSessionData | null> {
-  const session = await getOAuthSessionStorage(env).getSession(request.headers.get("Cookie"));
-  const state = session.get(oauthSessionKey(provider, "state"));
+  const starts: FoundStart[] = [...(await rememberedStarts(request, cookiePrefix(provider), env)), ...(await sharedStart(request, provider, env))];
+  const found = state ? starts.find(({ start }) => start.state === state) : starts[0];
+  if (!found) return null;
+  cameBackFrom.set(request, found.name);
 
-  if (typeof state !== "string" || !state) {
-    return null;
-  }
-
-  const codeVerifier = session.get(oauthSessionKey(provider, "codeVerifier"));
-  const redirectTo = session.get(oauthSessionKey(provider, "redirectTo"));
-  const nonce = session.get(oauthSessionKey(provider, "nonce"));
-  const redirectUri = session.get(oauthSessionKey(provider, "redirectUri"));
-  const failureRedirect = session.get(oauthSessionKey(provider, "failureRedirect"));
-  const linking = session.get(oauthSessionKey(provider, "linking"));
-  const linkingUserId = session.get(oauthSessionKey(provider, "linkingUserId"));
-  const linkingSessionVersion = session.get(oauthSessionKey(provider, "linkingSessionVersion"));
-  const inviteToken = session.get(oauthSessionKey(provider, "inviteToken"));
-
-  return {
-    state,
-    codeVerifier: typeof codeVerifier === "string" ? codeVerifier : undefined,
-    ...(typeof nonce === "string" && nonce ? { nonce } : {}),
-    redirectUri: typeof redirectUri === "string" ? redirectUri : undefined,
-    redirectTo: sanitizeInternalRedirect(
-      typeof redirectTo === "string" ? redirectTo : null,
-      "/recipes"
-    ),
-    failureRedirect: sanitizeInternalRedirect(
-      typeof failureRedirect === "string" ? failureRedirect : null,
-      "/login"
-    ),
-    linking: linking === "true",
-    linkingUserId: typeof linkingUserId === "string" ? linkingUserId : undefined,
-    linkingSessionVersion: typeof linkingSessionVersion === "number" ? linkingSessionVersion : undefined,
-    ...(typeof inviteToken === "string" && inviteToken ? { inviteToken } : {}),
+  const { startedAt, failure, failureKeepsDestination, redirectTo: destination, ...rest } = found.start;
+  const redirectTo = sanitizeInternalRedirect(destination, "/recipes");
+  const failureRedirect = sanitizeInternalRedirect(failure, "/login");
+  const ways = {
+    redirectTo,
+    failureRedirect: failureKeepsDestination ? withDestination(failureRedirect, redirectTo) : failureRedirect,
+    linking: rest.linking,
   };
+  // An empty state matches no callback, so only the way back is left of a start that is over: nobody can finish what
+  // somebody else left open on this computer. The shared cookie ends by itself.
+  if (startedAt && Date.now() - startedAt > OAUTH_START_MS) return { state: "", ...ways };
+  return { ...rest, ...ways };
 }
 
 export function appendOAuthError(redirectTo: string, error: string | undefined): string {
@@ -337,23 +390,19 @@ export function appendOAuthError(redirectTo: string, error: string | undefined):
 
 export async function redirectWithOAuthError(
   request: Request,
-  provider: OAuthProvider,
   failureRedirect: string,
   error: string | undefined,
   env?: SessionEnv | null
 ) {
-  return redirectTo(appendOAuthError(failureRedirect, error), {
-    "Set-Cookie": await destroyOAuthStartSession(request, env),
-  });
+  const response = redirectTo(appendOAuthError(failureRedirect, error));
+  await forgetOAuthStart(response, request, env);
+  return response;
 }
 
-export async function destroyOAuthStartSession(
-  request: Request,
-  env?: SessionEnv | null
-): Promise<string> {
-  const storage = getOAuthSessionStorage(env);
-  const session = await storage.getSession(request.headers.get("Cookie"));
-  return storage.destroySession(session);
+/** Forgets the start a callback came back from (`readOAuthStartSession`), now that it has its answer. Others stay. */
+export async function forgetOAuthStart(response: Response, request: Request, env?: SessionEnv | null): Promise<void> {
+  const name = cameBackFrom.get(request);
+  if (name) response.headers.append("Set-Cookie", await forgetCookie(name, request, env));
 }
 
 export function isValidOAuthState(storedState: string | undefined, callbackState: string | null) {

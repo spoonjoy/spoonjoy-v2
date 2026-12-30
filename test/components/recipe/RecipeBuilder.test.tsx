@@ -1017,6 +1017,15 @@ describe("RecipeBuilder", () => {
       const saveButton = screen.getByRole("button", { name: /create recipe/i });
       expect(saveButton).toBeDisabled();
       expect(saveButton).toHaveAttribute("aria-busy", "true");
+
+      // Disabled by aria-disabled only: a native `disabled` would drop keyboard focus (issue #1674)
+      expect(saveButton).not.toHaveAttribute("disabled");
+      await act(async () => {
+        saveButton.focus();
+      });
+      await userEvent.keyboard("{Enter}");
+
+      expect(saveButton).toHaveFocus();
       expect(onSave).not.toHaveBeenCalled();
     });
 

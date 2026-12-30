@@ -78,9 +78,9 @@ jobs:
           corepack enable
           corepack prepare pnpm@10.28.1 --activate
 
-      # Without install scripts: the only one allowed (pnpm-workspace.yaml) builds better-sqlite3
-      # from source, which needs make and a C++ compiler the image lacks, and only the unit tests
-      # use it. The root postinstall is "prisma generate", which the next step runs.
+      # Without install scripts: pnpm-workspace.yaml allows no package's, and of the root postinstall's
+      # two commands this job needs "prisma generate", which the next step runs, and not the
+      # provenance manifest, which only a build or the app reads.
       - name: Install dependencies
         if: steps.cloudflare.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts

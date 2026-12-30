@@ -61,10 +61,11 @@ export const setNewRecipeVisibility = defineAction({
 
 export const changeUsername = defineAction({
   id: "change_username",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Change username",
   description: "Change the name other chefs see and your profile's address.",
-  agent: "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Before you call it, tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
+  agent: "Change the person's username to the exact name they asked for: never pick one, or a variation of a taken one, for them. Tell them that other chefs see the new name, that links to their old profile address stop working, and that it is the username they sign in with from then on (their email still works). Answers the new and the previous username and the profile's new address. A taken or malformed name is refused and nothing changes.",
   input: {
     username: field.string({ label: "Username", description: "The new username: 3 to 50 letters, numbers, periods, underscores or hyphens." }),
     ownerEmail,

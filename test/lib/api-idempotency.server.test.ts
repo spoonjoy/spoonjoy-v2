@@ -648,6 +648,32 @@ describe("API idempotency keys when D1's connection drops", () => {
       });
     });
 
+    it.each([
+      ["an hour", 60 * 60_000, 10 * 60_000, "a day after the takeover"],
+      ["ninety days", 90 * IDEMPOTENCY_TTL_MS, 10 * 60_000, "when it already did"],
+      ["an hour, for an operation without its own limit,", 60 * 60_000, undefined, "when it already did"],
+    ] as const)("makes a key with %s left that is taken over expire as it should", async (_left, leftMs, stoppedAfterMs, expires) => {
+      const record = await released();
+      const expiresAt = new Date(Date.now() + leftMs);
+      await db.apiIdempotencyKey.update({ where: { id: record.id }, data: { expiresAt } });
+      const now = new Date();
+      const retry = await reserveIdempotencyKey(db, { ...input(), now, stoppedAfterMs });
+      expect(retry).toMatchObject({ status: "reserved", resumed: true });
+      const row = await db.apiIdempotencyKey.findUniqueOrThrow({ where: { id: record.id } });
+      expect(row.expiresAt).toEqual(retry.record.expiresAt);
+      if (expires === "when it already did") expect(row.expiresAt).toEqual(expiresAt);
+      else expect(row.expiresAt.getTime()).toBeGreaterThanOrEqual(now.getTime() + IDEMPOTENCY_TTL_MS);
+    });
+
+    it("leaves a key that a retry has taken over since the time it is given", async () => {
+      const first = await released();
+      const retry = await reserveIdempotencyKey(db, input());
+      await releaseIdempotencyKeyForRetry(db, first.id, first.updatedAt);
+      await expect(reserveIdempotencyKey(db, input())).resolves.toMatchObject({ status: "in_flight" });
+      await releaseIdempotencyKeyForRetry(db, first.id, retry.record.updatedAt);
+      await expect(reserveIdempotencyKey(db, input())).resolves.toMatchObject({ status: "reserved", resumed: true });
+    });
+
     it.each(["answer", "write"] as const)(
       "takes the key over once when the takeover's connection drops (lost %s)",
       async (lost) => {

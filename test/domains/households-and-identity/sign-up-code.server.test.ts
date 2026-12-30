@@ -95,13 +95,30 @@ describe("signing up with a mailed code", () => {
     expect(await verifyPassword(PASSWORD, user.hashedPassword!)).toBe(true);
     expect(user.hashedPassword!.startsWith(user.salt!)).toBe(true);
     expect(await waitingSignUp(db, other, NOW)).toBeNull();
-    expect(await finishSignUp(db, env, secret, newestCode(), NOW)).toEqual({ ok: false, problem: "expired" });
+  });
+
+  it("gives the browser that sends its code again the account it made, until the code expires, the password changes or they sign out everywhere", async () => {
+    const secret = await started();
+    const code = newestCode();
+    await finishSignUp(db, env, secret, code, NOW);
+    const { id, hashedPassword } = await db.user.findUniqueOrThrow({ where: { email: "cook@example.com" } });
+
+    expect(await finishSignUp(db, env, secret, code, NOW)).toEqual({ ok: true, userId: id });
+    expect(await finishSignUp(db, env, secret, otherThan(code), NOW)).toEqual({ ok: false, problem: "wrong" });
+    expect(await finishSignUp(db, env, "another browser", code, NOW)).toEqual({ ok: false, problem: "expired" });
+    expect(await finishSignUp(db, env, secret, code, later(SIGN_UP_CODE_TTL_MS))).toEqual({ ok: false, problem: "expired" });
+    for (const changed of [{ hashedPassword: "changed" }, { hashedPassword, sessionVersion: 1 }]) {
+      await db.user.update({ where: { id }, data: changed });
+      expect(await finishSignUp(db, env, secret, code, NOW)).toEqual({ ok: false, problem: "emailTaken" });
+    }
+    expect(await db.user.count()).toBe(1);
   });
 
   it("makes one account when the code arrives twice at once", async () => {
     const secret = await started();
     const results = await Promise.all([1, 2].map(() => finishSignUp(db, env, secret, newestCode(), NOW)));
-    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    const user = await db.user.findFirstOrThrow();
+    expect(results).toEqual(results.map(() => ({ ok: true, userId: user.id })));
     expect(await db.user.count()).toBe(1);
   });
 

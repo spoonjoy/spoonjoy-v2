@@ -8,8 +8,8 @@
 // A cook has one plan, and the two device projects run at the same time, so each device signs in as its own account:
 // scratch 9's base account on iPhone, its desktop twin on desktop Chrome (support/personas.ts's
 // scratchStorageStateForProject). Each device owns its whole plan, so the test asserts on the week's full contents.
-import { test, expect } from "./support/journey";
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import { test, expect, type ExpectConsoleError, type VerifyAfterReload } from "./support/journey";
+import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
 import { pathUrl, waitForHydration } from "./support/navigation";
 import { personaStorageStatePath, scratchStorageStateForProject } from "./support/personas";
 
@@ -46,8 +46,81 @@ async function attachElement(testInfo: TestInfo, name: string, element: Locator)
   await testInfo.attach(name, { body: await element.screenshot({ animations: "disabled" }), contentType: "image/png" });
 }
 
+async function calendarLinkAfterFailedReload(
+  { page, request, verifyAfterReload, expectConsoleError }: {
+    page: Page; request: APIRequestContext; verifyAfterReload: VerifyAfterReload; expectConsoleError: ExpectConsoleError;
+  },
+  testInfo: TestInfo,
+) {
+  await page.goto("/plan");
+  await waitForHydration(page);
+  const sheet = page.getByRole("dialog", { name: "Add your meal plan to a calendar", exact: true });
+  const linkField = sheet.getByRole("textbox", { name: "Calendar link", exact: true });
+  await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
+
+  // Fail only the GET after the real POST that makes the link. The page may still be loading itself again for the
+  // browser's time zone (usePlanToday), and that load goes through.
+  const planData = (url: URL) => url.pathname === "/plan.data";
+  let sent = false;
+  let failReload = () => {};
+  const linkShown = new Promise<void>((resolve) => { failReload = resolve; });
+  expectConsoleError(/Failed to load resource: the server responded with a status of 500/, { url: /\/plan\.data/, optional: true });
+  await page.route(planData, async (route) => {
+    const making = route.request().method() === "POST";
+    sent ||= making;
+    if (making || !sent) {
+      await route.continue();
+      return;
+    }
+    await linkShown;
+    await route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
+  });
+  const reload = page.waitForResponse((response) => planData(new URL(response.url())) && response.request().method() === "GET" && response.status() === 500);
+  await sheet.getByRole("button", { name: /^Make (a calendar|a new) link$/ }).click();
+  await expect(linkField).toHaveValue(/^https?:\/\/[^/]+\/calendar\/[A-Za-z0-9_-]{43}\.ics$/);
+  const feedUrl = await linkField.inputValue();
+  failReload();
+  await (await reload).finished();
+  await expect(sheet).toBeVisible();
+  expect(await linkField.inputValue() === feedUrl, "the same once-only link remains").toBe(true);
+  await expect(sheet.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+  expect((await request.get(feedUrl)).status(), "the new calendar link works").toBe(200);
+  await testInfo.attach("calendar-link-after-failed-reload", {
+    body: await sheet.screenshot({ animations: "disabled", mask: [linkField] }),
+    contentType: "image/png",
+  });
+  // Only the plan kept after the failed reload knows when the link was made, so this shows the reload was dealt with.
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
+  await expect(sheet.getByText(/^You made your link on /)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Turn off link", exact: true })).toBeVisible();
+  await attachElement(testInfo, "calendar-link-reopened-after-failed-reload", sheet);
+  await page.unroute(planData);
+
+  await verifyAfterReload(async () => {
+    await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
+    await expect(sheet.getByText(/^You made your link on /)).toBeVisible();
+    await expect(linkField).toHaveCount(0);
+  });
+  await sheet.getByRole("button", { name: "Turn off link", exact: true }).click();
+  await expect(sheet.getByRole("status")).toHaveText("Turned off your calendar link. Calendars subscribed to it stop getting your plan.");
+  expect((await request.get(feedUrl)).status(), "the test's link is turned off").toBe(404);
+  return async () => {
+    await page.getByRole("button", { name: "Add to calendar", exact: true }).click();
+    await expect(sheet.getByRole("button", { name: "Make a calendar link", exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Turn off link", exact: true })).toHaveCount(0);
+  };
+}
+
 test.describe("Meal planner", () => {
   test.use({ storageState: scratchStorageStateForProject(9) });
+
+  // ROADMAP: not something new: calendar links shipped already; this keeps one when the plan fails to load again.
+  test("the new link and Copy link survive a 500 after creation @mutates", async ({ page, request, verifyAfterReload, expectConsoleError }, testInfo) => {
+    const turnedOff = await calendarLinkAfterFailedReload({ page, request, verifyAfterReload, expectConsoleError }, testInfo);
+    await verifyAfterReload(turnedOff);
+  });
 
   test("a planned recipe and a note land on their days, and a removed note stays gone @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {
     const tuesday = day(page, "Tuesday, Mar 2");

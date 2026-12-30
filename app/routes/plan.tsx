@@ -4,6 +4,7 @@ import type { Route } from "./+types/plan";
 import {
   addDays,
   addPlannedMealsToList,
+  calendarLinkIn,
   cookTimeZone,
   feedLinkMadeAt,
   feedLinkUrl,
@@ -24,7 +25,10 @@ import { d1UnavailableWebResponse, retryD1Write } from "~/lib/d1-write-retry.ser
 import { resolveIssuerOrigin } from "~/lib/oauth-metadata.server";
 import { changePlanEntry, mealsShown, planFieldsOf, planRefused } from "~/lib/plan-route.server";
 import { captureException, resolvePostHogServerConfig } from "~/lib/analytics-server";
-import { keepPageWhenReloadFails } from "~/lib/quiet-reload";
+import { pageAfterSave } from "~/lib/page-after-save.server";
+import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { useLatestAnswer } from "~/lib/one-time-value";
 import { usePlanToday } from "~/hooks/use-plan-today";
 import { CookbookPage } from "~/components/cookbook/page";
 import { PageHeader } from "~/components/ouro/page-header/page-header";
@@ -57,7 +61,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   ]);
   // After the week, which makes a new cook's plan, so two lookups never both try to make it.
   const feedMadeAt = await feedLinkMadeAt(store, prismaFeedLinkStore(db), userId);
-  return { week, weekNamed: asked !== null, recipes, chosenRecipeId, feedMadeAt: feedMadeAt?.toISOString() ?? null };
+  return { week, weekNamed: asked !== null, recipes, chosenRecipeId, feedMadeAt: feedMadeAt?.toISOString() ?? null, viewerId: userId };
 }
 
 /** Reports a failure the plan can't answer to PostHog, without holding up the response. */
@@ -77,13 +81,23 @@ function reportFailure(context: Route.ActionArgs["context"], request: Request, u
   else void capture;
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+type PageData = Awaited<ReturnType<typeof loader>>;
 
-export function clientLoader(args: Route.ClientLoaderArgs) {
-  return keepPageWhenReloadFails(args);
+export function clientAction(args: Route.ClientActionArgs) {
+  return saveOnOneTimePage<NonNullable<PlanActionAnswer>, PageData>(args, {
+    valueIn: (answer) => (answer.feedUrl ? calendarLinkIn(answer) : undefined),
+    saved: ({ feedMadeAt }, shown) => ({ ...shown, feedMadeAt: feedMadeAt! }),
+    ends: (form) => (form.get("intent") === "revoke-feed-link" ? "all" : undefined),
+    ended: ({ revoked }) => revoked !== undefined,
+  });
 }
 
-export async function action({ request, context }: Route.ActionArgs) {
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails<PageData>(args, ({ feedMadeAt }) => (feedMadeAt ? [feedMadeAt] : []));
+}
+
+export async function action(args: Route.ActionArgs) {
+  const { request, context } = args;
   const userId = await plannerUser(request, context);
   const fields = planFieldsOf(await request.formData());
   const intent = fields.intent ?? "";
@@ -93,10 +107,11 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (intent === "make-feed-link") {
       const links = prismaFeedLinkStore(db);
       const replaced = (await feedLinkMadeAt(store, links, userId)) !== null;
+      const madeAt = new Date();
       // Each try makes a fresh token and replaces the stored hash, so the token returned is the one that works.
-      const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId));
+      const token = await retryD1Write({ scope: "calendar_feed.make" }, () => makeFeedLink(store, links, userId, madeAt));
       const origin = resolveIssuerOrigin(request.url, getCloudflareEnv(context)?.SPOONJOY_BASE_URL);
-      return data({ intent, feedUrl: feedLinkUrl(origin, token), replaced });
+      return data({ intent, feedUrl: feedLinkUrl(origin, token), feedMadeAt: madeAt.toISOString(), replaced, viewerId: userId, page: await pageAfterSave(() => loader(args), args) });
     }
     if (intent === "revoke-feed-link") {
       const revoked = await retryD1Write({ scope: "calendar_feed.revoke" }, () => revokeFeedLink(store, prismaFeedLinkStore(db), userId));
@@ -120,8 +135,10 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function PlanPage() {
+  usePageForOneTimeResult();
   const { week, weekNamed, recipes, chosenRecipeId, feedMadeAt } = useLoaderData<typeof loader>();
-  const answer = useActionData<PlanActionAnswer>();
+  // Shown until another save ends, so the page says one outcome at a time.
+  const answer = useLatestAnswer(useActionData<PlanActionAnswer>());
   const { planned, left } = weekToList(week);
   const today = usePlanToday(week);
 

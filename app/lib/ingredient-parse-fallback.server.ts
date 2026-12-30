@@ -1,4 +1,5 @@
 import {
+  IngredientParseError,
   isIngredientParseLimitError,
   isIngredientParseTextTooLongError,
   parseIngredients,
@@ -33,17 +34,20 @@ export async function parseIngredientsWithRulesFallback(
 }
 
 /**
- * The recipe import's parse: the AI parser, falling back to the rule-based parser only when one
- * of our own caps refused the call (text too long, or the user's parse rate limit), so a cap
- * never fails an import that would otherwise save. Provider failures still fail the import, as
- * they did before the caps existed.
+ * The recipe import's parse: fall back for a provider failure or one of our own caps, so a
+ * recipe already extracted can still save. Unexpected errors in our code still propagate.
  */
-export async function parseIngredientsWithRulesFallbackOnLimit(
+export async function parseImportedIngredients(
   text: string,
   configInput?: IngredientParserConfigInput,
   telemetry?: IngredientParseTelemetry
 ): Promise<ParsedIngredient[]> {
-  return parseWithRulesFallback(text, configInput, telemetry, isIngredientParseLimitError)
+  return parseWithRulesFallback(
+    text,
+    configInput,
+    telemetry,
+    (error) => error instanceof IngredientParseError
+  )
 }
 
 async function parseWithRulesFallback(

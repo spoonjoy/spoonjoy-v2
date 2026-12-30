@@ -84,7 +84,7 @@ describe("Signup Route", () => {
       expect(result).toEqual({ oauthProviders: ["apple"] });
     });
 
-    it("should redirect when user is already logged in", async () => {
+    it.each([["", "/"], ["?redirectTo=%2Fshopping-list&oauthError=access_denied", "/shopping-list"], ["?redirectTo=%2F%2Fevil.example", "/"]])("should send somebody already logged in to the page they came for (%s)", async (search, page) => {
       const session = await sessions.sessionStorage.getSession();
       const user = await db.user.create({ data: createTestUser() });
       session.set("userId", user.id);
@@ -94,7 +94,7 @@ describe("Signup Route", () => {
       const headers = new Headers();
       headers.set("Cookie", cookieValue);
 
-      const request = new UndiciRequest("http://localhost:3000/signup", { headers });
+      const request = new UndiciRequest(`http://localhost:3000/signup${search}`, { headers });
 
       await expect(
         loader({
@@ -105,7 +105,7 @@ describe("Signup Route", () => {
       ).rejects.toSatisfy((error: any) => {
         expect(error).toBeInstanceOf(Response);
         expect(error.status).toBe(302);
-        expect(error.headers.get("Location")).toBe("/");
+        expect(error.headers.get("Location")).toBe(page);
         return true;
       });
     });
@@ -778,6 +778,18 @@ describe("Signup Route", () => {
 
   describe("the code step", () => {
     const steps: Array<Record<string, FormDataEntryValue>> = [];
+    it("shows why a provider sign-in failed above the code, until the person asks for a new one", async () => {
+      const Stub = createTestRoutesStub([
+        { path: "/signup", Component: Signup, loader: () => ({ oauthProviders: [], codeSentTo: "new-cook@example.com", oauthError: "invalid_state" }), action: () => ({ codeSent: true }) },
+      ]);
+      render(<Stub initialEntries={["/signup?oauthError=invalid_state"]} />);
+      expect(await screen.findByText(/Your sign-in session expired/)).toBeInTheDocument();
+      expect(screen.getByLabelText(requiredLabel("Code"))).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Send a new code" }));
+      expect(await screen.findByText("A new code is on its way.")).toBeInTheDocument();
+      expect(screen.queryByText(/Your sign-in session expired/)).not.toBeInTheDocument();
+    });
+
     function renderStep(answer: unknown) {
       steps.length = 0;
       const Stub = createTestRoutesStub([{

@@ -512,6 +512,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
         className={className}
       >
         <FieldControl
+          data-slot="textarea"
           {...(rest as Omit<FieldControlProps, "className">)}
           aria-describedby={describedBy}
           ref={setRef as Ref<HTMLInputElement>}
@@ -528,6 +529,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
             const defaultValue = mounted ? undefined : controlledValue !== undefined ? initialControlledValueRef.current : uncontrolledDefault;
             const textarea = (
               <RawTextarea
+                data-slot="textarea"
                 {...stableProps}
                 defaultValue={defaultValue}
                 style={mergedStyle}

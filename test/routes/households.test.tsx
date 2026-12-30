@@ -1,8 +1,13 @@
 import { contactFragment } from "get-the-app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import * as householdRoute from "~/routes/households.$id";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
+import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { neverStill } from "../helpers/changing-household";
@@ -67,6 +72,8 @@ async function makeHousehold(name = "The Lee kitchen"): Promise<string> {
 
 async function makeInvite(id: string, role = "member"): Promise<string> {
   const result = payload(await call(householdAction, `/households/${id}`, "ann", { intent: "invite", role }));
+  // The page keeps the link for this account only.
+  expect(result.viewerId).toBe("ann");
   return new URL(result.inviteUrl).pathname.replace("/join/", "");
 }
 
@@ -85,6 +92,49 @@ afterEach(() => {
 });
 
 describe("households for everyone", () => {
+  it.each(["The Lee kitchen", "Renamed in another tab"])("keeps a new invite and copy button when its reload fails, but not another save, for %s", async (current) => {
+    const id = await makeHousehold();
+    const renamed = current !== "The Lee kitchen";
+    const path = `/households/${id}`;
+    const pageLoader = vi.fn(() => call(householdLoader, path, "ann"));
+    // The root loads once: in an outage, loading it again would show the error page too.
+    const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
+    const router = createMemoryRouter([{
+      path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+      children: [{
+        path: "households/:id", Component: HouseholdPage,
+        loader: ({ request }) => ("clientLoader" in householdRoute
+          ? (householdRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+          : pageLoader()),
+        action: ({ request }) => householdRoute.clientAction({
+          request,
+          serverAction: async () => {
+            const answered = payload(await call(householdAction, path, "ann", Object.fromEntries(await request.formData()) as Record<string, string>));
+            // Not renamed: the server couldn't read the page, so its answer comes without it.
+            return renamed ? answered : { ...answered, page: undefined };
+          },
+        } as never),
+      }],
+    }], { initialEntries: [path] });
+    const user = userEvent.setup();
+    render(<><RouterProvider router={router} /><Toaster /></>);
+    await screen.findByRole("heading", { name: "The Lee kitchen" });
+    // Inside act(), as the Toaster may settle meanwhile.
+    if (renamed) await act(async () => { await call(householdAction, path, "ann", { intent: "rename", name: current }); });
+    pageLoader.mockRejectedValue(new ErrorResponse(500, "Internal Server Error", null));
+    await user.click(screen.getByRole("button", { name: "Copy invite link" }));
+    await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+    expect((await screen.findByRole("textbox", { name: "Invite link" }) as HTMLInputElement).value).toContain("/join/");
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: current })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0).toBe(!renamed));
+    expect(rootLoader).toHaveBeenCalledTimes(1);
+    const name = screen.getByRole("textbox", { name: /household name/i });
+    await user.clear(name);
+    await user.type(name, "A new name");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByText("Error page")).toBeInTheDocument();
+  });
   it("opens /households for any signed-in cook, with no flag set", async () => {
     expect(payload(await call(indexLoader, "/households", "ann", undefined, { DB: database.binding }))).toHaveProperty("households");
   });
@@ -211,6 +261,7 @@ describe("/households/:id", () => {
   it("shows a household to its members only", async () => {
     const id = await makeHousehold();
     const seen = payload(await call(householdLoader, `/households/${id}`, "ann"));
+    expect(seen.viewerId).toBe("ann");
     expect(seen.household).toMatchObject({ id, name: "The Lee kitchen", myRole: "owner", canInvite: true, canManage: true, canRename: true, maxNameLength: 80 });
     expect(seen.household.members).toEqual([
       { userId: "ann", username: "ann_cooks", photoUrl: null, role: "owner", roleLabel: "Owner", me: true },
@@ -252,7 +303,41 @@ describe("/households/:id", () => {
       { id: expect.any(String), email: "cal@example.com", roleLabel: "View-only" },
     ]);
 
-    expect(statusOf(await call(joinAction, `/join/${token}`, "ben", {}))).toBe(400);
+    const wrongAccount = payload(await call(joinLoader, `/join/${token}`, "ben"));
+    expect(wrongAccount).toStrictEqual({ invite: { householdName: "The Lee kitchen", role: "viewer", status: "usable", emailMismatch: true } });
+    expect(JSON.stringify(wrongAccount)).not.toContain("cal@example.com");
+    const WrongAccountPage = createTestRoutesStub([
+      { path: "/join/:token", Component: JoinPage, loader: () => wrongAccount },
+    ]);
+    render(<WrongAccountPage initialEntries={[`/join/${token}`]} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This invite is for a different email address." })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Sign in with the invited account" })).toBeTruthy();
+    expect(screen.getByText("Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Log out" }).getAttribute("href")).toBe("/logout");
+    expect(screen.queryByRole("button", { name: "Join household" })).toBeNull();
+    expect(document.body.innerHTML).not.toContain("cal@example.com");
+    cleanup();
+
+    const rightAccount = payload(await call(joinLoader, `/join/${token}`, "cal"));
+    expect(rightAccount).toStrictEqual({ invite: { householdName: "The Lee kitchen", role: "viewer", status: "usable" } });
+    expect(JSON.stringify(rightAccount)).not.toContain("cal@example.com");
+    const RightAccountPage = createTestRoutesStub([
+      { path: "/join/:token", Component: JoinPage, loader: () => rightAccount },
+    ]);
+    render(<RightAccountPage initialEntries={[`/join/${token}`]} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Join The Lee kitchen" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Join household" })).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("cal@example.com");
+    cleanup();
+
+    const signedOut = await call(joinLoader, `/join/${token}`, null) as Response;
+    expect(signedOut.status).toBe(302);
+    expect(signedOut.headers.get("Location")).toBe(`/login?redirectTo=${encodeURIComponent(`/join/${token}`)}`);
+    const refused = await call(joinAction, `/join/${token}`, "ben", {});
+    expect(statusOf(refused)).toBe(400);
+    expect(payload(refused)).toStrictEqual({ error: "This invite is for a different email address." });
+    expect(database.sqlite.prepare(`SELECT "usesLeft" FROM "HouseholdInvite" WHERE "householdId" = ?`).get(id)).toEqual({ usesLeft: 1 });
+    expect(database.sqlite.prepare(`SELECT "userId" FROM "HouseholdMember" WHERE "householdId" = ? AND "userId" = 'ben'`).get(id)).toBeUndefined();
     expect(((await call(joinAction, `/join/${token}`, "cal", {})) as Response).headers.get("Location")).toBe(`/households/${id}`);
     expect(payload(await call(householdLoader, `/households/${id}`, "ann", undefined, mail)).household.emailInvites).toEqual([]);
   });
@@ -492,6 +577,7 @@ describe("/households/:id", () => {
           path: "/households/:id",
           Component: HouseholdPage,
           loader: () => ({
+            linkInviteIds: ["tok"],
             household: {
               id: "h1",
               name: "Home",
@@ -538,6 +624,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -588,6 +675,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -647,6 +735,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -683,8 +772,8 @@ describe("/households/:id", () => {
       {
         path: "/households/:id",
         Component: HouseholdPage,
-        loader: () => ({ household }),
-        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }),
+        loader: () => ({ household, linkInviteIds: ["tok"] }),
+        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 }),
       },
     ]);
     render(<Stub initialEntries={["/households/h1"]} />);
@@ -715,8 +804,8 @@ describe("/households/:id", () => {
       {
         path: "/households/:id",
         Component: HouseholdPage,
-        loader: () => ({ household }),
-        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }),
+        loader: () => ({ household, linkInviteIds: ["tok"] }),
+        action: () => ({ inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 }),
       },
     ]);
     render(<Stub initialEntries={["/households/h1"]} />);
@@ -738,6 +827,7 @@ describe("/households/:id", () => {
           path: "/households/:id",
           Component: HouseholdPage,
           loader: () => ({
+            linkInviteIds: ["tok"],
             household: {
               id: "h1",
               name: "Home",
@@ -752,7 +842,7 @@ describe("/households/:id", () => {
             const fields = Object.fromEntries((await request.formData()) as unknown as Iterable<[string, string]>);
             submitted.push(fields);
             return fields.intent === "invite"
-              ? { inviteUrl: "https://spoonjoy.app/join/tok", invitedAs: "as a member", inviteDays: 14 }
+              ? { inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 }
               : { invitedEmail: fields.email!, ...(fields.email === "dee@example.com" ? { sentBefore: true } : {}) };
           },
         },
@@ -802,6 +892,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -837,6 +928,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",
@@ -860,6 +952,7 @@ describe("/households/:id", () => {
         path: "/households/:id",
         Component: HouseholdPage,
         loader: () => ({
+          linkInviteIds: ["tok"],
           household: {
             id: "h1",
             name: "Home",

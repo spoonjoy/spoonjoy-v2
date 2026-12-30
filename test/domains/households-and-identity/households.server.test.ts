@@ -120,6 +120,30 @@ describe("invites", () => {
     expect((await acceptInvite(store, { token, userId: "ben", userEmail: "BEN@example.com", now })).ok).toBe(true);
   });
 
+  it("previews an email mismatch without exposing the invited address", async () => {
+    const id = await homeOf("ann");
+    const { token } = await inviteInto(id, { email: "Ben@Example.com" });
+    const shown = { householdName: "The Lee kitchen", role: "member", status: "usable" };
+    expect(await previewInvite(store, token, now, "cal")).toStrictEqual({ ...shown, emailMismatch: true });
+    expect(await previewInvite({ ...store, emailOf: async () => null }, token, now, "cal")).toStrictEqual({ ...shown, emailMismatch: true });
+    expect(await previewInvite(store, token, now)).toStrictEqual(shown);
+    expect(await previewInvite(store, token, now, "ann")).toStrictEqual({ ...shown, householdId: id });
+    database.sqlite.prepare(`UPDATE "User" SET "email" = ' BEN@Example.com ' WHERE "id" = 'ben'`).run();
+    expect(await previewInvite(store, token, now, "ben")).toStrictEqual(shown);
+  });
+
+  it("keeps an unusable email invite's refusal ahead of an email mismatch", async () => {
+    const id = await homeOf("ann");
+    const { token, invite } = await inviteInto(id, { email: "ben@example.com", days: 1 });
+    const shown = { householdName: "The Lee kitchen", role: "member" };
+    expect(await previewInvite(store, token, new Date("2026-11-25T00:00:00Z"), "cal")).toStrictEqual({ ...shown, status: "expired" });
+    await revokeInvite(store, { householdId: id, userId: "ann", inviteId: invite.id, now });
+    expect(await previewInvite(store, token, now, "cal")).toStrictEqual({ ...shown, status: "revoked" });
+    const fresh = await inviteInto(id, { email: "ben@example.com" });
+    await acceptInvite(store, { token: fresh.token, userId: "ben", userEmail: "ben@example.com", now });
+    expect(await previewInvite(store, fresh.token, now, "cal")).toStrictEqual({ ...shown, status: "used" });
+  });
+
   it("refuses an unknown, expired or revoked invite", async () => {
     const id = await homeOf("ann");
     expect(await previewInvite(store, "nope", now)).toBeNull();

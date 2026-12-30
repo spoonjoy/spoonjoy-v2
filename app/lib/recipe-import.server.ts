@@ -33,8 +33,8 @@ import {
   type RecipeLlmEnv,
   type RecipeLlmRunner,
 } from "~/lib/recipe-import-llm.server";
-import type { ParsedIngredient } from "~/lib/ingredient-parse.server";
-import { parseIngredientsWithRulesFallbackOnLimit } from "~/lib/ingredient-parse-fallback.server";
+import { IngredientParseError, type ParsedIngredient } from "~/lib/ingredient-parse.server";
+import { parseImportedIngredients } from "~/lib/ingredient-parse-fallback.server";
 import {
   captureLlmCallFailure,
   captureLlmCallSucceeded,
@@ -108,6 +108,45 @@ export class ImportRecipeError extends Error {
   }
 }
 
+/** An import that needed the AI, on a server whose AI key was refused: only whoever runs the server can fix it. */
+export class ImportAiKeyRejectedError extends ImportRecipeError {
+  constructor() {
+    super(
+      "llm-failed",
+      502,
+      "This import needs AI to read the recipe, but the AI service rejected OPENAI_API_KEY. Ask the server administrator to check that key.",
+    );
+  }
+}
+
+// The provider's own error stays out, `cause` included: OpenAI's message for a refused key repeats part of the key.
+function aiRequiredError(error: RecipeLlmError | IngredientParseError): ImportRecipeError {
+  if (error.status === 401 || error.code === "invalid_api_key") {
+    return new ImportAiKeyRejectedError();
+  }
+  // A good key the service still turns away: its project can't use the model, or the region isn't served.
+  if (error.status === 403) {
+    return new ImportRecipeError(
+      "llm-failed",
+      502,
+      "This import needs AI to read the recipe, but the AI service doesn't allow this server's account to do that. Ask the server administrator to check the account, or enter the recipe manually.",
+    );
+  }
+  return new ImportRecipeError(
+    "llm-failed",
+    502,
+    "This import needs AI to read the recipe, but the AI service is unavailable or gave no usable answer. Try again later, or enter the recipe manually.",
+  );
+}
+
+function aiNotConfiguredError(): ImportRecipeError {
+  return new ImportRecipeError(
+    "llm-failed",
+    502,
+    "This import needs AI to read the recipe, but this server has no OPENAI_API_KEY. Ask the server administrator to set one, or enter the recipe manually.",
+  );
+}
+
 const SAFE_FETCH_TO_IMPORT: Record<
   SafeFetchCode,
   { code: ImportRecipeCode; status: number }
@@ -124,6 +163,9 @@ const SAFE_FETCH_TO_IMPORT: Record<
 const EXTRACTION_LIMIT_MS = 6 * 60_000;
 /** The same for reading the ingredient lines. */
 const INGREDIENT_PARSE_LIMIT_MS = 2 * 60_000;
+
+/** Longer than the six-minute source and two-minute ingredient parsing limits, with two minutes for the remaining work. */
+export const IMPORT_STOPPED_AFTER_MS = 10 * 60_000;
 
 /**
  * `work`, or a timeout error once `limitMs` has passed. A provider that starts to answer and never finishes would
@@ -236,6 +278,14 @@ const recipeInclude = {
     include: { ingredients: { include: { unit: true, ingredientRef: true } } },
   },
 } satisfies Prisma.RecipeInclude;
+
+/** The recipe an import saved under `recipeId` before its answer was lost. What it was read from wasn't kept. */
+export async function recoverImportedRecipe(db: PrismaClient, chefId: string, recipeId: string) {
+  const recipe = await db.recipe.findFirst({ where: { id: recipeId, chefId }, include: recipeInclude });
+  if (!recipe) return null;
+  if (recipe.deletedAt) return { deleted: true as const };
+  return { value: { recipeId, recipe, confidence: null, source: null, existingRecipeId: null, coverPending: false } };
+}
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
@@ -476,11 +526,7 @@ async function runLlm(
 }> {
   const llmRunner = getLlmRunner(deps);
   if (!llmRunner) {
-    throw new ImportRecipeError(
-      "llm-failed",
-      502,
-      "LLM runner is not configured",
-    );
+    throw aiNotConfiguredError();
   }
   const text = htmlToPlainText(html);
   const startedAt = Date.now();
@@ -491,7 +537,7 @@ async function runLlm(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -505,11 +551,7 @@ async function runTextExtraction(
 ): Promise<ExtractionOutput> {
   const llmRunner = getLlmRunner(deps);
   if (!llmRunner) {
-    throw new ImportRecipeError(
-      "llm-failed",
-      502,
-      "LLM runner is not configured",
-    );
+    throw aiNotConfiguredError();
   }
   let extracted: {
     title: string;
@@ -524,7 +566,7 @@ async function runTextExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -558,7 +600,10 @@ async function runPhotoExtraction(
   deps: ImportRecipeDeps,
 ): Promise<ExtractionOutput> {
   const llmRunner = getLlmRunner(deps);
-  if (!llmRunner?.extractFromPhoto) {
+  if (!llmRunner) {
+    throw aiNotConfiguredError();
+  }
+  if (!llmRunner.extractFromPhoto) {
     throw new ImportRecipeError("llm-failed", 502, "Photo reading is not configured");
   }
   let extracted;
@@ -568,7 +613,7 @@ async function runPhotoExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -605,11 +650,7 @@ async function runVideoExtraction(
 ): Promise<ExtractionOutput> {
   const llmRunner = getLlmRunner(deps);
   if (!llmRunner) {
-    throw new ImportRecipeError(
-      "llm-failed",
-      502,
-      "LLM runner is not configured",
-    );
+    throw aiNotConfiguredError();
   }
   let metadata: OEmbedMetadata;
   try {
@@ -630,7 +671,7 @@ async function runVideoExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw new ImportRecipeError("llm-failed", 502, err.message);
+      throw aiRequiredError(err);
     }
     throw err;
   }
@@ -1065,14 +1106,19 @@ async function completeImportFromExtraction(input: {
 
   const ingredientParser: NonNullable<ImportRecipeDeps["ingredientParser"]> =
     deps.ingredientParser ??
-    // Text over the parse length cap, or a spent per-user parse limit, falls back to the rule
-    // parser so the import still saves.
-    ((text, env) =>
-      parseIngredientsWithRulesFallbackOnLimit(text, env ?? undefined, {
-        postHogConfig: deps.postHogConfig,
-        fetchImpl: deps.analyticsFetchImpl,
-        distinctId: deps.analyticsDistinctId ?? chefId,
-      }));
+    // Provider failures and our parse caps fall back to the built-in reader.
+    (async (text, env) => {
+      try {
+        return await parseImportedIngredients(text, env ?? undefined, {
+          postHogConfig: deps.postHogConfig,
+          fetchImpl: deps.analyticsFetchImpl,
+          distinctId: deps.analyticsDistinctId ?? chefId,
+        });
+      } catch (error) {
+        if (error instanceof IngredientParseError) throw aiRequiredError(error);
+        throw error;
+      }
+    });
   const persisted = await persistRecipe(
     deps.db,
     chefId,

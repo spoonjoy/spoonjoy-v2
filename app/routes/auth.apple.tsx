@@ -11,10 +11,9 @@ import {
   assertCanStartOAuthLinking,
   buildAppleReturnUrl,
   buildRegisteredAppleReturnUrls,
-  commitOAuthStartSession,
   generateOAuthState,
   getOAuthEnv,
-  redirectTo,
+  redirectToProvider,
   resolveOAuthStartSessionData,
 } from "~/lib/oauth-route.server";
 
@@ -65,9 +64,7 @@ async function initiateAppleOAuth({ request, context }: Route.LoaderArgs | Route
     return redirect(appendOAuthError(sessionData.failureRedirect, "oauth_unconfigured"));
   }
 
-  const cookie = await commitOAuthStartSession(request, "apple", sessionData, env);
-
-  return redirectTo(authorizationUrl.toString(), { "Set-Cookie": cookie });
+  return redirectToProvider(request, "apple", authorizationUrl, sessionData, env);
 }
 
 export async function loader(args: Route.LoaderArgs) {

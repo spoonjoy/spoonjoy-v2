@@ -1282,6 +1282,30 @@ describe("handleMcpHttpRequest", () => {
     );
   }
 
+  it("hands a tool call to waitUntil, so one whose caller disconnects still finishes and its resend gets the answer", async () => {
+    const { token, user } = await mintCredential({ scopes: ["kitchen:read", "kitchen:write"] });
+    const source = await db.recipe.create({ data: createTestRecipe(user.id) });
+    const kept: Promise<unknown>[] = [];
+    const fork = () => handleMcpHttpRequest({
+      request: rpcRequest(
+        init(24, "tools/call", { name: "fork_recipe", arguments: { sourceRecipeId: source.id, idempotencyKey: "caller-gone-1" } }),
+        bearer(token),
+      ),
+      db,
+      waitUntil: (work) => void kept.push(work),
+    });
+
+    // Nothing reads the first answer: only the work Cloudflare was asked to keep is waited for, the token's lastUsedAt
+    // write and the call.
+    void fork();
+    await vi.waitFor(() => expect(kept).toHaveLength(2));
+    await Promise.all(kept);
+
+    const resend = await (await fork()).json() as { result: { content: { text: string }[] } };
+    expect(JSON.parse(resend.result.content[0]!.text)).toMatchObject({ mutation: { idempotencyKey: "caller-gone-1", replayed: true } });
+    await expect(db.recipe.count({ where: { sourceRecipeId: source.id } })).resolves.toBe(1);
+  });
+
   it("returns a JSON-RPC failure and skips capture when waitUntil is missing", async () => {
     const response = await handleMcpHttpRequest({ request: badToolCall(await mintToken()), db });
     expect(response.status).toBe(200);
@@ -1293,8 +1317,8 @@ describe("handleMcpHttpRequest", () => {
   it("skips PostHog capture when cloudflareEnv is missing but waitUntil is set", async () => {
     const waitUntil = vi.fn();
     await handleMcpHttpRequest({ request: badToolCall(await mintToken()), db, waitUntil });
-    // The only deferred work is the bearer token's lastUsedAt write; nothing goes to PostHog.
-    expect(waitUntil).toHaveBeenCalledTimes(1);
+    // The only deferred work is the bearer token's lastUsedAt write and the tool call itself; nothing goes to PostHog.
+    expect(waitUntil).toHaveBeenCalledTimes(2);
     await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
     expect(captureException).not.toHaveBeenCalled();
     expect(captureEvent).not.toHaveBeenCalled();
@@ -1308,8 +1332,8 @@ describe("handleMcpHttpRequest", () => {
       cloudflareEnv: {}, // no POSTHOG_KEY → resolvePostHogServerConfig returns enabled=false
       waitUntil,
     });
-    // The only deferred work is the bearer token's lastUsedAt write; nothing goes to PostHog.
-    expect(waitUntil).toHaveBeenCalledTimes(1);
+    // The only deferred work is the bearer token's lastUsedAt write and the tool call itself; nothing goes to PostHog.
+    expect(waitUntil).toHaveBeenCalledTimes(2);
     await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
     expect(captureException).not.toHaveBeenCalled();
     expect(captureEvent).not.toHaveBeenCalled();

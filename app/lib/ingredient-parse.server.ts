@@ -6,12 +6,14 @@
  */
 
 import { z } from 'zod'
-import { createOpenAIClient } from '~/lib/openai-client.server'
+import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai/core/error'
+import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from '~/lib/openai-client.server'
 import { extractOpenAIErrorFields } from '~/lib/openai-error.server'
 import { captureLlmCallFailure, captureLlmCallSucceeded } from '~/lib/llm-telemetry.server'
 import {
   DEFAULT_GEMINI_TEXT_MODEL,
   DEFAULT_GEMINI_TEXT_TIMEOUT_MS,
+  GeminiTextError,
   geminiGenerateJson,
 } from '~/lib/gemini-text.server'
 import type { PostHogServerConfig, PostHogServerEnv } from '~/lib/analytics-server'
@@ -316,14 +318,6 @@ function getErrorStatus(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
-function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message
-  }
-
-  return String(error)
-}
-
 function mapOpenAIError(error: unknown): IngredientParseError {
   const status = getErrorStatus(error)
 
@@ -339,16 +333,19 @@ function mapOpenAIError(error: unknown): IngredientParseError {
     return new IngredientParseError('OpenAI request timeout or temporary service failure', error)
   }
 
-  const message = getErrorMessage(error).toLowerCase()
-  if (message.includes('timeout') || message.includes('timed out')) {
+  if (error instanceof APIConnectionTimeoutError) {
     return new IngredientParseError('OpenAI request timeout', error)
   }
 
-  if (message.includes('network') || message.includes('connection')) {
+  if (error instanceof APIConnectionError) {
     return new IngredientParseError('OpenAI connection dropped before it answered', error)
   }
 
-  return new IngredientParseError('Failed to parse ingredients', error)
+  if (error instanceof APIError || status !== undefined) {
+    return new IngredientParseError('Failed to parse ingredients', error)
+  }
+  // Not the AI service's doing, so a fault of ours: let it show.
+  throw error
 }
 
 /**
@@ -459,6 +456,9 @@ export async function parseIngredients(
         )
         return ingredients
       } catch (geminiError) {
+        if (!(geminiError instanceof IngredientParseError) && !(geminiError instanceof GeminiTextError)) {
+          throw geminiError
+        }
         const geminiMapped =
           geminiError instanceof IngredientParseError
             ? geminiError
@@ -481,10 +481,12 @@ async function parseWithOpenAI(
   text: string,
   config: IngredientParserConfig
 ): Promise<ParsedIngredient[]> {
+  assertSendableOpenAIKey(config.apiKey)
   const openai = createOpenAIClient({
     apiKey: config.apiKey,
     timeout: config.timeoutMs,
     maxRetries: config.maxRetries,
+    fetch: fetchWholeChatAnswer,
   })
 
   const response = await openai.chat.completions.create({

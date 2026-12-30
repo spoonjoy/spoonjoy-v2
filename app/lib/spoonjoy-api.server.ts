@@ -120,6 +120,7 @@ import {
   RecipeWriteInFlightError,
   type DedupedRecipeWriteRequest,
   RecipeWriteKeyConflictError,
+  type RecipeWriteRecovery,
   runDedupedRecipeWrite,
 } from "~/lib/recipe-write-dedupe.server";
 import {
@@ -4068,7 +4069,7 @@ const householdWriteTools = [
   householdWrite("set_household_role", "kitchen:write", async (caller, args) => ({ household: await setRole(caller, requiredString(args, "householdId"), requiredString(args, "userId"), args.role) })),
   householdWrite("remove_household_member", "kitchen:write", async (caller, args) => {
     const left = await removeMember(caller, requiredString(args, "householdId"), requiredString(args, "userId"));
-    return { removed: true, household: left };
+    return { removed: true, ...left };
   }),
   householdWrite("create_household_list", "shopping_list:write", async (caller, args) => ({ shoppingList: await makeSharedList(caller, requiredString(args, "householdId"), args.name) })),
   householdWrite("delete_household_list", "shopping_list:write", async (caller, args) => {
@@ -4872,9 +4873,10 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
     const dryRun = args.dryRun === true;
     const idempotencyKey = optionalString(args.idempotencyKey) ?? null;
     const chefId = await resolveImportChefId(context);
-    const runImport = async () => {
+    type ImportAnswer = Omit<recipeImport.ImportRecipeResult, "confidence" | "source"> & { confidence: string | null; source: string | null };
+    const runImport = async (recipeId?: string): Promise<ImportAnswer> => {
       const result = await recipeImport.importRecipeFromUrl(
-        { url, chefId, dryRun },
+        { url, chefId, dryRun, ...(recipeId && { recipeId }) },
         {
           db: context.db,
           env: context.env ?? undefined,
@@ -4894,12 +4896,16 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
       };
     };
     if (dryRun) return json(await runImport());
-    const { value, replayed } = await dedupedMcpRecipeWrite(context.db, {
+    const { value, replayed } = await dedupedMcpRecipeWrite<ImportAnswer>(context.db, {
       chefId,
       operation: "mcp.import_recipe_from_url",
       key: idempotencyKey,
       request: { url },
       write: runImport,
+      recovery: {
+        stoppedAfterMs: recipeImport.IMPORT_STOPPED_AFTER_MS,
+        find: (id) => recipeImport.recoverImportedRecipe(context.db, chefId, id),
+      },
     });
     return json({ ...value, mutation: { idempotencyKey, replayed } });
   },
@@ -4908,7 +4914,7 @@ const importRecipeFromUrlTool: SpoonjoyApiOperation = {
 /** runDedupedRecipeWrite, with its key errors answered as MCP errors. */
 async function dedupedMcpRecipeWrite<T extends { recipeId: string | null }>(
   db: PrismaClientType,
-  input: DedupedRecipeWriteRequest<T>,
+  input: DedupedRecipeWriteRequest<T> & { recovery?: RecipeWriteRecovery<T> },
 ): Promise<{ value: T; replayed: boolean }> {
   try {
     return await runDedupedRecipeWrite({ db, ...input });

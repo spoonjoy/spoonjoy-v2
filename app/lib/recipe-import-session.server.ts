@@ -20,6 +20,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { AppLoadContext } from "react-router";
 import {
+  ImportAiKeyRejectedError,
   ImportRecipeError,
   importRecipeFromSource,
   type ImportRecipeCode,
@@ -67,6 +68,7 @@ export const IMPORT_MESSAGES = {
   photoTooLarge: `That photo is over ${RECIPE_PHOTO_MAX_BYTES / (1024 * 1024)} MB. Try a smaller one, or a screenshot of it.`,
   unavailable: "Importing isn't switched on here yet. You can still write the recipe below.",
   busy: "That's a lot of imports at once. Wait a minute, then try again.",
+  aiKeyRejected: "This recipe needs AI to read it, and the AI service rejected this server's OPENAI_API_KEY. Whoever runs the server needs to check that key. You can still write the recipe below.",
   failed: "Spoonjoy stopped partway through bringing that recipe in. Try again, or write it below.",
 } as const;
 
@@ -78,7 +80,7 @@ const PIPELINE_MESSAGES: Record<ImportRecipeCode, string> = {
   "fetch-failed": "That site wouldn't share the page. Paste the recipe instead.",
   "not-html": "That link isn't a web page. Paste the recipe instead.",
   "no-content": "Spoonjoy found no recipe on that page. Paste the recipe text instead.",
-  "llm-failed": "Recipe reading isn't working right now. Try again in a few minutes, or write the recipe below.",
+  "llm-failed": "This recipe needs AI to read it, and the AI service gave no usable answer. Try again in a few minutes, or write the recipe below.",
   "rate-limited": `You've brought in ${IMPORT_DAILY_CAP} recipes today, the daily limit. You can import more tomorrow, or write this one below.`,
   "title-conflict": "You already have recipes with this title. Rename one of them, then import again.",
   "oembed-failed": "That video's details didn't load from its site. Paste the recipe from its description instead.",
@@ -223,6 +225,9 @@ export async function importRecipeForSession(args: SessionImportArgs): Promise<S
     await importRecipeFromSource({ chefId: userId, source, recipeId }, deps);
     return { ok: true, recipeId };
   } catch (error) {
+    if (error instanceof ImportAiKeyRejectedError) {
+      return { ok: false, kind: input.kind, message: IMPORT_MESSAGES.aiKeyRejected };
+    }
     if (error instanceof ImportRecipeError) {
       const message = (input.kind === "photo" ? PHOTO_MESSAGES[error.code] : undefined)
         ?? (error.code === "no-content" && input.kind === "text" ? TEXT_NO_CONTENT_MESSAGE : undefined)

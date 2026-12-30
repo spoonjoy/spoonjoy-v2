@@ -341,6 +341,7 @@ import {
 } from "~/lib/recipe-cover-service.server";
 import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import {
+  IMPORT_STOPPED_AFTER_MS,
   ImportRecipeError,
   importRecipeFromSource,
   type ImportRecipeDeps,
@@ -2277,13 +2278,6 @@ async function recoverRecipeImport(
     }),
   };
 }
-
-/**
- * An import with no answer after this long has stopped, usually because its app disconnected, so the next resend runs
- * it again. Longer than an import can run: it gives up reading its source after six minutes and its ingredient lines
- * after two more (recipe-import.server.ts).
- */
-const IMPORT_STOPPED_AFTER_MS = 10 * 60_000;
 
 async function handleRecipeImport(args: ApiV1RouteArgs, requestId: string, principal: ApiPrincipal) {
   const body = await parseApiV1JsonBody(args.request);
@@ -4306,7 +4300,7 @@ async function handleReportCreate(args: ApiV1RouteArgs, requestId: string, princ
     details: body.details,
   }).catch(moderationApiError);
   const reporter = await db.user.findUnique({ where: { id: principal.id }, select: { username: true } });
-  const notify = notifyModerators(db, apiV1CloudflareFor(args)?.env as ModerationEnv | undefined, filed, reporter?.username ?? principal.id);
+  const notify = notifyModerators(db, apiV1CloudflareFor(args)?.env as ModerationEnv | undefined, filed, reporter?.username ?? principal.id, principal.id);
   const waitUntil = apiV1WaitUntilFor(args);
   if (waitUntil) waitUntil(notify);
   else await notify;

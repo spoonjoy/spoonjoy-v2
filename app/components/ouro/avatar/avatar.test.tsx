@@ -6,6 +6,7 @@ import axe from "axe-core";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 import { Avatar, AvatarGroup } from "~/components/ouro/avatar/avatar";
+import { avatarPresenceGlyph, presenceStates } from "~/components/ouro/avatar/avatar-styles";
 import { act } from "~/lib/ouro/testing/act";
 import { audit, describeFindings } from "~/lib/ouro/testing/axe";
 
@@ -801,6 +802,39 @@ describe("Avatar shapes and icons", () => {
     expect(getComputedStyle(loading!).color).not.toBe(getComputedStyle(agent!).color);
   });
 
+  it("draws an agent's border along its tile's own corners, in their shape as well as their radius", async () => {
+    const { avatar } = await render(<Avatar name="Halden" shape="agent" size="lg" />);
+    const tile = getComputedStyle(surface(avatar));
+    const border = getComputedStyle(surface(avatar), "::after");
+    expect(border.borderTopWidth).toBe("1px");
+    for (const corner of ["top-left", "top-right", "bottom-right", "bottom-left"]) {
+      expect(border.getPropertyValue(`border-${corner}-radius`)).toBe(tile.getPropertyValue(`border-${corner}-radius`));
+    }
+    expect(border.getPropertyValue("corner-shape")).toBe(tile.getPropertyValue("corner-shape"));
+    if (native) expect(border.getPropertyValue("corner-shape")).toMatch(/squircle|superellipse\(2\)/);
+  });
+
+  it("keeps an agent's border in forced colours, in the page's text color", async () => {
+    const probe = document.createElement("span");
+    await commands.emulateMedia({ forcedColors: "active" });
+    try {
+      const { avatar } = await render(<Avatar name="Halden" shape="agent" size="lg" />);
+      const tile = surface(avatar);
+      const text = document.createElement("span");
+      text.style.color = "CanvasText";
+      avatar.append(text);
+      const border = getComputedStyle(tile, "::after");
+      expect(border.borderTopWidth).toBe("1px");
+      // Playwright's WebKit matches the media query but forces no color, so ask an element outside the avatar.
+      probe.style.color = "rgb(1, 2, 3)";
+      document.body.append(probe);
+      if (getComputedStyle(probe).color !== "rgb(1, 2, 3)") expect(border.borderTopColor).toBe(getComputedStyle(text).color);
+    } finally {
+      probe.remove();
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
+  });
+
   it("is a circle by default and a rounded square for a team", async () => {
     const { host } = await render(
       <>
@@ -1247,12 +1281,13 @@ describe("Avatar presence", () => {
     const glyphs = [...host.querySelectorAll<HTMLElement>("[data-ouro-avatar-presence] svg")];
     expect(glyphs).toHaveLength(states.length);
     // Every state draws different marks, so none relies on color alone.
-    expect(new Set(glyphs.map((glyph) => glyph.innerHTML.replace(/ class="[^"]*"/g, ""))).size).toBe(states.length);
+    expect(new Set(glyphs.map((glyph) => glyph.innerHTML.replace(/ (?:class|stroke)="[^"]*"/g, ""))).size).toBe(states.length);
     for (const [index, [presence, tone]] of states.entries()) {
       const glyph = glyphs[index]!;
       expect(glyph.getAttribute("aria-hidden")).toBe("true");
       expect(glyph.getAttribute("focusable")).toBe("false");
       const circle = glyph.querySelector("[data-ouro-presence-shape]")!;
+      expect(circle.getAttribute("data-ouro-presence-shape")).toBe("");
       const style = getComputedStyle(circle);
       const ring = style.fill === "none";
       expect(ring).toBe(presence === "offline" || presence === "out-of-office");
@@ -1280,8 +1315,86 @@ describe("Avatar presence", () => {
         }
         const drawn = mark.getBBox();
         expect(Math.max(drawn.width, drawn.height)).toBeGreaterThan(4);
+        // Do not disturb's bar: rounded, level and in the middle of the 16-unit dot.
+        if (filled) expect([drawn.x, drawn.y, drawn.width, drawn.height, mark.getAttribute("rx")]).toEqual([5, 7, 6, 2, "1"]);
       }
       expect(marks).toHaveLength(presence === "busy" ? 0 : 1);
+    }
+  });
+
+  it("draws no two presences alike, so none relies on color alone", () => {
+    for (const size of ["xs", "md"] as const) {
+      const shapes = presenceStates.map((presence) => avatarPresenceGlyph(presence, size).replace(/ (?:class|stroke)="[^"]*"/g, ""));
+      expect(new Set(shapes).size).toBe(presenceStates.length);
+    }
+  });
+
+  it.each(["xs", "sm", "md", "lg", "xl", "2xl", "3xl"] as const)("draws someone out of office but available, busy or not to be disturbed as a ring in that state's tone (%s)", async (size) => {
+    const states = [
+      ["available", "success", "path"],
+      ["busy", "destructive", null],
+      ["do-not-disturb", "destructive", "rect"],
+    ] as const;
+    const { host } = await render(
+      <>
+        <Avatar name="Ana Lind" size={size} presence="out-of-office" presenceLabel="Out of office" />
+        {states.map(([state]) => (
+          <Avatar key={state} name="Ana Lind" size={size} presence={`${state}-out-of-office`} presenceLabel={`${state}, out of office`} />
+        ))}
+      </>,
+    );
+    const [away, ...glyphs] = [...host.querySelectorAll("[data-ouro-avatar-presence] svg")];
+    const outline = away!.querySelector("[data-ouro-presence-shape]")!.getAttribute("d");
+    for (const [index, [state, tone, tag]] of states.entries()) {
+      const glyph = glyphs[index]!;
+      const ring = glyph.querySelector("[data-ouro-presence-shape]")!;
+      expect(ring.getAttribute("d")).toBe(outline);
+      expect(ring.getAttribute("data-ouro-presence-shape")).toBe("");
+      expect(getComputedStyle(ring).fill).toBe("none");
+      expect(getComputedStyle(ring).stroke).toBe(token(tone));
+      const marks = [...glyph.children].filter((mark) => mark !== ring);
+      expect(marks.map((mark) => mark.tagName)).toEqual(tag ? [tag] : []);
+      if (tag) expect(getComputedStyle(marks[0]!)[tag === "rect" ? "fill" : "stroke"]).toBe(token(tone));
+      expect(glyph.closest('[data-ouro="avatar"]')!.getAttribute("aria-label")).toBe(`Ana Lind, ${state}, out of office`);
+    }
+  });
+
+  it("reads the state's own custom property for a combined out of office state", async () => {
+    const amber = "rgb(193, 156, 0)";
+    const { host } = await render(
+      <div style={{ "--ouro-presence-available": amber, "--ouro-presence-busy": amber } as CSSProperties}>
+        {(["available", "busy", "do-not-disturb"] as const).map((state) => (
+          <Avatar key={state} name="Ana Lind" presence={`${state}-out-of-office`} presenceLabel={state} />
+        ))}
+      </div>,
+    );
+    const rings = [...host.querySelectorAll("[data-ouro-presence-shape]")];
+    expect(rings.map((ring) => getComputedStyle(ring).stroke)).toEqual([amber, amber, amber]);
+  });
+
+  it("gives the same drawing without React, at every size", async () => {
+    for (const size of ["xs", "sm", "md", "3xl"] as const) {
+      for (const presence of presenceStates) {
+        const { host } = await render(<Avatar name="Ana Lind" size={size} presence={presence} presenceLabel={presence} />);
+        const plain = document.createElement("span");
+        const glyph = avatarPresenceGlyph(presence, size);
+        // HTML forgives attributes that run together, which an SVG file does not.
+        expect(new DOMParser().parseFromString(glyph, "image/svg+xml").querySelector("parsererror"), glyph).toBeNull();
+        plain.innerHTML = glyph;
+        expect(plain.innerHTML).toBe(host.querySelector("[data-ouro-avatar-presence]")!.innerHTML);
+      }
+    }
+    expect(avatarPresenceGlyph("available")).toBe(avatarPresenceGlyph("available", "md"));
+    expect(avatarPresenceGlyph("unknown", "sm")).toBe("");
+  });
+
+  it("names the presence dot's drawing, its outline and its mark, so an app can style each from plain CSS", () => {
+    for (const presence of presenceStates) {
+      const drawing = new DOMParser().parseFromString(avatarPresenceGlyph(presence), "image/svg+xml").documentElement;
+      expect(drawing.getAttribute("data-slot")).toBe("avatar-presence-icon");
+      const parts = [...drawing.children].map((shape) => shape.getAttribute("data-slot"));
+      // Busy is told apart by having no mark.
+      expect(parts, presence).toEqual(presence === "busy" || presence === "busy-out-of-office" ? ["avatar-presence-shape"] : ["avatar-presence-shape", "avatar-presence-mark"]);
     }
   });
 
@@ -1831,7 +1944,7 @@ describe("Avatar development messages", () => {
     [
       "presence",
       { presence: "dnd", presenceLabel: "Do not disturb" },
-      'presence="dnd" is not a presence; use "available", "busy", "away", "do-not-disturb", "offline", "out-of-office", "unknown"',
+      'presence="dnd" is not a presence; use "available", "busy", "away", "do-not-disturb", "offline", "out-of-office", "available-out-of-office", "busy-out-of-office", "do-not-disturb-out-of-office", "unknown"',
       '<Avatar presence="do-not-disturb" presenceLabel="Do not disturb">',
     ],
   ])("renders the default for an unknown %s, with the fix", async (_name, extra, problem, fix) => {
@@ -1851,6 +1964,15 @@ describe("Avatar development messages", () => {
       '[ouro-ui] Avatar: presenceLabel is missing, so screen readers hear no presence. Fix: <Avatar presence="out-of-office" presenceLabel="Out of office">.',
     );
     expect(avatar.getAttribute("aria-label")).toBe("Ana Lind, out of office");
+  });
+
+  it("speaks a combined out of office state in words when its label is missing", async () => {
+    const props = { name: "Ana Lind", presence: "do-not-disturb-out-of-office" } as unknown as Parameters<typeof Avatar>[0];
+    const { avatar } = await render(<Avatar {...props} />);
+    expect(warn).toHaveBeenCalledWith(
+      '[ouro-ui] Avatar: presenceLabel is missing, so screen readers hear no presence. Fix: <Avatar presence="do-not-disturb-out-of-office" presenceLabel="Do not disturb, out of office">.',
+    );
+    expect(avatar.getAttribute("aria-label")).toBe("Ana Lind, do not disturb, out of office");
   });
 
   it("warns once when name is missing", async () => {

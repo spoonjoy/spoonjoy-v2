@@ -18,7 +18,7 @@ const ingredient = field.group({
   description: "One ingredient of a step.",
   fields: {
     name: field.string({ label: "Name", description: "What it is, such as flour." }),
-    quantity: field.number({ label: "Quantity", description: "How much, as a number." }),
+    quantity: field.number({ label: "Quantity", description: "How much, as a number above 0.", exclusiveMinimum: 0 }),
     unit: field.string({ label: "Unit", description: "The unit for the quantity, such as grams or cups." }),
   },
 });
@@ -57,7 +57,7 @@ const updatedSteps = field.list({
       id: field.string({ label: "Step", description: "The id of the step this one updates.", optional: true }),
       ...stepFields,
       title: field.string({ label: "Title", description: "The step's short title. Left out, an updated step keeps its title; null clears it.", optional: true, nullable: true }),
-      duration: field.number({ label: "Duration", description: "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.", optional: true, nullable: true }),
+      duration: field.number({ label: "Duration", description: "How long the step takes, in minutes. Left out, an updated step keeps its duration; null clears it.", optional: true, nullable: true, exclusiveMinimum: 0 }),
       ingredients: field.list({ label: "Ingredients", description: "The ingredients this step uses, in place of the ones it has. Left out, an updated step keeps its ingredients; an empty list clears them.", optional: true, of: ingredient }),
       outputStepNums: outputStepNums("Earlier step numbers, in this list's order, whose output this step uses. Left out, an updated step keeps the ones it uses; an empty list clears them."),
     },
@@ -76,7 +76,7 @@ const stepPatches = field.list({
       stepNum: field.integer({ label: "Step number", description: "The number of the step to change, from 1. Use this or stepId.", optional: true, min: 1 }),
       title: field.string({ label: "Title", description: "The step's new short title, or null to clear it.", optional: true, nullable: true }),
       description: field.string({ label: "Description", description: "The step's new text: what to do in this step.", optional: true }),
-      duration: field.number({ label: "Duration", description: "How long the step takes, in minutes, or null to clear it.", optional: true, nullable: true }),
+      duration: field.number({ label: "Duration", description: "How long the step takes, in minutes, or null to clear it.", optional: true, nullable: true, exclusiveMinimum: 0 }),
       outputStepNums: outputStepNums("The earlier step numbers whose output this step uses, in place of the ones it uses now; an empty list clears them."),
     },
   }),
@@ -165,7 +165,8 @@ export const renameRecipeOrganizer = defineAction({
 
 export const mergeRecipeOrganizers = defineAction({
   id: "merge_recipe_organizers",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Merge tags, categories or tools",
   description: "Move every recipe from one tag, category or tool to another, then delete the first.",
   agent: "Merge one of the person's own tags, categories or tools into another of the same kind, for good, such as Weeknights into Weeknight: every recipe and smart cookbook that uses the first uses the second, and the first is deleted. It can't be undone.",
@@ -181,7 +182,8 @@ export const mergeRecipeOrganizers = defineAction({
 
 export const deleteRecipeOrganizer = defineAction({
   id: "delete_recipe_organizer",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Delete tag, category or tool",
   description: "Delete one of your tags, categories or tools. Its recipes are kept.",
   agent: "Delete one of the person's own tags, categories or tools, for good. Every recipe that has it is kept, without it. The answer's smartCookbooks names the smart cookbooks with a rule that used it: one marked nowEmpty needed it, and fills with nothing until set_smart_cookbook_rules changes its rules, so tell the person. To take it off one recipe, use organize_recipe; to replace it with another, use merge_recipe_organizers.",
@@ -291,7 +293,8 @@ export const updateRecipe = defineAction({
 
 export const deleteRecipe = defineAction({
   id: "delete_recipe",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Delete recipe",
   description: "Delete one of your recipes.",
   agent: "Soft-delete a recipe owned by the configured owner.",

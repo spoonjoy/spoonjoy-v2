@@ -6,7 +6,8 @@
  */
 
 import { z } from "zod";
-import { createOpenAIClient } from "~/lib/openai-client.server";
+import { APIError } from "openai/core/error";
+import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
 import { extractOpenAIErrorFields } from "~/lib/openai-error.server";
 
 export const DEFAULT_RECIPE_LLM_MODEL = "gpt-4o-mini";
@@ -184,7 +185,11 @@ function mapOpenAIError(err: unknown): RecipeLlmError {
   if (status !== undefined && status >= 500) {
     return new RecipeLlmError(`OpenAI answered with server error ${status}`, err);
   }
-  return new RecipeLlmError("Recipe LLM call failed", err);
+  if (err instanceof APIError || status !== undefined) {
+    return new RecipeLlmError("Recipe LLM call failed", err);
+  }
+  // Not the AI service's doing, so a fault of ours: let it show.
+  throw err;
 }
 
 export interface CreateRecipeLlmRunnerOpts {
@@ -201,6 +206,7 @@ function defaultClientFactory(config: {
   return createOpenAIClient({
     apiKey: config.apiKey,
     timeout: config.timeout,
+    fetch: fetchWholeChatAnswer,
   }) as unknown as OpenAIRecipeLlmClient;
 }
 
@@ -221,6 +227,7 @@ export function createOpenAIRecipeLlmRunner(
   ): Promise<ExtractedRecipe> {
     let response;
     try {
+      assertSendableOpenAIKey(apiKey!);
       response = await client.chat.completions.create({
         model,
         messages,

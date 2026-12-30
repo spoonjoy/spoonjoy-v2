@@ -1,6 +1,6 @@
 import { Card } from "~/components/ouro/card/card";
 import type { Route } from "./+types/account.settings";
-import { useLoaderData, useActionData, useRevalidator, useFetcher, Form as RouterForm } from "react-router";
+import { data, useLoaderData, useActionData, useRevalidator, useFetcher, Form as RouterForm } from "react-router";
 import { useState, useEffect, useMemo } from "react";
 import {
   handleAccountSettingsAction,
@@ -41,6 +41,12 @@ import { getRequestDb } from "~/lib/route-platform.server";
 import { RecipeVisibilityDefaultSection } from "~/components/account/RecipeVisibilityDefaultSection";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
 import { claim } from "~/lib/ouro/claims";
+import { remainingSignInMethods } from "~/lib/sign-in-methods";
+import { pageAfterSave } from "~/lib/page-after-save.server";
+import { keepPageWhenReloadFails, usePageForOneTimeResult } from "~/lib/quiet-reload";
+import { saveOnOneTimePage } from "~/lib/one-time-save";
+import { useCurrentAnswer } from "~/hooks/use-current-answer";
+import { useLatestAnswer, useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
 const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
@@ -93,14 +99,44 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     // The cook's default for new recipes.
     recipeVisibilityDefault: newRecipeVisibility(null, storedVisibilityDefault),
     // A self-hosted server's admin gets a way to its settings (app/routes/account.server-settings.tsx).
+    viewerId: settings.user.id,
     serverAdmin: isSelfHosted(env) && (await isServerAdmin(await getRequestDb(context), env, settings.user.id)),
   };
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+type PageData = Awaited<ReturnType<typeof loader>>;
 
-export async function action({ request, context }: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
-  return handleAccountSettingsAction({ request, context });
+const newTokenIn = ({ token, viewerId }: AccountSettingsActionResult): OneTimeValue => ({ id: token!.id, label: "Token", value: token!.secret, account: viewerId });
+
+export function clientAction(args: Route.ClientActionArgs) {
+  return saveOnOneTimePage<AccountSettingsActionResult, PageData>(args, {
+    valueIn: (answer) => (answer.token ? newTokenIn(answer) : undefined),
+    // Newest first, as the page lists them. One press sent twice makes one token.
+    saved: ({ credential }, shown) => ({
+      ...shown,
+      user: { ...shown.user, apiCredentials: [credential!, ...shown.user.apiCredentials!.filter(({ id }) => id !== credential!.id)] },
+    }),
+    ends(form) {
+      const intent = form.get("intent");
+      if (intent === "revokeApiCredential") return String(form.get("credentialId"));
+      return intent === "signOutEverywhere" || (intent === "changePassword" && form.has("revokeConnections")) ? "all" : undefined;
+    },
+    // A busy database may have saved it, and a token that isn't there was revoked before.
+    changedNothing: ({ error }) => Boolean(error) && error !== "temporarily_unavailable" && error !== "credential_not_found",
+    ended: ({ success, error, alreadyChanged }) => (success && !alreadyChanged) || error === "credential_not_found",
+  });
+}
+
+export function clientLoader(args: Route.ClientLoaderArgs) {
+  return keepPageWhenReloadFails<PageData>(args, ({ user }) => user.apiCredentials!.map(({ id }) => id));
+}
+
+export async function action(args: Route.ActionArgs): Promise<AccountSettingsActionResponse> {
+  const { request, context } = args;
+  const answer = await handleAccountSettingsAction({ request, context });
+  // A new token's answer holds its secret, which shows once.
+  if (!("data" in answer) || !answer.data.token) return answer;
+  return data({ ...answer.data, page: await pageAfterSave(() => loader(args), args) }, answer.init!);
 }
 
 const OAUTH_PROVIDERS = ["google", "github", "apple"] as const;
@@ -143,6 +179,7 @@ const TOKEN_PURPOSES = [
 ];
 
 export default function AccountSettings() {
+  usePageForOneTimeResult();
   const { user, oauthError, notifications, blockedChefs = [], serverAdmin = false, recipeVisibilityDefault } = useLoaderData<
     AccountSettingsLoaderData & {
       blockedChefs?: BlockedChefRow[];
@@ -151,19 +188,26 @@ export default function AccountSettings() {
     }
   >();
   useSectionFocus(SETTINGS_SECTIONS);
-  const actionData = useActionData<AccountSettingsActionResult>();
-  const [initialActionData] = useState(actionData);
-  const userInfoAnswer = useIntentAnswer(actionData, USER_INFO_INTENTS);
+  // Each form's answer shows until another save ends, so the page says one outcome at a time.
+  const answered = useActionData<AccountSettingsActionResult>();
+  const actionData = useLatestAnswer(answered);
+  const [openedWith] = useState(answered);
+  const initialActionData = useLatestAnswer(openedWith);
+  const userInfoAnswer = useLatestAnswer(useIntentAnswer(answered, USER_INFO_INTENTS));
   const passwordFetcher = useFetcher<AccountSettingsActionResult>();
   const tokenFetcher = useFetcher<AccountSettingsActionResult>();
   // Without JavaScript the form posts as a page, so its answer arrives as the page's action data.
   // A new token's secret stays while a later request is lost.
-  const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (actionData?.intent === "createApiToken" ? actionData : undefined);
+  const tokenAnswer = useKeptAnswer(tokenFetcher.data) ?? (answered?.intent === "createApiToken" ? answered : undefined);
   const tokenFormToken = useAnswerWriteToken(tokenFetcher.data, tokenFetcher.data?.success === true);
-  const [passwordBaseline, setPasswordBaseline] = useState(initialActionData);
-  const passwordAnswer = passwordFetcher.data;
-  const passwordData = passwordAnswer ?? passwordBaseline;
-  const deleteAnswer = useIntentAnswer(actionData, DELETE_INTENTS);
+  const tokenRefusal = useCurrentAnswer(tokenAnswer, tokenFetcher.state !== "idle");
+  const [lastMade, setLastMade] = useState("none");
+  const madeId = tokenFetcher.data?.token?.id;
+  if (madeId && madeId !== lastMade) setLastMade(madeId);
+  const [passwordBaseline, setPasswordBaseline] = useState(openedWith);
+  const passwordAnswer = useLatestAnswer(passwordFetcher.data);
+  const passwordData = useLatestAnswer(passwordFetcher.data ?? passwordBaseline);
+  const deleteAnswer = useLatestAnswer(useIntentAnswer(answered, DELETE_INTENTS));
   // Remove password posts through the password fetcher too, so its success shows in the Password
   // section like Set password's, and its refusals show inside its confirmation.
   const removePasswordRefusal = passwordData?.intent === "removePassword" && passwordData.success === false ? passwordData : undefined;
@@ -195,9 +239,7 @@ export default function AccountSettings() {
   const apiCredentials = user.apiCredentials ?? [];
   // A new token's secret shows only while the token still works: revoking it, or signing out
   // everywhere, takes it off the list and so off the screen.
-  const newToken = tokenAnswer?.token && apiCredentials.some((credential) => credential.id === tokenAnswer.token!.id)
-    ? tokenAnswer.token
-    : undefined;
+  const newToken = useOneTimeAnswer(tokenAnswer?.token ? tokenAnswer : undefined, newTokenIn, apiCredentials.map(({ id }) => id))?.token;
   const oauthConnections = user.oauthConnections ?? [];
 
   // Restore form state when there are field errors (e.g., after form submission fails), and
@@ -468,8 +510,8 @@ export default function AccountSettings() {
           without exposing token secrets.
         </Text>
 
-        {/* Keyed on the token it made, so the form starts empty again after each one. */}
-        <tokenFetcher.Form key={newToken?.id ?? "new"} method="post" className="mt-5 grid gap-4" data-testid="make-api-token">
+        {/* Keyed on the last token it made, so the form starts empty again after each one, and only then. */}
+        <tokenFetcher.Form key={lastMade} method="post" className="mt-5 grid gap-4" data-testid="make-api-token">
           <input type="hidden" name="intent" value="createApiToken" />
           <input type="hidden" name="token" value={tokenFormToken} />
           <RadioGroup legend="What it's for" name="purpose" options={TOKEN_PURPOSES} defaultValue="move" />
@@ -490,13 +532,14 @@ export default function AccountSettings() {
             <Alert tone="success" title={`${newToken.name} is ready`} description="Copy it now: Spoonjoy won't show it again." />
             <CodeBlock code={newToken.secret} title="Your new token" copyLabel="Copy token" wrap />
           </div>
-        ) : tokenAnswer?.success === false ? (
+        ) : null}
+        {tokenRefusal?.success === false ? (
           <Alert
             tone="destructive"
             className="mt-4"
             title="No token made"
-            description={tokenAnswer.message}
-            action={tokenAnswer.error === "signed_out" ? <Link href="/login?redirectTo=%2Faccount%2Fsettings">Sign in again</Link> : undefined}
+            description={tokenRefusal.message}
+            action={tokenRefusal.error === "signed_out" ? <Link href="/login?redirectTo=%2Faccount%2Fsettings">Sign in again</Link> : undefined}
           />
         ) : null}
 
@@ -726,7 +769,10 @@ export default function AccountSettings() {
               </Form>
             ) : passwordFormState === "removeConfirm" ? (
               <div className="space-y-4">
-                <Text tone="muted">Are you sure you want to remove your password? You will only be able to sign in using your linked OAuth accounts.</Text>
+                <Text tone="muted">
+                  Are you sure you want to remove your password? You will only be able to sign in with{" "}
+                  {remainingSignInMethods(user.oauthAccounts.map((account) => account.provider), user.passkeys.length > 0)}.
+                </Text>
                 <Form method="post" errors={removePasswordErrors} render={<passwordFetcher.Form />} className="gap-4">
                   <input type="hidden" name="intent" value="removePassword" />
                   <TextField

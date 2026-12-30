@@ -5,6 +5,7 @@ import { Button } from '~/components/ouro/button/button'
 import { Text } from '~/components/ouro/text/text'
 import { RecipeVisibilityField } from '~/components/recipe/RecipeVisibilityField'
 import type { RecipeVisibility } from '~/domains/kitchen'
+import { useLatestAnswer } from '~/lib/one-time-value'
 import { claim } from '~/lib/ouro/claims'
 
 export interface RecipeVisibilityDefaultSectionProps {
@@ -17,7 +18,8 @@ export function RecipeVisibilityDefaultSection({ value }: RecipeVisibilityDefaul
   const fetcher = useFetcher<{ success: boolean; intent?: string; message?: string }>()
   const [visibility, setVisibility] = useState<RecipeVisibility>(value)
   const saving = fetcher.state !== 'idle'
-  const answer = fetcher.state === 'idle' && fetcher.data?.intent === 'setRecipeVisibilityDefault' ? fetcher.data : undefined
+  const latest = useLatestAnswer(fetcher.data)
+  const answer = fetcher.state === 'idle' && latest?.intent === 'setRecipeVisibilityDefault' ? latest : undefined
 
   return (
     <Card as="section" headingLevel={2} stackBelow="sm" className="my-4" data-testid="recipe-visibility-section" title="New recipes">

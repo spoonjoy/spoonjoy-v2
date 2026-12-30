@@ -31,7 +31,7 @@ import {
 import {
   buildAppleReturnUrl,
   buildOAuthCallbackUrl,
-  destroyOAuthStartSession,
+  forgetOAuthStart,
   getOAuthEnv,
   isValidOAuthState,
   readOAuthStartSession,
@@ -162,7 +162,7 @@ function redirectWithCapturedOAuthError(
   failureRedirect: string,
   errorCode: string | undefined,
   phase: AuthFailurePhase,
-  env?: Parameters<typeof redirectWithOAuthError>[4],
+  env?: Parameters<typeof redirectWithOAuthError>[3],
   failure?: OAuthFailureTelemetry,
 ) {
   telemetry.captureEvent(SOCIAL_CALLBACK_EVENT, "server", {
@@ -181,7 +181,7 @@ function redirectWithCapturedOAuthError(
       failureReason: errorCode ?? "oauth_error",
     });
   }
-  return redirectWithOAuthError(request, provider, failureRedirect, errorCode, env);
+  return redirectWithOAuthError(request, failureRedirect, errorCode, env);
 }
 
 /**
@@ -256,7 +256,7 @@ export async function handleAppleCallback(request: Request, context: AppLoadCont
   const env = context.cloudflare?.env;
   const telemetry = authTelemetryFromContext(context);
   const formData = await readFormPostParams(request);
-  const stored = await readOAuthStartSession(request, "apple", env);
+  const stored = await readOAuthStartSession(request, "apple", env, formData.get("state"));
   rememberLinkingCallback(request, stored);
   const failureRedirect = stored?.failureRedirect ?? "/login";
   const providerError = formData.get("error") ?? undefined;
@@ -351,7 +351,7 @@ export async function handleAppleCallback(request: Request, context: AppLoadCont
 
   const response = await createUserSession(callbackResult.userId, callbackResult.redirectTo, env, request, await sessionOptionsFor("apple", callbackResult, request, env));
   await recordOAuthSignInSucceeded(telemetry, "apple", { action: callbackResult.action, userId: callbackResult.userId }, request, env);
-  response.headers.append("Set-Cookie", await destroyOAuthStartSession(request, env));
+  await forgetOAuthStart(response, request, env);
   return response;
 }
 
@@ -365,7 +365,7 @@ export async function handleGitHubCallback(request: Request, context: AppLoadCon
   const env = context.cloudflare?.env;
   const telemetry = authTelemetryFromContext(context);
   const url = new URL(request.url);
-  const stored = await readOAuthStartSession(request, "github", env);
+  const stored = await readOAuthStartSession(request, "github", env, url.searchParams.get("state"));
   rememberLinkingCallback(request, stored);
   const failureRedirect = stored?.failureRedirect ?? "/login";
   const providerError = url.searchParams.get("error");
@@ -462,7 +462,7 @@ export async function handleGitHubCallback(request: Request, context: AppLoadCon
 
   const response = await createUserSession(callbackResult.userId, callbackResult.redirectTo, env, request, await sessionOptionsFor("github", callbackResult, request, env));
   await recordOAuthSignInSucceeded(telemetry, "github", { action: callbackResult.action, userId: callbackResult.userId }, request, env);
-  response.headers.append("Set-Cookie", await destroyOAuthStartSession(request, env));
+  await forgetOAuthStart(response, request, env);
   await appendPendingAppleLinkClaim(response, request, context, callbackResult.userId);
   return response;
 }
@@ -471,7 +471,7 @@ export async function handleGoogleCallback(request: Request, context: AppLoadCon
   const env = context.cloudflare?.env;
   const telemetry = authTelemetryFromContext(context);
   const url = new URL(request.url);
-  const stored = await readOAuthStartSession(request, "google", env);
+  const stored = await readOAuthStartSession(request, "google", env, url.searchParams.get("state"));
   rememberLinkingCallback(request, stored);
   const failureRedirect = stored?.failureRedirect ?? "/login";
   const providerError = url.searchParams.get("error");
@@ -573,7 +573,7 @@ export async function handleGoogleCallback(request: Request, context: AppLoadCon
 
   const response = await createUserSession(callbackResult.userId, callbackResult.redirectTo, env, request, await sessionOptionsFor("google", callbackResult, request, env));
   await recordOAuthSignInSucceeded(telemetry, "google", { action: callbackResult.action, userId: callbackResult.userId }, request, env);
-  response.headers.append("Set-Cookie", await destroyOAuthStartSession(request, env));
+  await forgetOAuthStart(response, request, env);
   await appendPendingAppleLinkClaim(response, request, context, callbackResult.userId);
   return response;
 }
@@ -583,7 +583,7 @@ export async function handleOidcCallback(request: Request, context: AppLoadConte
   const env = context.cloudflare?.env;
   const telemetry = authTelemetryFromContext(context);
   const url = new URL(request.url);
-  const stored = await readOAuthStartSession(request, "oidc", env);
+  const stored = await readOAuthStartSession(request, "oidc", env, url.searchParams.get("state"));
   rememberLinkingCallback(request, stored);
   const failureRedirect = stored?.failureRedirect ?? "/login";
   const providerError = url.searchParams.get("error");
@@ -672,7 +672,7 @@ export async function handleOidcCallback(request: Request, context: AppLoadConte
 
   const response = await createUserSession(callbackResult.userId, callbackResult.redirectTo, env, request, await sessionOptionsFor("oidc", callbackResult, request, env));
   await recordOAuthSignInSucceeded(telemetry, "oidc", { action: callbackResult.action, userId: callbackResult.userId }, request, env);
-  response.headers.append("Set-Cookie", await destroyOAuthStartSession(request, env));
+  await forgetOAuthStart(response, request, env);
   await appendPendingAppleLinkClaim(response, request, context, callbackResult.userId);
   return response;
 }

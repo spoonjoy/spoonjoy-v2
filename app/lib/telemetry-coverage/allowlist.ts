@@ -151,6 +151,12 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
       "Catch runs a write again only after a transient D1 error, when the operation says that is safe, and re-throws every other error unchanged; one that runs out of tries becomes D1WriteUnavailableError, which the routes answer as a retryable 503 and the route layer's handleError captures otherwise. A second catch only keeps a throwing reporter from changing the write's outcome.",
   },
   {
+    file: "app/routes/login.tsx",
+    category: "rethrow",
+    reason:
+      "Catch answers only an unavailable database (isD1Unavailable, which the binding logs as a d1_transient_error line) with a retryable 503 that keeps what was typed and records the failed sign-in, and re-throws every other error to the route layer's handleError (entry.server.tsx), which captures it.",
+  },
+  {
     file: "app/routes/signup.tsx",
     category: "rethrow",
     reason:
@@ -184,7 +190,7 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
     file: "app/lib/recipe-write-dedupe.server.ts",
     category: "rethrow",
     reason:
-      "Catch only releases the idempotency reservation of a failed import or fork and re-throws; the MCP route and the web fork route capture the surfaced exception.",
+      "Catch releases the idempotency reservation of a failed import or fork and re-throws, unless the import had saved its recipe, which it answers instead; the MCP route and the web fork route capture the surfaced exception.",
   },
   {
     file: "app/lib/cookbook-membership-compat.server.ts",
@@ -454,6 +460,12 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
     category: "llm-owned",
     reason:
       "LLM fallback extractor for recipe import. Instrumentation of the OpenAI call failure path is owned by the parallel LLM-telemetry PR (captureLlmCallFailure); not touched here.",
+  },
+  {
+    file: "app/lib/openai-client.server.ts",
+    category: "swallow",
+    reason:
+      "fetchWholeChatAnswer drops only an error answer's unreadable body and hands its status on, so the SDK still throws the refusal; both callers (ingredient-parse.server.ts and recipe-import.server.ts) capture that failure via captureLlmCallFailure.",
   },
   {
     file: "app/lib/gemini-text.server.ts",

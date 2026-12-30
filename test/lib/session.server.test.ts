@@ -768,6 +768,13 @@ describe("session.server", () => {
       expect(sanitizeSessionRedirect("/\\evil.example", "/recipes")).toBe("/recipes");
       expect(sanitizeSessionRedirect("/\u0000evil", "/recipes")).toBe("/recipes");
       expect(sanitizeSessionRedirect(null, "/recipes")).toBe("/recipes");
+      // These start with one slash, but a browser resolves them to a path that names another site.
+      for (const crafted of ["/.//evil.example", "/x/..//evil.example", "/%2e//evil.example"]) {
+        expect(sanitizeSessionRedirect(crafted, "/recipes"), crafted).toBe("/recipes");
+      }
+      for (const inside of ["/shopping-list?sort=name#items", "/search?q=a//b", "/oauth/authorize?redirect_uri=https%3A%2F%2Fapp.example%2Fcb"]) {
+        expect(sanitizeSessionRedirect(inside, "/recipes"), inside).toBe(inside);
+      }
 
       const response = await createUserSession("test-user-id", "https://evil.example");
       expect(response.headers.get("Location")).toBe("/");

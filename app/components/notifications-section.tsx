@@ -2,6 +2,7 @@ import { Card } from "~/components/ouro/card/card";
 import { useEffect, useState } from "react";
 import { Text } from "~/components/ouro/text/text";
 import { Button } from "~/components/ouro/button/button";
+import { checkAccount, noteAnswer } from "~/lib/one-time-value";
 import { toast } from "~/lib/ouro/toast";
 import { Fieldset } from "~/components/ouro/field/fieldset";
 import { Switch } from "~/components/ouro/switch/switch";
@@ -60,6 +61,12 @@ const PREF_LABELS: Array<{
   },
 ];
 
+/** A switch's outcome takes the place of an earlier save's, and a refusal can mean the tab is signed out by now. */
+async function noteSave(saved: boolean) {
+  noteAnswer();
+  if (!saved) await checkAccount();
+}
+
 export function NotificationsSection({
   initiallySubscribed,
   initialPreferences,
@@ -96,6 +103,7 @@ export function NotificationsSection({
     setBusy(true);
     try {
       const result = await subscribeToPush();
+      await noteSave(result.ok);
       if (result.ok) {
         setSubscribed(true);
         toast("Notifications enabled.", { tone: "success" });
@@ -112,6 +120,7 @@ export function NotificationsSection({
     setBusy(true);
     try {
       const result = await unsubscribeFromPush();
+      await noteSave(result.ok);
       if (result.ok) {
         setSubscribed(false);
         toast("Notifications disabled.");
@@ -138,10 +147,12 @@ export function NotificationsSection({
       if (!res.ok) {
         throw new Error(`status ${res.status}`);
       }
+      noteAnswer();
     } catch {
       // Rollback on failure.
       setPrefs((p) => ({ ...p, [key]: previous }));
       toast("That setting is back as it was: Spoonjoy's server didn't save the change. Try again.", { tone: "destructive" });
+      await noteSave(false);
     }
   }
 

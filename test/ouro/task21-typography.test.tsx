@@ -21,6 +21,7 @@ import type { SearchResult } from "~/lib/search.server";
 // Only server exports are replaced. These fixtures exercise actual route markup,
 // the actual Router/root provider, and the real installed primitives/theme.
 vi.mock("~/lib/route-platform.server", () => ({ getRequestDb: vi.fn() }));
+vi.mock("~/lib/page-after-save.server", () => ({ pageAfterSave: vi.fn() }));
 vi.mock("~/lib/d1-read.server", () => ({ requestD1: vi.fn(), d1ReadBatch: vi.fn() }));
 vi.mock("~/domains/households-and-identity", () => ({ kitchenHouseholds: vi.fn() }));
 vi.mock("~/lib/session.server", () => ({ getUserId: vi.fn() }));
@@ -29,7 +30,7 @@ vi.mock("~/lib/cooking-now-entries.server", () => ({ cookingNowEntry: vi.fn(), r
 vi.mock("~/lib/recipe-cover.server", () => ({ getRecipeCoverDisplay: vi.fn() }));
 vi.mock("~/lib/collection-reads.server", () => ({ readPublicRecipesFromD1: vi.fn(), readPublicRecipesWithPrisma: vi.fn() }));
 vi.mock("~/lib/account-settings.server", () => ({ loadAccountSettings: vi.fn(), handleAccountSettingsAction: vi.fn() }));
-vi.mock("~/lib/moderation.server", () => ({ hidesChef: vi.fn(), listBlockedChefs: vi.fn(), loadRequestViewerHides: vi.fn(), withoutHidden: vi.fn() }));
+vi.mock("~/lib/moderation.server", () => ({ hiddenChefResponse: vi.fn(), hidesChef: vi.fn(), listBlockedChefs: vi.fn(), loadRequestViewerHides: vi.fn(), withoutHidden: vi.fn() }));
 vi.mock("~/lib/search.server", () => ({ normalizeSearchScope: vi.fn(), searchSpoonjoy: vi.fn(), searchSpoonjoyFromD1: vi.fn() }));
 
 const originalViewport = { width: innerWidth, height: innerHeight };

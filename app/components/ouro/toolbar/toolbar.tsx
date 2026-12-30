@@ -1219,7 +1219,7 @@ function moreButton(moreLabel: string, size: ToolbarSize, disabled: boolean | un
         aria-label={moreLabel}
         className="aspect-square px-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
-        <MoreIcon aria-hidden="true" className="size-[1.25em] shrink-0" />
+        <MoreIcon data-slot="toolbar-more-icon" aria-hidden="true" className="size-[1.25em] shrink-0" />
       </Button>
     </Tooltip>
   );

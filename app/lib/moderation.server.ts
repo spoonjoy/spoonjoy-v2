@@ -8,6 +8,7 @@ import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
 import { asCompatibleCookbookD1Database, deleteCookbookWithTombstone } from "~/lib/cookbook-membership-compat.server";
 import { deleteSpoon } from "~/lib/recipe-spoon.server";
 import { sendTransactionalEmail, type TransactionalEmailEnv } from "~/lib/transactional-email.server";
+import { isTestAccount } from "~/lib/image-gen-ledger.server";
 import { renderAccountEmail, type AccountEmailContent } from "~/domains/platform";
 
 // Moderation for App Store guideline 1.2: chefs report content and block other chefs, and the
@@ -64,6 +65,11 @@ function targetKey(type: ReportTargetType, id: string): string {
 
 export function hidesChef(hides: ViewerHides, chefId: string | null | undefined): boolean {
   return Boolean(chefId) && hides.chefIds.has(chefId!);
+}
+
+/** What a chef's page throws when the viewer blocked or reported that chef; HiddenChefErrorBoundary says so. */
+export function hiddenChefResponse(): Response {
+  return Response.json({ hidden: true }, { status: 404 });
 }
 
 /** True when the viewer blocked or reported the content's chef, or reported the content itself. */
@@ -255,14 +261,15 @@ export function contentReportEmail({ reporter, target, reason, details, baseUrl 
 }
 
 /**
- * Tells the moderators about a new report: a PostHog event always, and an email when this
- * environment can send mail. Never throws, so a report is filed even when both fail.
+ * Tells the moderators about a new report: a PostHog event always, and an email for non-test
+ * reporters when this environment can send mail. Never throws, so a report is filed even when both fail.
  */
 export async function notifyModerators(
   db: PrismaClient,
   env: ModerationEnv | null | undefined,
   report: CreatedContentReport,
   reporterUsername: string,
+  reporterId: string,
 ): Promise<void> {
   if (!report.created) return;
   const baseUrl = env?.SPOONJOY_BASE_URL?.trim() || "https://spoonjoy.app";
@@ -273,6 +280,7 @@ export async function notifyModerators(
       properties: { report_id: report.report.id, reason: report.reason },
     });
   }
+  if (await isTestAccount(db, reporterId, "report").catch(() => false)) return;
   try {
     await sendTransactionalEmail(db, env, {
       to: moderationEmail(env),

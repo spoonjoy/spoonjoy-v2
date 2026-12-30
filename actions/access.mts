@@ -100,7 +100,8 @@ export const listApiTokens = defineAction({
 
 export const revokeApiToken = defineAction({
   id: "revoke_api_token",
-  consent: "consequential",
+  consent: "write",
+  reaches: "others",
   label: "Revoke API token",
   description: "Stop a token from working.",
   agent: "Revoke one API token owned by the configured owner.",

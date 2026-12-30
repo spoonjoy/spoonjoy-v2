@@ -68,6 +68,7 @@ const notOnTheRoadmap: Record<string, string[]> = {
     "account-settings.journey.ts",
     "auth-large-text.mobile.journey.ts",
     "new-user.journey.ts",
+    "oauth-faulty-request.journey.ts",
     "password-reset.journey.ts",
     "sessions.desktop.journey.ts",
     "sign-in.journey.ts",
@@ -96,6 +97,7 @@ const notOnTheRoadmap: Record<string, string[]> = {
     "skip-link.journey.ts",
     "tab-bar.mobile.journey.ts",
   ],
+  "Reporting and blocking, which Spoonjoy did before it had a roadmap": ["block-chef.journey.ts"],
   "Links to the apps, and the list for an Android app nobody has started": ["android-get.mobile.journey.ts", "android-list.journey.ts", "android.tsx", "get.tsx"],
 };
 

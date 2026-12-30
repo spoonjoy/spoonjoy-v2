@@ -1,0 +1,12 @@
+{
+  "name": "native-diagnostics",
+  "endpoint": "POST /api/v1/native/diagnostics",
+  "status": 202,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_225",
+    "data": {
+      "accepted": true
+    }
+  }
+}

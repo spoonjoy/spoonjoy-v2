@@ -179,7 +179,11 @@ export async function cancelSignUp(db: PrismaClient, secret: string): Promise<{ 
 
 export type SignUpFinish = { ok: true; userId: string } | { ok: false; problem: SignUpProblem };
 
-/** Makes the account when the code is right. The try is counted before the code is looked at. */
+/**
+ * Makes the account when the code is right. The try is counted before the code is looked at. The sign-up is kept until
+ * its code expires, or a new one it asked for does, so the same browser sending the code again after a lost answer gets
+ * the account it made (#1696).
+ */
 export async function finishSignUp(db: PrismaClient, env: Env, secret: string, typed: unknown, now = new Date()): Promise<SignUpFinish> {
   const finish = async (): Promise<SignUpFinish> => {
     const id = await sha256(secret);
@@ -193,8 +197,15 @@ export async function finishSignUp(db: PrismaClient, env: Env, secret: string, t
     if ((await keyedHash(env, "code", id, typedSignUpCode(typed))) !== waiting.codeHash) return { ok: false, problem: "wrong" };
     const taken = async (): Promise<SignUpProblem | null> =>
       (await emailExists(db, waiting.email)) ? "emailTaken" : (await findUsernameConflict(db, waiting.username)) ? "usernameTaken" : null;
+    // A bcrypt hash has its own salt, so only the account this sign-up made has this one. Signing out everywhere or
+    // changing the password raises sessionVersion, and the code stops working like any other old sign-in.
+    const made = () => db.user.findFirst({ where: { email: waiting.email, hashedPassword: waiting.hashedPassword, sessionVersion: 0 }, select: { id: true } });
+    const refused = async (problem: SignUpProblem): Promise<SignUpFinish> => {
+      const user = await made();
+      return user ? { ok: true, userId: user.id } : { ok: false, problem };
+    };
     const before = await taken();
-    if (before) return { ok: false, problem: before };
+    if (before) return refused(before);
     let userId: string;
     try {
       userId = (await createVerifiedPasswordUser(db, { ...waiting, verifiedAt: now })).id;
@@ -202,9 +213,9 @@ export async function finishSignUp(db: PrismaClient, env: Env, secret: string, t
       // Someone else took the email or username between the check and the write.
       const since = await taken();
       if (!since) throw error;
-      return { ok: false, problem: since };
+      return refused(since);
     }
-    await db.signUpCode.deleteMany({ where: { email: waiting.email } });
+    await db.signUpCode.deleteMany({ where: { email: waiting.email, id: { not: id } } });
     return { ok: true, userId };
   };
   const result = await finish();

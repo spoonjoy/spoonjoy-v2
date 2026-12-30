@@ -28,6 +28,8 @@ import { spoons } from "./spoons.mts";
 export const approveAgentConnection = defineAction({
   id: "approve_agent_connection",
   consent: "person-only",
+  // OAuth's device grant: the server asks the account's owner "to approve or deny the request".
+  source: "https://www.rfc-editor.org/rfc/rfc8628#section-3.3",
   label: "Approve access",
   description: "Let this agent, app or device use your Spoonjoy account.",
   agent: "Approve a pending agent connection request, which gives that client access to the person's Spoonjoy account.",

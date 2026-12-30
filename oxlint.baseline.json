@@ -442,7 +442,6 @@
     "typescript(no-explicit-any)": 3
   },
   "test/routes/account-settings.test.tsx": {
-    "eslint(no-unused-vars)": 1,
     "typescript(no-explicit-any)": 146
   },
   "test/routes/agent-connect-cookie.test.ts": {

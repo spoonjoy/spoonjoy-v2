@@ -1481,6 +1481,138 @@ describe("Inspector", () => {
     expect(reads).not.toHaveBeenCalled();
   });
 
+  /**
+   * Focuses, then blurs, an action shown only on focus. It still reads as shown while `stale` says so, given how many
+   * times X-ray has measured since, and nothing is listed as moving. Returns that count.
+   */
+  async function blurWhile(stale: (measures: number) => boolean, beforeBlur = () => {}) {
+    const { host } = await render(
+      <Page>
+        <style>{".reveal [data-ouro] { opacity: 0; transition: none } .reveal:focus-within [data-ouro] { opacity: 1 }"}</style>
+        <div className="reveal">
+          <Button>Reply</Button>
+        </div>
+      </Page>,
+    );
+    const reply = host.querySelector<HTMLElement>(".reveal [data-ouro]")!;
+    await drawn(3);
+    await act(() => reply.focus());
+    await drawn(4);
+    await settled();
+    let measures = 0;
+    const check = Element.prototype.checkVisibility;
+    vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(function (this: Element, options?: CheckVisibilityOptions) {
+      return (this === reply && stale(measures)) || check.call(this, options);
+    });
+    // X-ray lists the page's animations once, at the end of each measure.
+    vi.spyOn(document, "getAnimations").mockImplementation(() => {
+      measures++;
+      return [];
+    });
+    beforeBlur();
+    await act(() => reply.blur());
+    return () => measures;
+  }
+
+  /** Holds every frame from `hold()` on, so only the backstop measures, until `release()` runs the ones X-ray has not cancelled. */
+  function heldFrames() {
+    const [real, realCancel] = [window.requestAnimationFrame, window.cancelAnimationFrame];
+    const held = new Map<number, FrameRequestCallback>();
+    let holding = false;
+    let next = 1e6;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      if (!holding) return real(callback);
+      held.set(++next, callback);
+      return next;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => (held.delete(id) ? undefined : realCancel(id)));
+    const step = () => {
+      const due = [...held.values()];
+      held.clear();
+      for (const callback of due) real(callback);
+    };
+    return {
+      holding: () => holding,
+      hold: () => void (holding = true),
+      /** Runs the frame X-ray waits for, and holds the one it asks for next. */
+      step,
+      release: () => {
+        holding = false;
+        step();
+      },
+      restore: () => {
+        vi.stubGlobal("requestAnimationFrame", real);
+        vi.stubGlobal("cancelAnimationFrame", realCancel);
+      },
+    };
+  }
+
+  it("measures a second frame after focus leaves, as the first can read the old style before any transition starts (ourostack/ouro-ui#478)", async () => {
+    const frames = heldFrames();
+    const later = window.setTimeout;
+    try {
+      const measures = await blurWhile((count) => count === 0, () => {
+        frames.hold();
+        // No backstop, so only frames measure.
+        vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, delay?: number) => (delay === 500 ? 0 : later(run, delay))) as typeof setTimeout);
+      });
+      frames.step();
+      await expect.poll(measures).toBe(1);
+      expect(outlines()).toHaveLength(4);
+      frames.step();
+      await expect.poll(measures).toBe(2);
+      frames.release();
+      await drawn(3);
+      for (let index = 0; index < 3; index++) await frame();
+      expect(measures()).toBe(2);
+    } finally {
+      frames.restore();
+    }
+  });
+
+  it("keeps measuring until a frame comes when its backstop read the old style outside one, and says it has not settled (ourostack/ouro-ui#478)", async () => {
+    const frames = heldFrames();
+    try {
+      const measures = await blurWhile(frames.holding, frames.hold);
+      // A second one, so a renderer that drops the frame after the backstop cannot leave the outline behind.
+      await expect.poll(measures).toBeGreaterThan(1);
+      expect(outlines()).toHaveLength(4);
+      expect(layer()!.hasAttribute("data-ouro-settling")).toBe(true);
+      frames.release();
+      await drawn(3);
+      await expect.poll(() => layer()!.hasAttribute("data-ouro-settling")).toBe(false);
+    } finally {
+      frames.restore();
+    }
+  });
+
+  it("sets no more backstops in a hidden tab, which has no frames, and measures again once it shows, even if its frame was dropped (ourostack/ouro-ui#478)", async () => {
+    const frames = heldFrames();
+    const timers = vi.spyOn(window, "setTimeout");
+    let hidden: { mockRestore(): void } | undefined;
+    const backstops = () => timers.mock.calls.filter(([, delay]) => delay === 500).length;
+    try {
+      const measures = await blurWhile(frames.holding, () => {
+        frames.hold();
+        hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+        timers.mockClear();
+      });
+      await expect.poll(measures).toBe(1);
+      expect(backstops()).toBe(1);
+      expect(outlines()).toHaveLength(4);
+      // The tab shows again, and the frame X-ray waited for never comes: the backstop is back.
+      hidden!.mockRestore();
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(layer()!.hasAttribute("data-ouro-settling")).toBe(true);
+      expect(backstops()).toBe(2);
+      await expect.poll(measures).toBeGreaterThan(1);
+      frames.release();
+      await drawn(3);
+    } finally {
+      frames.restore();
+    }
+  });
+
   it("follows its components as the page scrolls and resizes", async () => {
     const { host } = await render(<Page />);
     const components = pageRoots(host);
@@ -1490,6 +1622,10 @@ describe("Inspector", () => {
     expect(components[0]!.getBoundingClientRect().top).toBeLessThan(0);
     await page.viewport(800, 600);
     await expect.poll(() => outlines().every((outline, index) => onTarget(outline, components[index]!))).toBe(true);
+    // A resize that changes no component's size still makes X-ray measure: a pinned component can move.
+    await settled();
+    dispatchEvent(new Event("resize"));
+    expect(layer()!.hasAttribute("data-ouro-settling")).toBe(true);
   }, 15_000);
 
   it("follows a component that moves inside a scrolled box, and one that changes size", async () => {

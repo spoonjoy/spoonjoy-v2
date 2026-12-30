@@ -2,6 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl as ErrorResponse } from "react-router";
+import * as accountRoute from "~/routes/account.settings";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { PAGE_MAY_BE_OLD_MESSAGE } from "~/lib/quiet-reload";
+import { shouldRevalidate } from "~/root";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { createUser } from "~/lib/auth.server";
@@ -82,6 +87,7 @@ describe("Account Settings Route", () => {
       } as any);
 
       expect(result.user).toBeDefined();
+      expect(result.viewerId).toBe(testUserId);
       expect(result.user.id).toBe(testUserId);
       expect(result.user.email).toBe(testUserEmail.toLowerCase());
       expect(result.user.username).toBe(testUsername);
@@ -1555,7 +1561,7 @@ describe("Account Settings Route", () => {
       formData.append("purpose", "move");
       const before = Date.now();
 
-      const answer = (await authenticatedPost(formData)) as unknown as { data: { token: { secret: string } }; init: ResponseInit };
+      const answer = (await authenticatedPost(formData)) as unknown as { data: { token: { secret: string }; credential: NonNullable<AccountSettingsLoaderData["user"]["apiCredentials"]>[number] }; init: ResponseInit };
       const result = answer.data;
 
       expect(new Headers(answer.init.headers).get("Cache-Control")).toBe("private, no-store");
@@ -1564,9 +1570,15 @@ describe("Account Settings Route", () => {
         intent: "createApiToken",
         message: "Moving my kitchen is ready. Copy it now: Spoonjoy won't show it again.",
         token: { name: "Moving my kitchen", secret: expect.stringMatching(/^sj_/) },
+        viewerId: testUserId,
       });
       const stored = await db.apiCredential.findFirstOrThrow({ where: { userId: testUserId } });
       expect(stored).toMatchObject({ name: "Moving my kitchen", scopes: "account:read kitchen:read", revokedAt: null });
+      expect(result.credential).toEqual({
+        id: stored.id, name: stored.name, tokenPrefix: stored.tokenPrefix,
+        scopes: stored.scopes.split(" "), createdAt: stored.createdAt.toISOString(),
+        lastUsedAt: null, expiresAt: stored.expiresAt!.toISOString(),
+      });
       expect(stored.tokenHash).toBe(await hashApiToken(result.token.secret));
       const days = (stored.expiresAt!.getTime() - before) / 86_400_000;
       expect(days).toBeGreaterThan(6.99);
@@ -1930,6 +1942,98 @@ describe("Account Settings Route", () => {
   });
 
   describe("component - API and app access", () => {
+    async function renderWithFailedTokenReload({ pageRead = true, before = async () => {} } = {}) {
+      // The root loads once until the token shows: in an outage, loading it again would show the error page too.
+      const rootLoader = vi.fn<() => null>(() => { throw new ErrorResponse(500, "Internal Server Error", null); }).mockReturnValueOnce(null);
+      let cookie = (await createUserSessionCookie(testUserId)).split(";")[0]!;
+      const pageLoader = vi.fn(() => loader({
+        request: new UndiciRequest("http://localhost:3000/account/settings", { headers: { Cookie: cookie } }),
+        context: { cloudflare: { env: null } }, params: {},
+      } as never));
+      const router = createMemoryRouter([{
+        path: "/", Component: Outlet, loader: rootLoader, shouldRevalidate, hydrateFallbackElement: <p>Loading</p>, errorElement: <p>Error page</p>,
+        children: [{
+          path: "account/settings", Component: AccountSettings,
+          loader: ({ request }) => ("clientLoader" in accountRoute
+            ? (accountRoute.clientLoader as (args: unknown) => unknown)({ request, serverLoader: pageLoader })
+            : pageLoader()),
+          action: ({ request }) => accountRoute.clientAction({
+            request,
+            serverAction: async () => {
+              const fields = new URLSearchParams(await request.formData() as never);
+              const result = await action({
+                request: new UndiciRequest("http://localhost:3000/account/settings", {
+                  method: "POST", headers: { Cookie: cookie }, body: fields,
+                }),
+                context: { cloudflare: { env: null } }, params: {},
+              } as never);
+              if ("data" in result) {
+                const setCookie = new Headers(result.init?.headers).get("Set-Cookie");
+                if (setCookie) cookie = setCookie.split(";")[0]!;
+                return pageRead ? result.data : { ...result.data, page: undefined };
+              }
+              return result;
+            },
+          } as never),
+        }],
+      }], { initialEntries: ["/account/settings"] });
+      const user = userEvent.setup();
+      render(<><RouterProvider router={router} /><Toaster /></>);
+      await screen.findByTestId("make-api-token");
+      // Inside act(), as the Toaster may settle meanwhile.
+      await act(before);
+      pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
+      await user.click(within(screen.getByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
+      await waitFor(() => expect(pageLoader).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText(/^sj_/, { selector: "code" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Copy token" })).toBeInTheDocument();
+      expect(rootLoader).toHaveBeenCalledTimes(1);
+      rootLoader.mockReturnValue(null);
+      return { user, pageLoader };
+    }
+
+    it("doesn't list a token revoked since the page loaded, on the page kept with a new one", async () => {
+      const older = await db.apiCredential.create({
+        data: { userId: testUserId, name: "Older program", tokenHash: "older-hash", tokenPrefix: "sj_older", scopes: "kitchen:read" },
+      });
+      await renderWithFailedTokenReload({
+        before: async () => {
+          expect(screen.getByRole("button", { name: "Revoke Older program" })).toBeInTheDocument();
+          await db.apiCredential.update({ where: { id: older.id }, data: { revokedAt: new Date() } });
+        },
+      });
+      expect(await screen.findByRole("button", { name: "Revoke Moving my kitchen" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Revoke Older program" })).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])("keeps a new token after a failed reload, above the ones there were, and removes it when revoked (page read with the answer: %s)", async (pageRead) => {
+      await db.apiCredential.create({
+        data: { userId: testUserId, name: "Older program", tokenHash: "older-hash", tokenPrefix: "sj_older", scopes: "kitchen:read", createdAt: new Date("2026-01-01T00:00:00Z") },
+      });
+      const { user } = await renderWithFailedTokenReload({ pageRead });
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /^Revoke (Moving my kitchen|Older program)$/ }).map((button) => button.getAttribute("aria-label")))
+        .toEqual(["Revoke Moving my kitchen", "Revoke Older program"]));
+      await waitFor(() => expect(screen.queryAllByText(PAGE_MAY_BE_OLD_MESSAGE).length > 0).toBe(!pageRead));
+      await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "Revoke Older program" })).toBeInTheDocument();
+    });
+
+    it("removes a token shown after a failed reload when signing out everywhere", async () => {
+      const { user } = await renderWithFailedTokenReload();
+      await user.click(screen.getByRole("button", { name: "Sign out everywhere" }));
+      await user.click(screen.getByRole("button", { name: "Confirm sign out everywhere" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Copy token" })).not.toBeInTheDocument());
+      expect(await screen.findByText("No active bearer credentials.")).toBeInTheDocument();
+    });
+
+    it("still shows an ordinary save's failed reload after making a token", async () => {
+      const { user, pageLoader } = await renderWithFailedTokenReload();
+      pageLoader.mockRejectedValueOnce(new ErrorResponse(500, "Internal Server Error", null));
+      await user.click(await screen.findByRole("button", { name: "Revoke Moving my kitchen" }));
+      expect(await screen.findByText("Error page")).toBeInTheDocument();
+    });
+
     const MOVE_TOKEN = {
       id: "cred_move",
       name: "Moving my kitchen",
@@ -1962,18 +2066,21 @@ describe("Account Settings Route", () => {
           id: "account-settings",
           path: "/account/settings",
           Component: AccountSettings,
-          loader: loaderData,
-          action: async ({ request }: { request: Request }) => {
-            const form = await request.formData();
-            submitted.push(form);
-            if (form.get("intent") === "revokeApiCredential") {
-              credentials.splice(0, credentials.length);
-              return { success: true, message: "API credential revoked" };
-            }
-            const result = answer() as { token?: unknown } | null;
-            if (result?.token) credentials.push(MOVE_TOKEN);
-            return result;
-          },
+          loader: ({ request }: { request: Request }) => accountRoute.clientLoader({ request, serverLoader: async () => loaderData() } as never),
+          action: ({ request }: { request: Request }) => accountRoute.clientAction({
+            request,
+            serverAction: async () => {
+              const form = await request.formData();
+              submitted.push(form);
+              if (form.get("intent") === "revokeApiCredential") {
+                credentials.splice(0, credentials.length);
+                return { success: true, message: "API credential revoked" };
+              }
+              const result = answer() as { token?: unknown } | null;
+              if (result?.token) credentials.push(MOVE_TOKEN);
+              return result;
+            },
+          } as never),
         },
       ]);
       render(
@@ -1992,6 +2099,7 @@ describe("Account Settings Route", () => {
       intent: "createApiToken",
       message: "Moving my kitchen is ready. Copy it now: Spoonjoy won't show it again.",
       token: { id: "cred_move", name: "Moving my kitchen", secret: "sj_secret_once" },
+      credential: MOVE_TOKEN,
     };
 
     it("makes a moving token by default, shows its secret once with a way to copy it, and empties the form", async () => {
@@ -2007,7 +2115,7 @@ describe("Account Settings Route", () => {
       expect(screen.getByText("Copy it now: Spoonjoy won't show it again.")).toBeInTheDocument();
       expect(screen.getByText("sj_secret_once")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Copy token" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Revoke Moving my kitchen" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Revoke Moving my kitchen" })).toBeInTheDocument();
       expect(within(screen.getByTestId("make-api-token")).getByRole("textbox", { name: /Name/ })).toHaveValue("");
       // The answer shows by the form, not again in the page's banner.
       expect(screen.queryByText("Moving my kitchen is ready. Copy it now: Spoonjoy won't show it again.")).not.toBeInTheDocument();
@@ -2023,7 +2131,7 @@ describe("Account Settings Route", () => {
       await user.click(within(await screen.findByTestId("make-api-token")).getByRole("button", { name: "Make token" }));
       expect(await screen.findByText("sj_secret_once")).toBeInTheDocument();
 
-      await user.click(screen.getByRole("button", { name: "Revoke Moving my kitchen" }));
+      await user.click(await screen.findByRole("button", { name: "Revoke Moving my kitchen" }));
 
       expect(await screen.findByText("No active bearer credentials.")).toBeInTheDocument();
       expect(screen.queryByText("sj_secret_once")).not.toBeInTheDocument();
@@ -2045,7 +2153,7 @@ describe("Account Settings Route", () => {
     });
 
     it("shows the secret of a token made without JavaScript, from the page's own answer", async () => {
-      tokenPage(() => MADE, { hydrated: MADE });
+      tokenPage(() => MADE, { hydrated: { ...MADE } });
 
       expect(await screen.findByText("sj_secret_once")).toBeInTheDocument();
       expect(screen.getByText("Moving my kitchen is ready")).toBeInTheDocument();
@@ -4288,7 +4396,7 @@ describe("Account Settings Route", () => {
           expect((await change(await cookieFor(), "newSecurePassword456!") as { data: { success: boolean } }).data.success).toBe(true);
           const fresh = await cookieFor();
           expect(await change(fresh, "newSecurePassword456!")).toEqual({
-            success: true, intent: "changePassword", message: "Your password was already changed to this one.",
+            success: true, intent: "changePassword", message: "Your password was already changed to this one.", alreadyChanged: true,
           });
           expect(await change(fresh, "someOtherPassword789!")).toMatchObject({ success: false, error: "invalid_current_password" });
         });
@@ -5200,8 +5308,10 @@ describe("Account Settings Route", () => {
         const removePasswordBtn = screen.getByRole("button", { name: /remove password/i });
         await user.click(removePasswordBtn);
 
-        // Should show confirmation dialog
-        expect(await screen.findByText(/are you sure/i)).toBeInTheDocument();
+        // Should show confirmation dialog, naming the way back in
+        expect(await screen.findByText(/are you sure/i)).toHaveTextContent(
+          "Are you sure you want to remove your password? You will only be able to sign in with Google.",
+        );
         expect(screen.getByRole("button", { name: /confirm/i })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
       });

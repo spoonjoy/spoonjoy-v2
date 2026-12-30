@@ -79,6 +79,15 @@ describe("retryD1Write", () => {
     expect(sleeps).toEqual([1, 2, 3]);
   });
 
+  it("gives up at once on an overloaded database, which another try would only load more", async () => {
+    const overloaded = new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
+    const write = queuedWrite([overloaded]);
+    const { options: retry, sleeps } = options<string>();
+    await expect(retryD1Write(retry, write)).rejects.toMatchObject({ name: "D1WriteUnavailableError", cause: overloaded });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(sleeps).toEqual([]);
+  });
+
   it("passes any other error through on the first try, without asking whether it applied", async () => {
     const applied = vi.fn(async () => "never");
     const write = queuedWrite([UNIQUE]);

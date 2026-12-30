@@ -47,6 +47,14 @@ describe("RouteErrorContent", () => {
     expect(screen.queryByRole("link", { name: "Go home" })).toBeNull();
   });
 
+  it("offers to try the same page again when the database was briefly unavailable", () => {
+    const router = createMemoryRouter([{ path: "/shopping-list", element: <RouteErrorContent error={errorResponse(503, "Spoonjoy's database isn't answering right now.")} /> }], { initialEntries: ["/shopping-list"] });
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Not just now." })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/shopping-list");
+    expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
+  });
+
   it("offers only home for other errors", () => {
     renderContent(new Error("boom"));
     expect(screen.getByRole("heading", { level: 1, name: "That's on our side." })).toBeInTheDocument();

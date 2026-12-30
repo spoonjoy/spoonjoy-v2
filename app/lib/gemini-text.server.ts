@@ -51,28 +51,26 @@ export class GeminiTextError extends Error {
   }
 }
 
-interface GeminiGenerateContentResponse {
-  candidates?: Array<{
-    content?: {
-      parts?: Array<{ text?: string }>;
-    };
-  }>;
-}
+/** Gemini's answer as we hope to find it. It comes off the network, so any part may be missing, null or another type. */
+type GeminiGenerateContentResponse = {
+  candidates?: Array<{ content?: { parts?: unknown } | null } | null> | null;
+} | null;
 
-/** Concatenate all text parts of the first candidate. */
+/** Concatenate all text parts of the first candidate; an answer of another shape has no text. */
 function extractText(response: GeminiGenerateContentResponse): string {
-  const parts = response.candidates?.[0]?.content?.parts ?? [];
+  const parts = response?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return "";
   return parts
-    .map((part) => part.text ?? "")
+    .map((part: { text?: unknown } | null) => (typeof part?.text === "string" ? part.text : ""))
     .join("")
     .trim();
 }
 
 /** Turn a non-2xx Gemini response into a {@link GeminiTextError}. */
-async function geminiTextApiError(response: Response): Promise<GeminiTextError> {
+function geminiTextApiError(response: Response, body: string): GeminiTextError {
   let payload: unknown;
   try {
-    payload = await response.json();
+    payload = JSON.parse(body);
   } catch {
     payload = null;
   }
@@ -107,6 +105,7 @@ export async function geminiGenerateJson(input: {
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
 
   let response: Response;
+  let body: string;
   try {
     response = await fetchImpl(
       `${GENERATIVELANGUAGE_MODELS_URL}/${encodeURIComponent(config.model)}:generateContent`,
@@ -128,6 +127,9 @@ export async function geminiGenerateJson(input: {
         signal: controller.signal,
       },
     );
+    // Read under the same timer, so an answer that starts and never ends times out too.
+    // An error answer keeps its status without its body.
+    body = response.ok ? await response.text() : await response.text().catch(() => "");
   } catch (cause) {
     const timedOut = controller.signal.aborted;
     throw new GeminiTextError(timedOut ? "Gemini request timed out" : "Gemini request got no answer: the network call threw", {
@@ -139,12 +141,12 @@ export async function geminiGenerateJson(input: {
   }
 
   if (!response.ok) {
-    throw await geminiTextApiError(response);
+    throw geminiTextApiError(response, body);
   }
 
   let payload: GeminiGenerateContentResponse;
   try {
-    payload = (await response.json()) as GeminiGenerateContentResponse;
+    payload = JSON.parse(body) as GeminiGenerateContentResponse;
   } catch (cause) {
     throw new GeminiTextError("Gemini returned a non-JSON response", {
       status: response.status,

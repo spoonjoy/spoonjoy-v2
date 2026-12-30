@@ -371,6 +371,27 @@ test.describe("Households", () => {
     expect(mail.text).toContain(`Join ${name}`);
     await attachCapturedMail(testInfo, page, mail, "household-invite");
 
+    const wrongAccount = await browser.newContext({
+      storageState: scratchDesktopStorageStatePath(SCRATCH_INDEX),
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      const invitePage = await wrongAccount.newPage();
+      waitForHydrationOnLoad(invitePage);
+      await invitePage.goto(new URL(/\S+\/join\/\S+/.exec(mail.text)![0]).pathname);
+      await waitForHydration(invitePage);
+      await expect(invitePage.getByRole("heading", { level: 1, name: "This invite is for a different email address.", exact: true })).toBeVisible();
+      await expect(invitePage.getByText("Log out, then open this link again and sign in with the account it was sent to. To join with this account instead, ask for a new invite.", { exact: true })).toBeVisible();
+      await expect(invitePage.getByRole("link", { name: "Log out", exact: true })).toHaveAttribute("href", "/logout");
+      await expect(invitePage.getByRole("button", { name: "Join household", exact: true })).toHaveCount(0);
+      expect(await invitePage.content()).not.toContain(address);
+      await invitePage.reload({ waitUntil: "load" });
+      await expect(invitePage.getByRole("heading", { level: 1, name: "This invite is for a different email address.", exact: true })).toBeVisible();
+      await attachScreenshot(testInfo, invitePage, "invite-different-account-390");
+    } finally {
+      await wrongAccount.close();
+    }
+
     // The mail's Android link, opened signed out on an Android-size phone: "No Android app yet" has the invited
     // address in its field, taken from after the link's #, and the address bar no longer shows it. The join link
     // carries no address.
