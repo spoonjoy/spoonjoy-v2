@@ -487,6 +487,7 @@ test.describe("Households", () => {
   // ROADMAP: not something new: an invite link could already be copied into a text
   test("an owner writes the text that invites a phone number, and its Android link fills in that number @mutates", async ({
     page,
+    browser,
     verifyAfterReload,
     expectAccessible,
   }, testInfo) => {
@@ -514,7 +515,17 @@ test.describe("Households", () => {
     await verifyAfterReload(async () => {
       await expect(form.getByLabel("Phone or email")).toHaveValue("");
     });
-    await page.goto(androidLink);
-    await expect(page.getByLabel("Phone or email")).toHaveValue("+14155550123");
+    // Whoever gets the text has no account yet.
+    const invited = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 412, height: 915 } });
+    try {
+      const invitedPage = await invited.newPage();
+      waitForHydrationOnLoad(invitedPage);
+      await invitedPage.goto(androidLink);
+      await waitForHydration(invitedPage);
+      await expect(invitedPage.getByLabel("Phone or email")).toHaveValue("+14155550123");
+      await attachScreenshot(testInfo, invitedPage, "invited-number-filled-in");
+    } finally {
+      await invited.close();
+    }
   });
 });

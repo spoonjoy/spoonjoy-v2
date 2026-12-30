@@ -119,7 +119,7 @@ const inviteLinkIn = ({ inviteId, inviteUrl, viewerId }: InviteMade): OneTimeVal
  * number rides after the Android link's #, which no server sees: this text goes to that one number.
  */
 function inviteText(to: string, household: { name: string; hasAndroidList: boolean }, inviteUrl: string): string {
-  const android = `\n\nOn Android? There's no app yet. Hear when it's out: ${new URL(`/android#${contactFragment(to)}`, inviteUrl).href}`;
+  const android = `\n\nOn Android? Hear when the app is out: ${new URL(`/android#${contactFragment(to)}`, inviteUrl).href}`;
   const words = `Join ${household.name} on Spoonjoy: ${inviteUrl}${household.hasAndroidList ? android : ""}`;
   // iPhones read the words after "&" and Android phones after "?"; both read "?&".
   return `sms:${to}?&body=${encodeURIComponent(words)}`;
