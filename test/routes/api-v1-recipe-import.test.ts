@@ -377,9 +377,8 @@ describe("API v1 recipe import", () => {
     });
   });
 
-  it("returns a durable ProviderSecret blocker when import providers are not configured", async () => {
+  it("returns a durable ProviderSecret blocker when an import needs AI and the server has none", async () => {
     const fixture = await createImportFixture(db);
-    const importSpy = vi.spyOn(recipeImport, "importRecipeFromSource").mockRejectedValue(new Error("should not import"));
     const response = await action(mutationRequest(
       fixture.writer.token,
       "req_native_import_provider_blocker",
@@ -393,7 +392,6 @@ describe("API v1 recipe import", () => {
 
     expect(response.status).toBe(200);
     expectEnvelopeHeaders(response, "req_native_import_provider_blocker");
-    expect(importSpy).not.toHaveBeenCalled();
     expect(payload).toMatchObject({
       ok: true,
       requestId: "req_native_import_provider_blocker",
@@ -408,6 +406,23 @@ describe("API v1 recipe import", () => {
         mutation: { clientMutationId: "cm_native_provider_blocker", replayed: false },
       },
     });
+  });
+
+  it.each([
+    ["no AI at all", {}],
+    ["only a Gemini key", { GEMINI_API_KEY: "made-up-gemini-key" }],
+  ])("imports JSON-LD holding the whole recipe on a server with %s", async (_name, env) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}, { status: 400 }));
+    const fixture = await createImportFixture(db);
+    const jsonLd = { "@type": "Recipe", name: "Whole Soup", recipeIngredient: ["2 cups leeks"], recipeInstructions: "Simmer the leeks." };
+    const response = await action(mutationRequest(
+      fixture.writer.token,
+      "req_native_import_whole",
+      { clientMutationId: "cm_native_whole", source: { type: "json-ld", jsonLd, url: null } },
+      env as { OPENAI_API_KEY: string },
+    ));
+    expect(response.status).toBe(201);
+    expect((await readJson(response)).data).toMatchObject({ recipe: { title: "Whole Soup" }, importCode: null });
   });
 
   it("does not synthesize ProviderSecret blockers for unrelated in-flight imports", async () => {

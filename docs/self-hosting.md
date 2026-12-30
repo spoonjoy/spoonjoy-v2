@@ -34,7 +34,7 @@ The image runs as the unprivileged `node` user (uid 1000). A named volume needs 
 | `APPLE_NATIVE_CLIENT_IDS` | The app bundle IDs whose Sign in with Apple the server accepts. | `app.spoonjoy,app.spoonjoy.mac` |
 | `PORT` | The port the server listens on inside the container. | `8080` |
 | `SESSION_SECRET` | Signs sign-in cookies. Leave it unset and the server makes one and keeps it in `/data`. | generated |
-| `OPENAI_API_KEY`, `GEMINI_API_KEY` | AI features (ingredient parsing, covers) until the admin picks AI under Server settings. Without one, ingredient parsing uses the built-in parser. | none |
+| `OPENAI_API_KEY`, `GEMINI_API_KEY` | AI features (ingredient parsing, recipe imports, covers) until the admin picks AI under Server settings. Without one, ingredient parsing uses the built-in parser. | none |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push notifications in the browser. Leave the keys unset and the server makes its own pair and keeps it in `/data/push-keys.json`. The subject is your `https://` address, or `mailto:owner@<host>` on plain `http://`. A server restored into a new `/data` makes new keys, so browsers turn notifications on again there. | generated |
 | `SPOONJOY_PUSH_RELAY_URL` | The push relay that sends notifications to the Spoonjoy iPhone, iPad and Mac app, or `off` to send to browsers only. See [Notifications on Apple devices](#notifications-on-apple-devices). | `https://spoonjoy-push-relay.mendelow-studio.workers.dev` |
 | `SPOONJOY_PUSH_RELAY_KEY` | This server's key for that relay. Leave it unset and the server registers itself on its first start and keeps the key in `/data/push-relay.json`. | generated |
@@ -119,7 +119,7 @@ Without mail, **Forgot password** says reset by email isn't available, and peopl
 
 ## AI
 
-AI reads ingredients and imported recipes, and draws recipe covers. Under **Server settings**, the admin picks OpenAI or Gemini and pastes that provider's API key, or picks **No AI**. The pick wins over `OPENAI_API_KEY` and `GEMINI_API_KEY`, and takes effect on the next request. The key is kept in the server's database, so it's in its backups too. With no AI, ingredients are read by the built-in parser and recipes get no drawn covers.
+AI reads ingredients and imported recipes, and draws recipe covers. Under **Server settings**, the admin picks OpenAI or Gemini and pastes that provider's API key, or picks **No AI**. The pick wins over `OPENAI_API_KEY` and `GEMINI_API_KEY`, and takes effect on the next request. The key is kept in the server's database, so it's in its backups too. With no AI, ingredients are read by the built-in parser, recipes get no drawn covers, and the only recipes you can import are from web pages that hold the whole recipe as recipe data, as most recipe sites' pages do.
 
 ## Running SQL
 

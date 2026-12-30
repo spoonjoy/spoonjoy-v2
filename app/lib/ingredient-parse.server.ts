@@ -1,5 +1,5 @@
 /**
- * Ingredient parsing with OpenAI structured outputs.
+ * Ingredient parsing with structured outputs from OpenAI, or from Gemini on a server with only a Gemini key.
  *
  * This module provides LLM-powered parsing of natural language ingredient text
  * (e.g., "2 cups flour") into structured data (quantity, unit, ingredient name).
@@ -63,6 +63,7 @@ export interface IngredientParserEnv extends PostHogServerEnv {
   INGREDIENT_PARSE_MODEL?: string
   INGREDIENT_PARSE_TIMEOUT_MS?: string
   INGREDIENT_PARSE_MAX_RETRIES?: string
+  GEMINI_API_KEY?: string
   GOOGLE_API_KEY?: string
   GEMINI_TEXT_MODEL?: string
   GEMINI_TEXT_TIMEOUT_MS?: string
@@ -299,7 +300,7 @@ export function resolveIngredientParserConfig(input?: IngredientParserConfigInpu
       DEFAULT_INGREDIENT_PARSE_MAX_RETRIES,
       0
     ),
-    googleApiKey: resolveNonEmpty(source.GOOGLE_API_KEY, ''),
+    googleApiKey: resolveNonEmpty(source.GEMINI_API_KEY, resolveNonEmpty(source.GOOGLE_API_KEY, '')),
     geminiModel: resolveNonEmpty(source.GEMINI_TEXT_MODEL, DEFAULT_GEMINI_TEXT_MODEL),
     geminiTimeoutMs: resolveInteger(
       source.GEMINI_TEXT_TIMEOUT_MS,
@@ -412,7 +413,7 @@ export async function parseIngredients(
 
   const config = resolveIngredientParserConfig(configInput)
 
-  if (!config.apiKey) {
+  if (!config.apiKey && !config.googleApiKey) {
     throw new IngredientParseError('OpenAI API key is required')
   }
 
@@ -433,6 +434,8 @@ export async function parseIngredients(
     }
   }
 
+  if (!config.apiKey) return askGemini(text, config, env, telemetry)
+
   const startedAt = Date.now()
   try {
     const ingredients = await parseWithOpenAI(text, config)
@@ -444,30 +447,36 @@ export async function parseIngredients(
     await reportIngredientParseFailure(env, config, 'openai', mapped, telemetry)
 
     if (config.googleApiKey && isRetryableForFallback(mapped)) {
-      const geminiStartedAt = Date.now()
       try {
-        const ingredients = await parseWithGemini(text, config)
-        await reportIngredientParseSuccess(
-          env,
-          config,
-          'gemini',
-          Date.now() - geminiStartedAt,
-          telemetry
-        )
-        return ingredients
+        return await askGemini(text, config, env, telemetry)
       } catch (geminiError) {
-        if (!(geminiError instanceof IngredientParseError) && !(geminiError instanceof GeminiTextError)) {
-          throw geminiError
-        }
-        const geminiMapped =
-          geminiError instanceof IngredientParseError
-            ? geminiError
-            : new IngredientParseError('Gemini fallback threw something other than a parse error', geminiError)
-
-        await reportIngredientParseFailure(env, config, 'gemini', geminiMapped, telemetry)
+        if (!(geminiError instanceof IngredientParseError)) throw geminiError
       }
     }
 
+    throw mapped
+  }
+}
+
+/** Parse with Gemini and report how it went. A provider failure is an {@link IngredientParseError}. */
+async function askGemini(
+  text: string,
+  config: IngredientParserConfig,
+  env: IngredientParserEnv,
+  telemetry: IngredientParseTelemetry | undefined
+): Promise<ParsedIngredient[]> {
+  const startedAt = Date.now()
+  try {
+    const ingredients = await parseWithGemini(text, config)
+    await reportIngredientParseSuccess(env, config, 'gemini', Date.now() - startedAt, telemetry)
+    return ingredients
+  } catch (error) {
+    if (!(error instanceof IngredientParseError) && !(error instanceof GeminiTextError)) throw error
+    const mapped =
+      error instanceof IngredientParseError
+        ? error
+        : new IngredientParseError('Gemini gave no answer', error)
+    await reportIngredientParseFailure(env, config, 'gemini', mapped, telemetry)
     throw mapped
   }
 }

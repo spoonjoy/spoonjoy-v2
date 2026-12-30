@@ -26,13 +26,16 @@ import {
   type JsonLdRecipeDraft,
 } from "~/lib/recipe-import-jsonld.server";
 import {
-  createOpenAIRecipeLlmRunner,
+  createRecipeLlmRunner,
   htmlToPlainText,
   RECIPE_LLM_PROVIDER,
   RecipeLlmError,
+  recipeLlmKeyName,
   type RecipeLlmEnv,
+  type RecipeLlmKeyName,
   type RecipeLlmRunner,
 } from "~/lib/recipe-import-llm.server";
+import { GEMINI_KEY_REFUSED } from "~/lib/gemini-text.server";
 import { IngredientParseError, type ParsedIngredient } from "~/lib/ingredient-parse.server";
 import { parseImportedIngredients } from "~/lib/ingredient-parse-fallback.server";
 import {
@@ -110,19 +113,33 @@ export class ImportRecipeError extends Error {
 
 /** An import that needed the AI, on a server whose AI key was refused: only whoever runs the server can fix it. */
 export class ImportAiKeyRejectedError extends ImportRecipeError {
+  constructor(readonly keyName: RecipeLlmKeyName) {
+    super(
+      "llm-failed",
+      502,
+      `This import needs AI to read the recipe, but the AI service rejected ${keyName}. Ask the server administrator to check that key.`,
+    );
+  }
+}
+
+/** An import that needed the AI, on a server that has none. A page or JSON-LD holding the whole recipe never gets here. */
+export class ImportAiNotConfiguredError extends ImportRecipeError {
   constructor() {
     super(
       "llm-failed",
       502,
-      "This import needs AI to read the recipe, but the AI service rejected OPENAI_API_KEY. Ask the server administrator to check that key.",
+      "This import needs AI to read the recipe, but this server has no OPENAI_API_KEY or GEMINI_API_KEY. Ask the server administrator to set one, or enter the recipe manually.",
     );
   }
 }
 
 // The provider's own error stays out, `cause` included: OpenAI's message for a refused key repeats part of the key.
-function aiRequiredError(error: RecipeLlmError | IngredientParseError): ImportRecipeError {
-  if (error.status === 401 || error.code === "invalid_api_key") {
-    return new ImportAiKeyRejectedError();
+function aiRequiredError(
+  error: RecipeLlmError | IngredientParseError,
+  keyName: RecipeLlmKeyName = "OPENAI_API_KEY",
+): ImportRecipeError {
+  if (error.status === 401 || error.code === "invalid_api_key" || error.code === GEMINI_KEY_REFUSED) {
+    return new ImportAiKeyRejectedError(keyName);
   }
   // A good key the service still turns away: its project can't use the model, or the region isn't served.
   if (error.status === 403) {
@@ -136,14 +153,6 @@ function aiRequiredError(error: RecipeLlmError | IngredientParseError): ImportRe
     "llm-failed",
     502,
     "This import needs AI to read the recipe, but the AI service is unavailable or gave no usable answer. Try again later, or enter the recipe manually.",
-  );
-}
-
-function aiNotConfiguredError(): ImportRecipeError {
-  return new ImportRecipeError(
-    "llm-failed",
-    502,
-    "This import needs AI to read the recipe, but this server has no OPENAI_API_KEY. Ask the server administrator to set one, or enter the recipe manually.",
   );
 }
 
@@ -348,11 +357,12 @@ function ensureRecipePhoto(photo: Uint8Array, contentType: string): void {
   }
 }
 
-function getLlmRunner(deps: ImportRecipeDeps): RecipeLlmRunner | null {
+/** The AI that reads this import. Throws {@link ImportAiNotConfiguredError} on a server with none. */
+function getLlmRunner(deps: ImportRecipeDeps): RecipeLlmRunner {
   if (deps.llmRunner) return deps.llmRunner;
   const env = deps.env ?? {};
-  if (!env.OPENAI_API_KEY?.trim()) return null;
-  const createLlmRunner = deps.createLlmRunner ?? createOpenAIRecipeLlmRunner;
+  if (!recipeLlmKeyName(env)) throw new ImportAiNotConfiguredError();
+  const createLlmRunner = deps.createLlmRunner ?? createRecipeLlmRunner;
   return createLlmRunner(env);
 }
 
@@ -525,9 +535,6 @@ async function runLlm(
   steps: string[];
 }> {
   const llmRunner = getLlmRunner(deps);
-  if (!llmRunner) {
-    throw aiNotConfiguredError();
-  }
   const text = htmlToPlainText(html);
   const startedAt = Date.now();
   try {
@@ -537,7 +544,7 @@ async function runLlm(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw aiRequiredError(err);
+      throw aiRequiredError(err, llmRunner.keyName);
     }
     throw err;
   }
@@ -547,12 +554,9 @@ async function runTextExtraction(
   text: string,
   sourceUrl: string | null,
   chefId: string,
+  llmRunner: RecipeLlmRunner,
   deps: ImportRecipeDeps,
 ): Promise<ExtractionOutput> {
-  const llmRunner = getLlmRunner(deps);
-  if (!llmRunner) {
-    throw aiNotConfiguredError();
-  }
   let extracted: {
     title: string;
     description: string | null;
@@ -566,7 +570,7 @@ async function runTextExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw aiRequiredError(err);
+      throw aiRequiredError(err, llmRunner.keyName);
     }
     throw err;
   }
@@ -597,12 +601,9 @@ async function runPhotoExtraction(
   photo: Uint8Array,
   contentType: string,
   chefId: string,
+  llmRunner: RecipeLlmRunner,
   deps: ImportRecipeDeps,
 ): Promise<ExtractionOutput> {
-  const llmRunner = getLlmRunner(deps);
-  if (!llmRunner) {
-    throw aiNotConfiguredError();
-  }
   if (!llmRunner.extractFromPhoto) {
     throw new ImportRecipeError("llm-failed", 502, "Photo reading is not configured");
   }
@@ -613,7 +614,7 @@ async function runPhotoExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw aiRequiredError(err);
+      throw aiRequiredError(err, llmRunner.keyName);
     }
     throw err;
   }
@@ -646,12 +647,9 @@ async function runVideoExtraction(
   parsedUrl: URL,
   sourceKind: "youtube" | "tiktok",
   chefId: string,
+  llmRunner: RecipeLlmRunner,
   deps: ImportRecipeDeps,
 ): Promise<ExtractionOutput> {
-  const llmRunner = getLlmRunner(deps);
-  if (!llmRunner) {
-    throw aiNotConfiguredError();
-  }
   let metadata: OEmbedMetadata;
   try {
     metadata = await fetchOEmbedMetadata(parsedUrl.toString(), sourceKind, {
@@ -671,7 +669,7 @@ async function runVideoExtraction(
   } catch (err) {
     if (err instanceof RecipeLlmError) {
       await captureRecipeLlmFailure(deps, chefId, llmRunner, err);
-      throw aiRequiredError(err);
+      throw aiRequiredError(err, llmRunner.keyName);
     }
     throw err;
   }
@@ -1115,7 +1113,10 @@ async function completeImportFromExtraction(input: {
           distinctId: deps.analyticsDistinctId ?? chefId,
         });
       } catch (error) {
-        if (error instanceof IngredientParseError) throw aiRequiredError(error);
+        if (error instanceof IngredientParseError) {
+          const keyName = recipeLlmKeyName(deps.env ?? {});
+          throw keyName ? aiRequiredError(error, keyName) : new ImportAiNotConfiguredError();
+        }
         throw error;
       }
     });
@@ -1169,13 +1170,15 @@ export async function importRecipeFromUrl(
     throw new ImportRecipeError("bad-url", 400, `Cannot parse URL: ${url}`);
   }
   const sourceKind = detectImportSource(parsedUrl);
+  // A video always needs the AI, so a server without one says so before spending quota. A web page may not.
+  const video = sourceKind === "web" ? null : { sourceKind, llmRunner: getLlmRunner(deps) };
 
   // 1. Quota, dry runs included.
   await consumeImportQuota(deps, chefId);
 
   // 2. Fetch + extract — web vs. video pipeline by hostname.
   const extract = async (): Promise<ExtractionOutput> => {
-    if (sourceKind !== "web") return runVideoExtraction(parsedUrl, sourceKind, chefId, deps);
+    if (video) return runVideoExtraction(parsedUrl, video.sourceKind, chefId, video.llmRunner, deps);
     let fetched;
     try {
       fetched = await fetchRecipeHtml(url, { fetchImpl: deps.fetchImpl });
@@ -1210,9 +1213,10 @@ export async function importRecipeFromSource(
       return importRecipeFromUrl({ url: options.source.url, chefId, dryRun, recipeId }, deps);
     case "text": {
       const text = ensureNonblankText(options.source.text, "source.text");
+      const llmRunner = getLlmRunner(deps);
       await consumeImportQuota(deps, chefId);
       const sourceUrl = options.source.sourceUrl ?? null;
-      const extraction = await endWithin(EXTRACTION_LIMIT_MS, runTextExtraction(text, sourceUrl, chefId, deps));
+      const extraction = await endWithin(EXTRACTION_LIMIT_MS, runTextExtraction(text, sourceUrl, chefId, llmRunner, deps));
       return completeImportFromExtraction({
         chefId,
         sourceUrl,
@@ -1225,12 +1229,17 @@ export async function importRecipeFromSource(
     case "photo": {
       // Validate before spending quota, so a wrong file costs nothing.
       ensureRecipePhoto(options.source.photo, options.source.contentType);
+      const llmRunner = getLlmRunner(deps);
+      if (llmRunner.photoTypes && !llmRunner.photoTypes.includes(options.source.contentType)) {
+        throw new ImportRecipeError("bad-image", 415, `This server's AI can't read ${options.source.contentType}`);
+      }
       // A dry run still makes the vision call, so it spends a photo import too.
       await consumeImportQuota(deps, chefId, "import-photo");
       const extraction = await endWithin(EXTRACTION_LIMIT_MS, runPhotoExtraction(
         options.source.photo,
         options.source.contentType,
         chefId,
+        llmRunner,
         deps,
       ));
       return completeImportFromExtraction({

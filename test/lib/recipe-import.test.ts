@@ -2697,7 +2697,7 @@ describe("importRecipeFromSource — native capture inputs", () => {
     }))).rejects.toMatchObject({
       code: "llm-failed",
       status: 502,
-      message: "This import needs AI to read the recipe, but this server has no OPENAI_API_KEY. Ask the server administrator to set one, or enter the recipe manually.",
+      message: "This import needs AI to read the recipe, but this server has no OPENAI_API_KEY or GEMINI_API_KEY. Ask the server administrator to set one, or enter the recipe manually.",
     });
   });
 

@@ -343,6 +343,7 @@ import { runAfterRecipeSave } from "~/lib/recipe-save-follow-up.server";
 import {
   IMPORT_STOPPED_AFTER_MS,
   ImportRecipeError,
+  ImportAiNotConfiguredError,
   importRecipeFromSource,
   type ImportRecipeDeps,
   type NativeRecipeImportCapture,
@@ -2179,10 +2180,6 @@ function parseRecipeImportSource(value: unknown): NativeRecipeImportSource {
   }
 }
 
-function recipeImportProvidersConfigured(args: ApiV1RouteArgs): boolean {
-  return Boolean(apiV1CloudflareFor(args)?.env?.OPENAI_API_KEY?.trim());
-}
-
 function providerSecretImportData(clientMutationId: string) {
   return {
     recipe: null,
@@ -2287,21 +2284,12 @@ async function handleRecipeImport(args: ApiV1RouteArgs, requestId: string, princ
   const dryRun = optionalBoolean(body.dryRun, "dryRun");
 
   return await runIdempotentApiV1Mutation(args, requestId, principal, body, clientMutationId, "recipes.import", async (db, reservation) => {
-    if (!recipeImportProvidersConfigured(args)) {
-      return {
-        status: 200,
-        data: providerSecretImportData(clientMutationId),
-      };
-    }
-
     try {
-      const cloudflare = apiV1CloudflareFor(args)!;
-      const rawEnv = cloudflare.env!;
-      const env = rawEnv as NonNullable<ImportRecipeDeps["env"]>;
+      const env = apiV1CloudflareFor(args)?.env as (NonNullable<ImportRecipeDeps["env"]> & { PHOTOS?: R2Bucket }) | undefined;
       const deps: ImportRecipeDeps = {
         db,
         env,
-        bucket: (rawEnv as { PHOTOS?: R2Bucket }).PHOTOS,
+        bucket: env?.PHOTOS,
         waitUntil: apiV1WaitUntilFor(args),
         imageGenRunner: (args.context as { imageGenRunner?: ImportRecipeDeps["imageGenRunner"] }).imageGenRunner,
         logger: console,
@@ -2323,6 +2311,9 @@ async function handleRecipeImport(args: ApiV1RouteArgs, requestId: string, princ
         }),
       };
     } catch (error) {
+      if (error instanceof ImportAiNotConfiguredError) {
+        return { status: 200, data: providerSecretImportData(clientMutationId) };
+      }
       if (error instanceof ImportRecipeError) {
         throw mapRecipeImportErrorForApiV1(error);
       }

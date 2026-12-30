@@ -1586,6 +1586,16 @@ describe('Ingredient Parsing', () => {
       }
     })
 
+    it.each(['GEMINI_API_KEY', 'GOOGLE_API_KEY'])('asks Gemini alone when %s is the only key', async (keyName) => {
+      const { geminiFetch } = wireFallback(geminiOk(JSON.stringify({ ingredients: GEMINI_INGREDIENTS })))
+      try {
+        await expect(parseIngredients('3 eggs', { [keyName]: 'made-up-key' })).resolves.toEqual(GEMINI_INGREDIENTS)
+        expect(mockCreate).not.toHaveBeenCalled()
+      } finally {
+        geminiFetch.mockRestore()
+      }
+    })
+
     it('throws the ORIGINAL mapped OpenAI error when the Gemini fallback also fails', async () => {
       // OpenAI 500 -> retryable; Gemini returns a non-2xx so the fallback throws.
       openAIRejectsWithStatus(500)
@@ -1648,10 +1658,10 @@ describe('Ingredient Parsing', () => {
       }
     })
 
-    it('wraps a non-IngredientParseError Gemini failure as "Gemini fallback threw something other than a parse error"', async () => {
+    it('reports a Gemini transport failure as "Gemini gave no answer"', async () => {
       // OpenAI 429 -> retryable; the Gemini HTTP fetch throws a transport error,
       // which the adapter surfaces as a GeminiTextError (already an Error, not an
-      // IngredientParseError) -> wrapped into "Gemini fallback threw something other than a parse error" telemetry.
+      // IngredientParseError) -> reported as "Gemini gave no answer".
       openAIRejectsWithStatus(429)
       const analyticsFetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }))
       const geminiFetch = vi
@@ -1670,7 +1680,7 @@ describe('Ingredient Parsing', () => {
           .map((call) => JSON.parse((call[1] as RequestInit).body as string))
           .filter((body) => body.event === 'spoonjoy.llm_call.failed')
         const geminiFailure = failureBodies.find((body) => body.properties.provider === 'gemini')
-        expect(geminiFailure?.properties.errorMessage).toBe('Gemini fallback threw something other than a parse error')
+        expect(geminiFailure?.properties.errorMessage).toBe('Gemini gave no answer')
       } finally {
         geminiFetch.mockRestore()
       }

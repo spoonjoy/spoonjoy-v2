@@ -8,7 +8,8 @@
  *
  * - form parsing and size limits, including the photo checks (type and size) before any quota
  *   is spent;
- * - the same provider gate the API applies (no OpenAI key, no import);
+ * - a plain answer when a recipe needs AI and the server has none, where the API answers
+ *   `provider_secret_required`;
  * - the same per-IP request limiter the API applies (`API_IP_RATE_LIMITER`);
  * - a per-form import id, so a double submit opens the one recipe instead of writing two;
  * - a check for a link the cook already imported, so a repeat costs no quota and makes no copy;
@@ -21,6 +22,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { AppLoadContext } from "react-router";
 import {
   ImportAiKeyRejectedError,
+  ImportAiNotConfiguredError,
   ImportRecipeError,
   importRecipeFromSource,
   type ImportRecipeCode,
@@ -66,11 +68,14 @@ export const IMPORT_MESSAGES = {
   photoMissing: "Choose a photo of the recipe.",
   photoType: "Spoonjoy can read a JPEG, PNG, WebP or GIF photo. Try another photo, or paste the recipe instead.",
   photoTooLarge: `That photo is over ${RECIPE_PHOTO_MAX_BYTES / (1024 * 1024)} MB. Try a smaller one, or a screenshot of it.`,
-  unavailable: "Importing isn't switched on here yet. You can still write the recipe below.",
+  unavailable: "Spoonjoy needs AI to read this recipe, and AI isn't switched on here. You can still write the recipe below.",
   busy: "That's a lot of imports at once. Wait a minute, then try again.",
-  aiKeyRejected: "This recipe needs AI to read it, and the AI service rejected this server's OPENAI_API_KEY. Whoever runs the server needs to check that key. You can still write the recipe below.",
   failed: "Spoonjoy stopped partway through bringing that recipe in. Try again, or write it below.",
 } as const;
+
+export function aiKeyRejectedMessage(keyName: string): string {
+  return `This recipe needs AI to read it, and the AI service rejected this server's ${keyName}. Whoever runs the server needs to check that key. You can still write the recipe below.`;
+}
 
 const PIPELINE_MESSAGES: Record<ImportRecipeCode, string> = {
   "bad-url": IMPORT_MESSAGES.linkInvalid,
@@ -89,6 +94,7 @@ const PIPELINE_MESSAGES: Record<ImportRecipeCode, string> = {
 };
 
 const PHOTO_MESSAGES: Partial<Record<ImportRecipeCode, string>> = {
+  "bad-image": "The AI on this server can't read that kind of photo. Try a JPEG, PNG or WebP photo, or paste the recipe instead.",
   "no-content": "Spoonjoy found no recipe in that photo. Try a sharper photo with the whole recipe in it, or paste the recipe instead.",
   "rate-limited": `You've read ${PHOTO_IMPORT_DAILY_CAP} recipe photos today, the daily limit. Paste the recipe instead, or try the photo tomorrow.`,
 };
@@ -188,11 +194,6 @@ export async function importRecipeForSession(args: SessionImportArgs): Promise<S
     }
   }
 
-  // The API answers provider_secret_required without an OpenAI key; this is the same gate.
-  if (!env.OPENAI_API_KEY?.trim()) {
-    return { ok: false, kind: input.kind, message: IMPORT_MESSAGES.unavailable };
-  }
-
   const rateLimit = await enforceRateLimit({
     authorization: null,
     ip: request.headers.get("CF-Connecting-IP"),
@@ -226,7 +227,10 @@ export async function importRecipeForSession(args: SessionImportArgs): Promise<S
     return { ok: true, recipeId };
   } catch (error) {
     if (error instanceof ImportAiKeyRejectedError) {
-      return { ok: false, kind: input.kind, message: IMPORT_MESSAGES.aiKeyRejected };
+      return { ok: false, kind: input.kind, message: aiKeyRejectedMessage(error.keyName) };
+    }
+    if (error instanceof ImportAiNotConfiguredError) {
+      return { ok: false, kind: input.kind, message: IMPORT_MESSAGES.unavailable };
     }
     if (error instanceof ImportRecipeError) {
       const message = (input.kind === "photo" ? PHOTO_MESSAGES[error.code] : undefined)
