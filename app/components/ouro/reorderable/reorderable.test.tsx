@@ -590,6 +590,25 @@ describe("Reorderable", () => {
       expect(order(element)).toEqual(["Sear", "Deglaze", "Soften", "Braise"]);
     });
 
+    it("drops a row on Enter, and opens no menu while that Enter is held", async () => {
+      await render(list());
+      const grip = handle("Deglaze");
+      await focus("Deglaze");
+      await press(" ");
+      expect(grip.hasAttribute("data-grabbed")).toBe(true);
+      await press("{Enter>2/}");
+      expect(grip.hasAttribute("data-grabbed")).toBe(false);
+      expect(page.getByRole("menu").elements()).toEqual([]);
+    });
+
+    it("keeps moving a picked-up row while an arrow key is held", async () => {
+      const element = await render(list());
+      await focus("Sear");
+      await press(" ");
+      await press("{ArrowDown>2/}");
+      expect(order(element).indexOf("Sear")).toBe(2);
+    });
+
     it("opens the menu on a screen reader's activation, a click with no pointer and no key", async () => {
       const onReorder = vi.fn();
       const element = await render(list({ onReorder }));

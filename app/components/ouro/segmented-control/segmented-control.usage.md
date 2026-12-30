@@ -27,7 +27,7 @@ A switch laid over content can keep out of the way with `revealOnHover`: with a 
 
 Props (* is required):
 - className: string. Layout only: margins, grid placement (`mt-4`). Appearance classes warn in development.
-- defaultValue: string = the first enabled item. The segment pressed first, when the component keeps its own state.
+- defaultValue: string = the first item with neither `disabled` nor a `disabledReason`. The segment pressed first, when the component keeps its own state. If the app later takes the pressed segment away, the first one that can be pressed takes its place, and stays pressed if the old one comes back.
 - disabled: boolean. Disables every segment.
 - fullWidth: boolean. Stretches the control to the width of its container, with the segments sharing it equally.
 - glass: boolean. Draws the control as a Liquid Glass capsule for a window toolbar, in the theme's glass behind blur, with a glass thumb. The checked segment shows its label and count while the others show their `icon`, so give the segments an `icon`. It turns solid under reduced transparency or more contrast.
@@ -35,7 +35,7 @@ Props (* is required):
 - items*: readonly SegmentedControlItem[]. The segments, in order. Keep to two to five.
 - label*: string. Names the choice ("View"). Shown above the control unless `hideLabel` is set; screen readers always hear it.
 - name: string. Submits the checked segment's value under this name with the form it sits in, unless the control is `disabled`.
-- onValueChange: ((value: string) => void). Called with the new segment's value when the person presses a segment. Pressing the pressed one does nothing.
+- onValueChange: ((value: string) => void). Called with the new segment's value when the person presses a segment. Pressing the pressed one does nothing. Without `value`, also called when the pressed segment goes away and another is pressed in its place, and, without `defaultValue` too, when a control that started with nothing to press gets a segment. The segment pressed on mount is not reported, nor is a `defaultValue` whose segment comes later.
 - ref: Ref<HTMLDivElement>. Reaches the group element (`role="radiogroup"`).
 - revealOnHover: boolean. For a secondary control laid over content, such as a switch on a slide: on a screen with a mouse the control stays transparent, keeping its room, until the pointer rests on it or focus is in it, then fades in. On a touch screen it shows from the start. Screen readers reach it while it is transparent too, and keyboard focus shows it. Pass `false` to show it again, as when the page's controls are turned on.
 - value: string. The pressed segment's value, when you control it. Pair it with `onValueChange`.

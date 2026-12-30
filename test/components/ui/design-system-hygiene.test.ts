@@ -3,6 +3,7 @@ import { resolve } from "path";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { createElement } from "react";
+import type { Root } from "postcss";
 import { render, screen } from "@testing-library/react";
 import { Button } from "~/components/ouro/button/button";
 import { APP_CSS } from "../../styles/theme-css";
@@ -15,6 +16,46 @@ const APP_AND_STORY_FILES = [
 
 function readSourceFile(relativePath: string): string {
   return readFileSync(resolve(process.cwd(), relativePath), "utf-8");
+}
+
+const NATIVE_SQUIRCLE = "(corner-shape: squircle)";
+const SQUIRCLE_FALLBACK = "(not (corner-shape: squircle)) and (clip-path: shape(from 0 0, close))";
+const CARD_CORNERS = ["--sq-tl", "--sq-tr", "--sq-br", "--sq-bl"];
+const NO_NATIVE_SQUIRCLE = "the card has no corner-shape: squircle where the engine draws one";
+const CORNERS_MISS_RADIUS = "the card's four fallback corners don't take its radius";
+const NO_CURVED_CLIP = "the fallback card isn't clipped by its own curved --sq-clip";
+
+/**
+ * What keeps the counter card from being a squircle, read from the parsed CSS rather than its text, so the order Ouro
+ * writes its declarations in doesn't matter. Only the card's own rule directly in each @supports branch counts, not a
+ * pseudo-element, an :is() or :where() form, or a rule nested in a container query.
+ */
+function counterCardSquircleProblems(root: Root): string[] {
+  const native: Map<string, string>[] = [];
+  const fallback: Map<string, string>[] = [];
+  root.walkAtRules("supports", (supports) => {
+    const branch = supports.params === NATIVE_SQUIRCLE ? native : supports.params === SQUIRCLE_FALLBACK ? fallback : null;
+    supports.each((node) => {
+      if (!branch || node.type !== "rule" || node.selector !== ".sj-counter-card") return;
+      const declarations = new Map<string, string>();
+      node.each((child) => {
+        if (child.type === "decl") declarations.set(child.prop, child.value);
+      });
+      branch.push(declarations);
+    });
+  });
+  // A corner takes the card's radius directly, or through an --sq-r the same rule sets to it.
+  const takesRadius = (rule: Map<string, string>, corner: string) =>
+    rule.get(corner) === "var(--ouro-sq-r)" || (rule.get(corner) === "var(--sq-r)" && rule.get("--sq-r") === "var(--ouro-sq-r)");
+  // Its corners are cubic curves, placed from the last point (curve by) or in the box (curve to); without them the clip is a rectangle.
+  const clipsWithCurves = (rule: Map<string, string>) =>
+    /^shape\(nonzero from -9999px -9999px\b.*\bcurve (?:by|to) /.test(rule.get("--sq-clip") ?? "") && rule.get("clip-path") === "var(--sq-clip)";
+
+  const problems: string[] = [];
+  if (!native.some((rule) => rule.get("corner-shape") === "squircle")) problems.push(NO_NATIVE_SQUIRCLE);
+  if (!fallback.some((rule) => CARD_CORNERS.every((corner) => takesRadius(rule, corner)))) problems.push(CORNERS_MISS_RADIUS);
+  if (!fallback.some(clipsWithCurves)) problems.push(NO_CURVED_CLIP);
+  return problems;
 }
 
 function listTextFiles(dirs: string[]): string[] {
@@ -197,15 +238,18 @@ describe("Spoonjoy UI design-system hygiene", () => {
     const card = /\.sj-counter-card \{[^}]*\}/.exec(readSourceFile("app/styles/tailwind.css"))?.[0];
     expect(card).toBeDefined();
     const out = postcss([squircleCorners()]).process(card!, { from: undefined }).css;
+    const problems = (css: string) => counterCardSquircleProblems(postcss.parse(css));
 
-    expect(out).toMatch(/@supports \(corner-shape: squircle\) \{\s*\.sj-counter-card \{\s*corner-shape: squircle/);
-    expect(out).toMatch(
-      /@supports \(not \(corner-shape: squircle\)\) and \(clip-path: shape\(from 0 0, close\)\) \{\s*\.sj-counter-card \{\s*--sq-tl: var\(--ouro-sq-r\);/,
-    );
-    // Its corners are cubic curves, placed from the last point (curve by) or in the box (curve to); without them the clip is a rectangle.
-    const clip = /\.sj-counter-card \{\s*--sq-clip: shape\(nonzero from -9999px -9999px[^;]*curve (?:by|to) [^;]*;\s*clip-path: var\(--sq-clip\)/;
-    expect(out).toMatch(clip);
-    expect(out.replace(/curve (?:by|to) /g, "line to ")).not.toMatch(clip);
+    expect(problems(out)).toEqual([]);
+    // Each check fails when what it reads breaks: the radius wiring, the curves, or the clip's tie to the card.
+    expect(problems(out.replaceAll("var(--ouro-sq-r)", "var(--sq-unset)"))).toEqual([CORNERS_MISS_RADIUS]);
+    expect(problems(out.replace(/curve (?:by|to) /g, "line to "))).toEqual([NO_CURVED_CLIP]);
+    expect(problems(out.replaceAll("clip-path: var(--sq-clip)", "clip-path: var(--sq-elsewhere)"))).toEqual([NO_CURVED_CLIP]);
+    const clipOnPseudo = postcss.parse(out);
+    clipOnPseudo.walkRules(".sj-counter-card", (rule) => {
+      if (rule.some((child) => child.type === "decl" && child.prop === "--sq-clip")) rule.selector = ".sj-counter-card::before";
+    });
+    expect(counterCardSquircleProblems(clipOnPseudo)).toEqual([NO_CURVED_CLIP]);
   });
 
   it("keeps page mastheads from stacking a top rule under the desktop nav", () => {

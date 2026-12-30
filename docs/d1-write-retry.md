@@ -75,11 +75,12 @@ The `scope` names below are the labels `retryD1Write` reports to the Worker tail
 | The `lastUsedAt` touch on an API token, and expiring an agent request | Best effort. When every try is lost, the touch is skipped with a warning and the request is answered as expired; neither fails the caller. |
 | Regenerating a cover in place, resubmitted after a lost answer | There is no new row to key on, so the resubmit starts the stylization job again. The job writes the same cover; the cost is one more image generation. |
 | A double tap on a cover job that reaches the server before the first job marks its start, or a placeholder resubmitted while it is still processing (the placeholder job records no start time) | The cover stays one row, but a second job can start on it and spend one more image generation. |
-| The Prisma branches used when there is no D1 binding | They run only in unit tests and scripts. Production always has the binding. |
+| The Prisma branches used when there is no D1 binding | They run in unit tests, in scripts, and in a local MCP server that falls back to plain SQLite. There a keyed shopping add and its saved answer are one Prisma transaction. Production always has the binding, and the local MCP server uses its own local one when Wrangler gives it one. |
 
 ## Adding a new write
 
 1. Pick a shape from the table above. A create gets an id before the first try. A toggle sends the target state. Anything that adds up gets a write-once claim: a shopping-list batch built for D1 (`runCompatibleShoppingListBatch` with `native`) must also pass `writeOnce`, because the branch without it is not retried.
 2. Wrap it: `retryD1Write({ scope: "<area>.<action>", applied }, write)`. Give `applied` a read that is true only if this try committed.
-3. Let `D1WriteUnavailableError` reach the caller's 503 path. Never map it to a 400 or a 500.
-4. Test it under `lost`, `lost-answer` and `late`, plus the give-up. Each case should end with the rows of one clean run.
+3. Look for the row, then create it? Two requests can both find nothing. Pass the create's failure to `afterUniqueRace`, so the one that loses uses the row the other made.
+4. Let `D1WriteUnavailableError` reach the caller's 503 path. Never map it to a 400 or a 500.
+5. Test it under `lost`, `lost-answer` and `late`, plus the give-up. Each case should end with the rows of one clean run.

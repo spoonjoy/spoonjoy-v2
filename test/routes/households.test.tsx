@@ -778,6 +778,9 @@ describe("/households/:id", () => {
     expect(statusOf(notOwner)).toBe(403);
     expect(payload(notOwner)).toEqual({ error: "Only an owner can invite people." });
     expect(statusOf(await send("ann", {}, refusing))).toBe(400);
+    const wrongNumber = await send("ann", { email: "555-0123" }, refusing);
+    expect(statusOf(wrongNumber)).toBe(400);
+    expect(payload(wrongNumber)).toEqual({ error: "That doesn't look right. Check it, and start a phone number with its country code, like +44." });
     const noMail = await send("ann", { email: "cal@example.com" }, baseEnv);
     expect(statusOf(noMail)).toBe(503);
     expect(payload(noMail)).toEqual({ error: "Email isn't set up on this Spoonjoy server. Make an invite link and send it to them yourself." });
@@ -1161,7 +1164,7 @@ describe("/households/:id", () => {
     render(<NoMail initialEntries={["/households/h1"]} />);
     await screen.findByRole("heading", { level: 1, name: "Home" });
     const linkOnly = screen.getByRole("form", { name: "Invite someone" });
-    expect(within(linkOnly).queryByLabelText(/Email address/)).toBeNull();
+    expect(within(linkOnly).queryByLabelText("Phone or email")).toBeNull();
     expect(within(linkOnly).queryByRole("button", { name: "Send invite" })).toBeNull();
     expect(within(linkOnly).getByRole("button", { name: "Copy invite link" })).toBeTruthy();
     cleanup();
@@ -1174,24 +1177,74 @@ describe("/households/:id", () => {
     expect(within(form).getByRole("option", { name: "Member: adds to the shared lists" })).toBeTruthy();
     const send = within(form).getByRole("button", { name: "Send invite" });
     expect(send.getAttribute("aria-disabled")).toBe("true");
-    await userEvent.type(within(form).getByLabelText(/Email address/), "cal@example.com");
+    await userEvent.type(within(form).getByLabelText("Phone or email"), "cal@example.com");
     expect(send.getAttribute("aria-disabled")).toBeNull();
     await userEvent.selectOptions(within(form).getByLabelText("They join as"), "viewer");
     await userEvent.click(send);
     expect(await screen.findByText("Invite sent to cal@example.com.")).toBeTruthy();
     expect(submitted).toEqual([{ role: "viewer", email: "cal@example.com", intent: "email-invite", token: expect.any(String) }]);
-    expect((within(form).getByLabelText(/Email address/) as HTMLInputElement).value).toBe("");
+    expect((within(form).getByLabelText("Phone or email") as HTMLInputElement).value).toBe("");
 
     // Copying a link afterwards leaves a newly typed address where it is.
-    await userEvent.type(within(form).getByLabelText(/Email address/), "dee@example.com");
+    await userEvent.type(within(form).getByLabelText("Phone or email"), "dee@example.com");
     await userEvent.click(within(form).getByRole("button", { name: "Copy invite link" }));
     expect(await screen.findByDisplayValue("https://spoonjoy.app/join/tok")).toBeTruthy();
-    expect((within(form).getByLabelText(/Email address/) as HTMLInputElement).value).toBe("dee@example.com");
+    expect((within(form).getByLabelText("Phone or email") as HTMLInputElement).value).toBe("dee@example.com");
 
     // An invite an earlier send made may still be on its way to the mail service, so the page doesn't say it was sent.
     await userEvent.click(send);
     expect(await screen.findByText("Your invite to dee@example.com was already made, so this didn't send another.")).toBeTruthy();
     expect(screen.queryByText(/Invite sent to/)).toBeNull();
+  });
+
+  it.each([true, false])("writes the text that invites a phone number, for the inviter to send (Android list: %s)", async (hasAndroidList) => {
+    const submitted: Array<Record<string, string>> = [];
+    const Stub = createTestRoutesStub([
+      {
+        path: "/households/:id",
+        Component: HouseholdPage,
+        loader: () => ({
+          linkInviteIds: ["tok"],
+          household: {
+            id: "h1",
+            name: "Home",
+            myRole: "owner",
+            canInvite: true,
+            canEmailInvites: true,
+            country: "US",
+            hasAndroidList,
+            emailInvites: [],
+            members: [{ userId: "ann", username: "ann_cooks", photoUrl: null, role: "owner", roleLabel: "Owner", me: true }],
+          },
+        }),
+        action: async ({ request }: { request: Request }) => {
+          submitted.push(Object.fromEntries((await request.formData()) as unknown as Iterable<[string, string]>));
+          return { inviteUrl: "https://spoonjoy.app/join/tok", inviteId: "tok", invitedAs: "as a member", inviteDays: 14 };
+        },
+      },
+    ]);
+    render(<Stub initialEntries={["/households/h1"]} />);
+    await userEvent.type(await screen.findByLabelText("Phone or email"), "(415) 555-0123");
+    await userEvent.click(screen.getByRole("button", { name: "Write the text" }));
+    const link = await screen.findByRole("link", { name: "Text it to +14155550123" });
+    // Written, so the field is ready for the next person and nothing is left to keep as unsent.
+    expect(screen.getByLabelText("Phone or email")).toHaveValue("");
+    // The number stays on this device: the server never gets it, and analytics skips the button that shows it.
+    expect(submitted.map(({ intent }) => intent)).toEqual(["invite"]);
+    expect(submitted[0]).not.toHaveProperty("email");
+    expect(link.className).toContain("ph-no-capture");
+    const href = link.getAttribute("href")!;
+    expect(href).toMatch(/^sms:\+14155550123\?&body=/);
+    const words = decodeURIComponent(href.split("&body=")[1]!);
+    expect(words).toBe(
+      hasAndroidList
+        ? `Join Home on Spoonjoy: https://spoonjoy.app/join/tok\n\nOn Android? Hear when the app is out: https://spoonjoy.app/android#${contactFragment("+14155550123")}`
+        : "Join Home on Spoonjoy: https://spoonjoy.app/join/tok",
+    );
+
+    // A link copied afterwards is for anyone, so it is not offered to that number.
+    await userEvent.click(screen.getByRole("button", { name: "Copy invite link" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: /^Text it to/ })).toBeNull());
   });
 
   it("lists invites waiting to join under their heading, each with a way to cancel it", async () => {
