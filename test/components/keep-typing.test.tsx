@@ -110,6 +110,7 @@ describe("KeepTyping", () => {
       const host = document.body.appendChild(document.createElement("div"));
       host.innerHTML = renderToString(page);
       if (!beforeCode) noteEarlyTyping();
+      fireEvent.input(host);
       fireEvent.input(description(), { target: { value: "Soft rice, with lemon." } });
       if (beforeCode) noteEarlyTyping();
       const root = await act(async () => hydrateRoot(host, page));
