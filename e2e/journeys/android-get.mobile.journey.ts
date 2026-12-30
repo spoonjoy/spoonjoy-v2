@@ -15,13 +15,13 @@ test.describe("Get Spoonjoy on an Android phone", () => {
     await page.goto(`/get#${Buffer.from(INVITED).toString("base64url")}`);
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 1, name: "No Android app yet", exact: true })).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue(INVITED);
+    await expect(page.getByRole("textbox", { name: "Phone or email" })).toHaveValue(INVITED);
     await expect(page).toHaveURL(/\/android$/);
 
     await page.reload();
     await waitForHydration(page);
     await expect(page.getByRole("heading", { level: 1, name: "No Android app yet", exact: true })).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Phone or email" })).toHaveValue("");
   });
 
   test("the footer's app link leads there too", async ({ page }) => {

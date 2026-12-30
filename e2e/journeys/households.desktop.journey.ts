@@ -456,7 +456,7 @@ test.describe("Households", () => {
       await invited.goto(androidLink);
       await waitForHydration(invited);
       await expect(invited.getByRole("heading", { level: 1, name: "No Android app yet", exact: true })).toBeVisible();
-      await expect(invited.getByRole("textbox", { name: "Email" })).toHaveValue(address);
+      await expect(invited.getByRole("textbox", { name: "Phone or email" })).toHaveValue(address);
       await expect(invited).toHaveURL(/\/android$/);
       await attachScreenshot(testInfo, invited, "invited-android-phone-address-filled-412");
       const requests = sent.join("\n");
