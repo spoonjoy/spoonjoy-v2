@@ -67,6 +67,7 @@ import { useWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
+import { tellWhenAnswered } from "~/domains/community-and-federation";
 
 export async function loader({ request, params, context }: Route.LoaderArgs) {
   return loadRecipeDetail({ request, params, context });
@@ -340,8 +341,6 @@ function RecipeDetail() {
     toggle.focus();
     setCookbookToFocus(null);
   }, []);
-  const addToListSubmissionCount = useRef(0);
-  const lastHandledAddToListSubmissionCount = useRef(0);
   // One add per tap that succeeds: a tap after a 503, or a double tap, carries the same token and
   // adds the ingredients once; a success makes a fresh token for the next add.
   const [addToListToken, renewAddToListToken] = useWriteToken();
@@ -464,16 +463,21 @@ function RecipeDetail() {
     }
 
     sendElsewhere("routes/shopping-list", () => {
-      addToListSubmissionCount.current += 1;
-      void addToListFetcher.submit(
-        {
-          intent: "addFromRecipe",
-          recipeId: recipe.id,
-          scaleFactor: String(scaleFactor),
-          writeToken: addToListToken,
-        },
-        { method: "post", action: "/shopping-list" }
-      );
+      const form = new FormData();
+      form.set("intent", "addFromRecipe");
+      form.set("recipeId", recipe.id);
+      form.set("scaleFactor", String(scaleFactor));
+      form.set("writeToken", addToListToken);
+      tellWhenAnswered(form, (answer) => {
+        if (answer?.retryable && typeof answer.error === "string") {
+          toast(answer.error, { tone: "destructive" });
+        } else if (answer?.success === true) {
+          renewAddToListToken();
+          setIsAlreadyInList(true);
+          toast(`${ingredientCount} items added at ${scaleFactor}x`, { tone: "success" });
+        }
+      });
+      void addToListFetcher.submit(form, { method: "post", action: "/shopping-list" });
     });
 
     /* istanbul ignore next -- @preserve PostHog client-only analytics */
@@ -484,7 +488,7 @@ function RecipeDetail() {
         scale_factor: scaleFactor,
       });
     }
-  }, [addToListFetcher, sendElsewhere, recipe.id, scaleFactor, addToListToken, posthog, isAuthenticated, loginRedirect]);
+  }, [addToListFetcher, sendElsewhere, recipe.id, scaleFactor, addToListToken, ingredientCount, renewAddToListToken, posthog, isAuthenticated, loginRedirect]);
 
   const handleEnterCookMode = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -601,31 +605,6 @@ function RecipeDetail() {
       </Button>
     </div>
   );
-
-  useEffect(() => {
-    const answer = addToListFetcher.state === "idle" && addToListFetcher.data && typeof addToListFetcher.data === "object"
-      ? addToListFetcher.data as { success?: unknown; retryable?: unknown; error?: unknown }
-      : null;
-    const wasSuccessful = answer?.success === true;
-    // The database was briefly unavailable: say so, and keep the token, so tapping again adds once.
-    const unavailable = answer?.retryable === true && typeof answer.error === "string" ? answer.error : null;
-
-    if (
-      (!wasSuccessful && !unavailable) ||
-      addToListSubmissionCount.current === lastHandledAddToListSubmissionCount.current
-    ) {
-      return;
-    }
-
-    lastHandledAddToListSubmissionCount.current = addToListSubmissionCount.current;
-    if (unavailable) {
-      toast(unavailable, { tone: "destructive" });
-      return;
-    }
-    renewAddToListToken();
-    setIsAlreadyInList(true);
-    toast(`${ingredientCount} items added at ${scaleFactor}x`, { tone: "success" });
-  }, [addToListFetcher.state, addToListFetcher.data, ingredientCount, scaleFactor, renewAddToListToken]);
 
   // The tab bar is hidden in cook mode so it never covers the step controls.
   useDockSuppressed(isCookMode);
