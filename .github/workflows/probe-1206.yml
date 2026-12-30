@@ -1,30 +1,68 @@
-name: Probe 1206, does the page move while it loads
+name: Probe 1206, Ouro check
 on:
   push:
     branches: [probe/steps-1206]
-permissions:
-  contents: read
+
+permissions: {}
+
+concurrency:
+  group: probe-1206-ouro-check
+  cancel-in-progress: false
+
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
-  code:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with: { persist-credentials: false, ref: slugger/steps-layout-shift-1206, fetch-depth: 0 }
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with: { node-version: '22' }
-      - run: corepack enable && pnpm install --frozen-lockfile
-      - run: pnpm exec prisma generate
-        continue-on-error: true
-      - run: pnpm run typecheck
-        if: always()
-      - run: pnpm lint
-        if: always()
-      - run: pnpm run check:journeys
-        if: always()
-      - run: pnpm hx:source-rules --base origin/main
-        if: always()
-      - run: DATABASE_URL=file:./test.db pnpm exec prisma db push --skip-generate
-        if: always()
-      - run: pnpm test --run test/components/cook test/components/ui
-        if: always()
+        with:
+          persist-credentials: false
+          ref: slugger/steps-layout-shift-1206
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Activate pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the Prisma client
+        run: pnpm prisma:generate
+
+      - name: Create and seed the local database
+        run: |
+          pnpm run verify:clean:migrations
+          pnpm db:seed
+
+      - name: Build for production
+        run: pnpm run build
+
+      - name: Serve the build
+        run: |
+          pnpm exec wrangler dev --local --port 8787 --persist-to .wrangler/state --var NODE_ENV:development --var SPOONJOY_BASE_URL:http://localhost:8787 --var "SESSION_SECRET:$(openssl rand -hex 32)" > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for _ in $(seq 60); do curl -fsS -o /dev/null http://localhost:8787/recipes && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/wrangler.log"
+          exit 1
+
+      - uses: ourostack/ouro-ui/.github/actions/check@b10010195041c9008de2f061a1a511138341ea3f # v1.3.1355
+        with:
+          targets: http://localhost:8787/
+          crawl: "true"
+          sizes: 320x640,390x844,844x390,768x1024,1440x900
+
+      - name: Show the server's log
+        if: ${{ !cancelled() }}
+        run: tail -40 "$RUNNER_TEMP/wrangler.log"
