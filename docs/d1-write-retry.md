@@ -75,7 +75,7 @@ The `scope` names below are the labels `retryD1Write` reports to the Worker tail
 | The `lastUsedAt` touch on an API token, and expiring an agent request | Best effort. When every try is lost, the touch is skipped with a warning and the request is answered as expired; neither fails the caller. |
 | Regenerating a cover in place, resubmitted after a lost answer | There is no new row to key on, so the resubmit starts the stylization job again. The job writes the same cover; the cost is one more image generation. |
 | A double tap on a cover job that reaches the server before the first job marks its start, or a placeholder resubmitted while it is still processing (the placeholder job records no start time) | The cover stays one row, but a second job can start on it and spend one more image generation. |
-| The Prisma branches used when there is no D1 binding | They run only in unit tests and scripts. Production always has the binding. |
+| The Prisma branches used when there is no D1 binding | They run in unit tests, in scripts, and in a local MCP server that falls back to plain SQLite. There a keyed shopping add and its saved answer are one Prisma transaction. Production always has the binding, and the local MCP server uses its own local one when Wrangler gives it one. |
 
 ## Adding a new write
 

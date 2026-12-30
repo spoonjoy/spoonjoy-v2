@@ -69,12 +69,13 @@ describe("db.server", () => {
         getPlatformProxy: vi.fn(async () => ({ env: { DB: mockD1 } })),
       }));
 
-      const { getLocalDb } = await import("~/lib/db.server");
+      const { getLocalD1, getLocalDb } = await import("~/lib/db.server");
       const db = await getLocalDb();
       const cachedDb = await getLocalDb();
 
       expect(db).toBeDefined();
       expect(cachedDb).toBe(db);
+      expect(await getLocalD1()).toBe(mockD1);
       expect(typeof db.$connect).toBe("function");
     });
 
@@ -125,10 +126,11 @@ describe("db.server", () => {
         getPlatformProxy: vi.fn(async () => ({ env: {} })),
       }));
 
-      const { getLocalDb } = await import("~/lib/db.server");
+      const { getLocalD1, getLocalDb } = await import("~/lib/db.server");
       const db = await getLocalDb();
 
       expect(db).toBeDefined();
+      expect(await getLocalD1()).toBeNull();
       expect(typeof db.$connect).toBe("function");
     });
 

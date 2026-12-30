@@ -15,6 +15,8 @@ import {
   type D1WriteResult,
 } from "~/lib/d1-write.server";
 
+type Database = PrismaClient | Prisma.TransactionClient;
+
 // The quantity a shopping-list row ends up with when an amount is added to an existing row with
 // the same ingredient and unit. A live row (checked or not) merges: the added amount goes on top
 // of what is already there. A removed or cleared row is kept only as a record to reuse (the
@@ -311,7 +313,7 @@ export function createCompatibleShoppingListD1Batch<T = never>(
 }
 
 export async function findActiveShoppingListItem(
-  database: PrismaClient,
+  database: Database,
   identity: ShoppingListItemIdentity,
 ): Promise<ShoppingListItem | null> {
   return database.shoppingListItem.findFirst({
@@ -321,7 +323,7 @@ export async function findActiveShoppingListItem(
 }
 
 export async function findCompatibleShoppingListItem(
-  database: PrismaClient,
+  database: Database,
   identity: ShoppingListItemIdentity,
 ): Promise<ShoppingListItem | null> {
   const active = await findActiveShoppingListItem(database, identity);
@@ -353,7 +355,7 @@ export interface ShoppingListItemAddition {
  * counts the rows the search triggers write).
  */
 export async function addToShoppingListItem(
-  database: PrismaClient,
+  database: Database,
   addition: ShoppingListItemAddition,
 ): Promise<number> {
   const updatedAt = d1Timestamp(new Date());
@@ -378,7 +380,7 @@ export async function addToShoppingListItem(
  * the list is gone.
  */
 async function insertShoppingListItemIfAbsent(
-  database: PrismaClient,
+  database: Database,
   item: ShoppingListItemIdentity & {
     id: string;
     quantity: number | null;
@@ -428,7 +430,7 @@ const SHOPPING_LIST_ITEM_ADD_ATTEMPTS = 3;
  * fresh read gives. Returns the item written, or null when the list itself no longer exists.
  */
 export async function addShoppingListItem(
-  database: PrismaClient,
+  database: Database,
   add: ShoppingListItemAdd,
 ): Promise<{ created: boolean; id: string } | null> {
   for (let attempt = 1; attempt <= SHOPPING_LIST_ITEM_ADD_ATTEMPTS; attempt += 1) {
@@ -545,6 +547,14 @@ export function coalesceShoppingRecipeIngredients(
 
 const SHOPPING_LIST_BATCH_ATTEMPTS = 3;
 
+/** Runs the writes as one transaction: the caller's, when `database` is already one, else a new one. */
+async function runTogether<T>(database: Database, operations: Array<Prisma.PrismaPromise<T>>): Promise<T[]> {
+  if ("$transaction" in database) return database.$transaction(operations);
+  const items: T[] = [];
+  for (const operation of operations) items.push(await operation);
+  return items;
+}
+
 /**
  * Builds and runs a shopping-list batch: one D1 batch on the Worker, one Prisma
  * `$transaction` without a binding. When the batch loses a race (a guard found the rows it
@@ -552,7 +562,7 @@ const SHOPPING_LIST_BATCH_ATTEMPTS = 3;
  * so it is built again from fresh reads, up to three times in all.
  */
 export async function runCompatibleShoppingListBatch<T, Metadata>(
-  database: PrismaClient,
+  database: Database,
   build: () => Promise<CompatibleBatch<T, Metadata>>,
 ): Promise<{ items: T[]; metadata: Metadata }> {
   const execute = async () => {
@@ -585,7 +595,7 @@ export async function runCompatibleShoppingListBatch<T, Metadata>(
       items = batch.native.items(results);
     } else {
       items = batch.operations.length > 0
-        ? await database.$transaction(batch.operations)
+        ? await runTogether(database, batch.operations)
         : [];
     }
     return { items, metadata: batch.metadata };
