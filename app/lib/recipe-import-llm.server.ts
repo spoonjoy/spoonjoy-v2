@@ -1,14 +1,16 @@
 /**
- * LLM fallback extractor for recipe-import.
+ * The AI that reads a recipe out of text or a photo for recipe-import: OpenAI,
+ * or Gemini on a server that has only a Gemini key.
  *
- * The runner is dependency-injectable via `clientFactory` so unit tests never
- * touch a real OpenAI client and no real OpenAI calls occur.
+ * The OpenAI runner is dependency-injectable via `clientFactory` so unit tests
+ * never touch a real OpenAI client and no real OpenAI calls occur.
  */
 
 import { z } from "zod";
 import { APIError } from "openai/core/error";
 import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from "~/lib/openai-client.server";
 import { extractOpenAIErrorFields } from "~/lib/openai-error.server";
+import { DEFAULT_GEMINI_TEXT_MODEL, geminiGenerateJson } from "~/lib/gemini-text.server";
 
 export const DEFAULT_RECIPE_LLM_MODEL = "gpt-4o-mini";
 export const DEFAULT_RECIPE_LLM_TIMEOUT_MS = 30_000;
@@ -16,6 +18,9 @@ const MAX_PROMPT_CHARS = 50_000;
 
 export interface RecipeLlmEnv {
   OPENAI_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  GOOGLE_API_KEY?: string;
+  GEMINI_TEXT_MODEL?: string;
   RECIPE_LLM_MODEL?: string;
   RECIPE_LLM_TIMEOUT_MS?: string;
 }
@@ -61,9 +66,15 @@ export interface RecipePhoto {
   dataUrl: string;
 }
 
+export type RecipeLlmKeyName = "OPENAI_API_KEY" | "GEMINI_API_KEY" | "GOOGLE_API_KEY";
+
 export interface RecipeLlmRunner {
-  /** LLM provider backing this runner (always `openai` today). */
+  /** LLM provider backing this runner: `openai` or `gemini`. */
   readonly provider?: string;
+  /** The setting that holds this runner's key, to name it when the service refuses it. */
+  readonly keyName?: RecipeLlmKeyName;
+  /** The photo types this runner reads, when it can't read all of `RECIPE_PHOTO_TYPES`. */
+  readonly photoTypes?: readonly string[];
   /** Resolved model id (e.g. `gpt-4o-mini`). */
   readonly model?: string;
   extract(text: string): Promise<ExtractedRecipe>;
@@ -113,6 +124,19 @@ const RECIPE_RESPONSE_JSON_SCHEMA = {
     required: ["title", "description", "servings", "ingredients", "steps"],
     additionalProperties: false,
   },
+} as const;
+
+/** The same answer in Gemini's form of a schema. */
+const GEMINI_RECIPE_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    description: { type: "string", nullable: true },
+    servings: { type: "string", nullable: true },
+    ingredients: { type: "array", items: { type: "string" } },
+    steps: { type: "array", items: { type: "string" } },
+  },
+  required: ["title", "description", "servings", "ingredients", "steps"],
 } as const;
 
 const SYSTEM_PROMPT =
@@ -192,6 +216,23 @@ function mapOpenAIError(err: unknown): RecipeLlmError {
   throw err;
 }
 
+function parseExtractedRecipe(content: string, service: "OpenAI" | "Gemini"): ExtractedRecipe {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch (err) {
+    throw new RecipeLlmError(`${service} returned non-JSON content`, err);
+  }
+  const validated = ParsedLlmRecipeSchema.safeParse(parsed);
+  if (!validated.success) {
+    throw new RecipeLlmError(
+      `${service} response failed schema validation: ${validated.error.message}`,
+      validated.error,
+    );
+  }
+  return validated.data;
+}
+
 export interface CreateRecipeLlmRunnerOpts {
   clientFactory?: (config: {
     apiKey: string;
@@ -250,23 +291,11 @@ export function createOpenAIRecipeLlmRunner(
     if (!content) {
       throw new RecipeLlmError("OpenAI returned empty content");
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(content);
-    } catch (err) {
-      throw new RecipeLlmError("OpenAI returned non-JSON content", err);
-    }
-    const validated = ParsedLlmRecipeSchema.safeParse(parsed);
-    if (!validated.success) {
-      throw new RecipeLlmError(
-        `OpenAI response failed schema validation: ${validated.error.message}`,
-        validated.error,
-      );
-    }
-    return validated.data;
+    return parseExtractedRecipe(content, "OpenAI");
   }
   return {
     provider: RECIPE_LLM_PROVIDER,
+    keyName: "OPENAI_API_KEY",
     model,
     extract(text) {
       return complete([
@@ -285,6 +314,56 @@ export function createOpenAIRecipeLlmRunner(
           ],
         },
       ]);
+    },
+  };
+}
+
+/** The setting that holds the key recipe-import reads with, OpenAI's first; null when the server has no AI. */
+export function recipeLlmKeyName(env: RecipeLlmEnv | null | undefined): RecipeLlmKeyName | null {
+  const names: RecipeLlmKeyName[] = ["OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"];
+  return names.find((name) => env?.[name]?.trim()) ?? null;
+}
+
+/** The runner for whichever key {@link recipeLlmKeyName} finds. */
+export function createRecipeLlmRunner(env: RecipeLlmEnv): RecipeLlmRunner {
+  const keyName = recipeLlmKeyName(env);
+  return keyName === "GEMINI_API_KEY" || keyName === "GOOGLE_API_KEY"
+    ? createGeminiRecipeLlmRunner(env, keyName)
+    : createOpenAIRecipeLlmRunner(env);
+}
+
+function createGeminiRecipeLlmRunner(env: RecipeLlmEnv, keyName: "GEMINI_API_KEY" | "GOOGLE_API_KEY"): RecipeLlmRunner {
+  const config = {
+    apiKey: env[keyName]!.trim(),
+    model: env.GEMINI_TEXT_MODEL?.trim() || DEFAULT_GEMINI_TEXT_MODEL,
+    timeoutMs: resolveTimeout(env.RECIPE_LLM_TIMEOUT_MS),
+  };
+  async function complete(
+    prompt: Pick<Parameters<typeof geminiGenerateJson>[0], "systemPrompt" | "userText" | "image">,
+  ): Promise<ExtractedRecipe> {
+    let content: string;
+    try {
+      content = await geminiGenerateJson({ ...prompt, config, responseSchema: GEMINI_RECIPE_RESPONSE_SCHEMA });
+    } catch (err) {
+      throw new RecipeLlmError("Gemini gave no recipe", err);
+    }
+    return parseExtractedRecipe(content, "Gemini");
+  }
+  return {
+    provider: "gemini",
+    keyName,
+    model: config.model,
+    photoTypes: ["image/jpeg", "image/png", "image/webp"],
+    extract(text) {
+      return complete({ systemPrompt: SYSTEM_PROMPT, userText: text });
+    },
+    extractFromPhoto({ dataUrl }) {
+      const comma = dataUrl.indexOf(",");
+      return complete({
+        systemPrompt: PHOTO_SYSTEM_PROMPT,
+        userText: PHOTO_USER_PROMPT,
+        image: { mimeType: dataUrl.slice("data:".length, dataUrl.indexOf(";")), data: dataUrl.slice(comma + 1) },
+      });
     },
   };
 }

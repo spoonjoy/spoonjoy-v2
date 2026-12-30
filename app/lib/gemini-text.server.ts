@@ -1,7 +1,7 @@
 /**
- * Gemini structured-JSON text completion — the **fallback** provider for
- * Spoonjoy's text LLM features (ingredient parsing today; recipe import later)
- * when the primary provider (OpenAI) is unavailable.
+ * Gemini structured-JSON completion: the fallback for ingredient parsing when the
+ * primary provider (OpenAI) is unavailable, and the reader for recipe imports on
+ * a server set to Gemini.
  *
  * Calls Google's `generativelanguage` `:generateContent` endpoint with a JSON
  * `responseSchema`, so the model is constrained to emit schema-shaped JSON. The
@@ -18,6 +18,9 @@ const GENERATIVELANGUAGE_MODELS_URL =
 
 /** Default Gemini text model. Overridable via `GEMINI_TEXT_MODEL`. */
 export const DEFAULT_GEMINI_TEXT_MODEL = "gemini-2.5-flash";
+
+/** The `code` of a refused key. Google answers one with a plain 400, so the status alone can't tell. */
+export const GEMINI_KEY_REFUSED = "API_KEY_INVALID";
 
 /** Default per-call timeout for the Gemini text fallback. */
 export const DEFAULT_GEMINI_TEXT_TIMEOUT_MS = 8_000;
@@ -76,12 +79,14 @@ function geminiTextApiError(response: Response, body: string): GeminiTextError {
   }
   const googleError =
     typeof payload === "object" && payload !== null && "error" in payload
-      ? (payload as { error?: { message?: string; status?: string } }).error
+      ? (payload as { error?: { message?: string; status?: string; details?: unknown } }).error
       : undefined;
+  const details = Array.isArray(googleError?.details) ? googleError.details as Array<{ reason?: unknown } | null> : [];
+  const keyRefused = details.some((detail) => detail?.reason === GEMINI_KEY_REFUSED);
   const message = googleError?.message ?? response.statusText;
   return new GeminiTextError(
     `Gemini text generation failed with status ${response.status}: ${message}`,
-    { status: response.status, code: googleError?.status ?? String(response.status) },
+    { status: response.status, code: keyRefused ? GEMINI_KEY_REFUSED : googleError?.status ?? String(response.status) },
   );
 }
 
@@ -95,11 +100,17 @@ export async function geminiGenerateJson(input: {
   config: GeminiTextConfig;
   systemPrompt: string;
   userText: string;
+  /** A picture to read along with the text; `data` is base64. */
+  image?: { mimeType: string; data: string };
   responseSchema: unknown;
   /** Caps the answer's length (thinking tokens included on Gemini 2.5). Unset: the model default. */
   maxOutputTokens?: number;
 }): Promise<string> {
-  const { config, systemPrompt, userText, responseSchema, maxOutputTokens } = input;
+  const { config, systemPrompt, userText, image, responseSchema, maxOutputTokens } = input;
+  // The network call's own error for a key that can't go in a header repeats the key.
+  if (!/^[\x21-\x7e]+$/.test(config.apiKey)) {
+    throw new GeminiTextError("The Gemini key holds a character no key has, such as a line break", { code: GEMINI_KEY_REFUSED });
+  }
   const fetchImpl = config.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
@@ -117,7 +128,7 @@ export async function geminiGenerateJson(input: {
         },
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userText }] }],
+          contents: [{ role: "user", parts: [{ text: userText }, ...(image ? [{ inlineData: image }] : [])] }],
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema,

@@ -804,23 +804,11 @@ async function recordNativeSession() {
   await api("cooking-now", "GET", "cooking-now", { token: chef, endpoint: "GET /api/v1/cooking-now" });
   await api("me-sync", "GET", "me/sync", { token: chef, query: { limit: "20" }, endpoint: "GET /api/v1/me/sync" });
 
-  // Recipe import: without the import provider's secret the API answers with a blocker, and with it
+  // Recipe import: one that needs AI, on a server with none, gets a blocker; the next gets
   // the parsed recipe. The provider call itself is replaced by a fixed parse.
-  const importSource = {
-    type: "json-ld",
-    url: "https://recipes.example/garlic-bread",
-    jsonLd: {
-      "@context": "https://schema.org",
-      "@type": "Recipe",
-      name: "Garlic Bread",
-      recipeYield: "4",
-      recipeIngredient: ["1 baguette", "3 cloves garlic", "4 tbsp butter"],
-      recipeInstructions: [{ "@type": "HowToStep", text: "Spread garlic butter on the bread and bake." }],
-    },
-  };
   await api("recipe-import-blocked", "POST", "recipes/import", {
     token: chef,
-    body: { clientMutationId: "cm_recipe_import_blocked", source: importSource },
+    body: { clientMutationId: "cm_recipe_import_blocked", source: { type: "json-ld", url: null, jsonLd: { "@type": "Recipe", name: "Garlic Bread" } } },
     endpoint: "POST /api/v1/recipes/import",
   });
   vi.spyOn(recipeImport, "importRecipeFromSource").mockImplementation(async (options) => {

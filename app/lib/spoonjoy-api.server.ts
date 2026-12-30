@@ -217,7 +217,7 @@ export interface SpoonjoyApiContext {
   defaultOwnerEmail?: string;
   allowOwnerEmailFallback?: boolean;
   waitUntil?: (promise: Promise<unknown>) => void;
-  env?: (ImageGenEnv & { DB?: unknown; SPOONJOY_BASE_URL?: string; SESSION_SECRET?: string; NODE_ENV?: string } & ServerAccessEnv & CookProgressEnv & VapidEnv & PostHogServerEnv & NonNullable<FlagEnv>) | null;
+  env?: (ImageGenEnv & { DB?: unknown; GEMINI_TEXT_MODEL?: string; SPOONJOY_BASE_URL?: string; SESSION_SECRET?: string; NODE_ENV?: string } & ServerAccessEnv & CookProgressEnv & VapidEnv & PostHogServerEnv & NonNullable<FlagEnv>) | null;
   bucket?: R2Bucket;
   imageGenRunner?: ImageGenRunner;
   allowLocalImageFallback?: boolean;

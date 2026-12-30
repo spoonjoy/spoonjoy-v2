@@ -59,6 +59,7 @@ export async function resolveApiPrincipal(
 }
 
 interface CloudflareEnvLike extends ImageGenEnv {
+  GEMINI_TEXT_MODEL?: string;
   DB?: unknown;
   SPOONJOY_BASE_URL?: string;
   VAPID_PUBLIC_KEY?: string;
@@ -100,6 +101,7 @@ export function buildSpoonjoyApiContext(params: {
           OPENAI_API_KEY: cloudflareEnv.OPENAI_API_KEY,
           GOOGLE_API_KEY: cloudflareEnv.GOOGLE_API_KEY,
           GEMINI_API_KEY: cloudflareEnv.GEMINI_API_KEY,
+          GEMINI_TEXT_MODEL: cloudflareEnv.GEMINI_TEXT_MODEL,
           GEMINI_IMAGE_MODEL: cloudflareEnv.GEMINI_IMAGE_MODEL,
           GEMINI_IMAGE_TIMEOUT_MS: cloudflareEnv.GEMINI_IMAGE_TIMEOUT_MS,
           IMAGE_PROVIDER_PRIMARY: cloudflareEnv.IMAGE_PROVIDER_PRIMARY,

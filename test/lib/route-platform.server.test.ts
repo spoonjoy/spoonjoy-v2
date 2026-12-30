@@ -55,6 +55,7 @@ describe("route-platform.server", () => {
         cloudflare: {
           env: {
             OPENAI_API_KEY: "cf-key",
+            GEMINI_API_KEY: "cf-gemini",
             GOOGLE_API_KEY: "cf-google",
             GEMINI_TEXT_MODEL: "cf-gemini-model",
             GEMINI_TEXT_TIMEOUT_MS: "5000",
@@ -75,6 +76,7 @@ describe("route-platform.server", () => {
       OPENAI_API_KEY: "cf-key",
       // Gemini fallback keys MUST flow through (else the fallback is dead on
       // the interactive parse surfaces).
+      GEMINI_API_KEY: "cf-gemini",
       GOOGLE_API_KEY: "cf-google",
       GEMINI_TEXT_MODEL: "cf-gemini-model",
       GEMINI_TEXT_TIMEOUT_MS: "5000",

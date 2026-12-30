@@ -765,9 +765,9 @@ test.describe("Recipe create and edit", () => {
     }
   });
 
-  // QA has no OpenAI key (see AGENTS.md), so import answers that it isn't switched on rather than
-  // reading the page; if that secret is ever added to QA, this test must import a seeded page
-  // instead. It writes nothing, so it is not tagged @mutates.
+  // QA has no OpenAI or Gemini key (see AGENTS.md), so a page with no recipe data on it, a text or a
+  // photo is answered with that; if such a secret is ever added to QA, this test must import a seeded
+  // page instead. It writes nothing, so it is not tagged @mutates.
   test("a chef is offered import first on New Recipe, by link, text or photo, and gets a plain answer when it is unavailable", async ({
     page,
     expectAccessible,
@@ -778,14 +778,14 @@ test.describe("Recipe create and edit", () => {
     await expect(importHeading).toBeVisible();
     await expect(page.getByRole("radio", { name: "From a link", exact: true })).toHaveAttribute("aria-checked", "true");
     // The answer shows under the field it is about, as that field's error.
-    const importAnswer = page.getByText("Importing isn't switched on here yet. You can still write the recipe below.", { exact: true });
+    const importAnswer = page.getByText("Spoonjoy needs AI to read this recipe, and AI isn't switched on here. You can still write the recipe below.", { exact: true });
 
-    await page.getByLabel(requiredLabel("Recipe link"), { exact: true }).fill("https://example.com/recipes/weeknight-soup");
+    await page.getByLabel(requiredLabel("Recipe link"), { exact: true }).fill("https://example.com/?recipe=weeknight-soup");
     await page.getByRole("button", { name: "Import recipe", exact: true }).click();
     await expect(importAnswer).toBeVisible();
     await expect(page).toHaveURL(pathUrl("/recipes/new"));
     const linkField = page.getByLabel(requiredLabel("Recipe link"), { exact: true });
-    await linkField.fill("https://example.com/recipes/another-soup");
+    await linkField.fill("https://example.com/?recipe=another-soup");
     await expect(linkField).not.toHaveAttribute("aria-invalid", "true");
     await page.getByRole("button", { name: "Import recipe", exact: true }).click();
     await expect(importAnswer).toBeVisible();

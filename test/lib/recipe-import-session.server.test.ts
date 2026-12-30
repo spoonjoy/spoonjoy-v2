@@ -278,20 +278,31 @@ describe("importRecipeForSession", () => {
 
   it("ignores a deleted earlier import of the same link", async () => {
     await db.recipe.create({ data: { title: "Old", chefId, sourceUrl: "https://example.com/r", deletedAt: new Date() } });
-    const outcome = await importRecipeForSession(args({ kind: "link", url: "https://example.com/r" }, { context: context({ OPENAI_API_KEY: " " }) }));
-    expect(outcome).toEqual({ ok: false, kind: "link", message: IMPORT_MESSAGES.unavailable });
+    const outcome = await importRecipeForSession(args({ kind: "link", url: "https://example.com/r" }, {
+      pipeline: { fetchImpl: vi.fn(async () => htmlResponse("<html><body>No food here</body></html>")) as unknown as typeof fetch, llmRunner: llm({ title: "" }) },
+    }));
+    expect(outcome).toEqual({ ok: false, kind: "link", message: "Spoonjoy found no recipe on that page. Paste the recipe text instead." });
   });
 
-  it("says import is not switched on when the server has no model key, like the API does", async () => {
-    expect(await importRecipeForSession(args({ kind: "link", url: "https://example.com/r" }, { context: context(null) }))).toEqual({
+  it("says the recipe needs AI when the server has no model key, like the API does", async () => {
+    for (const noAi of [context(null), context({ OPENAI_API_KEY: " " }), {} as AppLoadContext]) {
+      expect(await importRecipeForSession(args({ kind: "text", text: "toast" }, { context: noAi }))).toEqual({
+        ok: false,
+        kind: "text",
+        message: IMPORT_MESSAGES.unavailable,
+      });
+    }
+  });
+
+  it("offers other photo types when the server's AI can't read this one", async () => {
+    const outcome = await importRecipeForSession(args(
+      { kind: "photo", photo: photoFile("image/gif") },
+      { context: context({ GEMINI_API_KEY: "k" }) },
+    ));
+    expect(outcome).toEqual({
       ok: false,
-      kind: "link",
-      message: IMPORT_MESSAGES.unavailable,
-    });
-    expect(await importRecipeForSession(args({ kind: "link", url: "https://example.com/r" }, { context: {} as AppLoadContext }))).toEqual({
-      ok: false,
-      kind: "link",
-      message: IMPORT_MESSAGES.unavailable,
+      kind: "photo",
+      message: "The AI on this server can't read that kind of photo. Try a JPEG, PNG or WebP photo, or paste the recipe instead.",
     });
   });
 
@@ -366,10 +377,9 @@ describe("importRecipeForSession", () => {
       await importRecipeForSession(args({ kind: "photo", photo: photoFile() }, { pipeline: { llmRunner: { extract: vi.fn(), extractFromPhoto: refuse } } })),
     ];
     expect(outcomes).toEqual([
-      { ok: false, kind: "text", message: IMPORT_MESSAGES.aiKeyRejected },
-      { ok: false, kind: "photo", message: IMPORT_MESSAGES.aiKeyRejected },
+      { ok: false, kind: "text", message: expect.stringContaining("rejected this server's OPENAI_API_KEY") },
+      { ok: false, kind: "photo", message: expect.stringContaining("rejected this server's OPENAI_API_KEY") },
     ]);
-    expect(IMPORT_MESSAGES.aiKeyRejected).toContain("OPENAI_API_KEY");
     expect(JSON.stringify(outcomes)).not.toContain("made-up-key");
   });
 
@@ -394,14 +404,10 @@ describe("importRecipeForSession", () => {
     expect(ledger.map((row) => [row.kind, row.count])).toEqual([["import-photo", 1]]);
   });
 
-  it("says import is not switched on for a photo when the server has no model key", async () => {
-    const runner = photoLlm({ title: "Toast" });
-    const outcome = await importRecipeForSession(args(
-      { kind: "photo", photo: photoFile() },
-      { context: context({}), pipeline: { llmRunner: runner } },
-    ));
+  it("says a photo needs AI when the server has no model key, and doesn't count it", async () => {
+    const outcome = await importRecipeForSession(args({ kind: "photo", photo: photoFile() }, { context: context({}) }));
     expect(outcome).toEqual({ ok: false, kind: "photo", message: IMPORT_MESSAGES.unavailable });
-    expect(runner.extractFromPhoto).not.toHaveBeenCalled();
+    expect(await db.imageGenLedger.count({ where: { userId: chefId } })).toBe(0);
   });
 
   it("stops at the daily photo limit", async () => {
