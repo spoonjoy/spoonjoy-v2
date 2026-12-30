@@ -796,8 +796,9 @@ describeCookJourney("dark");
 
 // The recipe page with jasmine rice checked, the checked row both apps draw (spoonjoy-apple's
 // ParityCapture.recipeChecked brings the row into view, checks it and shoots). Checking changes cook progress, so it
-// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. This file's tests run
-// one after another, so the two never use the account at once.
+// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. Every
+// test that cooks as COOK_SCRATCH must stay out of a parallel group: those run one after another, so no two reset or
+// change its progress at once. The captures may run beside them, as they only read the chef's own pages.
 function describeRecipeChecked(device: Device, scheme: Scheme) {
   test.describe(`Parity capture: the recipe with an ingredient checked, ${device.name}, ${scheme}`, () => {
     test.use({ ...device.context, colorScheme: scheme, storageState: scratchStorageStateForProject(COOK_SCRATCH) });
