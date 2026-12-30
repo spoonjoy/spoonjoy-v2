@@ -2323,11 +2323,10 @@ describe("spoonjoy-api spoon operations", () => {
         await firstCreating;
         const answers = await Promise.allSettled([first, callSpoonjoyApiOperation("create_spoon", args, context)]);
 
-        expect(answers[0].status).toBe("fulfilled");
-        const rejected = answers.find((answer) => answer.status === "rejected");
-        if (rejected) expect(rejected).toMatchObject({
-          reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
-        });
+        expect(answers).toMatchObject([
+          { status: "fulfilled" },
+          { status: "rejected", reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" } },
+        ]);
         await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
         await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
       });

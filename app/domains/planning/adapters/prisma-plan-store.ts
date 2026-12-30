@@ -110,8 +110,14 @@ export function prismaPlanStore(db: PlanDb): PlanStore {
       const position = await makeRoom(plan, entry.id, { ...entry, index });
       const { id, date, mealType, kind, recipeId, recipeTitle, title, note, scaleFactor } = entry;
       const fields = { id, addedById, date, mealType, position, kind, recipeId, recipeTitle, title, note, scaleFactor };
-      if (isHousehold(plan)) await db.householdPlanEntry.create({ data: { ...fields, householdPlanId: plan.id } });
-      else await db.planEntry.create({ data: { ...fields, mealPlanId: plan.id } });
+      try {
+        if (isHousehold(plan)) await db.householdPlanEntry.create({ data: { ...fields, householdPlanId: plan.id } });
+        else await db.planEntry.create({ data: { ...fields, mealPlanId: plan.id } });
+      } catch (error) {
+        // The id is the only unique key this sets, so the same add sent at the same moment took it first.
+        if ((error as { code?: unknown }).code === "P2002") return null;
+        throw error;
+      }
       return position;
     },
     async removeEntry(plan, entryId, seen) {
