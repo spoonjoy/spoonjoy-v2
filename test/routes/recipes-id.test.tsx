@@ -2934,6 +2934,49 @@ describe("Recipes $id Route", () => {
       await closeSaveModal(user);
     });
 
+    it.each([
+      [false, false], [false, true], [true, false], [true, true],
+    ])("reports a refused Saved change (initially saved: %s, leave: %s)", async (saved, leave) => {
+      let answer!: (result: object) => void;
+      const intents: FormDataEntryValue[] = [];
+      const server = vi.fn(() => new Promise<object>((resolve) => { answer = resolve; }));
+      const Stub = createTestRoutesStub([
+        {
+          path: "/recipes/:id",
+          Component: () => <><RecipeDetail /><Link to="/elsewhere">Leave</Link></>,
+          loader: () => ({
+            recipe: {
+              id: "recipe-1", title: "Delayed Save", description: null, servings: null, coverImageUrl: null,
+              chef: { id: "user-2", username: "friend" }, steps: [],
+            },
+            isOwner: false, cookbooks: [], savedInCookbookIds: [], isSaved: saved,
+          }),
+          action: (args) => clientAction({
+            ...args,
+            serverAction: async () => {
+              intents.push((await args.request.formData()).get("intent")!);
+              return server();
+            },
+          } as never) as never,
+        },
+        { path: "/elsewhere", Component: () => <p>Another page</p> },
+      ]);
+      const user = userEvent.setup();
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+      await screen.findByRole("heading", { name: "Delayed Save" });
+      await openSaveModalFromHeader();
+      await user.click(await screen.findByRole("button", { name: "Saved recipes" }));
+      await waitFor(() => expect(server).toHaveBeenCalledTimes(1));
+      expect(intents).toEqual([saved ? "unsaveRecipe" : "saveRecipe"]);
+      if (leave) {
+        await closeSaveModal(user);
+        await user.click(screen.getByRole("link", { name: "Leave" }));
+        await screen.findByText("Another page");
+      }
+      await act(async () => answer({ error: "That change was refused." }));
+      expect(await screen.findAllByText("That change was refused.", { selector: "[data-slot='toaster-title']" })).toHaveLength(1);
+    });
+
     it("shows a failed Create & Save's error in the save modal and clears it when the title changes", async () => {
       const user = userEvent.setup();
       const mockData = {
