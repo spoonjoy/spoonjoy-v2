@@ -78,7 +78,7 @@ describe("dependency advisory refresh contract", () => {
       "rollup@4": "4.59.0",
       "source-map-js": "1.2.2",
       "undici": "7.30.1",
-      "ws@8": "8.23.1",
+      "ws@8": "8.23.4",
     });
     expect(packageJson.pnpm.patchedDependencies).toHaveProperty(
       "react-router@7.18.5",
