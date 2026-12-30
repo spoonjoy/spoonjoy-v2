@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useRouteError } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -182,10 +182,13 @@ describe("how a report or block ended, when its button may be gone", () => {
 
   it("thanks them once when the answer and the page without the button arrive together", async () => {
     const user = userEvent.setup();
-    let hide!: () => void;
     function HidingPage() {
       const [hidden, setHidden] = useState(false);
-      hide = () => setHidden(true);
+      useEffect(() => {
+        const hide = () => setHidden(true);
+        window.addEventListener("test:hide", hide);
+        return () => window.removeEventListener("test:hide", hide);
+      }, []);
       return hidden ? <p>You've hidden this recipe.</p> : <Page />;
     }
     const { path, action } = moderation(async () => ({ intent: "report", success: true }));
@@ -193,7 +196,7 @@ describe("how a report or block ended, when its button may be gone", () => {
       { path: "/", Component: HidingPage },
       { path, action: async (args) => {
         const answer = await action(args);
-        act(hide);
+        act(() => { window.dispatchEvent(new Event("test:hide")); });
         return answer;
       } },
     ]);
