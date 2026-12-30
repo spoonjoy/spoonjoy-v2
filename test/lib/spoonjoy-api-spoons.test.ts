@@ -2265,6 +2265,22 @@ describe("spoonjoy-api spoon operations", () => {
       expect(result.cover?.id).toBe(covers[0].id);
     });
 
+    it("answers the cover's own failure when no key can explain it", async () => {
+      const { principal: chef } = await makeUser(db);
+      const recipe = await makeRecipe(db, chef.id);
+      const failure = Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: ["id"] } });
+      const create = vi.spyOn(db.recipeCover, "create").mockRejectedValue(failure);
+      try {
+        await expect(callSpoonjoyApiOperation(
+          "create_spoon",
+          { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png" },
+          { db, principal: chef },
+        )).rejects.toBe(failure);
+      } finally {
+        create.mockRestore();
+      }
+    });
+
     describe("with an idempotencyKey", () => {
       afterEach(() => vi.restoreAllMocks());
 

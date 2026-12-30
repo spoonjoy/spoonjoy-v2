@@ -43,7 +43,7 @@ import { isTestAccount, tryConsumeImageGenQuota, type ImageGenBudgetEnv } from "
 import { validateActiveRecipeTitleUnique } from "~/lib/recipe-title-uniqueness.server";
 import { d1Binding, d1ReadBatch } from "~/lib/d1-read.server";
 import { d1WriteBatch, isD1GuardFailure } from "~/lib/d1-write.server";
-import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { afterUniqueRace, retryD1Write } from "~/lib/d1-write-retry.server";
 import {
   activeRecipeTitleFreeGuard,
   nameUpsertStatements,
@@ -293,18 +293,16 @@ function normalizeName(value: string): string {
 
 async function getOrCreateUnit(db: Database, name: string) {
   const normalized = normalizeName(name);
-  const existing = await db.unit.findUnique({ where: { name: normalized } });
-  if (existing) return existing;
-  return db.unit.create({ data: { name: normalized } });
+  const find = () => db.unit.findUnique({ where: { name: normalized } });
+  return await find()
+    ?? await db.unit.create({ data: { name: normalized } }).catch((error: unknown) => afterUniqueRace(error, [["name"]], find));
 }
 
 async function getOrCreateIngredientRef(db: Database, name: string) {
   const normalized = normalizeName(name);
-  const existing = await db.ingredientRef.findUnique({
-    where: { name: normalized },
-  });
-  if (existing) return existing;
-  return db.ingredientRef.create({ data: { name: normalized } });
+  const find = () => db.ingredientRef.findUnique({ where: { name: normalized } });
+  return await find()
+    ?? await db.ingredientRef.create({ data: { name: normalized } }).catch((error: unknown) => afterUniqueRace(error, [["name"]], find));
 }
 
 function jsonLdPartial(draft: JsonLdRecipeDraft): boolean {

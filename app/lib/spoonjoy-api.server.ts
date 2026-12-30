@@ -21,10 +21,10 @@ import {
 } from "~/lib/api-auth.server";
 import {
   completeCommittedIdempotencyKey,
-  completeIdempotencyKey,
   idempotencyCompletionFailureSummary,
   hashIdempotencyRequest,
   idempotencyClientKey,
+  IDEMPOTENCY_TTL_MS,
   reserveIdempotencyKey,
 } from "~/lib/api-idempotency.server";
 import {
@@ -1015,7 +1015,8 @@ async function getOrCreateOwner(context: SpoonjoyApiContext, email: string) {
     });
   } catch (error) {
     await gate.abandoned();
-    throw error;
+    // Two sends for one email also choose the same username, so either may be the one that collides.
+    return afterUniqueRace(error, [["email"], ["username"]], () => findOwnerByEmail(db, email));
   }
   await gate.created(owner.id);
   return owner;
@@ -3292,17 +3293,17 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
       metadata: { created: createdIds.length, updated: coalesced.length - createdIds.length },
     });
 
-    const add = async () => (await runCompatibleShoppingListBatch(context.db, async () => {
+    const add = async (db: Database) => (await runCompatibleShoppingListBatch(db, async () => {
       const existingItems: Array<ShoppingListItem | null> = [];
       for (const row of coalesced) {
-        existingItems.push(await findCompatibleShoppingListItem(context.db, {
+        existingItems.push(await findCompatibleShoppingListItem(db, {
           shoppingListId: shoppingList.id,
           ingredientRefId: row.ingredientRefId,
           unitId: row.unitId,
         }));
       }
 
-      let nextSort = await nextSortIndex(context.db, shoppingList.id);
+      let nextSort = await nextSortIndex(db, shoppingList.id);
       let created = 0;
       let updated = 0;
       const operations: Array<Prisma.PrismaPromise<ShoppingListItem>> = [];
@@ -3316,7 +3317,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
           const quantity = mergedShoppingItemQuantity(existing, row.quantity);
           const categoryKey = row.categoryKey ?? existing.categoryKey;
           const iconKey = row.iconKey ?? existing.iconKey;
-          operations.push(context.db.shoppingListItem.update({
+          operations.push(db.shoppingListItem.update({
             where: { id: existing.id },
             data: {
               quantity,
@@ -3350,7 +3351,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         created += 1;
         const id = crypto.randomUUID();
         const sortIndex = nextSort++;
-        operations.push(context.db.shoppingListItem.create({
+        operations.push(db.shoppingListItem.create({
           data: {
             id,
             shoppingListId: shoppingList.id,
@@ -3386,7 +3387,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         writeOnce: { key: writeKey, replay },
       };
     })).metadata;
-    const counts = nativeD1 || !idempotencyKey ? await add() : await addOnceOnPrisma(context.db, writeKey, add);
+    const counts = nativeD1 || !idempotencyKey ? await add(context.db) : await addOnceOnPrisma(context.db, writeKey, add);
 
     const result = {
       created: counts.created,
@@ -3738,24 +3739,35 @@ function mcpWriteToken(idempotencyKey: string | null): string | null {
   return idempotencyKey ? `mcp:${idempotencyKey}` : null;
 }
 
-/** A keyed add with no D1 binding (the local MCP server): a repeat answers what the first call did and adds nothing. */
+/**
+ * A keyed add with no D1 binding (plain SQLite): the add and its saved answer are one transaction, so a call that is
+ * cut off leaves neither, and a repeat answers what the first call did and adds nothing.
+ */
 async function addOnceOnPrisma<T>(
   db: PrismaClientType,
   { userId, key, operation, requestHash }: D1WriteOnceKey,
-  add: () => Promise<T>,
+  add: (db: Database) => Promise<T>,
 ): Promise<T> {
-  const reservation = await reserveIdempotencyKey(db, { userId, clientKey: `chef:${userId}`, key, operation, requestHash });
-  if (reservation.status === "replay") return JSON.parse(reservation.record.responseBody!) as T;
-  if (reservation.status !== "reserved") throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
-  let added: T;
-  try {
-    added = await add();
-  } catch (error) {
-    await db.apiIdempotencyKey.deleteMany({ where: { id: reservation.record.id } });
-    throw error;
-  }
-  await completeIdempotencyKey(db, reservation.record.id, { status: 200, body: added });
-  return added;
+  return db.$transaction(async (tx) => {
+    const now = new Date();
+    const owned = { userId, clientKey: `chef:${userId}`, key };
+    // A write comes first, so an overlapping repeat waits for this transaction and then finds its answer.
+    await tx.apiIdempotencyKey.deleteMany({ where: { ...owned, expiresAt: { lte: now } } });
+    const saved = await tx.apiIdempotencyKey.findUnique({ where: { userId_clientKey_key: owned } });
+    if (saved) return JSON.parse(saved.responseBody!) as T;
+    const added = await add(tx);
+    await tx.apiIdempotencyKey.create({
+      data: {
+        ...owned,
+        operation,
+        requestHash,
+        responseStatus: 200,
+        responseBody: JSON.stringify(added),
+        expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+      },
+    });
+    return added;
+  });
 }
 
 /**
@@ -3800,17 +3812,14 @@ const addShoppingListItemTool: SpoonjoyApiOperation = {
     const d1 = asCompatibleD1Database(context.env?.DB);
     const put = { ...identity, quantity, categoryKey, iconKey };
     const writeKey = await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_shopping_list_item", token: mcpWriteToken(idempotencyKey), request: put });
-    const add = () => d1
-      ? addShoppingListItemOnceOnD1(d1, writeKey, put)
-      : addShoppingListItem(context.db, {
-        identity,
-        quantity,
-        categoryKey,
-        iconKey,
-        nextSortIndex: () => nextSortIndex(context.db, shoppingList.id),
-      });
-    const mutation = d1 || !idempotencyKey ? await add() : await addOnceOnPrisma(context.db, writeKey, add);
-    if (!mutation) throw new SpoonjoyRefusal("Shopping list not found", 404);
+    const add = async (db: Database) => {
+      const added = d1
+        ? await addShoppingListItemOnceOnD1(d1, writeKey, put)
+        : await addShoppingListItem(db, { identity, quantity, categoryKey, iconKey, nextSortIndex: () => nextSortIndex(db, shoppingList.id) });
+      if (!added) throw new SpoonjoyRefusal("Shopping list not found", 404);
+      return added;
+    };
+    const mutation = d1 || !idempotencyKey ? await add(context.db) : await addOnceOnPrisma(context.db, writeKey, add);
     const result = {
       created: mutation.created ? 1 : 0,
       updated: mutation.created ? 0 : 1,

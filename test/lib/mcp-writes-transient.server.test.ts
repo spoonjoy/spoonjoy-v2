@@ -314,8 +314,35 @@ describe("MCP shopping list writes", () => {
     expect(await items()).toEqual([]);
   });
 
-  describe("without a D1 binding, as in the local MCP server", () => {
+  describe("without a D1 binding, on plain SQLite", () => {
     const item = { name: "Limes", quantity: 2, unit: "whole", idempotencyKey: "shopping-local" };
+    const KEYED_ADDS = ["add_shopping_list_item", "add_recipe_to_shopping_list"] as const;
+
+    /** One tool's arguments for adding 2 whole limes under a key. */
+    async function keyedAdd(tool: (typeof KEYED_ADDS)[number]): Promise<Record<string, unknown>> {
+      if (tool === "add_shopping_list_item") return item;
+      const recipe = await db.recipe.create({ data: { title: "Limeade", chefId: principal.id, steps: { create: { stepNum: 1, description: "Squeeze" } } } });
+      const unit = await db.unit.create({ data: { name: "whole" } });
+      const ref = await db.ingredientRef.create({ data: { name: "limes" } });
+      await db.ingredient.create({ data: { recipeId: recipe.id, stepNum: 1, quantity: 2, unitId: unit.id, ingredientRefId: ref.id } });
+      return { recipeId: recipe.id, idempotencyKey: "recipe-local" };
+    }
+
+    /** Makes saving the key, the last write of the next add, fail as a cut-off call does. */
+    function failNextKeySave(failure: Error) {
+      type Transaction = (run: (tx: object) => Promise<unknown>) => Promise<unknown>;
+      const transaction = db.$transaction.bind(db) as unknown as Transaction;
+      vi.spyOn(db, "$transaction").mockImplementationOnce(((run: (tx: object) => Promise<unknown>) => transaction((tx) => run(new Proxy(tx, {
+        get(client, name) {
+          const value = Reflect.get(client, name);
+          if (typeof value === "function") return value.bind(client);
+          if (name !== "apiIdempotencyKey") return value;
+          return new Proxy(value, {
+            get: (keys, method) => method === "create" ? async () => { throw failure; } : Reflect.get(keys, method),
+          });
+        },
+      })))) as never);
+    }
 
     it("adds an item once for a repeated key, and again for a new call", async () => {
       const first = await call("add_shopping_list_item", item);
@@ -328,47 +355,56 @@ describe("MCP shopping list writes", () => {
     });
 
     it("adds a recipe once for a repeated key", async () => {
-      const recipe = await db.recipe.create({ data: { title: "Limeade", chefId: principal.id, steps: { create: { stepNum: 1, description: "Squeeze" } } } });
-      const unit = await db.unit.create({ data: { name: "whole" } });
-      const ref = await db.ingredientRef.create({ data: { name: "limes" } });
-      await db.ingredient.create({ data: { recipeId: recipe.id, stepNum: 1, quantity: 4, unitId: unit.id, ingredientRefId: ref.id } });
-      const args = { recipeId: recipe.id, idempotencyKey: "recipe-local" };
-
+      const args = await keyedAdd("add_recipe_to_shopping_list");
       const first = await call("add_recipe_to_shopping_list", args);
       expect(await call("add_recipe_to_shopping_list", args)).toEqual(first);
+      expect(await items()).toMatchObject([{ quantity: 2 }]);
+    });
+
+    it.each(KEYED_ADDS)("answers overlapping %s sends alike and adds once", async (tool) => {
+      const args = await keyedAdd(tool);
+      const [first, second] = await Promise.all([call(tool, args), call(tool, args)]);
+
+      expect(second).toEqual(first);
+      expect(await items()).toMatchObject([{ quantity: 2 }]);
+    });
+
+    it.each(KEYED_ADDS)("leaves nothing behind when %s is cut off, so a resend adds once", async (tool) => {
+      const args = await keyedAdd(tool);
+      const failure = new Error("the process stopped");
+
+      failNextKeySave(failure);
+      await expect(call(tool, args)).rejects.toBe(failure);
+      expect(await items()).toEqual([]);
+      expect(await db.apiIdempotencyKey.count()).toBe(0);
+      await call(tool, args);
+      expect(await items()).toMatchObject([{ quantity: 2 }]);
+
+      failNextKeySave(failure);
+      await expect(call(tool, { ...args, idempotencyKey: "second-add" })).rejects.toBe(failure);
+      expect(await items()).toMatchObject([{ quantity: 2 }]);
+      await call(tool, { ...args, idempotencyKey: "second-add" });
       expect(await items()).toMatchObject([{ quantity: 4 }]);
     });
 
-    it("says a repeat is in progress while the first add is still being saved", async () => {
-      const complete = db.apiIdempotencyKey.update.bind(db.apiIdempotencyKey);
-      let saving!: () => void;
-      const firstSaving = new Promise<void>((resolve) => { saving = resolve; });
+    it("makes one account when two sends name the same new owner at once", async () => {
+      const create = db.user.create.bind(db.user);
       let release!: () => void;
-      const repeatAnswered = new Promise<void>((resolve) => { release = resolve; });
-      vi.spyOn(db.apiIdempotencyKey, "update").mockImplementation((async (args: Parameters<typeof complete>[0]) => {
-        saving();
-        await repeatAnswered;
-        return complete(args);
+      const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+      let arrivals = 0;
+      vi.spyOn(db.user, "create").mockImplementation((async (args: Parameters<typeof create>[0]) => {
+        if (++arrivals === 2) release();
+        await bothCreating;
+        return create(args);
       }) as never);
-      const first = call("add_shopping_list_item", item);
-      await firstSaving;
+      const ownerEmail = createTestUser().email.toLowerCase();
+      const send = () => callSpoonjoyApiOperation("add_shopping_list_item", { ...item, ownerEmail }, { db, principal: null, env: null });
 
-      await expect(call("add_shopping_list_item", item)).rejects.toMatchObject({
-        status: 409,
-        message: "idempotencyKey is already in progress; retry shortly",
-      });
-      release();
-      await first;
-      expect(await items()).toMatchObject([{ quantity: 2 }]);
-    });
+      const [first, second] = await Promise.all([send(), send()]);
 
-    it("lets a repeat add the item when the first add failed", async () => {
-      const failure = new Error("another database failure");
-      vi.spyOn(db, "$executeRaw").mockRejectedValueOnce(failure);
-
-      await expect(call("add_shopping_list_item", item)).rejects.toBe(failure);
-      await call("add_shopping_list_item", item);
-      expect(await items()).toMatchObject([{ quantity: 2 }]);
+      expect(second).toEqual(first);
+      expect(await db.user.count({ where: { email: ownerEmail } })).toBe(1);
+      expect(await db.shoppingListItem.findMany({ where: { shoppingList: { author: { email: ownerEmail } } } })).toMatchObject([{ quantity: 2 }]);
     });
   });
 

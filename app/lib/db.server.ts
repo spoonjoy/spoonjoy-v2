@@ -29,6 +29,7 @@ export function shouldUseDirectLocalSqlite(): boolean {
 }
 
 let localDbPromise: Promise<PrismaClientType> | null = null;
+let localD1: D1Database | null = null;
 export let db: PrismaClientType | null = null;
 
 // Backwards-compatible API for tests/scripts; now uses local D1, not SQLite.
@@ -47,7 +48,8 @@ export async function getLocalDb(): Promise<PrismaClientType> {
         const { getPlatformProxy } = await loadWranglerPlatformProxy();
         const platform = await getPlatformProxy<{ DB: D1Database }>();
         if (platform.env?.DB) {
-          return getDb({ DB: platform.env.DB });
+          localD1 = platform.env.DB;
+          return getDb({ DB: localD1 });
         }
       } catch {
         // Fallback for restricted test sandboxes where workerd cannot bind loopback ports.
@@ -59,4 +61,13 @@ export async function getLocalDb(): Promise<PrismaClientType> {
 
   db = await localDbPromise;
   return db;
+}
+
+/**
+ * The D1 binding under getLocalDb()'s client, or null when that is plain SQLite. Give it to code that writes in atomic
+ * D1 batches, because Prisma's D1 adapter runs a `$transaction` as separate statements.
+ */
+export async function getLocalD1(): Promise<D1Database | null> {
+  await getLocalDb();
+  return localD1;
 }
