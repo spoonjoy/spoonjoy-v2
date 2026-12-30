@@ -24,7 +24,7 @@ async function open(page: Page, path: string): Promise<Page> {
   return page;
 }
 
-// ROADMAP: What you typed and hadn't sent is still there when you open the page again.
+// ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
 test("a recipe half written comes back after its tab is closed, until Cancel", async ({ page }, testInfo) => {
   const title = (tab: Page) => tab.getByRole("textbox", { name: "Title" });
   const instructions = (tab: Page) => tab.getByRole("article", { name: "Step 1", exact: true }).getByRole("textbox", { name: "Instructions" });
@@ -47,7 +47,7 @@ test("a recipe half written comes back after its tab is closed, until Cancel", a
   await expect(instructions(again)).toHaveCount(0);
 });
 
-// ROADMAP: What you typed and hadn't sent is still there when you open the page again.
+// ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
 test("a note for one day comes back on that day only", async ({ page }, testInfo) => {
   const path = "/plan?week=2027-03-01";
   const noteFor = async (tab: Page, weekday: string, date: string) => {
