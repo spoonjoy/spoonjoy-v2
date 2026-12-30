@@ -8,7 +8,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { ApiPrincipal } from "~/lib/api-auth.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
 import * as placeholderCoverModule from "~/lib/ai-placeholder-cover.server";
-import { getLocalDb } from "~/lib/db.server";
+import { getDb, getLocalDb } from "~/lib/db.server";
 import { D1WriteUnavailableError } from "~/lib/d1-write-retry.server";
 import { runDedupedRecipeWrite } from "~/lib/recipe-write-dedupe.server";
 import { callSpoonjoyApiOperation, type SpoonjoyApiContext } from "~/lib/spoonjoy-api.server";
@@ -104,6 +104,38 @@ describe("MCP create_cookbook", () => {
     expect(await cookbooks()).toHaveLength(1);
     const repeat = await call("create_cookbook", args);
     expect(repeat).toMatchObject({ created: true, mutation: { replayed: true } });
+  });
+
+  describe("MCP create_spoon on the D1 Prisma adapter", () => {
+    it("recognizes the adapter's unique-ID error when two sends overlap", async () => {
+      const recipe = await db.recipe.create({ data: { title: "Soup", chefId: principal.id } });
+      const d1db = await getDb({ DB: d1.binding as unknown as D1Database });
+      const create = d1db.recipeSpoon.create.bind(d1db.recipeSpoon);
+      let release!: () => void;
+      const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+      let arrivals = 0;
+      vi.spyOn(d1db.recipeSpoon, "create").mockImplementation(async (args) => {
+        if (++arrivals === 2) release();
+        await bothCreating;
+        return create(args);
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const args = { recipeId: recipe.id, note: "Cooked", idempotencyKey: "d1-spoon-race" };
+        const context = { db: d1db, principal, env: { DB: d1.binding } };
+        const answers = await Promise.allSettled([
+          callSpoonjoyApiOperation("create_spoon", args, context),
+          callSpoonjoyApiOperation("create_spoon", args, context),
+        ]);
+        expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
+        expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+          reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
+        });
+        await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      } finally {
+        await d1db.$disconnect();
+      }
+    });
   });
 
   it.each(OUTCOMES)("creates the cookbook once when the write is %s", async (outcome) => {
@@ -209,6 +241,28 @@ describe("MCP shopping list writes", () => {
   });
 
   describe("MCP plan_meal", () => {
+    it("replays overlapping keyed sends on the D1 path", async () => {
+      await db.mealPlan.create({ data: { ownerId: principal.id } });
+      let release!: () => void;
+      const bothWriting = new Promise<void>((resolve) => { release = resolve; });
+      let arrivals = 0;
+      const binding: D1ReadDatabase = {
+        prepare: (sql) => d1.binding.prepare(sql),
+        async batch(statements) {
+          if (statements.some((statement) => (statement as { sql?: string }).sql?.includes('INSERT INTO "PlanEntry"'))) {
+            if (++arrivals === 2) release();
+            await bothWriting;
+          }
+          return d1.binding.batch(statements as never);
+        },
+      };
+      const args = { date: "2026-11-25", mealType: "dinner", title: "Soup", idempotencyKey: "meal-race-d1" };
+      const [first, repeat] = await Promise.all([call("plan_meal", args, binding), call("plan_meal", args, binding)]);
+
+      expect(first.meal).toEqual(repeat.meal);
+      expect(await db.planEntry.count()).toBe(1);
+    });
+
     it("answers overlapping keyed sends on the Prisma path without adding a second meal", async () => {
       await db.mealPlan.create({ data: { ownerId: principal.id } });
       const create = db.planEntry.create.bind(db.planEntry);

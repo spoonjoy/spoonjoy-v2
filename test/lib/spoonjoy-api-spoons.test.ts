@@ -2300,6 +2300,35 @@ describe("spoonjoy-api spoon operations", () => {
         await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
       });
 
+      it("does not create two covers when a resend arrives while the first cover is being saved", async () => {
+        const { principal: chef } = await makeUser(db);
+        const recipe = await makeRecipe(db, chef.id);
+        const create = db.recipeCover.create.bind(db.recipeCover);
+        let started!: () => void;
+        const firstCreating = new Promise<void>((resolve) => { started = resolve; });
+        let release!: () => void;
+        const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+        let arrivals = 0;
+        vi.spyOn(db.recipeCover, "create").mockImplementation(async (args) => {
+          if (++arrivals === 1) started();
+          if (arrivals === 2) release();
+          await bothCreating;
+          return create(args);
+        });
+        const args = { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png", idempotencyKey: "cover-key-race" };
+        const context = { db, principal: chef };
+        const first = callSpoonjoyApiOperation("create_spoon", args, context);
+        await firstCreating;
+        const answers = await Promise.allSettled([first, callSpoonjoyApiOperation("create_spoon", args, context)]);
+
+        expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
+        expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+          reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
+        });
+        await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+        await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      });
+
       it("replays the spoon and cover a repeat with the same key asks for, without logging the cook twice", async () => {
         const { principal: chef } = await makeUser(db);
         const recipe = await makeRecipe(db, chef.id);
