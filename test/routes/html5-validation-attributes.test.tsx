@@ -135,6 +135,7 @@ describe("HTML5 validation attributes", () => {
     const mockData = {
       recipe: { id: "test-recipe-id", title: "Test Recipe" },
       nextStepNum: 1,
+      availableSteps: [],
     };
 
     const renderNewStep = async () => {

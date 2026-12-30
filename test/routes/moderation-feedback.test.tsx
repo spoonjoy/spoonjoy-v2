@@ -10,7 +10,7 @@ import { toast } from "~/lib/ouro/toast";
 import { createUserSessionCookie } from "~/lib/session.server";
 import { ErrorBoundary as RootErrorBoundary } from "~/root";
 import Kitchen, { ErrorBoundary as KitchenErrorBoundary, loader as kitchenLoader } from "~/routes/_index";
-import { action as moderationAction } from "~/routes/moderation";
+import { action as moderationAction, clientAction as moderationClientAction } from "~/routes/moderation";
 import RecipeRoute, { ErrorBoundary as RecipeErrorBoundary, loader as recipeLoader } from "~/routes/recipes.$id";
 import UserProfile, { ErrorBoundary as ProfileErrorBoundary, loader as profileLoader } from "~/routes/users.$identifier";
 import FellowChefs, { ErrorBoundary as FellowChefsErrorBoundary, loader as fellowChefsLoader } from "~/routes/users.$identifier.fellow-chefs";
@@ -67,7 +67,7 @@ describe.each([20, 0])("what a chef sees after reporting or blocking, when the r
           { path: "users/:identifier/fellow-chefs", Component: FellowChefs, ErrorBoundary: FellowChefsErrorBoundary, loader: page(fellowChefsLoader) },
           { path: "users/:identifier/kitchen-visitors", Component: KitchenVisitors, ErrorBoundary: KitchenVisitorsErrorBoundary, loader: page(visitorsLoader) },
           { path: "recipes/:id", Component: RecipeRoute, ErrorBoundary: RecipeErrorBoundary, loader: page(recipeLoader) },
-          { path: "moderation", action: ({ request, params }) => run(moderationAction, request, params) },
+          { path: "moderation", action: ({ request, params }) => moderationClientAction({ request, params, serverAction: () => run(moderationAction, request, params) } as never) as never },
         ],
       },
     ]);

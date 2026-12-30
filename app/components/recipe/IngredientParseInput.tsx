@@ -4,6 +4,7 @@ import { Button } from '~/components/ouro/button/button'
 import { Alert } from '~/components/ouro/alert/alert'
 import { TextArea } from '~/components/ouro/text-field/text-area'
 import { useIngredientParser } from '~/hooks/useIngredientParser'
+import { typingUsed } from '~/lib/kept-typing'
 import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 
 export interface IngredientParseInputProps {
@@ -96,6 +97,8 @@ export function IngredientParseInput({
   useEffect(() => {
     if (parser.parsedIngredients && parser.parsedIngredients !== prevParsedIngredients.current) {
       prevParsedIngredients.current = parser.parsedIngredients
+      // The list below holds them now. Put back, the text would be read again over any change made there.
+      typingUsed(textareaRef.current!)
       onParsed?.(parser.parsedIngredients)
     }
   }, [parser.parsedIngredients, onParsed])
@@ -129,7 +132,7 @@ export function IngredientParseInput({
   }
 
   return (
-    <div aria-busy={parser.isLoading}>
+    <div aria-busy={parser.isLoading} data-keep-typing="on">
       <TextArea
         ref={textareaRef}
         label="Ingredient text"

@@ -149,6 +149,7 @@ export function StepEditorCard({
   return (
     <article
       aria-label={`Step ${stepNumber}`}
+      data-typing-part={stepId}
       className="border-b border-[var(--sj-border)] py-5"
     >
       {/* Header with step number and title */}

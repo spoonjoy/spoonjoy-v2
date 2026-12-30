@@ -10,6 +10,7 @@ import { createUser } from "~/lib/auth.server";
 import { sessionStorage } from "~/lib/session.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { faker } from "@faker-js/faker";
+import { KeepTyping } from "~/components/keep-typing";
 import { ParsedIngredientList } from "~/components/recipe/ParsedIngredientList";
 
 // Helper to extract data from React Router's data() response
@@ -3774,6 +3775,38 @@ describe("Recipes $id Steps $stepId Edit Route", () => {
 
         // The AI parse textarea should no longer be visible
         expect(screen.queryByPlaceholderText(/Enter ingredients/)).not.toBeInTheDocument();
+      });
+
+      it("comes back to the manual fields after a closed tab, when reading the ingredients had failed", async () => {
+        const Stub = createTestRoutesStub([
+          {
+            path: "/recipes/:id/steps/:stepId/edit",
+            Component: () => <><KeepTyping userId="ana" /><EditStep /></>,
+            loader: () => ({
+              recipe: { id: "recipe-1", title: "Test Recipe" },
+              step: { id: "step-1", stepNum: 1, stepTitle: null, description: "A step", ingredients: [] },
+            }),
+            action: () => ({ errors: { parse: "Failed to parse ingredients" } }),
+          },
+        ]);
+        const open = () => render(<Stub initialEntries={["/recipes/recipe-1/steps/step-1/edit"]} />);
+
+        try {
+          open();
+          fireEvent.click(await screen.findByRole("button", { name: "+ Add ingredient" }));
+          fireEvent.change(screen.getByPlaceholderText(/Enter ingredients/), { target: { value: "some ingredients" } });
+          fireEvent.click(await screen.findByTestId("switch-to-manual-button", {}, { timeout: 3000 }));
+          await screen.findByRole("spinbutton", { name: /Quantity/i });
+          expect(window.localStorage.getItem("ingredient-input-mode")).toBeNull();
+
+          cleanup();
+          open();
+          expect(await screen.findByRole("spinbutton", { name: /Quantity/i })).toBeInTheDocument();
+          expect(screen.getByRole("switch")).not.toBeChecked();
+        } finally {
+          cleanup();
+          window.localStorage.clear();
+        }
       });
 
       it("should remove parsed ingredient when remove button is clicked", async () => {

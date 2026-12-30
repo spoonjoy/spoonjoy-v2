@@ -80,11 +80,11 @@ describe("SyncStatus", () => {
     await expect.element(page.getByText(words, { exact: true }).last()).toBeVisible();
   });
 
-  it("turns its icon while saving, unless the reader prefers less motion", async () => {
+  it("turns its icon while saving, or pulses with reduced motion", async () => {
     const { line } = await render(<SyncStatus status="saving" />);
     const icon = line.querySelector("svg")!;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    expect(getComputedStyle(icon).animationName).toBe(reduced ? "none" : "ouro-spin");
+    expect(getComputedStyle(icon).animationName).toBe(reduced ? "ouro-pulse" : "ouro-spin");
   });
 
   it("keeps its icon still in every state but saving", async () => {

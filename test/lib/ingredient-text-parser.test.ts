@@ -3,8 +3,7 @@ import { UNIT_NAMES, foodNutritionFor, formatAmount, ingredientLine, resolveUnit
 import { MEASURED_UNIT_WRITTEN, parseIngredientLine, parseIngredientText } from '~/lib/ingredient-text-parser'
 
 // The same cases as the native editor's IngredientTextParserTests (spoonjoy-apple), so the web
-// fallback and the native parser agree line for line, except on a "whole" that counts, which the
-// native parser still repeats in the name.
+// fallback and the native parser agree line for line.
 
 const parsed = (line: string) => parseIngredientLine(line)
 

@@ -57,15 +57,15 @@ export function useSendElsewhere(): SendElsewhere {
 /**
  * The onSubmit of a form that posts to another page (`useSendElsewhere`), with that hook's `loading` and `cancel`. The
  * fetcher keeps this page when the request itself gets no answer. Before the page hydrates the form posts as a plain
- * form. `onSend` runs as it is sent.
+ * form. `onSend` runs as it is sent, with the form.
  */
-export function useFormElsewhere(fetcher: Pick<FetcherWithComponents<unknown>, "submit">, routeId: string, onSend?: () => void) {
+export function useFormElsewhere(fetcher: Pick<FetcherWithComponents<unknown>, "submit">, routeId: string, onSend?: (form: HTMLFormElement) => void) {
   const { send, loading, cancel } = useSendElsewhere();
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     send(routeId, () => {
-      onSend?.();
+      onSend?.(form);
       void fetcher.submit(form);
     });
   };

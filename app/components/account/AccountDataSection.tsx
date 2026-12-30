@@ -71,6 +71,7 @@ export function AccountDataSection({ username, hasPassword, deleteError, default
               errors={formErrors}
               render={<RouterForm />}
               className="mt-4 gap-4"
+              data-keep-typing="off"
               onSubmit={clearCookProgressCache}
             >
               <input type="hidden" name="intent" value="deleteAccount" />
