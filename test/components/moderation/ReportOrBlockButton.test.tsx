@@ -11,7 +11,7 @@ import { clientAction } from "~/routes/moderation";
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
 vi.mock("~/lib/ouro/toast", () => ({ toast }));
 
-beforeEach(() => toast.mockClear());
+beforeEach(() => { toast.mockClear(); toast.dismiss.mockClear(); });
 afterEach(cleanup);
 
 /** The moderation page's action as the browser runs it, over what the server answers. */
@@ -90,6 +90,7 @@ describe("how a report or block ended, when its button may be gone", () => {
       <>
         <ReportOrBlockButton targetType="recipe" targetId="r1" chefId="c1" chefUsername="loud_chef" targetLabel="this recipe" />
         <Link to="/elsewhere">Leave</Link>
+        <Link to="/slow">Leave slowly</Link>
       </>
     );
   }
@@ -97,11 +98,14 @@ describe("how a report or block ended, when its button may be gone", () => {
   /** Opens the page and sends, with the server's answer held back until `answer` or `fail`. */
   async function send(what: "report" | "block") {
     const user = userEvent.setup();
+    let arrive!: () => void;
+    const slow = new Promise<null>((resolve) => { arrive = () => resolve(null); });
     let settle!: { resolve: (answer: unknown) => void; reject: (error: unknown) => void };
     const server = vi.fn(() => new Promise<unknown>((resolve, reject) => { settle = { resolve, reject }; }));
     const Stub = createTestRoutesStub([
       { path: "/", Component: Page, ErrorBoundary: () => <p>{`Error page: ${(useRouteError() as Error).message}`}</p> },
       { path: "/elsewhere", Component: () => <p>Another page</p> },
+      { path: "/slow", loader: () => slow, Component: () => <p>A slow page</p> },
       moderation(server),
     ]);
     render(<Stub initialEntries={["/"]} />);
@@ -114,7 +118,16 @@ describe("how a report or block ended, when its button may be gone", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     };
     return {
+      user,
       close,
+      startLeaving: async () => {
+        await close();
+        await user.click(screen.getByRole("link", { name: "Leave slowly" }));
+      },
+      arrive: async () => {
+        await act(async () => arrive());
+        await screen.findByText("A slow page");
+      },
       leave: async () => {
         await close();
         await user.click(screen.getByRole("link", { name: "Leave" }));
@@ -135,13 +148,13 @@ describe("how a report or block ended, when its button may be gone", () => {
   });
 
   it.each([
-    ["report", "Your report didn't go through.", "That content no longer exists"],
-    ["block", "Blocking @loud_chef didn't work.", "That chef doesn't exist"],
-  ] as const)("says a %s was refused, and why, to someone who left the page", async (what, title, error) => {
+    ["report recipe r1 ", "report", "Your report didn't go through.", "That content no longer exists"],
+    ["block   c1", "block", "Blocking @loud_chef didn't work.", "That chef doesn't exist"],
+  ] as const)("says it was refused, and why (%s), to someone who left the page", async (id, what, title, error) => {
     const sent = await send(what);
     await sent.leave();
     await sent.answer({ intent: what, success: false, error });
-    expect(toast.mock.calls).toEqual([[title, { tone: "destructive", description: error, duration: Infinity }]]);
+    expect(toast.mock.calls).toEqual([[title, { id, tone: "destructive", description: error, duration: Infinity }]]);
   });
 
   it("says a report was refused to someone who closed the dialog and stayed", async () => {
@@ -149,6 +162,59 @@ describe("how a report or block ended, when its button may be gone", () => {
     await sent.close();
     await sent.answer({ intent: "report", success: false, error: "That content no longer exists" });
     expect(toast.mock.calls).toEqual([["Your report didn't go through.", expect.objectContaining({ description: "That content no longer exists" })]]);
+  });
+
+  it("takes the refusal away when they try again, and never says it twice", async () => {
+    const sent = await send("report");
+    await sent.close();
+    await sent.answer({ intent: "report", success: false, error: "Try later" });
+    const { id } = toast.mock.calls[0]![1] as { id: string };
+    toast.dismiss.mockClear();
+    await sent.user.click(screen.getByRole("button", { name: "Report" }));
+    const again = await screen.findByRole("button", { name: "Send report" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await sent.user.click(again);
+    expect(toast.dismiss).toHaveBeenCalledWith(id);
+    await sent.answer({ intent: "report", success: false, error: "Still not" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Still not");
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a report failed at the server to someone whose next page is still loading", async () => {
+    const sent = await send("report");
+    await sent.startLeaving();
+    await sent.fail(new Error("the server broke"));
+    await sent.arrive();
+    expect(toast.mock.calls).toEqual([["Your report didn't go through.", expect.objectContaining({ tone: "destructive" })]]);
+  });
+
+  it("tells each of two blocks sent from different pages how it ended", async () => {
+    const user = userEvent.setup();
+    const block = (chef: string) => <ReportOrBlockButton targetType="chef" targetId={chef} chefId={chef} chefUsername={chef} targetLabel="this chef" />;
+    let load!: () => void;
+    // The moderation page's code is still loading when the second one is sent.
+    const code = new Promise<void>((resolve) => { load = resolve; });
+    const { path, action } = moderation(async ({ chefId }) => chefId === "ann" ? { success: true } : { success: false, error: "That chef doesn't exist" });
+    const sent = vi.fn();
+    const Stub = createTestRoutesStub([
+      { path: "/", Component: () => <>{block("ann")}<Link to="/bob">Next chef</Link></> },
+      { path: "/bob", Component: () => <>{block("bob")}<Link to="/done">Done</Link></> },
+      { path: "/done", Component: () => <p>Another page</p> },
+      { path, action: async (args) => { sent(); await code; return action(args); } },
+    ]);
+    render(<Stub initialEntries={["/"]} />);
+    for (const [chef, next] of [["ann", "Next chef"], ["bob", "Done"]] as const) {
+      await user.click(await screen.findByRole("button", { name: "Report" }));
+      await user.click(await screen.findByRole("button", { name: `Block @${chef}` }));
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.click(screen.getByRole("link", { name: next }));
+    }
+    await screen.findByText("Another page");
+    expect(sent).toHaveBeenCalledTimes(2);
+    await act(async () => load());
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
+    expect(toast.mock.calls.map(([message]) => message).sort()).toEqual(["Blocking @bob didn't work.", expect.stringContaining("You blocked @ann.")]);
   });
 
   it("leaves a refusal to the dialog while that is open", async () => {
