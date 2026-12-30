@@ -12,6 +12,7 @@ import {
   MCP_CANARY_MAX_ATTEMPTS,
   OtherWorkerVersionError,
   assertConsentActionRedirect,
+  assertResponseStatus,
   assertWorkerVersionResponse,
   buildWorkerVersionRequestHeaders,
   buildD1CommandArgs,
@@ -122,6 +123,66 @@ describe("smoke-live helpers", () => {
     await expect(assertConsentActionRedirect(response)).rejects.toThrow(
       "Consent action failed with 503: <response body unavailable>",
     );
+  });
+
+  // Production's hourly canary failed on "MCP initialize failed with 503" (run 52616733134) and kept nothing else to
+  // tell which Worker version answered or what it asked for. The message goes to stderr and the public issue, so it
+  // repeats nothing from the answer beyond a known error code and a bounded Retry-After.
+  it("names a failed step's Worker version, known error code and bounded Retry-After, and nothing else", async () => {
+    const answer = (status: number, headers: Record<string, string>, body: string) => ({
+      status: () => status,
+      headers: () => headers,
+      text: vi.fn(async () => body),
+    });
+    const appCode = readFileSync("app/lib/d1-write-retry.server.ts", "utf8").match(/D1_WRITE_UNAVAILABLE_CODE = "([^"]+)"/)?.[1];
+    const worker = "11111111-1111-4111-8111-111111111111";
+
+    await expect(assertResponseStatus(answer(200, {}, ""), 200, "MCP initialize")).resolves.toBeUndefined();
+    await expect(assertResponseStatus(
+      answer(503, { "x-spoonjoy-worker-version": worker, "retry-after": "1" }, JSON.stringify({ error: appCode, message: "busy" })),
+      200,
+      "MCP initialize",
+    )).rejects.toThrow(`MCP initialize failed with 503 (worker ${worker}; error temporarily_unavailable; Retry-After 1s)`);
+    await expect(assertResponseStatus(
+      answer(503, { "x-spoonjoy-worker-version": worker }, JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, data: { code: appCode } } })),
+      200,
+      "MCP tools/list",
+    )).rejects.toThrow(`MCP tools/list failed with 503 (worker ${worker}; error temporarily_unavailable)`);
+    await expect(assertResponseStatus(answer(400, {}, JSON.stringify({ error: "invalid_grant" })), 200, "authorization_code exchange"))
+      .rejects.toThrow("authorization_code exchange failed with 400 (worker unknown; error invalid_grant)");
+    // A Content-Security-Policy alone doesn't say which Worker answered, and a missing marker doesn't say who did.
+    await expect(assertResponseStatus(answer(503, { "content-security-policy": "default-src 'self'" }, ""), 200, "MCP initialize"))
+      .rejects.toThrow(/^MCP initialize failed with 503 \(worker unknown\)$/);
+    await expect(assertResponseStatus(answer(502, {}, "<html>Bad gateway</html>"), 200, "API health"))
+      .rejects.toThrow(/^API health failed with 502 \(worker unknown\)$/);
+    await expect(assertResponseStatus(answer(404, { "x-spoonjoy-worker-version": worker }, JSON.stringify({ error: { code: -32601 } })), 200, "MCP tools/call"))
+      .rejects.toThrow(new RegExp(`^MCP tools/call failed with 404 \\(worker ${worker}\\)$`));
+    await expect(assertResponseStatus(answer(500, { "x-spoonjoy-worker-version": worker }, "{}"), 200, "MCP initialize"))
+      .rejects.toThrow(new RegExp(`^MCP initialize failed with 500 \\(worker ${worker}\\)$`));
+    const unreadable = { status: () => 502, headers: () => ({ "retry-after": "30" }), text: vi.fn(async () => { throw new Error("stream"); }) };
+    await expect(assertResponseStatus(unreadable, 200, "API health"))
+      .rejects.toThrow(/^API health failed with 502 \(worker unknown; Retry-After 30s\)$/);
+
+    // Private-looking text, in the body or a header, never reaches the message.
+    const privateText = "sj_live_private_token_0123456789 cook@example.com";
+    await expect(assertResponseStatus(answer(503, { "x-spoonjoy-worker-version": privateText }, ""), 200, "MCP initialize"))
+      .rejects.toThrow(/^MCP initialize failed with 503 \(worker unknown\)$/);
+    const privateAnswers: Array<[body: string, retryAfter: string]> = [
+      [JSON.stringify({ error: privateText }), privateText],
+      [JSON.stringify({ error: { data: { code: privateText } } }), "Wed, 21 Oct 2026 07:28:00 GMT"],
+      [`<p>${privateText}</p>`, "5000"],
+    ];
+    for (const [body, retryAfter] of privateAnswers) {
+      const error: unknown = await assertResponseStatus(answer(503, { "retry-after": retryAfter }, body), 200, "MCP initialize").catch((caught) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe("MCP initialize failed with 503 (worker unknown)");
+    }
+  });
+
+  it("names what answered at each of the live canary's status checks", () => {
+    const source = readFileSync("scripts/smoke-mcp-oauth-live.mjs", "utf8");
+    expect(source).not.toMatch(/failed with \$\{response\.status\(\)\}/);
+    expect(source.match(/await assertResponseStatus\(response, /g)).toHaveLength(7);
   });
 
   it("observes both consent waiters before submission and returns their successful values", async () => {

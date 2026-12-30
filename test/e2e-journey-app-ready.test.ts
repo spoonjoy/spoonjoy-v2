@@ -152,6 +152,7 @@ describe("waitForHydrationOnLoad", () => {
       const order: string[] = [];
       const page = {
         route: vi.fn(async () => { order.push("route"); }),
+        addInitScript: vi.fn(async () => { order.push("script"); }),
         goto: vi.fn(async () => { order.push("goto"); return null; }),
         reload: vi.fn(async () => null),
         waitForFunction: vi.fn(async () => undefined),
@@ -165,7 +166,7 @@ describe("waitForHydrationOnLoad", () => {
         ["https://spoonjoy-v2-qa-run-39850143035-1.mendelow-studio.workers.dev/photos/samples/covers/**", expect.any(Function)],
         [dataRequestPattern("https://spoonjoy-v2-qa-run-39850143035-1.mendelow-studio.workers.dev"), expect.any(Function)],
       ]);
-      expect(order).toEqual(["route", "route", "route", "goto"]);
+      expect(order).toEqual(["route", "route", "route", "script", "goto"]);
     } finally {
       if (base === undefined) delete process.env.SPOONJOY_JOURNEYS_BASE_URL;
       else process.env.SPOONJOY_JOURNEYS_BASE_URL = base;

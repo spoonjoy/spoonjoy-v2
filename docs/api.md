@@ -862,7 +862,7 @@ A household is people who cook together and share shopping lists. `GET /api/v1/h
 - `householdId` is set only when the caller is in the household already, whatever the `status`: open that household instead of offering to join.
 - `householdName` and `role` are `null` when the invite can't be used, unless the caller is in the household.
 - A link that matches no invite answers `400 validation_error`.
-- An invite made for one address reads as `usable` to everyone. Joining with another address's account is refused, with the reason to show.
+- `forDifferentAddress` is `true` when a `usable` invite was made for an address that isn't the caller's, and left out otherwise. The invite works for that address's account but not for the caller: say so instead of offering to join. The answer never gives the address. Someone already in the household gets `householdId` instead.
 
 **The meal plan.** The routes under Meal plan work on the household's plan when their address has `household={householdId}`.
 

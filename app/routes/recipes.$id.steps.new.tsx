@@ -3,6 +3,7 @@ import type { Route } from "./+types/recipes.$id.steps.new";
 import { redirect, data, useActionData, useLoaderData, useNavigate, useFetcher } from "react-router";
 import { getIngredientParserEnv, getRequestDb } from "~/lib/route-platform.server";
 import { revalidateUnlessIngredientParse } from "~/lib/ingredient-parse-revalidation";
+import { unitBesideName } from "~/domains/food-knowledge";
 import { requireUserId } from "~/lib/session.server";
 import { Button } from "~/components/ouro/button/button";
 import { Fieldset } from "~/components/ouro/field/fieldset";
@@ -576,7 +577,7 @@ export default function NewStep() {
                       key={`${ingredient.ingredientName}-${index}`}
                           size="sm"
                       title={ingredient.ingredientName}
-                      description={`${ingredient.quantity} ${ingredient.unit}`}
+                      description={`${ingredient.quantity} ${unitBesideName(ingredient.unit, ingredient.ingredientName)}`.trim()}
                       actions={
                         <Button
                           type="button"

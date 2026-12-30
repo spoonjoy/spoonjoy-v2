@@ -45,6 +45,15 @@ vi.mock("~/components/recipe/IngredientParseInput", () => ({
       >
         Emit parsed ingredients
       </button>
+      <button
+        type="button"
+        onClick={() => onParsed([
+          { quantity: 5, unit: "whole", ingredientName: "whole cloves" },
+          { quantity: 3, unit: "whole", ingredientName: "eggs" },
+        ])}
+      >
+        Emit counted ingredients
+      </button>
       <button type="button" onClick={onSwitchToManual}>Parse switch to manual</button>
     </div>
   ),
@@ -129,6 +138,17 @@ describe("Recipes $id Steps New callback rendering", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove edited butter" }));
     expect(screen.getByText("No ingredients added yet")).toBeInTheDocument();
     expect((document.querySelector('input[name="ingredientsJson"]') as HTMLInputElement).value).toBe("[]");
+  });
+
+  it('says "whole" once in an added ingredient whose name starts with it', async () => {
+    renderNewStep();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Emit counted ingredients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add all parsed" }));
+
+    expect(screen.getByText("whole cloves")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("3 whole")).toBeInTheDocument();
   });
 
   it("does not say no ingredients were added while parsed ones are waiting to be added", async () => {

@@ -293,11 +293,11 @@ export async function removeFromHousehold(
 /** Leaves a household. The last person to leave deletes it (the migration's trigger). */
 export async function leave(
   store: HouseholdStore,
-  { householdId, userId }: { householdId: string; userId: string },
+  { householdId, userId, deletes }: { householdId: string; userId: string; deletes?: string | null },
 ): Promise<Validated<null>> {
   return whileItHolds(
     async () => leaveHousehold(await store.members(householdId), userId),
-    () => store.leave(householdId, userId),
+    () => store.leave(householdId, userId, deletes),
   );
 }
 

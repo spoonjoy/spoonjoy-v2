@@ -38,6 +38,17 @@ describe('ParsedIngredientRow', () => {
       expect(screen.getByText('tbsp')).toBeInTheDocument()
     })
 
+    it.each([
+      ['whole cloves', 'whole', '5whole cloves'],
+      ['Whole wheat tortillas', 'whole', '5Whole wheat tortillas'],
+      ['eggs', 'whole', '5wholeeggs'],
+      ['whole milk', 'cup', '5cupwhole milk'],
+    ])('says "whole" once for %s in %s', (ingredientName, unit, text) => {
+      render(<ParsedIngredientRow ingredient={createIngredient({ quantity: 5, unit, ingredientName })} onEdit={vi.fn()} onRemove={vi.fn()} />)
+
+      expect(screen.getByRole('listitem')).toHaveTextContent(text)
+    })
+
     it('displays ingredient name', () => {
       render(
         <ParsedIngredientRow

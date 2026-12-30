@@ -46,6 +46,12 @@ import { startTransition, useEffect, useRef, useState } from "react";
 import { importRecipeForSession, parseSessionImportForm } from "~/lib/recipe-import-session.server";
 import { RecipeImportPanel, type RecipeImportActionData } from "~/components/recipe/RecipeImportPanel";
 import { newRecipeVisibility, type RecipeVisibility } from "~/domains/kitchen";
+import { keepPageWhenLost, keepPageWhenSaveFails } from "~/lib/lost-request";
+import { newBrowserId } from "~/lib/browser-id";
+
+// Only this page's live create submissions get save-specific recovery; other forms may inherit its query string.
+const pendingRecipeCreates = new Set<string>();
+const UNCONFIRMED_SAVE_MESSAGE = "Spoonjoy's server answered with an error, so this recipe isn't confirmed as saved. What you typed is still here. Press Create recipe again: you won't get two.";
 
 interface ActionData {
   parsedIngredients?: ParsedIngredient[];
@@ -86,7 +92,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   return { visibilityDefault: await cookVisibilityDefault(context, userId) };
 }
 
-export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
+export async function clientAction(args: Route.ClientActionArgs) {
+  const marker = new URL(args.request.url).searchParams.get("recipe-create");
+  return marker !== null && pendingRecipeCreates.has(marker)
+    ? keepPageWhenSaveFails(args, { errors: { general: UNCONFIRMED_SAVE_MESSAGE } } satisfies ActionData)
+    : keepPageWhenLost(args);
+}
 
 export async function action({ request, context }: Route.ActionArgs) {
   const userId = await requireUserId(request, "/login", context.cloudflare?.env);
@@ -460,8 +471,13 @@ export default function NewRecipe({ loaderData }: Route.ComponentProps) {
     if (recipeData.visibility) formData.set("visibility", recipeData.visibility);
     if (recipeData.imageFile) formData.set("image", recipeData.imageFile);
     // A transition, as React Router's own updates are, so the page doesn't take the save as finished before its result shows.
-    void saveFetcher.submit(formData, { method: "post", encType: "multipart/form-data" })
-      .finally(() => startTransition(() => setFinishedSaves((count) => count + 1)));
+    const marker = newBrowserId();
+    pendingRecipeCreates.add(marker);
+    void saveFetcher.submit(formData, { method: "post", encType: "multipart/form-data", action: `?recipe-create=${encodeURIComponent(marker)}` })
+      .finally(() => {
+        pendingRecipeCreates.delete(marker);
+        startTransition(() => setFinishedSaves((count) => count + 1));
+      });
   };
 
   return (
