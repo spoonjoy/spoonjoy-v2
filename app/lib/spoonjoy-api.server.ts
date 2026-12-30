@@ -4620,6 +4620,7 @@ const createSpoonTool: SpoonjoyApiOperation = {
         select: { id: true, title: true },
       });
       const coverId = idempotencyKey ? await idForWriteToken("mcp.create_spoon.cover", principal.id, idempotencyKey) : undefined;
+      let createdCover = true;
       const cover = await createCover(context.db, {
         id: coverId,
         recipeId,
@@ -4628,12 +4629,14 @@ const createSpoonTool: SpoonjoyApiOperation = {
         sourceSpoonId: result.spoon.id,
       }).catch(async (error: unknown) => {
         if (!coverId) throw error;
-        await afterUniqueRace(error, [["id"]], () => context.db.recipeCover.findFirst({
+        const saved = await afterUniqueRace(error, [["id"]], () => context.db.recipeCover.findFirst({
           where: { id: coverId, recipeId, sourceSpoonId: result.spoon.id },
         }));
-        throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
+        if (replayedSpoon) throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
+        createdCover = false;
+        return saved;
       });
-      if (photoAssignment.stylizable) {
+      if (createdCover && photoAssignment.stylizable) {
         await scheduleRecipeCoverStylization(context, {
           userId: principal.id,
           recipeId,
