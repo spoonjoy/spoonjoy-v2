@@ -4,5 +4,5 @@
   "daily-limit": { "test": "test/domains/households-and-identity/sign-up-code.server.test.ts", "named": "stops mailing codes to anyone past the day's limit" },
   "old-builds": { "not-needed": "The Apple app makes password accounts on the web sign-up page it opens, so older builds ask for the code too, and its own Sign in with Apple already needs an address Apple verified." },
   "real-app": { "test": "test/routes/api-v1-app-attest.test.ts", "named": "counts a sign-in from the real app as ok, and a copy of it as replayed" },
-  "nobody-locked-out": { "test": "test/routes/api-v1-app-attest.test.ts", "named": "lets people in when the check breaks or hangs" }
+  "nobody-locked-out": { "test": "test/routes/api-v1-app-attest.test.ts", "named": "lets in everyone without a proof, and counts why" }
 }
