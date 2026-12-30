@@ -49,7 +49,7 @@ describe("ReportOrBlockButton", () => {
     await user.click(send);
 
     await waitFor(() =>
-      expect(answer).toHaveBeenCalledWith({ intent: "report", targetType: "recipe", targetId: "r1", reason: "spam", details: "ads" }),
+      expect(answer).toHaveBeenCalledWith(expect.objectContaining({ intent: "report", targetType: "recipe", targetId: "r1", reason: "spam", details: "ads" })),
     );
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Thanks\./), { tone: "success" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -62,7 +62,7 @@ describe("ReportOrBlockButton", () => {
 
     await user.click(await screen.findByRole("button", { name: "Report" }));
     await user.click(await screen.findByRole("button", { name: "Block @loud_chef" }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith({ intent: "block", chefId: "c1" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith(expect.objectContaining({ intent: "block", chefId: "c1" })));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining("You blocked @loud_chef"), { tone: "success" }));
   });
 
@@ -119,6 +119,7 @@ describe("how a report or block ended, when its button may be gone", () => {
     };
     return {
       user,
+      server,
       close,
       startLeaving: async () => {
         await close();
@@ -148,8 +149,8 @@ describe("how a report or block ended, when its button may be gone", () => {
   });
 
   it.each([
-    ["report recipe r1 ", "report", "Your report didn't go through.", "That content no longer exists"],
-    ["block   c1", "block", "Blocking @loud_chef didn't work.", "That chef doesn't exist"],
+    ["report recipe r1", "report", "Your report didn't go through.", "That content no longer exists"],
+    ["block c1", "block", "Blocking @loud_chef didn't work.", "That chef doesn't exist"],
   ] as const)("says it was refused, and why (%s), to someone who left the page", async (id, what, title, error) => {
     const sent = await send(what);
     await sent.leave();
@@ -173,8 +174,14 @@ describe("how a report or block ended, when its button may be gone", () => {
     await sent.user.click(screen.getByRole("button", { name: "Report" }));
     const again = await screen.findByRole("button", { name: "Send report" });
     expect(screen.queryByRole("alert")).toBeNull();
+    const added: (string | null)[] = [];
+    const watch = new MutationObserver((changes) => { for (const change of changes) for (const node of change.addedNodes) added.push(node.textContent); });
+    watch.observe(document.body, { childList: true, subtree: true });
     await sent.user.click(again);
     expect(toast.dismiss).toHaveBeenCalledWith(id);
+    await waitFor(() => expect(sent.server).toHaveBeenCalledTimes(2));
+    watch.disconnect();
+    expect(added).not.toContain("Try later");
     await sent.answer({ intent: "report", success: false, error: "Still not" });
     expect(await screen.findByRole("alert")).toHaveTextContent("Still not");
     expect(toast).toHaveBeenCalledTimes(1);
@@ -215,6 +222,34 @@ describe("how a report or block ended, when its button may be gone", () => {
     await act(async () => load());
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
     expect(toast.mock.calls.map(([message]) => message).sort()).toEqual(["Blocking @bob didn't work.", expect.stringContaining("You blocked @ann.")]);
+  });
+
+  it("tells how each of two blocks of the same chef ended, when the first got no answer", async () => {
+    const user = userEvent.setup();
+    const settles: { resolve: (answer: unknown) => void; reject: (error: unknown) => void }[] = [];
+    const Stub = createTestRoutesStub([
+      { path: "/", Component: Page },
+      { path: "/elsewhere", Component: () => <Link to="/">Back</Link> },
+      moderation(() => new Promise((resolve, reject) => { settles.push({ resolve, reject }); })),
+    ]);
+    render(<Stub initialEntries={["/"]} />);
+    const block = async () => {
+      await user.click(await screen.findByRole("button", { name: "Report" }));
+      await user.click(await screen.findByRole("button", { name: "Block @loud_chef" }));
+    };
+    await block();
+    await waitFor(() => expect(settles).toHaveLength(1));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("link", { name: "Leave" }));
+    await user.click(await screen.findByRole("link", { name: "Back" }));
+    await block();
+    await waitFor(() => expect(settles).toHaveLength(2));
+
+    await act(async () => settles[0]!.reject(new TypeError("Failed to fetch")));
+    await act(async () => settles[1]!.resolve({ intent: "block", success: true }));
+    expect(toast.mock.calls.map(([message]) => message)).toEqual([NETWORK_FAILURE_MESSAGE, expect.stringContaining("You blocked @loud_chef.")]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("leaves a refusal to the dialog while that is open", async () => {

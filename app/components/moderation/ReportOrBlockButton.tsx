@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useFetcher, useNavigation } from "react-router";
-import { moderationRequest, tellWhenAnswered, type ModerationAnswer } from "~/domains/community-and-federation";
+import { tellWhenAnswered, type ModerationAnswer } from "~/domains/community-and-federation";
 import { useFormElsewhere } from "~/hooks/use-send-elsewhere";
 import { Button } from "~/components/ouro/button/button";
 import { Dialog } from "~/components/ouro/dialog/dialog";
@@ -48,11 +48,11 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
     showing.current = leaving ? "nothing" : open ? "dialog" : "page";
     return () => { showing.current = "nothing"; };
   }, [open, leaving]);
-  // A message already said the refusal, so the dialog doesn't say it again.
-  const [refusalSaid, setRefusalSaid] = useState(false);
+  // The answer a message has already told, so the dialog doesn't tell it again.
+  const [told, setTold] = useState<ModerationAnswer>();
 
   // Said as the answer comes, not by this component: it can be off the page by then (tellSenderOutcome).
-  const tell = (intent: "report" | "block", request: string) => (answer: ModerationAnswer | undefined) => {
+  const tell = (intent: "report" | "block", toastId: string) => (answer: ModerationAnswer | undefined) => {
     if (answer?.success === true) {
       setOpen(false);
       toast(
@@ -65,20 +65,19 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
     }
     // An open dialog shows a refusal beside what they sent. With no answer to read, the page they are on becomes the error page.
     if (showing.current === "dialog" || (!answer && showing.current === "page")) return;
-    setRefusalSaid(true);
+    setTold(answer);
     toast(intent === "block" ? `Blocking @${chefUsername} didn't work.` : "Your report didn't go through.", {
-      id: request,
+      id: toastId,
       tone: "destructive",
       description: answer?.error ?? NO_REASON,
       duration: Infinity,
     });
   };
   const onSend = (intent: "report" | "block") => (form: HTMLFormElement) => {
-    const request = moderationRequest(new FormData(form));
+    const toastId = intent === "block" ? `block ${chefId}` : `report ${targetType} ${targetId}`;
     // Trying again takes away what was said about the last try.
-    toast.dismiss(request);
-    setRefusalSaid(false);
-    tellWhenAnswered(request, tell(intent, request));
+    toast.dismiss(toastId);
+    tellWhenAnswered(form, tell(intent, toastId));
   };
   const report = useFormElsewhere(fetcher, "routes/moderation", onSend("report"));
   const block = useFormElsewhere(fetcher, "routes/moderation", onSend("block"));
@@ -87,7 +86,7 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
   const blocking = block.loading || sending === "block";
   // Read the answer while the page is still reloading, so a refusal shows at once.
   const answer = fetcher.state === "submitting" ? undefined : fetcher.data;
-  const failure = answer?.success === false && !refusalSaid ? answer.error ?? NO_REASON : null;
+  const failure = answer?.success === false && answer !== told ? answer.error ?? NO_REASON : null;
 
   return (
     <>
@@ -97,6 +96,7 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
       <Dialog open={open} onOpenChange={setOpen} size="md" title={`Report ${targetLabel}`}>
         <fetcher.Form method="post" action="/moderation" onSubmit={report.onSubmit} className="grid gap-4">
           <input type="hidden" name="intent" value="report" />
+          <input type="hidden" name="sendId" />
           <input type="hidden" name="targetType" value={targetType} />
           <input type="hidden" name="targetId" value={targetId} />
           <RadioGroup
@@ -116,6 +116,7 @@ export function ReportOrBlockButton({ targetType, targetId, chefId, chefUsername
         <Separator className="my-5" />
         <fetcher.Form method="post" action="/moderation" onSubmit={block.onSubmit} className="grid gap-3">
           <input type="hidden" name="intent" value="block" />
+          <input type="hidden" name="sendId" />
           <input type="hidden" name="chefId" value={chefId} />
           <Text tone="muted" size="sm">
             Blocking @{chefUsername} hides their recipes, cookbooks, cooks and profile from you, and stops their notifications. You can unblock them in Settings.
