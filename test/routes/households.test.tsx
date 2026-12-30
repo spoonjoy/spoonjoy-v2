@@ -1236,7 +1236,7 @@ describe("/households/:id", () => {
     const words = decodeURIComponent(href.split("&body=")[1]!);
     expect(words).toBe(
       hasAndroidList
-        ? `Join Home on Spoonjoy: https://spoonjoy.app/join/tok\n\nOn Android? There's no app yet. Hear when it's out: https://spoonjoy.app/android#${contactFragment("+14155550123")}`
+        ? `Join Home on Spoonjoy: https://spoonjoy.app/join/tok\n\nOn Android? Hear when the app is out: https://spoonjoy.app/android#${contactFragment("+14155550123")}`
         : "Join Home on Spoonjoy: https://spoonjoy.app/join/tok",
     );
 
