@@ -2338,7 +2338,8 @@ describe("Journeys workflow", () => {
     it("gives the parity capture no setup and its own report and results folders, which are stripped and uploaded", () => {
       const script: string = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")).scripts["test:journeys:parity"];
       expect(script).toMatch(/^SPOONJOY_JOURNEYS_REPORT_DIR=parity-report SPOONJOY_JOURNEYS_RESULTS_DIR=parity-test-results /);
-      for (const flag of ["--no-deps", "--project desktop-chrome", "e2e/journeys/parity.desktop.journey.ts"]) expect(script).toContain(flag);
+      // --project takes every word up to the next flag, so a file named after it is read as another project.
+      expect(script).toMatch(/ e2e\/journeys\/parity\.desktop\.journey\.ts --no-deps --project desktop-chrome$/);
       expect(step("Strip network logs from traces").run).toMatch(/ parity-test-results parity-report$/);
       const upload = steps.find((candidate) => candidate.name === "Upload parity shots") as unknown as { with: { path: string } };
       expect(upload.with.path).toBe("parity-test-results/**/parity-*.png");
