@@ -270,7 +270,7 @@ describe("/households/:id", () => {
     // A button whose description points at nothing has none to read.
     render(<button type="button" aria-describedby="no-such-warning">Leave household</button>);
     const detached = screen.getByRole("button", { name: "Leave household" });
-    expect(() => expect(detached).toHaveAccessibleDescription(LAST_PERSON_WARNING)).toThrow();
+    expect(detached).not.toHaveAccessibleDescription(LAST_PERSON_WARNING);
   });
 
   it("warns before one-press deletion of an empty household, including empty lists", async () => {
