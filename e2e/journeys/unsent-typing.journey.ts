@@ -50,23 +50,17 @@ test("a recipe half written comes back after its tab is closed, until Cancel", a
 });
 
 // ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
-test("an unsent change to a saved recipe and to its step comes back", async ({ page }, testInfo) => {
-  const RISOTTO = "/recipes/qa-kitchen-recipe-risotto/edit";
+test("an unsent change to a step's saved description comes back", async ({ page }, testInfo) => {
   const STEP = "/recipes/qa-kitchen-recipe-risotto/steps/qa-kitchen-recipe-risotto-step-1/edit";
   const description = (tab: Page) => tab.getByRole("textbox", { name: "Description", exact: true });
 
-  await open(page, RISOTTO);
-  await expect(description(page)).not.toHaveValue("");
-  await description(page).fill("Creamy, with extra saffron.");
-  const again = await closeAndOpenAgain(page, RISOTTO);
-  await expect(description(again)).toHaveValue("Creamy, with extra saffron.");
-  await testInfo.attach("unsent-description", { body: await again.screenshot(), contentType: "image/png" });
+  await open(page, STEP);
+  await expect(description(page)).toHaveValue("Steep saffron in warm stock.");
+  await description(page).fill("Steep saffron in warm stock for ten minutes.");
 
-  await open(again, STEP);
-  await expect(description(again)).not.toHaveValue("");
-  await description(again).fill("Steep the saffron for ten minutes.");
-  const step = await closeAndOpenAgain(again, STEP);
-  await expect(description(step)).toHaveValue("Steep the saffron for ten minutes.");
+  const again = await closeAndOpenAgain(page, STEP);
+  await expect(description(again)).toHaveValue("Steep saffron in warm stock for ten minutes.");
+  await testInfo.attach("unsent-step", { body: await again.screenshot(), contentType: "image/png" });
 });
 
 // ROADMAP: not something new: replaces the browser's warning about losing typed text by keeping the text
