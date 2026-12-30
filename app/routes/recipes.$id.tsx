@@ -858,7 +858,7 @@ function RecipeDetail() {
                     const change = `change Saved for ${recipe.id}`;
                     toast.dismiss(change);
                     tellWhenAnswered(form, (answer) => {
-                      if (answer?.success !== true) tellFailure(answer, change, `Spoonjoy's server sent an error or no answer, so your change to ${recipe.title} in Saved recipes may not have been kept. Open the recipe to check.`);
+                      if (answer?.success !== true) tellFailure(answer, change, `Spoonjoy's server answered with an error, or its answer was lost, so your change to ${recipe.title} in Saved recipes may not have been kept. Open the recipe to check.`);
                     });
                     void saveFetcher.submit(form, { method: "post" });
                   }}
