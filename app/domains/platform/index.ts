@@ -4,6 +4,7 @@
 export * from "./flags";
 export * from "./model";
 export * from "./model/app-launch";
+export * from "./adapters/early-presses";
 export * from "./adapters/link-contact";
 export * from "./ports/ports";
 export * from "./ports/jobs";

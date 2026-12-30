@@ -25,6 +25,12 @@ describe("root.tsx safe area and dock clearance", () => {
     expect(source).toMatch(/export function Layout\([^)]*\) \{[^}]*\n  useHydratedMark\(\);\n  return \(\n    <html/);
   });
 
+  it("holds early presses before the first thing on the page that can be pressed", () => {
+    const body = source.slice(source.indexOf("<body"));
+    expect(body.indexOf("(${EARLY_PRESSES_BOOTSTRAP})(window);")).toBeGreaterThan(0);
+    expect(body.indexOf("(${EARLY_PRESSES_BOOTSTRAP})(window);")).toBeLessThan(body.indexOf("<SkipLink />"));
+  });
+
   it("renders Ouro UI's popups last in <main>, in App and the error boundary alike", () => {
     expect(source).toContain("<OuroProvider linkComponent={OuroRouterLink} portalContainer={popups}>");
     expect(source).toContain("<PopupLayerContext.Provider value={popups}>");
