@@ -13,7 +13,6 @@ const OWNER_KEY = `${PREFIX}owner`;
 /** Set for a moment to tell the other tabs that the server took some text. */
 const TAKEN_KEY = `${PREFIX}taken`;
 const KEEP_FOR_MS = 7 * 24 * 60 * 60_000;
-/** Text without it, kept on an edit page, may be saved text taken for typing: put back, it would undo a later save. */
 const VERSION = 2;
 const KEEP_ATTRIBUTE = "data-keep-typing";
 /** On a part of the page that can move or go, such as a recipe step: its id, so its text never lands in another. */
@@ -78,12 +77,20 @@ function storing<T>(call: () => T): T | undefined {
 }
 
 function readPage(path: string): Record<string, Kept> | undefined {
-  return storing(() => (account === null ? undefined : keptIn(localStorage.getItem(pageKey(path)))));
+  return storing(() => (account === null ? undefined : keptIn(path, localStorage.getItem(pageKey(path)))));
 }
 
-function keptIn(saved: string | null): Record<string, Kept> | undefined {
-  return saved === null ? undefined : (JSON.parse(saved) as { kept: Record<string, Kept> }).kept;
+function keptIn(path: string, saved: string | null): Record<string, Kept> | undefined {
+  if (saved === null) return undefined;
+  const { v, kept } = JSON.parse(saved) as { v?: number; kept: Record<string, Kept> };
+  return isTrusted(path, v) ? kept : undefined;
 }
+
+/**
+ * Version 1 took a saved description for typing in an empty box: put back, it would undo a later save. A tab opened
+ * before the update can still write it, so this is asked at each read.
+ */
+const isTrusted = (path: string, version: number | undefined) => version === VERSION || !/\/edit\/?$/.test(path);
 
 function change(path: string, edit: (kept: Record<string, Kept>) => void): void {
   storing(() => {
@@ -132,8 +139,7 @@ function clearOld(): void {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(`${PREFIX}user:`)) continue;
       const { at = 0, v } = storing(() => JSON.parse(localStorage.getItem(key)!) as { at?: number; v?: number }) ?? {};
-      const untrusted = v !== VERSION && key.endsWith("/edit");
-      if (account === null || !key.startsWith(own) || untrusted || Date.now() - at > KEEP_FOR_MS) localStorage.removeItem(key);
+      if (account === null || !key.startsWith(own) || !isTrusted(key, v) || Date.now() - at > KEEP_FOR_MS) localStorage.removeItem(key);
     }
     if (account === null) localStorage.removeItem(OWNER_KEY);
     else localStorage.setItem(OWNER_KEY, account);

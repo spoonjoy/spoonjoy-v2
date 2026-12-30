@@ -123,6 +123,23 @@ describe("typing kept across a closed page", () => {
     expect(field("note").value).toBe("Eat out");
   });
 
+  it("doesn't put back what a tab opened before the update writes on an edit page later", async () => {
+    const path = "/recipes/a/edit/";
+    const bio = '<form method="post"><textarea name="bio"></textarea></form>';
+    open(NOTE);
+    localStorage.setItem(`spoonjoy-typing:user:ana:${path}`, JSON.stringify({
+      at: Date.now(),
+      kept: { [`${JSON.stringify(["", "", "bio"])}#0`]: { from: [""], text: "Old words", id: "d1", at: 1 } },
+    }));
+    window.history.replaceState(null, "", path);
+    document.body.innerHTML = bio;
+    await redrawn();
+    expect(field("bio").value).toBe("");
+    write("bio", "New words");
+    open(bio, { path });
+    expect(field("bio").value).toBe("New words");
+  });
+
   it("follows a part of the page that moved, and goes with one that was removed", () => {
     const step = (id: string) => `<article data-typing-part="${id}" data-keep-typing="on"><textarea aria-label="Ingredients" id="${id}"></textarea></article>`;
     const text = (id: string) => (document.getElementById(id) as HTMLTextAreaElement).value;
