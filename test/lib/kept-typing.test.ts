@@ -111,6 +111,18 @@ describe("typing kept across a closed page", () => {
     expect(stored()).toBeNull();
   });
 
+  it("drops what an edit page kept before saved text could be told from typing, and nothing else", () => {
+    const pages = ["/recipes/a/edit", "/recipes/new"];
+    for (const path of pages) localStorage.setItem(`spoonjoy-typing:user:ana:${path}`, JSON.stringify({ at: Date.now(), kept: {} }));
+    open(NOTE);
+    expect(pages.map((path) => stored(path) !== null)).toEqual([false, true]);
+    open(NOTE, { path: "/recipes/a/edit" });
+    write("note", "Eat out");
+    open(NOTE);
+    open(NOTE, { path: "/recipes/a/edit" });
+    expect(field("note").value).toBe("Eat out");
+  });
+
   it("follows a part of the page that moved, and goes with one that was removed", () => {
     const step = (id: string) => `<article data-typing-part="${id}" data-keep-typing="on"><textarea aria-label="Ingredients" id="${id}"></textarea></article>`;
     const text = (id: string) => (document.getElementById(id) as HTMLTextAreaElement).value;

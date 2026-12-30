@@ -1,6 +1,8 @@
 const STORAGE_SCHEMA_VERSION_KEY = 'spoonjoy-storage-schema-version'
 /** Where HX's colour scheme keeps the reader's choice; the storage migration keeps it. */
 export const THEME_STORAGE_KEY = 'spoonjoy-theme'
+/** Where unsent typing is kept (~/lib/kept-typing). It has a version of its own, so the storage migration leaves it alone. */
+export const TYPING_STORAGE_PREFIX = 'spoonjoy-typing:'
 
 // Bump this when client-side persisted state changes incompatibly.
 export const APP_STORAGE_SCHEMA_VERSION = '2026-02-17.1'
@@ -23,7 +25,7 @@ function removeMatchingKeys(
   for (let index = storage.length - 1; index >= 0; index -= 1) {
     const key = storage.key(index)
     if (!key) continue
-    if (excludedKeys?.has(key)) continue
+    if (excludedKeys?.has(key) || key.startsWith(TYPING_STORAGE_PREFIX)) continue
 
     const matchesExact = exactKeys.includes(key)
     const matchesPrefix = prefixes.some((prefix) => key.startsWith(prefix))
