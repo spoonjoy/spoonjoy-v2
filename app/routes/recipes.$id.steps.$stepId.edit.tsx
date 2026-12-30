@@ -54,7 +54,8 @@ import {
   STEP_TITLE_MAX_LENGTH,
   STEP_DESCRIPTION_MAX_LENGTH,
 } from "~/lib/validation";
-import { IngredientInputToggle, readStoredMode, writeStoredMode, type IngredientInputMode } from "~/components/recipe/IngredientInputToggle";
+import { IngredientInputToggle, type IngredientInputMode } from "~/components/recipe/IngredientInputToggle";
+import { readStoredMode, writeStoredMode } from "~/lib/ingredient-input-mode";
 import { ManualIngredientInput } from "~/components/recipe/ManualIngredientInput";
 import { IngredientParseInput } from "~/components/recipe/IngredientParseInput";
 import { ParsedIngredientList } from "~/components/recipe/ParsedIngredientList";
