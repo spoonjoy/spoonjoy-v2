@@ -67,7 +67,7 @@ export function ManualIngredientInput({
   }
 
   return (
-    <div role="group" aria-label="Add an ingredient">
+    <div role="group" aria-label="Add an ingredient" data-keep-typing="on">
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_2fr_auto] gap-4 items-end">
         {/* Ouro UI's TextField has no number type, so the quantity is its Field and control. */}
         <Field label="Quantity" disabled={isDisabled}>

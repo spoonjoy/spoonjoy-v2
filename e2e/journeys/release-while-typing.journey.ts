@@ -36,7 +36,7 @@ async function reportAfterARelease(page: Page, expectConsoleError: ExpectConsole
   return { report, details };
 }
 
-test("a report typed before a release is still there after it, with a button to reload", async ({ page, expectConsoleError }, testInfo) => {
+test("a report typed before a release is still there after it, and after the reload it offers", async ({ page, expectConsoleError }, testInfo) => {
   const { report, details } = await reportAfterARelease(page, expectConsoleError);
   await expect(updated(page)).toBeVisible();
   await expect(details).toHaveValue(TYPED);
@@ -44,6 +44,8 @@ test("a report typed before a release is still there after it, with a button to 
 
   await updated(page).getByRole("button", { name: "Reload", exact: true }).click();
   await expect(report).toBeHidden();
+  await page.getByTestId("recipe-header-report-action").click();
+  await expect(details).toHaveValue(TYPED);
 });
 
 test("without that offer, the page reloads by itself and the typed text is gone", async ({ page, expectConsoleError }) => {

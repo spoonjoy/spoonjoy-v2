@@ -1,0 +1,387 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dropState, keepSent, keepTyping, keptState, noteState, sendTyping, setRouterBusy, typingUsed } from "~/lib/kept-typing";
+
+type AnyField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+const NOTE = `<form method="post" action="/plan"><input type="hidden" name="date" value="2027-03-01"><input type="hidden" name="entryToken" value="t1"><input name="note"></form>`;
+
+let stop = () => {};
+
+/** Shows a page and starts keeping its typing, as opening it does. */
+function open(html: string, { path = "/plan", as = "ana" as string | null } = {}) {
+  stop();
+  document.body.innerHTML = "";
+  window.history.replaceState(null, "", path);
+  document.body.innerHTML = html;
+  stop = keepTyping(as);
+}
+
+const field = <T extends AnyField = HTMLInputElement>(name: string) => document.querySelector<T>(`[name="${name}"]`)!;
+
+function write(name: string, text: string) {
+  const target = field<AnyField>(name);
+  target.value = text;
+  target.dispatchEvent(new Event(target instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+}
+
+const submit = (selector = "form") => document.querySelector(selector)!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+const redrawn = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+/** What a page opened now would find for this path. */
+const stored = (path = "/plan", as = "ana") => localStorage.getItem(`spoonjoy-typing:user:${as}:${path}`);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  localStorage.clear();
+});
+
+afterEach(() => {
+  setRouterBusy(false);
+  stop();
+  stop = () => {};
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("typing kept across a closed page", () => {
+  it("comes back in the same field, and tells the page it changed", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    const heard = vi.fn();
+    document.addEventListener("input", heard, { once: true });
+    open(NOTE);
+    expect(field("note").value).toBe("Eat out");
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it("comes back in a dialog's field once the dialog opens", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    open("<main></main>");
+    document.querySelector("main")!.innerHTML = NOTE;
+    await redrawn();
+    expect(field("note").value).toBe("Eat out");
+  });
+
+  it("stays with its own day, page and account", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    open(NOTE.replace("2027-03-01", "2027-03-02"));
+    expect(field("note").value).toBe("");
+    open(NOTE, { path: "/shopping-list" });
+    expect(field("note").value).toBe("");
+    open(NOTE);
+    expect(field("note").value).toBe("Eat out");
+    open(NOTE, { as: "ben" });
+    expect(field("note").value).toBe("");
+    open(NOTE);
+    expect(field("note").value).toBe("");
+  });
+
+  it("gives way to a page that starts from something newer", () => {
+    const bio = (text: string) => `<form method="post"><textarea name="bio">${text}</textarea></form>`;
+    open(bio("Cook"));
+    write("bio", "Cook and baker");
+    open(bio("Chef"));
+    expect(field("bio").value).toBe("Chef");
+    open(bio("Cook"));
+    expect(field("bio").value).toBe("Cook and baker");
+  });
+
+  it("forgets text put back to how it started", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    write("note", "");
+    expect(stored()).toBeNull();
+    write("note", "");
+    expect(stored()).toBeNull();
+  });
+
+  it("keeps a choice while the page still offers it", () => {
+    const meal = (options: string) => `<form method="post"><select name="meal">${options}</select></form>`;
+    const all = '<option value="lunch">Lunch</option><option value="dinner" selected>Dinner</option>';
+    open(meal(all));
+    write("meal", "lunch");
+    open(meal('<option value="dinner">Dinner</option>'));
+    expect(field("meal").value).toBe("dinner");
+    open(meal(all));
+    expect(field("meal").value).toBe("lunch");
+  });
+
+  it("reads a choice's start when none is marked, or there is none", () => {
+    open('<form method="post"><select name="meal"><option>lunch</option><option>dinner</option></select><select name="none"></select></form>');
+    write("meal", "dinner");
+    write("none", "");
+    write("meal", "lunch");
+    expect(stored()).toBeNull();
+  });
+
+  it("brings back a time whose form starts at now", () => {
+    const at = (time: string) => `<form method="post"><input type="datetime-local" name="cookedAt" value="${time}"></form>`;
+    open(at("2027-03-01T10:00"));
+    write("cookedAt", "2027-02-27T19:00");
+    open(at("2027-03-01T11:30"));
+    expect(field("cookedAt").value).toBe("2027-02-27T19:00");
+  });
+
+  it("tells apart fields without names by their labels, then by their order", () => {
+    const page = '<div data-keep-typing="on"><label>Amount <input id="a"></label><input id="b" aria-label="Unit"><input id="c"><input id="d"></div>';
+    const type = (id: string, text: string) => {
+      const input = document.getElementById(id) as HTMLInputElement;
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    open(page);
+    type("a", "2");
+    type("b", "cups");
+    type("d", "sifted");
+    open(page);
+    expect(["a", "b", "c", "d"].map((id) => (document.getElementById(id) as HTMLInputElement).value)).toEqual(["2", "cups", "", "sifted"]);
+  });
+
+  it("keeps what was typed before the page was ready to listen", () => {
+    stop();
+    document.body.innerHTML = NOTE;
+    field("note").value = "Eat out";
+    stop = keepTyping("ana");
+    open(NOTE);
+    expect(field("note").value).toBe("Eat out");
+  });
+
+  it("lasts a week", () => {
+    localStorage.setItem("spoonjoy-typing:user:ana:/old", JSON.stringify({ at: Date.now() - 8 * 24 * 60 * 60_000, kept: {} }));
+    localStorage.setItem("spoonjoy-typing:user:ana:/recent", JSON.stringify({ at: Date.now() - 6 * 24 * 60 * 60_000, kept: {} }));
+    localStorage.setItem("spoonjoy-typing:user:ana:/broken", "{");
+    localStorage.setItem("something-else", "stays");
+    open(NOTE);
+    expect(Object.keys(localStorage).sort()).toEqual(["something-else", "spoonjoy-typing:owner", "spoonjoy-typing:user:ana:/recent"]);
+  });
+});
+
+describe("what isn't kept", () => {
+  it.each([
+    ["a password", '<form method="post"><input name="x" type="password"></form>'],
+    ["a password being shown", '<form method="post"><input name="x" type="text" autocomplete="current-password"></form>'],
+    ["a sign-in code", '<form method="post"><input name="x" autocomplete="one-time-code"></form>'],
+    ["a search that suggests", '<form method="post"><input name="x" role="combobox"></form>'],
+    ["a form that opts out", '<form method="post" data-keep-typing="off"><input name="x"></form>'],
+    ["a search form", '<form method="get"><input name="x"></form>'],
+    ["a form that names no method", '<form><input name="x"></form>'],
+    ["a field outside any form", '<input name="x">'],
+  ])("%s", (_what, html) => {
+    open(html);
+    write("x", "secret");
+    expect(stored()).toBeNull();
+  });
+
+  it("an event from the document or a form itself", () => {
+    open(NOTE);
+    document.dispatchEvent(new Event("input"));
+    document.querySelector("form")!.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(stored()).toBeNull();
+  });
+
+  it("a secret of the app's own: each password field says so to the browser, or sits in a form that opts out", () => {
+    const loose = readdirSync("app", { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".tsx") && !file.startsWith("components/ouro/"))
+      .flatMap((file) => {
+        const source = readFileSync(`app/${file}`, "utf8");
+        return [...source.matchAll(/type="password"/g)]
+          .filter(({ index }) => {
+            const element = source.slice(source.lastIndexOf("<", index), source.indexOf("/>", index));
+            const form = source.slice(source.lastIndexOf("orm method=\"post\"", index), index);
+            return !/autoComplete="(new|current)-password"/.test(element) && !/^[^>]*data-keep-typing="off"/.test(form);
+          })
+          .map(() => file);
+      });
+    // The API playground's bearer token is in no form.
+    expect(loose).toEqual(["routes/developers.playground.tsx"]);
+  });
+});
+
+describe("signing out", () => {
+  it("clears it all", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    open(NOTE, { as: null });
+    expect(localStorage).toHaveLength(0);
+    write("note", "Not mine to keep");
+    noteState("/plan", "steps", "[]", "[1]");
+    expect(localStorage).toHaveLength(0);
+    expect(keptState("steps", "[]")).toBeUndefined();
+    dropState("/plan", "steps");
+  });
+
+  it("in another tab stops this one writing it back", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    localStorage.clear();
+    write("note", "Eat out tonight");
+    expect(localStorage).toHaveLength(0);
+  });
+});
+
+describe("sending", () => {
+  it("takes it out of storage, so a page closed now doesn't offer to send it twice", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(true);
+    window.dispatchEvent(new Event("pagehide"));
+    vi.advanceTimersByTime(5000);
+    expect(stored()).toBeNull();
+  });
+
+  it("keeps it again when the page still shows it once the answer is in", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    submit();
+    setRouterBusy(true);
+    setRouterBusy(false);
+    open(NOTE);
+    expect(field("note").value).toBe("Eat out");
+  });
+
+  it("keeps it again when the send never started", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    vi.advanceTimersByTime(1000);
+    expect(stored()).toContain("Eat out");
+  });
+
+  it("forgets it when the form emptied itself after the answer", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(true);
+    field("note").value = "";
+    setRouterBusy(false);
+    expect(stored()).toBeNull();
+  });
+
+  it("keeps what is typed meanwhile", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(true);
+    write("note", "Eat in");
+    expect(stored()).toContain("Eat in");
+  });
+
+  it("knows a saved value as one to start from, so a later edit comes back over it", () => {
+    const bio = (text: string) => `<form method="post"><input name="bio" value="${text}"></form>`;
+    open(bio("Cook"));
+    write("bio", "Baker");
+    submit();
+    write("bio", "Baker and cook");
+    open(bio("Baker"));
+    expect(field("bio").value).toBe("Baker and cook");
+  });
+
+  it("leaves another form's text, and a search form's submit, alone", () => {
+    open(`${NOTE}<form method="post" id="other"><input name="other"></form><form method="get" id="search"></form>`);
+    write("note", "Eat out");
+    submit("#other");
+    submit("#search");
+    expect(stored()).toContain("Eat out");
+  });
+
+  it("takes the whole page's when the page sends it itself", () => {
+    open('<form data-keep-typing="on"><input name="title"></form>');
+    write("title", "Stew");
+    noteState("/plan", "steps", "[]", "[1]");
+    sendTyping();
+    expect(stored()).toBeNull();
+    keepSent();
+    expect(stored()).toContain("Stew");
+    expect(keptState("steps", "[]")).toBe("[1]");
+    dropState("/elsewhere", "steps");
+  });
+});
+
+describe("throwing it away", () => {
+  it("happens when the field leaves the page: Cancel, or a closed dialog", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    document.body.innerHTML = "<p>Your week</p>";
+    await redrawn();
+    expect(stored()).toBeNull();
+  });
+
+  it("happens when the page closes just as the field left", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    document.body.innerHTML = "";
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(stored()).toBeNull();
+  });
+
+  it("doesn't happen when the form is drawn again", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    document.body.innerHTML = NOTE;
+    await redrawn();
+    expect(field("note").value).toBe("Eat out");
+    expect(stored()).toContain("Eat out");
+  });
+
+  it("doesn't happen when an error page took the form's place, but does once the page is left from there", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    document.body.innerHTML = "<div data-route-error></div>";
+    await redrawn();
+    expect(stored()).toContain("Eat out");
+
+    open(NOTE);
+    window.history.replaceState(null, "", "/recipes");
+    document.body.innerHTML = "<div data-route-error></div>";
+    await redrawn();
+    expect(stored()).toBeNull();
+  });
+
+  it("happens when a form is reset, for that form", () => {
+    open(`${NOTE}<form method="post" id="other"><input name="other"></form>`);
+    write("note", "Eat out");
+    write("other", "Stays");
+    document.querySelector("form")!.dispatchEvent(new Event("reset", { bubbles: true }));
+    expect(stored()).not.toContain("Eat out");
+    expect(stored()).toContain("Stays");
+  });
+
+  it("happens once a box's text was used", () => {
+    open(NOTE);
+    typingUsed(field("note"));
+    write("note", "2 eggs");
+    typingUsed(field("note"));
+    expect(stored()).toBeNull();
+  });
+});
+
+describe("a part of the page that isn't a field", () => {
+  it("comes back when the page starts from the same value", () => {
+    open("");
+    noteState("/plan", "steps", "[]", "[1]");
+    noteState("/plan", "steps", "[]", "[1,2]");
+    expect(keptState("steps", "[]")).toBe("[1,2]");
+    expect(keptState("steps", "[9]")).toBeUndefined();
+    expect(keptState("other", "[]")).toBeUndefined();
+    // Behind an error page the path is the same; Cancel leads somewhere else.
+    dropState("/plan", "steps");
+    expect(keptState("steps", "[]")).toBe("[1,2]");
+    noteState("/plan", "steps", "[]", "[3]");
+    window.history.replaceState(null, "", "/recipes");
+    dropState("/plan", "steps");
+    dropState("/plan", "steps");
+    expect(stored()).toBeNull();
+  });
+});
+
+it("carries on when the browser refuses storage", () => {
+  open(NOTE);
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("refused"); });
+  expect(() => write("note", "Eat out")).not.toThrow();
+  expect(field("note").value).toBe("Eat out");
+});

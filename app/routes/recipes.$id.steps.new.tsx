@@ -40,6 +40,7 @@ import {
   savedEarlierAnswer,
   sentForm,
 } from "~/lib/d1-write-retry.server";
+import { useKeptState } from "~/hooks/use-kept-state";
 import { useCreateFormToken } from "~/hooks/use-write-token";
 import {
   createRecipeStepOnD1,
@@ -428,9 +429,11 @@ export default function NewStep() {
   const [initialActionData] = useState(actionData);
   const createFetcher = useFetcher<ActionData>();
   const createData = createFetcher.data ?? initialActionData;
-  const [ingredientInputMode, setIngredientInputMode] = useState<IngredientInputMode>("ai");
-  const [ingredients, setIngredients] = useState<ParsedIngredient[]>([]);
-  const [parsedIngredients, setParsedIngredients] = useState<ParsedIngredient[]>([]);
+  const [ingredientInputMode, setIngredientInputMode] = useKeptState<IngredientInputMode>("ingredient mode", "ai");
+  const [ingredients, setIngredients] = useKeptState<ParsedIngredient[]>("ingredients", []);
+  const [parsedIngredients, setParsedIngredients] = useKeptState<ParsedIngredient[]>("read ingredients", []);
+  // By the steps there are now: a number means another step once they move.
+  const [usesSteps, setUsesSteps] = useKeptState<string[]>(`uses ${availableSteps.map((step) => step.id).join()}`, []);
   // One step per opening of the page: a save after a 503, or a double tap, writes it once.
   const stepToken = useCreateFormToken(createFetcher.data);
   const navigate = useNavigate();
@@ -502,6 +505,8 @@ export default function NewStep() {
                 label="Uses output from (optional)"
                 name="usesSteps"
                 multiple
+                value={usesSteps}
+                onValueChange={setUsesSteps}
                 placeholder="Select previous steps (optional)"
                 options={availableSteps.map((step) => ({
                   value: String(step.stepNum),
