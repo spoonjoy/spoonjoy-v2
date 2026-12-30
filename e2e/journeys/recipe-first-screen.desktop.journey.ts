@@ -28,11 +28,32 @@ async function expectFirstScreenStartsTheCook(page: Page, testInfo: TestInfo) {
   await expect(stepOne.getByText("Simmer rice in stock until tender.", { exact: true }), "step 1's method").toBeInViewport({ ratio: 1 });
 }
 
+/**
+ * A browser draws the page as it arrives, so the steps section must have its place and width before its steps are there
+ * (#1206: it was narrow until they came, then moved). Taking away what comes after mise en place, then the heading,
+ * leaves what an earlier paint draws.
+ */
+async function expectNothingMovesAsTheStepsArrive(page: Page) {
+  const places = () => page.evaluate(() => ["#steps", ".sj-steps-opening", "[data-testid=cook-mise-en-place]"].map((selector) => {
+    const box = document.querySelector(selector)!.getBoundingClientRect();
+    return { selector, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width) };
+  }));
+  const arrived = await places();
+  await page.evaluate(() => {
+    const opening = document.querySelector(".sj-steps-opening")!;
+    while (opening.nextSibling) opening.nextSibling.remove();
+  });
+  expect(await places(), "before the steps arrive").toEqual(arrived);
+  await page.evaluate(() => document.querySelector(".sj-steps-opening")!.lastElementChild!.remove());
+  expect(await places(), "before the Steps heading arrives").toEqual(arrived);
+}
+
 test.describe("The recipe page on a desktop window, 1440 x 900", () => {
   test.use({ viewport: { width: 1440, height: 900 }, storageState: personaStorageStatePath("chef") });
 
   test("opens on the cover and Cook with step 1's ingredients and method in view", async ({ page }, testInfo) => {
     await expectFirstScreenStartsTheCook(page, testInfo);
+    await expectNothingMovesAsTheStepsArrive(page);
   });
 });
 
@@ -48,5 +69,6 @@ test.describe("The recipe page on an iPad on its side, 1376 x 1032", () => {
 
   test("opens on the cover and Cook with step 1's ingredients and method in view", async ({ page }, testInfo) => {
     await expectFirstScreenStartsTheCook(page, testInfo);
+    await expectNothingMovesAsTheStepsArrive(page);
   });
 });

@@ -333,7 +333,7 @@
    a book-held fold (phones, a Duo held tall, a Split View half) the steps stay one column, each
    step's ingredients above its method. The fold rules above set the columns at the fold. */
 @media screen and (min-width: 64rem) {
-  #steps:has(> .sj-cookbook-spread) {
+  #steps[data-spread] {
     max-width: 80rem;
   }
 
@@ -412,7 +412,7 @@
 
 /* The recipe page's mise en place reads in columns where there is room, split at the fold on a foldable held like a book. */
 .sj-mise-en-place-columns { columns: 16rem; column-gap: calc(var(--spacing) * 10); }
-.sj-steps-opening > :nth-last-child(2) { margin-bottom: calc(var(--spacing) * 10); }
+.sj-steps-opening[data-mise-en-place] > :first-child { margin-bottom: calc(var(--spacing) * 10); }
 
 @media screen {
   :root[data-fold="vertical"] .sj-mise-en-place-columns { columns: 2; column-gap: calc(var(--sj-fold-gutter) * 2); }
@@ -424,33 +424,32 @@
 /* With no amounts in the steps a wide window's left page would be empty, so each step is one column again. Held like a
    book, the method stays on the right page, clear of the fold. */
 @media screen and (min-width: 64rem) {
-  #steps:has(> .sj-cookbook-spread[data-step-amounts="off"]) { max-width: 56rem; }
   :root:not([data-fold="vertical"]) .sj-cookbook-spread[data-step-amounts="off"] .sj-step-card { display: block; background-image: none; }
 }
 
 /* A wide window has room for mise en place beside the Steps heading, under one rule: a list above it would push the first
    step off the first screen (e2e/journeys/recipe-first-screen.desktop.journey.ts). */
 @media screen and (min-width: 64rem) {
-  :root:not([data-fold="vertical"]) .sj-steps-opening:has(> :nth-child(2)) {
+  :root:not([data-fold="vertical"]) .sj-steps-opening[data-mise-en-place] {
     display: grid;
     grid-template-columns: calc(100% * 5 / 12) minmax(0, 1fr);
     column-gap: calc(var(--spacing) * 10);
     border-top: 1px solid var(--sj-border-strong);
   }
-  :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) {
+  :root:not([data-fold="vertical"]) .sj-steps-opening[data-mise-en-place] > :first-child {
     grid-column: 2;
     grid-row: 1;
     margin-bottom: calc(var(--spacing) * 6);
     padding-top: calc(var(--spacing) * 6);
   }
-  :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) ~ * {
+  :root:not([data-fold="vertical"]) .sj-steps-opening[data-mise-en-place] > :first-child ~ * {
     grid-column: 1;
     grid-row: 1;
     grid-template-columns: minmax(0, 1fr) auto;
     border-top: 0;
   }
   /* The heading's half is too narrow for the hint beside it, so the hint takes the line below, as on a phone. */
-  :root:not([data-fold="vertical"]) .sj-steps-opening > :nth-last-child(2) ~ * > p { grid-column: 1 / -1; grid-row: 2; }
+  :root:not([data-fold="vertical"]) .sj-steps-opening[data-mise-en-place] > :first-child ~ * > p { grid-column: 1 / -1; grid-row: 2; }
   :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns { columns: 11rem; margin-top: calc(var(--spacing) * 2); font-size: 0.875rem; }
   :root:not([data-fold="vertical"]) .sj-steps-opening .sj-mise-en-place-columns > li { padding-block: calc(var(--spacing) * 0.5); }
 }

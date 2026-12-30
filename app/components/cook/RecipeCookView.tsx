@@ -100,7 +100,9 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
   }
 
   return (
-    <div id="steps" data-large-text={shown.largeText ? "" : undefined} className="mx-auto max-w-4xl scroll-mt-24 px-4 py-8 sm:px-6 sm:py-10 lg:px-8 print:max-w-none print:px-0 print:py-4">
+    // The spread and mise en place are named on the elements they lay out, not found from their contents: a browser draws
+    // the page as it arrives, and a width that waits for the steps moves what is already on screen.
+    <div id="steps" data-spread={shown.stepAmounts && recipe.steps.length > 0 ? "" : undefined} data-large-text={shown.largeText ? "" : undefined} className="mx-auto max-w-4xl scroll-mt-24 px-4 py-8 sm:px-6 sm:py-10 lg:px-8 print:max-w-none print:px-0 print:py-4">
       {layout && shown.ingredientsHidden ? (
         <div className="mb-8">
           <IngredientsHidden onShow={layout.onShowIngredients} />
@@ -108,7 +110,7 @@ export function RecipeCookView({ controller, emptyStepsAction, children, cookMod
       ) : null}
       {/* A wide window sets mise en place beside the Steps heading, so the first step stays on the first screen
           (app/styles/fold.css). */}
-      <div className="sj-steps-opening">
+      <div data-mise-en-place={shown.miseEnPlace ? "" : undefined} className="sj-steps-opening">
         {layout && shown.miseEnPlace ? <MiseEnPlace page={layout.page} scaleFactor={scaleFactor} level={2} /> : null}
         <StepsSectionHeading
           hasProgress={shown.stepAmounts && progressChecked > 0}

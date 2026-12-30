@@ -253,6 +253,19 @@ describe("the Print and layout choices on screen", () => {
     expect(container.querySelector("#steps")).toHaveAttribute("data-large-text");
   });
 
+  // The style sheet reads these on the opening tags: a page still arriving is drawn before its steps are there (#1206).
+  it.each([
+    { name: "each step's amounts and mise en place", recipe: RICE, layout: cookLayout(), spread: true, miseEnPlace: true },
+    { name: "no layout to choose", recipe: RICE, layout: undefined, spread: true, miseEnPlace: false },
+    { name: "no amounts in the steps", recipe: RICE, layout: cookLayout({ stepAmounts: false }), spread: false, miseEnPlace: true },
+    { name: "no mise en place", recipe: RICE, layout: cookLayout({ miseEnPlace: false }), spread: true, miseEnPlace: false },
+    { name: "no steps", recipe: { ...RICE, steps: [] }, layout: undefined, spread: false, miseEnPlace: false },
+  ])("names the spread and mise en place on the elements they lay out: $name", ({ recipe, layout, spread, miseEnPlace }) => {
+    const { container } = render(<RecipeCookView controller={fakeController(recipe)} layout={layout} />);
+    expect(container.querySelector("#steps")?.hasAttribute("data-spread")).toBe(spread);
+    expect(container.querySelector(".sj-steps-opening")?.hasAttribute("data-mise-en-place")).toBe(miseEnPlace);
+  });
+
   it("says the ingredients are hidden when the layout lists them nowhere, and brings them back", async () => {
     const layout = cookLayout({ miseEnPlace: false, stepAmounts: false });
     const { rerender } = render(<RecipeCookView controller={fakeController(RICE)} layout={layout} />);
