@@ -311,7 +311,7 @@
           "count": 1
         },
         {
-          "identity": "textbox \"Email\" [text-field/input] in main",
+          "identity": "textbox \"Phone or email\" [text-field/input] in main",
           "count": 1
         }
       ]
@@ -5131,7 +5131,7 @@
           "count": 1
         },
         {
-          "identity": "textbox \"Email\" [text-field/input] in main",
+          "identity": "textbox \"Phone or email\" [text-field/input] in main",
           "count": 1
         }
       ]
