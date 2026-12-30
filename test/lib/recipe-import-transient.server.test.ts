@@ -89,7 +89,7 @@ describe("recipe import when D1's connection drops", () => {
     expect(arrivals).toBe(2);
     expect(await names.count()).toBe(1);
     expect(await db.recipe.count({ where: { chefId } })).toBe(2);
-    expect(await db.ingredient.count({ where: { recipe: { chefId } } })).toBe(2);
+    expect(await db.ingredient.count({ where: { recipeStep: { recipe: { chefId } } } })).toBe(2);
   });
 
   it("gives up, writing no recipe, when a provider never finishes answering", async () => {
