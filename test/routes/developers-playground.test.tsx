@@ -793,6 +793,20 @@ describe("/developers/playground", () => {
       expect(screen.getByRole("heading", { level: 2, name: token })).toHaveFocus();
     });
 
+    it("stays at the API surface when changing it changes the operation", async () => {
+      const scroll = await renderScrolledToList();
+      fireEvent.click(screen.getByRole("radio", { name: token }));
+      await nextFrame();
+      scroll.mockClear();
+      const surface = screen.getByRole("radio", { name: "Connector" });
+      surface.focus();
+      fireEvent.click(surface);
+      await nextFrame();
+      expect(screen.queryByRole("heading", { level: 2, name: token })).not.toBeInTheDocument();
+      expect(surface).toHaveFocus();
+      expect(scroll).not.toHaveBeenCalled();
+    });
+
     it("goes there when the card already chosen is tapped again", async () => {
       const scroll = await renderScrolledToList();
       const card = screen.getByRole("radio", { name: cookbook });

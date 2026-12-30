@@ -774,9 +774,11 @@ export default function DeveloperPlayground() {
 
   // Beside the list, as on a wide screen, the operation needs no jump.
   function showOperationAboveList() {
-    const listIsBelow = operationListRef.current!.getBoundingClientRect().top >= operationPanelRef.current!.getBoundingClientRect().bottom;
+    const panel = operationPanelRef.current!;
+    const listIsBelow = operationListRef.current!.getBoundingClientRect().top >= panel.getBoundingClientRect().bottom;
     const heading = selectedHeadingRef.current!.getBoundingClientRect();
-    const headingOnScreen = heading.top >= 0 && heading.bottom <= window.innerHeight;
+    const underTopBar = parseFloat(getComputedStyle(panel).scrollMarginTop) || 0;
+    const headingOnScreen = heading.top >= underTopBar && heading.bottom <= window.innerHeight;
     if (listIsBelow && !headingOnScreen) showSelectedOperation();
   }
 
@@ -787,12 +789,12 @@ export default function DeveloperPlayground() {
     target.focus({ preventScroll: true });
   }
 
-  function selectOperation(id: string) {
+  function selectOperation(id: string, show: boolean) {
     const operation = operations.find((candidate) => candidate.id === id)!;
     setSelectedId(id);
     setAuthMode((current) => nextAuthModeFor(operation, current));
     focusSelectedOperation.current = false;
-    showPickedOperation.current = !browsingWithArrows.current;
+    showPickedOperation.current = show;
     setConfirmedRisk(false);
     setResponse(null);
     capturePlaygroundTelemetry(
@@ -813,7 +815,7 @@ export default function DeveloperPlayground() {
     });
     const nextOperation = operations.find((operation) => operation.profiles.includes(nextSurface));
     if (nextOperation && !selected.profiles.includes(nextSurface)) {
-      selectOperation(nextOperation.id);
+      selectOperation(nextOperation.id, false);
     }
   }
 
@@ -1078,7 +1080,7 @@ export default function DeveloperPlayground() {
 
       <form onSubmit={sendRequest} className="grid min-w-0 gap-6 py-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="grid min-w-0 gap-5">
-          <div ref={operationPanelRef} className="min-w-0 border border-[var(--sj-border-strong)] bg-[var(--sj-panel-solid)] p-5">
+          <div ref={operationPanelRef} className="min-w-0 border lg:scroll-mt-20 border-[var(--sj-border-strong)] bg-[var(--sj-panel-solid)] p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <Heading ref={selectedHeadingRef} tabIndex={-1} level={2} className="min-w-0 break-words">
@@ -1224,7 +1226,7 @@ export default function DeveloperPlayground() {
                       startIcon={KeyRound}
                       onClick={() => {
                         setAuthMode("session");
-                        selectOperation("POST /api/v1/tokens");
+                        selectOperation("POST /api/v1/tokens", true);
                       }}
                     >
                       Create a token with Session auth
@@ -1459,7 +1461,7 @@ export default function DeveloperPlayground() {
                 legend={group.tag}
                 columns={2}
                 value={group.operations.some((operation) => operation.id === selected.id) ? selected.id : ""}
-                onValueChange={(id) => selectOperation(id)}
+                onValueChange={(id) => selectOperation(id, !browsingWithArrows.current)}
                 items={group.operations.map((operation) => ({
                   value: operation.id,
                   label: operation.label,
