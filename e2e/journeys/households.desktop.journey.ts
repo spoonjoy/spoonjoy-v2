@@ -402,11 +402,11 @@ test.describe("Households", () => {
     // offered as it is in production.
     const form = page.getByRole("form", { name: "Invite someone" });
     await expect(form.getByLabel("They join as")).toHaveCount(1);
-    await form.getByLabel("Email address").fill(address);
+    await form.getByLabel("Phone or email").fill(address);
     await form.getByLabel("They join as").selectOption("viewer");
     await Promise.all([saved(page, householdPath), form.getByRole("button", { name: "Send invite", exact: true }).click()]);
     await expect(page.getByRole("status").filter({ hasText: `Invite sent to ${address}.` })).toBeVisible();
-    await expect(form.getByLabel("Email address")).toHaveValue("");
+    await expect(form.getByLabel("Phone or email")).toHaveValue("");
     await expectAccessible();
     await attachElementScreenshot(testInfo, form, "owner-invite-form");
 
@@ -482,5 +482,39 @@ test.describe("Households", () => {
       await expect(page.getByText(address, { exact: true })).toHaveCount(0);
     });
     await attachElementScreenshot(testInfo, page.getByRole("region", { name: "Invite someone" }), "owner-email-invite-cancelled-after-reload");
+  });
+
+  // ROADMAP: not something new: an invite link could already be copied into a text
+  test("an owner writes the text that invites a phone number, and its Android link fills in that number @mutates", async ({
+    page,
+    verifyAfterReload,
+    expectAccessible,
+  }, testInfo) => {
+    await page.goto("/households");
+    await waitForHydration(page);
+    await page.getByLabel("Household name").fill(`The Dock kitchen ${Date.now().toString(36)}`);
+    await page.getByRole("button", { name: "Create household", exact: true }).click();
+    await expect(page).toHaveURL(HOUSEHOLD_URL);
+    await waitForHydration(page);
+
+    // 555-01xx numbers are set aside for made-up people, and nothing here sends the text.
+    const form = page.getByRole("form", { name: "Invite someone" });
+    await form.getByLabel("Phone or email").fill("+1 (415) 555-0123");
+    await form.getByRole("button", { name: "Send invite", exact: true }).click();
+    const text = page.getByRole("link", { name: "Text it to +14155550123", exact: true });
+    await expect(text).toBeVisible();
+    await expectAccessible({ label: "Household page with a text to send" });
+    await attachElementScreenshot(testInfo, page.getByRole("region", { name: "Invite someone" }), "owner-text-invite-ready");
+
+    const href = await text.getAttribute("href");
+    expect(href).toContain("sms:+14155550123?&body=");
+    const words = decodeURIComponent(href!.split("&body=")[1]!);
+    expect(words).toMatch(/\/join\/\S+/);
+    const androidLink = words.match(/\S+\/android#\S+/)![0];
+    await verifyAfterReload(async () => {
+      await expect(form.getByLabel("Phone or email")).toHaveValue("");
+    });
+    await page.goto(androidLink);
+    await expect(page.getByLabel("Phone or email")).toHaveValue("+14155550123");
   });
 });

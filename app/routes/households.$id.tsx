@@ -1,6 +1,6 @@
 import type { Route } from "./+types/households.$id";
 import { useEffect, useState, type FormEvent } from "react";
-import { contactFragment } from "get-the-app";
+import { contactFragment, readContact } from "get-the-app";
 import { CalendarDays, Ellipsis, ListChecks } from "lucide-react";
 import { Form as RouterForm, data, redirect, useActionData, useFetcher, useLoaderData, useNavigation, useSubmit, type ShouldRevalidateFunctionArgs } from "react-router";
 import { Alert } from "~/components/ouro/alert/alert";
@@ -90,6 +90,10 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
       maxNameLength: MAX_HOUSEHOLD_NAME_LENGTH,
       // Inviting by email shows only where this server can send mail.
       canEmailInvites: can(household.me, "invite") && canSendAccountEmail(context.cloudflare?.env),
+      // For an invite to a phone number: a number typed without a country code is read as American only for someone
+      // who is there, and a self-hosted server keeps no Android list to offer.
+      country: (request as Request & { cf?: { country?: string } }).cf?.country ?? null,
+      hasAndroidList: (context.cloudflare?.env as CloudflarePlatformEnv | undefined)?.SPOONJOY_SELF_HOSTED !== "true",
       // Email invites still waiting to be used; owners only, as getHousehold gives invites to owners alone.
       emailInvites: usable
         .filter((invite) => invite.email)
@@ -109,6 +113,18 @@ export async function loader({ request, context, params }: Route.LoaderArgs) {
 
 type InviteMade = { inviteUrl: string; inviteId: string; invitedAs: string; inviteDays: number; viewerId: string };
 const inviteLinkIn = ({ inviteId, inviteUrl, viewerId }: InviteMade): OneTimeValue => ({ id: inviteId, label: "Invite link", value: inviteUrl, account: viewerId });
+
+/**
+ * Opens the inviter's own messages app with the invite written, so the text comes from someone the person knows. The
+ * number rides after the Android link's #, which no server sees: this text goes to that one number.
+ */
+function inviteText(to: string, household: { name: string; hasAndroidList: boolean }, inviteUrl: string): string {
+  const android = `\n\nOn Android? There's no app yet. Hear when it's out: ${new URL(`/android#${contactFragment(to)}`, inviteUrl).href}`;
+  const words = `Join ${household.name} on Spoonjoy: ${inviteUrl}${household.hasAndroidList ? android : ""}`;
+  // iPhones read the words after "&" and Android phones after "?"; both read "?&".
+  return `sms:${to}?&body=${encodeURIComponent(words)}`;
+}
+
 type PageData = Awaited<ReturnType<typeof loader>>;
 
 export function clientAction(args: Route.ClientActionArgs) {
@@ -154,6 +170,10 @@ export async function action(args: Route.ActionArgs) {
     const env = context.cloudflare?.env as CloudflarePlatformEnv | undefined;
     if (!env || !canSendAccountEmail(env)) {
       return data({ error: "Email isn't set up on this Spoonjoy server. Make an invite link and send it to them yourself." }, { status: 503 });
+    }
+    const to = String(form.get("email") ?? "").trim();
+    if (to && !to.includes("@")) {
+      return data({ error: "That doesn't look right. Check it, and start a phone number with its country code, like +44." }, { status: 400 });
     }
     const sending = emailInvite(store, cloudflarePlatform(env).email, {
       id: await inviteId(String(form.get("email")).trim().toLowerCase()),
@@ -241,8 +261,14 @@ export default function HouseholdPage() {
   const error = actionData && "error" in actionData ? actionData.error : null;
   const linkError = linkRefusal && "error" in linkRefusal ? linkRefusal.error : null;
   const linkToken = useAnswerWriteToken(linkFetcher.data, Boolean(linkFetcher.data && "inviteUrl" in linkFetcher.data));
+  // An invite to a phone number is an invite link that the inviter texts from their own phone.
+  const [textTo, setTextTo] = useState<string | null>(null);
   function sendInvite(event: FormEvent<HTMLFormElement>) {
-    if (((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value !== "invite") return;
+    const contact = readContact(inviteEmail, household.country);
+    const number = contact?.includes("@") ? null : contact;
+    const copying = ((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === "invite";
+    if (!copying && !number) return;
+    setTextTo(copying ? null : number);
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     fields.set("intent", "invite");
@@ -253,7 +279,7 @@ export default function HouseholdPage() {
   const sentTo = answered && "invitedEmail" in answered ? answered.invitedEmail : null;
   const sentBefore = Boolean(actionData && "sentBefore" in actionData && actionData.sentBefore);
   const inviteToken = useAnswerWriteToken(answered, Boolean(sentTo));
-  // The address typed for an email invite: Send invite needs one, and a sent invite clears it.
+  // The email address or phone number typed: Send invite needs one, and an emailed invite clears it.
   const [inviteEmail, setInviteEmail] = useState("");
   const [clearedFor, setClearedFor] = useState(answered);
   if (answered !== clearedFor) {
@@ -387,12 +413,14 @@ export default function HouseholdPage() {
               <NativeSelect label="They join as" name="role" defaultValue="member" options={INVITE_ROLE_OPTIONS} />
               {household.canEmailInvites ? (
                 <TextField
-                  label="Email address"
+                  label="Phone or email"
                   name="email"
-                  type="email"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={inviteEmail}
                   onChange={(event) => setInviteEmail(event.currentTarget.value)}
-                  description="We email them a link that works only for their account. Or copy a link to share yourself."
+                  description="We email them a link that works only for their account. To a phone number, you send the text yourself."
                 />
               ) : null}
               <div className="flex flex-wrap gap-2 sm:justify-end">
@@ -413,7 +441,7 @@ export default function HouseholdPage() {
                     type="submit"
                     name="intent"
                     value="email-invite"
-                    disabledReason={inviteEmail.trim() ? undefined : "Enter their email address first."}
+                    disabledReason={inviteEmail.trim() ? undefined : "Enter their phone number or email first."}
                   >
                     Send invite
                   </Button>
@@ -427,6 +455,11 @@ export default function HouseholdPage() {
                   <TextField label="Invite link" value={invite.inviteUrl} readOnly className="grow" />
                   <CopyButton value={invite.inviteUrl} label="Copy link" />
                 </div>
+                {textTo && !linkError && linkFetcher.state === "idle" ? (
+                  <Button href={inviteText(textTo, household, invite.inviteUrl)} className="sm:self-start">
+                    Text it to {textTo}
+                  </Button>
+                ) : null}
                 <Text tone="muted" role="status">
                   {copiedLink === invite.inviteUrl
                     ? `Link copied. Anyone with it joins ${invite.invitedAs}. It works once, for ${invite.inviteDays} days.`

@@ -171,6 +171,8 @@ export default function Android() {
               <TextField
                 label="Phone or email"
                 autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
                 name="contact"
                 value={contact}
                 onChange={(event) => setTyped(event.target.value)}

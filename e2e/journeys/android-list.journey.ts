@@ -53,6 +53,7 @@ test.describe("Android list, signed out", () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  // ROADMAP: not something new: the same waiting list, which took only email addresses
   test("a link's phone number fills the field, and joining says it will be texted @mutates", async ({ page, verifyAfterReload, expectAccessible }, testInfo) => {
     await page.goto(`/android#${Buffer.from(INVITED_NUMBER).toString("base64url")}`);
     await waitForHydration(page);
