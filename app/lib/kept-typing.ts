@@ -77,7 +77,7 @@ export function noteEarlyTyping(): void {
 
 function putEarlyBack(): void {
   stopNotingEarly();
-  for (const [box, text] of early) if (box.isConnected && box.value !== text) type(box, text);
+  for (const [box, text] of early) type(box, text);
   early.clear();
 }
 
@@ -108,7 +108,7 @@ function keptIn(path: string, saved: string | null): Record<string, Kept> | unde
  * Version 1 took a saved description for typing in an empty box: put back, it would undo a later save. A tab opened
  * before the update can still write it, so this is asked at each read.
  */
-const isTrusted = (path: string, version: number | undefined) => version === VERSION || !/\/edit\/?$/.test(path);
+const isTrusted = (path: string, version: number | undefined) => version === VERSION || !/\/edit\/*$/i.test(path);
 
 function change(path: string, edit: (kept: Record<string, Kept>) => void): void {
   storing(() => {
