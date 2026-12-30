@@ -319,6 +319,7 @@ describe("legacy OAuth issuer promotion", () => {
         tokenPrefix: `legacy-${clientId}`,
         scopes: "recipes:read",
         oauthClientId: clientId,
+        expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       },
     });
     for (const clientId of [legacyClient.id, otherIssuerClient.id, "missing-client"]) {
@@ -879,6 +880,7 @@ describe("connector token issuance + rotation", () => {
       const legacy = await createApiCredential(db, userId, "Pre-0026 OAuth token", {
         oauthClientId: clientId,
         scopes: ["kitchen:read"],
+        expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
       await db.apiCredential.update({
         where: { id: legacy.credential.id },
@@ -890,6 +892,7 @@ describe("connector token issuance + rotation", () => {
       const unrelated = await createApiCredential(db, userId, "Other client token", {
         oauthClientId: otherClient.id,
         scopes: ["kitchen:read"],
+        expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       });
       await db.apiCredential.update({ where: { id: unrelated.credential.id }, data: { oauthConnectionKey: null, createdAt: t0 } });
       await expect(accessWorks(legacy.token, at(GRACE + 2))).resolves.toBe(true);

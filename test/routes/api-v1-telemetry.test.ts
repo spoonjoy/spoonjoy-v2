@@ -2268,6 +2268,7 @@ describe("API v1 authenticated telemetry", () => {
       scopes: ["shopping_list:read"],
       oauthClientId: "oauth_client_telemetry_sync",
       oauthResource: null,
+      expiresAt: new Date(Date.now() + 60_000),
     });
     const cursor = "2026-06-02T00:00:00.000Z";
     const request = apiRequest(

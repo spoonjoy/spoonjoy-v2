@@ -213,7 +213,11 @@ describe("authenticating a bearer token", () => {
   async function legacyOAuthToken() {
     const user = await newUser();
     const client = await db.oAuthClient.create({ data: { clientName: "Legacy", redirectUris: "https://example.com/cb", issuer: null } });
-    const created = await createApiCredential(db, user.id, "Legacy (OAuth)", { oauthClientId: client.id, oauthIssuer: null });
+    const created = await createApiCredential(db, user.id, "Legacy (OAuth)", {
+      oauthClientId: client.id,
+      oauthIssuer: null,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
     return { user, client, created };
   }
 

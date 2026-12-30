@@ -62,9 +62,10 @@ async function seedAccount() {
   await refreshToken(user.id, unnamed.id, { resource: "https://example.com/mcp" });
   await refreshToken(user.id, client.id, { revokedAt: new Date() });
   await refreshToken(other.id, client.id);
-  await createApiCredential(db, user.id, "Access 1", { oauthClientId: client.id, oauthIssuer: ISSUER, oauthConnectionKey: "conn-1" });
-  await createApiCredential(db, user.id, "Access 2", { oauthClientId: client.id, oauthIssuer: ISSUER, oauthConnectionKey: "conn-1" });
-  await createApiCredential(db, user.id, "Access 3", { oauthClientId: unnamed.id, oauthIssuer: ISSUER, oauthResource: "https://example.com/mcp" });
+  const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+  await createApiCredential(db, user.id, "Access 1", { oauthClientId: client.id, oauthIssuer: ISSUER, oauthConnectionKey: "conn-1", expiresAt });
+  await createApiCredential(db, user.id, "Access 2", { oauthClientId: client.id, oauthIssuer: ISSUER, oauthConnectionKey: "conn-1", expiresAt });
+  await createApiCredential(db, user.id, "Access 3", { oauthClientId: unnamed.id, oauthIssuer: ISSUER, oauthResource: "https://example.com/mcp", expiresAt });
 
   return { user, other, client };
 }
@@ -127,8 +128,9 @@ describe("account settings reads", () => {
        VALUES (?, ?, ?, ?, 'recipes:read', ?, 'zoneless', '2026-04-01 00:00:00', '2026-10-01 00:00:00')`,
       `zoneless-${user.id}`, `refresh-zoneless-${user.id}`, user.id, zoneless.id, ISSUER,
     );
-    await createApiCredential(db, user.id, "Lapsed access", { oauthClientId: lapsed.id, oauthIssuer: ISSUER, oauthConnectionKey: "lapsed" });
-    await createApiCredential(db, user.id, "Live access", { oauthClientId: live.id, oauthIssuer: ISSUER, oauthConnectionKey: "live" });
+    const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+    await createApiCredential(db, user.id, "Lapsed access", { oauthClientId: lapsed.id, oauthIssuer: ISSUER, oauthConnectionKey: "lapsed", expiresAt });
+    await createApiCredential(db, user.id, "Live access", { oauthClientId: live.id, oauthIssuer: ISSUER, oauthConnectionKey: "live", expiresAt });
 
     const clientNames = (reads: Awaited<ReturnType<typeof readAccountSettingsWithPrisma>>) =>
       reads.oauthClients.map((client) => client.clientName).sort();
@@ -163,7 +165,11 @@ describe("account settings reads", () => {
     const { user, client } = await seedAccount();
     const legacy = await db.oAuthClient.create({ data: { clientName: "Legacy", redirectUris: "[]" } });
     await refreshToken(user.id, legacy.id, { issuer: null });
-    await createApiCredential(db, user.id, "Legacy access", { oauthClientId: client.id, oauthIssuer: null });
+    await createApiCredential(db, user.id, "Legacy access", {
+      oauthClientId: client.id,
+      oauthIssuer: null,
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    });
 
     const before = d1.roundTrips();
     const fromD1 = await readAccountSettingsFromD1(d1.binding, user.id, ISSUER);
@@ -181,7 +187,11 @@ describe("account settings reads", () => {
     // A client already bound to another issuer, and a token whose client no longer exists.
     const foreign = await db.oAuthClient.create({ data: { clientName: "Elsewhere", redirectUris: "[]", issuer: "https://other.example" } });
     await refreshToken(user.id, foreign.id, { issuer: null });
-    await createApiCredential(db, user.id, "Foreign access", { oauthClientId: foreign.id, oauthIssuer: null });
+    await createApiCredential(db, user.id, "Foreign access", {
+      oauthClientId: foreign.id,
+      oauthIssuer: null,
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    });
     await refreshToken(user.id, "missing-client", { issuer: null });
 
     const fromD1 = await readAccountSettingsFromD1(d1.binding, user.id, ISSUER);
@@ -292,7 +302,16 @@ describe("legacy OAuth issuer promotion on D1", () => {
       ["c4", other.id, "promo-bound"],
     ] as const) {
       await db.apiCredential.create({
-        data: { id, userId, name: id, tokenHash: `hash-${id}`, tokenPrefix: id, oauthClientId, updatedAt: new Date("2026-01-01T00:00:00Z") },
+        data: {
+          id,
+          userId,
+          name: id,
+          tokenHash: `hash-${id}`,
+          tokenPrefix: id,
+          oauthClientId,
+          expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+          updatedAt: new Date("2026-01-01T00:00:00Z"),
+        },
       });
     }
     return user;
