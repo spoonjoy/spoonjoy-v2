@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { redirect } from "react-router";
 import { createTestRoutesStub, chooseImage } from "../utils";
 import { db } from "~/lib/db.server";
-import { loader, action, meta } from "~/routes/recipes.new";
+import { loader, action, clientAction, meta } from "~/routes/recipes.new";
 import { action as shoppingListAction } from "~/routes/shopping-list";
 import NewRecipe from "~/routes/recipes.new";
 import { createUser } from "~/lib/auth.server";
@@ -208,24 +208,54 @@ describe("Recipes New Route", () => {
       expect(data.errors.title).toBe("Title is required");
     });
 
-    it("refuses an oversized upload with 413 before buffering the whole body", async () => {
+    it.each([false, true])("refuses an oversized upload with 413 before buffering the whole body (client action: %s)", async (throughClient) => {
       const session = await sessionStorage.getSession();
       session.set("userId", testUserId);
       const cookie = (await sessionStorage.commitSession(session)).split(";")[0];
-      const upload = oversizedMultipartUpload("http://localhost:3000/recipes/new", cookie);
+      const upload = oversizedMultipartUpload(`http://localhost:3000/recipes/new${throughClient ? "?recipe-create=1" : ""}`, cookie);
       const before = await db.recipe.count({ where: { chefId: testUserId } });
 
-      const response = await action({
+      const serverAction = () => action({
         request: upload.request,
         context: { cloudflare: { env: null } },
         params: {},
       } as any);
+      const response = throughClient
+        ? await clientAction({ request: upload.request, serverAction } as never)
+        : await serverAction();
 
       const { data, status } = extractResponseData(response);
       expect(status).toBe(413);
       expect(data.errors.image).toBe(RECIPE_IMAGE_SIZE_MESSAGE);
       expect(upload.pulled()).toBeLessThanOrEqual(upload.readLimit);
       expect(await db.recipe.count({ where: { chefId: testUserId } })).toBe(before);
+    });
+
+    it("keeps a create form when the bounded server action refuses an oversized stream", async () => {
+      const session = await sessionStorage.getSession();
+      session.set("userId", testUserId);
+      const cookie = (await sessionStorage.commitSession(session)).split(";")[0];
+      const upload = oversizedMultipartUpload("http://localhost:3000/recipes/new", cookie);
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/new",
+        Component: NewRecipe,
+        loader: () => ({ visibilityDefault: "public" }),
+        action: ({ request }) => {
+          vi.spyOn(request, "clone").mockImplementation(() => { throw new Error("body must not be cloned"); });
+          return clientAction({
+            request,
+            serverAction: () => action({ request: upload.request, context: { cloudflare: { env: null } }, params: {} } as never),
+          } as never);
+        },
+      }]);
+      render(<Stub initialEntries={["/recipes/new"]} />);
+      await userEvent.type(await screen.findByRole("textbox", { name: "Title" }), "Soup");
+      await userEvent.click(screen.getByRole("button", { name: "Create recipe" }));
+
+      expect(await screen.findByText(RECIPE_IMAGE_SIZE_MESSAGE)).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Soup");
+      expect(upload.pulled()).toBeLessThanOrEqual(upload.readLimit);
+      expect(await db.recipe.count({ where: { chefId: testUserId } })).toBe(0);
     });
 
     it("should create recipe and redirect on success", async () => {

@@ -164,6 +164,7 @@ export default defineConfig({
       "**/node_modules/**",
       "**/e2e/**",
       "**/.claude/**",
+      "test/prisma-engine/**",
       "test/workers/cook-session-bootstrap.test.ts",
       "test/workers/cook-session-protocol.test.ts",
       "test/workers/d1-transient-retry.test.ts",

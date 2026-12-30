@@ -380,6 +380,49 @@ test.describe("Recipe create and edit", () => {
   });
 
   // ROADMAP: not something new: checks a fix
+  test("a new recipe whose save answers 500 can be sent again without a duplicate @mutates", async ({
+    page,
+    verifyAfterReload,
+    expectConsoleError,
+  }, testInfo) => {
+    const title = `Journey Unconfirmed Save ${testInfo.project.name} ${Date.now().toString(36)}`;
+    const titleField = page.getByLabel(requiredLabel("Title"), { exact: true });
+    const saveRequest = (url: URL) => url.pathname === "/recipes/new.data";
+
+    await page.goto("/recipes/new");
+    await waitForHydration(page);
+    await titleField.fill(title);
+    await page.getByRole("button", { name: "Add step", exact: true }).click();
+    const instructions = page.getByRole("article", { name: "Step 1", exact: true }).getByLabel("Instructions");
+    await instructions.fill("Toast the bread");
+
+    // The write lands, but the answer is replaced by a 500. The retry must find that same write.
+    expectConsoleError(/Failed to load resource: the server responded with a status of 500/, { url: /\/recipes\/new\.data/, optional: true });
+    await page.route(saveRequest, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const answer = await route.fetch({ maxRedirects: 0 });
+      expect(answer.status()).toBeLessThan(400);
+      await route.fulfill({ status: 500, contentType: "text/plain", body: "Internal Server Error" });
+    });
+    await page.getByRole("button", { name: "Create recipe", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "isn't confirmed as saved" })).toBeVisible();
+    await expect(titleField).toHaveValue(title);
+    await expect(instructions).toHaveValue("Toast the bread");
+
+    await page.unroute(saveRequest);
+    await page.getByRole("button", { name: "Create recipe", exact: true }).click();
+    await expect(page).toHaveURL(RECIPE_URL);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
+      await expect(recipeStep(page, 1)).toContainText("Toast the bread");
+    });
+    await page.goto(`/search?q=${encodeURIComponent(title)}`);
+    await verifyAfterReload(async () => {
+      await expect(page.getByRole("region", { name: "Search results" }).getByRole("link", { name: new RegExp(title) })).toHaveCount(1);
+    });
+  });
+
+  // ROADMAP: not something new: checks a fix
   test("Enter again after a lost answer saves, on New recipe and Edit recipe @mutates", async ({
     page,
     verifyAfterReload,
