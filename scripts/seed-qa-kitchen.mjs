@@ -617,9 +617,9 @@ export function main(argv = process.argv.slice(2), deps = {}) {
 
   const options = parseSeedKitchenArgs(argv);
   if (options.risottoCook) {
-    execFile("pnpm", ["exec", "wrangler", "d1", "execute", "DB", "--remote", "--env", "qa", "--command", buildRisottoCookSql(options.risottoCook)], {
-      stdio: "inherit",
-    });
+    const sql = buildRisottoCookSql(options.risottoCook);
+    if (options.dryRun) io.log(sql);
+    else execFile("pnpm", ["exec", "wrangler", "d1", "execute", "DB", "--remote", "--env", "qa", "--command", sql], { stdio: "inherit" });
     return;
   }
   const passwords = generatePasswords();
