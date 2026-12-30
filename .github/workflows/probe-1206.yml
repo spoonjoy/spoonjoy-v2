@@ -5,34 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  see:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        copy: [before, after]
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with: { node-version: '22' }
-      - name: Get Playwright
-        run: |
-          mkdir -p /tmp/see && cp probe-1206/*.mjs /tmp/see/ && cd /tmp/see && npm init -y > /dev/null && npm i --ignore-scripts playwright@1.65.0 > /dev/null
-          npx playwright install --with-deps chromium > /dev/null
-      - name: Get the copy
-        run: |
-          if [ "${{ matrix.copy }}" = before ]; then docker pull -q ghcr.io/spoonjoy/spoonjoy:2026.12.29-6506b26 && docker tag ghcr.io/spoonjoy/spoonjoy:2026.12.29-6506b26 sj
-          else docker build -q -f self-host/Dockerfile.source --build-arg BUILDKIT_CONTEXT_KEEP_GIT_DIR=1 -t sj .; fi
-      - name: See it
-        run: |
-          docker run -d --name sj --network host -v sjdata:/data -e SPOONJOY_SIGNUPS=open -e SPOONJOY_PUSH_RELAY_URL=off sj
-          for i in $(seq 90); do curl -sf http://localhost:8080/health/ready > /dev/null && break; sleep 1; done
-          cd /tmp/see && node see.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: 'shots-${{ matrix.copy }}', path: /tmp/see/shots }
   code:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -51,6 +23,8 @@ jobs:
       - run: pnpm run check:journeys
         if: always()
       - run: pnpm hx:source-rules --base origin/main
+        if: always()
+      - run: DATABASE_URL=file:./test.db pnpm exec prisma db push --skip-generate
         if: always()
       - run: pnpm test --run test/components/cook test/components/ui
         if: always()
