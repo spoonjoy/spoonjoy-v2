@@ -63,6 +63,24 @@ const seen = new Set<string>();
 /** What each text box started with. Ouro's text box empties the browser's own record of it once it is drawn. */
 const starts = new WeakMap<HTMLTextAreaElement, string>();
 
+/** What was typed in text boxes before React took the page over: it writes the saved text back over that. */
+const early = new Map<HTMLTextAreaElement, string>();
+let stopNotingEarly = () => {};
+
+/** Call just before React takes the page over. */
+export function noteEarlyTyping(): void {
+  const note = (event: Event) => { if (event.target instanceof HTMLTextAreaElement) early.set(event.target, event.target.value); };
+  for (const box of document.querySelectorAll("textarea")) if (box.value !== box.defaultValue) early.set(box, box.value);
+  document.addEventListener("input", note, true);
+  stopNotingEarly = () => document.removeEventListener("input", note, true);
+}
+
+function putEarlyBack(): void {
+  stopNotingEarly();
+  for (const [box, text] of early) if (box.isConnected && box.value !== text) type(box, text);
+  early.clear();
+}
+
 const nameIn = ({ path, key }: Pick<Typed, "path" | "key">) => `${path} ${key}`;
 
 const pageKey = (path: string) => `${PREFIX}user:${encodeURIComponent(account ?? "")}:${path}`;
@@ -399,6 +417,7 @@ export function setRouterBusy(busy: boolean): void {
 export function keepTyping(userId: string | null): () => void {
   account = userId;
   clearOld();
+  putEarlyBack();
   if (userId !== lastAccount) states.clear();
   if (userId === null) return () => {};
   const othersTyping = lastAccount !== null && lastAccount !== userId;

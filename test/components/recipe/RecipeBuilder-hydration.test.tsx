@@ -129,7 +129,7 @@ describe("RecipeBuilder hydration", () => {
   it("keeps an edited title and servings typed before hydration and saves them", async () => {
     // Only the <input> fields: React's hydrateTextarea itself resets a textarea whose server
     // default is non-empty to that default, before any app code runs, so a description edited
-    // before hydration on /edit is outside what the component can keep.
+    // before hydration on /edit is kept by ~/lib/kept-typing instead (keep-typing.test.tsx).
     const typed = { title: "New title", description: "Old description", servings: "8" };
     const serverFields = await hydrateAfterTyping(EXISTING_RECIPE, typed);
 

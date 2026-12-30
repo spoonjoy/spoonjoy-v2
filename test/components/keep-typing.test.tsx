@@ -1,10 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { Form, Outlet, createRoutesStub, useFetcher } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepTyping, RELOAD_NEEDED_EVENT } from "~/components/keep-typing";
 import { TextArea } from "~/components/ouro/text-field/text-area";
 import { useKeptState } from "~/hooks/use-kept-state";
+import { noteEarlyTyping } from "~/lib/kept-typing";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("~/lib/ouro/toast", () => ({ toast }));
@@ -100,6 +103,20 @@ describe("KeepTyping", () => {
       fireEvent.change(description(), { target: { value: "Soft rice, with lemon." } });
       await openSaved("", false);
       expect(description()).toHaveValue("");
+    });
+
+    it.each([["the app's code loads", true], ["React takes the page over", false]])("keeps what was typed before %s", async (_when, beforeCode) => {
+      const page = <><Routed /><form method="post"><TextArea label="Description" name="description" defaultValue="Soft rice." /></form></>;
+      const host = document.body.appendChild(document.createElement("div"));
+      host.innerHTML = renderToString(page);
+      if (!beforeCode) noteEarlyTyping();
+      fireEvent.input(description(), { target: { value: "Soft rice, with lemon." } });
+      if (beforeCode) noteEarlyTyping();
+      const root = await act(async () => hydrateRoot(host, page));
+      expect(description()).toHaveValue("Soft rice, with lemon.");
+      expect(kept()).toContain("Soft rice, with lemon.");
+      act(() => root.unmount());
+      host.remove();
     });
   });
 
