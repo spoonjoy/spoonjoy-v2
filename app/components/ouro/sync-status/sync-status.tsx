@@ -166,7 +166,7 @@ function Line({
         strokeLinejoin="round"
         data-ouro-spinner=""
         ref={animated && state === "saving" ? visibleAnimation : undefined}
-        className={cn("me-1.5 inline-block size-ouro-4 shrink-0 align-[-0.1875rem]", animated && state === "saving" && "motion-safe:animate-[ouro-spin_1s_linear_infinite]")}
+        className={cn("me-1.5 inline-block size-ouro-4 shrink-0 align-[-0.1875rem]", animated && state === "saving" && "motion-safe:animate-[ouro-spin_1s_linear_infinite] motion-reduce:animate-[ouro-pulse_1.6s_ease-in-out_infinite]")}
       >
         {icons[state]}
       </svg>

@@ -76,9 +76,6 @@
     "react(set-state-in-effect)": 3,
     "react-hooks(exhaustive-deps)": 1
   },
-  "app/hooks/use-write-token.ts": {
-    "react(set-state-in-effect)": 1
-  },
   "app/hooks/useIngredientParser.ts": {
     "react(set-state-in-effect)": 1
   },
@@ -172,9 +169,6 @@
     "eslint(no-empty-pattern)": 1
   },
   "app/routes/recipes.$id.edit.tsx": {
-    "react(set-state-in-effect)": 1
-  },
-  "app/routes/recipes.$id.steps.$stepId.edit.tsx": {
     "react(set-state-in-effect)": 1
   },
   "app/routes/recipes.$id.steps.new.tsx": {
@@ -314,9 +308,6 @@
   },
   "test/hooks/use-back-navigation.test.tsx": {
     "react(globals)": 1
-  },
-  "test/hooks/use-unsaved-form-guard.test.tsx": {
-    "react(jsx-key)": 3
   },
   "test/hooks/useIngredientParser.test.tsx": {
     "eslint(no-unused-vars)": 1

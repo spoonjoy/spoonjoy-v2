@@ -1,6 +1,6 @@
 import { takeContact } from "get-the-app";
 
-// A link sent to one picked person can end in their email address after the #: an emailed household invite's link to
+// A link sent to one picked person can end in their email address or phone number after the #: an emailed household invite's link to
 // /android does. A browser never sends that part to a server, but analytics running in the page would, because
 // PostHog records the address a visit started at. So the browser entry holds the contact, which takes it out of the
 // address, before analytics starts, and the page asks for it here afterwards.

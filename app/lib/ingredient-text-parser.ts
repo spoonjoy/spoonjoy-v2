@@ -4,8 +4,7 @@ import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 // A deterministic, offline ingredient parser: the web editor's fallback when AI parsing is
 // unavailable, so typed ingredients are never dropped. It is a port of the native editor's
 // `IngredientTextParser` (spoonjoy-apple, Sources/SpoonjoyCore/Features/RecipeEditor), which
-// follows the rules of the AI parser's prompt, so web and native agree
-// (except on a "whole" that counts, which the native editor still repeats in the name):
+// follows the rules of the AI parser's prompt, so web and native agree:
 // - one ingredient per non-empty line; a comma inside a line stays in the name;
 // - fractions, mixed numbers and unicode fractions become decimals, a range keeps its lower
 //   number, and approximate words ("about", "~") and list bullets are dropped;

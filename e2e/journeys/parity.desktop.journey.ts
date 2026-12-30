@@ -15,10 +15,12 @@
 // and dark.
 //
 // Read-only: the chef's seeded kitchen and the newbie's empty one, opened in a fresh browser context
-// per device and scheme. Opening cook mode changes no saved progress (cooking.journey.ts's history
-// tests do the same as the chef). The exceptions, recipe-checked, cook-finish and the cook journey, change cook
-// progress as a scratch cook (COOK_SCRATCH). Desktop Chrome only, because each test builds its own devices, as
-// cooking-now-postures.desktop.journey.ts does. The shots go up as the parity-shots artifact.
+// per device and scheme. Chefs is the newbie's, whose fellow chefs, visitors and activity stay empty, as the app's
+// capture shows them: the chef's fill up with the scratch chefs other journeys make in each run. Opening cook mode
+// changes no saved progress (cooking.journey.ts's history tests do the same as the chef). The exceptions,
+// recipe-checked, cook-finish and the cook journey, change cook progress as a scratch cook (COOK_SCRATCH). Desktop
+// Chrome only, because each test builds its own devices, as cooking-now-postures.desktop.journey.ts does. The shots go
+// up as the parity-shots artifact.
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import type { Browser, BrowserContextOptions, Locator, Page, TestInfo } from "@playwright/test";
@@ -66,12 +68,13 @@ const TAB_SCREENS: TabScreen[] = [
 ];
 
 // The pages the desktop bar links to beyond the tab bar's, each with its own screen in the app (everyoneRecipes,
-// savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here.
+// savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here. Chefs is shot
+// as the newbie (newbieScreens).
 const BAR_SCREENS: TabScreen[] = [
   { screen: "everyone-recipes", path: "/recipes", heading: "Recipes worth opening." },
   { screen: "saved-recipes", path: "/saved-recipes", heading: "Saved Recipes" },
-  { screen: "chefs", path: "/chefs", heading: "Chefs" },
 ];
+const CHEFS = "/chefs";
 
 type Scheme = "light" | "dark";
 
@@ -211,13 +214,35 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
   await shoot(page, testInfo, "settings", device, scheme);
 }
 
+/**
+ * The newbie's Chefs page with nobody on it, so the shot pairs with the app's empty one. A chef in any list fails here
+ * rather than going up beside the app's empty page. social.journey.ts covers the page with chefs on it.
+ */
+async function expectNoChefs(page: Page) {
+  const fellowChefs = page.getByRole("region", { name: "Fellow Chefs", exact: true });
+  await expect(fellowChefs.getByText("No fellow chefs yet.", { exact: true })).toBeVisible();
+  await expect(fellowChefs.getByRole("listitem")).toHaveCount(0);
+  const visitors = page.getByRole("region", { name: "Chefs Using My Recipes", exact: true });
+  await expect(visitors.getByText("No one has used your recipes yet.", { exact: true })).toBeVisible();
+  await expect(visitors.getByRole("listitem")).toHaveCount(0);
+  const activity = page.getByRole("region", { name: "Chef activity", exact: true });
+  await expect(activity.getByRole("heading", { name: "No chef activity yet", exact: true })).toBeVisible();
+  await expect(activity.getByRole("article")).toHaveCount(0);
+}
+
+async function newbieScreens(page: Page, testInfo: TestInfo, device: Device, scheme: Scheme) {
+  await open(page, "/");
+  await shoot(page, testInfo, "kitchen-empty", device, scheme);
+
+  await open(page, CHEFS, "Chefs");
+  await expectNoChefs(page);
+  await shoot(page, testInfo, "chefs", device, scheme);
+}
+
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
   await withContext(browser, device, scheme, personaStorageStatePath("chef"), (page) => chefScreens(page, testInfo, device, scheme));
 
-  await withContext(browser, device, scheme, personaStorageStatePath("newbie"), async (page) => {
-    await open(page, "/");
-    await shoot(page, testInfo, "kitchen-empty", device, scheme);
-  });
+  await withContext(browser, device, scheme, personaStorageStatePath("newbie"), (page) => newbieScreens(page, testInfo, device, scheme));
 
   await withContext(browser, device, scheme, { cookies: [], origins: [] }, async (page) => {
     await open(page, "/login");
@@ -272,7 +297,7 @@ test.describe("Parity capture: the tab bar's pages", () => {
 });
 
 // The desktop bar links to more pages than the phone's tab bar, and a link with no screen here is a page the sheet never
-// pairs. Households and Settings are shot in chefScreens.
+// pairs. Households and Settings are shot in chefScreens, and Chefs in newbieScreens.
 test.describe("Parity capture: the desktop bar's pages", () => {
   test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
 
@@ -281,7 +306,7 @@ test.describe("Parity capture: the desktop bar's pages", () => {
     const links = page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link");
     await expect(links.first()).toBeVisible();
     const bar = await links.evaluateAll((anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname));
-    const shot = new Set([...TAB_SCREENS, ...BAR_SCREENS].map(({ path }) => path).concat(HOUSEHOLDS, SETTINGS).map((path) => new URL(path, "https://spoonjoy.test").pathname));
+    const shot = new Set([...TAB_SCREENS, ...BAR_SCREENS].map(({ path }) => path).concat(CHEFS, HOUSEHOLDS, SETTINGS).map((path) => new URL(path, "https://spoonjoy.test").pathname));
     expect([...new Set(bar)].filter((path) => !shot.has(path)), "bar links whose page the capture never shoots").toEqual([]);
   });
 });

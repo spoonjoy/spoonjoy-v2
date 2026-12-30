@@ -505,6 +505,11 @@ export function Reorderable(props: ReorderableProps): JSX.Element {
   const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, id: string) => {
     // Nothing to pick up or open; the Space that comes up clicks nothing (onKeyUp).
     if (disabled) return;
+    if (event.key === "Enter" && event.repeat) {
+      // Enter clicks at every repeat: held to choose a move or drop the row, it would open the menu again.
+      event.preventDefault();
+      return;
+    }
     if (event.key === " ") {
       // Space picks the row up and drops it. Its click would open the menu instead.
       event.preventDefault();

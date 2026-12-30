@@ -39,6 +39,16 @@ describe('client storage schema migration', () => {
     )
   })
 
+  it('leaves unsent typing alone, which was put there just before it ran', () => {
+    window.localStorage.setItem('spoonjoy-typing:owner', 'ana')
+    window.localStorage.setItem('spoonjoy-typing:user:ana:/plan', '{}')
+
+    applyStorageSchemaMigration()
+
+    expect(window.localStorage.getItem('spoonjoy-typing:owner')).toBe('ana')
+    expect(window.localStorage.getItem('spoonjoy-typing:user:ana:/plan')).toBe('{}')
+  })
+
   it('does nothing when current schema version already matches', () => {
     window.localStorage.setItem('spoonjoy-theme', 'light')
     window.localStorage.setItem('spoonjoy-nav-state', 'keep')

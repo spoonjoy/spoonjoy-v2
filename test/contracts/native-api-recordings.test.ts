@@ -1028,6 +1028,29 @@ async function recordNativeSession() {
       CF_VERSION_METADATA: { id: "44444444-4444-4444-8444-444444444444", tag: "contract-deployment", timestamp: "2026-01-01T00:00:00.000Z" },
     },
   });
+  // The cook's Print and layout choices: what an account that chose nothing gets, then one change.
+  await api("recipe-layout-read", "GET", "me/recipe-layout", { token: signInAgain.data.access_token, endpoint: "GET /api/v1/me/recipe-layout" });
+  await api("recipe-layout-change", "PATCH", "me/recipe-layout", {
+    token: signInAgain.data.access_token,
+    body: { changedSecondsAgo: 0, largeText: true },
+    endpoint: "PATCH /api/v1/me/recipe-layout",
+  });
+  // How the app proves to its sign-ins that it is Spoonjoy's. A challenge is random, so this one is all zeros. Only Apple can
+  // sign a key, so the one offered here is refused, which the app reads from the same answer.
+  const attestEnv = { APPLE_TEAM_ID: "TEAMID1234" };
+  vi.spyOn(crypto, "getRandomValues").mockImplementationOnce((bytes) => bytes);
+  const { data: { challenge } } = await api("native-app-challenge", "POST", "native/app-challenge", {
+    endpoint: "POST /api/v1/native/app-challenge",
+    env: attestEnv,
+    status: 201,
+  });
+  vi.spyOn(console, "info").mockImplementationOnce(() => undefined);
+  await api("native-app-key", "POST", "native/app-key", {
+    body: { key: "contract-key", challenge, attestation: "AAAA" },
+    endpoint: "POST /api/v1/native/app-key",
+    env: attestEnv,
+    status: 201,
+  });
 }
 
 describe("native API recordings", () => {

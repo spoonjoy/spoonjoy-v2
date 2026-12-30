@@ -1,4 +1,4 @@
-export { audienceWho, checkSafety, claimSetHash, compareInventory, harvest, main, misspell, parseArgs, refsOf, refusalVerdict, renderHtml, renderMarkdown, renderText, requiredWords, splitCommand, stateDelta, summarize, usageWords, wordProblems, xray, XRAY_VERSION };
+export { audienceWho, checkSafety, claimSetHash, compareInventory, harvest, holdsHome, main, misspell, parseArgs, refsOf, refusalVerdict, renderHtml, renderMarkdown, renderText, requiredWords, splitCommand, stateDelta, summarize, usageWords, wordProblems, xray, XRAY_VERSION };
 export type { CheckResult, Coverage, Inventory, InventoryCompare, Report, Safety, Verdict, XrayOptions };
 
 // The export list comes first because the shadcn CLI drops comments before a file's
@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, constants, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import nodePath, { basename, isAbsolute, resolve, type PlatformPath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CLAIM_SET, claimSetText, type Claim, type ClaimSurface, isChecksReport, type ChecksReport, isReservedPersonOnly, type UiEntry, devCommandIn, devCommandsIn, sourceCheckoutTexts, checkFailureCopyAllow, vagueFailureIn, vagueFailuresIn, type FailureCopyAllow, isGenericAudience, isOutcome, OUTCOME_STATES, validateOutcome, hasAnsi, stripAnsi, isWait, validateWait, checkWorkEvent, quietPipes, runCli, defineCli, defineCommand, parse, type FlagSpec, type Input, defineExitCodes, AxError, isAxError, shellWord as typedWord } from "./xray.kit.mts";
 import { isGateSource } from "./xray.kit.mts";
@@ -552,13 +552,72 @@ const realOrNull = (path: string): string | null => {
   }
 };
 
+/**
+ * Whether `path` is `folder` or inside it. For a path on another Windows drive, `relative` returns that path whole.
+ *
+ * @claim "`relative` returns that path whole" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::an isolated home on another Windows drive is not the real home, and one that is or holds it still is)
+ */
+function contains(folder: string, path: string, paths: PlatformPath = nodePath): boolean {
+  const rel = paths.relative(folder, path);
+  return rel !== ".." && !rel.startsWith(`..${paths.sep}`) && !paths.isAbsolute(rel);
+}
+
 function insideRoots(real: string, roots: readonly string[]): boolean {
   return roots.some((root) => {
     const base = realOrNull(root);
-    if (base === null) return false;
-    const rel = relative(base, real);
-    return !rel.startsWith("..") && !isAbsolute(rel);
+    return base !== null && contains(base, real);
   });
+}
+
+/** The folder's identity on disk, or false when that is unknown. */
+const folderId = (path: string): string | false => {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    // Early Node 24 releases on Windows give a drive's number as zero, so folders on different drives would look the same.
+    return dev !== 0n && `${dev}:${ino}`;
+  } catch {
+    return false;
+  }
+};
+
+/** The real path of a folder as the system gives it, which also sees through a Windows drive letter made with `subst`. */
+const systemPathOrNull = (path: string): string | null => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return realOrNull(path);
+  }
+};
+
+/**
+ * Where `path` leads: the links are resolved in the part of it that exists, and the rest is kept as typed.
+ *
+ * @claim "the links are resolved in the part of it that exists" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::a link to the real home, or to a folder that holds it, is not an isolated home)
+ */
+function resolvedPath(path: string, paths: PlatformPath): string {
+  let folder = path;
+  let found = systemPathOrNull(folder);
+  while (found === null && paths.dirname(folder) !== folder) {
+    folder = paths.dirname(folder);
+    found = systemPathOrNull(folder);
+  }
+  return paths.join(found ?? folder, paths.relative(folder, path));
+}
+
+/** Whether `home` is or holds the real home, by its path or by the folder it leads to. A test passes `win32` as `paths`. */
+function holdsHome(home: string, real: string, paths: PlatformPath = nodePath): boolean {
+  const homeResolved = resolvedPath(home, paths);
+  const realResolved = resolvedPath(real, paths);
+  if (contains(home, real, paths) || contains(homeResolved, realResolved, paths)) return true;
+  // Resolving does not show that macOS's data volume holds the same folders as `/`: only the folder's identity does.
+  const id = folderId(home);
+  for (const start of [real, realResolved]) {
+    for (let folder = start; ; folder = paths.dirname(folder)) {
+      if (paths.relative(homeResolved, resolvedPath(folder, paths)) === "" || (id !== false && folderId(folder) === id)) return true;
+      if (paths.dirname(folder) === folder) break;
+    }
+  }
+  return false;
 }
 
 /** Only the adopter's guard can attest which database the server uses. A file in --env alone proves nothing. */
@@ -574,7 +633,7 @@ function mockFileProblem(opts: XrayOptions, name: string, guardPath?: string): s
   if (Object.keys(opts.env).some((key) => /^(?:HOME|USERPROFILE|XDG_.*_HOME|APPDATA|LOCALAPPDATA)$/i.test(key))) return "set the isolated home with --home, not --env";
   if (Object.entries(opts.env).some(([key, value]) => key !== name && /^[a-z][\w+.-]*:/i.test(value.trim()))) return "use only the test file as the server's address";
   const home = opts.home && realOrNull(opts.home);
-  if (!home || !statSync(home).isDirectory() || insideRoots(realpathSync(homedir()), [home])) return "use an existing isolated --home directory";
+  if (!home || !statSync(home).isDirectory() || holdsHome(home, homedir())) return "use an existing isolated --home directory";
   const value = opts.env[name]!;
   const invalid = `set --env ${name} to an absolute local path or file URL for an existing test file inside --home or the repository`;
   let path = value;
@@ -623,9 +682,8 @@ async function checkSafety(opts: XrayOptions, guardPassed: boolean, guardPath?: 
         ? { name: "loopback", ok: true, note: "no address: the CLI is pointed at a stub" }
         : { name: "loopback", ok: far.length === 0, note: far.length ? `not loopback: ${far.join(", ")}` : `${urls.length} address${urls.length === 1 ? "" : "es"}, all loopback` },
   );
-  const real = homedir();
   const home = opts.home ? resolve(opts.home) : null;
-  const inside = home !== null && (home === real || !relative(home, real).startsWith(".."));
+  const inside = home !== null && holdsHome(home, homedir());
   checks.push(home === null ? { name: "isolated home", ok: false, note: "no --home <dir>: the checked program would run with the real home" } : { name: "isolated home", ok: !inside, note: inside ? `${home} is or holds the real home` : `HOME=${home}` });
   const leaked = Object.keys(opts.env).filter((k) => CREDENTIAL.test(k));
   checks.push({ name: "no credentials", ok: leaked.length === 0, note: leaked.length ? `--env passes ${leaked.join(", ")}` : `only ${PASSED_ENV.filter((k) => process.env[k] !== undefined).join(", ")} and the --env values are passed on` });
@@ -1643,12 +1701,29 @@ interface RpcReply {
 const MCP_MODERN = "2026-07-28";
 const MCP_LEGACY = "2025-06-18";
 
-/** A JSON-RPC client over a command's stdio, one message a line; a request left unanswered past its timeout resolves to an error. */
+/** The errors the client makes itself for a request left unanswered, kept apart from those a server sends. */
+const unanswered = new WeakSet<RpcReply>();
+
+function noReply(message: string): RpcReply {
+  const reply = { error: { message } };
+  unanswered.add(reply);
+  return reply;
+}
+
+/** A JSON-RPC client over a command's stdio, one message a line; a request left unanswered past its timeout, or by a server that ended, resolves to an error. */
 function rpcClient(line: string, env: Record<string, string>, timeoutMs: number) {
   const argv = splitCommand(line);
   const child = spawn(argv[0]!, argv.slice(1), { env, stdio: ["pipe", "pipe", "pipe"] });
   let buf = "";
+  let ended: string | null = null;
   const waiting = new Map<number, (v: RpcReply) => void>();
+  const end = (reason: string) => {
+    ended ??= reason;
+    for (const [id, answer] of waiting) {
+      waiting.delete(id);
+      answer(noReply(ended));
+    }
+  };
   child.stdout.on("data", (d: Buffer) => {
     buf += String(d);
     let i;
@@ -1663,18 +1738,20 @@ function rpcClient(line: string, env: Record<string, string>, timeoutMs: number)
       }
     }
   });
-  // A server that cannot start answers nothing, which the requests report; its stdin may already be closed.
+  child.on("error", (e) => end(`server process could not start: ${e.message}`));
+  // `close`, not `exit`: what the server wrote just before it exited is still in the pipe at `exit`.
+  child.on("close", (code, signal) => end(`server process exited before answering (code ${code ?? signal})`));
   /* node:coverage disable */
-  child.on("error", () => undefined);
   child.stdin.on("error", () => undefined);
   /* node:coverage enable */
   let id = 0;
-  const request = (method: string, params: unknown) =>
-    new Promise<RpcReply>((done) => {
+  const request = (method: string, params: unknown): Promise<RpcReply> => {
+    if (ended) return Promise.resolve(noReply(`${ended}; no answer to ${method}`));
+    return new Promise<RpcReply>((done) => {
       const my = ++id;
       const t = setTimeout(() => {
         waiting.delete(my);
-        done({ error: { message: `no answer to ${method} in ${timeoutMs} ms` } });
+        done(noReply(`no answer to ${method} in ${timeoutMs} ms`));
       }, timeoutMs);
       waiting.set(my, (v) => {
         clearTimeout(t);
@@ -1682,8 +1759,15 @@ function rpcClient(line: string, env: Record<string, string>, timeoutMs: number)
       });
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: my, method, params })}\n`);
     });
+  };
   const notify = (method: string) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method })}\n`);
   return { request, notify, kill: () => child.kill() };
+}
+
+function rpcFailure(server: string, method: string, reply: RpcReply, missing: string): string {
+  if (unanswered.has(reply)) return `${server} did not answer ${method}: ${reply.error!.message}`;
+  if (reply.error) return `${server} rejected ${method}: ${JSON.stringify(reply.error)}`;
+  return `${server} did not return ${missing}`;
 }
 
 /**
@@ -1703,7 +1787,12 @@ async function checkMcp(ctx: Context) {
   const rpc = rpcClient(opts.mcp!, ctx.env, opts.timeoutMs);
   // MCP 2026-07-28 has no handshake: each request names its version in _meta. A server that does not answer server/discover with it gets initialize, as before.
   let meta: Record<string, unknown> | null = null;
-  const request = (method: string, params: unknown) => rpc.request(method, meta && method !== "initialize" ? { ...(params as Record<string, unknown>), _meta: meta } : params);
+  let transportError: string | undefined;
+  const request = async (method: string, params: unknown) => {
+    const reply = await rpc.request(method, meta && method !== "initialize" ? { ...(params as Record<string, unknown>), _meta: meta } : params);
+    if (method !== "server/discover" && !transportError && unanswered.has(reply)) transportError = rpcFailure("MCP server", method, reply, "a response");
+    return reply;
+  };
   const textOf = (r: RpcReply) => (r.error ? JSON.stringify(r.error) : (r.result?.content ?? []).map((c) => c.text ?? "").join(" "));
   const refused = (r: RpcReply) => Boolean(r.error) || r.result?.isError === true;
   const modern = { "io.modelcontextprotocol/protocolVersion": MCP_MODERN, "io.modelcontextprotocol/clientCapabilities": {} };
@@ -1718,16 +1807,19 @@ async function checkMcp(ctx: Context) {
       meta = null;
       const init = await request("initialize", { protocolVersion: MCP_LEGACY, capabilities: {}, clientInfo: { name: "ax-xray", version: XRAY_VERSION } });
       if (init.error) {
-        rec.add("mcp.tools-list", "initialize", "fail", textOf(init));
-        return { tools: 0, revision: MCP_LEGACY };
+        const error = rpcFailure("MCP server", "initialize", init, "an initialize response");
+        const note = unanswered.has(init) ? error : textOf(init);
+        rec.add("mcp.tools-list", "initialize", "fail", note);
+        return { tools: 0, revision: null, error };
       }
       rpc.notify("notifications/initialized");
     }
     const list = await request("tools/list", {});
     const tools = Array.isArray(list.result?.tools) ? list.result.tools.filter(isRecord) : null;
     if (!tools) {
-      rec.add("mcp.tools-list", "tools/list", "fail", textOf(list) || "no tools array");
-      return { tools: 0, revision };
+      const error = rpcFailure("MCP server", "tools/list", list, "a tools list");
+      rec.add("mcp.tools-list", "tools/list", "fail", list.error ? error : textOf(list) || "no tools array");
+      return { tools: 0, revision, error };
     }
     recordInventory(rec, "mcp.inventory", ctx.inventory?.mcp ? compareInventory(ctx.inventory.mcp, tools.map((t) => String(t["name"]))) : null, "tools/list");
     for (const t of tools) {
@@ -1753,7 +1845,7 @@ async function checkMcp(ctx: Context) {
     const ut = textOf(u);
     const ok = refused(u) && (ut.includes("tools/list") || tools.some((t) => ut.includes(String(t["name"]))));
     rec.add("mcp.unknown-tool", "ax_xray_no_such_tool", ok ? "pass" : "fail", `${refused(u) ? "refused" : "ran"}: ${clip(ut || "(no text)")}`);
-    return { tools: tools.length, revision };
+    return { tools: tools.length, revision, ...(transportError ? { error: transportError } : {}) };
   } finally {
     rpc.kill();
   }
@@ -1773,6 +1865,12 @@ const DONE_STATES = ["done", "queued", "planned"];
 async function checkTools(ctx: Context) {
   const { rec, opts } = ctx;
   const rpc = rpcClient(opts.tools!, ctx.env, opts.timeoutMs);
+  let transportError: string | undefined;
+  const request = async (method: string, params: unknown) => {
+    const reply = await rpc.request(method, params);
+    if (!transportError && unanswered.has(reply)) transportError = rpcFailure("In-turn tools server", method, reply, "a response");
+    return reply;
+  };
   /** The call's typed outcome, or null when the answer is not one. */
   const outcomeOf = (r: RpcReply) => {
     const o = r.result as unknown;
@@ -1793,11 +1891,12 @@ async function checkTools(ctx: Context) {
     rec.add("tools.typed-outcome", surface, "pass", `${o.state} (${o.code})`);
   };
   try {
-    const list = await rpc.request("tools/list", {});
+    const list = await request("tools/list", {});
     const tools = Array.isArray(list.result?.tools) ? list.result.tools.filter(isRecord) : null;
     if (!tools) {
-      rec.add("tools.listed", "tools/list", "fail", list.error ? JSON.stringify(list.error) : "no tools array");
-      return { tools: 0 };
+      const error = rpcFailure("In-turn tools server", "tools/list", list, "a tools list");
+      rec.add("tools.listed", "tools/list", "fail", list.error ? error : "no tools array");
+      return { tools: 0, error };
     }
     const codesOf = (errors: unknown) => (Array.isArray(errors) ? errors.filter(isRecord).map((e) => String(e["code"])) : []);
     // Codes the dispatcher answers for every tool (an unknown tool, arguments that don't match the schema) are listed once, beside the tools.
@@ -1832,16 +1931,16 @@ async function checkTools(ctx: Context) {
         rec.add("tools.bad-call-teaches", tname, "skip", refusedNote(ctx.safety));
         continue;
       }
-      const r = await rpc.request("tools/call", { name: tname, arguments: {} });
+      const r = await request("tools/call", { name: tname, arguments: {} });
       const text = textOf(r);
       rec.add("tools.bad-call-teaches", tname, refused(r) && required.some((k) => text.includes(k)) ? "pass" : "fail", `${refused(r) ? "refused" : "ran"}: ${clip(text)}`);
       typed(tname, r, [...codesOf(ax["errors"]), ...shared]);
     }
-    const u = await rpc.request("tools/call", { name: "ax_xray_no_such_tool", arguments: {} });
+    const u = await request("tools/call", { name: "ax_xray_no_such_tool", arguments: {} });
     const ut = textOf(u);
     rec.add("tools.unknown-tool", "ax_xray_no_such_tool", refused(u) && (ut.includes("tools/list") || names.some((n) => ut.includes(n))) ? "pass" : "fail", `${refused(u) ? "refused" : "ran"}: ${clip(ut)}`);
     typed("ax_xray_no_such_tool", u, shared);
-    return { tools: tools.length };
+    return { tools: tools.length, ...(transportError ? { error: transportError } : {}) };
   } finally {
     rpc.kill();
   }
@@ -1867,14 +1966,14 @@ interface Report {
   checker: { version: string };
   claimSet: { version: string; hash: string };
   at: string;
-  target: { commit: string | null; app?: { name: string }; cli?: { name: string; calls: number; commands: number }; http?: { origin: string; routes: number; requests: number }; mcp?: { tools: number; revision: string }; tools?: { tools: number } };
+  target: { commit: string | null; app?: { name: string }; cli?: { name: string; calls: number; commands: number }; http?: { origin: string; routes: number; requests: number }; mcp?: { tools: number; revision: string | null; error?: string }; tools?: { tools: number; error?: string } };
   safety: Safety;
-  inventory: { given: boolean; surfaces: ClaimSurface[] };
+  inventory: { given: boolean; surfaces: ClaimSurface[]; checked: ClaimSurface[]; unverified: { surface: ClaimSurface; names: string[]; reason: string }[] };
   effects: { surface: string; note: string }[];
   /**
-   * Every applicable must claim holds, none was skipped, and the inventory covered every checked surface.
+   * Every attempted surface was checked, at least one must claim was checked, none failed or was skipped, and the inventory covered every checked surface.
    *
-   * @claim "Every applicable must claim holds" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::the kit's example tool conforms, and the X-ray acts on nothing)
+   * @claim "Every attempted surface was checked, at least one must claim was checked, none failed or was skipped, and the inventory covered every checked surface" registry/ouro/ax/xray.test.mts verify:testExists(registry/ouro/ax/xray.test.mts::conformance requires a responding MCP server and does not count an unlisted inventory as covered) verify:testExists(registry/ouro/ax/xray.test.mts::a passing CLI cannot hide an MCP server that never answers) verify:testExists(registry/ouro/ax/xray.test.mts::the kit's example tool conforms, and the X-ray acts on nothing)
    */
   conformant: boolean;
   summary: { claims: number; holding: number; must: number; mustHolding: number; mustSkipped: number; checks: { pass: number; fail: number; skip: number }; score: number | null; coverage?: Coverage };
@@ -1888,8 +1987,10 @@ function coverageOf(checks: { pass: number; fail: number; skip: number }): Cover
   return { ran, skipped: checks.skip, total, percent: total ? Math.round((1000 * ran) / total) / 10 : null };
 }
 
+type SummaryParts = Pick<Report, "target" | "safety" | "effects"> & { inventory: { given: boolean; surfaces: ClaimSurface[]; checked?: ClaimSurface[]; unverified?: Report["inventory"]["unverified"] } };
+
 /** The report from the results: per claim, how many surfaces hold it; overall, whether the interface conforms. */
-function summarize(results: readonly CheckResult[], parts: Pick<Report, "target" | "safety" | "inventory" | "effects">, at: string = new Date().toISOString()): Report {
+function summarize(results: readonly CheckResult[], parts: SummaryParts, at: string = new Date().toISOString()): Report {
   const claims: ClaimSummary[] = CLAIMS.filter((c) => results.some((r) => r.claim === c.id)).map((c) => {
     const rs = results.filter((r) => r.claim === c.id);
     const count = (v: Verdict) => rs.filter((r) => r.verdict === v).length;
@@ -1899,6 +2000,9 @@ function summarize(results: readonly CheckResult[], parts: Pick<Report, "target"
   const must = claims.filter((c) => c.tier === "must");
   const mustSkipped = must.filter((c) => c.skip > 0).length;
   const checked = new Set(results.map((r) => CLAIM.get(r.claim)!.surface));
+  const attempted = (["cli", "http", "mcp", "tools"] as const).filter((surface) => parts.target[surface] !== undefined);
+  const uncheckedMust = attempted.filter((surface) => !must.some((c) => c.surface === surface));
+  const inventoryChecked = [...new Set(results.filter((r) => r.claim.endsWith(".inventory") && r.verdict !== "skip").map((r) => CLAIM.get(r.claim)!.surface))];
   const pass = count("pass");
   const fail = count("fail");
   return {
@@ -1907,15 +2011,16 @@ function summarize(results: readonly CheckResult[], parts: Pick<Report, "target"
     claimSet: { version: CLAIM_SET.version, hash: claimSetHash() },
     at,
     ...parts,
-    conformant: must.every((c) => c.fail === 0 && c.skip === 0) && parts.inventory.given && [...checked].every((s) => parts.inventory.surfaces.includes(s)),
+    conformant: must.length > 0 && uncheckedMust.length === 0 && !parts.target.mcp?.error && !parts.target.tools?.error && must.every((c) => c.fail === 0 && c.skip === 0) && parts.inventory.given && [...checked].every((s) => parts.inventory.surfaces.includes(s)) && attempted.every((s) => inventoryChecked.includes(s)),
     summary: { claims: claims.length, holding: claims.filter((c) => c.holds).length, must: must.length, mustHolding: must.filter((c) => c.holds).length, mustSkipped, checks: { pass, fail, skip: count("skip") }, score: pass + fail ? Math.round((1000 * pass) / (pass + fail)) / 10 : null, coverage: coverageOf({ pass, fail, skip: count("skip") }) },
+    inventory: { ...parts.inventory, checked: parts.inventory.checked ?? inventoryChecked, unverified: parts.inventory.unverified ?? [] },
     claims,
     results: [...results],
   };
 }
 
 const targetLine = (t: Report["target"]) =>
-  [t.commit && `at ${t.commit}`, t.cli && `CLI \`${t.cli.name}\` (${t.cli.commands} commands, ${t.cli.calls} calls)`, t.http && `HTTP ${t.http.origin} (${t.http.routes} routes in the manifest, ${t.http.requests} requests)`, t.mcp && `MCP ${t.mcp.revision} (${t.mcp.tools} tools)`, t.tools && `in-turn tools (${t.tools.tools} tools)`].filter(Boolean).join("; ");
+  [t.commit && `at ${t.commit}`, t.cli && `CLI \`${t.cli.name}\` (${t.cli.commands} commands, ${t.cli.calls} calls)`, t.http && `HTTP ${t.http.origin} (${t.http.routes} routes in the manifest, ${t.http.requests} requests)`, t.mcp && (t.mcp.error ?? `MCP ${t.mcp.revision} (${t.mcp.tools} tools)`), t.tools && (t.tools.error ?? `in-turn tools (${t.tools.tools} tools)`)].filter(Boolean).join("; ");
 const order = (claims: readonly ClaimSummary[]) => [...claims].sort((a, b) => Number(a.holds) - Number(b.holds) || (a.tier === b.tier ? 0 : a.tier === "must" ? -1 : 1) || b.fail - a.fail);
 const mark = (c: ClaimSummary) => (c.holds ? "✓" : c.fail ? "✗" : "–");
 const pinLine = (r: Report) => `Ouro AX claim set ${r.claimSet.version} (sha256 ${r.claimSet.hash}), checked by ax-xray ${r.checker.version} at ${r.at}.`;
@@ -1924,7 +2029,12 @@ const verdictLine = (r: Report) => {
   const failing = r.claims.filter((c) => c.tier === "must" && c.fail > 0).length;
   const count = (n: number, what: string) => `${n} must claim${n === 1 ? "" : "s"} ${what}`;
   const uncovered = r.inventory.given ? [...new Set(r.results.map((x) => CLAIM.get(x.claim)!.surface))].filter((s) => !r.inventory.surfaces.includes(s)) : [];
-  return `Does not conform yet: ${[failing ? count(failing, "not holding") : "", !r.inventory.given ? "no inventory given" : "", uncovered.length ? `the inventory names no ${uncovered.join(" or ")} surfaces` : "", r.summary.mustSkipped ? count(r.summary.mustSkipped, "skipped") : ""].filter(Boolean).join("; ")}.`;
+  const noMust = r.summary.must === 0 ? "no must claims were checked" : "";
+  const uncheckedMust = (["cli", "http", "mcp", "tools"] as const).filter((surface) => r.target[surface] !== undefined && !r.claims.some((c) => c.tier === "must" && c.surface === surface));
+  const missingMust = uncheckedMust.length ? `no must claim was checked for ${uncheckedMust.join(" or ")}` : "";
+  const unavailable = [r.target.mcp?.error, r.target.tools?.error].filter((reason): reason is string => Boolean(reason));
+  const unverified = r.inventory.unverified.map((entry) => `${entry.surface} inventory entries ${entry.names.join(", ")} could not be verified because ${entry.reason}`);
+  return `Does not conform yet: ${[failing ? count(failing, "not holding") : "", noMust, missingMust, ...unavailable, ...unverified, !r.inventory.given ? "no inventory given" : "", uncovered.length ? `the inventory names no ${uncovered.join(" or ")} surfaces` : "", r.summary.mustSkipped ? count(r.summary.mustSkipped, "skipped") : ""].filter(Boolean).join("; ")}.`;
 };
 const checksLine = (r: Report) => {
   const k = r.summary.checks;
@@ -2043,7 +2153,7 @@ const CHECK_FLAGS: Readonly<Record<string, FlagSpec>> = Object.freeze({
   mcp: { type: "string", placeholder: '"<command>"', description: "The MCP server to check, run over stdio as a command line." },
   tools: { type: "string", placeholder: '"<command>"', description: "The in-turn tools to check: a command that serves them over stdio as JSON-RPC, tools/list with each tool's ax card and tools/call answering its typed outcome { state, text, code? }." },
   inventory: { type: "string", placeholder: "<file>", description: 'The surfaces your interface registers, generated from its own registration: { "cli": [names], "http": ["GET /api/x"], "mcp": [names], "tools": [names], "ui": [bindAx entries] }.' },
-  conformance: { type: "boolean", description: "Exit 1 unless it conforms: every applicable must claim holds, none skipped, inventory given." },
+  conformance: { type: "boolean", description: "Exit 1 unless every attempted surface answers, each has must checks, all must claims hold, and its inventory is checked." },
   mock: { type: "string", placeholder: '"<url> k=v"', description: "Prove the target is a mock: a loopback URL whose JSON has k=v, such as mock=true." },
   "mock-file": { type: "string", placeholder: "NAME", description: "For --mcp only: the --env name of a local test file. Use --home and have --guard check the database and print its real absolute path." },
   guard: { type: "string", placeholder: '"<command>"', description: "Run this first; refuse to check unless it exits 0 (it also proves a mock)." },
@@ -2231,7 +2341,13 @@ async function xray(opts: XrayOptions): Promise<Report> {
   if (opts.mcp) target.mcp = await checkMcp(ctx);
   if (opts.tools) target.tools = await checkTools(ctx);
   const surfaces = (["cli", "http", "mcp", "tools", "ui"] as const).filter((s) => Array.isArray(inventory?.[s]));
-  return summarize(ctx.rec.results, { target, safety: ctx.safety, inventory: { given: inventory !== null, surfaces }, effects: ctx.effects });
+  const checked = [...new Set(ctx.rec.results.filter((r) => r.claim.endsWith(".inventory") && r.verdict !== "skip").map((r) => CLAIM.get(r.claim)!.surface))];
+  const unverified = (["mcp", "tools"] as const).flatMap((surface) => {
+    const reason = target[surface]?.error;
+    const names = inventory?.[surface];
+    return reason && names?.length && !checked.includes(surface) ? [{ surface, names, reason }] : [];
+  });
+  return summarize(ctx.rec.results, { target, safety: ctx.safety, inventory: { given: inventory !== null, surfaces, checked, unverified }, effects: ctx.effects });
 }
 
 interface Io {

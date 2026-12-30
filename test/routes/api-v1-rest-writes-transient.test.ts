@@ -196,6 +196,34 @@ describe("API v1 shopping writes after a transient D1 error", () => {
     await expect(firstItemRows(body)).resolves.toEqual({ lists: 1, units: 1, refs: 1, items: 1 });
   });
 
+  it.each(["shoppingList", "unit", "ingredientRef"] as const)("saves both of two first items that make the %s at once", async (model) => {
+    if (model !== "shoppingList") await db.shoppingList.create({ data: { authorId: userId } });
+    const delegate = (db as unknown as Record<string, Delegate>)[model]!;
+    const create = delegate.create!;
+    let release!: () => void;
+    const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+    let arrivals = 0;
+    delegate.create = async (...args) => {
+      if (++arrivals === 2) release();
+      await bothCreating;
+      return create.apply(delegate, args);
+    };
+    restores.push(() => { delegate.create = create; });
+    const suffix = faker.string.alphanumeric(8).toLowerCase();
+    const item = (n: number) => ({
+      clientMutationId: `race-${model}-${n}-${suffix}`,
+      name: model === "ingredientRef" ? `limes ${suffix}` : `limes ${n} ${suffix}`,
+      quantity: 2,
+      ...(model === "unit" ? { unit: `crate ${suffix}` } : {}),
+    });
+
+    const answers = await Promise.all([1, 2].map((n) => send("POST", "shopping-list/items", `req_race_${n}`, item(n))));
+
+    expect(answers.map((answer) => answer.ok)).toEqual([true, true]);
+    const rows = await db.shoppingListItem.findMany({ where: { shoppingList: { authorId: userId } } });
+    expect(rows.reduce((total, row) => total + row.quantity!, 0)).toBe(4);
+  });
+
   it("answers a shopping list the database never makes as retryable", async () => {
     failNext(db, "shoppingList", "create", any, ...GIVE_UP);
 

@@ -1,12 +1,13 @@
 import { createInterface } from "node:readline";
 import { ApiAuthError, authenticateApiToken, principalFromUserEmail, type ApiPrincipal } from "../app/lib/api-auth.server";
-import { getLocalDb } from "../app/lib/db.server";
+import { getLocalD1, getLocalDb } from "../app/lib/db.server";
 import { createJsonRpcLineSession } from "../app/lib/mcp/json-rpc-stdio.server";
 import type { JsonRpcToolRouter } from "../app/lib/mcp/json-rpc.server";
 import { spoonjoyRemoteAuthorizationHeader } from "../app/lib/mcp/spoonjoy-remote-auth.server";
 import { getSpoonjoyMcpEnv } from "../app/lib/mcp/spoonjoy-mcp-env.server";
 import { readSpoonjoyMcpCachedToken, writeSpoonjoyMcpCachedToken } from "../app/lib/mcp/spoonjoy-token-cache.server";
 import { callSpoonjoyMcpTool, listSpoonjoyMcpTools, refuseSpoonjoyMcpTool } from "../app/lib/mcp/spoonjoy-tools.server";
+import type { SpoonjoyApiContext } from "../app/lib/spoonjoy-api.server";
 import { SpoonjoyRefusal } from "../app/lib/spoonjoy-refusal.server";
 import { D1_WRITE_UNAVAILABLE_CODE, D1_WRITE_UNAVAILABLE_MESSAGE } from "../app/lib/d1-write-retry.server";
 import { PRODUCT_ACTIVATION_PENDING_CODE, PRODUCT_ACTIVATION_PENDING_MESSAGE } from "../app/lib/saved-recipe-cutover.server";
@@ -94,12 +95,16 @@ process.env.SPOONJOY_MCP_API_TOKEN = explicitApiToken || cachedApiToken || "";
 const baseUrl = remoteBaseUrl();
 let db: Awaited<ReturnType<typeof getProtocolSafeDb>> | null = null;
 let defaultOwnerEmail: string | undefined;
-const env = getSpoonjoyMcpEnv(process.env);
+const toolEnv = getSpoonjoyMcpEnv(process.env);
+let env: SpoonjoyApiContext["env"] = toolEnv;
 let principal: ApiPrincipal | null = null;
 const remoteToolList = baseUrl ? await remoteTools(baseUrl) : null;
 
 if (!baseUrl) {
   db = await getProtocolSafeDb();
+  // As on the Worker: with the binding, the tools save in atomic batches.
+  const DB = await getLocalD1();
+  if (DB) env = { ...toolEnv, DB };
 
   if (process.env.SPOONJOY_MCP_API_TOKEN) {
     try {

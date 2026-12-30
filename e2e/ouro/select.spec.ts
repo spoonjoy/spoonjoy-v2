@@ -18,6 +18,41 @@ test("chooses an option with the mouse and the keyboard", async ({ page }) => {
   await expect(course).toHaveText("Side");
 });
 
+for (const key of ["Space", "Enter"]) {
+  test(`${key} opens the list, and choosing with it keeps the list closed, pressed briefly or held until it repeats`, async ({ page }) => {
+    await openStory(page, "forms-select--playground");
+    const course = page.getByRole("combobox", { name: "Course" });
+    await course.focus();
+    await page.keyboard.press(key);
+    await expect(page.getByRole("option", { name: "Starter" })).toBeFocused();
+    await page.keyboard.press(key, { delay: 80 });
+    await expect(course).toHaveText("Starter");
+    await expect(course).toBeFocused();
+    await expect(course).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press(key);
+    await expect(page.getByRole("option", { name: "Starter" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Main" })).toBeFocused();
+    await page.keyboard.down(key);
+    await expect(course).toBeFocused();
+    // Playwright marks a key pressed again before its release as a repeat, as a held key is.
+    await page.keyboard.down(key);
+    await page.keyboard.up(key);
+    await expect(course).toHaveText("Main");
+    await expect(course).toHaveAttribute("aria-expanded", "false");
+  });
+}
+
+test("a Space held on the button until it repeats opens the list when it is released", async ({ page }) => {
+  await openStory(page, "forms-select--playground");
+  const course = page.getByRole("combobox", { name: "Course" });
+  await course.focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await expect(course).toHaveAttribute("aria-expanded", "true");
+});
+
 test("keeps the list open while choosing several values", async ({ page }) => {
   await openStory(page, "forms-select--multiple");
   const tags = page.getByRole("combobox", { name: "Tags" });

@@ -1,18 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useActionData } from "react-router";
 import { newBrowserId } from "~/lib/browser-id";
+import { typingTaken } from "~/lib/kept-typing";
+
+/** A token made in the browser, and how to replace it, which returns the old one. */
+function useBrowserToken() {
+  const [token, setToken] = useState("");
+  const current = useRef("");
+  const replace = useCallback(() => {
+    const old = current.current;
+    current.current = newBrowserId();
+    setToken(current.current);
+    return old;
+  }, []);
+  useEffect(() => {
+    replace();
+  }, [replace]);
+  return { token, replace };
+}
 
 /**
  * A form's write token: the same submission carries the same token, so a resubmit (after the
  * server could not save it, or a double tap) is recognised as the same write, and the server
  * writes it once. `renew` makes a fresh one once a write has succeeded, so the next submission is
  * a new write. The token is made in the browser, never during server rendering; until then it is
- * empty, and the server keys the write on its request alone.
+ * empty, and the server keys the write on its request alone. Renewing also says the form's text was taken, so it isn't
+ * kept as unsent (~/lib/kept-typing).
  */
 export function useWriteToken(): [token: string, renew: () => void] {
-  const [token, setToken] = useState("");
-  const renew = useCallback(() => setToken(newBrowserId()), []);
-  useEffect(renew, [renew]);
+  const { token, replace } = useBrowserToken();
+  const renew = useCallback(() => typingTaken(replace()), [replace]);
   return [token, renew];
 }
 
@@ -49,9 +66,15 @@ export function useAnswerWriteToken(answer: unknown, landed: boolean): string {
 /**
  * A create form's write token. It is kept while the form is refused or its answer is lost, and renewed once an answer
  * said what an earlier send saved (`savedEarlierAnswer`): the person knows about that one, so the next send is a new one.
+ * What this form sent wasn't saved, so its text still counts as unsent.
  */
 export function useCreateFormToken(answer: unknown): string {
-  return useAnswerWriteToken(answer, Boolean((answer as { savedEarlier?: unknown } | null | undefined)?.savedEarlier));
+  const { token, replace } = useBrowserToken();
+  const savedEarlier = Boolean((answer as { savedEarlier?: unknown } | null | undefined)?.savedEarlier);
+  useEffect(() => {
+    if (savedEarlier) replace();
+  }, [answer, savedEarlier, replace]);
+  return token;
 }
 
 /**
