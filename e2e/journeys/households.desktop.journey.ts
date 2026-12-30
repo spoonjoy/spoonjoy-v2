@@ -504,6 +504,7 @@ test.describe("Households", () => {
     await form.getByRole("button", { name: "Write the text", exact: true }).click();
     const text = page.getByRole("link", { name: "Text it to +14155550123", exact: true });
     await expect(text).toBeVisible();
+    await expect(form.getByLabel("Phone or email")).toHaveValue("");
     await expectAccessible();
     await attachElementScreenshot(testInfo, page.getByRole("region", { name: "Invite someone" }), "owner-text-invite-ready");
 
