@@ -1,0 +1,36 @@
+name: Probe 1777
+# Temporary, on a probe branch only.
+on:
+  push:
+    branches: [probe/test-1777]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [types, tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: '22' }
+      - run: corepack enable && corepack prepare pnpm@10.28.1 --activate && pnpm install --frozen-lockfile && pnpm prisma:generate
+      - name: Types and lint
+        if: matrix.what == 'types'
+        run: |
+          code=0
+          pnpm run typecheck || code=1
+          pnpm run lint || code=1
+          pnpm run check:journeys || code=1
+          pnpm run claims:check || code=1
+          exit $code
+      - name: Tests
+        if: matrix.what == 'tests'
+        run: |
+          DATABASE_URL="file:./test.db" pnpm exec prisma db push --skip-generate
+          pnpm run provenance:generate && pnpm run api:playground:generate
+          pnpm exec vitest run --coverage --coverage.include='app/lib/recipe-import*.ts' --coverage.include=app/lib/gemini-text.server.ts --coverage.include=app/lib/ingredient-parse.server.ts $(grep -rlE "recipe-import|gemini-text|OPENAI_API_KEY|IMPORT_MESSAGES|importRecipe|parseIngredients|ingredient-parse|getIngredientParserEnv" test --include=*.ts --include=*.tsx | grep -v "^test/workers\|^test/prisma-engine")
