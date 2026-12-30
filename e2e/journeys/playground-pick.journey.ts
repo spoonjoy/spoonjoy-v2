@@ -48,6 +48,23 @@ test.describe("Picking an operation in the API playground", () => {
     });
   });
 
+  test.describe("on a small laptop", () => {
+    test.use({ viewport: { width: 1100, height: 660 } });
+
+    // ROADMAP: not something new: checks a fix
+    test("a tap brings the operation's name below the top bar", async ({ page }) => {
+      await page.goto("/developers/playground");
+      const operations = page.getByRole("region", { name: "Operations", exact: true });
+      await operations.getByText("Read the authenticated account profile", { exact: true }).click();
+      const heading = page.getByRole("heading", { level: 2, name: "Read the authenticated account profile", exact: true });
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      const barBottom = await page.locator(".sj-desktop-topbar").evaluate((bar) => bar.getBoundingClientRect().bottom);
+      expect(barBottom).toBeGreaterThan(0);
+      await expect.poll(async () => (await heading.boundingBox())!.y).toBeGreaterThanOrEqual(barBottom);
+    });
+  });
+
   test.describe("on a wide screen", () => {
     test.use({ viewport: { width: 1440, height: 660 } });
 
