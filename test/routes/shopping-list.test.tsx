@@ -514,6 +514,7 @@ describe("Shopping List Routes", () => {
       render(<Stub initialEntries={["/shopping-list"]} />);
 
       expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+      expect(screen.getByTestId("shopping-list-checklist-board").closest(".sj-page-frame")).not.toHaveAttribute("data-layout");
       expect(screen.getByText("0 items")).toBeInTheDocument();
       expect(screen.getByText("Your shopping list is empty")).toBeInTheDocument();
       expect(screen.getByText(/to add a recipe's ingredients, or add items one at a time below\./)).toBeInTheDocument();
