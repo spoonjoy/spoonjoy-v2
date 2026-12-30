@@ -136,9 +136,9 @@ jobs:
   # The full suite runs in three parts side by side, each on its own runner with its own QA stack
   # (SPOONJOY_QA_RUN_PART names a later part's stack), because in one job it had grown to 25 to 38
   # minutes against the 40-minute timeout, and in two it still took a median of 27 (#635). Part 1
-  # runs the HX census and about a twelfth of the other journeys; parts 2 and 3 run the personas
-  # setup and the rest (Playwright's --shard, weighted in "Run test suite"); part 2 takes fewer, as it
-  # also runs the Move in journeys. The affected specs of a pull request and the
+  # runs the HX census and about a ninth of the other journeys; parts 2 and 3 run the personas
+  # setup and the rest (Playwright's --shard, weighted in "Run test suite"). Part 2 takes fewer, as it
+  # also runs the Move in journeys, and part 3 first runs the parity capture alone. The affected specs of a pull request and the
   # explore suite still run as one part. A pull request's full suite runs part 1 only, unless
   # `changes` says parts=2 (a changed journey spec or the `journeys-full` label); the merge queue, main and the schedule run all three. The required `journeys` check is the `journeys-result`
   # job below, which passes only when every part passed.
