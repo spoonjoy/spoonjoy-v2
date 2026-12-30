@@ -93,7 +93,7 @@ describe("typing kept across a closed page", () => {
     const bio = (text: string) => `<form method="post"><input name="motto" value="${text}"></form>`;
     localStorage.setItem("spoonjoy-typing:user:ana:/plan", JSON.stringify({
       at: Date.now(),
-      kept: { [`${JSON.stringify(["", "", "motto"])}#0`]: { from: ["Cook"], text: "Baker" } },
+      kept: { [`${JSON.stringify(["", "", "motto"])}#0`]: { from: ["Cook"], text: "Baker", id: "d1", at: 1 } },
     }));
     open(bio("Baker"));
     expect(stored()).toBeNull();
@@ -358,6 +358,17 @@ describe("sending", () => {
     expect(field("bio").value).toBe("Baker and cook");
   });
 
+  it("stays in storage through later requests once it was refused, even when it was sent during another request", () => {
+    open(NOTE);
+    setRouterBusy(true);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(false);
+    vi.advanceTimersByTime(10_000);
+    setRouterBusy(true);
+    expect(stored()).toContain("Eat out");
+  });
+
   it("leaves another form's text, and a search form's submit, alone", () => {
     open(`${NOTE}<form method="post" id="other"><input name="other"></form><form method="get" id="search"></form>`);
     write("note", "Eat out");
@@ -428,26 +439,98 @@ describe("another tab", () => {
   }
   const hear = (newValue: string | null, key = "spoonjoy-typing:taken") => window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
 
-  it("hears that text was taken, so it doesn't bring it back", async () => {
-    // It opened with "Eat out" from the other tab, wrote more, and sent it.
+  /** What another tab hears when this one sends its text and the form goes. */
+  const sendAndGo = () => told(async () => {
+    submit();
+    document.body.innerHTML = "";
+    await redrawn();
+  });
+  const inStorage = () => localStorage.getItem("spoonjoy-typing:user:ana:/plan")!;
+
+  it("that carried on with this one's draft and sent it finishes with it here", async () => {
     open(NOTE);
     write("note", "Eat out");
+    const kept = inStorage();
     open(NOTE);
     write("note", "Eat out tonight");
-    submit();
-    const [taken] = await told(async () => {
-      document.body.innerHTML = "";
-      await redrawn();
-    });
+    const [taken] = await sendAndGo();
 
-    for (const [text, stays] of [["Eat out", false], ["Eat out tonight", false], ["Eat in", true]] as const) {
+    localStorage.setItem("spoonjoy-typing:user:ana:/plan", kept);
+    open(NOTE);
+    hear(taken!);
+    keepSent();
+    expect(stored()).toBeNull();
+    write("note", "Eat in");
+    hear(taken!);
+    expect(stored()).toContain("Eat in");
+  });
+
+  it("where the draft began finishes with it here too, unless it was changed here", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    const kept = inStorage();
+    write("note", "Eat out tonight");
+    const [taken] = await sendAndGo();
+
+    for (const [change, stays] of [[undefined, false], ["Eat in", true], ["Eat out tonight", false]] as const) {
+      localStorage.setItem("spoonjoy-typing:user:ana:/plan", kept);
       open(NOTE);
-      write("note", text);
+      if (change) write("note", change);
       hear(taken!);
       keepSent();
-      expect(stored()?.includes(text) ?? false, text).toBe(stays);
-      localStorage.clear();
+      expect(stored() !== null, change).toBe(stays);
     }
+  });
+
+  it("that began the draft finishes with it once a copy of it was sent", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    const { kept } = JSON.parse(inStorage()) as { kept: Record<string, { id: string; at: number }> };
+    const [[key, { id, at }]] = Object.entries(kept) as [[string, { id: string; at: number }]];
+    const taken = { page: "spoonjoy-typing:user:ana:/plan", key, id, text: "Eat out tonight" };
+    hear(JSON.stringify({ ...taken, id: "another draft", base: at }));
+    hear(JSON.stringify({ ...taken, base: at - 1 }));
+    expect(stored()).toContain("Eat out");
+    hear(JSON.stringify({ ...taken, base: at }));
+    expect(stored()).toBeNull();
+  });
+
+  it("hears of a form that emptied itself once it was sent, the second time after a refusal", async () => {
+    open(NOTE);
+    write("note", "Eggs");
+    for (let send = 0; send < 2; send += 1) {
+      setRouterBusy(false);
+      submit();
+      setRouterBusy(true);
+    }
+    vi.advanceTimersByTime(1000);
+    const reset = () => document.querySelector("form")!.dispatchEvent(new Event("reset", { bubbles: true }));
+    expect(await told(reset)).toHaveLength(1);
+  });
+
+  it("hears nothing of text that was refused and then cancelled", async () => {
+    open(NOTE);
+    write("note", "Eat out");
+    submit();
+    setRouterBusy(true);
+    setRouterBusy(false);
+    vi.advanceTimersByTime(1000);
+    expect(await told(async () => {
+      document.body.innerHTML = "";
+      await redrawn();
+    })).toEqual([]);
+  });
+
+  it("with an older draft doesn't stand in the way of this one's, sent and refused", () => {
+    open(NOTE);
+    write("note", "Eat out");
+    const older = inStorage();
+    write("note", "Eat out tonight");
+    submit();
+    setRouterBusy(true);
+    localStorage.setItem("spoonjoy-typing:user:ana:/plan", older);
+    setRouterBusy(false);
+    expect(stored()).toContain("Eat out tonight");
   });
 
   it("hears it about a part of the page that isn't a field", async () => {
@@ -493,7 +576,7 @@ describe("another tab", () => {
   it("that wrote more keeps its newer text when this one closes", () => {
     open(NOTE);
     write("note", "Eat out");
-    localStorage.setItem("spoonjoy-typing:user:ana:/plan", stored()!.replace("Eat out", "Eat out tonight"));
+    localStorage.setItem("spoonjoy-typing:user:ana:/plan", stored()!.replace("Eat out", "Eat out tonight").replace(/"at":(\d+)\}/, (_, at) => `"at":${Number(at) + 1}}`));
     window.dispatchEvent(new Event("pagehide"));
     keepSent();
     expect(stored()).toContain("Eat out tonight");

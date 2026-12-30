@@ -6,6 +6,8 @@
  * `data-keep-typing="off"`. Fields in POST forms are kept; others only under `data-keep-typing="on"`.
  */
 
+import { newBrowserId } from "~/lib/browser-id";
+
 const PREFIX = "spoonjoy-typing:";
 const OWNER_KEY = `${PREFIX}owner`;
 /** Set for a moment to tell the other tabs that the server took some text. */
@@ -15,6 +17,8 @@ const KEEP_ATTRIBUTE = "data-keep-typing";
 /** On a part of the page that can move or go, such as a recipe step: its id, so its text never lands in another. */
 const PART_ATTRIBUTE = "data-typing-part";
 const SETTLE_AFTER_MS = 1000;
+/** How long a send may take to start, while the page's code for it arrives. */
+const START_WITHIN_MS = 10_000;
 const FIELDS = "input, textarea, select";
 const INPUT_TYPES = new Set(["text", "url", "email", "tel", "number", "date", "time", "datetime-local"]);
 /** Hidden inputs that say what a form is about, so a note for Monday never comes back in Tuesday's form. */
@@ -26,13 +30,17 @@ interface Kept {
   /** What the page showed when this was typed, or was sent since: it only replaces one of these. */
   from: string[];
   text: string;
+  /** The same in each tab the text came back in, so that one tab can say it was sent. */
+  id: string;
+  /** When it was last edited. The newest edit is the one kept. */
+  at: number;
 }
 
 interface Typed extends Kept {
   path: string;
   key: string;
-  /** The text this page started from: another tab may still show it once a longer one was sent. */
-  first: string;
+  /** The edit this tab's copy came back from, or 0 when it was typed here. */
+  base: number;
   /** On its way to the server, so not in storage: a page closed now must not offer to send it twice. */
   sent: boolean;
   lastSent?: string | undefined;
@@ -83,20 +91,33 @@ function change(path: string, edit: (kept: Record<string, Kept>) => void): void 
   });
 }
 
-function forget({ path, key }: Pick<Typed, "path" | "key">): void {
-  if (readPage(path)?.[key]) change(path, (kept) => { delete kept[key]; });
+const keptAt = ({ path, key }: Pick<Typed, "path" | "key">) => readPage(path)?.[key]?.at;
+
+/** Leaves a newer edit from another tab alone. */
+function forget(typed: Pick<Typed, "path" | "key" | "at">): void {
+  const at = keptAt(typed);
+  if (at !== undefined && at <= typed.at) change(typed.path, (kept) => { delete kept[typed.key]; });
 }
 
 function store(typed: Typed): void {
-  // What another tab still needs may be kept under the same name, so this one leaves it alone.
-  if (typed.text === typed.done) return;
-  if (typed.text === typed.from[0]) forget(typed);
-  else change(typed.path, (kept) => { kept[typed.key] = { from: typed.from, text: typed.text }; });
+  if (typed.text === typed.done || (keptAt(typed) ?? 0) > typed.at) return;
+  const { from, text, id, at } = typed;
+  if (text === from[0]) forget(typed);
+  else change(typed.path, (kept) => { kept[typed.key] = { from, text, id, at }; });
 }
 
-/** Keeps the text again, unless another tab has kept a newer one since. */
-function storeMissing(typed: Typed): void {
-  if (!readPage(typed.path)?.[typed.key]) store(typed);
+const tracked = () => [...fields.values(), ...states.values()];
+
+/** What a person typed here, which makes it the newest edit. Text that was finished with starts a new draft. */
+function edit(typed: Typed, text: string): void {
+  if (text === typed.text) return;
+  if (typed.done !== undefined) Object.assign(typed, { done: undefined, id: newBrowserId(), base: 0 });
+  typed.text = text;
+  typed.at = Math.max(Date.now(), typed.at + 1, (keptAt(typed) ?? 0) + 1);
+  waiting.delete(typed);
+  // Typed again after it was sent: this is new.
+  typed.sent = false;
+  store(typed);
 }
 
 /** Clears what other accounts left in this browser, everything once signed out, and what is over a week old. */
@@ -155,11 +176,15 @@ function type(field: Field, text: string): void {
   field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 }
 
-function track(field: Field, typed: Omit<Typed, "path" | "sent" | "first">): Typed {
-  const tracked = { ...typed, path: window.location.pathname, first: typed.text, sent: false };
-  fields.set(field, tracked);
-  seen.add(nameIn(tracked));
-  return tracked;
+/** A draft that starts here, or carries on from what was kept. */
+function draft(path: string, key: string, start: string, kept?: Kept): Typed {
+  return { path, key, from: [start], text: start, id: newBrowserId(), at: 0, ...kept, base: kept?.at ?? 0, sent: false };
+}
+
+function track(field: Field, typed: Typed): Typed {
+  fields.set(field, typed);
+  seen.add(nameIn(typed));
+  return typed;
 }
 
 /** Puts kept text back in the fields the page shows now: a dialog's fields only appear once it opens. */
@@ -176,7 +201,7 @@ function putBack(): void {
     const { text } = kept;
     // Saved since, perhaps elsewhere: kept any longer, it would come back over what is saved next.
     if (startOf(field) === text && !seen.has(nameIn({ path, key }))) {
-      forget({ path, key });
+      forget({ path, key, at: kept.at });
       continue;
     }
     // A time that starts at "now" is different each time the form opens.
@@ -184,7 +209,7 @@ function putBack(): void {
     if (field.value !== text && !startsAtNow && !kept.from.includes(field.value)) continue;
     // A choice the page no longer offers.
     if (field instanceof HTMLSelectElement && ![...field.options].some((option) => option.value === text)) continue;
-    track(field, { key, from: kept.from, text });
+    track(field, draft(path, key, text, kept));
     if (field.value !== text) type(field, text);
   }
 }
@@ -196,13 +221,8 @@ function noteTyping(event: Event): void {
 }
 
 function noteField(field: Field, start = startOf(field)): void {
-  const typed = fields.get(field) ?? track(field, { key: keyOf(field, keptFields()), from: [start], text: "" });
-  typed.text = field.value;
-  if (typed.text !== typed.done) typed.done = undefined;
-  waiting.delete(typed);
-  // Typed again after it was sent: this is new.
-  typed.sent = false;
-  store(typed);
+  const typed = fields.get(field) ?? track(field, draft(window.location.pathname, keyOf(field, keptFields()), start));
+  edit(typed, field.value);
 }
 
 /** For a field that changes without a typing event, such as a number's + and −, once the page shows the change. */
@@ -250,9 +270,9 @@ function forgetReplaced(): void {
 
 /** Keeps again what was sent without an answer, before a reload the person asked for. */
 export function keepSent(): void {
-  for (const typed of [...fields.values(), ...states.values()]) {
+  for (const typed of tracked()) {
     typed.sent = false;
-    storeMissing(typed);
+    store(typed);
   }
 }
 
@@ -274,6 +294,7 @@ export function sendTyping(form?: HTMLFormElement): void {
     // The same text sent once more, such as a second "Eggs", is unsent again until it is taken.
     typed.done = undefined;
     waiting.set(typed, false);
+    window.setTimeout(() => waiting.delete(typed), START_WITHIN_MS);
     if (!typed.from.includes(typed.text)) typed.from = [...typed.from, typed.text];
     forget(typed);
   }
@@ -295,7 +316,7 @@ function finish(typed: Typed): void {
 /** Finishes with text the server took, here and in the other tabs that show it. */
 function take(typed: Typed): void {
   finish(typed);
-  const taken: Taken = { page: pageKey(typed.path), key: typed.key, texts: [typed.first, typed.text] };
+  const taken: Taken = { page: pageKey(typed.path), key: typed.key, id: typed.id, text: typed.text, base: typed.base };
   storing(() => {
     localStorage.setItem(TAKEN_KEY, JSON.stringify(taken));
     localStorage.removeItem(TAKEN_KEY);
@@ -305,7 +326,9 @@ function take(typed: Typed): void {
 interface Taken {
   page: string;
   key: string;
-  texts: string[];
+  id: string;
+  text: string;
+  base: number;
 }
 
 /** The server took what the form with this write token sent, even when the form stays filled in. */
@@ -318,12 +341,14 @@ export function typingTaken(token: string): void {
   }
 }
 
-/** The server took this text from another tab, so this one mustn't bring it back. */
+/** The server took this draft from another tab, so this one mustn't bring it back, unless it was changed here since. */
 function noteOtherTab({ key, newValue }: StorageEvent): void {
   if (key !== TAKEN_KEY || newValue === null) return;
   const taken = JSON.parse(newValue) as Taken;
-  for (const typed of [...fields.values(), ...states.values()]) {
-    if (pageKey(typed.path) === taken.page && typed.key === taken.key && taken.texts.includes(typed.text)) finish(typed);
+  for (const typed of tracked()) {
+    if (pageKey(typed.path) !== taken.page || typed.key !== taken.key) continue;
+    const olderCopy = typed.id === taken.id && (typed.at === typed.base || typed.at <= taken.base);
+    if (olderCopy || typed.text === taken.text) finish(typed);
   }
 }
 
@@ -340,7 +365,12 @@ export function setRouterBusy(busy: boolean): void {
   }
   // Another request ending says nothing about a send that is still to start.
   for (const [typed, started] of waiting) if (started) waiting.delete(typed);
+  const answered = tracked().filter(({ sent }) => sent);
   settle();
+  // Still on the page once a finished form would have closed: it was refused, so leaving it later doesn't mean it was taken.
+  window.setTimeout(() => {
+    for (const typed of answered) if (!typed.sent) typed.lastSent = undefined;
+  }, SETTLE_AFTER_MS);
 }
 
 /** Starts keeping this account's typing. Returns how to stop. */
@@ -357,14 +387,14 @@ export function keepTyping(userId: string | null): () => void {
     for (const [field, typed] of fields) {
       if (field.form !== event.target) continue;
       fields.delete(field);
-      forget(typed);
+      leave(typed);
     }
   };
   const onHide = () => {
     letGo();
     forgetReplaced();
     // Another tab threw this away, but here it still shows.
-    for (const typed of [...fields.values(), ...states.values()]) if (!typed.sent) storeMissing(typed);
+    for (const typed of tracked()) if (!typed.sent) store(typed);
   };
   const observer = new MutationObserver(() => {
     letGo();
@@ -402,18 +432,17 @@ const stateKey = (name: string) => `state ${name}`;
 
 /** What was kept for a part of the page that isn't a field, when the page still starts from the same value. */
 export function keptState(name: string, start: string): string | undefined {
-  const kept = readPage(window.location.pathname)?.[stateKey(name)];
-  return kept?.from.includes(start) ? kept.text : undefined;
+  const path = window.location.pathname;
+  const kept = readPage(path)?.[stateKey(name)];
+  if (!kept?.from.includes(start)) return undefined;
+  if (!states.has(name)) states.set(name, draft(path, stateKey(name), start, kept));
+  return kept.text;
 }
 
 export function noteState(path: string, name: string, start: string, text: string): void {
-  const typed = states.get(name) ?? { path, key: stateKey(name), from: [start], text, first: text, sent: false };
+  const typed = states.get(name) ?? draft(path, stateKey(name), start);
   states.set(name, typed);
-  typed.text = text;
-  if (text !== typed.done) typed.done = undefined;
-  waiting.delete(typed);
-  typed.sent = false;
-  store(typed);
+  edit(typed, text);
 }
 
 /** The part of the page is gone. Its text stays only when the page itself is still open, as behind an error page. */
