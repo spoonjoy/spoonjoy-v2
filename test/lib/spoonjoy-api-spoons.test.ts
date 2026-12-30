@@ -2273,6 +2273,33 @@ describe("spoonjoy-api spoon operations", () => {
         mutation?: { idempotencyKey: string; replayed: boolean };
       };
 
+      it("answers an overlapping resend without creating a second spoon", async () => {
+        const { principal: chef } = await makeUser(db);
+        const recipe = await makeRecipe(db, chef.id);
+        const create = db.recipeSpoon.create.bind(db.recipeSpoon);
+        let release!: () => void;
+        const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+        let arrivals = 0;
+        vi.spyOn(db.recipeSpoon, "create").mockImplementation(async (args) => {
+          if (++arrivals === 2) release();
+          await bothCreating;
+          return create(args);
+        });
+        const args = { recipeId: recipe.id, note: "Cooked", idempotencyKey: "cook-key-race" };
+        const context = { db, principal: chef };
+
+        const answers = await Promise.allSettled([
+          callSpoonjoyApiOperation("create_spoon", args, context),
+          callSpoonjoyApiOperation("create_spoon", args, context),
+        ]);
+
+        expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
+        expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+          reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
+        });
+        await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      });
+
       it("replays the spoon and cover a repeat with the same key asks for, without logging the cook twice", async () => {
         const { principal: chef } = await makeUser(db);
         const recipe = await makeRecipe(db, chef.id);
