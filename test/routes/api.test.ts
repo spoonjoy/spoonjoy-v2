@@ -216,6 +216,7 @@ describe("Spoonjoy REST API route", () => {
       scopes: ["kitchen:read"],
       oauthClientId: "oauth_client_mcp",
       oauthResource: "https://spoonjoy.app/mcp",
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const response = await loader(routeArgs(new UndiciRequest("http://localhost/api/search?query=pasta", {
@@ -248,6 +249,7 @@ describe("Spoonjoy REST API route", () => {
       oauthClientId: "oauth_client_legacy_issuer_boundary",
       oauthIssuer: issuer,
       oauthResource: null,
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const wrongIssuer = await loader(routeArgs(new UndiciRequest("https://internal.workers.dev/api/shopping-list", {
@@ -930,6 +932,7 @@ describe("Spoonjoy REST API route", () => {
     const oauthCredential = await createApiCredential(db, user.id, "Legacy OAuth Client Reader", {
       scopes: ["kitchen:read"],
       oauthClientId: "legacy-oauth-client",
+      expiresAt: new Date(Date.now() + 60_000),
     });
     const oauthBearerResponse = await loader(routeArgs(new UndiciRequest("http://localhost/api/shopping-list", {
       headers: {

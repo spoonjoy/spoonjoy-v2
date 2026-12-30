@@ -1200,6 +1200,7 @@ describe("API v1 native account settings", () => {
       oauthIssuer: issuer,
       oauthResource: "https://spoonjoy.app/mcp",
       oauthConnectionKey: laterConnectionKey,
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
     });
     const sameSecond = new Date(Math.floor(revokedRefresh.revokedAt!.getTime() / 1_000) * 1_000);
     await db.apiCredential.update({

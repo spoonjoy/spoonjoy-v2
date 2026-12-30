@@ -194,6 +194,7 @@ describe("API authentication helpers", () => {
     });
     const created = await createApiCredential(db, user.id, "OAuth token", {
       oauthClientId: client.id,
+      expiresAt: new Date(Date.now() + 60_000),
       scopes: ["kitchen:read"],
     });
 
@@ -206,6 +207,7 @@ describe("API authentication helpers", () => {
 
     const lateCredential = await createApiCredential(db, user.id, "Late OAuth token", {
       oauthClientId: client.id,
+      expiresAt: new Date(Date.now() + 60_000),
       scopes: ["kitchen:read"],
     });
     await expect(authenticateApiToken(db, lateCredential.token)).rejects.toMatchObject({ status: 401 });
@@ -220,6 +222,7 @@ describe("API authentication helpers", () => {
     });
     const created = await createApiCredential(db, user.id, "Orphaned OAuth token", {
       oauthClientId: client.id,
+      expiresAt: new Date(Date.now() + 60_000),
       scopes: ["kitchen:read"],
     });
     await db.oAuthClient.delete({ where: { id: client.id } });
@@ -244,7 +247,11 @@ describe("API authentication helpers", () => {
       },
     });
     const mint = async (link: { oauthGrantId?: string; oauthConnectionKey?: string }) => {
-      const created = await createApiCredential(db, user.id, "OAuth token", { oauthClientId: client.id, scopes: ["kitchen:read"] });
+      const created = await createApiCredential(db, user.id, "OAuth token", {
+        oauthClientId: client.id,
+        expiresAt: new Date(Date.now() + 60_000),
+        scopes: ["kitchen:read"],
+      });
       await db.apiCredential.update({ where: { id: created.credential.id }, data: link });
       return created.token;
     };
@@ -273,6 +280,7 @@ describe("API authentication helpers", () => {
     });
     const legacy = await createApiCredential(db, user.id, "Legacy OAuth token", {
       oauthClientId: client.id,
+      expiresAt: new Date(Date.now() + 60_000),
       oauthIssuer: null,
       scopes: ["kitchen:read"],
     });
@@ -299,6 +307,7 @@ describe("API authentication helpers", () => {
     });
     const credential = await createApiCredential(db, user.id, "Partially migrated token", {
       oauthClientId: client.id,
+      expiresAt: new Date(Date.now() + 60_000),
       oauthIssuer: issuer,
       scopes: ["kitchen:read"],
     });
@@ -321,7 +330,7 @@ describe("API authentication helpers", () => {
         findUnique: async () => ({
           id: "credential-race",
           revokedAt: null,
-          expiresAt: null,
+          expiresAt: new Date(Date.now() + 60_000),
           oauthClientId: "client-race",
           oauthIssuer: null,
           oauthResource: null,
@@ -355,6 +364,7 @@ describe("API authentication helpers", () => {
     });
     const created = await createApiCredential(db, user.id, "Bound token", {
       oauthClientId: client.id,
+      expiresAt: new Date(Date.now() + 60_000),
       oauthIssuer: issuer,
       scopes: ["kitchen:read"],
     });

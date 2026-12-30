@@ -325,12 +325,14 @@ describe("/mcp route", () => {
       oauthClientId: "oauth_client_mcp_match",
       oauthIssuer: "https://spoonjoy.app",
       oauthResource: "https://spoonjoy.app/mcp",
+      expiresAt: new Date(Date.now() + 60_000),
     });
     const mismatched = await createApiCredential(db, user.id, "Other OAuth token", {
       scopes: ["kitchen:read", "kitchen:write"],
       oauthClientId: "oauth_client_mcp_mismatch",
       oauthIssuer: "https://spoonjoy.app",
       oauthResource: "https://elsewhere.example/mcp",
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const matchingResponse = await action(routeArgs(rpc(

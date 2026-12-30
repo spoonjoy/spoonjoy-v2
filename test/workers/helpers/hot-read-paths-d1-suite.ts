@@ -192,6 +192,7 @@ async function seed() {
     data: {
       userId: OWNER, name: "Hot Read Access", tokenHash: "hot-read-access", tokenPrefix: "sj_hotread",
       oauthClientId: client.id, oauthIssuer: ISSUER, oauthConnectionKey: "hot-read-conn",
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
     },
   });
   await prisma.apiCredential.create({

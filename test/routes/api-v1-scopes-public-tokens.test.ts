@@ -103,6 +103,7 @@ describe("API v1 public/token scope matrix", () => {
       scopes: ["shopping_list:read"],
       oauthClientId: "oauth_client_rest_boundary",
       oauthResource: "https://spoonjoy.app/mcp",
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const response = await loader(routeArgs(new UndiciRequest("http://localhost/api/v1/shopping-list", {
@@ -141,6 +142,7 @@ describe("API v1 public/token scope matrix", () => {
       oauthClientId: "oauth_client_issuer_boundary",
       oauthIssuer: issuer,
       oauthResource: null,
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const wrongIssuer = await loader(routeArgs(new UndiciRequest("https://internal.workers.dev/api/v1/shopping-list", {

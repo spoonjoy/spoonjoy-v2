@@ -61,6 +61,7 @@ describe("bearer tokens on a D1 binding", () => {
     const created = await createApiCredential(db, userId, "OAuth token", {
       oauthClientId: client.id,
       oauthIssuer: credentialIssuer,
+      expiresAt: new Date(Date.now() + 60_000),
       scopes: ["kitchen:read"],
     });
     await db.apiCredential.update({ where: { id: created.credential.id }, data: link });
@@ -136,7 +137,11 @@ describe("bearer tokens on a D1 binding", () => {
       },
     });
     const mint = async (link: object) => {
-      const created = await createApiCredential(db, userId, "Granted token", { oauthClientId: grantClient.id, oauthIssuer: ISSUER });
+      const created = await createApiCredential(db, userId, "Granted token", {
+        oauthClientId: grantClient.id,
+        oauthIssuer: ISSUER,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
       await db.apiCredential.update({ where: { id: created.credential.id }, data: link });
       return created.token;
     };
@@ -211,7 +216,11 @@ describe("bearer tokens on a D1 binding", () => {
       },
     });
     const [active, revoked] = [await grant("active"), await grant("revoked")];
-    const mixed = await createApiCredential(db, userId, "Mixed", { oauthClientId: client.id, oauthIssuer: ISSUER });
+    const mixed = await createApiCredential(db, userId, "Mixed", {
+      oauthClientId: client.id,
+      oauthIssuer: ISSUER,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
     await db.apiCredential.update({
       where: { id: mixed.credential.id },
       data: { oauthGrantId: active.id, oauthConnectionKey: revoked.connectionKey },

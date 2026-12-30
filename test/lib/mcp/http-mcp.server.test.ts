@@ -277,6 +277,7 @@ describe("handleMcpHttpRequest", () => {
       oauthClientId: "oauth_client_1",
       oauthIssuer: "https://spoonjoy.app",
       oauthResource: options.oauthResource ?? null,
+      expiresAt: new Date(Date.now() + 60_000),
     });
     return { user, token: created.token, credential: created.credential };
   }
@@ -840,6 +841,7 @@ describe("handleMcpHttpRequest", () => {
       oauthClientId: legacyClientId,
       oauthIssuer: "https://spoonjoy.app",
       oauthResource: null,
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const response = await handleMcpHttpRequest({
@@ -869,6 +871,7 @@ describe("handleMcpHttpRequest", () => {
       oauthClientId: legacyClientId,
       oauthIssuer: "https://spoonjoy.app",
       oauthResource: null,
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     const response = await handleMcpHttpRequest({
