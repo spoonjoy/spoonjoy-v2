@@ -44,14 +44,15 @@ export function RouteErrorContent({ error }: { error: unknown }) {
   useEffect(() => {
     if (oneTimeValue) noteSeen(oneTimeValue);
   }, [oneTimeValue]);
+  const tryAgain = status === 503 || inDoubt;
   return (
     <CookbookPage>
       <PageHeader eyebrow="Spoonjoy" title={title} size="lg" divider description={message} />
       {oneTimeValue ? <OneTimeValueNote {...oneTimeValue} /> : null}
       {inDoubt ? <Text className="mt-6">Spoonjoy hasn't confirmed whether your new link or token still works. Try again before you leave this page, or you won't see it again.</Text> : null}
       <div className="mt-6 flex flex-wrap gap-3">
-        {isNetworkFailure(error) || inDoubt ? <Button href={`${pathname}${search}`}>Try again</Button> : null}
-        {isNetworkFailure(error) ? null : <Button href="/" variant={inDoubt ? "outline" : undefined} tone={inDoubt ? "secondary" : undefined}>Go home</Button>}
+        {tryAgain ? <Button href={`${pathname}${search}`}>Try again</Button> : null}
+        {isNetworkFailure(error) ? null : <Button href="/" variant={tryAgain ? "outline" : undefined} tone={tryAgain ? "secondary" : undefined}>Go home</Button>}
         {status === 401 ? <Button href="/login" variant="outline" tone="secondary">Log in</Button> : null}
       </div>
     </CookbookPage>

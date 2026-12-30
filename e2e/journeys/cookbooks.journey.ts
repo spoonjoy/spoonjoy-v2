@@ -4,14 +4,16 @@
 // recipe and adds its own fork from the cookbook page's "Recipe" select. On a phone the tab bar stays on the
 // cookbook list and a cookbook's page, and hides on the new-cookbook form and the title editor
 // (R-M3-2); a rename closes the editor with a short confirmation (R-M3-3). A new cookbook whose answer is
-// lost keeps the page and its title, and creating it again makes one cookbook (#1534).
+// lost keeps the page and its title, and creating it again makes one cookbook (#1534). A cookbook the
+// user reported says they hid it, and one that doesn't exist says Page not found (#1768).
 //
 // Both device projects run this file at the same time as the same scratch user, so every cookbook
 // here has a name unique to this device and run, and the tests assert only on their own cookbooks,
 // never on how many cookbooks the user has. The saved recipe is qa_kitchen_friend's seeded Miso
 // Glazed Salmon, matched by name and seeded href; saving it touches only this user's cookbook.
 // Each device forks a different seeded recipe, so the two concurrent runs never race for the same
-// fork title, and the fork is picked and checked by its own recipe id.
+// fork title, and the fork is picked and checked by its own recipe id. Both report the chef's seeded
+// Soups cookbook, which hides it from this user alone; reporting it again changes nothing.
 import { test, expect } from "./support/journey";
 import type { Page } from "@playwright/test";
 import { openDisclosure, pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
@@ -359,5 +361,37 @@ test.describe("Cookbooks", () => {
     await verifyAfterReload(async () => {
       await expect(cookbookLink(page, title)).toHaveCount(1);
     });
+  });
+
+  // ROADMAP: not something new: a hidden cookbook was already hidden; its page now says so
+  test("a cookbook the user reported says they hid it, and a missing one says Page not found @mutates", async ({ page, verifyAfterReload, expectAccessible, expectConsoleError }, testInfo) => {
+    const hidden = page.getByRole("heading", { level: 1, name: "You've hidden this cookbook.", exact: true });
+    // Both pages answer 404: the hidden one when it opens and when it reloads (which WebKit may not log again), the
+    // missing one once.
+    expectConsoleError(/404/, { url: /\/cookbooks\/qa-kitchen-cookbook-soups/ });
+    expectConsoleError(/404/, { url: /\/cookbooks\/qa-kitchen-cookbook-soups/, optional: true });
+    expectConsoleError(/404/, { url: /\/cookbooks\/no-such-cookbook/ });
+
+    // The site has no Report button for a cookbook yet, so this sends what the apps' report does.
+    const report = await page.request.post("/moderation.data", {
+      form: { intent: "report", targetType: "cookbook", targetId: "qa-kitchen-cookbook-soups", reason: "other" },
+    });
+    expect(report.status()).toBe(200);
+
+    await page.goto("/cookbooks/qa-kitchen-cookbook-soups");
+    await waitForHydration(page);
+    await expect(hidden).toBeVisible();
+    await expect(page.getByRole("main")).toContainText("If you only blocked its chef, unblock them in Settings to see it again.");
+    await expectAccessible();
+    await testInfo.attach("cookbook-hidden", { body: await page.screenshot(), contentType: "image/png" });
+    await verifyAfterReload(async () => {
+      await expect(hidden).toBeVisible();
+    });
+
+    await page.goto("/cookbooks/no-such-cookbook");
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Page not found.", exact: true })).toBeVisible();
+    await expect(hidden).toHaveCount(0);
+    await testInfo.attach("cookbook-missing", { body: await page.screenshot(), contentType: "image/png" });
   });
 });

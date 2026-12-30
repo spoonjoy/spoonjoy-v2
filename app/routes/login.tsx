@@ -6,6 +6,7 @@ import { authenticateUserByEmailOrUsername, authenticateUserByEmailOrUsernameOnD
 import { authTelemetryFromContext } from "~/lib/auth-telemetry.server";
 import { recordSignInFailed, recordSignInSucceeded } from "~/lib/sign-in-outcome.server";
 import { recordAccountSignIn } from "~/lib/account-activity.server";
+import { d1UnavailableHeaders, isD1Unavailable } from "~/lib/d1-write-retry.server";
 import { requestD1 } from "~/lib/d1-read.server";
 import { createUserSession, getUserId, sanitizeSessionRedirect } from "~/lib/session.server";
 import { claimPendingAppleLinkFromCookie } from "~/lib/pending-apple-link.server";
@@ -89,7 +90,19 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 export { keepPageWhenLost as clientAction } from "~/lib/lost-request";
 
 // Action - handle login form submission
-export async function action({ request, context }: Route.ActionArgs) {
+export async function action(args: Route.ActionArgs) {
+  try {
+    return await signIn(args);
+  } catch (error) {
+    // The page stays, with what the person typed, instead of giving way to the error page.
+    if (!isD1Unavailable(error)) throw error;
+    const telemetry = authTelemetryFromContext(args.context);
+    recordSignInFailed(telemetry.captureEvent.bind(telemetry), { method: "password", platform: "web", failureReason: "database_unavailable" });
+    return data({ errors: { general: "Spoonjoy's database isn't answering, so this sign-in didn't go through. Try again in a moment." } }, { status: 503, headers: d1UnavailableHeaders() });
+  }
+}
+
+async function signIn({ request, context }: Route.ActionArgs) {
   const telemetry = authTelemetryFromContext(context);
   const capture = telemetry.captureEvent.bind(telemetry);
   // Throttle before any password work so brute-force can't burn bcrypt cycles.
@@ -151,7 +164,10 @@ export async function action({ request, context }: Route.ActionArgs) {
     signInMethod: "password",
   });
   recordSignInSucceeded(capture, { method: "password", platform: "web", userId: user.id });
-  await recordAccountSignIn(context.cloudflare?.env, user.id, "password");
+  // Not waited for where the Worker can finish it later: a slow database must not hold up a sign-in that has worked.
+  const recorded = recordAccountSignIn(context.cloudflare?.env, user.id, "password");
+  if (context.cloudflare?.ctx) context.cloudflare.ctx.waitUntil(recorded);
+  else await recorded;
   // An Apple sign-in in this browser that found no account left a pending link: connect it now.
   const clearedPendingAppleLink = await claimPendingAppleLinkFromCookie(() => getRequestDb(context), request, context.cloudflare?.env, user.id);
   if (clearedPendingAppleLink) response.headers.append("Set-Cookie", clearedPendingAppleLink);

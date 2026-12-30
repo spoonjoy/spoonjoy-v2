@@ -121,4 +121,52 @@ describe("password login on a D1 binding", () => {
     expect(refused).toMatchObject({ init: { status: 401 }, data: { errors: { general: "Invalid username, email, or password" } } });
     expect(getRequestDb).not.toHaveBeenCalled();
   });
+
+  it("doesn't hold up a sign-in that worked for the note of when it happened", async () => {
+    const username = `chef_${faker.string.alphanumeric(8)}`;
+    await createUser(db, faker.internet.email(), username, "testPassword123");
+    const { action } = await import("~/routes/login");
+    const form = new UndiciFormData();
+    form.append("identifier", username);
+    form.append("password", "testPassword123");
+    const silent = { bind: () => ({ run: () => new Promise(() => {}) }) };
+    const binding = { batch: d1.binding.batch.bind(d1.binding), prepare: (sql: string) => (sql.startsWith("UPDATE") ? silent : d1.binding.prepare(sql)) };
+    const waitUntil = vi.fn();
+
+    const response = await action({
+      request: new UndiciRequest("http://localhost:3000/login", { method: "POST", body: form }),
+      context: { cloudflare: { env: { DB: binding }, ctx: { waitUntil } } },
+      params: {},
+    } as never);
+
+    expect((response as Response).status).toBe(302);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so on the page, and signs no one in, when the database is overloaded or gives no answer", async () => {
+    const { action } = await import("~/routes/login");
+    const { D1NoAnswerError } = await import("~/lib/d1-transient-retry.server");
+    const login = (failure: Error) => {
+      const form = new UndiciFormData();
+      form.append("identifier", "chef");
+      form.append("password", "testPassword123");
+      const binding = { prepare: d1.binding.prepare.bind(d1.binding), batch: () => Promise.reject(failure) };
+      return action({
+        request: new UndiciRequest("http://localhost:3000/login?redirectTo=/shopping-list", { method: "POST", body: form }),
+        context: { cloudflare: { env: { DB: binding } } },
+        params: {},
+      } as never);
+    };
+
+    for (const failure of [new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long."), new D1NoAnswerError()]) {
+      const answer = await login(failure);
+      expect(answer).toMatchObject({
+        init: { status: 503 },
+        data: { errors: { general: "Spoonjoy's database isn't answering, so this sign-in didn't go through. Try again in a moment." } },
+      });
+      expect(JSON.stringify(answer)).not.toContain("__session");
+    }
+    const bug = new Error("D1_ERROR: no such column: nope");
+    await expect(login(bug)).rejects.toBe(bug);
+  });
 });

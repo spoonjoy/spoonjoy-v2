@@ -88,7 +88,7 @@ describe.each([20, 0])("what a chef sees after reporting or blocking, when the r
 
   async function expectHiddenChef() {
     expect(await screen.findByRole("heading", { name: "You've hidden this chef." })).toBeInTheDocument();
-    expect(screen.getByText("You reported or blocked them, so Spoonjoy keeps them out of your kitchen. If you blocked them, you can unblock them in Settings.")).toBeInTheDocument();
+    expect(screen.getByText("You reported or blocked them, so Spoonjoy keeps them out of your kitchen. If you only blocked them, unblock them in Settings to see them again.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Browse recipes" })).toHaveAttribute("href", "/recipes");
     expect(screen.queryByText("Page not found.")).toBeNull();
   }

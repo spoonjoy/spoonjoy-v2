@@ -14,6 +14,7 @@ import {
 import { createContext, useContext, useEffect, useRef, type RefObject } from "react";
 import { usePostHog } from "~/lib/use-posthog";
 import { noteRootAsked, useAccountInTab } from "~/lib/one-time-value";
+import { D1_NO_ANSWER_MESSAGE, d1UnavailablePageError } from "~/lib/d1-write-retry.server";
 import { getUserId } from "~/lib/session.server";
 import { flagsFor } from "~/domains/platform";
 import { touchLastSeen } from "~/lib/account-activity.server";
@@ -96,7 +97,10 @@ export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {
-  const userId = await getUserId(request, context.cloudflare?.env);
+  // Signing in opens a page that asks this first, so a silent database is said here instead of leaving them waiting.
+  const userId = await getUserId(request, context.cloudflare?.env).catch((error: unknown) => {
+    throw d1UnavailablePageError(error, D1_NO_ANSWER_MESSAGE) ?? error;
+  });
   const ctx = context.cloudflare?.ctx;
   const lastSeen = userId && ctx?.waitUntil ? touchLastSeen(context.cloudflare?.env, userId) : null;
   if (lastSeen) ctx?.waitUntil(lastSeen);

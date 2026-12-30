@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectConsoleWarning } from "../warning-policy";
 import {
+  D1NoAnswerError,
   d1RouteLabel,
   d1TransientKind,
   staticRouteSegments,
@@ -24,6 +25,7 @@ import type { SlowCallReport } from "~/lib/slow-call.server";
 const NETWORK_LOST = new Error("D1_ERROR: Network connection lost.");
 const STARTUP_FAILED = new Error("D1_ERROR: Internal error while starting up D1 DB storage.");
 const INTERNAL = new Error("D1_ERROR: internal error; reference = abc123");
+const OVERLOADED = new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
 const UNIQUE = new Error("D1_ERROR: UNIQUE constraint failed: Recipe.id: SQLITE_CONSTRAINT");
 
 /** A fake binding whose calls fail with the queued errors, in order, then succeed. */
@@ -94,6 +96,10 @@ describe("d1TransientKind", () => {
     expect(d1TransientKind(new Error("D1_ERROR: Replica disconnected from primary."))).toBe("replica_disconnected");
     expect(d1TransientKind(new Error("D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node."))).toBe("remote_node_unresolved");
     expect(d1TransientKind("D1_ERROR: Network connection lost.")).toBe("network_connection_lost");
+    expect(d1TransientKind(OVERLOADED)).toBe("overloaded");
+    expect(d1TransientKind(new D1NoAnswerError())).toBe("no_answer");
+    // Prisma's D1 adapter passes on only the message, inside its own error.
+    expect(d1TransientKind(new Error(`Invalid \`prisma.user.findUnique()\` invocation: ${new D1NoAnswerError().message}`))).toBe("no_answer");
     expect(d1TransientKind(UNIQUE)).toBeNull();
     expect(d1TransientKind({ message: "Network connection lost" })).toBeNull();
     expect(d1TransientKind(undefined)).toBeNull();
@@ -338,6 +344,16 @@ const SEGMENTS = staticRouteSegments(
   },
   "/api/cook-sessions".split("/"),
 );
+
+describe("an overloaded database", () => {
+  it("is not asked again, even to read", async () => {
+    const { wrapped, calls, reports, sleeps } = harness([OVERLOADED]);
+    await expect(wrapped.prepare("SELECT 1 FROM T").first()).rejects.toBe(OVERLOADED);
+    expect(calls).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+    expect(reports).toMatchObject([{ operation: "read", willRetry: false, kind: "overloaded" }]);
+  });
+});
 
 describe("d1RouteLabel", () => {
   it("collects the fixed words of the route paths, and none of their parameters or splats", () => {
@@ -697,5 +713,73 @@ describe("D1 reads that stall without failing", () => {
     expectConsoleWarning(JSON.stringify({ event: "d1_read_reissue", call: "first", table: "Recipe", attempt: 1, answeredBy: "reissue" }));
     qa.sent[1].resolve({ ok: 1 });
     await expect(qaRead).resolves.toEqual({ ok: 1 });
+  });
+
+  describe("with a limit on how long an answer may take", () => {
+    /** Runs a call on a database that never answers, and says when and how it ended. */
+    async function silent(run: (db: RetryableD1Database) => Promise<unknown>) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const { db, sent } = stallingD1();
+      const reports: D1TransientErrorReport[] = [];
+      const ended = vi.fn();
+      const wrapped = withD1TransientRetry(db, { answerWithinMs: 10_000, onTransientError: (report) => reports.push(report) });
+      run(wrapped).then(ended, ended);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      return { ended, sent, reports };
+    }
+
+    it.each<[string, D1TransientErrorReport["operation"], (db: RetryableD1Database) => Promise<unknown>]>([
+      ["a read", "read", (db) => db.prepare('SELECT "sessionVersion" FROM "User" WHERE "id" = ?').bind("u1").first()],
+      ["a batch of reads", "read", (db) => db.batch([db.prepare("SELECT 1 FROM T")])],
+      ["an idempotent write", "write", (db) => db.prepare('UPDATE "User" SET "lastSignInAt" = ? WHERE "id" = ?').bind("now", "u1").run()],
+    ])("fails %s that is never answered, and doesn't send it again", async (_, operation, run) => {
+      const { ended, sent, reports } = await silent(run);
+      expect(ended).toHaveBeenCalledWith(expect.any(D1NoAnswerError));
+      expect(reports).toMatchObject([{ operation, attempt: 1, willRetry: false, kind: "no_answer" }]);
+      const before = sent.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sent).toHaveLength(before);
+    });
+
+    it("keeps waiting for any other write, which may still apply", async () => {
+      const { ended, sent } = await silent((db) => db.prepare("INSERT INTO T (id) VALUES (?)").bind("t1").run());
+      expect(ended).not.toHaveBeenCalled();
+      sent[0].resolve({ meta: { changes: 1 } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ended).toHaveBeenCalledWith({ meta: { changes: 1 } });
+    });
+
+    it("doesn't start another try that would only run out of time", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const { db, sent } = stallingD1();
+      const read = withD1TransientRetry(db, { answerWithinMs: 1_000, delaysMs: [600], readReissueMs: 0 }).prepare("SELECT 1 FROM T").first();
+      const ended = expect(read).rejects.toBe(NETWORK_LOST);
+      await vi.advanceTimersByTimeAsync(500);
+      sent[0].reject(NETWORK_LOST);
+      await ended;
+      expect(sent).toHaveLength(1);
+    });
+
+    it("counts every try and the wait between them, and leaves no timer behind an answer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const { db, sent } = stallingD1();
+      const ended = vi.fn();
+      const wrapped = withD1TransientRetry(db, { answerWithinMs: 1_000, delaysMs: [600], readReissueMs: 0 });
+      wrapped.prepare("SELECT 1 FROM T").first().then(ended, ended);
+      await vi.advanceTimersByTimeAsync(200);
+      sent[0].reject(NETWORK_LOST);
+      await vi.advanceTimersByTimeAsync(799);
+      expect(sent).toHaveLength(2);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ended).toHaveBeenCalledWith(expect.any(D1NoAnswerError));
+
+      const answered = wrapped.prepare("SELECT 1 FROM T").first();
+      sent[2].resolve({ ok: 1 });
+      await expect(answered).resolves.toEqual({ ok: 1 });
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

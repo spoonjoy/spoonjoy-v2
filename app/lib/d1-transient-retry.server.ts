@@ -40,6 +40,12 @@ import { consoleSlowCallReporter, firstTable, watchSlowCall, type SlowCallReport
  * A wrapped binding re-issues at most `maxReadReissues` reads, so when D1 is slow because it is
  * busy, a request adds only a little load to it. Each re-issue is reported to `onReadReissue`.
  *
+ * Two failures are not retried at all. D1 may refuse a statement because too many are queued ("D1 DB is
+ * overloaded"), and it may answer nothing for a long time: on 29 December 2026 the live database served no query for
+ * about 35 s, and a page waited on it for 19 s without a word (#1767). So a read, or a single idempotent write, that
+ * has no answer after `answerWithinMs`, all its tries together, fails with `D1NoAnswerError`. Both count as the
+ * database being unavailable, so the page can say so while the person is still there.
+ *
  * Each transient failure, retried or not, is reported to `onTransientError` with no SQL and no
  * bound values, so the per-run QA Worker can log it for the Journeys tail summary. Each try that
  * waits longer than a second is reported to `onSlowCall` (slow-call.server.ts) with the first table
@@ -100,7 +106,9 @@ export type D1TransientKind =
   | "storage_startup_failed"
   | "replica_disconnected"
   | "remote_node_unresolved"
-  | "internal_error";
+  | "internal_error"
+  | "overloaded"
+  | "no_answer";
 
 export interface D1TransientRetryOptions {
   /** Delays before each retry, in milliseconds. Its length is the number of retries. */
@@ -113,6 +121,8 @@ export interface D1TransientRetryOptions {
   /** How many reads one wrapped binding (one request) may re-issue in all. */
   maxReadReissues?: number;
   onReadReissue?: (report: D1ReadReissueReport) => void;
+  /** How long a read or an idempotent write may wait for its answer, tries and backoff included; 0 waits forever. */
+  answerWithinMs?: number;
 }
 
 export interface D1ReadReissueReport {
@@ -144,6 +154,22 @@ export const DEFAULT_D1_READ_REISSUE_MS = 1500;
 /** Enough for the single stalled reads seen in Journeys runs, without doubling a busy database's load. */
 export const DEFAULT_D1_MAX_READ_REISSUES = 2;
 
+/**
+ * How long a web request waits for one D1 call before saying the database isn't answering. Longer than the read
+ * backoff (3.5 s) and the slowest D1 calls that did answer (about 5 s), and under a journey's 15 s wait.
+ */
+export const D1_ANSWER_WITHIN_MS = 10_000;
+
+const NO_ANSWER = "D1_ERROR: no answer in the time allowed";
+
+/** D1 gave no answer in the time allowed. The statement may still run. Known by its message, all that Prisma passes on. */
+export class D1NoAnswerError extends Error {
+  constructor() {
+    super(NO_ANSWER);
+    this.name = "D1NoAnswerError";
+  }
+}
+
 /** The re-issues a wrapped binding has left. */
 interface ReissueBudget {
   left: number;
@@ -157,6 +183,8 @@ const TRANSIENT_KINDS: ReadonlyArray<[RegExp, D1TransientKind]> = [
   [/Replica disconnected from primary/i, "replica_disconnected"],
   [/Cannot resolve D1 DB due to transient issue on remote node/i, "remote_node_unresolved"],
   [/D1_ERROR: internal error\b/i, "internal_error"],
+  [/D1 DB is overloaded/i, "overloaded"],
+  [new RegExp(NO_ANSWER), "no_answer"],
 ];
 
 /** The transient D1 error this is, or null when it is any other error. */
@@ -249,7 +277,13 @@ export function isIdempotentWriteSql(sql: string): boolean {
   return Boolean(upsert && !/\bWHERE\b/i.test(upsert[1]) && assignedColumns(upsert[1], true));
 }
 
+/** Whether trying again soon can help. An overloaded or silent database needs fewer statements, not more. */
+export function d1RetryMayHelp(kind: D1TransientKind): boolean {
+  return kind !== "overloaded" && kind !== "no_answer";
+}
+
 function mayRetry(kind: D1TransientKind, operation: D1TransientOperation, idempotent: boolean): boolean {
+  if (!d1RetryMayHelp(kind)) return false;
   return operation === "read" || idempotent || kind === "storage_startup_failed";
 }
 
@@ -311,6 +345,20 @@ function reissueStalledRead<T>(
   });
 }
 
+/** Runs a try, and fails with D1NoAnswerError if it has not settled by the deadline (epoch ms); null waits forever. */
+async function answerBy<T>(deadline: number | null, run: () => Promise<T>): Promise<T> {
+  if (deadline === null) return run();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new D1NoAnswerError()), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([run(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function withRetry<T>(
   options: D1TransientRetryOptions,
   budget: ReissueBudget,
@@ -323,6 +371,8 @@ async function withRetry<T>(
   const delays = options.delaysMs ?? DEFAULT_D1_BINDING_RETRY_DELAYS_MS;
   const sleep = options.sleep ?? realSleep;
   const reissueMs = options.readReissueMs ?? DEFAULT_D1_READ_REISSUE_MS;
+  const answerWithinMs = options.answerWithinMs ?? 0;
+  const deadline = answerWithinMs > 0 && (operation === "read" || idempotent) ? Date.now() + answerWithinMs : null;
   for (let attempt = 1; ; attempt += 1) {
     const tryOnce = operation === "read" && reissueMs > 0
       ? () => reissueStalledRead(run, reissueMs, budget, (answeredBy) => {
@@ -334,11 +384,12 @@ async function withRetry<T>(
       })
       : run;
     try {
-      return await watchSlowCall({ call: `d1.${call}`, operation, table, attempt }, tryOnce, options.onSlowCall);
+      return await watchSlowCall({ call: `d1.${call}`, operation, table, attempt }, () => answerBy(deadline, tryOnce), options.onSlowCall);
     } catch (error) {
       const kind = d1TransientKind(error);
       if (!kind) throw error;
-      const willRetry = attempt <= delays.length && mayRetry(kind, operation, idempotent);
+      const inTime = deadline === null || Date.now() + delays[attempt - 1] < deadline;
+      const willRetry = attempt <= delays.length && inTime && mayRetry(kind, operation, idempotent);
       try {
         options.onTransientError?.({ event: "d1_transient_error", operation, call, attempt, willRetry, kind });
       } catch {
