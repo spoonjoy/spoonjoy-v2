@@ -4076,19 +4076,16 @@ async function loadShoppingListForUser(
       orderBy: [{ sortIndex: "asc" as const }, { updatedAt: "asc" as const }, { id: "asc" as const }],
     },
   } satisfies Prisma.ShoppingListInclude;
-  const existing = await db.shoppingList.findUnique({
-    where: { authorId: userId },
-    include,
-  });
+  const find = () => db.shoppingList.findUnique({ where: { authorId: userId }, include });
+  const existing = await find();
   if (existing) return existing;
-  // One list per chef: a try whose answer was lost is found by its chef.
-  return await retryD1Write({
-    scope: "api_v1.shopping_list_create",
-    applied: () => db.shoppingList.findUnique({ where: { authorId: userId }, include }),
-  }, () => db.shoppingList.create({
-    data: { authorId: userId },
-    include,
-  })).catch((error: unknown) => afterUniqueRace(error, [["authorId"]], () => db.shoppingList.findUnique({ where: { authorId: userId }, include })));
+  // One list per chef: a try whose answer was lost is found by its chef. The create reads nothing back, because with an
+  // `include` Prisma puts it in a transaction, and on a shared connection (local SQLite) its rollback also undoes what
+  // another request wrote meanwhile.
+  return await retryD1Write({ scope: "api_v1.shopping_list_create", applied: find }, async () => {
+    await db.shoppingList.create({ data: { authorId: userId } });
+    return await db.shoppingList.findUniqueOrThrow({ where: { authorId: userId }, include });
+  }).catch((error: unknown) => afterUniqueRace(error, [["authorId"]], find));
 }
 
 type ShoppingListRow = NonNullable<Awaited<ReturnType<typeof loadShoppingListForUser>>>;
