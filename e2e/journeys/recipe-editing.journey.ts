@@ -755,7 +755,16 @@ test.describe("Recipe create and edit", () => {
     await expectAccessible();
 
     // A photo reaches the server: one that went missing on the way would be answered with
-    // "Choose a photo of the recipe." instead.
+    // "Choose a photo of the recipe." instead. WebKit clears its memory here while the request is
+    // held, which used to empty the photo (keepUploadedFiles in support/app-ready.ts, #1781).
+    let sentWithMemoryCleared = false;
+    await page.route((url) => url.pathname === "/recipes/new.data", async (route) => {
+      if (route.request().method() === "POST") {
+        await page.requestGC();
+        sentWithMemoryCleared = true;
+      }
+      await route.fallback();
+    });
     await page.getByRole("radio", { name: "From a photo", exact: true }).click();
     await page.getByLabel(requiredLabel("Recipe photo"), { exact: true }).setInputFiles({
       name: "recipe-card.png",
@@ -764,6 +773,7 @@ test.describe("Recipe create and edit", () => {
     });
     await page.getByRole("button", { name: "Import recipe", exact: true }).click();
     await expect(importAnswer).toBeVisible();
+    expect(sentWithMemoryCleared).toBe(true);
     await expect(page.getByRole("radio", { name: "From a photo", exact: true })).toHaveAttribute("aria-checked", "true");
     await expect(page).toHaveURL(pathUrl("/recipes/new"));
     await expectAccessible();
