@@ -22,8 +22,8 @@ overrides:
   fflate@0.4: 0.4.9
   fflate@0.8: 0.8.3
   form-data: 4.0.6
-  glob@13: 14.0.7
-  glob@14: 14.0.7
+  glob@13: 14.0.9
+  glob@14: 14.0.9
   joi@17: 17.13.8
   js-yaml@3: 3.15.2
   js-yaml@4: 4.3.2
@@ -2583,8 +2583,8 @@ packages:
     resolution: {integrity: sha512-L5bGsVkxJbJgdnwyuheIunkGatUF/zssUoxxjACCseZYAVbaqdh9Tsmmlkl8vYan09H7sbvKt4pS8GqKLBrEzA==}
     hasBin: true
 
-  glob@14.0.7:
-    resolution: {integrity: sha512-ob8P0VbyEjcLG2ycNYmzYhZj65kkcN5b7tt5moGhTq3rkXtuU8MB+i0GIzPtLnSHVF2DkK4M+nQRojDvsOGVJw==}
+  glob@14.0.9:
+    resolution: {integrity: sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==}
     engines: {node: 18 || 20 || >=22}
 
   graceful-fs@4.2.11:
@@ -4182,7 +4182,7 @@ snapshots:
 
   '@joshwooding/vite-plugin-react-docgen-typescript@0.7.0(typescript@6.0.3)(vite@7.3.8(@types/node@22.19.21)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      glob: 14.0.7
+      glob: 14.0.9
       react-docgen-typescript: 2.4.0(typescript@6.0.3)
       vite: 7.3.8(@types/node@22.19.21)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.21.0)(yaml@2.9.1)
     optionalDependencies:
@@ -5649,7 +5649,7 @@ snapshots:
       nypm: 0.6.4
       pathe: 2.0.3
 
-  glob@14.0.7:
+  glob@14.0.9:
     dependencies:
       minimatch: 11.0.25
       minipass: 7.1.3
