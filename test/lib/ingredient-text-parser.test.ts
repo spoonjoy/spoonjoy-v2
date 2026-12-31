@@ -139,7 +139,7 @@ describe('rule-based ingredient text parser', () => {
     ['80/20 ground beef', 1, 'whole', '80/20 ground beef'], ['2 bean burritos', 2, 'whole', 'bean burritos'], ['0.5 cup milk', 0.5, 'cup', 'milk'],
     ['4 grain bowls', 4, 'whole', 'grain bowls'], ['5 spice packets', 5, 'whole', 'spice packets'], ['5 spice powder', 1, 'whole', '5 spice powder'],
     ['93/7 ground beef', 1, 'whole', '93/7 ground beef'], ['15 bean soup mix', 1, 'whole', '15 bean soup mix'], ['7 layer dip', 1, 'whole', '7 layer dip'],
-    ['2 T bone steaks', 2, 'whole', 'T bone steaks'], ['1 pound cake mix', 1, 'whole', 'pound cake mix'],
+    ['2 T bone steaks', 2, 'whole', 'T bone steaks'], ['2 T bone broth', 2, 'tbsp', 'bone broth'], ['2 bean salad', 2, 'whole', 'bean salad'], ['1 pound cake mix', 1, 'whole', 'pound cake mix'],
   ] as [string, number, string, string][])('tells a food named with a unit or a number from an amount: %s', (line, quantity, unit, ingredientName) => {
     expect(parsed(line)).toEqual({ quantity, unit, ingredientName })
   })
@@ -260,6 +260,10 @@ describe("an AI reading, named in the cook's words", () => {
     ['2 cups 00 flour', 'cup', 'flour', 'cup', '00 flour'],
     ['2 lb 80/20 ground beef', 'lb', 'ground beef', 'lb', '80/20 ground beef'],
     ['2 T bone steaks', 'whole', 'T bone steaks', 'whole', 'T bone steaks'],
+    ['2 T bone broth', 'tbsp', 'bone broth', 'tbsp', 'bone broth'],
+    ['1 bean soup', 'whole', 'bean soup', 'whole', 'bean soup'],
+    ['1 can opener', 'whole', 'can opener', 'whole', 'can opener'],
+    ['1 medium salsa', 'whole', 'medium salsa', 'whole', 'medium salsa'],
     ['2 t bone steaks', 'whole', 'bone steaks', 'whole', 'bone steaks'],
     ['2 cup noodles', 'whole', 'cup noodles', 'whole', 'cup noodles'],
     ['2 gallon freezer bags', 'whole', 'gallon freezer bags', 'whole', 'gallon freezer bags'],
@@ -278,12 +282,21 @@ describe("an AI reading, named in the cook's words", () => {
     ['2% milk (3 cups)', [[3, 'cup', '2% milk']], [[3, 'cup', '2% milk']]],
     ['2% milk, half gallon', [[0.5, 'gal', '2% milk']], [[0.5, 'gal', '2% milk']]],
     ['2% milk gallon', [[1, 'gal', '2% milk']], [[1, 'gal', '2% milk']]],
+    ['2% milk, 1 gallon', [[1, 'gal', '2% milk']], [[1, 'gal', '2% milk']]],
+    ['80/20 ground beef, 2 lbs', [[2, 'lb', '80/20 ground beef']], [[2, 'lb', '80/20 ground beef']]],
+    ['00 flour, 500 g\n3 eggs', [[500, 'g', '00 flour'], [3, 'whole', 'egg']], [[500, 'g', '00 flour'], [3, 'whole', 'eggs']]],
+    ['2% milk, couple of onions', [[1, 'l', '2% milk'], [2, 'whole', 'onions']], [[1, 'whole', '2% milk'], [2, 'whole', 'onions']]],
+    ['2% milk, loaf of bread', [[1, 'whole', '2% milk'], [1, 'loaf', 'bread']], [[1, 'whole', '2% milk'], [1, 'loaf', 'bread']]],
+    ['2% milk, carton', [[1, 'carton', '2% milk']], [[1, 'carton', '2% milk']]],
+    ['80/20 ground beef family pack', [[1, 'pack', '80/20 ground beef']], [[1, 'pack', '80/20 ground beef']]],
+    ['9 grain bread', [[9, 'grain', 'bread']], [[1, 'whole', '9 grain bread']]],
+    ['1 onion\n1 large onion', [[1, 'whole', 'onions'], [1, 'large', 'onion']], [[1, 'whole', 'onion'], [1, 'large', 'onion']]],
     ['80/20 ground beef, two pounds', [[2, 'lb', '80/20 ground beef']], [[2, 'lb', '80/20 ground beef']]],
     ['2% milk\ntwo onions\na pinch of salt', [[1, 'l', '2% milk'], [2, 'whole', 'onion'], [1, 'pinch', 'salt']], [[1, 'whole', '2% milk'], [2, 'whole', 'onions'], [1, 'pinch', 'salt']]],
     ['medium salsa', [[1, 'whole', 'medium salsa']], [[1, 'whole', 'medium salsa']]],
     ['gram flour', [[1, 'whole', 'gram flour']], [[1, 'whole', 'gram flour']]],
     ['3 eggs\n2 large eggs', [[3, 'whole', 'egg'], [2, 'large', 'egg']], [[3, 'whole', 'eggs'], [2, 'large', 'eggs']]],
-    ['2 eggs\n2 large eggs', [[2, 'whole', 'egg']], [[2, 'whole', 'egg']]],
+    ['2 eggs\n2 large eggs', [[2, 'whole', 'egg']], [[2, 'whole', 'eggs']]],
   ] as [string, Reading[], Reading[]][])('gives the amount and unit typed, and no other: %j', (text, read, expected) => {
     expect(namedAsTyped(read.map(([quantity, unit, ingredientName]) => ({ quantity, unit, ingredientName })), text)
       .map(({ quantity, unit, ingredientName }) => [quantity, unit, ingredientName])).toEqual(expected)

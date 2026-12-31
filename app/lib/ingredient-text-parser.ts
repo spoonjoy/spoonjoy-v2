@@ -39,10 +39,10 @@ export function withoutCountingWhole(text: string): string {
  * Foods whose own name starts with a word that is a unit elsewhere: "1 pound cake" is one cake.
  * "2 pound cake flour" is two pounds of cake flour.
  */
-const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|yeast|crumbs?|batter|frosting)\b)|head\s+cheese|T[\s-]bones?|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+coffee|firm\s+tofu))(?![\w-])/i
+const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|yeast|crumbs?|batter|frosting)\b)|head\s+cheese|can\s+openers?|T[\s-]bones?(?!\s+(?:broth|stock|marrow|meal)\b)|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:salsa|sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+coffee|firm\s+tofu))(?![\w-])/i
 
 /** Foods whose own name starts with a number, which is no amount: 2% milk, 00 flour, 7up, 3-bean salad, 80/20 ground beef. */
-const NAMED_NUMBER = /^(?:\d+(?:\.\d+)?\s*%|0+\s+\p{L}|7[\s-]?up\b|\d+-(?:bean|grain|spice|cheese|layer|seed)\b|\d+\s+grain\s+(?:bread|loaf|cereal|flour)\b|5\s+spice(?:\s+(?:powder|blend|mix|seasoning))?\s*(?=$|[,(])|\d+\s+bean\s+(?:salad|soup|chili)\b|7\s+layer\s+(?:dip|salad|cake)\b|\d\d\/\d\d?\s+(?:lean\s+)?(?:ground|beef|chuck)\b)/iu
+const NAMED_NUMBER = /^(?:\d+(?:\.\d+)?\s*%|0+\s+\p{L}|7[\s-]?up\b|\d+-(?:bean|grain|spice|cheese|layer|seed)\b|\d+\s+grain\s+(?:bread|loaf|cereal|flour)\b|5\s+spice(?:\s+(?:powder|blend|mix|seasoning))?\s*(?=$|[,(])|(?:[3-9]|\d\d)\s+bean\s+(?:salad|soup|chili)\b|7\s+layer\s+(?:dip|salad|cake)\b|\d\d\/\d\d?\s+(?:lean\s+)?(?:ground|beef|chuck)\b)/iu
 
 /** Whether the unit word that starts `text` belongs to the food's name. */
 export const unitNamesFood = (text: string) => NAMED_UNIT.test(text)
@@ -61,7 +61,7 @@ const COUNTED_AS = /^(?:pieces?|each|items?|units?)$/i
 const TYPED_PIECES = /\b(?:pieces?|pcs?|each|ea|items?|units?|chunks?)\b/i
 
 /** Where one ingredient of a line ends and the next, which starts with its amount, begins. */
-const NEXT_AMOUNT = /[\r\n]+|(?:[,;]\s+|\s(?:and|plus|&)\s+)(?=\p{N})/u
+const NEXT_AMOUNT = /(?:[,;]\s+|\s(?:and|plus|&)\s+)(?=\p{N})/u
 
 function wordsOf(line: string) {
   let end = 0
@@ -168,6 +168,11 @@ function withTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): Pa
   }
   const [number] = (numberNamesFood(typed) && /^[\d./]+\s*%?[\s-]*/.exec(typed)) || ['']
   if (startsWith(number + ingredientName)) ingredientName = number + ingredientName
+  // "9 grain bread" read as 9 / grain / bread.
+  if (number && startsWith(`${number}${unit} ${ingredientName}`)) {
+    ingredientName = `${number}${unit} ${ingredientName}`
+    unit = WHOLE_UNIT
+  }
   if (unit.toLowerCase() === WHOLE_UNIT && startsWith(ingredientName)) unit = line.unit
   return { ...ingredient, unit, ingredientName }
 }
@@ -189,17 +194,29 @@ function saysNoAmount({ ingredientName }: ParsedIngredient): boolean {
   return numberNamesFood(ingredientName) && !wordsOf(ingredientName).slice(1).some(({ word }) => isAmountWord(word) || UNIT_ALIASES.has(word))
 }
 
+/** Whether the cook typed `unit`, as "carton" in "2% milk, carton". */
+function typesUnit(row: string, unit: string): boolean {
+  const written = (word: string) => UNIT_ALIASES.get(word) ?? word
+  return wordsOf(row).some(({ word }) => sameWord(written(word), written(unit.toLowerCase())))
+}
+
 /** Each ingredient `text` lists, with its amount, or none where the line has none of its own or a sum like "1 cup plus 2 tbsp" gives it. */
 function typedParts(text: string) {
-  const parts: { typed: string; line: ParsedIngredient; words: Word[]; amount: number | undefined; noAmount: boolean }[] = []
+  const parts: { row: string; typed: string; line: ParsedIngredient; words: Word[]; amount: number | undefined; noAmount: boolean }[] = []
   let inSum = false
-  for (const typed of text.trim().split(NEXT_AMOUNT)) {
-    const line = parseIngredientLine(typed)
-    if (line) {
-      const noAmount = line.quantity === 1 && line.unit === WHOLE_UNIT && saysNoAmount(line) && amountOf(typed) === undefined
-      parts.push({ typed, line, words: wordsOf(typed), noAmount, amount: inSum || noAmount ? undefined : amountOf(typed) ?? 1 })
+  for (const row of text.trim().split(/[\r\n]+/)) {
+    for (const typed of row.split(NEXT_AMOUNT)) {
+      const line = parseIngredientLine(typed)
+      const last = parts.at(-1)
+      if (line) {
+        const noAmount = line.quantity === 1 && line.unit === WHOLE_UNIT && saysNoAmount(line) && amountOf(typed) === undefined
+        parts.push({ row, typed, line, words: wordsOf(typed), noAmount, amount: inSum || noAmount ? undefined : amountOf(typed) ?? 1 })
+      } else if (last?.row === row) {
+        // "2% milk, 1 gallon" gives the amount after the food.
+        last.noAmount = false
+      }
+      inSum = line === null
     }
-    inSum = line === null
   }
   return parts
 }
@@ -213,7 +230,7 @@ function typedParts(text: string) {
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
   const parts = typedParts(text)
   return ingredients.map((ingredient) => {
-    const places = parts.flatMap(({ typed, line, words, amount, noAmount }) => {
+    const places = parts.flatMap(({ row, typed, line, words, amount, noAmount }) => {
       const read = inTypedOrder(amountOf(typed) === undefined ? ingredient : withoutTypedUnit(ingredient, line), typed, words)
       const readWords = wordsOf(read.ingredientName)
       const food = readWords[0]?.word === 'whole' ? readWords.slice(1) : readWords
@@ -222,12 +239,14 @@ export function namedAsTyped(ingredients: ParsedIngredient[], text: string): Par
         .map((_, first) => first)
         .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
         .map((first) => withTypedUnit(inTypedWords(read, food, typed, first, text), line))
-        .map((named) => ({ amount, named: noAmount ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
+        .map((named) => ({ amount, named: noAmount && numberNamesFood(named.ingredientName) && !typesUnit(row, named.unit) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
     })
     const itsPlaces = parts.length === 1 ? places.slice(0, 1) : places.filter(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
     const names = new Set(places.map(({ named }) => named.ingredientName.toLowerCase()))
     const units = new Set(itsPlaces.map(({ named }) => named.unit.toLowerCase()))
-    return names.size === 1 && units.size === 1 ? itsPlaces[0]!.named : ingredient
+    if (names.size !== 1 || itsPlaces.length === 0) return ingredient
+    const { named } = itsPlaces[0]!
+    return units.size === 1 ? named : { ...ingredient, ingredientName: named.ingredientName }
   })
 }
 
