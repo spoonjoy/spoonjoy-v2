@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { UNIT_NAMES, foodNutritionFor, formatAmount, ingredientLine, resolveUnit, unitBesideName } from '~/domains/food-knowledge'
-import { MEASURED_UNIT_WRITTEN, parseIngredientLine, parseIngredientText } from '~/lib/ingredient-text-parser'
+import { MEASURED_UNIT_WRITTEN, namedAsTyped, parseIngredientLine, parseIngredientText } from '~/lib/ingredient-text-parser'
 
 // The same cases as the native editor's IngredientTextParserTests (spoonjoy-apple), so the web
 // fallback and the native parser agree line for line.
@@ -177,5 +177,64 @@ describe('rule-based ingredient text parser', () => {
       ]
       for (const [line, expected] of cases) expect(parsed(line), line).toEqual(expected)
     })
+  })
+})
+
+describe("an AI reading, named in the cook's words", () => {
+  const named = (line: string, unit: string, ingredientName: string) => {
+    const [read] = namedAsTyped([{ quantity: 2, unit, ingredientName }], line)
+    return [read!.unit, read!.ingredientName]
+  }
+
+  it.each([
+    ['2 whole wheat tortillas', 'whole', 'wheat tortillas', 'whole', 'whole wheat tortillas'],
+    ['2 whole-wheat tortillas', 'whole', 'wheat tortilla', 'whole', 'whole-wheat tortillas'],
+    ['two whole wheat pitas', 'piece', 'wheat pitas', 'whole', 'whole wheat pitas'],
+    ['whole milk', 'whole', 'milk', 'whole', 'whole milk'],
+    ['2 cups whole milk', 'cup', 'milk', 'cup', 'whole milk'],
+    ['2 whole milk cartons', 'carton', 'milk', 'carton', 'whole milk'],
+    ['2 cans whole peeled tomatoes', 'can', 'peeled tomatoes', 'can', 'whole peeled tomatoes'],
+    ['2 whole cloves', 'clove', 'clove', 'whole', 'whole cloves'],
+  ])('puts back the "whole" of the food in "%s"', (line, unit, name, expectedUnit, expectedName) => {
+    expect(named(line, unit, name)).toEqual([expectedUnit, expectedName])
+  })
+
+  it.each([
+    ['2 whole eggs', 'whole', 'whole eggs', 'whole', 'eggs'],
+    ['2 whole granny smith apples', 'whole', 'granny smith apple', 'whole', 'granny smith apples'],
+    ['2 whole cloves garlic', 'clove', 'garlic', 'clove', 'garlic'],
+  ])('leaves out a "whole" that only counts in "%s"', (line, unit, name, expectedUnit, expectedName) => {
+    expect(named(line, unit, name)).toEqual([expectedUnit, expectedName])
+  })
+
+  it.each([
+    ['6 granny smith apples', 'granny smith apple', 'granny smith apples'],
+    ['1 granny smith apple', 'granny smith apples', 'granny smith apple'],
+    ['2 blackberries', 'blackberry', 'blackberries'],
+    ['2 bay leaves', 'bay leaf', 'bay leaves'],
+    ['2 potatoes, peeled', 'potato, peeled', 'potatoes, peeled'],
+    ['2 baker’s yeasts', "baker's yeast", 'baker’s yeasts'],
+    ['2 broths (low sodium)', 'broth (low sodium)', 'broths (low sodium)'],
+  ])('keeps the singular or plural of "%s"', (line, name, expected) => {
+    expect(named(line, 'whole', name)).toEqual(['whole', expected])
+  })
+
+  it.each([
+    ['2 tomatos', 'tomatoes'],
+    ['2 cups milk, whole', 'whole milk'],
+    ['2 onions', 'whole'],
+  ])('leaves a reading of "%s" that is not in the cook\'s words', (line, name) => {
+    expect(named(line, 'whole', name)).toEqual(['whole', name])
+  })
+
+  it('pairs each reading with its own line, or its own part between commas', () => {
+    const readings = [
+      { quantity: 1, unit: 'cup', ingredientName: 'milk' },
+      { quantity: 2, unit: 'cup', ingredientName: 'milk' },
+    ]
+    const expected = [readings[0], { ...readings[1], ingredientName: 'whole milk' }]
+    expect(namedAsTyped(readings, '1 cup milk\r\n\n2 cups whole milk\n')).toEqual(expected)
+    expect(namedAsTyped(readings, '1 cup milk, 2 cups whole milk')).toEqual(expected)
+    expect(namedAsTyped(readings, '2 cups whole milk')).toEqual(readings)
   })
 })
