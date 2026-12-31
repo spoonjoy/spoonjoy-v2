@@ -1,25 +1,13 @@
-// Opening the "Download my data" address signed out, on both devices: signing in, or making an
-// account, brings the file and leaves the person on Account settings, where the same download is.
-import { readFile } from "node:fs/promises";
-import type { Download, Page } from "@playwright/test";
+// Opening the "Download my data" address signed out, on both devices: signing in brings the file
+// and leaves the person on Account settings, where the same download is. Making an account is in
+// account-export.mobile.journey.ts.
+import type { Download } from "@playwright/test";
 import { test, expect } from "./support/journey";
+import { expectAccountFile, expectSettled } from "./support/account-export";
 import { requiredLabel } from "./support/forms";
 import { waitForHydration } from "./support/navigation";
 import { persona } from "./support/personas";
-import { createDisposableJourneyUser, fillSecret } from "./support/secret";
-import { enterMailedCode, submitSignUp } from "./support/sign-up";
-
-async function expectAccountFile(download: Download, username: string) {
-  expect(download.suggestedFilename()).toMatch(/^spoonjoy-.+-\d{4}-\d{2}-\d{2}\.json$/);
-  const exported = JSON.parse(await readFile(await download.path(), "utf8"));
-  expect(exported.account.username).toBe(username);
-}
-
-async function expectSettled(page: Page) {
-  await expect(page).toHaveURL(/\/account\/settings\?section=your-data&download=[0-9a-f-]+#your-data$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Account settings", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download my data", exact: true })).toBeVisible();
-}
+import { fillSecret } from "./support/secret";
 
 test.describe("Opening the account download signed out", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -60,20 +48,5 @@ test.describe("Opening the account download signed out", () => {
     await waitForHydration(page);
     await expectSettled(page);
     expect(downloads).toHaveLength(1);
-  });
-
-  test("making an account brings its file and ends on Account settings @mutates", async ({ page, verifyAfterReload }) => {
-    const user = createDisposableJourneyUser();
-    await page.goto("/account/export");
-    await expect(page).toHaveURL(/\/login\?redirectTo=/);
-    await waitForHydration(page);
-    await page.getByRole("main").getByRole("link", { name: "Sign up", exact: true }).click();
-    await expect(page).toHaveURL(/\/signup\?redirectTo=/);
-    await submitSignUp(page, user);
-    const [download] = await Promise.all([page.waitForEvent("download"), enterMailedCode(page, user.email)]);
-    await expectAccountFile(download, user.username);
-    await verifyAfterReload(async () => {
-      await expectSettled(page);
-    });
   });
 });
