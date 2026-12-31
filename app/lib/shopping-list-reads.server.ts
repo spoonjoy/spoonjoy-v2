@@ -1,4 +1,4 @@
-import type { IngredientRef, PrismaClient, RecipeCover, ShoppingList, ShoppingListItem, Unit } from "@prisma/client";
+import type { IngredientRef, Prisma, PrismaClient, RecipeCover, ShoppingList, ShoppingListItem, Unit } from "@prisma/client";
 import { d1ReadBatch, type D1ReadDatabase, type D1Row } from "~/lib/d1-read.server";
 import {
   INGREDIENT_REF_COLUMNS,
@@ -57,7 +57,7 @@ const SHOPPING_LIST_ITEM_COLUMNS: ColumnSpec<ShoppingListItem> = {
 };
 
 export async function readShoppingListWithPrisma(db: PrismaClient, userId: string): Promise<ShoppingListPageReads> {
-  const findShoppingList = () => db.shoppingList.findUnique({
+  const list = {
     where: { authorId: userId },
     include: {
       items: {
@@ -66,22 +66,14 @@ export async function readShoppingListWithPrisma(db: PrismaClient, userId: strin
         orderBy: [{ sortIndex: "asc" }, { ingredientRef: { name: "asc" } }],
       },
     },
-  });
-  let shoppingList = await findShoppingList();
+  } satisfies Prisma.ShoppingListFindUniqueArgs;
+  let shoppingList = await db.shoppingList.findUnique(list);
 
   if (!shoppingList) {
+    // Another request may make the list first. It is made without an include, which would put the create in a transaction.
     await db.shoppingList.create({ data: { authorId: userId } })
-      .catch((error: unknown) => afterUniqueRace(error, [["authorId"]], findShoppingList));
-    shoppingList = await db.shoppingList.findUniqueOrThrow({
-      where: { authorId: userId },
-      include: {
-        items: {
-          where: { deletedAt: null },
-          include: { unit: true, ingredientRef: true },
-          orderBy: [{ sortIndex: "asc" }, { ingredientRef: { name: "asc" } }],
-        },
-      },
-    });
+      .catch((error: unknown) => afterUniqueRace(error, [["authorId"]], () => db.shoppingList.findUnique({ where: { authorId: userId } })));
+    shoppingList = await db.shoppingList.findUniqueOrThrow(list);
   }
 
   const recipes = (await db.recipe.findMany({
