@@ -22,15 +22,15 @@ overrides:
   fflate@0.4: 0.4.9
   fflate@0.8: 0.8.3
   form-data: 4.0.6
-  glob@13: 15.0.13
-  glob@14: 15.0.13
+  glob@13: 15.0.20
+  glob@14: 15.0.20
   joi@17: 17.13.8
   js-yaml@3: 3.15.2
   js-yaml@4: 4.3.2
   lodash: 4.18.1
   minimatch@3: 3.1.4
   minimatch@9: 9.0.7
-  minimatch@11: 11.0.25
+  minimatch@11: 11.0.31
   nanoid: 3.3.18
   picomatch@2: 2.3.2
   picomatch@4: 4.0.4
@@ -2583,8 +2583,8 @@ packages:
     resolution: {integrity: sha512-L5bGsVkxJbJgdnwyuheIunkGatUF/zssUoxxjACCseZYAVbaqdh9Tsmmlkl8vYan09H7sbvKt4pS8GqKLBrEzA==}
     hasBin: true
 
-  glob@15.0.13:
-    resolution: {integrity: sha512-RlY3JrhnvGl2rcsVvTbJQOtSrXQkxk3eKvntJ/BuziKvF8nksmjHI1iTiNcFFdu+JdI+vRRDAAzmIVnQMAuzIw==}
+  glob@15.0.20:
+    resolution: {integrity: sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==}
     engines: {node: 20 || >=22}
 
   graceful-fs@4.2.11:
@@ -2803,8 +2803,8 @@ packages:
     resolution: {integrity: sha512-Bv1j2kcKKNwXLWuCx+j0xGt7z318mqQkJmEN6ellM9sCESbPBDTM9ofZMbKqx47jSnoGA3CiaUkAmzGVXUa/wQ==}
     engines: {node: '>=22.0.0'}
 
-  minimatch@11.0.25:
-    resolution: {integrity: sha512-Oru0C4Ixg+f5WOkcNlaA3a3ZSsLFuCcAlQ0WLA38XtPK55REJF5HwH2nU/c2uCwdDf4vpzrXsYQ/Bx4oigVlVA==}
+  minimatch@11.0.31:
+    resolution: {integrity: sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -4174,7 +4174,7 @@ snapshots:
 
   '@joshwooding/vite-plugin-react-docgen-typescript@0.7.0(typescript@6.0.3)(vite@7.3.8(@types/node@22.19.21)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      glob: 15.0.13
+      glob: 15.0.20
       react-docgen-typescript: 2.4.0(typescript@6.0.3)
       vite: 7.3.8(@types/node@22.19.21)(jiti@2.6.1)(lightningcss@1.30.2)(tsx@4.21.0)(yaml@2.9.1)
     optionalDependencies:
@@ -5641,9 +5641,9 @@ snapshots:
       nypm: 0.6.4
       pathe: 2.0.3
 
-  glob@15.0.13:
+  glob@15.0.20:
     dependencies:
-      minimatch: 11.0.25
+      minimatch: 11.0.31
       path-scurry: 4.1.8
 
   graceful-fs@4.2.11: {}
@@ -5847,7 +5847,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  minimatch@11.0.25:
+  minimatch@11.0.31:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.0.12
