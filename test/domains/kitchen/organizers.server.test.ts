@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getLocalDb } from "~/lib/db.server";
+import { saveRecipeOrganizers } from "~/domains/kitchen/adapters/organizer-pages.server";
 import { prismaOrganizerStore } from "~/domains/kitchen/adapters/prisma-organizer-store";
 import {
   deleteOrganizer,
@@ -27,6 +28,43 @@ async function recipeOf(chefId: string) {
 }
 
 const names = (organizers: { name: string }[]) => organizers.map((organizer) => organizer.name);
+
+describe("saving a recipe's tags, categories and tools on a slow database", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits for five answers in a row, however many it saves", async () => {
+    vi.useFakeTimers();
+    const ANSWER_MS = 200;
+    const answers = <T,>(value: (args: never) => T) => vi.fn(async (args: never) => {
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_MS));
+      return value(args);
+    });
+    const made: Record<string, string>[] = [];
+    const slow = {
+      recipe: { findFirst: answers(() => ({ chefId: "chef" })) },
+      organizer: {
+        findMany: answers(({ where }: { where: { kind: string } }) => made.filter(({ kind }) => kind === where.kind)),
+        create: answers(({ data }: { data: Record<string, string> }) => { made.push({ id: `${data.kind}-${data.slug}`, ...data }); }),
+      },
+      recipeOrganizer: {
+        findMany: answers(({ where }: { where: { organizer: { kind: string } } }) => [{ organizer: { id: `old-${where.organizer.kind}`, ownerId: "chef", name: "Old", slug: "old", ...where.organizer } }]),
+        create: answers(() => undefined),
+        deleteMany: answers(() => undefined),
+      },
+    };
+    const names = ["One", "Two", "Three", "Four"];
+    const startedAt = Date.now();
+    const saving = saveRecipeOrganizers(prismaOrganizerStore(slow as never), "chef", "recipe", [["tag", names], ["category", names], ["tool", names]]);
+    await vi.runAllTimersAsync();
+    expect(await saving).toBeNull();
+    // What is there now, the new ones, those read back, their links, then the old ones off.
+    expect(Date.now() - startedAt).toBe(5 * ANSWER_MS);
+    expect(slow.recipeOrganizer.create).toHaveBeenCalledTimes(12);
+    expect(slow.recipeOrganizer.deleteMany).toHaveBeenCalledTimes(3);
+  });
+});
 
 describe("organizers, stored", () => {
   beforeEach(async () => {
