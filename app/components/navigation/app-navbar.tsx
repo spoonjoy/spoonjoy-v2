@@ -108,8 +108,8 @@ export function AppNavbar({
         <>
           <CookingNowPill count={cookingNowCount} />
           <ColorSchemeToggle />
-          {/* Icon actions, as on the phone's Kitchen row: as words, they and a ninth page link overflow the bar at
-              1280px, and Navbar folds every link behind Menu. */}
+          {/* Icon actions that keep their names: as words, they, a ninth page link and "Cooking · N" overflow the bar
+              at 1280px, and Navbar folds every link behind Menu. */}
           <Tooltip content="Households" side="bottom">
             <Button href="/households" variant="outline" tone="secondary" aria-label="Households" aria-current={currentNav === "households" ? "page" : undefined}>
               <House />
