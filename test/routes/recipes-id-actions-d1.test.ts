@@ -325,17 +325,17 @@ describe("recipes.$id action on a D1 binding", () => {
     expect(platform.getRequestDb).not.toHaveBeenCalled();
   });
 
-  it("answers a delete of someone else's recipe 403, and of a missing or trashed one 404", async () => {
+  it("answers a delete of someone else's recipe 403, a missing one 404, and the owner's trashed one as before", async () => {
     await expect(post({ intent: "delete" })).rejects.toMatchObject({ status: 403 });
     expect((await db.recipe.findUniqueOrThrow({ where: { id: recipeId } })).deletedAt).toBeNull();
     await expect(post({ intent: "delete" }, d1.binding, "missing")).rejects.toMatchObject({ status: 404 });
     const ownId = (await db.recipe.create({ data: { title: "Gone", chefId, deletedAt: new Date() } })).id;
-    await expect(post({ intent: "delete" }, d1.binding, ownId)).rejects.toMatchObject({ status: 404 });
+    await expect(post({ intent: "delete" }, d1.binding, ownId)).resolves.toMatchObject({ status: 302 });
     expect(await db.nativeSyncTombstone.count()).toBe(0);
     expect(platform.getRequestDb).not.toHaveBeenCalled();
   });
 
-  it("answers 404 when the recipe goes to the trash between the owner check and the write, and rethrows any other write failure", async () => {
+  it("writes nothing more when the recipe is trashed between the owner check and write, and rethrows other failures", async () => {
     const ownId = (await db.recipe.create({ data: { title: "Stew", chefId } })).id;
     // The session check is a single query; batch 1 is the owner read and the write batch comes second.
     function onWrite(write: () => Promise<void>) {
@@ -352,7 +352,7 @@ describe("recipes.$id action on a D1 binding", () => {
     const trashedMeanwhile = onWrite(async () => {
       await db.recipe.update({ where: { id: ownId }, data: { deletedAt: new Date() } });
     });
-    await expect(post({ intent: "delete" }, trashedMeanwhile, ownId)).rejects.toMatchObject({ status: 404 });
+    await expect(post({ intent: "delete" }, trashedMeanwhile, ownId)).resolves.toMatchObject({ status: 302 });
     expect(await db.nativeSyncTombstone.count()).toBe(0);
 
     await db.recipe.update({ where: { id: ownId }, data: { deletedAt: null } });

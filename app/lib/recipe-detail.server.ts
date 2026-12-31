@@ -1506,26 +1506,32 @@ async function handleRecipeDetailActionOnD1(
   }
 
   if (intent === "delete") {
-    const { title } = await assertOwnedActiveRecipeOnD1(d1, { recipeId, userId });
-    const deletedAt = new Date();
-    const deletedAtValue = d1Timestamp(deletedAt);
-    // One atomic batch: the soft delete and its native sync tombstone. A try that runs again
-    // after the earlier one committed finds the recipe already deleted and fails its guard; the
-    // recipe deleted at this request's own time says the earlier try committed.
-    await writeExistingRecipeOnD1(d1, recipeId, [
-      [`UPDATE "Recipe" SET "deletedAt" = ?, "updatedAt" = ? WHERE "id" = ?`, deletedAtValue, deletedAtValue, recipeId],
-      nativeSyncTombstoneUpsertStatement({
-        accountId: userId,
-        resourceType: "recipe",
-        resourceId: recipeId,
-        title,
-        deletedAt,
-        updatedAt: deletedAt,
-      }),
-    ], {
-      scope: "recipe.delete",
-      committedWhen: [`SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "deletedAt" = ?`, recipeId, deletedAtValue],
-    });
+    try {
+      const { title } = await assertOwnedActiveRecipeOnD1(d1, { recipeId, userId });
+      const deletedAt = new Date();
+      const deletedAtValue = d1Timestamp(deletedAt);
+      // The soft delete and native sync tombstone commit together.
+      await writeExistingRecipeOnD1(d1, recipeId, [
+        [`UPDATE "Recipe" SET "deletedAt" = ?, "updatedAt" = ? WHERE "id" = ?`, deletedAtValue, deletedAtValue, recipeId],
+        nativeSyncTombstoneUpsertStatement({
+          accountId: userId,
+          resourceType: "recipe",
+          resourceId: recipeId,
+          title,
+          deletedAt,
+          updatedAt: deletedAt,
+        }),
+      ], {
+        scope: "recipe.delete",
+        committedWhen: [`SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "deletedAt" = ?`, recipeId, deletedAtValue],
+      });
+    } catch (error) {
+      if (!(error instanceof Response) || error.status !== 404) throw error;
+      const [rows] = await d1ReadBatch(d1, [[
+        `SELECT 1 AS "deleted" FROM "Recipe" WHERE "id" = ? AND "chefId" = ? AND "deletedAt" IS NOT NULL`, recipeId, userId,
+      ]]);
+      if (!rows.length) throw error;
+    }
     return { kind: "redirect", response: redirect("/recipes") };
   }
 
@@ -1748,6 +1754,7 @@ async function handleRecipeDetailIntent(
     },
   });
 
+  if (intent === "delete" && recipe?.deletedAt && recipe.chefId === userId) return redirect("/recipes");
   if (!recipe || recipe.deletedAt) {
     throw new Response("Recipe not found", { status: 404 });
   }
