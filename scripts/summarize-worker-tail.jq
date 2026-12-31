@@ -390,9 +390,11 @@ def stalled: (.cpuTime | type) == "number" and (.wallTime | type) == "number" an
   # submission after 6 s (ROUTED_FETCH_TIMEOUT_MS in e2e/journeys/support/app-ready.ts) and a page
   # load after WebKit's 10 s. The journeys send both again, so the workflow fails the run here
   # instead. /move-in.data has a longer wait.
-  heldRequests: [.[] | invocation | select(.outcome == "canceled" and (
+  # Each comes with where it ran and the calls it reported waiting on, as in stalledRequests. One with
+  # no slow call made many shorter ones in turn, or waited somewhere else.
+  heldRequests: [.[] | select(invocation | .outcome == "canceled" and (
     (.method == "POST" and (.path | endswith(".data")) and .path != "/move-in.data" and (.wallTime // 0) >= 5500 and .wallTime < 6500)
-    or (.method == "GET" and (.path | test("^/(api|mcp)(/|$)|\\.[a-z0-9]+$") | not) and (.wallTime // 0) >= 9500 and .wallTime < 10500)))],
+    or (.method == "GET" and (.path | test("^/(api|mcp)(/|$)|\\.[a-z0-9]+$") | not) and (.wallTime // 0) >= 9500 and .wallTime < 10500))) | with_wait_evidence],
   # Requests that waited over 2 s on under 5 ms of CPU: stuck on a promise or on I/O, not working.
   stalledInvocations: ([.[] | select(stalled)] | length),
   # The first 20 of them, each with where it ran and the calls it reported waiting on, so a stall

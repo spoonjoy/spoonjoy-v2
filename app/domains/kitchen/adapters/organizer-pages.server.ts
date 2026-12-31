@@ -155,9 +155,7 @@ export async function saveRecipeOrganizers(
   // A name the model refuses though it has text is too long; empty entries between commas are skipped.
   const tooLong = names.find(([, typed]) => typed.some((name) => name.trim() !== "" && normalizeOrganizerName(name) === null));
   if (tooLong) return `Keep each ${KIND_WORD[tooLong[0]]} to ${ORGANIZER_NAME_MAX_LENGTH} characters or fewer.`;
-  for (const [kind, typed] of names) {
-    // The caller checked whose recipe it is; one deleted since then is left alone.
-    await setRecipeOrganizers(store, ownerId, recipeId, kind, typed);
-  }
+  // The caller checked whose recipe it is; one deleted since then is left alone.
+  await Promise.all(names.map(([kind, typed]) => setRecipeOrganizers(store, ownerId, recipeId, kind, typed)));
   return null;
 }

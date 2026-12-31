@@ -719,6 +719,21 @@ describe("summarize-worker-tail.jq", () => {
       ]);
     });
 
+    it("says what a held request was waiting on, or that no one call was slow", () => {
+      const save = (path: string, logs: string[]) =>
+        request(path, 37, 5993, 1, logs, { outcome: "canceled", event: { request: { url: `https://qa.example${path}`, method: "POST" } } });
+      const { summary } = summarize([
+        save("/recipes/new.data", [served("0a1b2c3d", 1, "IAD"), slowCall({ call: "d1.run", table: "Recipe", waitedMs: 1001, operation: "write" })]),
+        save("/shopping-list.data", []),
+      ]);
+      expect(summary.heldRequests.map((entry: { path: string; ranOn: unknown; slowCalls: unknown[] }) => [entry.path, entry.ranOn, entry.slowCalls])).toEqual([
+        ["/recipes/new.data", { isolate: "0a1b2c3d", request: 1, arrivedAt: "IAD", runsIn: null }, [
+          { call: "d1.run", operation: "write", table: "Recipe", attempt: 1, waitedMs: 1001, settled: false, outcome: null },
+        ]],
+        ["/shopping-list.data", null, []],
+      ]);
+    });
+
     it("reads only the fixed fields of slow-call and isolate lines, each checked against its shape", () => {
       const { summary, raw } = summarize([
         request("/recipes/cmg1abcdefghijklmnopqrstu.data", 1, 4000, 1, [
