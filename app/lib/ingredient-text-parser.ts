@@ -130,6 +130,12 @@ function amountOf(typed: string): number | undefined {
   return leadingQuantity(line)?.[0] ?? NUMBER_WORDS.get(line.split(/\s/)[0]!.toLowerCase())
 }
 
+/** Whether `typed` starts with its amount in numerals. "a couple", "2% milk" and the number of a list ("1. 2 cups milk") don't. */
+function startsWithNumeral(typed: string): boolean {
+  const line = stripApproximateWords(stripLeadingMarkers(typed.trim()))
+  return !numberNamesFood(line) && /^(?!\d+[.)]\s)[\p{N}.]/u.test(line)
+}
+
 /** The model rounds: "1/3 cup" comes back as 0.33. */
 function sameAmount(typed: number | undefined, read: number): boolean {
   return typed !== undefined && Math.abs(typed - read) < 0.01
@@ -207,7 +213,7 @@ function typesAmount(row: string, { quantity, unit, ingredientName }: ParsedIngr
 
 /** Each ingredient `text` lists, with its amount, or none where the line has none of its own or a sum like "1 cup plus 2 tbsp" gives it. */
 function typedParts(text: string) {
-  const parts: { row: string; typed: string; line: ParsedIngredient; words: Word[]; amount: number | undefined; noAmount: boolean }[] = []
+  const parts: { row: string; typed: string; line: ParsedIngredient; words: Word[]; amount: number | undefined; startsWithAmount: boolean; noAmount: boolean }[] = []
   let inSum = false
   for (const row of text.trim().split(/[\r\n]+/)) {
     for (const typed of row.split(NEXT_AMOUNT)) {
@@ -215,7 +221,7 @@ function typedParts(text: string) {
       const last = parts.at(-1)
       if (line) {
         const noAmount = line.quantity === 1 && line.unit === WHOLE_UNIT && saysNoAmount(line) && amountOf(typed) === undefined
-        parts.push({ row, typed, line, words: wordsOf(typed), noAmount, amount: inSum || noAmount ? undefined : amountOf(typed) ?? 1 })
+        parts.push({ row, typed, line, words: wordsOf(typed), noAmount, amount: inSum || noAmount ? undefined : amountOf(typed) ?? 1, startsWithAmount: !inSum && startsWithNumeral(typed) })
       } else if (last?.row === row) {
         // "2% milk, 1 gallon" gives the amount after the food.
         last.noAmount = false
@@ -230,12 +236,13 @@ function typedParts(text: string) {
  * An AI model's reading of `text`, with each food named in the words the cook typed. The model
  * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
  * "apples" the next, which would list one line as two foods. A name stays as read when it wasn't
- * typed with its amount, or when it was typed with that amount in several places that would name it differently.
+ * typed with its amount, or when it was typed in several places that would name it differently,
+ * leaving out a line that starts with some other amount.
  */
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
   const parts = typedParts(text)
   return ingredients.map((ingredient) => {
-    const places = parts.flatMap(({ row, typed, line, words, amount, noAmount }) => {
+    const places = parts.flatMap(({ row, typed, line, words, amount, startsWithAmount, noAmount }) => {
       const read = inTypedOrder(amountOf(typed) === undefined ? ingredient : withoutTypedUnit(ingredient, line), typed, words)
       const readWords = wordsOf(read.ingredientName)
       const food = readWords[0]?.word === 'whole' ? readWords.slice(1) : readWords
@@ -244,13 +251,14 @@ export function namedAsTyped(ingredients: ParsedIngredient[], text: string): Par
         .map((_, first) => first)
         .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
         .map((first) => withTypedUnit(inTypedWords(read, food, typed, first, text), line))
-        .map((named) => ({ amount, named: noAmount && numberNamesFood(named.ingredientName) && !typesAmount(row, named) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
+        .map((named) => ({ amount, startsWithAmount, named: noAmount && numberNamesFood(named.ingredientName) && !typesAmount(row, named) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
     })
     const oneLine = parts.length === 1
-    const itsPlaces = oneLine ? places : places.filter(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
-    const names = new Set(itsPlaces.map(({ named }) => named.ingredientName.toLowerCase()))
-    const units = new Set((oneLine ? itsPlaces.slice(0, 1) : itsPlaces).map(({ named }) => named.unit.toLowerCase()))
-    if (names.size !== 1) return ingredient
+    const itsPlaces = oneLine ? places.slice(0, 1) : places.filter(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
+    const couldNameIt = places.filter(({ amount, startsWithAmount }) => oneLine || !startsWithAmount || sameAmount(amount, ingredient.quantity))
+    const names = new Set(couldNameIt.map(({ named }) => named.ingredientName.toLowerCase()))
+    const units = new Set(itsPlaces.map(({ named }) => named.unit.toLowerCase()))
+    if (names.size !== 1 || itsPlaces.length === 0) return ingredient
     const { named } = itsPlaces[0]!
     return units.size === 1 ? named : { ...ingredient, ingredientName: named.ingredientName }
   })
