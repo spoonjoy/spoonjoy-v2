@@ -170,7 +170,11 @@ export async function clientAction(args: Route.ClientActionArgs) {
     }
   };
   try {
-    const result = formData.has("sendId") ? await tellSenderOutcome(args, serverAction) : await serverAction();
+    const result = formData.has("sendId")
+      ? await tellSenderOutcome(args, serverAction)
+      : intent === SAVE_RECIPE_VIEW_INTENT
+        ? await serverAction()
+        : await keepPageWhenLost(args);
     confirmDeletion(result);
     return result;
   } catch (error) {

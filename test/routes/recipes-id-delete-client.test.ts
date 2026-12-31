@@ -87,6 +87,12 @@ describe("confirmed recipe deletion on the client", () => {
     expectPendingProgress();
   });
 
+  it.each(["delete", "createSpoon"])("keeps the page and progress when %s gets no answer", async (intent) => {
+    await expect(deleteOnClient(async () => { throw new TypeError("Failed to fetch"); }, intent))
+      .resolves.toMatchObject({ data: null, init: { status: 503 } });
+    expectPendingProgress();
+  });
+
   it("keeps progress when the server returns a retryable delete error", async () => {
     const failure = { intent: "delete", errorCode: "temporarily_unavailable", retryable: true };
     await expect(deleteOnClient(async () => failure)).resolves.toBe(failure);
