@@ -56,20 +56,24 @@ export function ForkRecipeDialog({
   open,
   onOpenChange,
 }: ForkRecipeDialogProps) {
-  // One fork per opening of the dialog: a double submit or a resubmit carries the same token, and
-  // the server makes one fork for it.
+  // Keep the token across dialog openings so a retry after a lost answer cannot make another fork.
   // It is made when the dialog opens (in the browser), never during server rendering.
   const [forkToken, setForkToken] = useState("");
+  const [tokenRecipeId, setTokenRecipeId] = useState(recipeId);
+  if (tokenRecipeId !== recipeId) {
+    setTokenRecipeId(recipeId);
+    setForkToken(newBrowserId());
+  }
   // A fetcher, so a fork the server could not save leaves the dialog open with its message (the
   // token stays, so trying again cannot make a second fork); a fork that succeeds redirects to it.
   const fetcher = useFetcher<{ error?: unknown }>();
   const [submittedToken, setSubmittedToken] = useState<string | null>(null);
   const [openedFor, setOpenedFor] = useState(false);
-  // A new token each time the dialog opens, set while rendering so the first frame already carries it.
+  // Set while rendering so the first frame already carries the token.
   if (open !== openedFor) {
     setOpenedFor(open);
     if (open) {
-      setForkToken(newBrowserId());
+      if (!forkToken) setForkToken(newBrowserId());
       setSubmittedToken(null);
     }
   }
