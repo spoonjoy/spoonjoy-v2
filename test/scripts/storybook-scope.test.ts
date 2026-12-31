@@ -46,6 +46,7 @@ describe("storybookScope", () => {
     "postcss.config.js",
     ".github/workflows/storybook.yml",
     "scripts/storybook-scope.mjs",
+    "scripts/ouro-browser-reporter.ts",
     "pnpm-lock.yaml",
   ])("runs them when %s changes, which the import graph does not see", (file) => {
     const d = deps({ diff: `app/routes/plan.tsx\n${file}\n` });

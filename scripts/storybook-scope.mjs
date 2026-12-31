@@ -34,6 +34,7 @@ export const ALWAYS_RUN_PATHS = Object.freeze([
   /^\.github\/workflows\/storybook\.yml$/,
   /^\.github\/ouro-hx-installed\.json$/,
   /^scripts\/(?:storybook-scope|run-with-warning-policy)\.mjs$/,
+  /^scripts\/ouro-browser-reporter\.ts$/,
   /^package\.json$/,
   /^pnpm-lock\.yaml$/,
   /^tsconfig[^/]*\.json$/,
