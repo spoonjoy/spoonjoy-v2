@@ -5,6 +5,7 @@
 // once it has that code. The request is held here too, so no report is ever filed: a filed one hides the recipe.
 import type { Page } from "@playwright/test";
 import { test, expect, type ExpectConsoleError } from "./support/journey";
+import { waitForHydration } from "./support/navigation";
 import { personaStorageStatePath } from "./support/personas";
 
 test.use({ storageState: personaStorageStatePath("friend") });
@@ -44,6 +45,8 @@ test("a report typed before a release is still there after it, and after the rel
 
   await updated(page).getByRole("button", { name: "Reload", exact: true }).click();
   await expect(report).toBeHidden();
+  // The page's own reload, unlike page.goto, doesn't wait for the page to be ready for a click.
+  await waitForHydration(page);
   await page.getByTestId("recipe-header-report-action").click();
   await expect(details).toHaveValue(TYPED);
 });
