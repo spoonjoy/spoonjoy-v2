@@ -23,7 +23,7 @@ export const WHOLE_UNIT = 'whole'
  * Foods whose own name starts with "whole": whole wheat, whole milk, whole bean coffee. "Whole
  * cloves" are the spice, unless the line goes on to say garlic.
  */
-const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|beans?|kernels?|berry|cranberry|peeled\s+(?:\S+\s+)*tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
+const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|foods|fruit\s+[a-z]+|oats?|beans?|kernels?|berry|cranberry|peeled\s+(?:\S+\s+)*tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
 
 /**
  * What follows an amount, without a leading "whole" that only counts the food, since "whole" is
@@ -41,7 +41,7 @@ const COUNTED_AS = /^(?:pieces?|each|items?|units?)$/i
 const TYPED_PIECES = /\b(?:pieces?|pcs?|each|ea|items?|units?|chunks?)\b/i
 
 /** Where one ingredient of a line ends and the next, which starts with its amount, begins. */
-const NEXT_AMOUNT = /[\r\n]+|(?:[,;]\s+|\s(?:and|plus)\s+)(?=\p{N})/u
+const NEXT_AMOUNT = /[\r\n]+|(?:[,;]\s+|\s(?:and|plus|&)\s+)(?=\p{N})/u
 
 function wordsOf(line: string) {
   let end = 0
@@ -72,26 +72,27 @@ function joinAsTyped(read: string, typed: string): string {
 }
 
 /** `ingredient` as `typed` says it, where `food`, its name without a leading "whole", starts at word `first`. */
-function inTypedWords(ingredient: ParsedIngredient, food: Word[], typed: string, first: number): ParsedIngredient {
+function inTypedWords(ingredient: ParsedIngredient, food: Word[], typed: string, first: number, text: string): ParsedIngredient {
   const { ingredientName, quantity } = ingredient
   const words = wordsOf(typed)
   const lead = ingredientName.slice(0, food[0]!.start)
   const saysWhole = food[0]!.gap !== lead
   const name = food.map((read, at) => {
-    const { text, word, gap } = words[first + at]!
-    return (at > 0 ? joinAsTyped(read.gap, gap) : saysWhole ? '' : lead) + (word === read.word ? read.text : text)
+    const { text: written, word, gap } = words[first + at]!
+    return (at > 0 ? joinAsTyped(read.gap, gap) : saysWhole ? '' : lead) + (word === read.word ? read.text : written)
   }).join('') + ingredientName.slice(food.at(-1)!.end)
 
   const whole = words[first - 1]?.word === 'whole' ? words[first - 1]! : undefined
   const before = words.slice(0, whole ? first - 1 : first)
   const counted = before.length > 0 && before.every(({ word }) => AMOUNT_WORD.test(word))
-  const next = words[first + food.length]
-  // "4 pcs chicken" is pieces, and "2 garlic cloves" cloves; "4 whole pitas" and "6 apples" are whole ones.
-  const onlyCounted = counted && (!next || /[,;(]/.test(next.gap)) && !TYPED_PIECES.test(typed) && amountOf(typed) === quantity
+  // "1 ginger, 2-inch piece" is a piece; "4 whole pitas" and "6 apples" are whole ones.
+  const onlyCounted = counted && first + food.length === words.length && !TYPED_PIECES.test(text) && amountOf(typed) === quantity
   const unit = onlyCounted && COUNTED_AS.test(ingredient.unit) ? WHOLE_UNIT : ingredient.unit
 
+  // "1 cup skim or whole milk" is either one.
+  if (whole && before.at(-1)?.word === 'or') return ingredient
   if (whole) {
-    const phrase = typed.slice(whole.start).split(/[,;]|\sand\s/)[0]!
+    const phrase = typed.slice(whole.start).split(/[,;]|\s(?:and|plus|&)\s/)[0]!
     if (withoutCountingWhole(phrase) === phrase) {
       // "5 whole cloves" read as 5 / clove / cloves: the unit is the food again.
       const unitIsFood = food.some(({ word }) => sameWord(word, unit.toLowerCase()))
@@ -110,12 +111,11 @@ function amountOf(typed: string): number | undefined {
 /**
  * An AI model's reading of `text`, with each food named in the words the cook typed. The model
  * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
- * "apples" the next, which would list one line as two foods. A food typed in several places, such
- * as a heading and a line, is named by the ones with its amount. A name that wasn't typed, or that
- * those places would name differently, stays as read.
+ * "apples" the next, which would list one line as two foods. A name stays as read when it wasn't
+ * typed with its amount, or when it was typed in several places that would name it differently.
  */
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
-  const parts = text.split(NEXT_AMOUNT).map((typed) => ({ typed, words: wordsOf(typed), amount: amountOf(typed) }))
+  const parts = text.trim().split(NEXT_AMOUNT).map((typed) => ({ typed, words: wordsOf(typed), amount: amountOf(typed) ?? 1 }))
   return ingredients.map((ingredient) => {
     const read = wordsOf(ingredient.ingredientName)
     const food = read[0]?.word === 'whole' ? read.slice(1) : read
@@ -123,12 +123,10 @@ export function namedAsTyped(ingredients: ParsedIngredient[], text: string): Par
     const places = parts.flatMap(({ typed, words, amount }) => words
       .map((_, first) => first)
       .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
-      .map((first) => ({ amount, named: inTypedWords(ingredient, food, typed, first) })))
-    const sameAmount = places.filter(({ amount }) => amount === ingredient.quantity)
-    const [place, ...others] = sameAmount.length > 0 ? sameAmount : places
-    const agreed = place && others.every(({ named }) =>
-      named.unit === place.named.unit && named.ingredientName === place.named.ingredientName)
-    return agreed ? place.named : ingredient
+      .map((first) => ({ amount, named: inTypedWords(ingredient, food, typed, first, text) })))
+    const names = new Set(places.map(({ named }) => `${named.unit} ${named.ingredientName}`.toLowerCase()))
+    const place = parts.length === 1 ? places[0] : places.find(({ amount }) => amount === ingredient.quantity)
+    return place && names.size === 1 ? place.named : ingredient
   })
 }
 
