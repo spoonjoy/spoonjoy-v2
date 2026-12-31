@@ -1,0 +1,21 @@
+{
+  "name": "recipe-organizers-clear",
+  "endpoint": "PUT /api/v1/recipes/{id}/organizers",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_239",
+    "data": {
+      "recipe": {
+        "recipeId": "id_031",
+        "version": "none",
+        "organizerIds": []
+      },
+      "organizers": [],
+      "mutation": {
+        "clientMutationId": "opaque_240",
+        "replayed": false
+      }
+    }
+  }
+}

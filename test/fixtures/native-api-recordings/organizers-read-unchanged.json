@@ -1,0 +1,13 @@
+{
+  "name": "organizers-read-unchanged",
+  "endpoint": "GET /api/v1/organizers",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_235",
+    "data": {
+      "changed": false,
+      "version": "fd9b5ec1f1e64834"
+    }
+  }
+}

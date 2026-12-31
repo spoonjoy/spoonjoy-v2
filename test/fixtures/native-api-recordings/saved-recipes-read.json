@@ -1,0 +1,74 @@
+{
+  "name": "saved-recipes-read",
+  "endpoint": "GET /api/v1/saved-recipes",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_245",
+    "data": {
+      "changed": true,
+      "version": "177cefa472092831",
+      "recipes": [
+        {
+          "id": "id_036",
+          "title": "Contract Saved Soup",
+          "description": null,
+          "servings": null,
+          "chef": {
+            "id": "id_038",
+            "username": "contract_saved_cook"
+          },
+          "coverImageUrl": null,
+          "coverProvenanceLabel": null,
+          "coverSourceType": null,
+          "coverVariant": null,
+          "href": "/recipes/id_036",
+          "canonicalUrl": "http://localhost/recipes/id_036",
+          "attribution": {
+            "creditText": "Contract Saved Soup by contract_saved_cook on Spoonjoy",
+            "canonicalUrl": "http://localhost/recipes/id_036",
+            "sourceUrl": null,
+            "sourceHost": null,
+            "sourceRecipe": null
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "inSaved": true,
+          "cookbooks": []
+        },
+        {
+          "id": "id_039",
+          "title": "Contract Filed Bread",
+          "description": null,
+          "servings": null,
+          "chef": {
+            "id": "id_038",
+            "username": "contract_saved_cook"
+          },
+          "coverImageUrl": null,
+          "coverProvenanceLabel": null,
+          "coverSourceType": null,
+          "coverVariant": null,
+          "href": "/recipes/id_039",
+          "canonicalUrl": "http://localhost/recipes/id_039",
+          "attribution": {
+            "creditText": "Contract Filed Bread by contract_saved_cook on Spoonjoy",
+            "canonicalUrl": "http://localhost/recipes/id_039",
+            "sourceUrl": null,
+            "sourceHost": null,
+            "sourceRecipe": null
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-01T00:00:00.000Z",
+          "inSaved": false,
+          "cookbooks": [
+            {
+              "id": "id_040",
+              "title": "Contract Weeknights"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

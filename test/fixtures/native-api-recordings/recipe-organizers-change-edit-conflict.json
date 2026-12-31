@@ -1,0 +1,25 @@
+{
+  "name": "recipe-organizers-change-edit-conflict",
+  "endpoint": "PUT /api/v1/recipes/{id}/organizers",
+  "status": 409,
+  "body": {
+    "ok": false,
+    "requestId": "opaque_238",
+    "error": {
+      "code": "edit_conflict",
+      "message": "This recipe's tags, categories or tools changed after the version you sent, so they stay as they are now",
+      "status": 409,
+      "details": {
+        "recipe": {
+          "recipeId": "id_031",
+          "version": "d9710a3478cbb2a3",
+          "organizerIds": [
+            "id_033",
+            "id_034",
+            "id_035"
+          ]
+        }
+      }
+    }
+  }
+}

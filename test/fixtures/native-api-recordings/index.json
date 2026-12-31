@@ -660,6 +660,66 @@
     "status": 201
   },
   {
+    "name": "organizers-read-empty",
+    "endpoint": "GET /api/v1/organizers",
+    "status": 200
+  },
+  {
+    "name": "recipe-organizers-change",
+    "endpoint": "PUT /api/v1/recipes/{id}/organizers",
+    "status": 200
+  },
+  {
+    "name": "organizers-read",
+    "endpoint": "GET /api/v1/organizers",
+    "status": 200
+  },
+  {
+    "name": "organizers-read-unchanged",
+    "endpoint": "GET /api/v1/organizers",
+    "status": 200
+  },
+  {
+    "name": "recipe-organizers-change-edit-conflict",
+    "endpoint": "PUT /api/v1/recipes/{id}/organizers",
+    "status": 409
+  },
+  {
+    "name": "recipe-organizers-clear",
+    "endpoint": "PUT /api/v1/recipes/{id}/organizers",
+    "status": 200
+  },
+  {
+    "name": "saved-recipes-read-empty",
+    "endpoint": "GET /api/v1/saved-recipes",
+    "status": 200
+  },
+  {
+    "name": "saved-recipe-keep",
+    "endpoint": "PUT /api/v1/saved-recipes/{id}",
+    "status": 200
+  },
+  {
+    "name": "saved-recipe-keep-recipe-gone",
+    "endpoint": "PUT /api/v1/saved-recipes/{id}",
+    "status": 404
+  },
+  {
+    "name": "saved-recipes-read",
+    "endpoint": "GET /api/v1/saved-recipes",
+    "status": 200
+  },
+  {
+    "name": "saved-recipes-read-unchanged",
+    "endpoint": "GET /api/v1/saved-recipes",
+    "status": 200
+  },
+  {
+    "name": "saved-recipe-remove",
+    "endpoint": "DELETE /api/v1/saved-recipes/{id}",
+    "status": 200
+  },
+  {
     "name": "cook-session-patch",
     "endpoint": "PATCH /api/cook-sessions/{recipeId}",
     "status": 200

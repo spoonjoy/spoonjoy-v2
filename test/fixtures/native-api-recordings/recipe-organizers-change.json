@@ -1,0 +1,55 @@
+{
+  "name": "recipe-organizers-change",
+  "endpoint": "PUT /api/v1/recipes/{id}/organizers",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_232",
+    "data": {
+      "recipe": {
+        "recipeId": "id_031",
+        "version": "339e72bf3da553ae",
+        "organizerIds": [
+          "id_032",
+          "id_033",
+          "id_034",
+          "id_035"
+        ]
+      },
+      "organizers": [
+        {
+          "id": "id_032",
+          "version": "1dc617b66961cb90",
+          "kind": "tag",
+          "name": "Cozy",
+          "slug": "cozy"
+        },
+        {
+          "id": "id_033",
+          "version": "1ffff253b66a9c85",
+          "kind": "tag",
+          "name": "Weeknight",
+          "slug": "weeknight"
+        },
+        {
+          "id": "id_034",
+          "version": "2fc37ce35f92ca95",
+          "kind": "category",
+          "name": "Soup",
+          "slug": "soup"
+        },
+        {
+          "id": "id_035",
+          "version": "70b294cea1716b99",
+          "kind": "tool",
+          "name": "Dutch oven",
+          "slug": "dutch-oven"
+        }
+      ],
+      "mutation": {
+        "clientMutationId": "opaque_233",
+        "replayed": false
+      }
+    }
+  }
+}
