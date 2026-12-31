@@ -69,8 +69,8 @@ describe("dependency advisory refresh contract", () => {
       "minimatch@3": "3.1.4",
       "minimatch@9": "9.0.7",
       "minimatch@11": "11.0.25",
-      "glob@13": "14.0.7",
-      "glob@14": "14.0.7",
+      "glob@13": "15.0.13",
+      "glob@14": "15.0.13",
       "cross-spawn@7": "7.1.2",
       "nanoid": "3.3.18",
       "picomatch@2": "2.3.2",
@@ -78,7 +78,7 @@ describe("dependency advisory refresh contract", () => {
       "rollup@4": "4.59.0",
       "source-map-js": "1.2.2",
       "undici": "7.30.1",
-      "ws@8": "8.23.1",
+      "ws@8": "8.23.4",
     });
     expect(packageJson.pnpm.patchedDependencies).toHaveProperty(
       "react-router@7.18.5",

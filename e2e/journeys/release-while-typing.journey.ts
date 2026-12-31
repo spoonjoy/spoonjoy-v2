@@ -5,6 +5,7 @@
 // once it has that code. The request is held here too, so no report is ever filed: a filed one hides the recipe.
 import type { Page } from "@playwright/test";
 import { test, expect, type ExpectConsoleError } from "./support/journey";
+import { waitForHydration } from "./support/navigation";
 import { personaStorageStatePath } from "./support/personas";
 
 test.use({ storageState: personaStorageStatePath("friend") });
@@ -36,7 +37,7 @@ async function reportAfterARelease(page: Page, expectConsoleError: ExpectConsole
   return { report, details };
 }
 
-test("a report typed before a release is still there after it, with a button to reload", async ({ page, expectConsoleError }, testInfo) => {
+test("a report typed before a release is still there after it, and after the reload it offers", async ({ page, expectConsoleError }, testInfo) => {
   const { report, details } = await reportAfterARelease(page, expectConsoleError);
   await expect(updated(page)).toBeVisible();
   await expect(details).toHaveValue(TYPED);
@@ -44,9 +45,13 @@ test("a report typed before a release is still there after it, with a button to 
 
   await updated(page).getByRole("button", { name: "Reload", exact: true }).click();
   await expect(report).toBeHidden();
+  // The page's own reload, unlike page.goto, doesn't wait for the page to be ready for a click.
+  await waitForHydration(page);
+  await page.getByTestId("recipe-header-report-action").click();
+  await expect(details).toHaveValue(TYPED);
 });
 
-test("without that offer, the page reloads by itself and the typed text is gone", async ({ page, expectConsoleError }) => {
+test("without that offer, the page reloads by itself and closes the report", async ({ page, expectConsoleError }) => {
   await page.addInitScript(() => window.addEventListener("spoonjoy:reload-needed", (event) => event.stopImmediatePropagation()));
   const { report } = await reportAfterARelease(page, expectConsoleError);
   await expect(report).toBeHidden();

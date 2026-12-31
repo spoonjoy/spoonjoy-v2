@@ -10,7 +10,7 @@
  */
 
 import { Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react'
 import { Button } from '~/components/ouro/button/button'
 import { Link } from '~/components/ouro/link/link'
 import { ConfirmDialog } from '~/components/ouro/dialog/confirm-dialog'
@@ -30,24 +30,8 @@ export interface StepListProps {
 
 export function StepList({ steps, recipeId, onChange, disabled = false }: StepListProps) {
   const [stepToRemove, setStepToRemove] = useState<string | null>(null)
-  // Track the ID of a newly added step to auto-focus its instructions
+  // The step just added with Add Step, whose instructions take the focus. Steps put back after a reload don't.
   const [newlyAddedStepId, setNewlyAddedStepId] = useState<string | null>(null)
-  // Track previous step IDs to detect newly added steps
-  const prevStepIdsRef = useRef<Set<string>>(new Set())
-
-  // Detect when a new step is added and set focus flag
-  useEffect(() => {
-    const currentIds = new Set(steps.map((s) => s.id))
-    const newIds = [...currentIds].filter((id) => !prevStepIdsRef.current.has(id))
-
-    if (newIds.length > 0) {
-      // Focus the last newly added step (typically there's only one)
-      setNewlyAddedStepId(newIds[newIds.length - 1])
-    }
-
-    prevStepIdsRef.current = currentIds
-  }, [steps])
-
   // Clear the focus flag after focusing
   // Note: onFocused is only called by StepEditorCard when autoFocusInstructions is true,
   // which only happens when stepId === newlyAddedStepId. The else branch is defensive.
@@ -66,6 +50,7 @@ export function StepList({ steps, recipeId, onChange, disabled = false }: StepLi
       ingredients: [],
     }
     onChange([...steps, newStep])
+    setNewlyAddedStepId(newStep.id)
   }
 
   const handleRemoveStep = (stepId: string) => {

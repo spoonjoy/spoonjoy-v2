@@ -326,7 +326,7 @@ import {
   type UpdateSpoonPatch,
 } from "~/lib/recipe-spoon.server";
 import { activateSpoonCoverForDecision, SAVED_COVER_CHOICE_RESOURCE, type SpoonCoverChoice } from "~/lib/spoon-cover-activation.server";
-import { retryD1Write } from "~/lib/d1-write-retry.server";
+import { afterUniqueRace, retryD1Write } from "~/lib/d1-write-retry.server";
 import { decideSpoonCoverCreation } from "~/lib/spoon-cover-decision.server";
 import { validateSpoonPhotoAssignment } from "~/lib/recipe-image-assignment.server";
 import { resolveIngredientAffordance } from "~/lib/ingredient-affordances";
@@ -4076,19 +4076,16 @@ async function loadShoppingListForUser(
       orderBy: [{ sortIndex: "asc" as const }, { updatedAt: "asc" as const }, { id: "asc" as const }],
     },
   } satisfies Prisma.ShoppingListInclude;
-  const existing = await db.shoppingList.findUnique({
-    where: { authorId: userId },
-    include,
-  });
+  const find = () => db.shoppingList.findUnique({ where: { authorId: userId }, include });
+  const existing = await find();
   if (existing) return existing;
-  // One list per chef: a try whose answer was lost is found by its chef.
-  return await retryD1Write({
-    scope: "api_v1.shopping_list_create",
-    applied: () => db.shoppingList.findUnique({ where: { authorId: userId }, include }),
-  }, () => db.shoppingList.create({
-    data: { authorId: userId },
-    include,
-  }));
+  // One list per chef: a try whose answer was lost is found by its chef. The create reads nothing back, because with an
+  // `include` Prisma puts it in a transaction, and on a shared connection (local SQLite) its rollback also undoes what
+  // another request wrote meanwhile.
+  return await retryD1Write({ scope: "api_v1.shopping_list_create", applied: find }, async () => {
+    await db.shoppingList.create({ data: { authorId: userId } });
+    return await db.shoppingList.findUniqueOrThrow({ where: { authorId: userId }, include });
+  }).catch((error: unknown) => afterUniqueRace(error, [["authorId"]], find));
 }
 
 type ShoppingListRow = NonNullable<Awaited<ReturnType<typeof loadShoppingListForUser>>>;
@@ -4141,7 +4138,8 @@ async function getOrCreateApiV1Unit(db: ApiV1WriteDb, name: string) {
   return await retryD1Write({
     scope: "api_v1.unit_create",
     applied: () => db.unit.findUnique({ where: { name: normalized } }),
-  }, () => db.unit.create({ data: { name: normalized } }));
+  }, () => db.unit.create({ data: { name: normalized } }))
+    .catch((error: unknown) => afterUniqueRace(error, [["name"]], () => db.unit.findUnique({ where: { name: normalized } })));
 }
 
 async function getOrCreateApiV1IngredientRef(db: ApiV1WriteDb, name: string) {
@@ -4152,7 +4150,8 @@ async function getOrCreateApiV1IngredientRef(db: ApiV1WriteDb, name: string) {
   return await retryD1Write({
     scope: "api_v1.ingredient_ref_create",
     applied: () => db.ingredientRef.findUnique({ where: { name: normalized } }),
-  }, () => db.ingredientRef.create({ data: { name: normalized } }));
+  }, () => db.ingredientRef.create({ data: { name: normalized } }))
+    .catch((error: unknown) => afterUniqueRace(error, [["name"]], () => db.ingredientRef.findUnique({ where: { name: normalized } })));
 }
 
 async function nextShoppingSortIndex(db: ApiV1WriteDb, shoppingListId: string) {

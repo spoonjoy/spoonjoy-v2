@@ -20,6 +20,36 @@ test.describe("on a desktop", () => {
     await expect(trigger).toBeFocused();
   });
 
+  for (const key of ["Space", "Enter"])
+    for (const { story, role, name, item } of [
+      { story: "playground", role: "button", name: "Actions", item: /^Edit/ },
+      { story: "bar", role: "menuitem", name: "File", item: /^New recipe/ },
+    ] as const)
+      test(`${key} opens the ${name} menu, and a held ${key} that repeats runs an item without opening it again`, async ({ page }) => {
+        await openStory(page, `menus-menu--${story}`);
+        const trigger = page.getByRole(role, { name, exact: true });
+        await trigger.focus();
+        await page.keyboard.press(key);
+        await expect(page.getByRole("menuitem", { name: item })).toBeFocused();
+        await page.keyboard.down(key);
+        await expect(trigger).toBeFocused();
+        // Playwright marks a key pressed again before its release as a repeat, as a held key is.
+        await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        await expect(page.getByRole("menuitem", { name: item })).toBeHidden();
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      });
+
+  test("a Space held on the button until it repeats opens the menu when it is released", async ({ page }) => {
+    await openStory(page, "menus-menu--playground");
+    const trigger = page.getByRole("button", { name: "Actions" });
+    await trigger.focus();
+    await page.keyboard.down("Space");
+    await page.keyboard.down("Space");
+    await page.keyboard.up("Space");
+    await expect(page.getByRole("menuitem", { name: /^Edit/ })).toBeFocused();
+  });
+
   test("opens a submenu with the right arrow and closes it with the left arrow", async ({ page }) => {
     await openStory(page, "menus-menu--playground");
     await page.getByRole("button", { name: "Actions" }).click();

@@ -85,3 +85,18 @@ test.describe("by touch", () => {
     await expect(page.getByTestId("saved-order")).toHaveText("Saved order: soften, wine, braise, sear");
   });
 });
+
+test("a held Enter that repeats chooses a move without opening the menu again", async ({ page }) => {
+  await openStory(page, "lists-reorderable--in-context");
+  const sear = page.getByRole("button", { name: "Reorder Sear the ribs" });
+  await sear.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Move down" }).focus();
+  await page.keyboard.down("Enter");
+  await expect(sear).toBeFocused();
+  // Playwright marks a key pressed again before its release as a repeat, as a held key is.
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(page.getByTestId("saved-order")).toHaveText("Saved order: soften, sear, wine, braise");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});

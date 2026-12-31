@@ -14,17 +14,24 @@
 // ipad-landscape (the same iPad on its side, 1376 x 1032) and desktop (1440 x 900). Schemes: light
 // and dark.
 //
+// It runs alone, before any journey that writes, so the pictures show the seed and nothing another journey made, and
+// two runs' pictures show the same recipes in the same order (.github/workflows/journeys.yml, "Run test suite"). For as
+// long as it runs, the chef's one cook is out of the kitchen: the app's parity kitchen has no cooks.
+//
 // Read-only: the chef's seeded kitchen and the newbie's empty one, opened in a fresh browser context
-// per device and scheme. Opening cook mode changes no saved progress (cooking.journey.ts's history
-// tests do the same as the chef). The exceptions, recipe-checked, cook-finish and the cook journey, change cook
-// progress as a scratch cook (COOK_SCRATCH). Desktop Chrome only, because each test builds its own devices, as
-// cooking-now-postures.desktop.journey.ts does. The shots go up as the parity-shots artifact.
+// per device and scheme. Chefs is the newbie's, whose fellow chefs, visitors and activity are empty, as the
+// app's capture shows them. Opening cook mode
+// changes no saved progress (cooking.journey.ts's history tests do the same as the chef). The exceptions,
+// recipe-checked, cook-finish and the cook journey, change cook progress as a scratch cook (COOK_SCRATCH). Desktop
+// Chrome only, because each test builds its own devices, as cooking-now-postures.desktop.journey.ts does. The shots go
+// up as the parity-shots artifact.
 import { test, expect, appendConsoleIssues, assertNoConsoleIssues, watchConsole } from "./support/journey";
 import { waitForHydrationOnLoad } from "./support/app-ready";
 import type { Browser, BrowserContextOptions, Locator, Page, TestInfo } from "@playwright/test";
 import { pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
 import { cookProgressSaved, resetCookProgress } from "./support/cook-progress";
 import { personaStorageStatePath, scratchForProject, scratchStorageStateForProject } from "./support/personas";
+import { KITCHEN, RISOTTO_COOK } from "../../scripts/seed-qa-kitchen.mjs";
 
 const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
 const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
@@ -65,13 +72,28 @@ const TAB_SCREENS: TabScreen[] = [
   },
 ];
 
+// Everyone's recipes lists the newest first, and the seed makes each of these a second newer than the one before it.
+const EVERYONES_FIRST = Object.values(KITCHEN.recipes).map((recipe) => `/recipes/${recipe.id}`).reverse();
+
 // The pages the desktop bar links to beyond the tab bar's, each with its own screen in the app (everyoneRecipes,
-// savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here.
+// savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here. Chefs is shot
+// as the newbie (newbieScreens).
 const BAR_SCREENS: TabScreen[] = [
-  { screen: "everyone-recipes", path: "/recipes", heading: "Recipes worth opening." },
+  {
+    screen: "everyone-recipes",
+    path: "/recipes",
+    heading: "Recipes worth opening.",
+    ready: async (page) => {
+      const links = page.locator('#main a[href^="/recipes/"]:not([href="/recipes/new"])');
+      await expect.poll(async () => {
+        const paths = await links.evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).pathname));
+        return [...new Set(paths)].slice(0, EVERYONES_FIRST.length);
+      }, { message: "the first recipes on Everyone's recipes" }).toEqual(EVERYONES_FIRST);
+    },
+  },
   { screen: "saved-recipes", path: "/saved-recipes", heading: "Saved Recipes" },
-  { screen: "chefs", path: "/chefs", heading: "Chefs" },
 ];
+const CHEFS = "/chefs";
 
 type Scheme = "light" | "dark";
 
@@ -196,6 +218,7 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
   await shoot(page, testInfo, "cookbook", device, scheme);
 
   await open(page, CHEF_PROFILE, "qa_kitchen_chef");
+  await expect(page.getByText(RISOTTO_COOK.note)).toHaveCount(0);
   await shoot(page, testInfo, "chef", device, scheme);
 
   // The app has neither page yet, so the sheet shows each beside its product gap.
@@ -211,13 +234,35 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
   await shoot(page, testInfo, "settings", device, scheme);
 }
 
+/**
+ * The newbie's Chefs page with nobody on it, so the shot pairs with the app's empty one. A chef in any list fails here
+ * rather than going up beside the app's empty page. social.journey.ts covers the page with chefs on it.
+ */
+async function expectNoChefs(page: Page) {
+  const fellowChefs = page.getByRole("region", { name: "Fellow Chefs", exact: true });
+  await expect(fellowChefs.getByText("No fellow chefs yet.", { exact: true })).toBeVisible();
+  await expect(fellowChefs.getByRole("listitem")).toHaveCount(0);
+  const visitors = page.getByRole("region", { name: "Chefs Using My Recipes", exact: true });
+  await expect(visitors.getByText("No one has used your recipes yet.", { exact: true })).toBeVisible();
+  await expect(visitors.getByRole("listitem")).toHaveCount(0);
+  const activity = page.getByRole("region", { name: "Chef activity", exact: true });
+  await expect(activity.getByRole("heading", { name: "No chef activity yet", exact: true })).toBeVisible();
+  await expect(activity.getByRole("article")).toHaveCount(0);
+}
+
+async function newbieScreens(page: Page, testInfo: TestInfo, device: Device, scheme: Scheme) {
+  await open(page, "/");
+  await shoot(page, testInfo, "kitchen-empty", device, scheme);
+
+  await open(page, CHEFS, "Chefs");
+  await expectNoChefs(page);
+  await shoot(page, testInfo, "chefs", device, scheme);
+}
+
 async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, scheme: Scheme) {
   await withContext(browser, device, scheme, personaStorageStatePath("chef"), (page) => chefScreens(page, testInfo, device, scheme));
 
-  await withContext(browser, device, scheme, personaStorageStatePath("newbie"), async (page) => {
-    await open(page, "/");
-    await shoot(page, testInfo, "kitchen-empty", device, scheme);
-  });
+  await withContext(browser, device, scheme, personaStorageStatePath("newbie"), (page) => newbieScreens(page, testInfo, device, scheme));
 
   await withContext(browser, device, scheme, { cookies: [], origins: [] }, async (page) => {
     await open(page, "/login");
@@ -227,7 +272,8 @@ async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, 
 }
 
 test.describe("Parity capture", () => {
-  test.describe.configure({ timeout: 240_000 });
+  // Read-only, so the devices may be shot at once.
+  test.describe.configure({ mode: "parallel", timeout: 240_000 });
 
   test("iPhone, light and dark", async ({ browser }, testInfo) => {
     await captureAll(browser, testInfo, IPHONE, "light");
@@ -272,7 +318,7 @@ test.describe("Parity capture: the tab bar's pages", () => {
 });
 
 // The desktop bar links to more pages than the phone's tab bar, and a link with no screen here is a page the sheet never
-// pairs. Households and Settings are shot in chefScreens.
+// pairs. Households and Settings are shot in chefScreens, and Chefs in newbieScreens.
 test.describe("Parity capture: the desktop bar's pages", () => {
   test.use({ ...DESKTOP.context, storageState: personaStorageStatePath("chef") });
 
@@ -281,7 +327,7 @@ test.describe("Parity capture: the desktop bar's pages", () => {
     const links = page.getByRole("navigation", { name: "Main navigation", exact: true }).getByRole("link");
     await expect(links.first()).toBeVisible();
     const bar = await links.evaluateAll((anchors) => anchors.map((anchor) => new URL((anchor as HTMLAnchorElement).href).pathname));
-    const shot = new Set([...TAB_SCREENS, ...BAR_SCREENS].map(({ path }) => path).concat(HOUSEHOLDS, SETTINGS).map((path) => new URL(path, "https://spoonjoy.test").pathname));
+    const shot = new Set([...TAB_SCREENS, ...BAR_SCREENS].map(({ path }) => path).concat(CHEFS, HOUSEHOLDS, SETTINGS).map((path) => new URL(path, "https://spoonjoy.test").pathname));
     expect([...new Set(bar)].filter((path) => !shot.has(path)), "bar links whose page the capture never shoots").toEqual([]);
   });
 });
@@ -750,8 +796,9 @@ describeCookJourney("dark");
 
 // The recipe page with jasmine rice checked, the checked row both apps draw (spoonjoy-apple's
 // ParityCapture.recipeChecked brings the row into view, checks it and shoots). Checking changes cook progress, so it
-// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. This file's tests run
-// one after another, so the two never use the account at once.
+// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. Every
+// test that cooks as COOK_SCRATCH must stay out of a parallel group: those run one after another, so no two reset or
+// change its progress at once. The captures may run beside them, as they only read the chef's own pages.
 function describeRecipeChecked(device: Device, scheme: Scheme) {
   test.describe(`Parity capture: the recipe with an ingredient checked, ${device.name}, ${scheme}`, () => {
     test.use({ ...device.context, colorScheme: scheme, storageState: scratchStorageStateForProject(COOK_SCRATCH) });

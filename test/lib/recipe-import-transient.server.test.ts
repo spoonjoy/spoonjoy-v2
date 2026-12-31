@@ -64,6 +64,34 @@ describe("recipe import when D1's connection drops", () => {
     expect(recipes[0]!.steps).toHaveLength(1);
   });
 
+  it.each(["ingredientRef", "unit"] as const)("shares one new %s between two imports at once without a D1 binding", async (model) => {
+    const other = model === "unit" ? "ingredientRef" : "unit";
+    await (db[other] as typeof db.unit).create({ data: { name: other === "unit" ? "whole" : "2 cups rice" } });
+    const names = db[model] as typeof db.unit;
+    const create = names.create.bind(names);
+    let release!: () => void;
+    const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+    let arrivals = 0;
+    vi.spyOn(names, "create").mockImplementation((async (args: Parameters<typeof create>[0]) => {
+      if (++arrivals === 2) release();
+      await bothCreating;
+      return create(args);
+    }) as never);
+    try {
+      await Promise.all(["Lemon Rice", "Lime Rice"].map((title) => importRecipeFromSource(
+        { chefId, source: { type: "json-ld", jsonLd: jsonLd(title), sourceUrl: `https://example.com/${title.slice(0, 4)}` } },
+        { db, env: {}, ingredientParser },
+      )));
+    } finally {
+      vi.restoreAllMocks();
+    }
+
+    expect(arrivals).toBe(2);
+    expect(await names.count()).toBe(1);
+    expect(await db.recipe.count({ where: { chefId } })).toBe(2);
+    expect(await db.ingredient.count({ where: { recipeStep: { recipe: { chefId } } } })).toBe(2);
+  });
+
   it("gives up, writing no recipe, when a provider never finishes answering", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

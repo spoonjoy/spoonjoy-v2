@@ -23,6 +23,8 @@ import { ImageField, type ImageFieldRejection } from '~/components/ouro/image-fi
 import { TextArea } from '~/components/ouro/text-field/text-area'
 import { TextField } from '~/components/ouro/text-field/text-field'
 import { useFormErrors } from '~/hooks/use-form-errors'
+import { useKeptState } from '~/hooks/use-kept-state'
+import { sendTyping } from '~/lib/kept-typing'
 import { StepList } from './StepList'
 import { RecipeVisibilityField } from './RecipeVisibilityField'
 import type { RecipeVisibility } from '~/domains/kitchen'
@@ -115,7 +117,7 @@ export function RecipeBuilder({
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
   const servingsRef = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState(recipe?.title ?? '')
-  const [visibility, setVisibility] = useState<RecipeVisibility | undefined>(initialVisibility)
+  const [visibility, setVisibility] = useKeptState<RecipeVisibility | undefined>('visibility', initialVisibility)
 
   useEffect(() => {
     setTitle(titleRef.current!.value)
@@ -126,7 +128,7 @@ export function RecipeBuilder({
   const [clearImage, setClearImage] = useState(false)
 
   // Steps state
-  const [steps, setSteps] = useState<StepData[]>(recipe?.steps ?? [])
+  const [steps, setSteps] = useKeptState<StepData[]>('steps', recipe?.steps ?? [])
   const lastSaveRequestSignal = useRef(saveRequestSignal)
 
   // Derive recipe ID (for edit mode or generate temp ID for create mode)
@@ -154,6 +156,7 @@ export function RecipeBuilder({
       ...(visibility ? { visibility } : {}),
       steps,
     }
+    sendTyping()
     onSave(data)
   }
 
@@ -200,7 +203,7 @@ export function RecipeBuilder({
           </p>
         </div>
         {/* The save's messages land on the fields by name; "general" shows at the top. */}
-        <Form errors={detailErrors} onSubmit={ignoreSubmit}>
+        <Form errors={detailErrors} onSubmit={ignoreSubmit} data-keep-typing="on">
           <TextField
             ref={titleRef}
             label="Title"

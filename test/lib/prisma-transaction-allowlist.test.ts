@@ -78,8 +78,8 @@ export const TRANSACTION_ALLOWLIST: Record<string, Allowance> = {
     reason: `${NO_BINDING_FALLBACK} Stylization's cover updates and touches use one batch per lifecycle step when the binding is present.`,
   },
   "app/lib/spoonjoy-api.server.ts": {
-    max: 1,
-    reason: `${NO_BINDING_FALLBACK} MCP create_recipe and update_recipe replace steps with recipeStepsReplaceStatements in a batch when the binding is present.`,
+    max: 2,
+    reason: `${NO_BINDING_FALLBACK} MCP create_recipe and update_recipe replace steps with recipeStepsReplaceStatements in a batch, and a keyed shopping add saves its answer in the add's batch, when the binding is present.`,
   },
   "app/routes/recipes.$id.edit.tsx": {
     max: 4,

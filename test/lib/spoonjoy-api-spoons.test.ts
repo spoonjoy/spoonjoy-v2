@@ -2265,13 +2265,127 @@ describe("spoonjoy-api spoon operations", () => {
       expect(result.cover?.id).toBe(covers[0].id);
     });
 
+    it("answers the cover's own failure when no key can explain it", async () => {
+      const { principal: chef } = await makeUser(db);
+      const recipe = await makeRecipe(db, chef.id);
+      const failure = Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: ["id"] } });
+      const create = vi.spyOn(db.recipeCover, "create").mockRejectedValue(failure);
+      try {
+        await expect(callSpoonjoyApiOperation(
+          "create_spoon",
+          { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png" },
+          { db, principal: chef },
+        )).rejects.toBe(failure);
+      } finally {
+        create.mockRestore();
+      }
+    });
+
     describe("with an idempotencyKey", () => {
+      afterEach(() => vi.restoreAllMocks());
+
       type Created = {
         spoon: { id: string; recipeId: string };
         isOriginCook: boolean;
         cover: { id: string } | null;
         mutation?: { idempotencyKey: string; replayed: boolean };
       };
+
+      it("answers an overlapping resend without creating a second spoon", async () => {
+        const { principal: chef } = await makeUser(db);
+        const recipe = await makeRecipe(db, chef.id);
+        const create = db.recipeSpoon.create.bind(db.recipeSpoon);
+        let release!: () => void;
+        const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+        let arrivals = 0;
+        vi.spyOn(db.recipeSpoon, "create").mockImplementation(async (args) => {
+          if (++arrivals === 2) release();
+          await bothCreating;
+          return create(args);
+        });
+        const args = { recipeId: recipe.id, note: "Cooked", idempotencyKey: "cook-key-race" };
+        const context = { db, principal: chef };
+
+        const answers = await Promise.allSettled([
+          callSpoonjoyApiOperation("create_spoon", args, context),
+          callSpoonjoyApiOperation("create_spoon", args, context),
+        ]);
+
+        expect(answers.filter((answer) => answer.status === "fulfilled")).toHaveLength(1);
+        expect(answers.find((answer) => answer.status === "rejected")).toMatchObject({
+          reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" },
+        });
+        await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      });
+
+      it("does not create two covers when a resend arrives while the first cover is being saved", async () => {
+        const { principal: chef } = await makeUser(db);
+        const recipe = await makeRecipe(db, chef.id);
+        const create = db.recipeCover.create.bind(db.recipeCover);
+        let started!: () => void;
+        const firstCreating = new Promise<void>((resolve) => { started = resolve; });
+        let release!: () => void;
+        const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+        let saved!: () => void;
+        const firstSaved = new Promise<void>((resolve) => { saved = resolve; });
+        let arrivals = 0;
+        // SQLite may take two writes sent together in either order, so the resend's goes once the first is saved.
+        vi.spyOn(db.recipeCover, "create").mockImplementation(async (args) => {
+          if (++arrivals === 1) {
+            started();
+            await bothCreating;
+            const cover = await create(args);
+            saved();
+            return cover;
+          }
+          release();
+          await firstSaved;
+          return create(args);
+        });
+        const args = { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png", idempotencyKey: "cover-key-race" };
+        const context = { db, principal: chef };
+        const first = callSpoonjoyApiOperation("create_spoon", args, context);
+        await firstCreating;
+        const answers = await Promise.allSettled([first, callSpoonjoyApiOperation("create_spoon", args, context)]);
+
+        expect(answers).toMatchObject([
+          { status: "fulfilled" },
+          { status: "rejected", reason: { status: 409, message: "idempotencyKey is already in progress; retry shortly" } },
+        ]);
+        await expect(db.recipeSpoon.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+        await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      });
+
+      it("finishes the first send when the resend saves its cover first", async () => {
+        const { principal: chef } = await makeUser(db);
+        const recipe = await makeRecipe(db, chef.id);
+        const create = db.recipeCover.create.bind(db.recipeCover);
+        let started!: () => void;
+        const firstCreating = new Promise<void>((resolve) => { started = resolve; });
+        let release!: () => void;
+        const repeatSaved = new Promise<void>((resolve) => { release = resolve; });
+        let arrivals = 0;
+        vi.spyOn(db.recipeCover, "create").mockImplementation(async (args) => {
+          if (++arrivals === 1) {
+            started();
+            await repeatSaved;
+            return create(args);
+          }
+          const cover = await create(args);
+          release();
+          return cover;
+        });
+        const args = { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png", idempotencyKey: "cover-key-second" };
+        const context = { db, principal: chef };
+        const first = callSpoonjoyApiOperation("create_spoon", args, context) as Promise<Created>;
+        await firstCreating;
+        const repeat = await callSpoonjoyApiOperation("create_spoon", args, context) as Created;
+        const original = await first;
+
+        expect(original.cover?.id).toBe(repeat.cover?.id);
+        expect(original.mutation?.replayed).toBe(false);
+        await expect(db.recipeCover.count({ where: { recipeId: recipe.id } })).resolves.toBe(1);
+      });
 
       it("replays the spoon and cover a repeat with the same key asks for, without logging the cook twice", async () => {
         const { principal: chef } = await makeUser(db);

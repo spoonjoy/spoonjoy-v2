@@ -3,7 +3,7 @@ import { agentConnectionScopeFix } from "~/lib/oauth-scope-labels";
 import { settleStuckCoverGenerations, stuckCoverStore } from "~/lib/recipe-cover-stuck.server";
 import { buildAccountExport } from "~/lib/account-export.server";
 import { gateAccountCreation, type ServerAccessEnv } from "~/lib/server-access.server";
-import { D1WriteUnavailableError, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
+import { afterUniqueRace, D1WriteUnavailableError, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
 import type {
   Prisma,
   PrismaClient as PrismaClientType,
@@ -24,6 +24,7 @@ import {
   idempotencyCompletionFailureSummary,
   hashIdempotencyRequest,
   idempotencyClientKey,
+  IDEMPOTENCY_TTL_MS,
   reserveIdempotencyKey,
 } from "~/lib/api-idempotency.server";
 import {
@@ -105,7 +106,7 @@ import { DEFAULT_LIMIT as CHEF_LIST_PAGE, listFellowChefs, listKitchenVisitors, 
 import { readChefProfileWithPrisma } from "~/lib/chef-profile-reads.server";
 import { deleteNativeRecipe } from "~/lib/api-v1-recipe-writes.server";
 import { d1Timestamp, d1WriteBatch, retryOnD1GuardFailure } from "~/lib/d1-write.server";
-import { d1WriteOnceKey } from "~/lib/d1-write-once.server";
+import { d1WriteOnceKey, type D1WriteOnceKey } from "~/lib/d1-write-once.server";
 import { putShoppingListItemOnceOnD1, type D1ShoppingItemPut } from "~/lib/shopping-list-d1-actions.server";
 import {
   applyRecipeStepsUpdateWithPrisma,
@@ -1014,7 +1015,8 @@ async function getOrCreateOwner(context: SpoonjoyApiContext, email: string) {
     });
   } catch (error) {
     await gate.abandoned();
-    throw error;
+    // Two sends for one email also choose the same username, so either may be the one that collides.
+    return afterUniqueRace(error, [["email"], ["username"]], () => findOwnerByEmail(db, email));
   }
   await gate.created(owner.id);
   return owner;
@@ -1045,7 +1047,7 @@ async function getOrCreateUnit(db: Database, name: string) {
   return retryD1Write(
     { scope: "unit.create.mcp", applied: () => db.unit.findUnique({ where: { name: normalized } }) },
     () => db.unit.create({ data: { name: normalized } }),
-  );
+  ).catch((error: unknown) => afterUniqueRace(error, [["name"]], () => db.unit.findUnique({ where: { name: normalized } })));
 }
 
 async function getOrCreateIngredientRef(db: Database, name: string) {
@@ -1056,7 +1058,7 @@ async function getOrCreateIngredientRef(db: Database, name: string) {
   return retryD1Write(
     { scope: "ingredient_ref.create.mcp", applied: () => db.ingredientRef.findUnique({ where: { name: normalized } }) },
     () => db.ingredientRef.create({ data: { name: normalized } }),
-  );
+  ).catch((error: unknown) => afterUniqueRace(error, [["name"]], () => db.ingredientRef.findUnique({ where: { name: normalized } })));
 }
 
 function formatRecipe(recipe: RecipeWithDetails) {
@@ -1389,7 +1391,7 @@ async function getOrCreateShoppingList(db: Database, ownerId: string) {
   return retryD1Write(
     { scope: "shopping_list.create.mcp", applied: () => db.shoppingList.findUnique({ where: { authorId: ownerId } }) },
     () => db.shoppingList.create({ data: { authorId: ownerId } }),
-  );
+  ).catch((error: unknown) => afterUniqueRace(error, [["authorId"]], () => db.shoppingList.findUnique({ where: { authorId: ownerId } })));
 }
 
 async function reloadShoppingList(db: Database, shoppingListId: string): Promise<ShoppingListWithItems> {
@@ -3284,26 +3286,24 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
     // Quantities add up, so on D1 the batch writes once under a key: the caller's idempotencyKey,
     // so a repeat of the call adds nothing more, or else this request's own, so a retry after a
     // transient D1 error within it adds nothing more.
-    const writeKey = nativeD1
-      ? await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: scaleFactor === 1 ? { recipeId } : { recipeId, scaleFactor } })
-      : null;
+    const writeKey = await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_recipe_to_shopping_list", token: mcpWriteToken(idempotencyKey), request: scaleFactor === 1 ? { recipeId } : { recipeId, scaleFactor } });
     // The winning try noted the items it created; the tool answers counts, not items.
     const replay = async (createdIds: string[]) => ({
       items: [],
       metadata: { created: createdIds.length, updated: coalesced.length - createdIds.length },
     });
 
-    const batch = await runCompatibleShoppingListBatch(context.db, async () => {
+    const add = async (db: Database) => (await runCompatibleShoppingListBatch(db, async () => {
       const existingItems: Array<ShoppingListItem | null> = [];
       for (const row of coalesced) {
-        existingItems.push(await findCompatibleShoppingListItem(context.db, {
+        existingItems.push(await findCompatibleShoppingListItem(db, {
           shoppingListId: shoppingList.id,
           ingredientRefId: row.ingredientRefId,
           unitId: row.unitId,
         }));
       }
 
-      let nextSort = await nextSortIndex(context.db, shoppingList.id);
+      let nextSort = await nextSortIndex(db, shoppingList.id);
       let created = 0;
       let updated = 0;
       const operations: Array<Prisma.PrismaPromise<ShoppingListItem>> = [];
@@ -3317,7 +3317,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
           const quantity = mergedShoppingItemQuantity(existing, row.quantity);
           const categoryKey = row.categoryKey ?? existing.categoryKey;
           const iconKey = row.iconKey ?? existing.iconKey;
-          operations.push(context.db.shoppingListItem.update({
+          operations.push(db.shoppingListItem.update({
             where: { id: existing.id },
             data: {
               quantity,
@@ -3351,7 +3351,7 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         created += 1;
         const id = crypto.randomUUID();
         const sortIndex = nextSort++;
-        operations.push(context.db.shoppingListItem.create({
+        operations.push(db.shoppingListItem.create({
           data: {
             id,
             shoppingListId: shoppingList.id,
@@ -3384,13 +3384,14 @@ const addRecipeToShoppingListTool: SpoonjoyApiOperation = {
         operations,
         metadata: { created, updated },
         native: createCompatibleShoppingListD1Batch(nativeD1, writePlans),
-        writeOnce: writeKey ? { key: writeKey, replay } : undefined,
+        writeOnce: { key: writeKey, replay },
       };
-    });
+    })).metadata;
+    const counts = nativeD1 || !idempotencyKey ? await add(context.db) : await addOnceOnPrisma(context.db, writeKey, add);
 
     const result = {
-      created: batch.metadata.created,
-      updated: batch.metadata.updated,
+      created: counts.created,
+      updated: counts.updated,
       shoppingList: await reloadShoppingList(context.db, shoppingList.id),
     };
 
@@ -3508,39 +3509,36 @@ const createCookbookTool: SpoonjoyApiOperation = {
     const cookbookId = idempotencyKey
       ? await idForWriteToken("mcp.create_cookbook", owner.id, idempotencyKey)
       : crypto.randomUUID();
-    const replayed = idempotencyKey
-      ? await context.db.cookbook.findFirst({ where: { id: cookbookId, authorId: owner.id }, include: cookbookRecipeInclude })
-      : null;
-    if (replayed && replayed.title !== title) {
-      throw new ApiAuthError("idempotencyKey was already used for a different request", 409);
-    }
-    const existing = replayed ?? await context.db.cookbook.findFirst({
-      where: { authorId: owner.id, title },
-      include: cookbookRecipeInclude,
-    });
-    const result = existing
-      ? { created: replayed !== null, cookbook: existing }
-      : {
-          created: true,
-          cookbook: await reloadOwnerCookbook(
-            context.db,
-            owner.id,
-            // The id is chosen before the first try, so after a transient D1 error the create
-            // either finds the cookbook its earlier try wrote or writes it once.
-            (await retryD1Write(
-              {
-                scope: "cookbook.create.mcp",
-                applied: () => context.db.cookbook.findFirst({ where: { id: cookbookId, authorId: owner.id } }),
-              },
-              () => context.db.cookbook.create({ data: { id: cookbookId, authorId: owner.id, title } }),
-            )).id,
-          ),
-        };
+    const saved = async () => {
+      const cookbook = (idempotencyKey && await context.db.cookbook.findFirst({ where: { id: cookbookId, authorId: owner.id }, include: cookbookRecipeInclude }))
+        || await context.db.cookbook.findFirst({ where: { authorId: owner.id, title }, include: cookbookRecipeInclude });
+      if (!cookbook) return null;
+      const replayed = cookbook.id === cookbookId;
+      if (replayed && cookbook.title !== title) {
+        throw new ApiAuthError("idempotencyKey was already used for a different request", 409);
+      }
+      return { created: replayed, replayed, cookbook };
+    };
+    const create = async () => {
+      // The id is chosen before the first try, so after a transient D1 error the create
+      // either finds the cookbook its earlier try wrote or writes it once.
+      const { id } = await retryD1Write(
+        {
+          scope: "cookbook.create.mcp",
+          applied: () => context.db.cookbook.findFirst({ where: { id: cookbookId, authorId: owner.id } }),
+        },
+        () => context.db.cookbook.create({ data: { id: cookbookId, authorId: owner.id, title } }),
+      );
+      return { created: true, replayed: false, cookbook: await reloadOwnerCookbook(context.db, owner.id, id) };
+    };
+    // Of two calls at once, the one that loses answers the cookbook the other made.
+    const result = await saved()
+      ?? await create().catch((error: unknown) => afterUniqueRace(error, [["id"], ["authorId", "title"]], saved));
 
     return json({
       created: result.created,
       cookbook: await formatOwnCookbook(context, result.cookbook),
-      ...(idempotencyKey ? { mutation: { idempotencyKey, replayed: replayed !== null } } : {}),
+      ...(idempotencyKey ? { mutation: { idempotencyKey, replayed: result.replayed } } : {}),
     });
   },
 };
@@ -3742,17 +3740,46 @@ function mcpWriteToken(idempotencyKey: string | null): string | null {
 }
 
 /**
+ * A keyed add with no D1 binding (plain SQLite): the add and its saved answer are one transaction, so a call that is
+ * cut off leaves neither, and a repeat answers what the first call did and adds nothing.
+ */
+async function addOnceOnPrisma<T>(
+  db: PrismaClientType,
+  { userId, key, operation, requestHash }: D1WriteOnceKey,
+  add: (db: Database) => Promise<T>,
+): Promise<T> {
+  return db.$transaction(async (tx) => {
+    const now = new Date();
+    const owned = { userId, clientKey: `chef:${userId}`, key };
+    // A write comes first, so an overlapping repeat waits for this transaction and then finds its answer.
+    await tx.apiIdempotencyKey.deleteMany({ where: { ...owned, expiresAt: { lte: now } } });
+    const saved = await tx.apiIdempotencyKey.findUnique({ where: { userId_clientKey_key: owned } });
+    if (saved) return JSON.parse(saved.responseBody!) as T;
+    const added = await add(tx);
+    await tx.apiIdempotencyKey.create({
+      data: {
+        ...owned,
+        operation,
+        requestHash,
+        responseStatus: 200,
+        responseBody: JSON.stringify(added),
+        expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+      },
+    });
+    return added;
+  });
+}
+
+/**
  * The tool's single add on D1: one batch under a write-once key, the caller's idempotencyKey or
  * else this request's own, so a repeat of the call or a retry after a transient D1 error adds the
  * quantity once.
  */
 async function addShoppingListItemOnceOnD1(
   d1: D1ReadDatabase,
-  userId: string,
-  idempotencyKey: string | null,
+  writeKey: D1WriteOnceKey,
   put: Omit<D1ShoppingItemPut, "itemId" | "writeKey" | "now">,
 ): Promise<{ created: boolean; id: string } | null> {
-  const writeKey = await d1WriteOnceKey({ userId, operation: "mcp.add_shopping_list_item", token: mcpWriteToken(idempotencyKey), request: put });
   return putShoppingListItemOnceOnD1(d1, { ...put, itemId: crypto.randomUUID(), writeKey, now: new Date() });
 }
 
@@ -3783,16 +3810,16 @@ const addShoppingListItemTool: SpoonjoyApiOperation = {
       unitId: unit?.id ?? null,
     };
     const d1 = asCompatibleD1Database(context.env?.DB);
-    const mutation = d1
-      ? await addShoppingListItemOnceOnD1(d1, owner.id, idempotencyKey, { ...identity, quantity, categoryKey, iconKey })
-      : await addShoppingListItem(context.db, {
-        identity,
-        quantity,
-        categoryKey,
-        iconKey,
-        nextSortIndex: () => nextSortIndex(context.db, shoppingList.id),
-      });
-    if (!mutation) throw new SpoonjoyRefusal("Shopping list not found", 404);
+    const put = { ...identity, quantity, categoryKey, iconKey };
+    const writeKey = await d1WriteOnceKey({ userId: owner.id, operation: "mcp.add_shopping_list_item", token: mcpWriteToken(idempotencyKey), request: put });
+    const add = async (db: Database) => {
+      const added = d1
+        ? await addShoppingListItemOnceOnD1(d1, writeKey, put)
+        : await addShoppingListItem(db, { identity, quantity, categoryKey, iconKey, nextSortIndex: () => nextSortIndex(db, shoppingList.id) });
+      if (!added) throw new SpoonjoyRefusal("Shopping list not found", 404);
+      return added;
+    };
+    const mutation = d1 || !idempotencyKey ? await add(context.db) : await addOnceOnPrisma(context.db, writeKey, add);
     const result = {
       created: mutation.created ? 1 : 0,
       updated: mutation.created ? 0 : 1,
@@ -4556,6 +4583,10 @@ const createSpoonTool: SpoonjoyApiOperation = {
           note: optionalString(args.note) ?? null,
           nextTime: optionalString(args.nextTime) ?? null,
           cookedAt,
+        }).catch(async (error: unknown) => {
+          if (!spoonId) throw error;
+          await afterUniqueRace(error, [["id"]], () => context.db.recipeSpoon.findFirst({ where: { id: spoonId, chefId: principal.id } }));
+          throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
         });
 
     // Notify the recipe owner when someone else cooks their recipe. A replay already notified.
@@ -4592,13 +4623,24 @@ const createSpoonTool: SpoonjoyApiOperation = {
         where: { id: recipeId },
         select: { id: true, title: true },
       });
+      const coverId = idempotencyKey ? await idForWriteToken("mcp.create_spoon.cover", principal.id, idempotencyKey) : undefined;
+      let createdCover = true;
       const cover = await createCover(context.db, {
+        id: coverId,
         recipeId,
         imageUrl: result.spoon.photoUrl,
         sourceType: "spoon",
         sourceSpoonId: result.spoon.id,
+      }).catch(async (error: unknown) => {
+        if (!coverId) throw error;
+        const saved = await afterUniqueRace(error, [["id"]], () => context.db.recipeCover.findFirst({
+          where: { id: coverId, recipeId, sourceSpoonId: result.spoon.id },
+        }));
+        if (replayedSpoon) throw new ApiAuthError("idempotencyKey is already in progress; retry shortly", 409);
+        createdCover = false;
+        return saved;
       });
-      if (photoAssignment.stylizable) {
+      if (createdCover && photoAssignment.stylizable) {
         await scheduleRecipeCoverStylization(context, {
           userId: principal.id,
           recipeId,

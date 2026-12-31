@@ -22,8 +22,8 @@ import { claim } from "~/lib/ouro/claims";
 // browser, so that comes first; the list is for people who want the app when it exists. The list
 // and its rules are get-the-app's (https://github.com/ourostack/get-the-app).
 //
-// A link sent to one picked person can end in their email address after the #. A browser never
-// sends that part to a server, so the address stays on their phone until they press the button.
+// A link sent to one picked person can end in their email address or phone number after the #. A browser never
+// sends that part to a server, so it stays on their phone until they press the button.
 // It leaves the address bar as the page loads, before analytics starts (entry.client.tsx).
 
 /** Where the list is kept. A self-hosted server keeps none: the app would come from spoonjoy.app. */
@@ -38,14 +38,16 @@ interface LoaderData {
   listed: boolean;
 }
 
+const BAD_CONTACT = "That doesn't look right. Check it, and start a phone number with its country code, like +44.";
+
 type ActionData =
-  | { joined: true; email: string }
-  | { joined?: undefined; errors: { email?: string; general?: string } };
+  | { joined: true; contact: string }
+  | { joined?: undefined; errors: { contact?: string; general?: string } };
 
 export function meta(_args: Route.MetaArgs) {
   return [
     { title: "No Android app yet | Spoonjoy" },
-    { name: "description", content: "Spoonjoy works in your phone's browser today. Leave your email to hear once when the Android app is out." },
+    { name: "description", content: "Spoonjoy works in your phone's browser today. Leave your phone number or email to hear once when the Android app is out." },
   ];
 }
 
@@ -84,46 +86,47 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (!list) {
     return data<ActionData>({ errors: { general: claim("This server keeps no list. Join it on spoonjoy.app.", { source: { test: "test/routes/android.test.tsx::/android > joining > keeps no list on a self-hosted server, or where there is no database" }, verify: [{ testExists: "test/routes/android.test.tsx::/android > joining > keeps no list on a self-hosted server, or where there is no database" }] }) } }, { status: 503 });
   }
-  const typed = (await request.formData()).get("email")?.toString() ?? "";
-  const email = typed.includes("@") ? readContact(typed) : null;
-  if (!email) {
-    return data<ActionData>({ errors: { email: "Enter an email address, like you@example.com" } }, { status: 400 });
+  // A number typed without a country code is read as American only for someone who is there.
+  const { country } = (request as Request & { cf?: { country?: string } }).cf ?? {};
+  const contact = readContact((await request.formData()).get("contact"), country);
+  if (!contact) {
+    return data<ActionData>({ errors: { contact: BAD_CONTACT } }, { status: 400 });
   }
-  // The answer is the same whether or not the address was already listed.
-  await join(list, email);
-  return { joined: true, email } satisfies ActionData;
+  // The answer is the same whether or not they were already listed.
+  await join(list, contact);
+  return { joined: true, contact } satisfies ActionData;
 }
 
 /**
- * The email address after the link's #. Only the browser has it, so it is read once the page is
+ * The email address or phone number after the link's #. Only the browser has it, so it is read once the page is
  * running there, and the field picks it up from this store.
  */
-function linkAddress() {
-  let email: string | null = null;
+function linkContact() {
+  let contact: string | null = null;
   const listeners = new Set<() => void>();
   return {
-    get: () => email,
+    get: () => contact,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
     take() {
-      const contact = takeLinkContact();
-      // This list takes email addresses only: nothing here can send a text.
-      if (!contact?.includes("@")) return;
-      email = contact;
+      const taken = takeLinkContact();
+      if (!taken) return;
+      contact = taken;
       for (const listener of listeners) listener();
     },
   };
 }
 
-function OnTheList({ email }: { email: string }) {
+function OnTheList({ contact }: { contact: string }) {
+  const isEmail = contact.includes("@");
   return (
     <Alert
       tone="success"
       className="mt-6"
       title="You're on the list"
-      description={`We'll email ${email} once, when Spoonjoy is on Android. Then we delete your address.`}
+      description={`We'll ${isEmail ? "email" : "text"} ${contact} once, when Spoonjoy is on Android. Then we delete your ${isEmail ? "address" : "number"}.`}
     />
   );
 }
@@ -133,16 +136,16 @@ export default function Android() {
   const actionData = useActionData<ActionData>();
   const errors = actionData && !actionData.joined ? actionData.errors : undefined;
   const formErrors = useFormErrors(errors, undefined, actionData);
-  const [link] = useState(linkAddress);
+  const [link] = useState(linkContact);
   // On the server nothing has been taken, so both snapshots start as null and the page hydrates the same.
   const linked = useSyncExternalStore(link.subscribe, link.get, link.get);
   useEffect(() => link.take(), [link]);
-  // Someone who has typed, or is signed in, keeps what is there; the link's address fills an empty field.
+  // Someone who has typed, or is signed in, keeps what is there; the link's contact fills an empty field.
   const [typed, setTyped] = useState<string | null>(null);
   const fromLink = typed === null && !loaded.email && linked !== null;
-  const email = typed ?? loaded.email ?? linked ?? "";
+  const contact = typed ?? loaded.email ?? linked ?? "";
 
-  const joinedEmail = actionData?.joined ? actionData.email : loaded.listed ? loaded.email : null;
+  const joined = actionData?.joined ? actionData.contact : loaded.listed ? loaded.email : null;
 
   return (
     <CookbookPage>
@@ -157,19 +160,21 @@ export default function Android() {
       <div className="mt-6 max-w-md">
         <Button href="/">Open Spoonjoy</Button>
 
-        {joinedEmail ? (
-          <OnTheList email={joinedEmail} />
+        {joined ? (
+          <OnTheList contact={joined} />
         ) : loaded.listHere ? (
           <>
             <Text tone="muted" className="mt-8">
-              Want the app? Leave your email and we'll tell you once, when it's out.
+              Want the app? Leave your phone number or email and we'll tell you once, when it's out.
             </Text>
             <Form method="post" errors={formErrors} render={<RouterForm />} className="mt-4 gap-6">
               <TextField
-                label="Email"
-                type="email"
-                name="email"
-                value={email}
+                label="Phone or email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                name="contact"
+                value={contact}
                 onChange={(event) => setTyped(event.target.value)}
                 description={fromLink ? "This came with your invite. Not yours? Change it. We only get it when you press the button." : undefined}
                 required
@@ -179,12 +184,12 @@ export default function Android() {
               </Button>
             </Form>
             <Text tone="muted" size="sm" className="mt-4">
-              One email, then we delete your address. <Link href="/privacy">Privacy Policy</Link>
+              One message, then we delete your number or address. <Link href="/privacy">Privacy Policy</Link>
             </Text>
           </>
         ) : (
           <Text tone="muted" className="mt-8">
-            Want the app? <Link href={SPOONJOY_LIST}>Ask on spoonjoy.app</Link> and you'll get one email when it's out.
+            Want the app? <Link href={SPOONJOY_LIST}>Ask on spoonjoy.app</Link> and you'll get one message when it's out.
           </Text>
         )}
       </div>
