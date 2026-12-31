@@ -69,7 +69,7 @@ export default function SavedRecipes() {
             description="Recipes you saved, in a cookbook or not."
           />
 
-          <DrawerSearch label="Search saved recipes" query={query} placeholder="cookbook, chef, ingredient" />
+          <DrawerSearch label="Search saved recipes" query={query} placeholder="cookbook, chef, recipe" />
         </div>
 
         <div data-fold-page="right">
