@@ -1,8 +1,44 @@
 diff --git a/dist/development/chunk-6KYCQHYJ.mjs b/dist/development/chunk-6KYCQHYJ.mjs
-index e835fa4..4e00d5a 100644
+index e835fa4..4076c47 100644
 --- a/dist/development/chunk-6KYCQHYJ.mjs
 +++ b/dist/development/chunk-6KYCQHYJ.mjs
-@@ -8837,7 +8837,7 @@ async function loadRouteModule(route, routeModulesCache) {
+@@ -8024,7 +8024,6 @@ function validateIndex(index, length) {
+ // vendor/turbo-stream-v2/turbo-stream.ts
+ async function decode(readable, options) {
+   const { plugins } = options ?? {};
+-  const done = new Deferred2();
+   const reader = readable.pipeThrough(createLineSplittingTransform()).getReader();
+   const decoder = {
+     values: [],
+@@ -8033,19 +8032,22 @@ async function decode(readable, options) {
+     plugins
+   };
+   const decoded = await decodeInitial.call(decoder, reader);
+-  let donePromise = done.promise;
++  let donePromise;
+   if (decoded.done) {
+-    done.resolve();
++    donePromise = Promise.resolve();
+   } else {
+-    donePromise = decodeDeferred.call(decoder, reader).then(done.resolve).catch((reason) => {
++    donePromise = decodeDeferred.call(decoder, reader).catch((reason) => {
+       for (const deferred of Object.values(decoder.deferred)) {
+         deferred.reject(reason);
+       }
+-      done.reject(reason);
++      throw reason;
+     });
+   }
++  const finished = donePromise.then(() => reader.closed);
++  finished.catch(() => {
++  });
+   return {
+-    done: donePromise.then(() => reader.closed),
++    done: finished,
+     value: decoded.value
+   };
+ }
+@@ -8837,7 +8839,7 @@ async function loadRouteModule(route, routeModulesCache) {
      import.meta.hot) {
        throw error;
      }
@@ -11,7 +47,7 @@ index e835fa4..4e00d5a 100644
      return new Promise(() => {
      });
    }
-@@ -9847,7 +9847,8 @@ function Links({ nonce, crossOrigin }) {
+@@ -9847,7 +9849,8 @@ function Links({ nonce, crossOrigin }) {
        rel: "stylesheet",
        href: criticalCss.href,
        nonce,
@@ -21,7 +57,7 @@ index e835fa4..4e00d5a 100644
      }
    ) : null, keyedLinks.map(
      ({ key, link }) => isPageLinkDescriptor(link) ? /* @__PURE__ */ React8.createElement(
-@@ -9856,7 +9857,8 @@ function Links({ nonce, crossOrigin }) {
+@@ -9856,7 +9859,8 @@ function Links({ nonce, crossOrigin }) {
          key,
          nonce,
          ...link,
@@ -31,7 +67,7 @@ index e835fa4..4e00d5a 100644
        }
      ) : /* @__PURE__ */ React8.createElement(
        "link",
-@@ -9864,7 +9866,8 @@ function Links({ nonce, crossOrigin }) {
+@@ -9864,7 +9868,8 @@ function Links({ nonce, crossOrigin }) {
          key,
          nonce,
          ...link,
@@ -42,10 +78,46 @@ index e835fa4..4e00d5a 100644
      )
    ));
 diff --git a/dist/production/chunk-7RTFRKQW.mjs b/dist/production/chunk-7RTFRKQW.mjs
-index b35b61c..15fa4ed 100644
+index b35b61c..94e3969 100644
 --- a/dist/production/chunk-7RTFRKQW.mjs
 +++ b/dist/production/chunk-7RTFRKQW.mjs
-@@ -8837,7 +8837,7 @@ async function loadRouteModule(route, routeModulesCache) {
+@@ -8024,7 +8024,6 @@ function validateIndex(index, length) {
+ // vendor/turbo-stream-v2/turbo-stream.ts
+ async function decode(readable, options) {
+   const { plugins } = options ?? {};
+-  const done = new Deferred2();
+   const reader = readable.pipeThrough(createLineSplittingTransform()).getReader();
+   const decoder = {
+     values: [],
+@@ -8033,19 +8032,22 @@ async function decode(readable, options) {
+     plugins
+   };
+   const decoded = await decodeInitial.call(decoder, reader);
+-  let donePromise = done.promise;
++  let donePromise;
+   if (decoded.done) {
+-    done.resolve();
++    donePromise = Promise.resolve();
+   } else {
+-    donePromise = decodeDeferred.call(decoder, reader).then(done.resolve).catch((reason) => {
++    donePromise = decodeDeferred.call(decoder, reader).catch((reason) => {
+       for (const deferred of Object.values(decoder.deferred)) {
+         deferred.reject(reason);
+       }
+-      done.reject(reason);
++      throw reason;
+     });
+   }
++  const finished = donePromise.then(() => reader.closed);
++  finished.catch(() => {
++  });
+   return {
+-    done: donePromise.then(() => reader.closed),
++    done: finished,
+     value: decoded.value
+   };
+ }
+@@ -8837,7 +8839,7 @@ async function loadRouteModule(route, routeModulesCache) {
      import.meta.hot) {
        throw error;
      }
@@ -54,7 +126,7 @@ index b35b61c..15fa4ed 100644
      return new Promise(() => {
      });
    }
-@@ -9847,7 +9847,8 @@ function Links({ nonce, crossOrigin }) {
+@@ -9847,7 +9849,8 @@ function Links({ nonce, crossOrigin }) {
        rel: "stylesheet",
        href: criticalCss.href,
        nonce,
@@ -64,7 +136,7 @@ index b35b61c..15fa4ed 100644
      }
    ) : null, keyedLinks.map(
      ({ key, link }) => isPageLinkDescriptor(link) ? /* @__PURE__ */ React8.createElement(
-@@ -9856,7 +9857,8 @@ function Links({ nonce, crossOrigin }) {
+@@ -9856,7 +9859,8 @@ function Links({ nonce, crossOrigin }) {
          key,
          nonce,
          ...link,
@@ -74,7 +146,7 @@ index b35b61c..15fa4ed 100644
        }
      ) : /* @__PURE__ */ React8.createElement(
        "link",
-@@ -9864,7 +9866,8 @@ function Links({ nonce, crossOrigin }) {
+@@ -9864,7 +9868,8 @@ function Links({ nonce, crossOrigin }) {
          key,
          nonce,
          ...link,
