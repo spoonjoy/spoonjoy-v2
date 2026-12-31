@@ -63,7 +63,6 @@ describe("early presses", () => {
     get("#text").dispatchEvent(down());
     expect(heard).toEqual(["text"]);
     replayEarlyPresses();
-    vi.runAllTimers();
     get("#menu").dispatchEvent(down());
     expect(heard).toEqual(["text", "menu"]);
   });
@@ -137,6 +136,17 @@ describe("early presses", () => {
     vi.runAllTimers();
     expect(heard).toEqual(["first", "box", "backup", "send"]);
     expect(get<HTMLInputElement>("#backup").checked).toBe(true);
+  });
+
+  it("holds a send behind any press in its form while presses are given back", () => {
+    serve('<form method="post"><button type="button" id="remove"></button><button id="send"></button></form>');
+    get("form").addEventListener("submit", (event) => event.preventDefault());
+    get("#remove").click();
+    const heard = listen();
+    replayEarlyPresses();
+    get("#send").click();
+    vi.runAllTimers();
+    expect(heard).toEqual(["remove", "send"]);
   });
 
   it("sends the form on Enter in a checkbox that is a button, and leaves the box as it is", () => {
