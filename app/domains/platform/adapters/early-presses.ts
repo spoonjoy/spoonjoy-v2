@@ -8,7 +8,7 @@
  * What the browser does by itself is left to it: links, disclosures, choosing a radio or a checkbox, and sending a form
  * that says how it is sent.
  *
- * TODO(ouro-hx: early-presses): any server-rendered app needs this. Ouro UI's site has its own (site/src/early-input.ts),
+ * TODO(ouro-hx: early-presses, ourostack/ouro-ui#7879): any server-rendered app needs this. Ouro UI's site has its own (site/src/early-input.ts),
  * which no app can install and which keeps only the last tap.
  */
 
