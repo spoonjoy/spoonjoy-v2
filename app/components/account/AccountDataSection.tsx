@@ -1,6 +1,6 @@
 import { Card } from "~/components/ouro/card/card";
-import { useMemo, useState } from "react";
-import { Form as RouterForm } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Form as RouterForm, useLocation } from "react-router";
 import { Download } from "lucide-react";
 import { Button } from "~/components/ouro/button/button";
 import { Form } from "~/components/ouro/form/form";
@@ -9,7 +9,9 @@ import { TextField } from "~/components/ouro/text-field/text-field";
 import { Link } from "~/components/ouro/link/link";
 import { Text } from "~/components/ouro/text/text";
 
+import { asksForDownload, takeDownloadRequest } from "~/lib/account-download";
 import { clearCookProgressCache } from "~/lib/cook-session-sync";
+import { AFTER_ACTION_MS, announce } from "~/lib/ouro/announce";
 import { claim } from "~/lib/ouro/claims";
 
 export interface AccountDataSectionProps {
@@ -28,12 +30,25 @@ const DELETE_ERROR_FIELDS: Record<string, string> = {
   password_required: "password",
 };
 
+// The page can't see whether the browser got the file, so it says what to do when it didn't.
+const DOWNLOAD_ASKED = "If your download didn't start by itself, press Download my data.";
+
 // "Your data": download everything as JSON, or delete the account. Deleting asks for the username
 // typed back and, for an account with a password, that password; an account without one needs a
 // recent sign-in, so its form offers "Sign in again".
 export function AccountDataSection({ username, hasPassword, deleteError, defaultOpen = false }: AccountDataSectionProps) {
   const [isDeleting, setIsDeleting] = useState(defaultOpen || Boolean(deleteError));
   const [typedUsername, setTypedUsername] = useState("");
+  const downloadLink = useRef<HTMLAnchorElement>(null);
+  const { search } = useLocation();
+
+  useEffect(() => {
+    if (!takeDownloadRequest(search)) return;
+    downloadLink.current?.click();
+    // Arriving makes a screen reader say the page's title and this section first.
+    announce(DOWNLOAD_ASKED, { delayMs: AFTER_ACTION_MS });
+  }, [search]);
+
   const needsFreshSignIn = deleteError?.error === "recent_sign_in_required";
   const formErrors = useMemo(() => {
     if (!deleteError?.message) return bindFormErrors(deleteError);
@@ -44,16 +59,17 @@ export function AccountDataSection({ username, hasPassword, deleteError, default
 
   return (
     <div id="delete-account">
-      <Card as="section" headingLevel={2} stackBelow="sm" className="my-4" data-testid="account-data-section" title="Your data">
+      <Card as="section" id="your-data" headingLevel={2} stackBelow="sm" className="my-4" data-testid="account-data-section" title="Your data">
         <Text tone="muted">
           Download everything you've put into Spoonjoy: your recipes with their steps and ingredients, cookbooks,
           saved recipes, meal plan, shopping list, cooks and photo links, as one JSON file.
         </Text>
         <div className="mt-3">
-          <Button href="/account/export" variant="outline" tone="secondary" reloadDocument download>
+          <Button ref={downloadLink} href="/account/export" variant="outline" tone="secondary" reloadDocument download>
             <Download data-slot="icon" className="size-4" />
             Download my data
           </Button>
+          {asksForDownload(search) ? <Text tone="muted" size="sm" className="mt-2">{DOWNLOAD_ASKED}</Text> : null}
         </div>
 
         <div className="mt-6 border-t border-[var(--sj-border)] pt-4" data-testid="delete-account">

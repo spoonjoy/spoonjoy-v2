@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Request as UndiciRequest } from "undici";
 import { cleanup, act, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
 import userEvent from "@testing-library/user-event";
@@ -159,9 +160,16 @@ describe("Account export download", () => {
     expect(exported).toMatchObject({ account: { id: user.id }, recipes: [{ title: "Toast", url: expect.stringMatching(/^https:\/\/spoonjoy\.app\/recipes\//) }] });
   });
 
-  it("sends a signed-out visitor to sign in, and falls back to the production origin", async () => {
+  it("sends a signed-out visitor to sign in and then to the settings page, which starts the download", async () => {
     const signedOut = new UndiciRequest("http://localhost:3000/account/export") as unknown as Request;
-    await expect(exportLoader({ request: signedOut, context: { cloudflare: { env: null } }, params: {} } as any)).rejects.toMatchObject({ status: 302 });
+    const response = await exportLoader({ request: signedOut, context: { cloudflare: { env: null } }, params: {} } as any).catch((thrown: Response) => thrown);
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("Location")!, "http://localhost:3000");
+    expect(location.pathname).toBe("/login");
+    expect(location.searchParams.get("redirectTo")).toMatch(/^\/account\/settings\?section=your-data&download=[0-9a-f-]{36}#your-data$/);
+  });
+
+  it("falls back to the production origin", async () => {
 
     const { user, cookie } = await passwordChef();
     await db.recipe.create({ data: { title: "Toast", chefId: user.id } });
@@ -258,6 +266,63 @@ describe("Account settings - Your data section", () => {
     ]);
     render(<Stub initialEntries={["/account/settings"]} />);
   }
+
+  it("starts the download once when the address asks for it, and says what to do if no file comes", async () => {
+    // The browser would follow the link; jsdom can't, so the click is counted here.
+    const clicks: string[] = [];
+    let clickedAt = 0;
+    const said = "If your download didn't start by itself, press Download my data.";
+    const spokenAfter: number[] = [];
+    const speech = new MutationObserver(() => {
+      if (document.querySelector("[data-ouro-announcer]")?.textContent === said) spokenAfter.push(performance.now() - clickedAt);
+    });
+    speech.observe(document.body, { childList: true, subtree: true });
+    const countClick = (event: MouseEvent) => {
+      const link = (event.target as Element).closest("a");
+      if (link?.hasAttribute("download")) {
+        event.preventDefault();
+        clicks.push(link.getAttribute("href")!);
+        clickedAt = performance.now();
+      }
+    };
+    document.addEventListener("click", countClick);
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    const address = "/account/settings?section=your-data&download=one";
+    window.history.replaceState(null, "", address);
+    try {
+      const Stub = createTestRoutesStub([
+        {
+          path: "/account/settings",
+          Component: () => <StrictMode><AccountSettings /></StrictMode>,
+          loader: () => ({
+            user: { id: "u1", email: "ada@example.com", username: "ada", hasPassword: true, oauthAccounts: [], photoUrl: null, passkeys: [] },
+            notifications: { pushSubscribed: false, preferences: {} },
+          }),
+        },
+      ]);
+      const first = render(<Stub initialEntries={[address]} />);
+      const section = await screen.findByTestId("account-data-section");
+      expect(await within(section).findByText(said)).toBeVisible();
+      expect(clicks).toEqual(["/account/export"]);
+      expect(section).toHaveFocus();
+      // It waits for the screen reader to say the page and section first.
+      await waitFor(() => expect(spokenAfter).toHaveLength(1), { timeout: 4000 });
+      expect(spokenAfter[0]).toBeGreaterThan(1400);
+
+      first.unmount();
+      render(<Stub initialEntries={[address]} />);
+      expect(within(await screen.findByTestId("account-data-section")).getByText(said)).toBeVisible();
+      expect(clicks).toHaveLength(1);
+    } finally {
+      speech.disconnect();
+      document.removeEventListener("click", countClick);
+      document.querySelector("[data-ouro-announcer]")?.remove();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      window.sessionStorage.clear();
+      window.history.replaceState(null, "", "/");
+    }
+  });
 
   it("offers the download, and deletion only after the username is typed", async () => {
     const user = userEvent.setup();

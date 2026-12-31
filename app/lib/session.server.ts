@@ -307,14 +307,16 @@ export async function getUserId(request: Request, env?: SessionEnv | null): Prom
 export async function requireUserId(
   request: Request,
   redirectTo: string = "/login",
-  env?: SessionEnv | null
+  env?: SessionEnv | null,
+  /** Where signing in leads, when that isn't the address asked for. */
+  returnTo?: string
 ): Promise<string> {
   const check = await checkSessionOnce(request, env);
   if (!check.identity) {
     const url = new URL(request.url);
     // The path and query come back after sign-in; the browser carries the fragment to the login
     // page, which adds it (useRedirectToWithHash).
-    const searchParams = new URLSearchParams([["redirectTo", `${url.pathname}${url.search}`]]);
+    const searchParams = new URLSearchParams([["redirectTo", returnTo ?? `${url.pathname}${url.search}`]]);
     const headers = new Headers({ Location: `${redirectTo}?${searchParams}` });
     if (check.stale) {
       headers.set("Set-Cookie", await sessionStorageForEnv(env, request).destroySession(check.session));

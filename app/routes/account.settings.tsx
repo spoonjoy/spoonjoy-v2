@@ -49,7 +49,7 @@ import { useCurrentAnswer } from "~/hooks/use-current-answer";
 import { useLatestAnswer, useOneTimeAnswer, type OneTimeValue } from "~/lib/one-time-value";
 
 // The sections a `?section=` link can open at (the apps link to delete-account).
-const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info"] as const;
+const SETTINGS_SECTIONS = ["delete-account", "blocked-chefs", "user-info", "your-data"] as const;
 
 export function meta({}: Route.MetaArgs) {
   return [
