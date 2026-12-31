@@ -3193,6 +3193,10 @@ describe("Shopping List Route", () => {
       });
     });
 
+    it.each(["2% milk", "00 flour", "12 grain bread", "80/20 ground beef"])("asks how much when the number names the food: %j", (text) => {
+      expect(parseShoppingItemFallback(text)).toMatchObject({ quantity: "", ingredientName: text, isAmbiguous: true });
+    });
+
     it("flags ambiguous text without quantity", () => {
       expect(parseShoppingItemFallback("olive oil")).toMatchObject({
         quantity: "",
@@ -3250,6 +3254,9 @@ describe("Shopping List Route", () => {
       ["5 whole cloves", "5", "whole", "whole cloves"],
       ["2 whole cloves garlic", "2", "cloves", "garlic"],
       ["3 whole large eggs", "3", "large", "eggs"],
+      ["1 pound cake", "1", "whole", "pound cake"],
+      ["2 pound cake flour", "2", "pound", "cake flour"],
+      ["2 cups 2% milk", "2", "cups", "2% milk"],
     ])("keeps a word that isn't a unit in the name: %j", (text, quantity, unitName, ingredientName) => {
       expect(parseShoppingItemFallback(text)).toMatchObject({ quantity, unitName, ingredientName, isAmbiguous: false });
     });
