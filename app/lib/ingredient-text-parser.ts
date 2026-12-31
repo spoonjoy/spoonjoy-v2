@@ -34,20 +34,22 @@ export function withoutCountingWhole(text: string): string {
 }
 
 const WORD = /\p{N}+(?:[./]\p{N}+)*|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu
+const AMOUNT_WORD = /^(?:\p{N}.*|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|half)$/u
 
 /** Units a model makes up for food that is only counted, where Spoonjoy writes "whole". */
-const COUNTED_AS = /^(?:pieces?|each|ea|items?|units?|counts?)$/i
+const COUNTED_AS = /^(?:pieces?|each|items?|units?)$/i
 
-function wordsOf(line: string, lineNumber = 0) {
+function wordsOf(line: string) {
   let end = 0
   return [...line.matchAll(WORD)].map((match) => {
     const gap = line.slice(end, match.index)
     end = match.index + match[0].length
-    return { text: match[0], word: match[0].toLowerCase().replace(/’/g, "'"), start: match.index, gap, rest: line.slice(match.index), lineNumber }
+    return { text: match[0], word: match[0].toLowerCase().replace(/’/g, "'"), start: match.index, end, gap }
   })
 }
 
-type TypedWord = ReturnType<typeof wordsOf>[number]
+type Word = ReturnType<typeof wordsOf>[number]
+type Line = { text: string; words: Word[] }
 
 function singularForms(word: string): string[] {
   return ([[/ies$/, 'y'], [/ves$/, 'f'], [/es$/, ''], [/s$/, '']] as const)
@@ -60,60 +62,79 @@ function sameWord(a: string, b: string): boolean {
   return a === b || singularForms(a).includes(b) || singularForms(b).includes(a)
 }
 
-/** The ingredient in the words typed at or after `from`, and where the next one's words can start. */
-function inTypedWords(ingredient: ParsedIngredient, typed: TypedWord[], from: number): [ParsedIngredient, next: number] {
-  const read = wordsOf(ingredient.ingredientName)
-  const saysWhole = read[0]?.word === 'whole'
-  const food = saysWhole ? read.slice(1) : read
-  const first = typed.findIndex((start, at) => at >= from && food.length > 0 && food.every(({ word }, offset) => {
-    const candidate = typed[at + offset]
-    return candidate?.lineNumber === start.lineNumber && sameWord(candidate.word, word)
-  }))
-  if (first < 0) return [ingredient, from]
+/** Where `food` starts in `words`, at or after `from`: exactly as read if it is there, else in another number. */
+function findFood(food: Word[], words: Word[], from: number): number {
+  const find = (same: (a: string, b: string) => boolean) => words.findIndex((_, at) =>
+    at >= from && food.every(({ word }, offset) => at + offset < words.length && same(words[at + offset]!.word, word)))
+  const exact = find((a, b) => a === b)
+  return exact >= 0 ? exact : find(sameWord)
+}
 
-  const next = first + food.length
-  const { lineNumber } = typed[first]!
-  const line = typed.filter((word) => word.lineNumber === lineNumber)
-  const madeUp = COUNTED_AS.test(ingredient.unit) && !line.some(({ word }) => sameWord(word, ingredient.unit.toLowerCase()))
-  const unit = madeUp ? WHOLE_UNIT : ingredient.unit
+/** A space or a hyphen between two words is the cook's; other punctuation stays as read. */
+function joinAsTyped(read: string, typed: string): string {
+  const join = /^(?:-|\s+)$/
+  return join.test(read) && join.test(typed) ? typed.replace(/\s+/, ' ') : read
+}
 
-  let at = first
-  const foodText = ingredient.ingredientName.slice(food[0]!.start)
-  const lead = saysWhole ? '' : ingredient.ingredientName.slice(0, food[0]!.start)
-  const name = lead + foodText.replace(WORD, () => typed[at++]!.text)
+function inTypedWords(ingredient: ParsedIngredient, food: Word[], line: Line, first: number): ParsedIngredient {
+  const { ingredientName } = ingredient
+  const { text, words } = line
+  const last = first + food.length - 1
+  const saysWhole = food[0]!.gap !== ingredientName.slice(0, food[0]!.start)
+  const name = food.map((word, at) => {
+    const typed = words[first + at]!
+    return (at > 0 ? joinAsTyped(word.gap, typed.gap) : saysWhole ? '' : word.gap) + typed.text
+  }).join('') + ingredientName.slice(food.at(-1)!.end)
 
-  const whole = typed[first - 1]
-  if (whole?.word !== 'whole' || whole.lineNumber !== lineNumber) {
-    // "milk, whole" read as "whole milk": the word is the cook's, in another place.
-    return [{ ...ingredient, unit, ingredientName: saysWhole ? ingredient.ingredientName : name }, next]
+  const whole = words[first - 1]?.word === 'whole' ? words[first - 1]! : undefined
+  const before = words.slice(0, whole ? first - 1 : first)
+  const counted = before.length > 0 && before.every(({ word }) => AMOUNT_WORD.test(word))
+  // "4 pcs chicken" and "2 chicken pcs" are pieces; "4 whole pitas" and "6 apples" are whole ones.
+  const nothingAfter = !words[last + 1] || /[,;(]/.test(words[last + 1]!.gap)
+  const unit = counted && nothingAfter && COUNTED_AS.test(ingredient.unit) ? WHOLE_UNIT : ingredient.unit
+
+  if (whole) {
+    const phrase = text.slice(whole.start).split(/[,;\p{N}]|\sand\s/u)[0]!
+    if (withoutCountingWhole(phrase) === phrase) {
+      // "5 whole cloves" read as 5 / clove / cloves: the unit is the food again.
+      const unitIsFood = food.some(({ word }) => sameWord(word, unit.toLowerCase()))
+      const join = joinAsTyped(' ', words[first]!.gap)
+      return { ...ingredient, unit: unitIsFood ? WHOLE_UNIT : unit, ingredientName: `${whole.text}${join}${name}` }
+    }
+    if (counted && unit.toLowerCase() === WHOLE_UNIT) return { ...ingredient, unit, ingredientName: name }
   }
-  const withWhole = `${whole.text}${typed[first]!.gap === '-' ? '-' : ' '}${name}`
-  if (withoutCountingWhole(whole.rest) === whole.rest) {
-    // "5 whole cloves" read as 5 / clove / cloves: the unit is the food again.
-    const unitIsFood = food.some(({ word }) => sameWord(word, unit.toLowerCase()))
-    return [{ ...ingredient, unit: unitIsFood ? WHOLE_UNIT : unit, ingredientName: withWhole }, next]
-  }
-  // Only a "whole" after an amount counts the food, and it is said once: by the unit, or by the name.
-  const counts = whole !== line[0] && !whole.gap.includes(',') && unit.toLowerCase() === WHOLE_UNIT
-  return [{ ...ingredient, unit, ingredientName: counts ? name : withWhole }, next]
+  return { ...ingredient, unit, ingredientName: saysWhole ? `${ingredientName.slice(0, food[0]!.start)}${name}` : name }
 }
 
 /**
  * An AI model's reading of `text`, with each food named in the words the cook typed. The model
  * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
  * "apples" the next, which would list one line as two foods. Each reading is looked up in its own
- * line, or, when a line holds several ingredients or none, in the text after the one before it. A
- * name the cook didn't type stays as read.
+ * line, or else, since a line can hold a heading or several ingredients, in the lines with an
+ * amount, after the reading before it. A name the cook didn't type stays as read.
  */
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
-  const lines = text.split(/[\r\n]+/).filter((line) => line.trim() && !line.trim().endsWith(':')).map(wordsOf)
+  const lines = text.split(/[\r\n]+/).filter((line) => line.trim()).map((line) => ({ text: line, words: wordsOf(line) }))
   const paired = lines.length === ingredients.length
-  const all = lines.flat()
-  let next = 0
+  let from = { line: 0, word: 0 }
   return ingredients.map((ingredient, at) => {
-    const [named, after] = inTypedWords(ingredient, paired ? lines[at]! : all, paired ? 0 : next)
-    next = after
-    return named
+    const read = wordsOf(ingredient.ingredientName)
+    const food = read[0]?.word === 'whole' ? read.slice(1) : read
+    if (food.length === 0) return ingredient
+    const own = paired ? findFood(food, lines[at]!.words, 0) : -1
+    if (own >= 0) {
+      from = { line: at, word: own + food.length }
+      return inTypedWords(ingredient, food, lines[at]!, own)
+    }
+    const places = lines.flatMap((line, number) => {
+      if (number < from.line || !/\p{N}/u.test(line.text)) return []
+      const word = findFood(food, line.words, number === from.line ? from.word : 0)
+      return word < 0 ? [] : [{ number, word, exact: food.every((read, offset) => line.words[word + offset]!.word === read.word) }]
+    })
+    const place = places.find(({ exact }) => exact) ?? places[0]
+    if (!place) return ingredient
+    from = { line: place.number, word: place.word + food.length }
+    return inTypedWords(ingredient, food, lines[place.number]!, place.word)
   })
 }
 
