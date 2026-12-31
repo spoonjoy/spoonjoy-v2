@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import nodePath, { basename, isAbsolute, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { CLAIM_SET, claimSetText, type Claim, type ClaimSurface, isChecksReport, type ChecksReport, isReservedPersonOnly, type UiEntry, devCommandIn, devCommandsIn, sourceCheckoutTexts, checkFailureCopyAllow, vagueFailureIn, vagueFailuresIn, wordsForPersonIn, wordsForPersonsIn, type FailureCopyAllow, isGenericAudience, isOutcome, OUTCOME_STATES, validateOutcome, hasAnsi, stripAnsi, isWait, validateWait, checkWorkEvent, quietPipes, runCli, defineCli, defineCommand, parse, type FlagSpec, type Input, defineExitCodes, AxError, isAxError, shellWord as typedWord } from "./xray.kit.mts";
 import { isGateSource } from "./xray.kit.mts";
 
@@ -2627,9 +2627,9 @@ async function main(argv: readonly string[], io: Io = { stdout: process.stdout, 
   return runCli(tool, argv, io);
 }
 
-// Run as a program (`node xray.ts ...`); the tests import it instead.
+// Run as a program (`node xray.ts ...`), from a linked folder too; the tests import it instead.
 /* node:coverage disable */
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href && fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   quietPipes(process);
   process.exitCode = await main(process.argv.slice(2));
 }

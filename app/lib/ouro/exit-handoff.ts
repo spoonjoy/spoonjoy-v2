@@ -54,8 +54,11 @@ export function useExitHandoff(
       const element = target === true || latest.current === undefined ? opener : target;
       // Another dialog took over focus (finalFocus says undefined), so there is nothing to hand back.
       if (!(element instanceof HTMLElement) || !element.isConnected) return;
-      if (popup.contains(document.activeElement)) element.focus({ preventScroll: true });
+      const inside = popup.contains(document.activeElement);
+      // Inert first: focus() works out the page's styles there and then, and turning inert after it makes the
+      // browser work out the popup's a second time before the press can paint.
       popup.inert = true;
+      if (inside) element.focus({ preventScroll: true });
     });
     observer.observe(popup, { attributes: true, attributeFilter: ["data-ending-style"] });
     return () => observer.disconnect();
