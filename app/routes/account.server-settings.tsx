@@ -339,7 +339,7 @@ function size(bytes: number) {
 function scheduleText({ schedule, keep }: ServerBackups) {
   if (!schedule) return "Scheduled backups are off: SPOONJOY_BACKUP_SCHEDULE is set to off where the server is started.";
   const when = schedule === "17 3 * * *" ? claim("every day at 03:17 UTC", { source: { test: "test/self-host/config.test.ts::backupSettings > backs up every day at 03:17 UTC into the data folder, keeping seven, unless told otherwise" }, verify: [{ testExists: "test/self-host/config.test.ts::backupSettings > backs up every day at 03:17 UTC into the data folder, keeping seven, unless told otherwise" }] }) : `on the schedule ${schedule} (UTC)`;
-  return `The server backs itself up ${when} and keeps the last ${keep} scheduled backups. Backups made here, and those saved before a restore, stay until you remove them from the backups folder.`;
+  return `The server backs itself up ${when} and keeps the last ${keep === 1 ? "scheduled backup" : `${keep} scheduled backups`}. Backups made here, and those saved before a restore, stay until you remove them from the backups folder.`;
 }
 
 const photoCount = (photos: number) => `${photos} ${photos === 1 ? "photo" : "photos"}`;
