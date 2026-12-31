@@ -2,11 +2,13 @@ import type { Route } from "./+types/account.export";
 import { accountExportFileName, buildAccountExport } from "~/lib/account-export.server";
 import { getCloudflareEnv, getRequestDb } from "~/lib/route-platform.server";
 import { requireUserId } from "~/lib/session.server";
+import { downloadAfterSignInPath } from "~/lib/account-download";
 
 // "Download my data" in account settings: the same export as GET /api/v1/me/export, as a file.
 export async function loader({ request, context }: Route.LoaderArgs) {
   const env = getCloudflareEnv(context);
-  const userId = await requireUserId(request, "/login", env);
+  // A file isn't a page, so signing in can't end on this address: it ends on the settings page, which starts the download.
+  const userId = await requireUserId(request, "/login", env, downloadAfterSignInPath());
   const db = await getRequestDb(context);
   const now = new Date();
   const origin = new URL(env?.SPOONJOY_BASE_URL || "https://spoonjoy.app").origin;

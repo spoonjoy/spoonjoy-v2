@@ -4,6 +4,8 @@ A person can download everything they put into Spoonjoy, and can permanently del
 
 ## Export
 
+Opening `/account/export` signed out leads to the sign-in page, then to Your data in account settings, which starts the download.
+
 `GET /api/v1/me/export`, and Download my data in account settings (`/account/export`), return one JSON document, format `spoonjoy.account-export.v1`:
 
 - the account: id, username, email, profile photo URL, creation time and sign-in methods;
