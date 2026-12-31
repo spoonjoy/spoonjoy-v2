@@ -197,6 +197,8 @@ describe("an AI reading, named in the cook's words", () => {
     ['2 cups whole milk', 'cup', 'milk', 'cup', 'whole milk'],
     ['1 whole milk (2 ounces)', 'oz', 'milk', 'oz', 'whole milk'],
     ['whole milk', 'whole', 'milk', 'whole', 'whole milk'],
+    ['- whole wheat bread', 'whole', 'wheat bread', 'whole', 'whole wheat bread'],
+    ['1 cup plus 2 tablespoons whole milk', 'cup', 'milk', 'cup', 'whole milk'],
     ['2 cans whole peeled tomatoes', 'can', 'peeled tomatoes', 'can', 'whole peeled tomatoes'],
     ['2 whole cloves', 'clove', 'clove', 'whole', 'whole cloves'],
   ])('puts back the "whole" of the food: %s, read as %s / %s', (line, unit, name, expectedUnit, expectedName) => {
@@ -228,6 +230,9 @@ describe("an AI reading, named in the cook's words", () => {
     ['2 tbsp baker’s yeast', "baker's yeast", "baker's yeast"],
     ['2 Whole Foods chickens', 'Whole Foods chickens', 'Whole Foods chickens'],
     ['2 whole foods pizzas', 'whole foods pizza', 'whole foods pizzas'],
+    ['2 whole egg mayonnaise', 'whole egg mayonnaise', 'whole egg mayonnaise'],
+    ['2 whole earth peanut butter', 'whole earth peanut butter', 'whole earth peanut butter'],
+    ['2 whole nut chocolate bars', 'whole nut chocolate bar', 'whole nut chocolate bars'],
     ['2 whole fruit popsicles', 'whole fruit popsicles', 'whole fruit popsicles'],
     ['2 cups skim or whole milk', 'milk', 'milk'],
     ['2 cups skim/whole milk', 'milk', 'milk'],
@@ -251,6 +256,9 @@ describe("an AI reading, named in the cook's words", () => {
 
   it.each([
     ['4 whole wheat pitas\r\n\n2 cups whole milk\n', [[4, 'wheat pita'], [2, 'milk']], ['whole wheat pitas', 'whole milk']],
+    ['1/3 cup whole milk\n2 eggs', [[0.33, 'milk'], [2, 'egg']], ['whole milk', 'eggs']],
+    ['Two whole wheat tortillas\n1 lemon', [[2, 'wheat tortillas'], [1, 'lemons']], ['whole wheat tortillas', 'lemon']],
+    ['1 cup plus 2 tablespoons whole milk\n2 eggs', [[1.125, 'milk'], [2, 'egg']], ['whole milk', 'eggs']],
     ['whole wheat bread\n2 lemons', [[1, 'wheat bread'], [2, 'lemon']], ['whole wheat bread', 'lemons']],
     ['For the wraps\n2 whole wheat tortillas, 1 lemon', [[2, 'wheat tortillas'], [1, 'lemons']], ['whole wheat tortillas', 'lemon']],
     ['Whole wheat wraps\n2 whole wheat wraps', [[2, 'wheat wraps']], ['whole wheat wraps']],
