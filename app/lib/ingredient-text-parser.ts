@@ -89,8 +89,8 @@ function inTypedWords(ingredient: ParsedIngredient, food: Word[], typed: string,
   const onlyCounted = counted && first + food.length === words.length && !TYPED_PIECES.test(text) && amountOf(typed) === quantity
   const unit = onlyCounted && COUNTED_AS.test(ingredient.unit) ? WHOLE_UNIT : ingredient.unit
 
-  // "1 cup skim or whole milk" is either one.
-  if (whole && before.at(-1)?.word === 'or') return ingredient
+  // "1 cup skim or whole milk", or "skim/whole milk", is either one.
+  if (whole && (before.at(-1)?.word === 'or' || /[/-]/.test(whole.gap))) return ingredient
   if (whole) {
     const phrase = typed.slice(whole.start).split(/[,;]|\s(?:and|plus|&)\s/)[0]!
     if (withoutCountingWhole(phrase) === phrase) {
