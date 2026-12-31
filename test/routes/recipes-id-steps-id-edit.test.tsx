@@ -3995,7 +3995,7 @@ describe("Recipes $id Steps $stepId Edit Route", () => {
 
         // Fix the batch and try again: this time it is added and the list clears.
         fireEvent.click(screen.getByRole("button", { name: "Remove rice" }));
-        fireEvent.click(screen.getByRole("button", { name: "Add all 1 ingredients to recipe" }));
+        fireEvent.click(screen.getByRole("button", { name: "Add all 1 ingredient to recipe" }));
         await waitFor(() => {
           expect(screen.queryByRole("button", { name: /Add all/ })).not.toBeInTheDocument();
         });
