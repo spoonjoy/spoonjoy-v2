@@ -1,9 +1,0 @@
-# The source build needs the whole repository, its .git included so the build knows its commit, less what
-# installing and building make again.
-**/node_modules
-build
-.wrangler
-.react-router
-test-results*
-playwright-report*
-coverage

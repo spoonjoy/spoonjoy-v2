@@ -1,7 +1,0 @@
-# The image needs only the build, the migrations, the self-host runtime and its Miniflare fix.
-*
-!build/
-!migrations/
-!self-host/
-!patches/miniflare@*.patch
-self-host/node_modules

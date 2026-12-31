@@ -1,1 +1,0 @@
-import "./test/warning-policy";

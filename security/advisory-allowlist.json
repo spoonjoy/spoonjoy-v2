@@ -1,4 +1,0 @@
-{
-  "policy": "Every advisory allowlist entry must name the vulnerability ID, exact package, exact version, ecosystem, human review reason, and future expiresOn date. Expired, malformed, broad, package-less, or version-less entries fail before the scanner runs.",
-  "allowedVulnerabilities": []
-}

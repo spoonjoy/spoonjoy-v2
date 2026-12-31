@@ -1,0 +1,36 @@
+name: Probe 1853, how the live site reads ingredients (scratch, never merged)
+on:
+  push:
+    branches: [probe/see-1853]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  see:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LABEL: live
+      BASE: https://spoonjoy.app
+      OUT: ${{ github.workspace }}/out
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: '22' }
+      - name: Get the browser
+        run: |
+          mkdir "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && npm init -y > /dev/null && npm i --ignore-scripts playwright@1.65.0 bcryptjs@3.0.3 > /dev/null
+          npx playwright install --with-deps chromium > /dev/null
+          mkdir -p "$OUT"; ln -s "$RUNNER_TEMP/npm/node_modules" "$GITHUB_WORKSPACE/probe-1853/node_modules"
+      - name: Make a test account
+        run: node probe-1853/people.mjs make
+      - name: See it
+        run: set -o pipefail; node probe-1853/see.mjs 2>&1 | tee out/see.txt
+      - name: Remove the test account
+        if: always()
+        run: set -o pipefail; node probe-1853/people.mjs remove 2>&1 | tee out/removed.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with: { name: see, path: out, retention-days: 5 }
