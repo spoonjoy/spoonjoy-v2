@@ -6,6 +6,8 @@ import { db } from '~/lib/db.server'
 import { createUser } from '~/lib/auth.server'
 import { cleanupDatabase } from '../helpers/cleanup'
 import { faker } from '@faker-js/faker'
+import { data } from 'react-router'
+import { keepPageWhenLost } from '~/lib/lost-request'
 
 // Mock localStorage with exposed store for proper reset
 let localStorageStore: Record<string, string> = {}
@@ -104,7 +106,7 @@ describe('Step Edit Ingredient Integration', () => {
       }>
     }
     availableSteps?: Array<{ stepNum: number; stepTitle: string | null }>
-  }) {
+  }, serverAction?: (form: FormData) => Promise<unknown>) {
     const defaultLoaderData = {
       recipe: { id: recipeId, title: 'Test Recipe', chefId: testUserId },
       step: {
@@ -119,7 +121,7 @@ describe('Step Edit Ingredient Integration', () => {
       availableSteps: [],
     }
 
-    const data = { ...defaultLoaderData, ...loaderData }
+    const pageData = { ...defaultLoaderData, ...loaderData }
 
     // Dynamically import the route component
     const EditStep = (await import('~/routes/recipes.$id.steps.$stepId.edit')).default
@@ -128,8 +130,13 @@ describe('Step Edit Ingredient Integration', () => {
       {
         path: '/recipes/:id/steps/:stepId/edit',
         Component: EditStep,
-        loader: () => data,
-        action: async ({ request }) => {
+        loader: () => pageData,
+        action: async (args) => {
+          const { request } = args
+          if (serverAction) {
+            const form = await request.clone().formData()
+            return keepPageWhenLost({ ...args, serverAction: () => serverAction(form) })
+          }
           const formData = await request.formData()
           const intent = formData.get('intent')?.toString()
 
@@ -489,6 +496,58 @@ describe('Step Edit Ingredient Integration', () => {
         expect(unitInput).toHaveValue('')
         expect(ingredientInput).toHaveValue('')
       })
+    })
+
+    it('keeps unsaved words after lost and refused answers, then clears them on success', async () => {
+      localStorageStore['ingredient-input-mode'] = 'manual'
+      const answers = [
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        async () => data({ errors: { ingredientName: 'This ingredient is already in the recipe' } }, { status: 400 }),
+        async () => ({ success: true }),
+      ]
+      const sent: unknown[] = []
+      await renderStepEdit(undefined, async (form) => {
+        sent.push(Object.fromEntries(form))
+        return answers.shift()!()
+      })
+      await userEvent.click(screen.getByRole('button', { name: /add ingredient/i }))
+      await userEvent.type(screen.getByLabelText('Quantity'), '1.5')
+      await userEvent.type(screen.getByLabelText('Unit'), 'cup')
+      await userEvent.type(screen.getByLabelText('Ingredient'), 'flour')
+      const values = () => ['Quantity', 'Unit', 'Ingredient'].map((name) => (screen.getByLabelText(name) as HTMLInputElement).value)
+      const add = screen.getByRole('button', { name: 'Add ingredient' })
+      await userEvent.click(add)
+      await waitFor(() => expect(sent).toHaveLength(1))
+      await waitFor(() => expect(add).toHaveAttribute('aria-busy', 'false'))
+      expect(values()).toEqual(['1.5', 'cup', 'flour'])
+      await userEvent.click(add)
+      await waitFor(() => expect(getShownAlert()).toHaveTextContent('This ingredient is already in the recipe'))
+      expect(values()).toEqual(['1.5', 'cup', 'flour'])
+      await userEvent.click(add)
+      await waitFor(() => expect(values()).toEqual(['', '', '']))
+      expect(sent).toEqual(Array(3).fill({ intent: 'addIngredient', quantity: '1.5', unitName: 'cup', ingredientName: 'flour' }))
+    })
+
+    it('sends only once while saving and keeps words edited before the answer', async () => {
+      localStorageStore['ingredient-input-mode'] = 'manual'
+      let finish!: (answer: unknown) => void
+      const save = vi.fn(() => new Promise<unknown>((resolve) => { finish = resolve }))
+      await renderStepEdit(undefined, save)
+      await userEvent.click(screen.getByRole('button', { name: /add ingredient/i }))
+      await userEvent.type(screen.getByLabelText('Quantity'), '1')
+      await userEvent.type(screen.getByLabelText('Unit'), 'cup')
+      const ingredient = screen.getByLabelText('Ingredient')
+      await userEvent.type(ingredient, 'flour')
+      const add = screen.getByRole('button', { name: 'Add ingredient' })
+      await userEvent.click(add)
+      await waitFor(() => expect(add).toHaveAttribute('aria-busy', 'true'))
+      await userEvent.type(ingredient, '{Enter}')
+      await userEvent.clear(ingredient)
+      await userEvent.type(ingredient, 'sugar')
+      expect(save).toHaveBeenCalledTimes(1)
+      finish({ success: true })
+      await waitFor(() => expect(add).toHaveAttribute('aria-busy', 'false'))
+      expect(ingredient).toHaveValue('sugar')
     })
 
     it('does not submit when required fields are empty', async () => {
