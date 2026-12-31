@@ -230,6 +230,7 @@ describe("an AI reading, named in the cook's words", () => {
     ['2 whole foods pizzas', 'whole foods pizza', 'whole foods pizzas'],
     ['2 whole fruit popsicles', 'whole fruit popsicles', 'whole fruit popsicles'],
     ['2 cups skim or whole milk', 'milk', 'milk'],
+    ['2 cups skim/whole milk', 'milk', 'milk'],
     ['2 Whole30 bars', 'Whole30 bars', 'Whole30 bars'],
     ['2 cups milk (2%)', 'milk (2%)', 'milk (2%)'],
     ['2 cups "00" flour', '"00" flour', '"00" flour'],
