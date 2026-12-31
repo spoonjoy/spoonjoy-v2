@@ -42,4 +42,52 @@ describe("Ouro browser disconnect reporter", () => {
     expect(write.mock.calls[0][0]).toContain("ouro-touch: input.touch.test.tsx (no test reported)");
     write.mockRestore();
   });
+
+  it("keeps all active files and the last result of a project that has finished", () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const reporter = new OuroBrowserReporter();
+    reporter.onTestRunStart();
+    reporter.onTestCaseReady(testCase("ouro-chromium", "one.test.tsx", "one"));
+    reporter.onTestCaseReady(testCase("ouro-chromium", "two.test.tsx", "two"));
+    reporter.onTestCaseResult(testCase("ouro-webkit", "done.test.tsx", "done"));
+    reporter.onTestModuleEnd(module("ouro-webkit", "done.test.tsx"));
+    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+
+    expect(write.mock.calls[0][0]).toContain("one.test.tsx > one (last reported running)");
+    expect(write.mock.calls[0][0]).toContain("two.test.tsx > two (last reported running)");
+    expect(write.mock.calls[0][0]).toContain("done.test.tsx > done (last reported finished)");
+    write.mockRestore();
+  });
+
+  it("handles cyclic error causes and a disconnect before any file reports", () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const reporter = new OuroBrowserReporter();
+    const error: { cause?: unknown } = {};
+    error.cause = error;
+    reporter.onTestRunStart();
+    reporter.onTestRunEnd([], [error]);
+    expect(write).not.toHaveBeenCalled();
+
+    reporter.onTestRunStart();
+    reporter.onTestRunEnd([], [{ code: "VITEST_BROWSER_CONNECTION_CLOSED" }] as never);
+    expect(write.mock.calls[0][0]).toContain("no file or test");
+    write.mockRestore();
+  });
+
+  it("retains the named file's last test even if another file in that project is running", () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const reporter = new OuroBrowserReporter();
+    reporter.onTestRunStart();
+    reporter.onTestCaseReady(testCase("ouro-chromium", "app/badge.test.tsx", "badge"));
+    reporter.onTestModuleEnd(module("ouro-chromium", "app/badge.test.tsx"));
+    reporter.onTestCaseReady(testCase("ouro-chromium", "app/button.test.tsx", "button"));
+    reporter.onTestRunEnd([], [{
+      message: "Failed to run the test /work/app/badge.test.tsx.",
+      cause: { message: "[vitest] Browser connection was closed while running tests." },
+    }] as never);
+
+    expect(write.mock.calls[0][0]).toContain("app/badge.test.tsx > badge");
+    expect(write.mock.calls[0][0]).toContain("app/button.test.tsx > button");
+    write.mockRestore();
+  });
 });

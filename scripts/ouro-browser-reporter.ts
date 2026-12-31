@@ -18,12 +18,14 @@ function isPageLoss(error: unknown): boolean {
 export default class OuroBrowserReporter implements Reporter {
   private active = new Map<string, Entry>();
   private last = new Map<string, Entry>();
+  private files = new Map<string, Entry>();
   private least = { free: 0, at: 0 };
   private timer?: ReturnType<typeof setInterval>;
 
   onTestRunStart() {
     this.active.clear();
     this.last.clear();
+    this.files.clear();
     this.least = { free: freemem(), at: Date.now() };
     this.timer = setInterval(() => {
       const free = freemem();
@@ -39,6 +41,7 @@ export default class OuroBrowserReporter implements Reporter {
   onTestModuleStart(testModule: TestModule) {
     const entry = { project: testModule.project.name, file: testModule.relativeModuleId };
     this.active.set(this.key(testModule), entry);
+    this.files.set(this.key(testModule), entry);
     this.last.set(entry.project, entry);
   }
 
@@ -54,6 +57,7 @@ export default class OuroBrowserReporter implements Reporter {
       state,
     };
     this.active.set(this.key(testCase.module), entry);
+    this.files.set(this.key(testCase.module), entry);
     this.last.set(entry.project, entry);
   }
 
@@ -68,10 +72,16 @@ export default class OuroBrowserReporter implements Reporter {
   onTestRunEnd(_modules: ReadonlyArray<TestModule>, errors: ReadonlyArray<unknown>) {
     clearInterval(this.timer);
     if (!errors.some(isPageLoss)) return;
-    const entries = [...this.active.values()];
-    const projects = new Set(entries.map(({ project }) => project));
-    for (const [project, entry] of this.last) if (!projects.has(project)) entries.push(entry);
-    const details = entries.map(({ project, file, test, state }) =>
+    const entries = new Map(this.active);
+    const projects = new Set([...entries.values()].map(({ project }) => project));
+    for (const [project, entry] of this.last) if (!projects.has(project)) entries.set(`${project}\0${entry.file}`, entry);
+    for (const error of errors) {
+      if (!isPageLoss(error) || typeof error !== "object" || error === null) continue;
+      const message = (error as { message?: unknown }).message;
+      const file = typeof message === "string" ? /^Failed to run the test (.+)\.$/.exec(message)?.[1] : undefined;
+      if (file) for (const [key, entry] of this.files) if (file.endsWith(`/${entry.file}`)) entries.set(key, entry);
+    }
+    const details = [...entries.values()].map(({ project, file, test, state }) =>
       `${project}: ${file}${test ? ` > ${test} (last reported ${state})` : " (no test reported)"}`,
     );
     const memory = (this.least.free / 1024 ** 3).toFixed(1);
