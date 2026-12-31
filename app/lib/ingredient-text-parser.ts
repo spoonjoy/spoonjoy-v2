@@ -33,11 +33,15 @@ export function withoutCountingWhole(text: string): string {
   return NAMED_WHOLE.test(text) ? text : text.replace(/^whole(?:[\s,]+|$)/i, '')
 }
 
-const WORD = /\p{N}+(?:[./]\p{N}+)*|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu
+const WORD = /\p{N}+(?:[./]\p{N}+)*|[\p{L}\p{M}][\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{M}]+)*/gu
 const AMOUNT_WORD = /^(?:\p{N}.*|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|half)$/u
 
 /** Units a model makes up for food that is only counted, where Spoonjoy writes "whole". */
 const COUNTED_AS = /^(?:pieces?|each|items?|units?)$/i
+const TYPED_PIECES = /\b(?:pieces?|pcs?|each|ea|items?|units?|chunks?)\b/i
+
+/** Where one ingredient of a line ends and the next, which starts with its amount, begins. */
+const NEXT_AMOUNT = /[\r\n]+|(?:[,;]\s+|\s(?:and|plus)\s+)(?=\p{N})/u
 
 function wordsOf(line: string) {
   let end = 0
@@ -49,7 +53,6 @@ function wordsOf(line: string) {
 }
 
 type Word = ReturnType<typeof wordsOf>[number]
-type Line = { text: string; words: Word[] }
 
 function singularForms(word: string): string[] {
   return ([[/ies$/, 'y'], [/ves$/, 'f'], [/es$/, ''], [/s$/, '']] as const)
@@ -62,79 +65,70 @@ function sameWord(a: string, b: string): boolean {
   return a === b || singularForms(a).includes(b) || singularForms(b).includes(a)
 }
 
-/** Where `food` starts in `words`, at or after `from`: exactly as read if it is there, else in another number. */
-function findFood(food: Word[], words: Word[], from: number): number {
-  const find = (same: (a: string, b: string) => boolean) => words.findIndex((_, at) =>
-    at >= from && food.every(({ word }, offset) => at + offset < words.length && same(words[at + offset]!.word, word)))
-  const exact = find((a, b) => a === b)
-  return exact >= 0 ? exact : find(sameWord)
-}
-
 /** A space or a hyphen between two words is the cook's; other punctuation stays as read. */
 function joinAsTyped(read: string, typed: string): string {
   const join = /^(?:-|\s+)$/
   return join.test(read) && join.test(typed) ? typed.replace(/\s+/, ' ') : read
 }
 
-function inTypedWords(ingredient: ParsedIngredient, food: Word[], line: Line, first: number): ParsedIngredient {
-  const { ingredientName } = ingredient
-  const { text, words } = line
-  const last = first + food.length - 1
-  const saysWhole = food[0]!.gap !== ingredientName.slice(0, food[0]!.start)
-  const name = food.map((word, at) => {
-    const typed = words[first + at]!
-    return (at > 0 ? joinAsTyped(word.gap, typed.gap) : saysWhole ? '' : word.gap) + typed.text
+/** `ingredient` as `typed` says it, where `food`, its name without a leading "whole", starts at word `first`. */
+function inTypedWords(ingredient: ParsedIngredient, food: Word[], typed: string, first: number): ParsedIngredient {
+  const { ingredientName, quantity } = ingredient
+  const words = wordsOf(typed)
+  const lead = ingredientName.slice(0, food[0]!.start)
+  const saysWhole = food[0]!.gap !== lead
+  const name = food.map((read, at) => {
+    const { text, word, gap } = words[first + at]!
+    return (at > 0 ? joinAsTyped(read.gap, gap) : saysWhole ? '' : lead) + (word === read.word ? read.text : text)
   }).join('') + ingredientName.slice(food.at(-1)!.end)
 
   const whole = words[first - 1]?.word === 'whole' ? words[first - 1]! : undefined
   const before = words.slice(0, whole ? first - 1 : first)
   const counted = before.length > 0 && before.every(({ word }) => AMOUNT_WORD.test(word))
-  // "4 pcs chicken" and "2 chicken pcs" are pieces; "4 whole pitas" and "6 apples" are whole ones.
-  const nothingAfter = !words[last + 1] || /[,;(]/.test(words[last + 1]!.gap)
-  const unit = counted && nothingAfter && COUNTED_AS.test(ingredient.unit) ? WHOLE_UNIT : ingredient.unit
+  const next = words[first + food.length]
+  // "4 pcs chicken" is pieces, and "2 garlic cloves" cloves; "4 whole pitas" and "6 apples" are whole ones.
+  const onlyCounted = counted && (!next || /[,;(]/.test(next.gap)) && !TYPED_PIECES.test(typed) && amountOf(typed) === quantity
+  const unit = onlyCounted && COUNTED_AS.test(ingredient.unit) ? WHOLE_UNIT : ingredient.unit
 
   if (whole) {
-    const phrase = text.slice(whole.start).split(/[,;\p{N}]|\sand\s/u)[0]!
+    const phrase = typed.slice(whole.start).split(/[,;]|\sand\s/)[0]!
     if (withoutCountingWhole(phrase) === phrase) {
       // "5 whole cloves" read as 5 / clove / cloves: the unit is the food again.
       const unitIsFood = food.some(({ word }) => sameWord(word, unit.toLowerCase()))
-      const join = joinAsTyped(' ', words[first]!.gap)
-      return { ...ingredient, unit: unitIsFood ? WHOLE_UNIT : unit, ingredientName: `${whole.text}${join}${name}` }
+      return { ...ingredient, unit: unitIsFood ? WHOLE_UNIT : unit, ingredientName: `${whole.text}${joinAsTyped(' ', words[first]!.gap)}${name}` }
     }
-    if (counted && unit.toLowerCase() === WHOLE_UNIT) return { ...ingredient, unit, ingredientName: name }
+    // A capital can be a brand's: "1 Whole Foods rotisserie chicken".
+    if (counted && whole.text === 'whole' && unit.toLowerCase() === WHOLE_UNIT) return { ...ingredient, unit, ingredientName: name }
   }
-  return { ...ingredient, unit, ingredientName: saysWhole ? `${ingredientName.slice(0, food[0]!.start)}${name}` : name }
+  return { ...ingredient, unit, ingredientName: saysWhole ? `${lead}${name}` : name }
+}
+
+function amountOf(typed: string): number | undefined {
+  return leadingQuantity(stripApproximateWords(stripLeadingMarkers(typed.trim())))?.[0]
 }
 
 /**
  * An AI model's reading of `text`, with each food named in the words the cook typed. The model
  * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
- * "apples" the next, which would list one line as two foods. Each reading is looked up in its own
- * line, or else, since a line can hold a heading or several ingredients, in the lines with an
- * amount, after the reading before it. A name the cook didn't type stays as read.
+ * "apples" the next, which would list one line as two foods. A food typed in several places, such
+ * as a heading and a line, is named by the ones with its amount. A name that wasn't typed, or that
+ * those places would name differently, stays as read.
  */
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
-  const lines = text.split(/[\r\n]+/).filter((line) => line.trim()).map((line) => ({ text: line, words: wordsOf(line) }))
-  const paired = lines.length === ingredients.length
-  let from = { line: 0, word: 0 }
-  return ingredients.map((ingredient, at) => {
+  const parts = text.split(NEXT_AMOUNT).map((typed) => ({ typed, words: wordsOf(typed), amount: amountOf(typed) }))
+  return ingredients.map((ingredient) => {
     const read = wordsOf(ingredient.ingredientName)
     const food = read[0]?.word === 'whole' ? read.slice(1) : read
     if (food.length === 0) return ingredient
-    const own = paired ? findFood(food, lines[at]!.words, 0) : -1
-    if (own >= 0) {
-      from = { line: at, word: own + food.length }
-      return inTypedWords(ingredient, food, lines[at]!, own)
-    }
-    const places = lines.flatMap((line, number) => {
-      if (number < from.line || !/\p{N}/u.test(line.text)) return []
-      const word = findFood(food, line.words, number === from.line ? from.word : 0)
-      return word < 0 ? [] : [{ number, word, exact: food.every((read, offset) => line.words[word + offset]!.word === read.word) }]
-    })
-    const place = places.find(({ exact }) => exact) ?? places[0]
-    if (!place) return ingredient
-    from = { line: place.number, word: place.word + food.length }
-    return inTypedWords(ingredient, food, lines[place.number]!, place.word)
+    const places = parts.flatMap(({ typed, words, amount }) => words
+      .map((_, first) => first)
+      .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
+      .map((first) => ({ amount, named: inTypedWords(ingredient, food, typed, first) })))
+    const sameAmount = places.filter(({ amount }) => amount === ingredient.quantity)
+    const [place, ...others] = sameAmount.length > 0 ? sameAmount : places
+    const agreed = place && others.every(({ named }) =>
+      named.unit === place.named.unit && named.ingredientName === place.named.ingredientName)
+    return agreed ? place.named : ingredient
   })
 }
 
