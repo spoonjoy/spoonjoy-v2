@@ -543,6 +543,12 @@ describe("/account/server", () => {
       expect(status.querySelector("time")).toHaveAttribute("dateTime", "2026-12-27T08:00:00.000Z");
     });
 
+    it("counts one photo as one photo", async () => {
+      renderBackups(listing, () => ({ intent: "backup", success: true, made: { name: NAME, rows: 312, photos: 1 } }));
+      await userEvent.click(await screen.findByRole("button", { name: "Back up now" }));
+      expect(await screen.findByRole("status")).toHaveTextContent("Backed up 312 rows and 1 photo.");
+    });
+
     it("asks before restoring a backup, then says it's done and what it saved first", async () => {
       let replies = 0;
       const submitted = renderBackups(listing, () =>

@@ -66,7 +66,7 @@ export function ParsedIngredientList({
             onClick={() => onAddAll(ingredients)}
             disabled={isDisabled}
             aria-busy={loading}
-            aria-label={`Add all ${ingredients.length} ingredients to recipe`}
+            aria-label={`Add all ${ingredients.length} ${ingredients.length === 1 ? 'ingredient' : 'ingredients'} to recipe`}
           >
             <Plus data-slot="icon" aria-hidden="true" />
             Add all ({ingredients.length})

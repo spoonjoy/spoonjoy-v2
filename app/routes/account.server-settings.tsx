@@ -342,6 +342,8 @@ function scheduleText({ schedule, keep }: ServerBackups) {
   return `The server backs itself up ${when} and keeps the last ${keep} scheduled backups. Backups made here, and those saved before a restore, stay until you remove them from the backups folder.`;
 }
 
+const photoCount = (photos: number) => `${photos} ${photos === 1 ? "photo" : "photos"}`;
+
 function BackupRow({ backup }: { backup: ServerBackup }) {
   const fetcher = useFetcher<ServerSettingsActionData>();
   const answer = useLatestAnswer(fetcher.data);
@@ -398,8 +400,8 @@ function Backups({ backups }: { backups: Awaited<ReturnType<typeof loader>>["bac
           {made ? (
             <Text role="status" size="sm" className="mt-2">
               {made.madeAt
-                ? <>This press already backed up {made.rows} rows and {made.photos} photos, on <LocalDate value={made.madeAt} format="datetime" />. Press again for a newer backup.</>
-                : <>Backed up {made.rows} rows and {made.photos} photos.</>}
+                ? <>This press already backed up {made.rows} rows and {photoCount(made.photos)}, on <LocalDate value={made.madeAt} format="datetime" />. Press again for a newer backup.</>
+                : <>Backed up {made.rows} rows and {photoCount(made.photos)}.</>}
             </Text>
           ) : null}
           {failure ? <Text role="alert" tone="destructive" size="sm" className="mt-2">{failure}</Text> : null}
