@@ -64,7 +64,7 @@ jobs:
           cat "$RUNNER_TEMP/wrangler.log"
           exit 1
 
-      - uses: ourostack/ouro-ui/.github/actions/check@b10010195041c9008de2f061a1a511138341ea3f # v1.3.1355
+      - uses: ourostack/ouro-ui/.github/actions/check@21ab1de19e7108b6e02aa50220b28567d10ce063 # v1.3.1490
         with:
           targets: http://localhost:8787/
           crawl: "true"

@@ -121,7 +121,7 @@ export default function KitchenVisitorsPage() {
 
   const emptyStateText = viewerIsOwner
     ? "No one has cooked, forked, or saved your recipes yet."
-    : `No one has cooked, forked, or saved @${profileUsername}'s recipes\u00a0yet.`;
+    : `No one has cooked, forked, or saved @${profileUsername}'s recipes yet.`;
 
   const basePath = `/users/${profileUsername}/kitchen-visitors`;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -140,7 +140,7 @@ export default function KitchenVisitorsPage() {
           <Heading level={2} size="sm" className="leading-6">
             {viewerIsOwner
               ? "Chefs who've engaged with your recipes"
-              : `Chefs who've engaged with ${profileUsername}'s\u00a0recipes`}
+              : `Chefs who've engaged with ${profileUsername}'s recipes`}
           </Heading>
         </PageHeader>
 

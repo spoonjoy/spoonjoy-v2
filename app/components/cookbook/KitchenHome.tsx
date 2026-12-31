@@ -244,7 +244,7 @@ function OnTheCounter({ recipe, userId }: { recipe: KitchenRecipe; userId: strin
       {photo ? null : <Cover title={recipe.title} size="fill" className="mb-6 h-40 aspect-auto sm:h-48" />}
       <div className="sm:px-2 sm:pb-2">
         <p className="sj-eyebrow">On the counter</p>
-        <h2 className="font-sj-display mt-2 text-4xl/11 font-semibold tracking-normal text-balance text-[var(--sj-on-photo)] sm:text-5xl/14">
+        <h2 className="font-sj-display mt-2 text-4xl/11 font-semibold tracking-normal text-[var(--sj-on-photo)] sm:text-5xl/14">
           {recipe.title}
         </h2>
         {servingsLabel ? <p className="mt-2 font-sj-ui text-sm font-semibold text-[var(--sj-on-photo-muted)]">{servingsLabel}</p> : null}
