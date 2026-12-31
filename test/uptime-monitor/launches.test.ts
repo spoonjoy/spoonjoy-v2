@@ -16,11 +16,14 @@ let env: UptimeEnv;
 let clock: number;
 let reads: number;
 let down: boolean;
+let releasesDown: boolean;
+let expirations: number[];
 
 const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (url.includes("/spoonjoy-apple/deployments")) {
     reads += 1;
+    if (releasesDown) return new Response("denied", { status: 403 });
     return Response.json(DEPLOYMENTS);
   }
   if (url === "https://api.github.com/repos/spoonjoy/spoonjoy-v2/issues" && init?.method === "POST") {
@@ -40,13 +43,18 @@ beforeEach(() => {
   clock = Date.parse("2026-12-26T16:00:00Z");
   reads = 0;
   down = false;
+  releasesDown = false;
+  expirations = [];
   env = {
     TARGET_BASE_URL: "https://spoonjoy.app",
     RECIPE_PATH: "/recipes/r1",
     GITHUB_REPOSITORY: "spoonjoy/spoonjoy-v2",
     APP_REPOSITORY: "spoonjoy/spoonjoy-apple",
     GITHUB_TOKEN: "test-token",
-    STATE: { get: async (key) => store.get(key) ?? null, put: async (key, value) => void store.set(key, value) },
+    STATE: { get: async (key) => store.get(key) ?? null, put: async (key, value, options) => {
+      if (options?.expirationTtl) expirations.push(options.expirationTtl);
+      store.set(key, value);
+    } },
   };
 });
 
@@ -66,9 +74,9 @@ describe("launch watch", () => {
   });
 
   it("believes nobody about a build that was never released, or a report it can't read", async () => {
+    expect(await recordLaunch(env, { ...crash, build: "99999" }, deps)).toBe("ignored");
+    expect(await recordLaunch(env, { ...crash, platform: "macos" }, deps)).toBe("pending");
     for (const report of [
-      { ...crash, build: "99999" },
-      { ...crash, platform: "macos" },
       { ...crash, platform: "android" },
       { ...crash, build: "270; @everyone" },
       { ...crash, version: "[click](https://example.com)" },
@@ -78,7 +86,51 @@ describe("launch watch", () => {
       expect(await recordLaunch(env, report, deps)).toBe("ignored");
     }
     expect(issues).toHaveLength(0);
-    expect([...store.keys()]).toEqual(["released-builds"]);
+  });
+
+  it("holds an unknown build when GitHub refuses the release list and retries after recovery", async () => {
+    releasesDown = true;
+    expect(await recordLaunch(env, crash, deps)).toBe("pending");
+    expect(issues).toHaveLength(0);
+    await expect(openMissedIssues(env, deps)).rejects.toThrow("returned 403");
+    releasesDown = false;
+    clock += RELEASES_FRESH_MS;
+    await openMissedIssues(env, deps);
+    await openMissedIssues(env, deps);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].title).toContain("(270)");
+  });
+
+  it("holds reports missing from a fresh cached list, and checks them against refreshed releases", async () => {
+    await recordLaunch(env, { ...crash, build: "999" }, deps);
+    store.set("released-builds", JSON.stringify({ at: clock, builds: [] }));
+    expect(await recordLaunch(env, crash, deps)).toBe("pending");
+    await openMissedIssues(env, deps);
+    expect(issues).toHaveLength(1);
+  });
+
+  it("bounds and expires unverified reports, without treating test or invalid reports as real crashes", async () => {
+    releasesDown = true;
+    expect(await recordLaunch(env, { ...crash, test: true }, deps)).toBe("ignored");
+    expect(await recordLaunch(env, { ...crash, outcome: "invalid" }, deps)).toBe("ignored");
+    for (let build = 0; build < 1100; build += 1) {
+      await recordLaunch(env, { ...crash, build: String(build + 10000) }, deps);
+    }
+    expect(store.size).toBeLessThanOrEqual(1024);
+    expect(expirations).toHaveLength(1100);
+    expect(expirations.every((ttl) => ttl > 0 && ttl <= 7 * 24 * 60 * 60)).toBe(true);
+    releasesDown = false;
+    await openMissedIssues(env, deps);
+    expect(issues).toHaveLength(0);
+  });
+
+  it("also defers opened reports and preserves them in the eventual crash alert", async () => {
+    releasesDown = true;
+    expect(await recordLaunch(env, { ...crash, outcome: "opened" }, deps)).toBe("pending");
+    expect(await recordLaunch(env, crash, deps)).toBe("pending");
+    releasesDown = false;
+    await openMissedIssues(env, deps);
+    expect(issues[0].body).toContain("Yes.");
   });
 
   it("asks GitHub for the released builds at most once a minute, however many made-up builds come", async () => {
@@ -115,7 +167,16 @@ describe("launch watch", () => {
     await openMissedIssues(env, deps);
     await openMissedIssues(env, deps);
     expect(issues).toHaveLength(1);
-    expect(reads).toBe(1);
+    expect(reads).toBe(3);
+  });
+
+  it("retries known trouble even when refreshing the releases fails", async () => {
+    down = true;
+    await expect(recordLaunch(env, crash, deps)).rejects.toThrow("returned 502");
+    down = false;
+    releasesDown = true;
+    await openMissedIssues(env, deps);
+    expect(issues).toHaveLength(1);
   });
 
   it("says which builds nobody has opened, and gives no counts", async () => {
