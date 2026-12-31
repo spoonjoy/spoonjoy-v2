@@ -2546,7 +2546,8 @@ describe("Recipes $id Route", () => {
 
     const renderSaveButton = async (saved: { isOwner?: boolean; isSaved?: boolean; savedInCookbookIds?: string[] }, action?: () => unknown) => {
       const Stub = createTestRoutesStub([
-        { path: "/recipes/:id", Component: RecipeDetail, loader: () => ({ ...saveModalMockData, isOwner: false, isSaved: false, ...saved }), action },
+        { path: "/recipes/:id", Component: RecipeDetail, loader: () => ({ ...saveModalMockData, isOwner: false, isSaved: false, ...saved }),
+          action: action ? ({ request, params }) => clientAction({ request, params, serverAction: async () => action() } as never) : undefined },
       ]);
       render(<Stub initialEntries={["/recipes/recipe-1"]} />);
       return screen.findByTestId("recipe-header-save-action");
@@ -2570,8 +2571,21 @@ describe("Recipes $id Route", () => {
       await openSaveModalFromHeader();
       await user.click(await screen.findByTestId("cookbook-item-cb-1"));
       expect(button).toHaveAccessibleName("Saved");
+      await waitFor(() => expect(screen.getByTestId("cookbook-item-cb-1")).not.toHaveAttribute("aria-disabled"));
       await user.click(screen.getByTestId("cookbook-item-cb-1"));
       expect(button).toHaveAccessibleName("Save");
+      await closeSaveModal(user);
+    });
+
+    it("says in words why a cookbook change was refused while Spoonjoy is still being set up, and unticks it", async () => {
+      const button = await renderSaveButton({}, () => PRODUCT_ACTIVATION_PENDING_RESPONSE);
+      render(<Toaster />);
+      const user = userEvent.setup();
+      await openSaveModalFromHeader();
+      await user.click(await screen.findByTestId("cookbook-item-cb-1"));
+
+      expect(await screen.findByText(PRODUCT_ACTIVATION_PENDING_RESPONSE.error.message, { selector: "[data-slot='toaster-title']" })).toBeInTheDocument();
+      await waitFor(() => expect(button).toHaveAccessibleName("Save"));
     });
 
     it("presents the save modal as Ouro UI's centred Dialog on a wide screen, with the cookbooks in its body, Create & Save in its footer, and the scroll kept", async () => {
@@ -3049,6 +3063,201 @@ describe("Recipes $id Route", () => {
       await closeSaveModal(user);
     });
 
+    it("keeps a name edited while Create & Save is waiting and reports the earlier refusal", async () => {
+      const user = userEvent.setup();
+      let finish!: (value: { error: string; intent: string }) => void;
+      const pending = new Promise<{ error: string; intent: string }>((resolve) => { finish = resolve; });
+      const send = vi.fn(() => pending);
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: RecipeDetail,
+        loader: () => ({
+          recipe: { id: "recipe-1", title: "Test Recipe", description: null, servings: null, coverImageUrl: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+          isOwner: true, cookbooks: [], savedInCookbookIds: [],
+        }),
+        action: ({ request, params }) => clientAction({ request, params, serverAction: send } as never),
+      }]);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+      await screen.findByRole("heading", { name: "Test Recipe" });
+      await openSaveModalFromHeader();
+      const input = screen.getByLabelText("Create new cookbook");
+      await user.type(input, "Weeknights");
+      await user.click(screen.getByRole("button", { name: "Create & Save" }));
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      await settleBrowserTasks();
+      await act(async () => { fireEvent.change(input, { target: { value: "Weeknights again" } }); });
+      await act(async () => { finish({ intent: "createCookbookAndSave", error: "That name is already in use" }); });
+      expect(await screen.findByText("That name is already in use", { selector: "[data-slot='toaster-title']" })).toBeInTheDocument();
+      expect(input).toHaveValue("Weeknights again");
+      expect(input).not.toHaveAttribute("aria-invalid", "true");
+      await closeSaveModal(user);
+    });
+
+    it.each(["addToCookbook", "removeFromCookbook", "createCookbookAndSave"])(
+      "reports a refused %s once after leaving the recipe",
+      async (intent) => {
+        const user = userEvent.setup();
+        let answer!: (value: { error: string; intent: string }) => void;
+        const pending = new Promise<{ error: string; intent: string }>((resolve) => { answer = resolve; });
+        const started = vi.fn();
+        function RecipeWithExit() {
+          const navigate = useNavigate();
+          return <><button onClick={() => navigate("/elsewhere")}>Leave recipe</button><RecipeDetail /></>;
+        }
+        const Stub = createTestRoutesStub([
+          {
+            path: "/recipes/:id",
+            Component: RecipeWithExit,
+            loader: () => ({
+              recipe: { id: "recipe-1", title: "Test Recipe", description: null, servings: null, coverImageUrl: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+              isOwner: true,
+              cookbooks: [{ id: "cb-1", title: "Weeknights" }],
+              savedInCookbookIds: intent === "removeFromCookbook" ? ["cb-1"] : [],
+            }),
+            action: ({ request, params }) => clientAction({
+              request, params,
+              serverAction: () => { started(); return pending; },
+            } as never),
+          },
+          { path: "/elsewhere", Component: () => <h1>Elsewhere</h1> },
+        ]);
+        render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+        await screen.findByRole("heading", { name: "Test Recipe" });
+        await openSaveModalFromHeader();
+        if (intent === "createCookbookAndSave") {
+          await user.type(screen.getByLabelText("Create new cookbook"), "Weeknights");
+          await user.click(screen.getByRole("button", { name: "Create & Save" }));
+        } else {
+          await user.click(screen.getByTestId("cookbook-item-cb-1"));
+        }
+        await waitFor(() => expect(started).toHaveBeenCalledOnce());
+        await closeSaveModal(user);
+        await user.click(screen.getByRole("button", { name: "Leave recipe" }));
+        await screen.findByRole("heading", { name: "Elsewhere" });
+        await act(async () => { answer({ error: "Cookbook change refused", intent }); });
+        expect(await screen.findAllByText(/Cookbook change refused/, { selector: "[data-slot='toaster-title'], [data-slot='toaster-description']" })).toHaveLength(1);
+      },
+    );
+
+    it("reports an earlier recipe's create refusal without marking the next recipe's field invalid", async () => {
+      const user = userEvent.setup();
+      let finish!: (value: { error: string; intent: string }) => void;
+      const pending = new Promise<{ error: string; intent: string }>((resolve) => { finish = resolve; });
+      const send = vi.fn(() => pending);
+      function RecipeWithNext() {
+        const navigate = useNavigate();
+        return <><button onClick={() => navigate("/recipes/recipe-2")}>Next recipe</button><RecipeDetail /></>;
+      }
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: RecipeWithNext,
+        loader: ({ params }) => ({
+          recipe: { id: params.id, title: params.id === "recipe-1" ? "First Recipe" : "Next Recipe", description: null, servings: null, coverImageUrl: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+          isOwner: true, cookbooks: [{ id: "cb-1", title: "Weeknights" }],
+          savedInCookbookIds: params.id === "recipe-1" ? ["cb-1"] : [],
+        }),
+        action: ({ request, params }) => clientAction({ request, params, serverAction: send } as never),
+      }]);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+      await screen.findByRole("heading", { name: "First Recipe" });
+      await openSaveModalFromHeader();
+      await user.type(screen.getByLabelText("Create new cookbook"), "Weeknights");
+      await user.click(screen.getByRole("button", { name: "Create & Save" }));
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      await closeSaveModal(user);
+      await user.click(screen.getByRole("button", { name: "Next recipe" }));
+      await screen.findByRole("heading", { name: "Next Recipe" });
+      await openSaveModalFromHeader();
+      expect(screen.getByTestId("cookbook-item-cb-1")).toHaveAttribute("aria-pressed", "false");
+      await act(async () => { finish({ intent: "createCookbookAndSave", error: "That name is already in use" }); });
+      expect(await screen.findByText("That name is already in use", { selector: "[data-slot='toaster-title']" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Create new cookbook")).not.toHaveAttribute("aria-invalid", "true");
+      await closeSaveModal(user);
+    });
+
+    it.each([
+      ["addToCookbook", false],
+      ["removeFromCookbook", false],
+      ["addToCookbook", true],
+    ])(
+      "restores the toggle after %s fails (network: %s) and allows another try",
+      async (intent, networkFailure) => {
+        const user = userEvent.setup();
+        const saved = intent === "removeFromCookbook";
+        let attempts = 0;
+        const Stub = createTestRoutesStub([{
+          path: "/recipes/:id",
+          Component: RecipeDetail,
+          loader: () => ({
+            recipe: { id: "recipe-1", title: "Test Recipe", description: null, servings: null, coverImageUrl: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+            isOwner: true,
+            cookbooks: [{ id: "cb-1", title: "Weeknights" }],
+            savedInCookbookIds: saved ? ["cb-1"] : [],
+          }),
+          action: ({ request, params }) => clientAction({
+            request, params,
+            serverAction: async () => {
+              attempts++;
+              if (attempts === 1) {
+                if (networkFailure) throw new TypeError("Failed to fetch");
+                throw new Response("Unauthorized", { status: 403 });
+              }
+              return { success: true };
+            },
+          } as never),
+        }]);
+        render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+        await screen.findByRole("heading", { name: "Test Recipe" });
+        await openSaveModalFromHeader();
+        const toggle = screen.getByTestId("cookbook-item-cb-1");
+        await user.click(toggle);
+        const message = networkFailure
+          ? /No answer from Spoonjoy/
+          : /the cookbook change may not have been kept/;
+        expect(await screen.findByText(message, { selector: "[data-slot='toaster-title']" })).toBeInTheDocument();
+        await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", String(saved)));
+        await user.click(toggle);
+        await waitFor(() => expect(attempts).toBe(2));
+        expect(toggle).toHaveAttribute("aria-pressed", String(!saved));
+        // What was said about the first try goes; a lost connection's message belongs to the whole app.
+        if (!networkFailure) await waitFor(() => expect(screen.queryByText(message, { selector: "[data-slot='toaster-title']" })).not.toBeInTheDocument());
+        await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
+        await closeSaveModal(user);
+      },
+    );
+
+    it("waits for one cookbook change before accepting another, without losing focus", async () => {
+      const user = userEvent.setup();
+      let finish!: (value: { success: boolean }) => void;
+      const pending = new Promise<{ success: boolean }>((resolve) => { finish = resolve; });
+      const send = vi.fn(() => pending);
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: RecipeDetail,
+        loader: () => ({
+          recipe: { id: "recipe-1", title: "Test Recipe", description: null, servings: null, coverImageUrl: null, chef: { id: "user-1", username: "testchef" }, steps: [] },
+          isOwner: true,
+          cookbooks: [{ id: "cb-1", title: "Weeknights" }],
+          savedInCookbookIds: [],
+        }),
+        action: ({ request, params }) => clientAction({ request, params, serverAction: send } as never),
+      }]);
+      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      await screen.findByRole("heading", { name: "Test Recipe" });
+      await openSaveModalFromHeader();
+      const toggle = screen.getByTestId("cookbook-item-cb-1");
+      await user.click(toggle);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      expect(toggle).toHaveAttribute("aria-disabled", "true");
+      expect(toggle).not.toHaveAttribute("disabled");
+      expect(toggle).toHaveFocus();
+      await user.click(toggle);
+      expect(send).toHaveBeenCalledOnce();
+      await act(async () => { finish({ success: true }); });
+      await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
+      await closeSaveModal(user);
+    });
+
     it("optimistically toggles cookbook saves from the save modal", async () => {
       const user = userEvent.setup();
       const submittedIntents: Array<{ intent: string | null; cookbookId: string | null }> = [];
@@ -3373,10 +3582,12 @@ describe("Recipes $id Route", () => {
     describe("a send that is still on its way", () => {
       type Send = { form: Record<string, FormDataEntryValue>; answer: (result: object) => void; fail: (error: unknown) => void };
       let sends: Send[];
+      let keptIn: string[];
 
       // The recipe page with links away from it, on a server that answers only when the test says so.
       async function openRecipe() {
         sends = [];
+        keptIn = [];
         const held = (args: { request: Request }) => async () => {
           const form = Object.fromEntries(await args.request.formData());
           return new Promise<object>((answer, fail) => sends.push({ form, answer, fail }));
@@ -3393,11 +3604,12 @@ describe("Recipes $id Route", () => {
                 steps: [{ id: "step-1", stepNum: 1, stepTitle: null, description: "prep",
                   ingredients: [{ id: "ing-1", quantity: 1, unit: { name: "cup" }, ingredientRef: { name: "flour" } }], usingSteps: [] }],
               },
-              isOwner: false, cookbooks: [], savedInCookbookIds: [], isSaved: false,
+              isOwner: false, cookbooks: [{ id: "cb-1", title: "Weeknights" }], savedInCookbookIds: params.id === "recipe-1" ? [...keptIn] : [], isSaved: false,
             }),
             action: (args) => clientAction({ ...args, serverAction: held(args) } as never) as never,
           },
           { path: "/elsewhere", Component: () => <Link to="/recipes/recipe-1">Back to the recipe</Link> },
+          { path: "/login", Component: () => <h1>Log in</h1> },
           { path: "/shopping-list", action: (args) => shoppingListClientAction({ ...args, serverAction: held(args) } as never) as never },
         ]);
         render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
@@ -3448,6 +3660,81 @@ describe("Recipes $id Route", () => {
         await leave();
         await act(async () => sends[0].fail(error));
         await waitFor(() => expect(messages()).toEqual([SAVE_UNCONFIRMED]));
+      });
+
+      const tick = async () => {
+        await openSaveModalFromHeader();
+        await userEvent.click(await screen.findByRole("button", { name: "Weeknights" }));
+        await waitFor(() => expect(sends).toHaveLength(1));
+        await closeSaveModal(userEvent.setup());
+      };
+
+      it("says a cookbook change that ended at the login page after they left may not be in", async () => {
+        await openRecipe();
+        await tick();
+        await leave();
+        await act(async () => sends[0].fail(redirect("/login")));
+        await waitFor(() => expect(messages()).toEqual(["Your change to First Soup in Weeknights may not have been kept. Open the recipe to check."]));
+      });
+
+      it("says so too when they have started cooking since", async () => {
+        await openRecipe();
+        await tick();
+        await userEvent.click(screen.getByTestId("recipe-header-cook-action"));
+        await waitFor(() => expect(screen.queryByTestId("recipe-header-save-action")).not.toBeInTheDocument());
+        await act(async () => sends[0].fail(redirect("/login")));
+        await waitFor(() => expect(messages()).toEqual(["Your change to First Soup in Weeknights may not have been kept. Open the recipe to check."]));
+      });
+
+      it("says so too when they have opened and closed cook mode since", async () => {
+        await openRecipe();
+        await tick();
+        await userEvent.click(screen.getByTestId("recipe-header-cook-action"));
+        await userEvent.click(within(await screen.findByTestId("cook-mode-panel")).getByRole("button", { name: "Exit cook mode" }));
+        await screen.findByTestId("recipe-header-save-action");
+        await act(async () => sends[0].fail(redirect("/login")));
+        await waitFor(() => expect(messages()).toEqual(["Your change to First Soup in Weeknights may not have been kept. Open the recipe to check."]));
+      });
+
+      it("says a new cookbook that ended at the login page after they left may not be there", async () => {
+        await openRecipe();
+        await openSaveModalFromHeader();
+        await userEvent.type(await screen.findByLabelText("Create new cookbook"), "Soups");
+        await userEvent.click(screen.getByRole("button", { name: "Create & Save" }));
+        await waitFor(() => expect(sends).toHaveLength(1));
+        await closeSaveModal(userEvent.setup());
+        await leave();
+        await act(async () => sends[0].fail(redirect("/login")));
+        await waitFor(() => expect(messages()).toEqual(["Soups may not have been created with First Soup in it. Open the recipe to check."]));
+      });
+
+      it("takes them to log in, without a message, when they haven't gone anywhere since", async () => {
+        await openRecipe();
+        await tick();
+        await act(async () => sends[0].fail(redirect("/login")));
+        expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+        expect(messages()).toEqual([]);
+      });
+
+      it("still shows a cookbook change on its way after leaving and coming back, and keeps it once answered", async () => {
+        await openRecipe();
+        await tick();
+        await leave();
+        await comeBack();
+        expect(screen.getByTestId("recipe-header-save-action")).toHaveAccessibleName("Saved");
+        await openSaveModalFromHeader();
+        const toggle = await screen.findByRole("button", { name: "Weeknights" });
+        expect(toggle).toHaveAttribute("aria-pressed", "true");
+        expect(toggle).toHaveAttribute("aria-disabled", "true");
+        await userEvent.click(toggle);
+        expect(sends).toHaveLength(1);
+        keptIn = ["cb-1"];
+        await act(async () => sends[0].answer({ success: true }));
+        await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
+        expect(toggle).toHaveAttribute("aria-pressed", "true");
+        await closeSaveModal(userEvent.setup());
+        expect(screen.getByTestId("recipe-header-save-action")).toHaveAccessibleName("Saved");
+        expect(messages()).toEqual([]);
       });
 
       it("leaves a failure without an answer to the error page while they stay", async () => {

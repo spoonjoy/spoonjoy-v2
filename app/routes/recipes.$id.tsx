@@ -1,6 +1,8 @@
 import type { Route } from "./+types/recipes.$id";
 import { RecipeNutrition } from "~/components/recipe/RecipeNutrition";
 import { useFlag } from "~/domains/platform";
+import { keepPageWhenLost } from "~/lib/lost-request";
+import { isNetworkFailure } from "~/lib/network-failure";
 import { chefDisplayName } from "~/lib/username";
 import { recipePageTitle } from "~/lib/seo-titles";
 import { shareImageMeta } from "~/lib/og-metadata";
@@ -8,6 +10,7 @@ import {
   isRouteErrorResponse,
   useActionData,
   useFetcher,
+  useFetchers,
   useLoaderData,
   useLocation,
   useNavigation,
@@ -130,6 +133,28 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 export async function clientAction(args: Route.ClientActionArgs) {
   const { request, params, serverAction } = args;
   const formData = await request.clone().formData();
+  const intent = formData.get("intent");
+  if (intent === "addToCookbook" || intent === "removeFromCookbook" || intent === "createCookbookAndSave") {
+    // Given its own send, the sender hears of a lost connection too, and puts back what it showed.
+    return tellSenderOutcome(args, () => keepPageWhenLost({
+      request,
+      serverAction: async () => {
+        try {
+          const answer = await serverAction();
+          if (answer && typeof answer === "object" && "error" in answer
+            && answer.error && typeof answer.error === "object" && "message" in answer.error
+            && typeof answer.error.message === "string") {
+            return { ...answer, intent, error: answer.error.message };
+          }
+          return answer;
+        } catch (error) {
+          if (request.signal.aborted || isNetworkFailure(error)
+            || (error instanceof Response && error.status < 400)) throw error;
+          return { intent, error: "Spoonjoy's server answered with an error, so the cookbook change may not have been kept. Try it again." };
+        }
+      },
+    }));
+  }
   const confirmDeletion = (result: unknown) => {
     // Both delete implementations redirect here only after the delete/tombstone commit. A
     // single-fetch redirect is thrown, not returned; neither a 404 nor a login redirect proves it.
@@ -198,6 +223,16 @@ export function applyCreatedCookbookState(
   };
 }
 
+/** Names one recipe's change in one cookbook, for its send and for what is said about it. */
+function cookbookChangeKey(recipeId: string, cookbookId: string) {
+  return `change ${recipeId} in cookbook ${cookbookId}`;
+}
+
+function withCookbook(cookbookIds: string[], cookbookId: string, isIn: boolean) {
+  const others = cookbookIds.filter((id) => id !== cookbookId);
+  return isIn ? [...others, cookbookId] : others;
+}
+
 function recipeNotFoundDetails(error: unknown): { deleted: boolean; hidden: boolean } | null {
   if (!isRouteErrorResponse(error) || error.status !== 404) return null;
   const body = (error.data && typeof error.data === "object" ? error.data : {}) as { deleted?: unknown; hidden?: unknown };
@@ -220,10 +255,10 @@ export function ErrorBoundary() {
 
 // The cook's units hold across the page and cook mode, which replaces it, so the provider sits above both.
 export default function RecipeDetailRoute() {
-  const { unitSystem } = useLoaderData<typeof loader>();
+  const { unitSystem, recipe } = useLoaderData<typeof loader>();
   return (
     <UnitSystemProvider initialSystem={unitSystem}>
-      <RecipeDetail />
+      <RecipeDetail key={recipe.id} />
     </UnitSystemProvider>
   );
 }
@@ -320,11 +355,25 @@ function RecipeDetail() {
   const savingIntent = saveFetcher.formData?.get("intent");
   const isSaved = savingIntent ? savingIntent === "saveRecipe" : loaderData.isSaved === true;
 
-  // Track which cookbooks this recipe is saved in (optimistic UI)
-  const [savedCookbookIds, setSavedCookbookIds] = useState<Set<string>>(
-    () => new Set(savedInCookbookIds)
-  );
-  const isKept = isSaved || savedCookbookIds.size > 0;
+  // The cookbooks known to hold this recipe: the last ones loaded, plus the changes kept since.
+  const [savedCookbookIds, setSavedCookbookIds] = useState<string[]>(savedInCookbookIds);
+  const loadedCookbookIds = [...savedInCookbookIds].sort().join(" ");
+  const [appliedCookbookIds, setAppliedCookbookIds] = useState(loadedCookbookIds);
+  if (appliedCookbookIds !== loadedCookbookIds) {
+    setAppliedCookbookIds(loadedCookbookIds);
+    setSavedCookbookIds(savedInCookbookIds);
+  }
+  // A change on its way shows at once and goes back if it wasn't kept. It is read from the router, which
+  // still has it when the person leaves the recipe and comes back before the answer.
+  let shownCookbookIds = savedCookbookIds;
+  const changingCookbookIds: string[] = [];
+  for (const { key, formData } of useFetchers()) {
+    const cookbookId = String(formData?.get("cookbookId"));
+    if (key !== cookbookChangeKey(recipe.id, cookbookId)) continue;
+    changingCookbookIds.push(cookbookId);
+    shownCookbookIds = withCookbook(shownCookbookIds, cookbookId, formData?.get("intent") === "addToCookbook");
+  }
+  const isKept = isSaved || shownCookbookIds.length > 0;
   const [isAlreadyInList, setIsAlreadyInList] = useState(() => hasIngredientsInShoppingList);
   const loginRedirect = `/login?redirectTo=${encodeURIComponent(`/recipes/${recipe.id}`)}`;
 
@@ -351,6 +400,15 @@ function RecipeDetail() {
     if (typeof answer?.error === "string") toast(answer.error, { tone: "destructive" });
     else if (shownRecipeId.current === null) toast(unconfirmed, { id, tone: "destructive", duration: Infinity });
   }, []);
+  // How often they have gone anywhere, cook mode and back included: going back restores the old location key.
+  const timesMoved = useRef(0);
+  useEffect(() => () => { timesMoved.current += 1; }, [isLeaving, location.key]);
+  // A cookbook refusal stays until it is read or the change is tried again. No answer at all means a redirect to log
+  // in, which the router drops if they have gone anywhere since; a lost connection has its own message.
+  const tellCookbookFailure = (answer: ModerationAnswer | undefined, sentAt: number, id: string, unconfirmed: string) => {
+    if (typeof answer?.error === "string") toast(answer.error, { id, tone: "destructive", duration: Infinity });
+    else if (answer === undefined && timesMoved.current !== sentAt) toast(unconfirmed, { id, tone: "destructive", duration: Infinity });
+  };
   const lastHandledLoggedSpoonId = useRef<string | null>(null);
   const nutritionOn = useFlag("nutrition");
   const ingredientCount = recipe.steps.reduce((count, step) => count + step.ingredients.length, 0);
@@ -407,6 +465,11 @@ function RecipeDetail() {
 
   // State for Save modal (bottom sheet)
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const showingSaveModal = useRef(false);
+  useEffect(() => {
+    showingSaveModal.current = isSaveModalOpen && !isLeaving;
+    return () => { showingSaveModal.current = false; };
+  }, [isSaveModalOpen, isLeaving]);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isSpoonDialogOpen, setIsSpoonDialogOpen] = useState(false);
   // A cook the server could not save shows its message in the open dialog, which keeps the input.
@@ -420,6 +483,9 @@ function RecipeDetail() {
   const [isCoversDialogOpen, setIsCoversDialogOpen] = useState(false);
   const [isVariationDialogOpen, setIsVariationDialogOpen] = useState(false);
   const [newCookbookTitle, setNewCookbookTitle] = useState("");
+  const currentCookbookTitle = useRef(newCookbookTitle);
+  useEffect(() => { currentCookbookTitle.current = newCookbookTitle; }, [newCookbookTitle]);
+  const submittedCookbookTitle = useRef("");
   // The create's error belongs on the cookbook name field.
   const [createCookbookAnswer, setCreateCookbookAnswer] = useState<{ error?: unknown }>();
   const createCookbookErrors = useFormErrors(
@@ -450,7 +516,7 @@ function RecipeDetail() {
     }
   }, [actionData]);
 
-  const handleOpenSaveModal = useCallback(() => {
+  const handleOpenSaveModal = () => {
     if (!isAuthenticated) {
       window.location.assign(loginRedirect);
       return;
@@ -461,7 +527,7 @@ function RecipeDetail() {
     // dialog again starts from the dialog's own first focus instead.
     setCookbookToFocus(null);
     setIsSaveModalOpen(true);
-  }, [isAuthenticated, loginRedirect]);
+  };
 
   const handleAddToList = useCallback(() => {
     if (!isAuthenticated) {
@@ -639,12 +705,12 @@ function RecipeDetail() {
     ) {
       const nextState = applyCreatedCookbookState(
         availableCookbooks,
-        savedCookbookIds,
+        new Set(savedCookbookIds),
         result.newCookbook
       );
       setAvailableCookbooks(nextState.cookbooks);
-      setSavedCookbookIds(nextState.savedCookbookIds);
-      setNewCookbookTitle("");
+      setSavedCookbookIds([...nextState.savedCookbookIds]);
+      setNewCookbookTitle((current) => current.trim() === result.newCookbook?.title ? "" : current);
       setCookbookToFocus(result.newCookbook.id);
       lastHandledCreatedCookbookId.current = result.newCookbook.id;
     }
@@ -653,29 +719,30 @@ function RecipeDetail() {
   // A refused "Create & Save" (a title the user already has) shows its error under the field.
   useEffect(() => {
     const result = createCookbookFetcher.data as { intent?: unknown; error?: unknown } | undefined;
-    if (result?.intent === "createCookbookAndSave" && typeof result.error === "string") {
+    if (result?.intent === "createCookbookAndSave" && typeof result.error === "string"
+      && currentCookbookTitle.current.trim() === submittedCookbookTitle.current) {
       setCreateCookbookAnswer(result);
     }
   }, [createCookbookFetcher.data]);
 
-  const handleToggleCookbookSave = (cookbookId: string) => {
-    const isCurrentlySaved = savedCookbookIds.has(cookbookId);
-
-    // Optimistic UI update
-    setSavedCookbookIds((prev) => {
-      const next = new Set(prev);
-      if (isCurrentlySaved) {
-        next.delete(cookbookId);
+  const handleToggleCookbookSave = (cookbook: CookbookListItem) => {
+    const cookbookId = cookbook.id;
+    const isCurrentlySaved = shownCookbookIds.includes(cookbookId);
+    const change = cookbookChangeKey(recipe.id, cookbookId);
+    const form = new FormData();
+    form.set("intent", isCurrentlySaved ? "removeFromCookbook" : "addToCookbook");
+    form.set("cookbookId", cookbookId);
+    const sentAt = timesMoved.current;
+    toast.dismiss(change);
+    tellWhenAnswered(form, (answer) => {
+      if (answer?.success === true) {
+        setSavedCookbookIds((prev) => withCookbook(prev, cookbookId, !isCurrentlySaved));
       } else {
-        next.add(cookbookId);
+        tellCookbookFailure(answer, sentAt, change, `Your change to ${recipe.title} in ${cookbook.title} may not have been kept. Open the recipe to check.`);
       }
-      return next;
     });
-
-    submit(
-      { intent: isCurrentlySaved ? "removeFromCookbook" : "addToCookbook", cookbookId },
-      { method: "post" }
-    );
+    // A second tap before the toggle shows the change sends the same change again, which takes this one's place.
+    void submit(form, { method: "post", navigate: false, fetcherKey: change });
 
     /* istanbul ignore next -- @preserve PostHog client-only analytics */
     if (posthog) {
@@ -687,10 +754,19 @@ function RecipeDetail() {
   };
 
   const handleCreateAndSave = (title: string) => {
-    createCookbookFetcher.submit(
-      { intent: "createCookbookAndSave", title },
-      { method: "post" }
-    );
+    submittedCookbookTitle.current = title;
+    const form = new FormData();
+    form.set("intent", "createCookbookAndSave");
+    form.set("title", title);
+    const creation = `new cookbook for ${recipe.id}`;
+    const sentAt = timesMoved.current;
+    toast.dismiss(creation);
+    tellWhenAnswered(form, (answer) => {
+      // The open form shows a refusal of the title still in it.
+      if (showingSaveModal.current && currentCookbookTitle.current.trim() === title) return;
+      if (answer?.success !== true) tellCookbookFailure(answer, sentAt, creation, `${title} may not have been created with ${recipe.title} in it. Open the recipe to check.`);
+    });
+    void createCookbookFetcher.submit(form, { method: "post" });
 
     // PostHog: Track cookbook creation from recipe detail
     /* istanbul ignore next -- @preserve PostHog client-only analytics */
@@ -871,7 +947,7 @@ function RecipeDetail() {
             {availableCookbooks.length > 0 ? (
               <div className="space-y-2">
                 {availableCookbooks.map((cookbook) => {
-                  const isSaved = savedCookbookIds.has(cookbook.id);
+                  const isSaved = shownCookbookIds.includes(cookbook.id);
                   return (
                     <Toggle
                       key={cookbook.id}
@@ -879,7 +955,8 @@ function RecipeDetail() {
                       label={cookbook.title}
                       variant="outline"
                       pressed={isSaved}
-                      onPressedChange={() => handleToggleCookbookSave(cookbook.id)}
+                      disabledReason={changingCookbookIds.includes(cookbook.id) ? "Saving cookbook change" : undefined}
+                      onPressedChange={() => handleToggleCookbookSave(cookbook)}
                       className="w-full justify-start"
                       data-testid={`cookbook-item-${cookbook.id}`}
                     />
