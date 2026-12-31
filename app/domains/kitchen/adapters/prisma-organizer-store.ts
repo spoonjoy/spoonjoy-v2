@@ -1,8 +1,8 @@
 // The OrganizerStore on Prisma: D1 in the Worker, SQLite in tests. Type-only Prisma import, so this file is safe in any
 // bundle. D1 has no interactive transactions, so apply writes in the order that is safe to stop halfway: links are
 // added before any are removed, and organizers are deleted last, so a failed merge never takes a recipe off every tag.
-// Rows go in one at a time, which keeps each statement inside D1's bound-parameter limit, and a row another save put
-// in first (the same tag typed in two tabs) counts as written.
+// Each row has its own statement, which keeps it inside D1's bound-parameter limit, and a row another save put in first
+// (the same tag typed in two tabs) counts as written. Rows of one step are sent together, so many take one wait (#1855).
 import type { PrismaClient } from "@prisma/client";
 import type { OrganizerStore } from "../application/organizers";
 import { parseOrganizerKind, type Organizer, type OrganizerKind, type OrganizerLink } from "../model/organizer";
@@ -54,7 +54,8 @@ export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
       return recipe?.chefId ?? null;
     },
     async create(ownerId, kind, organizers) {
-      for (const { name, slug } of organizers) await unlessTaken(() => db.organizer.create({ data: { ownerId, kind, name, slug }, select: { id: true } }));
+      await Promise.all(organizers.map(({ name, slug }) =>
+        unlessTaken(() => db.organizer.create({ data: { ownerId, kind, name, slug }, select: { id: true } }))));
       const slugs = organizers.map((organizer) => organizer.slug);
       const rows = await db.organizer.findMany({ where: { ownerId, kind, slug: { in: slugs } }, select: ORGANIZER_SELECT });
       return slugs.map((slug) => toOrganizer(rows.find((row) => row.slug === slug)!));
@@ -67,8 +68,8 @@ export function prismaOrganizerStore(db: OrganizerDb): OrganizerStore {
       return rows.map((row) => toOrganizer(row.organizer));
     },
     async apply({ add, remove, deleteIds = [] }) {
-      for (const link of add) await unlessTaken(() => db.recipeOrganizer.create({ data: link, select: { recipeId: true } }));
-      for (const link of remove) await db.recipeOrganizer.deleteMany({ where: link });
+      await Promise.all(add.map((link) => unlessTaken(() => db.recipeOrganizer.create({ data: link, select: { recipeId: true } }))));
+      await Promise.all(remove.map((link) => db.recipeOrganizer.deleteMany({ where: link })));
       if (deleteIds.length) await db.organizer.deleteMany({ where: { id: { in: deleteIds } } });
     },
     async rename(from, { name, slug }) {
