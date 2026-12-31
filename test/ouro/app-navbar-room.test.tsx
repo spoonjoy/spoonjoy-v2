@@ -19,10 +19,10 @@ afterEach(cleanup);
 /** Room the links keep spare: Navbar's own margin for showing folded links again, and the difference between systems. */
 const SPARE = 32;
 
-async function renderBarAt(path: string) {
+async function renderBarAt(path: string, cookingNowCount = 0) {
   await page.viewport(1280, 720);
   const router = createMemoryRouter(
-    [{ path: "*", element: <ColorSchemeProvider storageKey="spoonjoy-theme"><AppNavbar userId="user-1" /></ColorSchemeProvider> }],
+    [{ path: "*", element: <ColorSchemeProvider storageKey="spoonjoy-theme"><AppNavbar userId="user-1" cookingNowCount={cookingNowCount} /></ColorSchemeProvider> }],
     { initialEntries: [path] },
   );
   const { container } = render(<RouterProvider router={router} />);
@@ -40,13 +40,15 @@ function linksAndRoom(container: HTMLElement) {
 }
 
 describe("the signed-in desktop bar at 1280px", () => {
-  it("shows every link on each of their pages, with room to spare", async () => {
-    const hrefs = [...(await renderBarAt("/")).querySelectorAll("[data-ouro-navbar-links] a")].map((link) => link.getAttribute("href")!);
+  // With a recipe in progress the bar also carries "Cooking · N", and a cook is the one who wants Plan and Shopping List
+  // one click away.
+  it.each([0, 1, 3])("shows every link on each of their pages, with room to spare, with %i in Cooking now", async (cooking) => {
+    const hrefs = [...(await renderBarAt("/", cooking)).querySelectorAll("[data-ouro-navbar-links] a")].map((link) => link.getAttribute("href")!);
     cleanup();
     expect(hrefs).toHaveLength(9);
 
     for (const href of hrefs) {
-      const container = await renderBarAt(href);
+      const container = await renderBarAt(href, cooking);
       const { needed, room } = linksAndRoom(container);
       expect(room - needed, `${href}: the links take ${needed}px of the bar's ${room}px`).toBeGreaterThanOrEqual(SPARE);
       await expect.element(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Kitchen", exact: true })).toBeVisible();
