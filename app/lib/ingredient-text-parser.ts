@@ -187,6 +187,14 @@ function withTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): Pa
   return { ...ingredient, unit, ingredientName }
 }
 
+/** A note after the food, "butter (softened)" or "butter, softened", the way it was typed: the model answers either. */
+function withTypedNote(ingredient: ParsedIngredient, typed: string): ParsedIngredient {
+  const note = /^(.+?)(?:,\s+|\s+\()([^(),]+)\)?$/
+  const name = ingredient.ingredientName
+  const written = [name.replace(note, '$1 ($2)'), name.replace(note, '$1, $2')].find((way) => typed.toLowerCase().includes(way.toLowerCase()))
+  return { ...ingredient, ingredientName: written ?? name }
+}
+
 /** The model turns a name around: "ground beef, 80% lean" for "80% lean ground beef". */
 function inTypedOrder(ingredient: ParsedIngredient, typed: string, words: Word[]): ParsedIngredient {
   const read = wordsOf(ingredient.ingredientName)
@@ -253,7 +261,7 @@ export function namedAsTyped(ingredients: ParsedIngredient[], text: string): Par
     return words
       .map((_, first) => first)
       .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
-      .map((first) => withTypedUnit(inTypedWords(read, food, typed, first, text), line))
+      .map((first) => withTypedNote(withTypedUnit(inTypedWords(read, food, typed, first, text), line), typed))
       .map((named) => ({ part, amount, named: noAmount && numberNamesFood(named.ingredientName) && !typesAmount(row, named) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
   }))
   const readFrom = new Set(placesOf.flatMap((places, at) =>
