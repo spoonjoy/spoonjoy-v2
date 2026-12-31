@@ -1,0 +1,17 @@
+{
+  "name": "saved-recipe-remove",
+  "endpoint": "DELETE /api/v1/saved-recipes/{id}",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_247",
+    "data": {
+      "recipeId": "id_036",
+      "inSaved": false,
+      "mutation": {
+        "clientMutationId": "opaque_248",
+        "replayed": false
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "organizers-read-empty",
+  "endpoint": "GET /api/v1/organizers",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_231",
+    "data": {
+      "changed": true,
+      "version": "f5c5d9434e64ea75",
+      "organizers": [],
+      "recipes": [],
+      "smartCookbooks": []
+    }
+  }
+}

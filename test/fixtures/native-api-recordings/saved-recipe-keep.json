@@ -1,0 +1,17 @@
+{
+  "name": "saved-recipe-keep",
+  "endpoint": "PUT /api/v1/saved-recipes/{id}",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_242",
+    "data": {
+      "recipeId": "id_036",
+      "inSaved": true,
+      "mutation": {
+        "clientMutationId": "opaque_243",
+        "replayed": false
+      }
+    }
+  }
+}

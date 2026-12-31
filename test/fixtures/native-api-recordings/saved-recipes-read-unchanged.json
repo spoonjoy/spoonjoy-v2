@@ -1,0 +1,13 @@
+{
+  "name": "saved-recipes-read-unchanged",
+  "endpoint": "GET /api/v1/saved-recipes",
+  "status": 200,
+  "body": {
+    "ok": true,
+    "requestId": "opaque_246",
+    "data": {
+      "changed": false,
+      "version": "177cefa472092831"
+    }
+  }
+}
