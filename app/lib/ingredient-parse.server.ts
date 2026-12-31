@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai/core/error'
 import { assertSendableOpenAIKey, createOpenAIClient, fetchWholeChatAnswer } from '~/lib/openai-client.server'
+import { namedAsTyped } from '~/lib/ingredient-text-parser'
 import { extractOpenAIErrorFields } from '~/lib/openai-error.server'
 import { captureLlmCallFailure, captureLlmCallSucceeded } from '~/lib/llm-telemetry.server'
 import {
@@ -242,6 +243,8 @@ Rules:
 10. Keep prep notes with the ingredient name (e.g., "flour, sifted", "onion, diced")
 11. Keep modifiers with ingredient name (e.g., "extra virgin olive oil", "kosher salt", "dark brown sugar")
 12. If input is empty or whitespace-only, return an empty ingredients array
+13. Copy the ingredient name from the text word for word, singular or plural as written ("6 granny smith apples" → "granny smith apples")
+14. "whole" can be part of the food's name: keep it there ("2 whole wheat tortillas" → 2, "whole", "whole wheat tortillas"; "1 cup whole milk" → 1, "cup", "whole milk"). When it only counts the food, it is just the unit ("1 whole egg" → 1, "whole", "egg")
 
 Parse each line or comma-separated ingredient independently.`
 
@@ -536,7 +539,7 @@ async function parseWithOpenAI(
     )
   }
 
-  return result.data.ingredients
+  return namedAsTyped(result.data.ingredients, text)
 }
 
 /**
@@ -577,7 +580,7 @@ async function parseWithGemini(
     )
   }
 
-  return result.data.ingredients
+  return namedAsTyped(result.data.ingredients, text)
 }
 
 /**

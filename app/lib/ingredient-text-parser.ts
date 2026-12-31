@@ -23,7 +23,7 @@ export const WHOLE_UNIT = 'whole'
  * Foods whose own name starts with "whole": whole wheat, whole milk, whole bean coffee. "Whole
  * cloves" are the spice, unless the line goes on to say garlic.
  */
-const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|beans?|kernels?|berry|cranberry|peeled\s+(?:\S+\s+)*tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
+const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|foods|earth|(?:fruit|nut)\s+[a-z]+|egg\s+mayo(?:nnaise)?|oats?|beans?|kernels?|berry|cranberry|peeled\s+(?:\S+\s+)*tomato(?:es)?|cloves?(?!.*\bgarlic\b))(?![\w-])/i
 
 /**
  * What follows an amount, without a leading "whole" that only counts the food, since "whole" is
@@ -31,6 +31,124 @@ const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|oats?|bea
  */
 export function withoutCountingWhole(text: string): string {
   return NAMED_WHOLE.test(text) ? text : text.replace(/^whole(?:[\s,]+|$)/i, '')
+}
+
+const WORD = /\p{N}+(?:[./]\p{N}+)*|[\p{L}\p{M}][\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{M}]+)*/gu
+const NUMBER_WORDS = new Map(Object.entries({
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12, half: 0.5,
+}))
+const isAmountWord = (word: string) => /^\p{N}/u.test(word) || NUMBER_WORDS.has(word)
+
+/** Units a model makes up for food that is only counted, where Spoonjoy writes "whole". */
+const COUNTED_AS = /^(?:pieces?|each|items?|units?)$/i
+const TYPED_PIECES = /\b(?:pieces?|pcs?|each|ea|items?|units?|chunks?)\b/i
+
+/** Where one ingredient of a line ends and the next, which starts with its amount, begins. */
+const NEXT_AMOUNT = /[\r\n]+|(?:[,;]\s+|\s(?:and|plus|&)\s+)(?=\p{N})/u
+
+function wordsOf(line: string) {
+  let end = 0
+  return [...line.matchAll(WORD)].map((match) => {
+    const gap = line.slice(end, match.index)
+    end = match.index + match[0].length
+    return { text: match[0], word: match[0].toLowerCase().replace(/’/g, "'"), start: match.index, end, gap }
+  })
+}
+
+type Word = ReturnType<typeof wordsOf>[number]
+
+function singularForms(word: string): string[] {
+  return ([[/ies$/, 'y'], [/ves$/, 'f'], [/es$/, ''], [/s$/, '']] as const)
+    .filter(([ending]) => ending.test(word))
+    .map(([ending, singular]) => word.replace(ending, singular))
+}
+
+/** The same word, or one is the other's plural. A corrected misspelling is a different word. */
+function sameWord(a: string, b: string): boolean {
+  return a === b || singularForms(a).includes(b) || singularForms(b).includes(a)
+}
+
+/** A space or a hyphen between two words is the cook's; other punctuation stays as read. */
+function joinAsTyped(read: string, typed: string): string {
+  const join = /^(?:-|\s+)$/
+  return join.test(read) && join.test(typed) ? typed.replace(/\s+/, ' ') : read
+}
+
+/** `ingredient` as `typed` says it, where `food`, its name without a leading "whole", starts at word `first`. */
+function inTypedWords(ingredient: ParsedIngredient, food: Word[], typed: string, first: number, text: string): ParsedIngredient {
+  const { ingredientName, quantity } = ingredient
+  const words = wordsOf(typed)
+  const lead = ingredientName.slice(0, food[0]!.start)
+  const saysWhole = food[0]!.gap !== lead
+  const name = food.map((read, at) => {
+    const { text: written, word, gap } = words[first + at]!
+    return (at > 0 ? joinAsTyped(read.gap, gap) : saysWhole ? '' : lead) + (word === read.word ? read.text : written)
+  }).join('') + ingredientName.slice(food.at(-1)!.end)
+
+  const whole = words[first - 1]?.word === 'whole' ? words[first - 1]! : undefined
+  const before = words.slice(0, whole ? first - 1 : first)
+  const counted = before.length > 0 && before.every(({ word }) => isAmountWord(word))
+  // "1 ginger, 2-inch piece" is a piece; "4 whole pitas" and "6 apples" are whole ones.
+  const onlyCounted = counted && first + food.length === words.length && !TYPED_PIECES.test(text) && sameAmount(amountOf(typed), quantity)
+  const unit = onlyCounted && COUNTED_AS.test(ingredient.unit) ? WHOLE_UNIT : ingredient.unit
+
+  // "1 cup skim or whole milk", or "skim/whole milk", is either one.
+  if (whole && (before.at(-1)?.word === 'or' || (before.length > 0 && /[/-]/.test(whole.gap)))) return ingredient
+  if (whole) {
+    const phrase = typed.slice(whole.start).split(/[,;]|\s(?:and|plus|&)\s/)[0]!
+    if (withoutCountingWhole(phrase) === phrase) {
+      // "5 whole cloves" read as 5 / clove / cloves: the unit is the food again.
+      const unitIsFood = food.some(({ word }) => sameWord(word, unit.toLowerCase()))
+      return { ...ingredient, unit: unitIsFood ? WHOLE_UNIT : unit, ingredientName: `${whole.text}${joinAsTyped(' ', words[first]!.gap)}${name}` }
+    }
+    // A capital can be a brand's: "1 Whole Foods rotisserie chicken".
+    if (counted && whole.text === 'whole' && unit.toLowerCase() === WHOLE_UNIT) return { ...ingredient, unit, ingredientName: name }
+  }
+  return { ...ingredient, unit, ingredientName: saysWhole ? `${lead}${name}` : name }
+}
+
+function amountOf(typed: string): number | undefined {
+  const line = stripApproximateWords(stripLeadingMarkers(typed.trim()))
+  return leadingQuantity(line)?.[0] ?? NUMBER_WORDS.get(line.split(/\s/)[0]!.toLowerCase())
+}
+
+/** The model rounds: "1/3 cup" comes back as 0.33. */
+function sameAmount(typed: number | undefined, read: number): boolean {
+  return typed !== undefined && Math.abs(typed - read) < 0.01
+}
+
+/** Each ingredient `text` lists, with its amount, or none where a sum like "1 cup plus 2 tbsp" gives it. */
+function typedParts(text: string) {
+  const parts: { typed: string; words: Word[]; amount: number | undefined }[] = []
+  let inSum = false
+  for (const typed of text.trim().split(NEXT_AMOUNT)) {
+    const onlyAmount = parseIngredientLine(typed) === null
+    if (!onlyAmount) parts.push({ typed, words: wordsOf(typed), amount: inSum ? undefined : amountOf(typed) ?? 1 })
+    inSum = onlyAmount
+  }
+  return parts
+}
+
+/**
+ * An AI model's reading of `text`, with each food named in the words the cook typed. The model
+ * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
+ * "apples" the next, which would list one line as two foods. A name stays as read when it wasn't
+ * typed with its amount, or when it was typed in several places that would name it differently.
+ */
+export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
+  const parts = typedParts(text)
+  return ingredients.map((ingredient) => {
+    const read = wordsOf(ingredient.ingredientName)
+    const food = read[0]?.word === 'whole' ? read.slice(1) : read
+    if (food.length === 0) return ingredient
+    const places = parts.flatMap(({ typed, words, amount }) => words
+      .map((_, first) => first)
+      .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
+      .map((first) => ({ amount, named: inTypedWords(ingredient, food, typed, first, text) })))
+    const names = new Set(places.map(({ named }) => `${named.unit} ${named.ingredientName}`.toLowerCase()))
+    const place = parts.length === 1 ? places[0] : places.find(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
+    return place && names.size === 1 ? place.named : ingredient
+  })
 }
 
 const UNICODE_FRACTIONS: Record<string, number> = {

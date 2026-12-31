@@ -592,6 +592,20 @@ describe('Ingredient Parsing', () => {
       })
     })
 
+    it.each([
+      ['wheat tortilla', 'wheat tortillas'],
+      ['whole wheat tortilla', 'whole wheat tortillas'],
+    ])('reads one line as one food, whether the model answers "%s" or "%s"', async (...answers) => {
+      for (const ingredientName of answers) {
+        mockCreate.mockResolvedValueOnce({
+          choices: [{ message: { content: JSON.stringify({ ingredients: [{ quantity: 2, unit: 'whole', ingredientName }] }) } }],
+        })
+        expect(await parseIngredients('2 whole wheat tortillas', TEST_API_KEY)).toEqual([
+          { quantity: 2, unit: 'whole', ingredientName: 'whole wheat tortillas' },
+        ])
+      }
+    })
+
     describe('compound ingredients', () => {
       it('parses compound ingredient (extra virgin olive oil)', async () => {
         mockCreate.mockResolvedValueOnce({
