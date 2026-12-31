@@ -195,7 +195,7 @@ describe("AppNavbar", () => {
     expect(screen.getByRole("link", { name: "Saved" })).toHaveAttribute("href", "/saved-recipes");
     expect(screen.getByRole("link", { name: "Cookbooks" })).toHaveAttribute("href", "/cookbooks");
     expect(screen.getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan");
-    expect(screen.getByRole("link", { name: "Shopping List" })).toHaveAttribute("href", "/shopping-list");
+    expect(screen.getByRole("link", { name: "Shopping" })).toHaveAttribute("href", "/shopping-list");
     expect(screen.getByRole("link", { name: "Chefs" })).toHaveAttribute("href", "/chefs");
     expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/search");
     expect(screen.queryByRole("link", { name: "List" })).not.toBeInTheDocument();

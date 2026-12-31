@@ -22,7 +22,7 @@ test.describe("Round trips on desktop", () => {
     const myRecipes = nav.getByRole("link", { name: "My Recipes", exact: true });
     const saved = nav.getByRole("link", { name: "Saved", exact: true });
     const cookbooks = nav.getByRole("link", { name: "Cookbooks", exact: true });
-    const shoppingList = nav.getByRole("link", { name: "Shopping List", exact: true });
+    const shoppingList = nav.getByRole("link", { name: "Shopping", exact: true });
     const chefs = nav.getByRole("link", { name: "Chefs", exact: true });
     const search = nav.getByRole("link", { name: "Search", exact: true });
 

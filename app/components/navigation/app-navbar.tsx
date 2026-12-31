@@ -1,7 +1,7 @@
 // The desktop bar: Ouro HX's Navbar with Spoonjoy's links and account actions. Its own module, so
 // a browser test can hold it to the real fonts (test/ouro/app-navbar-room.test.tsx).
 import { useLocation, useSearchParams } from "react-router";
-import { House } from "lucide-react";
+import { House, LogOut, UserRound } from "lucide-react";
 import type { OAuthProvider } from "~/lib/env.server";
 import { useAccountHref } from "~/hooks/use-redirect-hash";
 import { LogOutButton } from "~/components/navigation/log-out-button";
@@ -35,8 +35,9 @@ function getActiveNav(pathname: string): string | null {
 }
 
 // At 1280px, a common laptop width, these links fit the bar with room to spare under the app's own
-// fonts, so Navbar never folds them behind Menu there (test/ouro/app-navbar-room.test.tsx). "Search"
-// is the label the signed-out bar and the phone's tab bar give the same page.
+// fonts, so Navbar never folds them behind Menu there, even while recipes are cooking and the bar
+// carries "Cooking · N" (test/ouro/app-navbar-room.test.tsx). "Search" and "Shopping" are the labels
+// the phone's tab bar gives the same pages.
 const signedInLinks = [
   { label: "Kitchen", href: "/", nav: "kitchen" },
   { label: "Recipes", href: "/recipes", nav: "recipes" },
@@ -44,7 +45,7 @@ const signedInLinks = [
   { label: "Saved", href: "/saved-recipes", nav: "saved-recipes" },
   { label: "Cookbooks", href: "/cookbooks", nav: "cookbooks" },
   { label: "Plan", href: "/plan", nav: "plan" },
-  { label: "Shopping List", href: "/shopping-list", nav: "shopping" },
+  { label: "Shopping", href: "/shopping-list", nav: "shopping" },
   { label: "Chefs", href: "/chefs", nav: "chefs" },
   { label: "Search", href: "/search", nav: "search" },
 ];
@@ -107,15 +108,23 @@ export function AppNavbar({
         <>
           <CookingNowPill count={cookingNowCount} />
           <ColorSchemeToggle />
-          {/* An icon action, as on the phone's Kitchen row, since a ninth page link overflows the bar at 1280px and
-              folds every link behind Menu. */}
+          {/* Icon actions, as on the phone's Kitchen row: as words, they and a ninth page link overflow the bar at
+              1280px, and Navbar folds every link behind Menu. */}
           <Tooltip content="Households" side="bottom">
             <Button href="/households" variant="outline" tone="secondary" aria-label="Households" aria-current={currentNav === "households" ? "page" : undefined}>
               <House />
             </Button>
           </Tooltip>
-          <Button href="/account/settings" variant="outline" tone="secondary" aria-current={currentNav === "account" ? "page" : undefined}>Account</Button>
-          <LogOutButton variant="outline" tone="secondary">Log out</LogOutButton>
+          <Tooltip content="Account" side="bottom">
+            <Button href="/account/settings" variant="outline" tone="secondary" aria-label="Account" aria-current={currentNav === "account" ? "page" : undefined}>
+              <UserRound />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Log out" side="bottom">
+            <LogOutButton variant="outline" tone="secondary" aria-label="Log out">
+              <LogOut />
+            </LogOutButton>
+          </Tooltip>
         </>
       ) : (
         <>
