@@ -95,7 +95,7 @@ import {
 import { FOOD_IMAGE_SIZE_MESSAGE, FOOD_IMAGE_TYPE_MESSAGE } from "~/lib/recipe-image";
 import { sanitizeImagePromptAddition } from "~/lib/image-gen.server";
 import { productActivationPendingWebResponse } from "~/lib/saved-recipe-cutover.server";
-import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write } from "~/lib/d1-write-retry.server";
+import { d1UnavailableWebResponse, formWriteToken, idForWriteToken, isD1Unavailable, retryD1Write, savedEarlierAnswer, sentForm } from "~/lib/d1-write-retry.server";
 import { readableRecipeWhere } from "~/domains/kitchen";
 import { recipeViewerFor } from "~/lib/recipe-viewer.server";
 
@@ -1533,8 +1533,16 @@ async function handleRecipeDetailActionOnD1(
         return { kind: "response", response: data({ error: OBJECTIONABLE_CONTENT_MESSAGE, intent: "createCookbookAndSave" }, { status: 400 }) };
       }
       try {
-        const newCookbook = await createCookbookWithRecipeOnD1(d1, { userId, recipeId, title });
-        await notifyCookbookSave(context, notificationDbOnD1(d1), userId, recipeId);
+        const submission = new FormData();
+        submission.set("title", title);
+        submission.set("cookbookToken", String(formData.get("cookbookToken") ?? ""));
+        const sent = await sentForm(`cookbook-with-recipe:${recipeId}`, userId, submission, "cookbookToken");
+        const { savedEarlier, ...newCookbook } = await createCookbookWithRecipeOnD1(d1, { userId, recipeId, title, id: sent.id, sameForm: sent.sameForm });
+        if (savedEarlier && newCookbook.id !== sent.id) {
+          const earlier = { id: newCookbook.id, name: `“${newCookbook.title}”`, href: `/cookbooks/${newCookbook.id}` };
+          return { kind: "response", response: savedEarlierAnswer(sent, earlier, { intent: "createCookbookAndSave", newCookbook }) };
+        }
+        if (!savedEarlier) await notifyCookbookSave(context, notificationDbOnD1(d1), userId, recipeId);
         return { kind: "newCookbook", newCookbook };
       } catch (error) {
         if (isCookbookTitleUniqueConflict(error)) {

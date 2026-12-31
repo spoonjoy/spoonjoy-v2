@@ -67,7 +67,7 @@ import { confirmCookSessionRecipeDeletion } from "~/hooks/use-cook-session-sync"
 import { endTimerCook, forgetTimerCook } from "~/lib/cook/timer-cook";
 import { getCookProgressStorageKey, useRouteCookController } from "~/hooks/use-route-cook-controller";
 import { useResumeStepScroll } from "~/hooks/use-resume-step-scroll";
-import { finishWrite, unfinishedWriteToken } from "~/hooks/use-write-token";
+import { finishWrite, unfinishedWriteToken, useAnswerWriteToken } from "~/hooks/use-write-token";
 import { cookAutoStartStorageKey } from "~/lib/cook-session-sync";
 import { revalidateUnlessHashOnly } from "~/lib/hash-only-revalidation";
 import { keepPageWhenReloadFails, useQuietReload } from "~/lib/quiet-reload";
@@ -700,11 +700,13 @@ function RecipeDetail() {
     setIsAlreadyInList(hasIngredientsInShoppingList);
   }, [hasIngredientsInShoppingList]);
 
+  const createdCookbook = (createCookbookFetcher.data as { newCookbook?: CookbookListItem } | null | undefined)?.newCookbook;
+  const cookbookToken = useAnswerWriteToken(createCookbookFetcher.data, Boolean(createdCookbook));
+
   useEffect(() => {
     const result = createCookbookFetcher.data as { success?: unknown; newCookbook?: CookbookListItem } | undefined;
     if (
-      result?.success === true &&
-      result.newCookbook &&
+      result?.newCookbook &&
       lastHandledCreatedCookbookId.current !== result.newCookbook.id
     ) {
       const nextState = applyCreatedCookbookState(
@@ -714,8 +716,10 @@ function RecipeDetail() {
       );
       setAvailableCookbooks(nextState.cookbooks);
       setSavedCookbookIds([...nextState.savedCookbookIds]);
-      setNewCookbookTitle((current) => current.trim() === result.newCookbook?.title ? "" : current);
-      setCookbookToFocus(result.newCookbook.id);
+      if (result.success === true) {
+        setNewCookbookTitle((current) => current.trim() === result.newCookbook?.title ? "" : current);
+        setCookbookToFocus(result.newCookbook.id);
+      }
       lastHandledCreatedCookbookId.current = result.newCookbook.id;
     }
   }, [createCookbookFetcher.data, availableCookbooks, savedCookbookIds]);
@@ -762,6 +766,7 @@ function RecipeDetail() {
     const form = new FormData();
     form.set("intent", "createCookbookAndSave");
     form.set("title", title);
+    form.set("cookbookToken", cookbookToken);
     const creation = `new cookbook for ${recipe.id}`;
     const sentAt = timesMoved.current;
     toast.dismiss(creation);
