@@ -319,6 +319,11 @@ describe("an AI reading, named in the cook's words", () => {
     ['00 flour\nFlour, 500 g', [[500, 'g', 'flour']], [[500, 'g', 'flour']]],
     ['Onions, 3\nOnion powder, 1 tsp', [[3, 'whole', 'onions']], [[3, 'whole', 'onions']]],
     ['Milk, 2 cups\nWhole milk ricotta, 1 cup', [[2, 'cup', 'milk']], [[2, 'cup', 'milk']]],
+    ['00 flour\n1 5-lb bag flour', [[1, 'whole', 'flour'], [5, 'lb', 'flour']], [[1, 'whole', 'flour'], [5, 'lb', 'flour']]],
+    ['00 flour\n1,000 g flour', [[1, 'whole', 'flour'], [1000, 'g', 'flour']], [[1, 'whole', 'flour'], [1000, 'g', 'flour']]],
+    ['1 dozen eggs\n12 egg roll wrappers', [[12, 'whole', 'eggs']], [[12, 'whole', 'eggs']]],
+    ['2 lb apples (about 6)\n6 apple cider donuts', [[6, 'whole', 'apples']], [[6, 'whole', 'apples']]],
+    ['16 oz carton milk\n1 cup whole milk', [[1, 'carton', 'milk']], [[1, 'carton', 'milk']]],
     ['a couple of eggs\n2 large egg yolks', [[2, 'whole', 'eggs']], [[2, 'whole', 'eggs']]],
   ] as [string, Reading[], Reading[]][])('gives the amount and unit typed, and no other: %j', (text, read, expected) => {
     expect(namedAsTyped(read.map(([quantity, unit, ingredientName]) => ({ quantity, unit, ingredientName })), text)
