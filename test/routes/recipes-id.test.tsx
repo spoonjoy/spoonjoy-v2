@@ -3093,6 +3093,39 @@ describe("Recipes $id Route", () => {
       await closeSaveModal(user);
     });
 
+    it("keeps a name typed while Create & Save is waiting when the first cookbook is made, and says nothing", async () => {
+      const user = userEvent.setup();
+      let made = false;
+      let finish!: (value: object) => void;
+      const send = vi.fn(() => new Promise<object>((resolve) => { finish = resolve; }));
+      const Stub = createTestRoutesStub([{
+        path: "/recipes/:id",
+        Component: RecipeDetail,
+        loader: () => ({
+          ...saveModalMockData,
+          cookbooks: made ? [{ id: "cb-1", title: "Weeknights" }, { id: "cb-2", title: "Soups" }] : saveModalMockData.cookbooks,
+          savedInCookbookIds: made ? ["cb-2"] : [],
+        }),
+        action: ({ request, params }) => clientAction({ request, params, serverAction: send } as never),
+      }]);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
+      await screen.findByRole("heading", { name: "Save Modal Recipe" });
+      await openSaveModalFromHeader();
+      const input = screen.getByLabelText("Create new cookbook");
+      await user.type(input, "Soups");
+      await user.click(screen.getByRole("button", { name: "Create & Save" }));
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      await settleBrowserTasks();
+      await act(async () => { fireEvent.change(input, { target: { value: "Stews" } }); });
+      made = true;
+      await act(async () => { finish({ success: true, newCookbook: { id: "cb-2", title: "Soups" } }); });
+
+      expect(await screen.findByRole("button", { name: "Soups" })).toHaveAttribute("aria-pressed", "true");
+      expect(input).toHaveValue("Stews");
+      expect(document.querySelector("[data-slot='toaster-title']")).toBeNull();
+      await closeSaveModal(user);
+    });
+
     it.each(["addToCookbook", "removeFromCookbook", "createCookbookAndSave"])(
       "reports a refused %s once after leaving the recipe",
       async (intent) => {
