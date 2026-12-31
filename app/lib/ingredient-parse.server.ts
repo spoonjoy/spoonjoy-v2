@@ -245,6 +245,7 @@ Rules:
 12. If input is empty or whitespace-only, return an empty ingredients array
 13. Copy the ingredient name from the text word for word, singular or plural as written ("6 granny smith apples" → "granny smith apples")
 14. "whole" can be part of the food's name: keep it there ("2 whole wheat tortillas" → 2, "whole", "whole wheat tortillas"; "1 cup whole milk" → 1, "cup", "whole milk"). When it only counts the food, it is just the unit ("1 whole egg" → 1, "whole", "egg")
+15. A unit word or a number can be part of the food's name too: keep it there ("1 pound cake" → 1, "whole", "pound cake"; "1 head cheese" → 1, "whole", "head cheese"; "3-bean salad" → 1, "whole", "3-bean salad"; "2% milk" → 1, "whole", "2% milk"). Text with no amount is 1, "whole"
 
 Parse each line or comma-separated ingredient independently.`
 

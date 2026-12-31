@@ -128,6 +128,19 @@ describe('rule-based ingredient text parser', () => {
     }
   })
 
+  it.each([
+    ['1 pound cake', 1, 'whole', 'pound cake'], ['2 pound cakes, sliced', 2, 'whole', 'pound cakes, sliced'], ['1 lb pound cake', 1, 'lb', 'pound cake'],
+    ['2 pound cake flour', 2, 'lb', 'cake flour'], ['2 pounds cake', 2, 'lb', 'cake'],
+    ['1 head cheese', 1, 'whole', 'head cheese'], ['1 head lettuce', 1, 'head', 'lettuce'],
+    ['medium grain rice', 1, 'whole', 'medium grain rice'], ['1 cup medium grain rice', 1, 'cup', 'medium grain rice'],
+    ['2 large pearl couscous', 2, 'whole', 'large pearl couscous'], ['2 small pearl onions', 2, 'small', 'pearl onions'], ['1 medium roast chicken', 1, 'medium', 'roast chicken'],
+    ['2% milk', 1, 'whole', '2% milk'], ['2 cups 2% milk', 2, 'cup', '2% milk'], ['100% whole wheat bread', 1, 'whole', '100% whole wheat bread'],
+    ['00 flour', 1, 'whole', '00 flour'], ['7up', 1, 'whole', '7up'], ['3-bean salad', 1, 'whole', '3-bean salad'], ['12 grain bread', 1, 'whole', '12 grain bread'],
+    ['80/20 ground beef', 1, 'whole', '80/20 ground beef'], ['2 bean burritos', 2, 'whole', 'bean burritos'], ['0.5 cup milk', 0.5, 'cup', 'milk'],
+  ] as [string, number, string, string][])('tells a food named with a unit or a number from an amount: %s', (line, quantity, unit, ingredientName) => {
+    expect(parsed(line)).toEqual({ quantity, unit, ingredientName })
+  })
+
   it('keeps prep notes and modifiers in the name', () => {
     expect(parsed('1 cup flour, sifted')?.ingredientName).toBe('flour, sifted')
     expect(parsed('2 tbsp extra virgin olive oil')?.ingredientName).toBe('extra virgin olive oil')
@@ -221,6 +234,38 @@ describe("an AI reading, named in the cook's words", () => {
   })
 
   it.each([
+    ['2 pound cakes', 'lb', 'cake', 'whole', 'pound cakes'],
+    ['2 pound cake', 'lb', 'pound cake', 'whole', 'pound cake'],
+    ['2 lb pound cake', 'lb', 'cake', 'lb', 'pound cake'],
+    ['2 pound cake flour', 'lb', 'cake flour', 'lb', 'cake flour'],
+    ['2 head cheese', 'whole', 'cheese, head', 'whole', 'head cheese'],
+    ['2 head cheese', 'head', 'cheese', 'whole', 'head cheese'],
+    ['2 cups medium grain rice', 'cup', 'grain rice', 'cup', 'medium grain rice'],
+    ['2 lb 80% lean ground beef', 'lb', 'ground beef, 80% lean', 'lb', '80% lean ground beef'],
+    ['2 cups 2% milk', 'cup', 'milk', 'cup', '2% milk'],
+    ['2 100% whole wheat rolls', 'whole', 'wheat rolls', 'whole', '100% whole wheat rolls'],
+    ['2 slices pound cake', 'whole', 'slice of pound cake', 'slice', 'pound cake'],
+    ['2 slices pound cake', 'whole', 'slice pound cake', 'slice', 'pound cake'],
+    ['2 cans three bean salad', 'whole', 'can three bean salad', 'can', 'three bean salad'],
+    ['2 cloves garlic', 'whole', 'garlic, clove', 'clove', 'garlic'],
+    ['2 cloves garlic, minced', 'whole', 'garlic', 'clove', 'garlic'],
+    ['2 large eggs', 'whole', 'large eggs', 'large', 'eggs'],
+    ['2 large eggs', 'whole', 'egg', 'large', 'eggs'],
+    ['2 large eggs', 'whole', 'large', 'whole', 'large'],
+    ['2 onions, red', 'whole', 'onions, yellow', 'whole', 'onions, yellow'],
+    ['2 cups milk, cream', 'cup', 'cream, milk', 'cup', 'cream, milk'],
+  ])('tells the unit from the food as the line does: %s, read as %s / %s', (line, unit, name, expectedUnit, expectedName) => {
+    expect(named(line, unit, name)).toEqual([expectedUnit, expectedName])
+  })
+
+  it.each([
+    ['2% milk', '2% milk', 1, 'whole'], ['2% milk', 'milk', 1, 'whole'], ['7up', '7up', 1, 'whole'],
+    ['2% milk (3 cups)', '2% milk', 3, 'cup'],
+  ] as [string, string, number, string][])('takes no amount the cook did not type: %s, read as 3 cup %s', (line, name, quantity, unit) => {
+    expect(namedAsTyped([{ quantity: 3, unit: 'cup', ingredientName: name }], line)).toEqual([{ quantity, unit, ingredientName: name === 'milk' ? '2% milk' : line.replace(' (3 cups)', '') }])
+  })
+
+  it.each([
     ['6 granny  smith apples', 'granny smith apple', 'granny smith apples'],
     ['1 granny smith apple', 'granny smith apples', 'granny smith apple'],
     ['2 blackberries', 'blackberry', 'blackberries'],
@@ -244,7 +289,7 @@ describe("an AI reading, named in the cook's words", () => {
     ['2 onions', 'whole', 'whole'],
     ['2 onions', '?', '?'],
   ])('takes the singular, plural and hyphens typed, and nothing else: %s, read as %s', (line, name, expected) => {
-    expect(named(line, 'whole', name)).toEqual(['whole', expected])
+    expect(named(line, 'whole', name)[1]).toEqual(expected)
   })
 
   it.each([

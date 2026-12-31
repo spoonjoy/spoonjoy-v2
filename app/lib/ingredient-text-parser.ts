@@ -14,6 +14,8 @@ import type { ParsedIngredient } from '~/lib/ingredient-parse.server'
 //   Measured units are every name in the unit table that converts amounts
 //   (app/domains/food-knowledge/model/units.ts), so a unit Spoonjoy can convert is one the parser
 //   reads, quarts and fluid ounces included;
+// - a unit word or number that names the food stays in the name: "1 pound cake" is
+//   1 / whole / pound cake, and "2% milk" is 1 / whole / 2% milk;
 // - a line with no quantity is quantity 1 ("pinch of salt", "salt");
 // - a line with no ingredient name ("2 cups") is skipped.
 
@@ -32,6 +34,21 @@ const NAMED_WHOLE = /^whole\s+(?:wheat|grains?|meal|milk|fat|rye|spelt|foods|ear
 export function withoutCountingWhole(text: string): string {
   return NAMED_WHOLE.test(text) ? text : text.replace(/^whole(?:[\s,]+|$)/i, '')
 }
+
+/**
+ * Foods whose own name starts with a word that is a unit elsewhere: "1 pound cake" is one cake.
+ * "2 pound cake flour" is two pounds of cake flour.
+ */
+const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|mix|yeast|crumbs?|batter|frosting)\b)|head\s+cheese|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+coffee|firm\s+tofu))(?![\w-])/i
+
+/** Foods whose own name starts with a number, which is no amount: 2% milk, 00 flour, 7up, 3-bean salad, 80/20 ground beef. */
+const NAMED_NUMBER = /^(?:\d+(?:\.\d+)?\s*%|0+\s+\p{L}|7[\s-]?up\b|\d+-(?:bean|grain|spice|cheese|layer|seed)\b|(?:[3-9]|\d\d)\s+grain\s+\p{L}|5\s+spice\b|3\s+bean\s+(?:salad|soup|chili)\b|\d\d\/\d\d\s+(?:lean\s+)?(?:ground|beef|chuck)\b)/iu
+
+/** Whether the unit word that starts `text` belongs to the food's name. */
+export const unitNamesFood = (text: string) => NAMED_UNIT.test(text)
+
+/** Whether the number that starts `text` belongs to the food's name. */
+export const numberNamesFood = (text: string) => NAMED_NUMBER.test(text)
 
 const WORD = /\p{N}+(?:[./]\p{N}+)*|[\p{L}\p{M}][\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{M}]+)*/gu
 const NUMBER_WORDS = new Map(Object.entries({
@@ -109,6 +126,7 @@ function inTypedWords(ingredient: ParsedIngredient, food: Word[], typed: string,
 
 function amountOf(typed: string): number | undefined {
   const line = stripApproximateWords(stripLeadingMarkers(typed.trim()))
+  if (numberNamesFood(line)) return undefined
   return leadingQuantity(line)?.[0] ?? NUMBER_WORDS.get(line.split(/\s/)[0]!.toLowerCase())
 }
 
@@ -117,14 +135,59 @@ function sameAmount(typed: number | undefined, read: number): boolean {
   return typed !== undefined && Math.abs(typed - read) < 0.01
 }
 
+/** `text` without the unit it starts with ("slices pound cake", "slice of pound cake"), and that unit. */
+function splitUnit(text: string): { unit: string; name: string } | undefined {
+  const tokens = text.split(/\s+/)
+  const found = leadingUnit(tokens)
+  if (!found) return undefined
+  const of = tokens[found[1]]?.toLowerCase() === 'of' ? 1 : 0
+  return { unit: found[0], name: tokens.slice(found[1] + of).join(' ') }
+}
+
+/** The model leaves the typed unit in the name: "slice of pound cake", "large eggs", "garlic, clove". */
+function withoutTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): ParsedIngredient {
+  if (ingredient.unit.toLowerCase() !== WHOLE_UNIT || line.unit === WHOLE_UNIT) return ingredient
+  const [, food, last] = /^(.+),\s*(\S+)$/.exec(ingredient.ingredientName) ?? []
+  const split = food && splitUnit(last!)?.unit === line.unit ? { unit: line.unit, name: food } : splitUnit(ingredient.ingredientName)
+  return split?.name && split.unit === line.unit ? { ...ingredient, ingredientName: split.name } : ingredient
+}
+
+/** `ingredient` with the unit and the start of the name that its typed `line` gives, where the two agree on the rest. */
+function withTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): ParsedIngredient {
+  let { unit, ingredientName } = ingredient
+  const typed = line.ingredientName
+  const startsWith = (start: string) => typed.toLowerCase().startsWith(start.toLowerCase())
+  if (unitNamesFood(typed)) {
+    const { unit: taken, name } = splitUnit(typed)!
+    if (name.toLowerCase().startsWith(ingredientName.toLowerCase())) ingredientName = typed.slice(0, typed.length - name.length) + ingredientName
+    if (startsWith(ingredientName) && splitUnit(unit)?.unit === taken) unit = line.unit
+  }
+  const [percent] = /^\d+(?:\.\d+)?\s*%\s*/.exec(typed) ?? []
+  if (percent && startsWith(percent + ingredientName)) ingredientName = percent + ingredientName
+  if (unit.toLowerCase() === WHOLE_UNIT && startsWith(ingredientName)) unit = line.unit
+  return { ...ingredient, unit, ingredientName }
+}
+
+/** The model turns a name around: "ground beef, 80% lean" for "80% lean ground beef". */
+function inTypedOrder(ingredient: ParsedIngredient, typed: string, words: Word[]): ParsedIngredient {
+  const read = wordsOf(ingredient.ingredientName)
+  if (!/,\s/.test(ingredient.ingredientName)) return ingredient
+  for (let first = 0; first + read.length <= words.length; first += 1) {
+    const run = words.slice(first, first + read.length)
+    const phrase = typed.slice(run[0]!.start, run.at(-1)!.end)
+    if (!phrase.includes(',') && read.every(({ word }) => run.some((other) => sameWord(other.word, word)))) return { ...ingredient, ingredientName: phrase }
+  }
+  return ingredient
+}
+
 /** Each ingredient `text` lists, with its amount, or none where a sum like "1 cup plus 2 tbsp" gives it. */
 function typedParts(text: string) {
-  const parts: { typed: string; words: Word[]; amount: number | undefined }[] = []
+  const parts: { typed: string; line: ParsedIngredient; words: Word[]; amount: number | undefined }[] = []
   let inSum = false
   for (const typed of text.trim().split(NEXT_AMOUNT)) {
-    const onlyAmount = parseIngredientLine(typed) === null
-    if (!onlyAmount) parts.push({ typed, words: wordsOf(typed), amount: inSum ? undefined : amountOf(typed) ?? 1 })
-    inSum = onlyAmount
+    const line = parseIngredientLine(typed)
+    if (line) parts.push({ typed, line, words: wordsOf(typed), amount: inSum ? undefined : amountOf(typed) ?? 1 })
+    inSum = line === null
   }
   return parts
 }
@@ -138,16 +201,22 @@ function typedParts(text: string) {
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
   const parts = typedParts(text)
   return ingredients.map((ingredient) => {
-    const read = wordsOf(ingredient.ingredientName)
-    const food = read[0]?.word === 'whole' ? read.slice(1) : read
-    if (food.length === 0) return ingredient
-    const places = parts.flatMap(({ typed, words, amount }) => words
-      .map((_, first) => first)
-      .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
-      .map((first) => ({ amount, named: inTypedWords(ingredient, food, typed, first, text) })))
+    const places = parts.flatMap(({ typed, line, words, amount }) => {
+      const read = inTypedOrder(withoutTypedUnit(ingredient, line), typed, words)
+      const readWords = wordsOf(read.ingredientName)
+      const food = readWords[0]?.word === 'whole' ? readWords.slice(1) : readWords
+      if (food.length === 0) return []
+      return words
+        .map((_, first) => first)
+        .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
+        .map((first) => ({ amount, named: withTypedUnit(inTypedWords(read, food, typed, first, text), line) }))
+    })
     const names = new Set(places.map(({ named }) => `${named.unit} ${named.ingredientName}`.toLowerCase()))
     const place = parts.length === 1 ? places[0] : places.find(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
-    return place && names.size === 1 ? place.named : ingredient
+    if (!place || names.size !== 1) return ingredient
+    // "2% milk" says no amount, and the model makes one up: a cup, a litre.
+    const noAmount = numberNamesFood(text.trim()) && !/\p{N}/u.test(text.trim().replace(/^\S+/, ''))
+    return noAmount ? { ...place.named, quantity: 1, unit: WHOLE_UNIT } : place.named
   })
 }
 
@@ -327,7 +396,7 @@ export function parseIngredientLine(line: string): ParsedIngredient | null {
   let rest = stripApproximateWords(stripLeadingMarkers(line.trim()))
 
   let quantity = 1
-  const read = leadingQuantity(rest)
+  const read = numberNamesFood(rest) ? null : leadingQuantity(rest)
   if (read) {
     quantity = read[0]
     // With no amount, "whole" describes the food: "whole peppercorns" aren't ground ones.
@@ -336,7 +405,7 @@ export function parseIngredientLine(line: string): ParsedIngredient | null {
 
   let unit = WHOLE_UNIT
   const tokens = rest.split(/\s+/).filter(Boolean)
-  const found = leadingUnit(tokens)
+  const found = unitNamesFood(rest) ? undefined : leadingUnit(tokens)
   if (found) {
     unit = found[0]
     tokens.splice(0, found[1])

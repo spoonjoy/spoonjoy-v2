@@ -1,4 +1,4 @@
-import { withoutCountingWhole } from "~/lib/ingredient-text-parser";
+import { numberNamesFood, unitNamesFood, withoutCountingWhole } from "~/lib/ingredient-text-parser";
 
 export type ParsedItemDraft = {
   quantity: string;
@@ -105,7 +105,7 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
   }
 
   const amountMatch = normalized.match(/^((?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?)\s+(.+)$/);
-  if (!amountMatch) {
+  if (!amountMatch || numberNamesFood(normalized)) {
     return {
       quantity: "",
       unitName: "",
@@ -139,7 +139,7 @@ export function parseShoppingItemFallback(text: string): ParsedItemDraft {
     };
   }
 
-  const unit = unitWord(first);
+  const unit = unitNamesFood(remainder) ? null : unitWord(first);
   if (!unit) {
     return {
       quantity: String(parsedQuantity),
