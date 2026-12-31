@@ -39,7 +39,7 @@ export function withoutCountingWhole(text: string): string {
  * Foods whose own name starts with a word that is a unit elsewhere: "1 pound cake" is one cake.
  * "2 pound cake flour" is two pounds of cake flour.
  */
-const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|yeast|crumbs?|batter|frosting)\b)|head\s+cheese|can\s+openers?|T[\s-]bones?(?!\s+(?:broth|stock|marrow|meal)\b)|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:salsa|sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+coffee|firm\s+tofu))(?![\w-])/i
+const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|yeast|crumbs?|batter|frosting)\b)|head\s+(?:cheese|&\s+shoulders)|can\s+openers?|stick\s+blenders?|T[\s-]bones?(?!\s+(?:broth|stock|marrow|meal)\b)|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:salsa|cheddar|sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+(?:[a-z]+\s+)*coffee|firm\s+tofu))(?![\w-])/i
 
 /** Foods whose own name starts with a number, which is no amount: 2% milk, 00 flour, 7up, 3-bean salad, 80/20 ground beef. */
 const NAMED_NUMBER = /^(?:\d+(?:\.\d+)?\s*%|0+\s+\p{L}|7[\s-]?up\b|\d+-(?:bean|grain|spice|cheese|layer|seed)\b|\d+\s+grain\s+(?:bread|loaf|cereal|flour)\b|5\s+spice(?:\s+(?:powder|blend|mix|seasoning))?\s*(?=$|[,(])|(?:[3-9]|\d\d)\s+bean\s+(?:salad|soup|chili)\b|7\s+layer\s+(?:dip|salad|cake)\b|\d\d\/\d\d?\s+(?:lean\s+)?(?:ground|beef|chuck)\b)/iu
@@ -150,7 +150,7 @@ function splitUnit(text: string): { unit: string; name: string } | undefined {
  * noodles", "medium salsa".
  */
 function withoutTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): ParsedIngredient {
-  if (ingredient.unit.toLowerCase() !== WHOLE_UNIT || !(line.unit in COUNTED_UNIT_GROUPS)) return ingredient
+  if (ingredient.unit.toLowerCase() !== WHOLE_UNIT || !(line.unit in COUNTED_UNIT_GROUPS) || !sameAmount(line.quantity, ingredient.quantity)) return ingredient
   const [, food, last] = /^(.+),\s*(\S+)$/.exec(ingredient.ingredientName) ?? []
   const split = food && splitUnit(last!)?.unit === line.unit ? { unit: line.unit, name: food } : splitUnit(ingredient.ingredientName)
   return split?.name && split.unit === line.unit ? { ...ingredient, ingredientName: split.name } : ingredient
@@ -173,7 +173,8 @@ function withTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): Pa
     ingredientName = `${number}${unit} ${ingredientName}`
     unit = WHOLE_UNIT
   }
-  if (unit.toLowerCase() === WHOLE_UNIT && startsWith(ingredientName)) unit = line.unit
+  // "2 lb apples (about 6)" read as 6 / whole isn't 6 lb.
+  if (unit.toLowerCase() === WHOLE_UNIT && startsWith(ingredientName) && sameAmount(line.quantity, ingredient.quantity)) unit = line.unit
   return { ...ingredient, unit, ingredientName }
 }
 
@@ -194,10 +195,14 @@ function saysNoAmount({ ingredientName }: ParsedIngredient): boolean {
   return numberNamesFood(ingredientName) && !wordsOf(ingredientName).slice(1).some(({ word }) => isAmountWord(word) || UNIT_ALIASES.has(word))
 }
 
-/** Whether the cook typed `unit`, as "carton" in "2% milk, carton". */
-function typesUnit(row: string, unit: string): boolean {
+/** Whether `row` gives the numbered food `named` the amount read: "2% milk, carton", "7up x2", "2% milk, 2 bottles". */
+function typesAmount(row: string, { quantity, unit, ingredientName }: ParsedIngredient): boolean {
   const written = (word: string) => UNIT_ALIASES.get(word) ?? word
-  return wordsOf(row).some(({ word }) => sameWord(written(word), written(unit.toLowerCase())))
+  const rest = row.replace(/^[\d.]+(?:\/\d+)?/.exec(ingredientName)![0], '')
+  const words = wordsOf(rest)
+  const unitWords = wordsOf(unit)
+  if (unitWords.length > 0 && unitWords.every((read) => words.some(({ word }) => sameWord(written(word), written(read.word))))) return true
+  return quantity !== 1 && [...rest.matchAll(/\p{N}+(?:[./]\p{N}+)*/gu)].some(([number]) => sameAmount(leadingQuantity(number)?.[0], quantity))
 }
 
 /** Each ingredient `text` lists, with its amount, or none where the line has none of its own or a sum like "1 cup plus 2 tbsp" gives it. */
@@ -239,7 +244,7 @@ export function namedAsTyped(ingredients: ParsedIngredient[], text: string): Par
         .map((_, first) => first)
         .filter((first) => first + food.length <= words.length && food.every(({ word }, at) => sameWord(words[first + at]!.word, word)))
         .map((first) => withTypedUnit(inTypedWords(read, food, typed, first, text), line))
-        .map((named) => ({ amount, named: noAmount && numberNamesFood(named.ingredientName) && !typesUnit(row, named.unit) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
+        .map((named) => ({ amount, named: noAmount && numberNamesFood(named.ingredientName) && !typesAmount(row, named) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
     })
     const itsPlaces = parts.length === 1 ? places.slice(0, 1) : places.filter(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
     const names = new Set(places.map(({ named }) => named.ingredientName.toLowerCase()))
