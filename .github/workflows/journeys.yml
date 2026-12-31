@@ -136,9 +136,9 @@ jobs:
   # The full suite runs in three parts side by side, each on its own runner with its own QA stack
   # (SPOONJOY_QA_RUN_PART names a later part's stack), because in one job it had grown to 25 to 38
   # minutes against the 40-minute timeout, and in two it still took a median of 27 (#635). Part 1
-  # runs the HX census and about a twelfth of the other journeys; parts 2 and 3 run the personas
-  # setup and the rest (Playwright's --shard, weighted in "Run test suite"); part 2 takes fewer, as it
-  # also runs the Move in journeys. The affected specs of a pull request and the
+  # runs the HX census and about a ninth of the other journeys; parts 2 and 3 run the personas
+  # setup and the rest (Playwright's --shard, weighted in "Run test suite"). Part 2 takes fewer, as it
+  # also runs the Move in journeys, and part 3 first runs the parity capture alone. The affected specs of a pull request and the
   # explore suite still run as one part. A pull request's full suite runs part 1 only, unless
   # `changes` says parts=2 (a changed journey spec or the `journeys-full` label); the merge queue, main and the schedule run all three. The required `journeys` check is the `journeys-result`
   # job below, which passes only when every part passed.
@@ -416,21 +416,35 @@ jobs:
           PART: ${{ matrix.part }}
           # The full suite is always split in three, even when a pull request runs only part 1.
           PARTS: 3
-          # How Playwright shares the journeys out: part 1 also runs the census and part 2 the Move in
-          # journeys, which slow its own, so part 3 takes the most and the parts end close together (#635).
+          # How Playwright shares the journeys out: part 1 also runs the census, part 2 the Move in
+          # journeys, which slow its own, and part 3 the parity capture, so the parts end close together (#635).
           # Weigh a change here by how long the tests take, not by how many move: the first tests of part 3 are
           # the desktop cooking journeys, and are long.
-          PWTEST_SHARD_WEIGHTS: "8:37:55"
+          PWTEST_SHARD_WEIGHTS: "11:43:46"
           # Only the daily and hand-started runs time the 500-recipe move-in (tag @move-in-timed): its
           # 461 photos take the cleanup about 15 minutes to delete, too long for every pull request.
           TIME_LARGE_MOVE_IN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: |
+          # The parity capture (e2e/journeys/parity.desktop.journey.ts) photographs the seeded kitchen, so it runs
+          # alone, before any journey that writes, and with the chef's one cook taken out: the Apple app's parity
+          # kitchen has no cooks. The cook goes back whatever happened, because the journeys after it need the
+          # whole seed. Leaves the first failure's code in $parity.
+          parity=0
+          run_parity() {
+            { node scripts/retry-cloudflare.mjs -- pnpm run seed:qa:kitchen -- --risotto-cook out && pnpm run test:journeys:parity; } || parity=$?
+            local back=0
+            node scripts/retry-cloudflare.mjs -- pnpm run seed:qa:kitchen -- --risotto-cook back || back=$?
+            if [ "$parity" -eq 0 ]; then parity=$back; fi
+          }
           if [ "$SUITE" = "explore" ]; then
             pnpm run explore:qa
           elif [ "$MODE" = "affected" ]; then
             set -f # SPECS is split on spaces and never globbed.
+            specs=()
+            parity_chosen=""
             for spec in $SPECS; do
               [[ "$spec" =~ ^e2e/journeys/[A-Za-z0-9_-]+(\.(mobile|desktop))?\.journey\.ts$ ]] || { echo "::error::Unexpected spec: $spec"; exit 1; }
+              if [ "$spec" = e2e/journeys/parity.desktop.journey.ts ]; then parity_chosen=true; else specs+=("$spec"); fi
             done
             census=0
             # Without the census, the personas setup (personas.setup.ts and scratch/) runs as the
@@ -442,11 +456,20 @@ jobs:
               pnpm run test:journeys:census || census=$?
               deps=(--no-deps)
             fi
+            if [ -n "$parity_chosen" ]; then
+              if [ "$CENSUS" != "true" ]; then
+                node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --project personas
+                deps=(--no-deps)
+              fi
+              run_parity
+            fi
             # Only pull requests run the affected specs, so the timed 500-recipe move-in stays out here.
-            # shellcheck disable=SC2086 # SPECS is a checked, space-separated list of paths.
-            node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts "${deps[@]}" \
-              --project iphone-webkit --project desktop-chrome --grep-invert "@ouro-census|@move-in-timed" $SPECS
-            exit "$census"
+            if [ "${#specs[@]}" -gt 0 ]; then
+              node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts "${deps[@]}" \
+                --project iphone-webkit --project desktop-chrome --grep-invert "@ouro-census|@move-in-timed" "${specs[@]}"
+            fi
+            [ "$census" -ne 0 ] && exit "$census"
+            exit "$parity"
           elif [ "$PART" = "1" ]; then
             echo "census_ran=true" >> "$GITHUB_OUTPUT"
             census=0
@@ -458,7 +481,8 @@ jobs:
             # sign-ins. Part 2 also runs the Move in journeys (tag @move-in, left out of every shard):
             # each moves a whole kitchen in, so they run in a process of their own beside the shard,
             # on this part's stack and sign-ins, with one worker and their own report and results
-            # folders; their log lines stream with a [move-in] prefix.
+            # folders; their log lines stream with a [move-in] prefix. Part 3 also runs the parity capture,
+            # left out of every shard by its file's name, before its shard writes anything.
             node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --project personas
             move_in_pid=""
             if [ "$PART" = "2" ]; then
@@ -467,12 +491,14 @@ jobs:
               pnpm run test:journeys:move-in "${timed[@]}" > >(sed -u 's/^/[move-in] /') 2>&1 &
               move_in_pid=$!
             fi
+            if [ "$PART" = "3" ]; then run_parity; fi
             rest=0
             node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps \
-              --project iphone-webkit --project desktop-chrome --grep-invert "@ouro-census|@move-in" --shard="$PART/$PARTS" || rest=$?
+              --project iphone-webkit --project desktop-chrome --grep-invert "@ouro-census|@move-in|parity.desktop" --shard="$PART/$PARTS" || rest=$?
             move_in=0
             if [ -n "$move_in_pid" ]; then wait "$move_in_pid" || move_in=$?; fi
             [ "$rest" -ne 0 ] && exit "$rest"
+            [ "$parity" -ne 0 ] && exit "$parity"
             exit "$move_in"
           fi
 
@@ -700,7 +726,7 @@ jobs:
       - name: Strip network logs from traces
         id: strip-traces
         if: always()
-        run: node scripts/sanitize-journey-traces.mjs test-results journeys-report explore-report hx-census-test-results hx-census-report move-in-test-results move-in-report
+        run: node scripts/sanitize-journey-traces.mjs test-results journeys-report explore-report hx-census-test-results hx-census-report move-in-test-results move-in-report parity-test-results parity-report
 
       # The artifact is public to any signed-in GitHub user. It can contain:
       #   - journeys-report/ or explore-report/: the HTML report, whose step titles include
@@ -715,7 +741,8 @@ jobs:
       #     lines reduced to class, scrubbed message and 5 scrubbed frames; no headers, cookies or
       #     bodies).
       #   - hx-census-report/ and hx-census-test-results/: the same, for the HX census's own run
-      #     (it runs before the other journeys; see "Run test suite").
+      #     (it runs before the other journeys; see "Run test suite"). move-in-* and parity-* are the same
+      #     again, for the Move in journeys' and the parity capture's own runs.
       # Traces keep the action log (with typed values other than secrets), DOM snapshots,
       # screencast frames and test source. A DOM snapshot records every input's value and the
       # error context prints a textbox's value, so "Strip network logs from traces" also redacts
@@ -749,21 +776,23 @@ jobs:
             hx-census-test-results/
             move-in-report/
             move-in-test-results/
+            parity-report/
+            parity-test-results/
           retention-days: 30
           include-hidden-files: false
 
       # The parity capture (e2e/journeys/parity.desktop.journey.ts): viewport screenshots of the
       # canonical screens on four devices in both schemes, uploaded on every journeys run, pass or
-      # fail, for spoonjoy-apple's scripts/parity-sheet.rb. They sit inside test-results/, so they go
-      # up only after the same three gates as the report. The parity journey is one file, and
-      # Playwright shards by file, so only one part has shots and uploads this name; the others
+      # fail, for spoonjoy-apple's scripts/parity-sheet.rb. They sit inside parity-test-results/, so they
+      # go up only after the same three gates as the report. Only part 3 of the full suite, or part 1
+      # of a pull request's affected run, runs the capture, so one part uploads this name; the others
       # find no files and upload nothing.
       - name: Upload parity shots
         if: ${{ !cancelled() && env.SUITE == 'journeys' && steps.rotate-passwords.outcome == 'success' && steps.cleanup-qa-data.outcome == 'success' && steps.strip-traces.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: parity-shots
-          path: test-results/**/parity-*.png
+          path: parity-test-results/**/parity-*.png
           retention-days: 30
           if-no-files-found: warn
           include-hidden-files: false

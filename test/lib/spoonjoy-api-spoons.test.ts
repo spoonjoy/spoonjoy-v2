@@ -2326,11 +2326,20 @@ describe("spoonjoy-api spoon operations", () => {
         const firstCreating = new Promise<void>((resolve) => { started = resolve; });
         let release!: () => void;
         const bothCreating = new Promise<void>((resolve) => { release = resolve; });
+        let saved!: () => void;
+        const firstSaved = new Promise<void>((resolve) => { saved = resolve; });
         let arrivals = 0;
+        // SQLite may take two writes sent together in either order, so the resend's goes once the first is saved.
         vi.spyOn(db.recipeCover, "create").mockImplementation(async (args) => {
-          if (++arrivals === 1) started();
-          if (arrivals === 2) release();
-          await bothCreating;
+          if (++arrivals === 1) {
+            started();
+            await bothCreating;
+            const cover = await create(args);
+            saved();
+            return cover;
+          }
+          release();
+          await firstSaved;
           return create(args);
         });
         const args = { recipeId: recipe.id, photoUrl: "https://stub.test/raw.png", idempotencyKey: "cover-key-race" };

@@ -59,6 +59,8 @@ census-actual.json
 hx-census-report/
 hx-census-test-results/
 .ouro-census-download/
+parity-report/
+parity-test-results/
 explore-report/
 e2e/.auth/journeys-*.json
 .journeys/

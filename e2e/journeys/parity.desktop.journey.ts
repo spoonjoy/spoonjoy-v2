@@ -14,9 +14,13 @@
 // ipad-landscape (the same iPad on its side, 1376 x 1032) and desktop (1440 x 900). Schemes: light
 // and dark.
 //
+// It runs alone, before any journey that writes, so the pictures show the seed and nothing another journey made, and
+// two runs' pictures show the same recipes in the same order (.github/workflows/journeys.yml, "Run test suite"). For as
+// long as it runs, the chef's one cook is out of the kitchen: the app's parity kitchen has no cooks.
+//
 // Read-only: the chef's seeded kitchen and the newbie's empty one, opened in a fresh browser context
-// per device and scheme. Chefs is the newbie's, whose fellow chefs, visitors and activity stay empty, as the app's
-// capture shows them: the chef's fill up with the scratch chefs other journeys make in each run. Opening cook mode
+// per device and scheme. Chefs is the newbie's, whose fellow chefs, visitors and activity are empty, as the
+// app's capture shows them. Opening cook mode
 // changes no saved progress (cooking.journey.ts's history tests do the same as the chef). The exceptions,
 // recipe-checked, cook-finish and the cook journey, change cook progress as a scratch cook (COOK_SCRATCH). Desktop
 // Chrome only, because each test builds its own devices, as cooking-now-postures.desktop.journey.ts does. The shots go
@@ -27,6 +31,7 @@ import type { Browser, BrowserContextOptions, Locator, Page, TestInfo } from "@p
 import { pathUrl, seededRecipeLink, waitForHydration } from "./support/navigation";
 import { cookProgressSaved, resetCookProgress } from "./support/cook-progress";
 import { personaStorageStatePath, scratchForProject, scratchStorageStateForProject } from "./support/personas";
+import { KITCHEN, RISOTTO_COOK } from "../../scripts/seed-qa-kitchen.mjs";
 
 const LEMON_RICE_ID = "qa-kitchen-recipe-lemon-rice";
 const LEMON_RICE = `/recipes/${LEMON_RICE_ID}`;
@@ -67,11 +72,25 @@ const TAB_SCREENS: TabScreen[] = [
   },
 ];
 
+// Everyone's recipes lists the newest first, and the seed makes each of these a second newer than the one before it.
+const EVERYONES_FIRST = Object.values(KITCHEN.recipes).map((recipe) => `/recipes/${recipe.id}`).reverse();
+
 // The pages the desktop bar links to beyond the tab bar's, each with its own screen in the app (everyoneRecipes,
 // savedRecipes and chefs), so "the desktop bar's pages" below fails on a bar link with no screen here. Chefs is shot
 // as the newbie (newbieScreens).
 const BAR_SCREENS: TabScreen[] = [
-  { screen: "everyone-recipes", path: "/recipes", heading: "Recipes worth opening." },
+  {
+    screen: "everyone-recipes",
+    path: "/recipes",
+    heading: "Recipes worth opening.",
+    ready: async (page) => {
+      const links = page.locator('#main a[href^="/recipes/"]:not([href="/recipes/new"])');
+      await expect.poll(async () => {
+        const paths = await links.evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).pathname));
+        return [...new Set(paths)].slice(0, EVERYONES_FIRST.length);
+      }, { message: "the first recipes on Everyone's recipes" }).toEqual(EVERYONES_FIRST);
+    },
+  },
   { screen: "saved-recipes", path: "/saved-recipes", heading: "Saved Recipes" },
 ];
 const CHEFS = "/chefs";
@@ -199,6 +218,7 @@ async function chefScreens(page: Page, testInfo: TestInfo, device: Device, schem
   await shoot(page, testInfo, "cookbook", device, scheme);
 
   await open(page, CHEF_PROFILE, "qa_kitchen_chef");
+  await expect(page.getByText(RISOTTO_COOK.note)).toHaveCount(0);
   await shoot(page, testInfo, "chef", device, scheme);
 
   // The app has neither page yet, so the sheet shows each beside its product gap.
@@ -252,7 +272,8 @@ async function captureAll(browser: Browser, testInfo: TestInfo, device: Device, 
 }
 
 test.describe("Parity capture", () => {
-  test.describe.configure({ timeout: 240_000 });
+  // Read-only, so the devices may be shot at once.
+  test.describe.configure({ mode: "parallel", timeout: 240_000 });
 
   test("iPhone, light and dark", async ({ browser }, testInfo) => {
     await captureAll(browser, testInfo, IPHONE, "light");
@@ -775,8 +796,9 @@ describeCookJourney("dark");
 
 // The recipe page with jasmine rice checked, the checked row both apps draw (spoonjoy-apple's
 // ParityCapture.recipeChecked brings the row into view, checks it and shoots). Checking changes cook progress, so it
-// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. This file's tests run
-// one after another, so the two never use the account at once.
+// cooks the chef's recipe as COOK_SCRATCH, as the cook journey does, from progress reset first. Every
+// test that cooks as COOK_SCRATCH must stay out of a parallel group: those run one after another, so no two reset or
+// change its progress at once. The captures may run beside them, as they only read the chef's own pages.
 function describeRecipeChecked(device: Device, scheme: Scheme) {
   test.describe(`Parity capture: the recipe with an ingredient checked, ${device.name}, ${scheme}`, () => {
     test.use({ ...device.context, colorScheme: scheme, storageState: scratchStorageStateForProject(COOK_SCRATCH) });
