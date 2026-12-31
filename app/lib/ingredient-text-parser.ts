@@ -132,11 +132,11 @@ function amountOf(typed: string): number | undefined {
 
 /**
  * Whether `typed` starts with a numeral that is its only amount. "a couple", "2% milk", the number of
- * a list ("1. 2 cups milk"), "1 5-lb bag flour" and "1,000 g flour" don't.
+ * a list ("1. 2 cups milk"), "1 5-lb bag flour", "1 half gallon milk" and "1,000 g flour" don't.
  */
 function startsWithOnlyAmount(typed: string): boolean {
   const line = stripApproximateWords(stripLeadingMarkers(typed.trim()))
-  return !numberNamesFood(line) && /^(?!\d+[.)]\s)[\p{N}./]+[^\p{N}]*$/u.test(line)
+  return !numberNamesFood(line) && /^(?!\d+[.)]\s)[\p{N}.]/u.test(line) && !wordsOf(line).slice(1).some(({ word }) => isAmountWord(word))
 }
 
 /** The model rounds: "1/3 cup" comes back as 0.33. */
@@ -189,9 +189,8 @@ function withTypedUnit(ingredient: ParsedIngredient, line: ParsedIngredient): Pa
 
 /** A note after the food, "butter (softened)" or "butter, softened", the way it was typed: the model answers either. */
 function withTypedNote(ingredient: ParsedIngredient, typed: string): ParsedIngredient {
-  const note = /^(.+?)(?:,\s+|\s+\()([^(),]+)\)?$/
   const name = ingredient.ingredientName
-  const written = [name.replace(note, '$1 ($2)'), name.replace(note, '$1, $2')].find((way) => typed.toLowerCase().includes(way.toLowerCase()))
+  const written = [name.replace(/,\s+([^(),]+)$/, ' ($1)'), name.replace(/\s+\(([^(),]+)\)$/, ', $1')].find((way) => typed.toLowerCase().includes(way.toLowerCase()))
   return { ...ingredient, ingredientName: written ?? name }
 }
 
