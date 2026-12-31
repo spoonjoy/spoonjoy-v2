@@ -92,7 +92,7 @@ export async function removeRecipeFromCookbookOnD1(
 /**
  * Makes a cookbook with this recipe in it. A title the chef already uses fails the batch with
  * D1's unique-constraint error, which the caller answers as the Save dialog's error; nothing is
- * written then, or when the recipe is gone.
+ * written then, or when the recipe is gone. A repeated form returns its existing cookbook.
  */
 export async function createCookbookWithRecipeOnD1(
   d1: D1ReadDatabase,

@@ -503,12 +503,20 @@ async function handleCreateSpoonOnD1(
   const { bucket, env, vapidEnv, nativePushEnv, waitUntil } = getCloudflareCtx(context);
   // The D1 binding comes from the environment, so it is always present here.
   const postHogConfig = resolvePostHogServerConfig(env as NonNullable<typeof env>);
-  // The dialog sends a token made when it opened, and the spoon's id comes from it, so a resubmit
-  // of the same cook (after a 503, or a double tap) answers the spoon already logged.
-  const token = formWriteToken(formData.get("spoonToken"));
-  const id = token ? await idForWriteToken(`spoon:${recipeId}`, userId, token) : undefined;
-  const result = await createSpoonOnD1(d1, { id, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket })
-    .catch(spoonErrorToResponse);
+  // A retry uses the same token; the id also reflects its contents so changed input is reported.
+  const logCook = async (kind: string) => {
+    const sent = await sentForm(kind, userId, formData, "spoonToken");
+    const { id, sameForm } = sent;
+    const logged = await createSpoonOnD1(d1, { id, sameForm, chefId: userId, recipeId, useAsRecipeCover, ...fields }, { bucket })
+      .catch(spoonErrorToResponse);
+    return { sent, result: logged };
+  };
+  let { sent, result } = await logCook(`spoon:${recipeId}`);
+  while (result.replayed === "deleted") ({ sent, result } = await logCook(`spoon:${result.spoon.id}`));
+  if (result.replayed === "changed") {
+    const href = `/recipes/${recipeId}?cook=${result.spoon.id}#cooks`;
+    return savedEarlierAnswer(sent, { id: result.spoon.id, name: "This cook", href }, { intent: "createSpoon" });
+  }
   // A resubmit of a cook already logged: its notifications and cover work went with the first one.
   if (result.replayed) {
     return { success: true, intent: "createSpoon", spoon: { id: result.spoon.id }, isOriginCook: false };

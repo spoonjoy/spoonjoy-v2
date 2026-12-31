@@ -11,10 +11,10 @@ import { sessionStorage } from "~/lib/session.server";
 import type { D1ReadDatabase } from "~/lib/d1-read.server";
 import { createSpoonOnD1 } from "~/lib/recipe-spoon-d1.server";
 import { activateSpoonCoverForDecision } from "~/lib/spoon-cover-activation.server";
-import { D1_WRITE_UNAVAILABLE_MESSAGE } from "~/lib/d1-write-retry.server";
+import { D1_WRITE_UNAVAILABLE_MESSAGE, idForWriteToken } from "~/lib/d1-write-retry.server";
 import { cleanupDatabase } from "../helpers/cleanup";
 import { sqliteD1, type SqliteD1 } from "../helpers/sqlite-d1";
-import { flakyD1 } from "../helpers/flaky-d1";
+import { flakyD1, writesAtOnce } from "../helpers/flaky-d1";
 
 const platform = vi.hoisted(() => ({ getRequestDb: vi.fn() }));
 vi.mock("~/lib/route-platform.server", async (importOriginal) => ({
@@ -260,7 +260,7 @@ describe("logging a cook on a D1 binding", () => {
     });
 
     it("answers a resubmit of the same cook with the spoon already logged, writing and notifying nothing more", async () => {
-      const first = await post(cookId, { note: "Crusty", spoonToken: TOKEN });
+      const first = await post(cookId, { note: "Crusty", spoonToken: TOKEN, photo: photo() });
       const queued = background.length;
       const roundTrips = d1.roundTrips();
       const again = await post(cookId, { note: "Crusty", spoonToken: TOKEN, photo: photo() });
@@ -268,12 +268,62 @@ describe("logging a cook on a D1 binding", () => {
       expect(again).toEqual({ success: true, intent: "createSpoon", spoon: first.spoon, isOriginCook: false });
       expect(await spoons()).toHaveLength(1);
       expect(background).toHaveLength(queued);
-      expect(bucket.put).not.toHaveBeenCalled();
+      expect(bucket.put).toHaveBeenCalledTimes(1);
       // The session check and the read batch; no write.
       expect(d1.roundTrips() - roundTrips).toBe(2);
       // Another opening of the dialog is another cook.
       await post(cookId, { note: "Again", spoonToken: "0d9e8f7a-bbbb-4ccc-8ddd-0123456789ab" });
       expect(await spoons()).toHaveLength(2);
+    });
+
+    const savedEarlierAt = (id: string, note: string) => ({
+      data: {
+        intent: "createSpoon",
+        savedEarlier: { message: `This cook was saved the first time you sent this.${note} Sending this again makes a new one.`, href: `/recipes/${recipeId}?cook=${id}#cooks` },
+      },
+      init: { status: 409 },
+    });
+    const CHANGED = " What you changed since then isn't in it.";
+
+    it.each([
+      ["note", { note: "Crusty, and burnt" }],
+      ["photo", { photo: new Blob([PNG, PNG], { type: "image/png" }) }],
+    ])("says the first cook was saved when sent again with another %s", async (_what, changed) => {
+      const first = await post(cookId, { note: "Crusty", photo: photo(), spoonToken: TOKEN });
+      const queued = background.length;
+      const again = await post(cookId, { note: "Crusty", photo: photo(), spoonToken: TOKEN, ...changed });
+      const id = (first.spoon as { id: string }).id;
+      expect(again).toMatchObject(savedEarlierAt(id, CHANGED));
+      expect(await spoons()).toEqual([{ id, note: "Crusty" }]);
+      expect(background).toHaveLength(queued);
+      expect(bucket.put).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not claim the words changed for a cook saved before its id carried them", async () => {
+      const id = await idForWriteToken(`spoon:${recipeId}`, cookId, TOKEN);
+      await db.recipeSpoon.create({ data: { id, chefId: cookId, recipeId, note: "Crusty" } });
+      expect(await post(cookId, { note: "Crusty", spoonToken: TOKEN })).toMatchObject(savedEarlierAt(id, ""));
+      expect(await spoons()).toHaveLength(1);
+    });
+
+    it.each([["the same note", "Crusty", 0], ["different notes", "Burnt", 1]])("logs one cook when sent twice at once with %s", async (_what, other, told) => {
+      const together = writesAtOnce(d1.binding, SPOON_WRITE);
+      const answers = await Promise.all(["Crusty", other].map((note) => post(cookId, { note, spoonToken: TOKEN }, { env: { DB: together as never } })));
+      expect(await spoons()).toHaveLength(1);
+      expect(answers.filter((answer) => answer.success)).toHaveLength(2 - told);
+      expect(answers.filter((answer) => (answer.data as { savedEarlier?: unknown } | undefined)?.savedEarlier)).toHaveLength(told);
+    });
+
+    it("logs a new cook when the first one was deleted", async () => {
+      const ids = new Set<string>();
+      for (const note of ["Crusty", "Crusty", "Burnt"]) {
+        const answer = await post(cookId, { note, spoonToken: TOKEN });
+        expect(answer).toMatchObject({ success: true });
+        const { id } = answer.spoon as { id: string };
+        ids.add(id);
+        await db.recipeSpoon.update({ where: { id }, data: { deletedAt: new Date() } });
+      }
+      expect(ids.size).toBe(3);
     });
 
     it("answers a retryable 503 that keeps the page when every try fails, and the resubmit logs the cook once", async () => {

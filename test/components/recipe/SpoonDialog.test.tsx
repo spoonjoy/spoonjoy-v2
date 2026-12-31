@@ -358,21 +358,26 @@ describe("SpoonDialog", () => {
     expect(await screen.findByText("Server said no")).toBeInTheDocument();
   });
 
-  it("sends one cook token per opening, so a resubmit of the same cook logs it once", async () => {
-    const { rerender } = renderDialog();
+  it("keeps the cook token across close and reopen until the cook is answered", async () => {
+    let change!: (open: boolean, answer?: { success?: boolean; intent?: string }) => void;
+    const Stub = createTestRoutesStub([{
+      path: "/",
+      Component: () => {
+        const [state, setState] = useState<{ open: boolean; answer?: { success?: boolean; intent?: string } }>({ open: false });
+        change = (open, answer) => setState({ open, answer });
+        return <SpoonDialog isOpen={state.open} answer={state.answer} onClose={vi.fn()} actionUrl="/recipes/r1" isOriginCookCandidate={false} />;
+      },
+    }]);
+    render(<Stub />);
+    await act(async () => change(true));
     const token = () => (document.querySelector("input[name='spoonToken']") as HTMLInputElement).value;
     await waitFor(() => expect(token()).toMatch(/^[0-9a-f-]{36}$/));
     const first = token();
-
-    const Closed = createTestRoutesStub([
-      { path: "/", Component: () => <SpoonDialog isOpen={false} onClose={vi.fn()} actionUrl="/recipes/r1" isOriginCookCandidate={false} /> },
-    ]);
-    rerender(<Closed />);
-    const Reopened = createTestRoutesStub([
-      { path: "/", Component: () => <OpenedSpoonDialog onClose={vi.fn()} actionUrl="/recipes/r1" isOriginCookCandidate={false} /> },
-    ]);
-    rerender(<Reopened />);
+    await act(async () => change(false));
+    await act(async () => change(true));
     await waitFor(() => expect(token()).toMatch(/^[0-9a-f-]{36}$/));
-    expect(token()).not.toBe(first);
+    expect(token()).toBe(first);
+    await act(async () => change(true, { success: true, intent: "createSpoon" }));
+    await waitFor(() => expect(token()).not.toBe(first));
   });
 });

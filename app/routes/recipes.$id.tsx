@@ -202,6 +202,7 @@ type RecipeDetailActionData = {
   success?: boolean;
   intent?: string;
   spoon?: { id?: string };
+  savedEarlier?: unknown;
   /** Why the action failed, such as the database being briefly unavailable (a 503). */
   error?: unknown;
 };
@@ -716,10 +717,8 @@ function RecipeDetail() {
       );
       setAvailableCookbooks(nextState.cookbooks);
       setSavedCookbookIds([...nextState.savedCookbookIds]);
-      if (result.success === true) {
-        setNewCookbookTitle((current) => current.trim() === result.newCookbook?.title ? "" : current);
-        setCookbookToFocus(result.newCookbook.id);
-      }
+      setNewCookbookTitle((current) => result.success === true && current.trim() === result.newCookbook?.title ? "" : current);
+      setCookbookToFocus((current) => result.success === true ? result.newCookbook!.id : current);
       lastHandledCreatedCookbookId.current = result.newCookbook.id;
     }
   }, [createCookbookFetcher.data, availableCookbooks, savedCookbookIds]);
@@ -877,6 +876,7 @@ function RecipeDetail() {
         isOriginCookCandidate={isOriginCookCandidate}
         coverPromptMode={coverPromptMode}
         errors={spoonErrors}
+        answer={actionData}
       />
 
       {layoutDialog}
@@ -1020,7 +1020,7 @@ function RecipeDetail() {
           />
         ) : null}
 
-        <div className="mt-10 space-y-4 print:hidden" data-testid="recipe-cooks">
+        <div id="cooks" className="mt-10 space-y-4 print:hidden" data-testid="recipe-cooks">
           <Heading level={2} size="xl">
             Cooks
           </Heading>
