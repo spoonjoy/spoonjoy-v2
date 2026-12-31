@@ -189,52 +189,61 @@ describe("an AI reading, named in the cook's words", () => {
   it.each([
     ['2 whole wheat tortillas', 'whole', 'wheat tortillas', 'whole', 'whole wheat tortillas'],
     ['2 whole-wheat tortillas', 'whole', 'wheat tortilla', 'whole', 'whole-wheat tortillas'],
-    ['two whole wheat pitas', 'piece', 'wheat pitas', 'whole', 'whole wheat pitas'],
-    ['whole milk', 'whole', 'milk', 'whole', 'whole milk'],
-    ['2 cups whole milk', 'cup', 'milk', 'cup', 'whole milk'],
+    ['2 whole wheat pitas', 'piece', 'whole wheat pita', 'whole', 'whole wheat pitas'],
     ['2 whole milk cartons', 'carton', 'milk', 'carton', 'whole milk'],
+    ['2 cups whole milk', 'cup', 'milk', 'cup', 'whole milk'],
+    ['1 whole milk (2 ounces)', 'oz', 'milk', 'oz', 'whole milk'],
+    ['1 cup salt, whole peppercorns', 'whole', 'peppercorns', 'whole', 'whole peppercorns'],
+    ['whole peppercorns', 'whole', 'peppercorns', 'whole', 'whole peppercorns'],
     ['2 cans whole peeled tomatoes', 'can', 'peeled tomatoes', 'can', 'whole peeled tomatoes'],
     ['2 whole cloves', 'clove', 'clove', 'whole', 'whole cloves'],
-  ])('puts back the "whole" of the food in "%s"', (line, unit, name, expectedUnit, expectedName) => {
+  ])('puts back the "whole" of the food: %s, read as %s / %s', (line, unit, name, expectedUnit, expectedName) => {
     expect(named(line, unit, name)).toEqual([expectedUnit, expectedName])
   })
 
   it.each([
     ['2 whole eggs', 'whole', 'whole eggs', 'whole', 'eggs'],
-    ['2 whole granny smith apples', 'whole', 'granny smith apple', 'whole', 'granny smith apples'],
+    ['2 whole apples', 'piece', 'apple', 'whole', 'apples'],
+    ['2 whole chicken legs', 'piece', 'whole chicken legs', 'whole', 'chicken legs'],
+    ['2 x whole chickens', 'whole', 'chicken', 'whole', 'chickens'],
+    ['a few whole carrots', 'whole', 'carrots', 'whole', 'carrots'],
+    ['1 whole chicken (2 lb)', 'lb', 'whole chicken', 'lb', 'whole chicken'],
+    ['1 whole chicken (2 lb)', 'lb', 'chicken', 'lb', 'whole chicken'],
     ['2 whole cloves garlic', 'clove', 'garlic', 'clove', 'garlic'],
-  ])('leaves out a "whole" that only counts in "%s"', (line, unit, name, expectedUnit, expectedName) => {
+  ])('says a "whole" that counts once: %s, read as %s / %s', (line, unit, name, expectedUnit, expectedName) => {
     expect(named(line, unit, name)).toEqual([expectedUnit, expectedName])
   })
 
   it.each([
-    ['6 granny smith apples', 'granny smith apple', 'granny smith apples'],
+    ['6 granny  smith apples', 'granny smith apple', 'granny smith apples'],
     ['1 granny smith apple', 'granny smith apples', 'granny smith apple'],
     ['2 blackberries', 'blackberry', 'blackberries'],
     ['2 bay leaves', 'bay leaf', 'bay leaves'],
     ['2 potatoes, peeled', 'potato, peeled', 'potatoes, peeled'],
-    ['2 baker’s yeasts', "baker's yeast", 'baker’s yeasts'],
-    ['2 broths (low sodium)', 'broth (low sodium)', 'broths (low sodium)'],
-  ])('keeps the singular or plural of "%s"', (line, name, expected) => {
+    ["2 baker’s yeasts (dry)", "baker's yeast (dry)", 'baker’s yeasts (dry)'],
+    ['2 cups milk (2%)', 'milk (2%)', 'milk (2%)'],
+    ['2 cups "00" flour', '"00" flour', '"00" flour'],
+    ['2 tomatos', 'tomatoes', 'tomatoes'],
+    ['2 cups milk, whole', 'whole milk', 'whole milk'],
+    ['2 onions', 'whole', 'whole'],
+    ['2 onions', '?', '?'],
+  ])('keeps the singular or plural typed, and nothing else changes: %s, read as %s', (line, name, expected) => {
     expect(named(line, 'whole', name)).toEqual(['whole', expected])
   })
 
-  it.each([
-    ['2 tomatos', 'tomatoes'],
-    ['2 cups milk, whole', 'whole milk'],
-    ['2 onions', 'whole'],
-  ])('leaves a reading of "%s" that is not in the cook\'s words', (line, name) => {
-    expect(named(line, 'whole', name)).toEqual(['whole', name])
+  it('keeps a "piece" the cook typed', () => {
+    expect(named('2 pieces ginger', 'piece', 'ginger')).toEqual(['piece', 'ginger'])
   })
 
-  it('pairs each reading with its own line, or its own part between commas', () => {
-    const readings = [
-      { quantity: 1, unit: 'cup', ingredientName: 'milk' },
-      { quantity: 2, unit: 'cup', ingredientName: 'milk' },
-    ]
-    const expected = [readings[0], { ...readings[1], ingredientName: 'whole milk' }]
-    expect(namedAsTyped(readings, '1 cup milk\r\n\n2 cups whole milk\n')).toEqual(expected)
-    expect(namedAsTyped(readings, '1 cup milk, 2 cups whole milk')).toEqual(expected)
-    expect(namedAsTyped(readings, '2 cups whole milk')).toEqual(readings)
+  it.each([
+    ['its own line', '1 cup milk\r\n\n2 cups whole milk\n', ['milk', 'milk'], ['milk', 'whole milk']],
+    ['its own line, past a name that is not as typed', '1 tomato\n2 cups whole milk\n3 tomatoes', ['cherry tomato', 'milk', 'tomato'], ['cherry tomato', 'whole milk', 'tomatoes']],
+    ['a list under a heading', 'For the whole milk ricotta:\n1 cup milk\n2 cups whole milk', ['milk', 'milk'], ['milk', 'whole milk']],
+    ['one line between commas', '1 cup milk, 2 cups whole milk, warmed', ['milk', 'milk, warmed'], ['milk', 'whole milk, warmed']],
+    ['a text where one line holds two', '2 cups whole milk\nsalt and pepper', ['milk', 'salt', 'pepper'], ['whole milk', 'salt', 'pepper']],
+    ['the lines after a shorter one', 'whole\nmilk and salt', ['milk', 'salt', 'cream'], ['milk', 'salt', 'cream']],
+  ])('looks each name up in %s', (_, text, names, expected) => {
+    expect(namedAsTyped(names.map((ingredientName) => ({ quantity: 1, unit: 'cup', ingredientName })), text)
+      .map(({ ingredientName }) => ingredientName)).toEqual(expected)
   })
 })
