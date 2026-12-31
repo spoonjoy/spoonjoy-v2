@@ -3,7 +3,7 @@ import type { PrismaClient as PrismaClientType } from "@prisma/client";
 import { captureEvent, resolvePostHogServerConfig, type PostHogServerEnv } from "~/lib/analytics-server";
 
 // Account mail (verification links, email-change confirmations and notices, password resets), household invites
-// and word that a move-in ended.
+// word that a move-in ended, and word that the Android app is out.
 //
 // Delivery modes, chosen per environment:
 // - "send": from SPOONJOY_EMAIL_FROM, through the first of these the environment has: a Cloudflare
@@ -23,7 +23,8 @@ export type EmailPurpose =
   | "reset_password"
   | "content_report"
   | "household_invite"
-  | "move_in_finished";
+  | "move_in_finished"
+  | "android_app_out";
 
 /** A mail provider's send call, in the shape of Cloudflare's `send_email` binding. */
 export interface SendEmailBinding {
@@ -72,7 +73,8 @@ export interface TransactionalEmail {
 }
 
 export class EmailDeliveryError extends Error {
-  constructor(message: string) {
+  /** `code` is the provider's, and only there when it certainly didn't take the message. Without one it may have gone out. */
+  constructor(message: string, readonly code?: string) {
     super(message);
     this.name = "EmailDeliveryError";
   }
@@ -84,10 +86,19 @@ function hasSendBinding(value: unknown): value is SendEmailBinding {
 
 /** Thrown when a mail provider refuses a message; its name is the provider's code. */
 class RefusedError extends Error {
-  constructor(code: string) {
-    super(`The mail provider refused the message (${code})`);
-    this.name = code;
+  /** Set, like Cloudflare's own errors, when the provider certainly didn't take the message. */
+  readonly code?: string;
+  constructor(name: string, certain = true) {
+    super(`The mail provider refused the message (${name})`);
+    this.name = name;
+    if (certain) this.code = name;
   }
+}
+
+/** The code of a refusal that is certain. Cloudflare's "internal server error" isn't: that message may have gone out. */
+function refusalCode(error: unknown): string | undefined {
+  const { code } = (error ?? {}) as { code?: unknown };
+  return typeof code === "string" && code !== "E_INTERNAL_SERVER_ERROR" ? code : undefined;
 }
 
 /** How long Azure may take to accept a message, so a stalled send fails (and is recorded) instead of holding a form. */
@@ -116,7 +127,7 @@ function azureMailBinding(connection: string | undefined): SendEmailBinding | nu
         body,
         signal: AbortSignal.timeout(AZURE_TIMEOUT_MS),
       });
-      if (!response.ok) throw new RefusedError(`Azure${response.status}`);
+      if (!response.ok) throw new RefusedError(`Azure${response.status}`, response.status < 500);
     },
   };
 }
@@ -218,6 +229,7 @@ export async function sendTransactionalEmail(
     });
     throw new EmailDeliveryError(
       `Email provider refused the ${email.purpose} message${error instanceof Error ? ` (${error.name})` : ""}`,
+      refusalCode(error),
     );
   }
 }

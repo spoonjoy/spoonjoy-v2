@@ -1,8 +1,23 @@
+import type { App } from "get-the-app";
+
 /** Spoonjoy for iPhone and iPad on the App Store (Apple ID 6787505444, bundle app.spoonjoy). */
 export const SPOONJOY_APP_STORE_ID = "6787505444";
 
 /** Storefront-neutral listing link: Apple sends each visitor to their own country's store. */
 export const SPOONJOY_APP_STORE_URL = `https://apps.apple.com/app/id${SPOONJOY_APP_STORE_ID}`;
+
+/**
+ * What get-the-app (https://github.com/ourostack/get-the-app) needs to know about Spoonjoy.
+ *
+ * When there is an Android app, set `play` to its Google Play package. /get then sends Android phones to the store, and
+ * the cron tells everyone on the Android list (android-launch.server.ts). See "When the Android app is out" in docs/deployment.md.
+ */
+export const SPOONJOY_APP: App = {
+  store: SPOONJOY_APP_STORE_URL,
+  home: SPOONJOY_APP_STORE_URL,
+  waitlist: "/android",
+  invite: "/join/",
+};
 
 const PRODUCTION_ORIGIN = "https://spoonjoy.app";
 

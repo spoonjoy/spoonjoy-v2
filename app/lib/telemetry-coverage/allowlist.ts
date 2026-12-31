@@ -115,6 +115,12 @@ export const TELEMETRY_GAP_ALLOWLIST: AllowlistEntry[] = [
 
   // --- pure rethrow / race recovery (surfaced to instrumented callers) ---
   {
+    file: "app/lib/android-launch.server.ts",
+    category: "rethrow",
+    reason:
+      "The one catch marks a mail as undeliverable when the provider says nobody can be reached at that address, and re-throws everything else unchanged; get-the-app's tellEveryone, which called it, logs every other failure with its code and stops that run.",
+  },
+  {
     file: "app/lib/shopping-list-reads.server.ts",
     category: "rethrow",
     reason:

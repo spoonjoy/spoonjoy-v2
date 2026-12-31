@@ -9,6 +9,9 @@ import { runWithD1WriteRetryReporter } from "../app/lib/d1-write-retry.server";
 import { qaErrorLogsEnabled } from "../app/lib/qa-error-logs.server";
 import { isolateColoReport, isolateRequestReport } from "../app/lib/slow-call.server";
 import { getDb } from "../app/lib/db.server";
+import { tellAndroidList } from "../app/lib/android-launch.server";
+import { SPOONJOY_APP } from "../app/lib/app-store";
+import type { ListDatabase } from "get-the-app";
 import { jobRegistry, type Jobs } from "../app/domains/platform";
 import { deleteUnusedAppAttestKeys } from "../app/lib/app-attest.server";
 import { deleteExpiredIdempotencyKeys } from "../app/lib/api-idempotency.server";
@@ -440,6 +443,14 @@ export default {
         getDb({ DB: env.DB as D1Database }).then(deleteUnusedAppAttestKeys).catch((error: unknown) =>
           captureException(resolvePostHogServerConfig(env), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "app-attest-keys" } }),
         ),
+      );
+      // Once the Android app is out, the people waiting for it hear, 40 a run.
+      ctx.waitUntil(
+        getDb({ DB: env.DB as D1Database })
+          .then((db) => tellAndroidList(env.DB as unknown as ListDatabase, db, env, SPOONJOY_APP))
+          .catch((error: unknown) =>
+            captureException(resolvePostHogServerConfig(env), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "android-list" } }),
+          ),
       );
     }
   },
