@@ -518,6 +518,8 @@ function RecipeDetail() {
   useEffect(() => {
     if (actionData?.intent === "createSpoon" && typeof actionData.error === "string") {
       setSpoonAnswer(actionData);
+    } else if (actionData === null || actionData?.savedEarlier) {
+      setSpoonAnswer(undefined);
     }
   }, [actionData]);
 

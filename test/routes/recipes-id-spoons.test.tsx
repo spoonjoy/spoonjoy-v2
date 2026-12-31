@@ -786,20 +786,12 @@ describe("Recipes $id route — spoons + provenance", () => {
       body: fd,
     }) as unknown as Request;
 
-    let caught: unknown = null;
-    try {
-      await action({
-        request,
-        params: { id: recipeId },
-        context: { cloudflare: { env: null } } as any,
-      });
-    } catch (e) {
-      caught = e;
-    }
-
-    expect(caught).toBeInstanceOf(Response);
-    expect((caught as Response).status).toBe(400);
-    expect(await (caught as Response).text()).toBe("Photos must be JPG, PNG, or WebP.");
+    const refused = await action({
+      request,
+      params: { id: recipeId },
+      context: { cloudflare: { env: null } } as any,
+    });
+    expect(refused).toMatchObject({ data: { intent: "createSpoon", error: "Photos must be JPG, PNG, or WebP." }, init: { status: 400 } });
   });
 
   it("action with intent=createSpoon rejects an empty payload with 400", async () => {
@@ -810,18 +802,12 @@ describe("Recipes $id route — spoons + provenance", () => {
       headers: { cookie: cookSessionCookie },
       body: fd,
     }) as unknown as Request;
-    let caught: unknown = null;
-    try {
-      await action({
-        request,
-        params: { id: recipeId },
-        context: { cloudflare: { env: null } } as any,
-      });
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(Response);
-    expect((caught as Response).status).toBe(400);
+    const refused = await action({
+      request,
+      params: { id: recipeId },
+      context: { cloudflare: { env: null } } as any,
+    });
+    expect(refused).toMatchObject({ data: { intent: "createSpoon", error: expect.stringContaining("at least one of") }, init: { status: 400 } });
   });
 
   it("action with intent=deleteSpoon soft-deletes a spoon owned by the requester", async () => {

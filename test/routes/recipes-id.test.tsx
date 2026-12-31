@@ -2325,7 +2325,7 @@ describe("Recipes $id Route", () => {
       expect(response).toBeNull();
     });
 
-    it("should throw 404 for soft-deleted recipe in action", async () => {
+    it("redirects when the owner deletes an already soft-deleted recipe", async () => {
       // Soft delete the recipe
       await db.recipe.update({
         where: { id: recipeId },
@@ -2340,11 +2340,7 @@ describe("Recipes $id Route", () => {
           context: { cloudflare: { env: null } },
           params: { id: recipeId },
         } as any)
-      ).rejects.toSatisfy((error: any) => {
-        expect(error).toBeInstanceOf(Response);
-        expect(error.status).toBe(404);
-        return true;
-      });
+      ).resolves.toMatchObject({ status: 302 });
     });
 
     it("creates cookbook, saves recipe, and returns created cookbook for immediate UI reflection", async () => {
