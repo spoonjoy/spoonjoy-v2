@@ -160,10 +160,22 @@ Notes:
   - To set or replace it: `az communication list-key -n spoonjoy-communication -g rg-spoonjoy --query primaryConnectionString -o tsv | gh secret set SPOONJOY_AZURE_EMAIL_CONNECTION --env production --repo spoonjoy/spoonjoy-v2`, then run the Production Email Connection workflow, which stores it in a version tagged like production's own. Never use a plain `wrangler secret put`, which would deploy an untagged version.
   - Azure takes [30 messages a minute and 100 an hour](https://learn.microsoft.com/en-us/azure/communication-services/concepts/service-limits#rate-limits-for-email) from the subscription. A refused send is recorded in PostHog as `spoonjoy.email.delivery_failed`. Each cook gets at most five move-in mails an hour, so cap them across all cooks before the `move_in` flag opens to everyone, or 20 accounts could use up the hour that password resets share.
   - Microsoft [retires this service on September 30, 2028](https://learn.microsoft.com/en-us/azure/communication-services/acs-retirement-and-breaking-changes-guide) and may limit it sooner, so mail has to move before then (`BACKLOG.md`). An `EMAIL` `send_email` binding takes over from it once `spoonjoy.app` is a zone in production's Cloudflare account.
+- `TWILIO_ACCOUNT`, `TWILIO_KEY`, `TWILIO_SECRET` and `TWILIO_FROM` send the one text that phone numbers on the Android list get ([below](#when-the-android-app-is-out)). None is set yet.
 - `POSTHOG_KEY` is optional. When set, it enables server lifecycle telemetry for API v1, legacy API, MCP, OAuth, and Worker error capture. Leave it unset, or set `POSTHOG_DISABLED=true`, to keep server telemetry off.
 - Client analytics is built into the Vite bundle only when `VITE_POSTHOG_KEY` is present during `pnpm run build`. Use `VITE_POSTHOG_HOST` for the ingestion host and `VITE_POSTHOG_DISABLED=true` for an explicit client kill switch. These `VITE_` values are public build-time configuration, not secrets.
 - Optional ingredient parsing runtime knobs are `INGREDIENT_PARSE_PROVIDER`, `INGREDIENT_PARSE_MODEL`, `INGREDIENT_PARSE_TIMEOUT_MS`, and `INGREDIENT_PARSE_MAX_RETRIES`. The safe default is OpenAI with `gpt-4o-mini`, an 8000ms timeout, and 1 retry.
 - Optional recipe-image provider runtime knobs are `IMAGE_PROVIDER_PRIMARY`, `IMAGE_PROVIDER_FALLBACKS`, `GEMINI_IMAGE_MODEL`, and `GEMINI_IMAGE_TIMEOUT_MS`. The safe default is configured providers in `openai,gemini` order with a 30000ms Gemini request timeout; set `IMAGE_PROVIDER_PRIMARY=gemini`, `IMAGE_PROVIDER_FALLBACKS=openai`, and `GEMINI_IMAGE_MODEL=gemini-3.1-flash-image` to route image stylization through Gemini first.
+
+### When the Android app is out
+
+People who asked on `/android` hear once, by email or text. To tell them:
+
+1. If anyone left a phone number, get a number that can send texts and set the four `TWILIO_` secrets: the account's SID, an API key's SID and secret, and the number (`+1...`) or messaging service (`MG...`) that sends. Production's secrets go in on a tagged version, never with a plain `wrangler secret put` (see `SPOONJOY_AZURE_EMAIL_CONNECTION` above). Do this well before, because in the US a number has to be registered first, which can take weeks. Without it, people who left a number stay on the list, each run logs how many there are, and they hear once the secrets are set. A Twilio Verify key can't do this: it only sends sign-in codes.
+2. Name Twilio on the privacy page before the secrets go in.
+3. In the same pull request as the next step, send `/android` to Google Play, and change the words around its link in household invites (`app/routes/households.$id.tsx` and the invite mail). Until then they say there's no Android app yet.
+4. Set `play` in `SPOONJOY_APP` (`app/lib/app-store.ts`) to the Google Play package and deploy. `/get` sends Android phones to the store from then on, and the cron tells 40 people each time it runs, every six hours. It waits three seconds between mails, so password resets still get their share of Azure's 30 a minute.
+
+A mail or text that is turned down is tried again on the next run. One that may have gone out isn't, so nobody hears twice. An address nobody can be reached at is deleted.
 
 ### Native kill switches
 

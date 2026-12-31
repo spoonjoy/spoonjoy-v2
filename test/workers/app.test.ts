@@ -79,6 +79,8 @@ vi.mock("../../app/lib/api-idempotency.server", async (importOriginal) => ({
 }));
 const deleteUnusedAppAttestKeys = vi.hoisted(() => vi.fn(async (): Promise<number> => 0));
 vi.mock("../../app/lib/app-attest.server", () => ({ deleteUnusedAppAttestKeys }));
+const tellAndroidList = vi.hoisted(() => vi.fn(async (): Promise<void> => undefined));
+vi.mock("../../app/lib/android-launch.server", () => ({ tellAndroidList }));
 const replayJobMessages = vi.hoisted(() => vi.fn(async (): Promise<number> => 0));
 vi.mock("../../app/domains/platform/index.server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/domains/platform/index.server")>()),
@@ -88,6 +90,7 @@ vi.mock("../../app/domains/platform/index.server", async (importOriginal) => ({
 }));
 
 const worker = (await import("../../workers/app")).default;
+const { SPOONJOY_APP } = await import("../../app/lib/app-store");
 const { resetIsolateForTests } = await import("../../app/lib/slow-call.server");
 const WORKER_VERSION_ID = "22222222-2222-4222-8222-222222222222";
 const ACCOUNT_DELETE_INTENT_RESOURCE = "urn:spoonjoy:account-delete-intent:v1";
@@ -177,6 +180,7 @@ describe("Cloudflare worker app", () => {
     expireDoneJobKeys.mockRejectedValueOnce(error);
     deleteExpiredIdempotencyKeys.mockRejectedValueOnce(error);
     deleteUnusedAppAttestKeys.mockRejectedValueOnce(error);
+    tellAndroidList.mockRejectedValueOnce(error);
     const ctx = context();
     const rawDatabase = { prepare: vi.fn(), batch: vi.fn() } as unknown as D1Database & { prepare: ReturnType<typeof vi.fn> };
     await worker.scheduled!(cron, versionedEnvironment({ DB: rawDatabase }), ctx);
@@ -194,6 +198,8 @@ describe("Cloudflare worker app", () => {
     expect(captureException).toHaveBeenCalledWith(expect.anything(), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "idempotency-keys" } });
     expect(deleteUnusedAppAttestKeys).toHaveBeenCalledWith(apiMocks.db);
     expect(captureException).toHaveBeenCalledWith(expect.anything(), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "app-attest-keys" } });
+    expect(tellAndroidList).toHaveBeenCalledWith(jobKeys, apiMocks.db, expect.objectContaining({ DB: jobKeys }), SPOONJOY_APP);
+    expect(captureException).toHaveBeenCalledWith(expect.anything(), { error, distinctId: "platform-jobs", route: "scheduled", extras: { sweep: "android-list" } });
   });
 
   it("sends again a self-hosted server's waiting jobs when it starts, and runs no sweep then", async () => {

@@ -119,6 +119,11 @@ declare global {
     SPOONJOY_EMAIL_FROM?: string;
     /** "capture" (QA) writes account mail to the EmailOutbox table instead of sending it. */
     SPOONJOY_EMAIL_MODE?: string;
+    /** Secrets for the one text the Android list's phone numbers get (android-launch.server.ts): the account's SID, an API key's SID and secret, and the number that sends. */
+    TWILIO_ACCOUNT?: string;
+    TWILIO_KEY?: string;
+    TWILIO_SECRET?: string;
+    TWILIO_FROM?: string;
     PHOTOS?: R2Bucket;
     /** The Cloudflare Queue that carries platform jobs (app/domains/platform/ports/jobs.ts). Absent until a job kind ships. */
     JOBS?: Queue<import("~/domains/platform").JobMessage>;

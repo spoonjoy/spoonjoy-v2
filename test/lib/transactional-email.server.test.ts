@@ -195,6 +195,25 @@ describe("transactional-email.server", () => {
 
       await expect(sendTransactionalEmail(db, azureEnv, message)).rejects.toThrow("Email provider refused the verify_email message (Azure401)");
     });
+
+    it("gives a code only when the message certainly didn't go out", async () => {
+      const failedWith = async (env: Parameters<typeof sendTransactionalEmail>[1]) =>
+        ((await sendTransactionalEmail(db, env, message).catch((caught: unknown) => caught)) as EmailDeliveryError).code;
+      const answers = vi.fn();
+      vi.stubGlobal("fetch", answers);
+
+      answers.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      expect(await failedWith(azureEnv)).toBe("Azure429");
+      answers.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect(await failedWith(azureEnv)).toBeUndefined();
+      answers.mockRejectedValueOnce(new DOMException("The operation timed out", "TimeoutError"));
+      expect(await failedWith(azureEnv)).toBeUndefined();
+
+      const cloudflare = (error: unknown) => ({ SPOONJOY_EMAIL_FROM: "hello@spoonjoy.app", EMAIL: { send: vi.fn().mockRejectedValue(error) } });
+      expect(await failedWith(cloudflare(Object.assign(new Error("slow down"), { code: "E_RATE_LIMIT_EXCEEDED" })))).toBe("E_RATE_LIMIT_EXCEEDED");
+      expect(await failedWith(cloudflare(Object.assign(new Error("oops"), { code: "E_INTERNAL_SERVER_ERROR" })))).toBeUndefined();
+      expect(await failedWith(cloudflare(undefined))).toBeUndefined();
+    });
   });
 
   describe("on a self-hosted server with SMTP settings", () => {
