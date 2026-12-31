@@ -230,7 +230,7 @@ function typedParts(text: string) {
  * An AI model's reading of `text`, with each food named in the words the cook typed. The model
  * sometimes takes the "whole" of "whole wheat" for the unit, and answers "apple" one time and
  * "apples" the next, which would list one line as two foods. A name stays as read when it wasn't
- * typed with its amount, or when it was typed in several places that would name it differently.
+ * typed with its amount, or when it was typed with that amount in several places that would name it differently.
  */
 export function namedAsTyped(ingredients: ParsedIngredient[], text: string): ParsedIngredient[] {
   const parts = typedParts(text)
@@ -246,10 +246,11 @@ export function namedAsTyped(ingredients: ParsedIngredient[], text: string): Par
         .map((first) => withTypedUnit(inTypedWords(read, food, typed, first, text), line))
         .map((named) => ({ amount, named: noAmount && numberNamesFood(named.ingredientName) && !typesAmount(row, named) ? { ...named, quantity: 1, unit: WHOLE_UNIT } : named }))
     })
-    const itsPlaces = parts.length === 1 ? places.slice(0, 1) : places.filter(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
-    const names = new Set(places.map(({ named }) => named.ingredientName.toLowerCase()))
-    const units = new Set(itsPlaces.map(({ named }) => named.unit.toLowerCase()))
-    if (names.size !== 1 || itsPlaces.length === 0) return ingredient
+    const oneLine = parts.length === 1
+    const itsPlaces = oneLine ? places : places.filter(({ amount }) => amount === undefined || sameAmount(amount, ingredient.quantity))
+    const names = new Set(itsPlaces.map(({ named }) => named.ingredientName.toLowerCase()))
+    const units = new Set((oneLine ? itsPlaces.slice(0, 1) : itsPlaces).map(({ named }) => named.unit.toLowerCase()))
+    if (names.size !== 1) return ingredient
     const { named } = itsPlaces[0]!
     return units.size === 1 ? named : { ...ingredient, ingredientName: named.ingredientName }
   })
