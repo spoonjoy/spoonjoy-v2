@@ -39,7 +39,7 @@ export function withoutCountingWhole(text: string): string {
  * Foods whose own name starts with a word that is a unit elsewhere: "1 pound cake" is one cake.
  * "2 pound cake flour" is two pounds of cake flour.
  */
-const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|yeast|crumbs?|batter|frosting)\b)|head\s+(?:cheese|&\s+shoulders)|can\s+openers?|stick\s+blenders?|T[\s-]bones?(?!\s+(?:broth|stock|marrow|meal)\b)|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:salsa|cheddar|sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+(?:[a-z]+\s+)*coffee|firm\s+tofu))(?![\w-])/i
+const NAMED_UNIT = /^(?:pound\s+cakes?(?!\s+(?:flour|yeast|crumbs?|batter|frosting|donuts?|doughnuts?)\b)|head\s+(?:cheese|&\s+shoulders)|can\s+openers?|stick\s+blenders?|T[\s-]bones?(?!\s+(?:broth|stock|marrow|meal)\b)|(?:small|medium|large)\s+(?:(?:grain(?:ed)?|curd|flake)\s+[a-z]+|pearl\s+(?:tapioca|couscous|barley))|medium\s+(?:salsa|(?:[a-z]+\s+)?sauce|egg\s+noodles|cheddar|sharp\s+(?:cheddar|cheese)|dry\s+(?:sherry|wine)|roast\s+(?:[a-z]+\s+)*coffee|firm\s+tofu))(?![\w-])/i
 
 /** Foods whose own name starts with a number, which is no amount: 2% milk, 00 flour, 7up, 3-bean salad, 80/20 ground beef. */
 const NAMED_NUMBER = /^(?:\d+(?:\.\d+)?\s*%|0+\s+\p{L}|7[\s-]?up\b|\d+-(?:bean|grain|spice|cheese|layer|seed)\b|\d+\s+grain\s+(?:bread|loaf|cereal|flour)\b|5\s+spice(?:\s+(?:powder|blend|mix|seasoning))?\s*(?=$|[,(])|(?:[3-9]|\d\d)\s+bean\s+(?:salad|soup|chili)\b|7\s+layer\s+(?:dip|salad|cake)\b|\d\d\/\d\d?\s+(?:lean\s+)?(?:ground|beef|chuck)\b)/iu
@@ -185,7 +185,7 @@ function inTypedOrder(ingredient: ParsedIngredient, typed: string, words: Word[]
   for (let first = 0; first + read.length <= words.length; first += 1) {
     const run = words.slice(first, first + read.length)
     const phrase = typed.slice(run[0]!.start, run.at(-1)!.end)
-    if (!phrase.includes(',') && read.every(({ word }) => run.some((other) => sameWord(other.word, word)))) return { ...ingredient, ingredientName: phrase }
+    if (!/[,()[\]]/.test(phrase) && read.every(({ word }) => run.some((other) => sameWord(other.word, word)))) return { ...ingredient, ingredientName: phrase }
   }
   return ingredient
 }
