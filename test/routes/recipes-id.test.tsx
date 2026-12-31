@@ -3576,7 +3576,7 @@ describe("Recipes $id Route", () => {
       await user.click(screen.getByTestId("recipe-header-list-action"));
       expect(await screen.findByRole("alertdialog", { name: message })).toBeInTheDocument();
       await user.click(screen.getByTestId("recipe-header-list-action"));
-      expect(await screen.findByRole("dialog", { name: "1 items added at 1x" })).toBeInTheDocument();
+      expect(await screen.findByRole("dialog", { name: "1 item added at 1x" })).toBeInTheDocument();
       await user.click(screen.getByTestId("recipe-header-list-action"));
       await waitFor(() => expect(tokens).toHaveLength(3));
       // Let the third answer render before the test ends, so its toast update lands inside act().
@@ -3589,7 +3589,7 @@ describe("Recipes $id Route", () => {
     });
 
     it.each([
-      [{ success: true, intent: "addFromRecipe" }, "1 items added at 1x"],
+      [{ success: true, intent: "addFromRecipe" }, "1 item added at 1x"],
       [{ retryable: true, error: "The list was not saved." }, "The list was not saved."],
     ])("reports an add after leaving the recipe: %s", async (result, message) => {
       let answer!: (result: object) => void;
@@ -3690,7 +3690,7 @@ describe("Recipes $id Route", () => {
         await comeBack();
         await add();
         await act(async () => sends[1].answer({ success: true, intent: "addFromRecipe" }));
-        await waitFor(() => expect(messages()).toEqual(["1 items added at 1x"]));
+        await waitFor(() => expect(messages()).toEqual(["1 item added at 1x"]));
       });
 
       it.each([
@@ -3797,7 +3797,7 @@ describe("Recipes $id Route", () => {
         expect(sends[1].form.writeToken).toBe(sends[0].form.writeToken);
         await act(async () => sends[0].fail(new Error("dropped")));
         await act(async () => sends[1].answer({ success: true, intent: "addFromRecipe" }));
-        await waitFor(() => expect(messages()).toEqual(["1 items added at 1x"]));
+        await waitFor(() => expect(messages()).toEqual(["1 item added at 1x"]));
       });
 
       it("sends an add again as the same one after leaving and coming back, until it is in", async () => {
@@ -3810,7 +3810,7 @@ describe("Recipes $id Route", () => {
         await add();
         expect(sends[1].form.writeToken).toBe(sends[0].form.writeToken);
         await act(async () => sends[1].answer({ success: true, intent: "addFromRecipe" }));
-        await screen.findByText("1 items added at 1x", { selector: "[data-slot='toaster-title']" });
+        await screen.findByText("1 item added at 1x", { selector: "[data-slot='toaster-title']" });
         await add();
         expect(sends[2].form.writeToken).not.toBe(sends[0].form.writeToken);
         await act(async () => sends[2].answer({ success: true, intent: "addFromRecipe" }));
@@ -3822,7 +3822,7 @@ describe("Recipes $id Route", () => {
         await userEvent.click(screen.getByRole("link", { name: "Next recipe" }));
         await screen.findByRole("heading", { name: "Second Soup" });
         await act(async () => sends[0].answer({ success: true, intent: "addFromRecipe" }));
-        await waitFor(() => expect(messages()).toEqual(["1 items added at 1x"]));
+        await waitFor(() => expect(messages()).toEqual(["1 item added at 1x"]));
         expect(screen.getByTestId("recipe-header-list-action")).toHaveAttribute("aria-pressed", "false");
       });
     });

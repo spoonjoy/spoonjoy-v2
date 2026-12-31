@@ -554,7 +554,7 @@ function RecipeDetail() {
         finishWrite(write);
         // Another recipe may be on this page by now.
         if (shownRecipeId.current === recipe.id) setIsAlreadyInList(true);
-        toast(`${ingredientCount} items added at ${scaleFactor}x`, { tone: "success" });
+        toast(`${ingredientCount} ${ingredientCount === 1 ? "item" : "items"} added at ${scaleFactor}x`, { tone: "success" });
       });
       void addToListFetcher.submit(form, { method: "post", action: "/shopping-list" });
     });
