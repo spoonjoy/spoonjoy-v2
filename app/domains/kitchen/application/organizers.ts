@@ -21,6 +21,8 @@ export interface OrganizerStore {
   organizersOnRecipe(recipeId: string, kind: OrganizerKind): Promise<Organizer[]>;
   /** Adds and removes links, and deletes organizers, in one batch. */
   apply(change: { add: OrganizerLink[]; remove: OrganizerLink[]; deleteIds?: string[] }): Promise<void>;
+  /** Adds all wanted links, then removes any other links of this kind present when the removal runs. */
+  replaceOnRecipe(recipeId: string, kind: OrganizerKind, wantedIds: readonly string[]): Promise<void>;
   /** Gives this organizer its new name; false when it is no longer as `from` was read, or the new name was just taken. */
   rename(from: Organizer, to: Organizer): Promise<boolean>;
   /** How many live recipes carry each of these organizers; an organizer with none may be missing. */
@@ -68,14 +70,13 @@ export async function setRecipeOrganizers(
   const plan = planOrganizerAssignment(existing, names);
   const created = plan.create.length ? await store.create(ownerId, kind, plan.create) : [];
   const wanted = [...existing.filter((organizer) => plan.reuse.includes(organizer.id)), ...created];
-  const wantedIds = new Set(wanted.map((organizer) => organizer.id));
   // Read only now: another save can change the recipe while this one creates its new names.
   const current = await store.organizersOnRecipe(recipeId, kind);
   const currentIds = new Set(current.map((organizer) => organizer.id));
-  await store.apply({
-    add: wanted.filter((organizer) => !currentIds.has(organizer.id)).map((organizer) => ({ recipeId, organizerId: organizer.id })),
-    remove: current.filter((organizer) => !wantedIds.has(organizer.id)).map((organizer) => ({ recipeId, organizerId: organizer.id })),
-  });
+  // Attempt new links first, but also ensure those seen in the snapshot: another save may have removed them.
+  const wantedIds = [...wanted.filter((organizer) => !currentIds.has(organizer.id)), ...wanted.filter((organizer) => currentIds.has(organizer.id))]
+    .map((organizer) => organizer.id);
+  await store.replaceOnRecipe(recipeId, kind, wantedIds);
   return { ok: true, organizers: wanted.sort(byName) };
 }
 

@@ -51,8 +51,8 @@ describe("saving a recipe's tags, categories and tools on a slow database", () =
       recipeOrganizer: {
         findMany: answers(({ where }: { where: { organizer: { kind: string } } }) => [{ organizer: { id: `old-${where.organizer.kind}`, ownerId: "chef", name: "Old", slug: "old", ...where.organizer } }]),
         create: answers(() => undefined),
-        deleteMany: answers(() => undefined),
       },
+      $executeRaw: answers(() => undefined),
     };
     const names = ["One", "Two", "Three", "Four"];
     const startedAt = Date.now();
@@ -62,7 +62,22 @@ describe("saving a recipe's tags, categories and tools on a slow database", () =
     // Whose it is and what they have, the new ones, those read back, what is on the recipe, their links, then the old ones off.
     expect(Date.now() - startedAt).toBe(6 * ANSWER_MS);
     expect(slow.recipeOrganizer.create).toHaveBeenCalledTimes(12);
-    expect(slow.recipeOrganizer.deleteMany).toHaveBeenCalledTimes(3);
+    expect(slow.$executeRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits for every link addition before removing any links", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const db = {
+      recipeOrganizer: { create: vi.fn(() => pending) },
+      $executeRaw: vi.fn(async () => 0),
+    };
+    const replacing = prismaOrganizerStore(db as never).replaceOnRecipe("recipe", "tag", ["one", "two"]);
+    expect(db.recipeOrganizer.create).toHaveBeenCalledTimes(2);
+    expect(db.$executeRaw).not.toHaveBeenCalled();
+    finish();
+    await replacing;
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -155,6 +170,22 @@ describe("organizers, stored", () => {
     await setRecipeOrganizers(store, chef.id, recipe.id, "tag", ["Spicy", "Date night"]);
     expect(names(await organizersOnRecipe(store, recipe.id, "tag"))).toEqual(["Date night", "Spicy"]);
     expect(names(await organizersOnRecipe(store, recipe.id, "tool"))).toEqual(["Dutch oven"]);
+  });
+
+  it("replaces a large set and clears it without touching other kinds or recipes", async () => {
+    const chef = await cook();
+    const recipe = await recipeOf(chef.id);
+    const other = await recipeOf(chef.id);
+    const many = Array.from({ length: 120 }, (_, index) => `Tag ${index}`);
+    await setRecipeOrganizers(store, chef.id, recipe.id, "tag", ["Old"]);
+    await setRecipeOrganizers(store, chef.id, recipe.id, "tool", ["Oven"]);
+    await setRecipeOrganizers(store, chef.id, other.id, "tag", ["Old"]);
+    expect((await setRecipeOrganizers(store, chef.id, recipe.id, "tag", many)).ok).toBe(true);
+    expect(new Set(names(await organizersOnRecipe(store, recipe.id, "tag")))).toEqual(new Set(many));
+    expect((await setRecipeOrganizers(store, chef.id, recipe.id, "tag", [])).ok).toBe(true);
+    expect(await organizersOnRecipe(store, recipe.id, "tag")).toEqual([]);
+    expect(names(await organizersOnRecipe(store, recipe.id, "tool"))).toEqual(["Oven"]);
+    expect(names(await organizersOnRecipe(store, other.id, "tag"))).toEqual(["Old"]);
   });
 
   it("refuses to organize a recipe the cook does not own, or one that is deleted", async () => {
