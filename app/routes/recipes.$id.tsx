@@ -135,7 +135,7 @@ export async function clientAction(args: Route.ClientActionArgs) {
   const formData = await request.clone().formData();
   const intent = formData.get("intent");
   if (intent === "addToCookbook" || intent === "removeFromCookbook" || intent === "createCookbookAndSave") {
-    // Given its own send, the sender hears of a lost connection too, and puts back what it showed.
+    // keepPageWhenLost says a lost connection itself, so the sender hears only what was answered.
     return tellSenderOutcome(args, () => keepPageWhenLost({
       request,
       serverAction: async () => {
@@ -309,8 +309,8 @@ function RecipeDetail() {
   const cookActionRef = useCookModeReturnFocus<HTMLAnchorElement>(isCookMode, { preventScroll: true });
 
   // The one-page recipe: what it shows follows the view this person keeps, chosen in Print and layout.
-  const recipeView = useRecipeView(loaderData.recipeView ?? DEFAULT_RECIPE_VIEW, { canSave: isAuthenticated });
   const [isLayoutOpen, setIsLayoutOpen] = useState(false);
+  const recipeView = useRecipeView(loaderData.recipeView ?? DEFAULT_RECIPE_VIEW, { canSave: isAuthenticated, isOpen: isLayoutOpen });
   const nextTimeNotes = loaderData.nextTimeNotes ?? EMPTY_NOTES;
   const pageInput = useMemo(() => recipePageInput(cookController.recipe, {
     servings: recipe.servings ?? null,

@@ -1,10 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { data, Outlet, type ShouldRevalidateFunctionArgs } from "react-router";
+import { data, Link, Outlet, redirect, useRouteError, type ShouldRevalidateFunctionArgs } from "react-router";
+import { Toaster } from "~/components/ouro/toast/toaster";
+import { toast } from "~/lib/ouro/toast";
 import { createTestRoutesStub } from "../utils";
-import RecipeDetail, { shouldRevalidate } from "~/routes/recipes.$id";
+import RecipeDetail, { clientAction, shouldRevalidate } from "~/routes/recipes.$id";
 
 const LARGER = { miseEnPlace: true, stepAmounts: true, notes: true, largeText: true };
 
@@ -54,28 +56,66 @@ function recipeData(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** The messages people see that say `text`: a toast also puts its words in a hidden region for screen readers. */
+const messages = (text: string) =>
+  screen.queryAllByRole("alertdialog", { hidden: true }).filter((message) => within(message).queryByText(text));
+const saidOnce = (text: string) => waitFor(() => expect(messages(text)).toHaveLength(1));
+
+/** What the page posted, without the number that ties the answer to its sender. */
+async function posted(request: Request) {
+  const { sendId: _sendId, ...fields } = Object.fromEntries(await request.formData());
+  return fields;
+}
+
+/** The route's action as a browser runs it: through its clientAction, which gets the body of the server's answer. */
+const throughClientAction = (action: (args: { request: Request }) => unknown) => async (args: { request: Request }) => {
+  let status = 200;
+  const answered = await clientAction({
+    ...args,
+    serverAction: async () => {
+      const sent = (await action({ request: args.request })) as { data?: unknown; init?: { status?: number } } | undefined;
+      if (!sent?.init) return sent;
+      status = sent.init.status!;
+      return sent.data;
+    },
+  } as never);
+  return data(answered, { status });
+};
+
+function ErrorPage() {
+  return <p>Error page: {String(useRouteError())}</p>;
+}
+
 function renderRecipe({
   flags = [],
   overrides = {},
   path = "/recipes/recipe-1",
   action = () => ({ success: true, intent: "saveRecipeView" }),
+  elsewhere = () => null,
 }: {
   flags?: string[];
   overrides?: Record<string, unknown>;
   path?: string;
   action?: (args: { request: Request }) => unknown;
+  /** Holds back the page they leave for. */
+  elsewhere?: () => unknown;
 } = {}) {
   const Stub = createTestRoutesStub([
     {
       id: "root",
       path: "/",
       loader: () => ({ flags }),
-      Component: () => <Outlet />,
+      Component: () => <><Link to="/elsewhere">Leave</Link><Outlet /></>,
+      ErrorBoundary: ErrorPage,
       // With the route's own shouldRevalidate, as the app runs it: a saved layout doesn't reload the page.
-      children: [{ path: "recipes/:id", Component: RecipeDetail, loader: () => recipeData(overrides), action, shouldRevalidate }],
+      children: [
+        { path: "recipes/:id", Component: RecipeDetail, loader: () => recipeData(overrides), action: throughClientAction(action), shouldRevalidate },
+        { path: "elsewhere", loader: elsewhere, Component: () => <Link to="/recipes/recipe-1">Back to a recipe</Link> },
+        { path: "login", Component: () => <p>Log in</p> },
+      ],
     },
   ]);
-  render(<Stub initialEntries={[path]} />);
+  render(<><Stub initialEntries={[path]} /><Toaster /></>);
 }
 
 // The printed copy is hidden on screen, so text queries skip it (test/setup.ts) and role queries find it only when
@@ -98,6 +138,7 @@ async function openPrintAndLayout() {
 }
 
 afterEach(() => {
+  act(() => toast.dismiss());
   cleanup();
   vi.restoreAllMocks();
 });
@@ -149,7 +190,7 @@ describe("Print and layout", () => {
     const saved: Record<string, FormDataEntryValue>[] = [];
     renderRecipe({
       action: async ({ request }) => {
-        saved.push(Object.fromEntries(await request.formData()));
+        saved.push(await posted(request));
         return { success: true, intent: "saveRecipeView" };
       },
     });
@@ -174,7 +215,7 @@ describe("Print and layout", () => {
     });
     renderRecipe({
       action: async ({ request }) => {
-        saved.push(Object.fromEntries(await request.formData()));
+        saved.push(await posted(request));
         await answered;
         return { success: true, intent: "saveRecipeView" };
       },
@@ -198,7 +239,7 @@ describe("Print and layout", () => {
     ];
     const sent: Record<string, FormDataEntryValue>[] = [];
     const action = vi.fn(async ({ request }: { request: Request }) => {
-      sent.push(Object.fromEntries(await request.formData()));
+      sent.push(await posted(request));
       return answers.shift();
     });
     renderRecipe({ action });
@@ -229,7 +270,7 @@ describe("Print and layout", () => {
     const sent: Record<string, FormDataEntryValue>[] = [];
     renderRecipe({
       action: async ({ request }) => {
-        sent.push(Object.fromEntries(await request.formData()));
+        sent.push(await posted(request));
         return sent.length === 1 ? data({ success: false, intent: "saveRecipeView" }, { status: 503 }) : { success: true, intent: "saveRecipeView" };
       },
     });
@@ -249,6 +290,191 @@ describe("Print and layout", () => {
 
     await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
     expect(await within(sheet).findByText("Your layout wasn't saved: Spoonjoy sent no answer to the save. It still applies on this page.")).toBeInTheDocument();
+  });
+
+  describe("a refused save", () => {
+    const REASON = 'Your layout wasn\'t saved: the database answered "D1_ERROR: busy".';
+    const NO_REASON = "Your layout wasn't saved: Spoonjoy sent no answer to the save.";
+    const UNSURE = "Your layout may not be saved: Spoonjoy's answer was an error or didn't arrive.";
+    const LARGER_TEXT = "Open Print and layout on a recipe to change “Larger text” again.";
+    const refused = (error?: string) => data({ success: false, intent: "saveRecipeView", error }, { status: 503 });
+
+    /** Saves whose answers wait until `answer` gives them, in the order they were sent. */
+    function holdSaves() {
+      const sends: { give: (answer: unknown) => void; fail: (error: unknown) => void }[] = [];
+      const action = () => new Promise((give, fail) => { sends.push({ give, fail }); });
+      const answer = (send: number, given: unknown) => act(async () => {
+        if (given instanceof Error || given instanceof Response) sends[send]!.fail(given);
+        else sends[send]!.give(given);
+      });
+      return { action, answer, sends };
+    }
+    const chooseSmallerText = async () => {
+      const sheet = await openPrintAndLayout();
+      await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
+    };
+    const closeSheet = async () => {
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Print and layout" })).not.toBeInTheDocument());
+    };
+    const leave = async () => {
+      await closeSheet();
+      await userEvent.click(screen.getByRole("link", { name: "Leave" }));
+      await screen.findByRole("link", { name: "Back to a recipe" });
+    };
+
+    it.each([
+      ["with the server's reason", refused(REASON), REASON],
+      ["that gives no reason", refused(), NO_REASON],
+      ["that is a server error", new Error("boom"), UNSURE],
+    ])("%s is said once, on the page they went to", async (_what, given, said) => {
+      const { action, answer } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await leave();
+      expect(screen.queryByText(said)).not.toBeInTheDocument();
+      await answer(0, given);
+      await saidOnce(said);
+      expect(messages(LARGER_TEXT)).toHaveLength(1);
+      expect(screen.getByRole("link", { name: "Back to a recipe" })).toBeInTheDocument();
+    });
+
+    it("is said in a message once the dialog is closed, and by the dialog with its Retry when they open it", async () => {
+      const { action, answer } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await closeSheet();
+      await answer(0, refused(REASON));
+      await saidOnce(REASON);
+      expect(messages(LARGER_TEXT)).toHaveLength(1);
+
+      const sheet = await openPrintAndLayout();
+      expect(within(sheet).getByText(`${REASON} It still applies on this page.`)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(REASON)).not.toBeInTheDocument());
+      await userEvent.click(within(sheet).getByRole("button", { name: "Retry" }));
+      await answer(1, { success: true, intent: "saveRecipeView" });
+      expect(await within(sheet).findByText("Saved for every recipe")).toBeInTheDocument();
+    });
+
+    it("isn't repeated in a message while the open dialog says it", async () => {
+      const { action, answer } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await answer(0, refused(REASON));
+      expect(await screen.findByText(`${REASON} It still applies on this page.`)).toBeInTheDocument();
+      expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    });
+
+    it("stays said on the page they go to when it comes on their way there, with the dialog still open", async () => {
+      const { action, answer } = holdSaves();
+      let arrive = () => {};
+      renderRecipe({ action, elsewhere: () => new Promise((resolve) => { arrive = () => resolve(null); }) });
+      await chooseSmallerText();
+      // The open dialog covers the link, but the browser's Back works.
+      fireEvent.click(screen.getByText("Leave"));
+      await answer(0, refused(REASON));
+      await saidOnce(REASON);
+      await act(async () => arrive());
+      await screen.findByRole("link", { name: "Back to a recipe" });
+      await saidOnce(REASON);
+    });
+
+    it("isn't taken away by another choice's save, refused or saved", async () => {
+      const { action, answer, sends } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await leave();
+      await userEvent.click(screen.getByRole("link", { name: "Back to a recipe" }));
+      const sheet = await openPrintAndLayout();
+      await userEvent.click(within(sheet).getByRole("checkbox", { name: "Your next-time notes" }));
+      await waitFor(() => expect(sends).toHaveLength(2));
+      await answer(0, refused(REASON));
+      await answer(1, refused(REASON));
+      await within(sheet).findByText(`${REASON} It still applies on this page.`);
+      await saidOnce(LARGER_TEXT);
+      await userEvent.click(within(sheet).getByRole("button", { name: "Retry" }));
+      await answer(2, { success: true, intent: "saveRecipeView" });
+      await within(sheet).findByText("Saved for every recipe");
+      await saidOnce(LARGER_TEXT);
+    });
+
+    it("names only the choices they haven't saved again, and goes once they have saved them all", async () => {
+      const { action, answer, sends } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Your next-time notes" }));
+      await waitFor(() => expect(sends).toHaveLength(2));
+      await leave();
+      await answer(1, refused(REASON));
+      await saidOnce("Open Print and layout on a recipe to change “Larger text” and “Your next-time notes” again.");
+      await userEvent.click(screen.getByRole("link", { name: "Back to a recipe" }));
+      const sheet = await openPrintAndLayout();
+      await userEvent.click(within(sheet).getByRole("checkbox", { name: "Your next-time notes" }));
+      await saidOnce(LARGER_TEXT);
+      await answer(2, { success: true, intent: "saveRecipeView" });
+      await userEvent.click(within(sheet).getByRole("checkbox", { name: "Larger text" }));
+      await waitFor(() => expect(messages(REASON)).toHaveLength(0));
+    });
+
+    it.each([["after they left", true], ["while they stay", false]])("because they were signed out says so once, %s", async (_when, leaves) => {
+      const { action, answer } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      if (leaves) await leave();
+      await answer(0, redirect("/login?redirectTo=%2Frecipes%2Frecipe-1"));
+      await saidOnce("Your layout wasn't saved: you were signed out.");
+      expect(messages("Sign in, then open Print and layout on a recipe to change “Larger text” again.")).toHaveLength(1);
+      expect(messages(UNSURE)).toHaveLength(0);
+      if (!leaves) expect(await screen.findByText("Log in")).toBeInTheDocument();
+    });
+
+    it("is still said when they save again from another recipe before its answer comes", async () => {
+      const { action, answer, sends } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await leave();
+      await userEvent.click(screen.getByRole("link", { name: "Back to a recipe" }));
+      const sheet = await openPrintAndLayout();
+      await userEvent.click(within(sheet).getByRole("checkbox", { name: "Your next-time notes" }));
+      await waitFor(() => expect(sends).toHaveLength(2));
+      await answer(1, { success: true, intent: "saveRecipeView" });
+      await within(sheet).findByText("Saved for every recipe");
+      await answer(0, refused(REASON));
+      await saidOnce(REASON);
+    });
+
+    it("isn't said about a choice they saved again from another recipe", async () => {
+      const { action, answer, sends } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await leave();
+      await userEvent.click(screen.getByRole("link", { name: "Back to a recipe" }));
+      await chooseSmallerText();
+      await waitFor(() => expect(sends).toHaveLength(2));
+      await answer(1, { success: true, intent: "saveRecipeView" });
+      await screen.findByText("Saved for every recipe");
+      await answer(0, refused(REASON));
+      expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    });
+
+    it("leaves a server error to the error page while they are still here", async () => {
+      const { action, answer } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await closeSheet();
+      await answer(0, new Error("boom"));
+      expect(await screen.findByText(/^Error page:/)).toBeInTheDocument();
+      expect(screen.queryByText(UNSURE)).not.toBeInTheDocument();
+    });
+
+    it("says nothing about a save that went well after they left", async () => {
+      const { action, answer } = holdSaves();
+      renderRecipe({ action });
+      await chooseSmallerText();
+      await leave();
+      await answer(0, { success: true, intent: "saveRecipeView" });
+      expect(screen.queryByText(/layout/)).not.toBeInTheDocument();
+    });
   });
 
   it("signed out, applies choices to this visit and offers sign-in to keep them", async () => {
