@@ -8,7 +8,8 @@
  * What the browser does by itself is left to it: links, disclosures, choosing a radio or a checkbox, and sending a form
  * that says how it is sent.
  *
- * TODO(ouro-hx: early-presses): any server-rendered app needs this, so it belongs in Ouro UI.
+ * TODO(ouro-hx: early-presses): any server-rendered app needs this. Ouro UI's site has its own (site/src/early-input.ts),
+ * which no app can install and which keeps only the last tap.
  */
 
 interface EarlyPress {
@@ -19,7 +20,7 @@ interface EarlyPress {
 
 declare global {
   interface Window {
-    sjEarlyPresses?: { held: EarlyPress[]; stop: () => void };
+    sjEarlyPresses?: { held: EarlyPress[]; giving: boolean; stop: () => void };
   }
 }
 
@@ -34,10 +35,12 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   var controls = 'a[href],summary,button,input[type="button"],input[type="submit"],[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="tab"],' + choices;
   var counts = '[data-ouro-part="increment"],[data-ouro-part="decrement"]';
   // A change the page hasn't made yet: sending the form now would send it without that change.
+  var changes = '[role="checkbox"],[role="switch"],[role="radio"],' + counts;
   var unmade = function (form) {
-    return held.some(function (one) { return one.checked === undefined && form.contains(one.control); });
+    return held.some(function (one) { return form.contains(one.control) && one.control.matches(changes); });
   };
   var waiting = function (event) {
+    if (w.sjEarlyPresses.giving) return null;
     var control = event.target.closest && event.target.closest(controls);
     if (!control || control.matches("a[href],summary")) return null;
     if (control.type === "submit" && control.form && control.form.hasAttribute("method") && !unmade(control.form)) return null;
@@ -78,6 +81,7 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   w.addEventListener("keydown", key, true);
   w.sjEarlyPresses = {
     held: held,
+    giving: false,
     stop: function () {
       parts.forEach(function (type) { w.removeEventListener(type, part, true); });
       w.removeEventListener("click", press, true);
@@ -86,20 +90,27 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   };
 }`;
 
-/** Call once React has taken the page over. Each press gets a turn of its own, so the page can answer the one before. */
+/**
+ * Call once React has taken the page over. Each press gets a turn of its own, so the page can answer the one before.
+ * A press made meanwhile joins the end, so it is never overtaken or undone by an older one.
+ */
 export function replayEarlyPresses(): void {
   const early = window.sjEarlyPresses;
   if (!early) return;
-  delete window.sjEarlyPresses;
-  early.stop();
   const next = () => {
     const press = early.held.shift();
-    if (!press) return;
+    if (!press) {
+      early.stop();
+      delete window.sjEarlyPresses;
+      return;
+    }
+    early.giving = true;
     const { control, checked } = press;
     // The browser has made a radio's or checkbox's change already; making it again from the other side tells React.
     if (checked !== undefined) (control as HTMLInputElement).checked = !checked;
     // Skipped: a button gone from the page, or behind a dialog that an earlier press opened. A finger couldn't reach it.
     if (checked !== undefined || (control.isConnected && !control.parentElement?.closest('[inert],[aria-hidden="true"]'))) control.click();
+    early.giving = false;
     setTimeout(next);
   };
   setTimeout(next);
