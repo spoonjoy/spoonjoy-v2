@@ -63,6 +63,7 @@ describe("early presses", () => {
     get("#text").dispatchEvent(down());
     expect(heard).toEqual(["text"]);
     replayEarlyPresses();
+    vi.runAllTimers();
     get("#menu").dispatchEvent(down());
     expect(heard).toEqual(["text", "menu"]);
   });
@@ -114,6 +115,28 @@ describe("early presses", () => {
     vi.runAllTimers();
     expect(heard).toEqual(["box", "own", "send"]);
     expect(sent).toEqual(["other", "form"]);
+  });
+
+  it("leaves the send to the browser after a press that changes nothing the form sends", () => {
+    serve('<form method="post"><button type="button" id="reveal" aria-pressed="false"></button><button id="send"></button></form>');
+    const sent = vi.fn((event: Event) => event.preventDefault());
+    get("form").addEventListener("submit", sent);
+    get("#reveal").click();
+    get("#send").click();
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it("lets a press made while the older ones are given back come after them", () => {
+    serve('<button type="button" id="first"></button><input type="radio" name="from" id="server" checked><input type="radio" name="from" id="backup"><form method="post"><button type="button" role="checkbox" id="box"></button><button id="send"></button></form>');
+    get("form").addEventListener("submit", (event) => event.preventDefault());
+    for (const id of ["first", "server", "box"]) get(`#${id}`).click();
+    const heard = listen();
+    replayEarlyPresses();
+    get("#backup").click();
+    get("#send").click();
+    vi.runAllTimers();
+    expect(heard).toEqual(["first", "box", "backup", "send"]);
+    expect(get<HTMLInputElement>("#backup").checked).toBe(true);
   });
 
   it("sends the form on Enter in a checkbox that is a button, and leaves the box as it is", () => {
