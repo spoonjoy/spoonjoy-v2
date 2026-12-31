@@ -6,7 +6,7 @@ function module(project: string, file: string) {
 }
 
 function testCase(project: string, file: string, name: string) {
-  return { module: module(project, file), fullName: name } as never;
+  return { module: module(project, file), fullName: name, result: () => ({ state: "passed" }) } as never;
 }
 
 describe("Ouro browser disconnect reporter", () => {
@@ -40,6 +40,19 @@ describe("Ouro browser disconnect reporter", () => {
     reporter.onTestModuleStart(module("ouro-touch", "input.touch.test.tsx"));
     reporter.onTestRunEnd([], [{ message: "[vitest] Browser connection was closed while running tests." }] as never);
     expect(write.mock.calls[0][0]).toContain("ouro-touch: input.touch.test.tsx (no test reported)");
+    write.mockRestore();
+  });
+
+  it("does not describe a skipped test as having finished running", () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const reporter = new OuroBrowserReporter();
+    const skipped = { module: module("ouro-webkit", "commands.test.ts"), fullName: "Chromium only", result: () => ({ state: "skipped" }) } as never;
+    reporter.onTestRunStart();
+    reporter.onTestCaseReady(skipped);
+    reporter.onTestCaseResult(skipped);
+    reporter.onTestRunEnd([], [{ message: "[vitest] Browser connection was closed while running tests." }] as never);
+
+    expect(write.mock.calls[0][0]).toContain("Chromium only (last reported skipped)");
     write.mockRestore();
   });
 

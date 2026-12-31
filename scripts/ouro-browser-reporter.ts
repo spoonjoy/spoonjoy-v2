@@ -1,7 +1,7 @@
 import { freemem, totalmem } from "node:os";
 import type { Reporter, TestCase, TestModule } from "vitest/node";
 
-type Entry = { project: string; file: string; moduleId: string; test?: string; state?: "running" | "finished" };
+type Entry = { project: string; file: string; moduleId: string; test?: string; state?: "running" | "finished" | "skipped" };
 
 function isPageLoss(error: unknown): boolean {
   const seen = new Set<object>();
@@ -50,7 +50,7 @@ export default class OuroBrowserReporter implements Reporter {
     this.active.delete(this.key(testModule));
   }
 
-  private record(testCase: TestCase, state: "running" | "finished") {
+  private record(testCase: TestCase, state: "running" | "finished" | "skipped") {
     const entry = {
       project: testCase.module.project.name,
       file: testCase.module.relativeModuleId,
@@ -68,7 +68,7 @@ export default class OuroBrowserReporter implements Reporter {
   }
 
   onTestCaseResult(testCase: TestCase) {
-    this.record(testCase, "finished");
+    this.record(testCase, testCase.result().state === "skipped" ? "skipped" : "finished");
   }
 
   onTestRunEnd(_modules: ReadonlyArray<TestModule>, errors: ReadonlyArray<unknown>) {
