@@ -20,7 +20,7 @@ interface EarlyPress {
 
 declare global {
   interface Window {
-    sjEarlyPresses?: { held: EarlyPress[]; giving: boolean; stop: () => void };
+    sjEarlyPresses?: { held: EarlyPress[]; ready: boolean; giving: boolean; stop: () => void };
   }
 }
 
@@ -34,10 +34,11 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   var choices = 'input[type="checkbox"],input[type="radio"]';
   var controls = 'a[href],summary,button,input[type="button"],input[type="submit"],[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="tab"],' + choices;
   var counts = '[data-ouro-part="increment"],[data-ouro-part="decrement"]';
-  // A change the page hasn't made yet: sending the form now would send it without that change.
+  // A change the page hasn't made yet: sending the form now would send it without that change. Before the page is ready
+  // only these count, so a button like "Show password" can't keep somebody from signing in.
   var changes = '[role="checkbox"],[role="switch"],[role="radio"],' + counts;
   var unmade = function (form) {
-    return held.some(function (one) { return form.contains(one.control) && one.control.matches(changes); });
+    return held.some(function (one) { return form.contains(one.control) && (w.sjEarlyPresses.ready || one.control.matches(changes)); });
   };
   var waiting = function (event) {
     if (w.sjEarlyPresses.giving) return null;
@@ -81,6 +82,7 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
   w.addEventListener("keydown", key, true);
   w.sjEarlyPresses = {
     held: held,
+    ready: false,
     giving: false,
     stop: function () {
       parts.forEach(function (type) { w.removeEventListener(type, part, true); });
@@ -97,13 +99,15 @@ export const EARLY_PRESSES_BOOTSTRAP = `function (w) {
 export function replayEarlyPresses(): void {
   const early = window.sjEarlyPresses;
   if (!early) return;
+  early.ready = true;
+  const done = () => {
+    early.stop();
+    delete window.sjEarlyPresses;
+  };
+  if (!early.held.length) return done();
   const next = () => {
     const press = early.held.shift();
-    if (!press) {
-      early.stop();
-      delete window.sjEarlyPresses;
-      return;
-    }
+    if (!press) return done();
     early.giving = true;
     const { control, checked } = press;
     // The browser has made a radio's or checkbox's change already; making it again from the other side tells React.
