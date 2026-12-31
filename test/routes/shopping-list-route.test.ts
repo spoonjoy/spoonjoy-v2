@@ -3193,7 +3193,7 @@ describe("Shopping List Route", () => {
       });
     });
 
-    it.each(["2% milk", "00 flour", "12 grain bread", "80/20 ground beef"])("asks how much when the number names the food: %j", (text) => {
+    it.each(["2% milk", "00 flour", "12 grain bread", "93/7 ground beef", "15 bean soup mix"])("asks how much when the number names the food: %j", (text) => {
       expect(parseShoppingItemFallback(text)).toMatchObject({ quantity: "", ingredientName: text, isAmbiguous: true });
     });
 
