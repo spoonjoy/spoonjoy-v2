@@ -63,6 +63,7 @@ test.describe("Public recipes", () => {
 
   // Forking is only a button on the recipe page, so its address opened as a link shows the recipe
   // (it answered a bare 400 before).
+  // ROADMAP: not something new: checks a fix
   test("a fork address opened as a link shows the recipe", async ({ page }) => {
     await page.goto(`/recipes/${PAGER_OLDEST_RECIPE.id}/fork`);
     await expect(page).toHaveURL(pathUrl(`/recipes/${PAGER_OLDEST_RECIPE.id}`));
