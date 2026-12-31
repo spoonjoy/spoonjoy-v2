@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Request as UndiciRequest, FormData as UndiciFormData } from "undici";
 import { cleanup, act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { data as routerData, Link, Outlet, redirect, useLocation, useNavigate, useNavigationType, useRevalidator } from "react-router";
+import { Link, Outlet, redirect, useLocation, useNavigate, useNavigationType, useRevalidator } from "react-router";
 import { createTestRoutesStub } from "../utils";
 import { db } from "~/lib/db.server";
 import { Toaster } from "~/components/ouro/toast/toaster";
@@ -3017,14 +3017,14 @@ describe("Recipes $id Route", () => {
           path: "/recipes/:id",
           Component: RecipeDetail,
           loader: () => mockData,
-          action: () => routerData(
-            { error: "You already have a cookbook with this title", intent: "createCookbookAndSave" },
-            { status: 400 },
-          ),
+          action: ({ request, params }) => clientAction({
+            request, params,
+            serverAction: async () => ({ error: "You already have a cookbook with this title", intent: "createCookbookAndSave" }),
+          } as never),
         },
       ]);
 
-      render(<Stub initialEntries={["/recipes/recipe-1"]} />);
+      render(<><Stub initialEntries={["/recipes/recipe-1"]} /><Toaster /></>);
       await screen.findByRole("heading", { name: "Save Modal Recipe" });
 
       await openSaveModalFromHeader();
@@ -3053,6 +3053,7 @@ describe("Recipes $id Route", () => {
       await user.click(screen.getByRole("button", { name: "Create & Save" }));
       await waitFor(() => expect(titleInput).toHaveFocus());
       expect(titleInput).toHaveAccessibleDescription("You already have a cookbook with this title");
+      expect(document.querySelector("[data-slot='toaster-title']")).toBeNull();
       await closeSaveModal(user);
 
       // Reopening starts clean.
