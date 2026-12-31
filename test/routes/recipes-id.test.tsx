@@ -2570,10 +2570,10 @@ describe("Recipes $id Route", () => {
       const user = userEvent.setup();
       await openSaveModalFromHeader();
       await user.click(await screen.findByTestId("cookbook-item-cb-1"));
-      expect(button).toHaveAccessibleName("Saved");
+      await waitFor(() => expect(button).toHaveAccessibleName("Saved"));
       await waitFor(() => expect(screen.getByTestId("cookbook-item-cb-1")).not.toHaveAttribute("aria-disabled"));
       await user.click(screen.getByTestId("cookbook-item-cb-1"));
-      expect(button).toHaveAccessibleName("Save");
+      await waitFor(() => expect(button).toHaveAccessibleName("Save"));
       await closeSaveModal(user);
     });
 
@@ -3252,7 +3252,7 @@ describe("Recipes $id Route", () => {
         await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", String(saved)));
         await user.click(toggle);
         await waitFor(() => expect(attempts).toBe(2));
-        expect(toggle).toHaveAttribute("aria-pressed", String(!saved));
+        await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", String(!saved)));
         // What was said about the first try goes; a lost connection's message belongs to the whole app.
         if (!networkFailure) await waitFor(() => expect(screen.queryByText(message, { selector: "[data-slot='toaster-title']" })).not.toBeInTheDocument());
         await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
@@ -3282,7 +3282,7 @@ describe("Recipes $id Route", () => {
       const toggle = screen.getByTestId("cookbook-item-cb-1");
       await user.click(toggle);
       await waitFor(() => expect(send).toHaveBeenCalledOnce());
-      expect(toggle).toHaveAttribute("aria-disabled", "true");
+      await waitFor(() => expect(toggle).toHaveAttribute("aria-disabled", "true"));
       expect(toggle).not.toHaveAttribute("disabled");
       expect(toggle).toHaveFocus();
       await user.click(toggle);
@@ -3294,6 +3294,8 @@ describe("Recipes $id Route", () => {
 
     it("optimistically toggles cookbook saves from the save modal", async () => {
       const user = userEvent.setup();
+      let answer!: (value: { success: boolean }) => void;
+      const answered = new Promise<{ success: boolean }>((resolve) => { answer = resolve; });
       const submittedIntents: Array<{ intent: string | null; cookbookId: string | null }> = [];
       const mockData = {
         recipe: {
@@ -3318,13 +3320,13 @@ describe("Recipes $id Route", () => {
           path: "/recipes/:id",
           Component: RecipeDetail,
           loader: () => mockData,
-          action: async ({ request }) => {
-            const formData = await request.formData();
+          action: async ({ request, params }) => {
+            const formData = await request.clone().formData();
             submittedIntents.push({
               intent: formData.get("intent")?.toString() ?? null,
               cookbookId: formData.get("cookbookId")?.toString() ?? null,
             });
-            return { success: true };
+            return clientAction({ request, params, serverAction: () => answered } as never);
           },
         },
       ]);
@@ -3335,11 +3337,13 @@ describe("Recipes $id Route", () => {
       await openSaveModalFromHeader();
       await screen.findByRole("dialog", { name: "Save to cookbook" });
 
-      await user.click(screen.getByTestId("cookbook-item-cb-unsaved"));
-      expect(screen.getByTestId("cookbook-item-cb-unsaved")).toHaveAttribute("aria-pressed", "true");
+      const unsaved = screen.getByTestId("cookbook-item-cb-unsaved");
+      const saved = screen.getByTestId("cookbook-item-cb-saved");
+      await user.click(unsaved);
+      await waitFor(() => expect(unsaved).toHaveAttribute("aria-pressed", "true"));
 
-      await user.click(screen.getByTestId("cookbook-item-cb-saved"));
-      expect(screen.getByTestId("cookbook-item-cb-saved")).toHaveAttribute("aria-pressed", "false");
+      await user.click(saved);
+      await waitFor(() => expect(saved).toHaveAttribute("aria-pressed", "false"));
 
       await waitFor(() => {
         expect(submittedIntents).toEqual([
@@ -3347,6 +3351,13 @@ describe("Recipes $id Route", () => {
           { intent: "removeFromCookbook", cookbookId: "cb-saved" },
         ]);
       });
+      await act(async () => { answer({ success: true }); });
+      await waitFor(() => {
+        expect(unsaved).not.toHaveAttribute("aria-disabled");
+        expect(saved).not.toHaveAttribute("aria-disabled");
+      });
+      expect(unsaved).toHaveAttribute("aria-pressed", "true");
+      expect(saved).toHaveAttribute("aria-pressed", "false");
       await closeSaveModal(user);
     });
 
