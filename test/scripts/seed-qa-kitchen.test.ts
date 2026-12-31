@@ -10,7 +10,9 @@ import { pagerRecipes, pagerRecipe, PAGER_OLDEST_RECIPE, PAGER_FORBIDDEN_WORDS,
   SCRATCH_USER_COUNT,
   scratchIndexCount,
   SCRATCH_VARIANTS,
+  RISOTTO_COOK,
   buildKitchenResetSql,
+  buildRisottoCookSql,
   buildScratchInvalidationSql,
   buildScratchUsersSql,
   defaultCliErrorHandler,
@@ -70,6 +72,37 @@ describe("seed-qa-kitchen", () => {
     // A second reset replaces the covers with the recipes rather than failing on them.
     db.exec(buildKitchenResetSql({ passwords, hash: fastHash }));
     expect(db.prepare("SELECT COUNT(*) n FROM RecipeCover WHERE recipeId IN (?, ?)").get(KITCHEN.recipes.tomatoSoup.id, KITCHEN.recipes.risotto.id)).toEqual({ n: 2 });
+  });
+
+  it("puts recipes and cookbooks in one newest-first order, whatever the time of the run", () => {
+    // Two times, the second past midnight: a list that sorts by them must not tie, or wrap.
+    for (const now of [Date.UTC(2026, 11, 30, 14, 40, 0, 7), Date.UTC(2027, 0, 1, 0, 0, 2)]) {
+      const db = migratedDb();
+      db.exec(buildKitchenResetSql({ passwords, hash: fastHash, now: () => now }));
+      const newest = (table: string) => (db.prepare(
+        `SELECT title FROM ${table} WHERE id LIKE 'qa-kitchen-%' AND id NOT LIKE '%pager%' ORDER BY createdAt DESC`,
+      ).all() as { title: string }[]).map((row) => row.title);
+      const { lemonRice, tomatoSoup, risotto, salmon, lasagne, curry } = KITCHEN.recipes;
+      expect(newest("Recipe").slice(0, 6)).toEqual([curry, lasagne, salmon, risotto, tomatoSoup, lemonRice].map((recipe) => recipe.title));
+      expect(newest("Cookbook")).toEqual(["Weeknight Dinners", "Soups"]);
+      const times = (table: string) => (db.prepare(`SELECT createdAt, updatedAt FROM ${table} WHERE id LIKE 'qa-kitchen-%'`).all() as { createdAt: string; updatedAt: string }[]);
+      for (const row of [...times("Recipe"), ...times("Cookbook")]) {
+        expect(row.updatedAt).toBe(row.createdAt);
+        expect(Date.parse(row.createdAt)).toBeLessThanOrEqual(now);
+      }
+    }
+  });
+
+  it("takes the chef's one cook out for the parity capture and puts it back as it was", () => {
+    const db = migratedDb();
+    db.exec(buildKitchenResetSql({ passwords, hash: fastHash }));
+    const cooks = () => db.prepare("SELECT * FROM RecipeSpoon").all() as Array<{ id: string; deletedAt: string | null }>;
+    const seeded = cooks();
+    expect(seeded).toEqual([expect.objectContaining({ id: RISOTTO_COOK.id, note: RISOTTO_COOK.note, deletedAt: null })]);
+    db.exec(buildRisottoCookSql("out"));
+    expect(cooks()).toEqual([{ ...seeded[0], deletedAt: expect.any(String) }]);
+    db.exec(buildRisottoCookSql("back"));
+    expect(cooks()).toEqual(seeded);
   });
 
   it("seeds a public chef with more than two profile pages of recipes, and resets it on every run", () => {
@@ -715,7 +748,29 @@ describe("seed-qa-kitchen", () => {
     );
   });
 
+  it.each([[["--risotto-cook"]], [["--risotto-cook", "away"]], [["--risotto-cook", "--dry-run"]]])("refuses %j, which doesn't say where the cook goes", (args) => {
+    expect(() => parseSeedKitchenArgs(["--target-env", "qa", ...args])).toThrow("--risotto-cook requires `out` or `back`.");
+  });
+
   describe("main", () => {
+    it.each(["out", "back"])("--risotto-cook %s moves only the cook, without a reset or new passwords", (place) => {
+      const [execFile, writeFile, mkdtemp] = [vi.fn(), vi.fn(), vi.fn()];
+      main(["--target-env", "qa", "--risotto-cook", place], { execFile, writeFile, mkdtemp });
+      expect(execFile.mock.calls).toEqual([
+        ["pnpm", ["exec", "wrangler", "d1", "execute", "DB", "--remote", "--env", "qa", "--command", buildRisottoCookSql(place)], { stdio: "inherit" }],
+      ]);
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(mkdtemp).not.toHaveBeenCalled();
+    });
+
+    it("--risotto-cook with --dry-run only prints its SQL", () => {
+      const execFile = vi.fn();
+      const io = { log: vi.fn() };
+      main(["--target-env", "qa", "--risotto-cook", "out", "--dry-run"], { execFile, io });
+      expect(execFile).not.toHaveBeenCalled();
+      expect(io.log.mock.calls).toEqual([[buildRisottoCookSql("out")]]);
+    });
+
     it("writes the reset SQL to a temp file, runs wrangler, removes the temp dir, and writes+restricts credentials", () => {
       const execFile = vi.fn();
       const writeFile = vi.fn();

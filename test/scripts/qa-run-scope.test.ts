@@ -2211,16 +2211,16 @@ describe("Journeys workflow", () => {
     const suite = step("Run test suite");
     // The suite is always split in three, so part 1 alone still runs shard 1 of 3.
     expect(suite.env).toMatchObject({ PART: "${{ matrix.part }}", PARTS: 3 });
-    // Part 1 also runs the census and part 2 the Move in journeys, so their shares are smaller. Playwright needs a weight for each part.
-    expect(suite.env).toMatchObject({ PWTEST_SHARD_WEIGHTS: "8:37:55" });
+    // Part 1 also runs the census, part 2 the Move in journeys and part 3 the parity capture. Playwright needs a weight for each part.
+    expect(suite.env).toMatchObject({ PWTEST_SHARD_WEIGHTS: "11:43:46" });
     // Part 1 runs the census first, then its shard of the rest without the personas setup the
     // census already ran; a later part signs the personas in, then runs its shard without them.
-    // Every shard leaves out the census and the Move in journeys, so the parts split one list.
+    // Every shard leaves out the census, the Move in journeys and the parity capture, so the parts split one list.
     expect(suite.run).toContain('pnpm run test:journeys:census || census=$?\n  pnpm run test:journeys:after-census --shard="1/$PARTS"');
     expect(suite.run).toContain(
-      'pnpm exec playwright test -c playwright.journeys.config.ts --no-deps \\\n    --project iphone-webkit --project desktop-chrome --grep-invert "@ouro-census|@move-in" --shard="$PART/$PARTS"',
+      'pnpm exec playwright test -c playwright.journeys.config.ts --no-deps \\\n    --project iphone-webkit --project desktop-chrome --grep-invert "@ouro-census|@move-in|parity.desktop" --shard="$PART/$PARTS"',
     );
-    expect(JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")).scripts["test:journeys:after-census"]).toContain('--grep-invert "@ouro-census|@move-in"');
+    expect(JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")).scripts["test:journeys:after-census"]).toContain('--grep-invert "@ouro-census|@move-in|parity.desktop"');
     const reportUpload = steps.find((candidate) => candidate.name === "Upload journeys report") as unknown as { with: { name: string } };
     expect(reportUpload.with.name).toBe("journeys-report${{ matrix.part != 1 && format('-part-{0}', matrix.part) || '' }}");
   });
@@ -2228,12 +2228,12 @@ describe("Journeys workflow", () => {
   describe("a later part of the full suite", () => {
     // Runs the step's script with stand-ins for node and pnpm that log their arguments and exit
     // with the code set for that command.
-    const runPart = (part: string, codes: { personas?: number; shard?: number; moveIn?: number } = {}, timeLargeMoveIn = "false") => {
+    const runPart = (part: string, codes: { personas?: number; shard?: number; moveIn?: number; cookOut?: number; cookBack?: number; parity?: number } = {}, timeLargeMoveIn = "false") => {
       const bin = mkdtempSync(join(tmpdir(), "journeys-part-"));
       const log = join(bin, "calls.log");
-      writeFileSync(join(bin, "node"), `#!/bin/bash\necho "node $*" >> "${log}"\ncase "$*" in *"--project personas"*) exit ${codes.personas ?? 0};; *--shard*) sleep 0.2; exit ${codes.shard ?? 0};; esac\n`, { mode: 0o755 });
+      writeFileSync(join(bin, "node"), `#!/bin/bash\necho "node $*" >> "${log}"\ncase "$*" in *"--project personas"*) exit ${codes.personas ?? 0};; *"--risotto-cook out") exit ${codes.cookOut ?? 0};; *"--risotto-cook back") exit ${codes.cookBack ?? 0};; *--shard*) sleep 0.2; exit ${codes.shard ?? 0};; esac\n`, { mode: 0o755 });
       // The Move in journeys outlive the shard, so the step must wait for them.
-      writeFileSync(join(bin, "pnpm"), `#!/bin/bash\nsleep 0.5\necho "pnpm $*" >> "${log}"\necho "moved in"\nexit ${codes.moveIn ?? 0}\n`, { mode: 0o755 });
+      writeFileSync(join(bin, "pnpm"), `#!/bin/bash\nif [ "$*" = "run test:journeys:parity" ]; then echo "pnpm $*" >> "${log}"; exit ${codes.parity ?? 0}; fi\nsleep 0.5\necho "pnpm $*" >> "${log}"\necho "moved in"\nexit ${codes.moveIn ?? 0}\n`, { mode: 0o755 });
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step("Run test suite").run as string], {
         env: { PATH: `${bin}:${process.env.PATH}`, MODE: "full", SUITE: "", PART: part, PARTS: "3", GITHUB_OUTPUT: join(bin, "output"), TIME_LARGE_MOVE_IN: timeLargeMoveIn },
         encoding: "utf8",
@@ -2243,12 +2243,16 @@ describe("Journeys workflow", () => {
       return { status: result.status, calls, stdout: result.stdout };
     };
 
+    const cook = (place: string) => `node scripts/retry-cloudflare.mjs -- pnpm run seed:qa:kitchen -- --risotto-cook ${place}`;
+    const parityRun = "pnpm run test:journeys:parity";
+    const shard3 = "node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in|parity.desktop --shard=3/3";
+
     it("signs the personas in first, then runs the Move in journeys beside its shard without the personas setup", () => {
       const { status, calls, stdout } = runPart("2");
       expect(status).toBe(0);
       expect(calls[0]).toBe("node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --project personas");
       expect(calls.slice(1).sort()).toEqual([
-        'node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in --shard=2/3',
+        'node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in|parity.desktop --shard=2/3',
         "pnpm run test:journeys:move-in --grep-invert @move-in-timed",
       ]);
       expect(stdout).toBe("[move-in] moved in\n");
@@ -2262,17 +2266,36 @@ describe("Journeys workflow", () => {
       expect(journeys["timeout-minutes"]).toBe("${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 90 || 40 }}");
     });
 
-    it("leaves the timed move-in out of a pull request's affected specs", () => {
+    const runAffected = (specs: string, census = "false", codes: { parity?: number; census?: number } = {}) => {
       const bin = mkdtempSync(join(tmpdir(), "journeys-affected-"));
       const log = join(bin, "calls.log");
       writeFileSync(join(bin, "node"), `#!/bin/bash\necho "node $*" >> "${log}"\n`, { mode: 0o755 });
+      writeFileSync(join(bin, "pnpm"), `#!/bin/bash\necho "pnpm $*" >> "${log}"\ncase "$*" in *:parity) exit ${codes.parity ?? 0};; *:census) exit ${codes.census ?? 0};; esac\n`, { mode: 0o755 });
       const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step("Run test suite").run as string], {
-        env: { PATH: `${bin}:${process.env.PATH}`, MODE: "affected", SUITE: "", CENSUS: "false", SPECS: "e2e/journeys/move-in.desktop.journey.ts", GITHUB_OUTPUT: join(bin, "output") },
+        env: { PATH: `${bin}:${process.env.PATH}`, MODE: "affected", SUITE: "", CENSUS: census, SPECS: specs, GITHUB_OUTPUT: join(bin, "output") },
         encoding: "utf8",
       });
       const calls = readFileSync(log, "utf8").trim().split("\n");
       rmSync(bin, { recursive: true, force: true });
-      expect(result.status).toBe(0);
+      return { status: result.status, calls };
+    };
+
+    it("shoots the parity pictures of a pull request's affected specs alone and first, signing in once", () => {
+      const personas = "node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --project personas";
+      const others = "node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts --no-deps --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in-timed e2e/journeys/sign-in.journey.ts";
+      const both = "e2e/journeys/parity.desktop.journey.ts e2e/journeys/sign-in.journey.ts";
+      const pictures = [cook("out"), parityRun, cook("back")];
+      expect(runAffected(both)).toEqual({ status: 0, calls: [personas, ...pictures, others] });
+      // The census signs the personas in itself.
+      expect(runAffected(both, "true")).toEqual({ status: 0, calls: ["pnpm run test:journeys:census", ...pictures, others] });
+      expect(runAffected("e2e/journeys/parity.desktop.journey.ts")).toEqual({ status: 0, calls: [personas, ...pictures] });
+      expect(runAffected(both, "false", { parity: 4 })).toEqual({ status: 4, calls: [personas, ...pictures, others] });
+      expect(runAffected(both, "true", { parity: 4, census: 9 }).status).toBe(9);
+    });
+
+    it("leaves the timed move-in out of a pull request's affected specs", () => {
+      const { status, calls } = runAffected("e2e/journeys/move-in.desktop.journey.ts");
+      expect(status).toBe(0);
       expect(calls).toEqual([
         "node scripts/warning-gate.ts -- pnpm exec playwright test -c playwright.journeys.config.ts e2e/journeys/personas.setup.ts e2e/journeys/scratch/ --project iphone-webkit --project desktop-chrome --grep-invert @ouro-census|@move-in-timed e2e/journeys/move-in.desktop.journey.ts",
       ]);
@@ -2294,11 +2317,32 @@ describe("Journeys workflow", () => {
       expect(signInFails.calls).toHaveLength(1);
     });
 
-    it("leaves the Move in journeys to part 2", () => {
+    it("shoots the parity pictures in part 3 before its shard writes anything, with the chef's cook out, and leaves the Move in journeys to part 2", () => {
       const { status, calls } = runPart("3");
       expect(status).toBe(0);
-      expect(calls).toHaveLength(2);
-      expect(calls.join("\n")).not.toContain("test:journeys:move-in");
+      expect(calls.slice(1)).toEqual([cook("out"), parityRun, cook("back"), shard3]);
+      expect(runPart("2").calls.join("\n")).not.toMatch(/parity(?!\.desktop)|risotto/);
+    });
+
+    it.each([
+      ["the pictures fail", { parity: 4 }, 4, [cook("out"), parityRun, cook("back"), shard3]],
+      ["the cook can't be taken out, so nothing is shot", { cookOut: 6 }, 6, [cook("out"), cook("back"), shard3]],
+      ["the cook can't be put back", { cookBack: 8 }, 8, [cook("out"), parityRun, cook("back"), shard3]],
+      ["its shard fails too", { parity: 4, shard: 3 }, 3, [cook("out"), parityRun, cook("back"), shard3]],
+    ])("puts the cook back, runs the shard and fails part 3 when %s", (_, codes, code, expected) => {
+      const { status, calls } = runPart("3", codes);
+      expect(status).toBe(code);
+      expect(calls.slice(1)).toEqual(expected);
+    });
+
+    it("gives the parity capture no setup and its own report and results folders, which are stripped and uploaded", () => {
+      const script: string = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")).scripts["test:journeys:parity"];
+      expect(script).toMatch(/^SPOONJOY_JOURNEYS_REPORT_DIR=parity-report SPOONJOY_JOURNEYS_RESULTS_DIR=parity-test-results /);
+      // --project takes every word up to the next flag, so a file named after it is read as another project.
+      expect(script).toMatch(/ e2e\/journeys\/parity\.desktop\.journey\.ts --no-deps --project desktop-chrome$/);
+      expect(step("Strip network logs from traces").run).toMatch(/ parity-test-results parity-report$/);
+      const upload = steps.find((candidate) => candidate.name === "Upload parity shots") as unknown as { with: { path: string } };
+      expect(upload.with.path).toBe("parity-test-results/**/parity-*.png");
     });
   });
 
